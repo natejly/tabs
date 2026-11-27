@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { Agent, AgentInput, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
 import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus, type WidgetAction, type WidgetType } from './types.js'
@@ -229,7 +230,7 @@ export class Plugins {
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
-    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings › Connections.' }
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? `Turned off. Turn it on from ${SETTINGS_PATHS.apps}.` : `Turned off in ${SETTINGS_PATHS.builtIn}.` }
     let st: PluginStatus
     try {
       st = this.view(m).status?.(this.ctx) ?? { state: 'ready' }
@@ -245,7 +246,7 @@ export class Plugins {
       const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
       const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
       if (SLOTS[slot].side === 'agent' && s.state === 'needs_connection' && !s.provider) return s // nothing paired: the slot's own hint says what to do; no provider to choose
-      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings › Connections.` }
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in ${SETTINGS_PATHS.engines}.` }
     }
     return st
   }

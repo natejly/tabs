@@ -164,9 +164,11 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && <>
           {bots.length > 1 && entry({ label: 'Move to…', run: () => setMoving(true) })}
-          <div className="bs-menu-head">Hand to</div>
-          {bots.map((b) => pick(b, hand))}
-          <div className="bs-menu-sep" role="separator" />
+          {bots.some((b) => b.id !== tab.botId) && <>
+            <div className="bs-menu-head">Hand to</div>
+            {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, hand))} {/* not the Bot that already holds the tab: handing it to itself does nothing */}
+            <div className="bs-menu-sep" role="separator" />
+          </>}
         </>}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>}

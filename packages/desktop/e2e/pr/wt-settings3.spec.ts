@@ -50,9 +50,9 @@ test('general rows; the voice controls are gone', async ({ page }) => {
   test.setTimeout(90_000)
   await setDev(page, false)
   await openSettings(page)
-  await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveCount(0) // Timezone moved to Advanced
+  await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible() // Timezone is on General
   await openSettingsPage(page, 'Advanced')
-  await expect(page.getByRole('combobox', { name: 'Timezone' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Timezone' })).toHaveCount(0)
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // the morning note became the Briefings card's morning briefing

@@ -255,7 +255,7 @@ html.dnd .main-drag { display: none; } /* a bot drag-to-split in flight: the OS 
 .lib-chip:hover { color: var(--text); }
 .lib-chip[aria-pressed='true'] { background: var(--surface-2); color: var(--text); }
 .lib-count { color: var(--text-3); }
-.lib-new-note, .lib-new-folder { margin-top: var(--s-3); display: inline-flex; align-items: center; gap: var(--s-1); }
+.lib-new-note, .lib-new-folder { display: inline-flex; align-items: center; gap: var(--s-1); }
 .lib-card[data-fresh] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
 .lib-bot-pick { list-style: none; margin: 0; padding: 2px; display: flex; flex-direction: column; gap: 2px; max-height: 320px; overflow-y: auto; }
 .lib-bot-pick .lib-row[aria-current] { background: var(--surface-2); box-shadow: inset 0 0 0 2px var(--bot-strong); }
@@ -636,7 +636,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .byline { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-1); font-weight: 500; color: var(--text-2); margin-bottom: var(--s-1); }
 .assistant { overflow-wrap: anywhere; font-size: var(--fs-3); line-height: var(--lh-4); }
 .assistant.held { opacity: 0.6; }
-.msg-tag { color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
+.msg-tag { display: flex; align-items: center; gap: var(--s-1); color: var(--text-3); font-size: var(--fs-1); margin-bottom: var(--s-1); }
 .meta-row { color: var(--text-3); font-size: var(--fs-0); margin-bottom: var(--s-1); }
 .sysline { text-align: center; color: var(--text-3); font-size: var(--fs-1); }
 button.sysline { display: block; width: 100%; margin: 0; padding: 0; border: 0; background: none; }
@@ -656,7 +656,9 @@ button.sysline:hover { color: var(--text-2); }
 .notice-block { color: var(--text-3); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
 .notice-body { margin-top: var(--s-2); }
 .error-entry { display: flex; gap: var(--s-3); align-items: flex-start; padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
-.error-entry-ico { color: var(--bad); display: grid; place-content: center; height: var(--lh-1); }
+.error-entry-ico { color: var(--bad); display: grid; place-content: center; height: 24px; }
+.error-entry > .grow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-height: 24px; min-width: 0; } /* the message, Try again and Details share a 24px first row with the icon (the button sat flush against the text, the icon above its centre) */
+.error-entry > .grow > details { flex: 1 1 100%; }
 .plan-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
 @keyframes plan-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--text); border-right-color: var(--text); } }
@@ -683,7 +685,7 @@ button.sysline:hover { color: var(--text-2); }
 .subagent-head strong { color: var(--text); }
 .quiet-more pre { margin: var(--s-2) 0 0; max-height: 200px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 
-.report-card { padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-2); color: var(--text); min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.report-card { padding: var(--s-3) var(--s-4); border: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--accent); border-radius: var(--radius-md); background: var(--surface); font-size: var(--fs-2); color: var(--text); min-width: 0; display: flex; flex-direction: column; gap: var(--s-2); }
 .report-card.held { opacity: 0.6; }
 .report-head { display: flex; align-items: center; gap: var(--s-3); flex-wrap: wrap; font-size: var(--fs-1); }
 .webhook-url { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 2px var(--s-2); min-width: 0; }
@@ -719,6 +721,7 @@ button.sysline:hover { color: var(--text-2); }
 .tool-row { border-radius: var(--radius-md); min-width: 0; }
 .tool-row.open { background: var(--surface); border: 1px solid var(--border); }
 .tool-head, .tool-group-head { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-height: 28px; padding: 2px var(--s-2); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font-size: var(--fs-1); text-align: left; transition: background var(--dur-1) var(--ease); }
+.tool-head > :is(.hint, .badge) { flex: none; white-space: nowrap; } /* the truncating preview gives way, never the duration ("2.4 / s" wrapped) */
 .tool-head:hover, .tool-group-head:hover { background: var(--surface-hover); }
 .tool-ico { color: var(--text-3); display: grid; place-content: center; }
 .tool-label { flex: none; font-weight: 500; color: var(--text-2); }
@@ -778,6 +781,7 @@ button.sysline:hover { color: var(--text-2); }
 .sub-tool { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; color: var(--text-2); font-size: var(--fs-1); }
 .sub-tool.muted { color: var(--text-3); }
 
+/* Cards with a coloured left bar draw it as an inset shadow (shadow 3px 0 0 = the bar), which the card's own rounded corners clip; a border-left on a radius makes a crescent at the corners. */
 /* approval */
 .approval { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border: 0; border-left: 3px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); }
 .approval.pending { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface)) }
@@ -1393,7 +1397,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .settings .settings-page .set-search input[type='search'] { flex: 1; min-width: 0; min-height: 0; height: 24px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; outline: none; color: var(--text); font-size: var(--t-13); }
 .set-search-list { position: absolute; z-index: 5; top: calc(100% + var(--s-1)); left: 0; right: 0; display: flex; flex-direction: column; padding: var(--s-1); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop, 0 8px 24px #0004); }
 .set-search-list button { display: flex; align-items: center; gap: var(--s-3); height: 32px; padding: 0 var(--s-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font-size: var(--t-13); text-align: left; cursor: pointer; }
-.set-search-list button:hover { background: var(--surface-hover); }
+.set-search-list button:hover, .set-search-list button[aria-selected='true'] { background: var(--surface-hover); }
 .set-search-gone { display: flex; align-items: center; gap: var(--s-3); min-height: 32px; padding: 0 var(--s-3); font-size: var(--t-13); color: var(--text-2); }
 .set-search-none { padding: var(--s-2) var(--s-3); }
 /* Hit targets of at least 24px for the small controls, without changing how they look; checkbox corners on the 4px step. */
@@ -1488,14 +1492,16 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .app-detail .page-actions { flex: 0 1 280px; min-width: 0; flex-wrap: wrap; justify-content: flex-end; } /* a long hint (e.g. add the OAuth client) wraps instead of squeezing the title */
 .back { align-self: flex-start; margin-left: calc(var(--s-2) * -1); }
 .app-tool { gap: var(--s-4); }
-.app-review { border-left: 3px solid var(--warn); }
+.app-review { box-shadow: inset 3px 0 0 var(--warn); }
 .diff { font: 12px/1.5 var(--mono); }
 .diff.add { color: var(--ok); } .diff.del { color: var(--bad); } .diff.chg { color: var(--warn); }
-.suggestion { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border-radius: var(--radius-lg); background: var(--surface); border-left: 3px solid var(--accent); }
+.suggestion { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-4); border-radius: var(--radius-lg); background: var(--surface); box-shadow: inset 3px 0 0 var(--accent); }
+.suggestion > .ui-btn.ghost { align-self: flex-start; }
+.suggestion .approval-actions .ui-btn:not(.primary):not(.ghost) { margin-left: 0; } /* the card's actions sit left like its Show full text; the approval footer's push-right rule is not for it */
 .suggestion.held { opacity: .7; }
 .suggestion-text { max-height: 320px; overflow: auto; padding: var(--s-2) var(--s-3); background: var(--bg); border-radius: var(--radius-md); }
-.outbox.held { border-left: 3px solid var(--warn); }
-.outbox.failed, .outbox.stale { border-left: 3px solid var(--bad); }
+.outbox.held { box-shadow: inset 3px 0 0 var(--warn); }
+.outbox.failed, .outbox.stale { box-shadow: inset 3px 0 0 var(--bad); }
 
 /* searchable pick-one */
 
@@ -1727,7 +1733,7 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .cmp-sep { color: var(--text-3); }
 .approval.pending:has(.cmp) { background: var(--surface); }
 /* held / sent mail in the transcript */
-.outbox-mail { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); }
+.outbox-mail { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); box-shadow: inset 3px 0 0 var(--border-strong); border-radius: var(--radius-lg); background: var(--bg); }
 .outbox-mail.held { border-left-color: var(--warn); }
 .outbox-mail.warning { border-left-color: var(--warn); }
 .outbox-mail.sent { border-left-color: var(--ok); }

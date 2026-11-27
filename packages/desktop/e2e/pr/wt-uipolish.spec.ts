@@ -13,7 +13,7 @@ test('the rail Settings button is a gear; the General tab keeps sliders', async 
   await expect(gear.locator('circle')).toHaveCount(0)
   await gear.click()
   await expect(page.getByRole('tab', { name: 'General' }).locator('path')).toHaveAttribute('d', SETTINGS)
-  await openSettingsPage(page, 'Advanced') // the Dev mode switch is on Advanced
+  await openSettingsPage(page, 'General') // the Dev mode switch is on General
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
 })

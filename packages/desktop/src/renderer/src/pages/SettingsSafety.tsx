@@ -7,7 +7,7 @@ import { errText } from '../api'
 import { useApp } from '../context'
 import { validateNewRule } from '../lib/rules'
 import { askConfirm, Banner, Segmented, Switch, Button, Checkbox } from '../ui'
-import { AUTONOMY, displayedAutonomy } from '../lib/nav'
+import { AUTONOMY, botsWithOwnLevel, displayedAutonomy } from '../lib/nav'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { pending, setAutoResume, useRecovery, type AutoResume } from '../lib/recovery'
 import { Activity } from './Activity'
@@ -104,8 +104,9 @@ function StopAll() {
 
 /** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules are Dev mode (Agent tuning). */
 export function SafetyPage({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
+  const { settings, devMode, agents, setEditor } = useApp()
   const shown = displayedAutonomy(settings)
+  const own = botsWithOwnLevel(agents, settings.autonomy)
   const a = settings.assistant ?? DEFAULT_ASSISTANT
   const [local, setLocal] = useState<PermissionLevel | null>(null)
   useEffect(() => { window.desktop.getLocalToolPermission().then(setLocal).catch(() => {}) }, [])
@@ -128,6 +129,12 @@ export function SafetyPage({ save }: { save: Save }) {
         <SettingRow setting="autonomy.level" label="How much Bots do on their own" desc={shown === 'custom' ? 'Pick a step to reset the custom areas.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
           <Segmented<string> label="Autonomy level" value={shown === 'custom' ? '' : stepOfAutonomy(shown)} options={PERMISSION_STEPS.map((p) => ({ value: p.id, label: p.label }))} onChange={(v) => void setAutonomy(v as PermissionStep)} />
         </SettingRow>
+        {own.length > 0 && (
+          <p className="hint">
+            {own.length === 1 ? '1 Bot has its own level: ' : `${own.length} Bots have their own level: `}
+            {own.map((b, i) => <span key={b.id}>{i > 0 && ', '}<Button variant="ghost" size="sm" onClick={() => setEditor({ agent: b, tab: 'general', more: true })}>{b.name}</Button></span>)}
+          </p>
+        )}
         <div className="stack gap"><span className="item-title">Always ask me before</span><DangerList save={save} /></div>
         <TrustedDomains save={save} />
       </Sec>
@@ -165,8 +172,9 @@ function TrustedDomains({ save }: { save: Save }) {
   const [draft, setDraft] = useState('')
   const add = () => { if (draft.trim()) { void save({ trustedDomains: [...list, draft.trim()] }); setDraft('') } }
   return (
-    <>
-      <p className="hint desc" data-setting="autonomy.trusted-domains">Sites your Bot may open without asking. Add an address like github.com.</p>
+    <div className="stack gap" data-setting="autonomy.trusted-domains">
+      <span className="item-title">Trusted sites</span>
+      <p className="hint desc">Sites your Bot may open without asking. Add an address like github.com.</p>
       {list.map((d) => (
         <div key={d} className="row gap">
           <span className="grow">{d}</span>
@@ -177,7 +185,7 @@ function TrustedDomains({ save }: { save: Save }) {
         <input className="grow" aria-label="Add a trusted domain" placeholder="github.com or *.example.org" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }} />
         <Button type="button" onClick={add} size="sm">Add</Button>
       </div>
-    </>
+    </div>
   )
 }
 

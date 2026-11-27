@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { createElement, useCallback, useEffect, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import type { ChromeWebShare, OwnerLoginInfo, SitePermKind } from '@boathouse/protocol'
 import { LOCK_HINT_MS, hintOn, lockHintStep } from '../lib/lockHint'
@@ -328,7 +329,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       {hintOn(lh) && <div className="web-esc-hint" role="status">Press Esc to exit</div>}
       {perm && (
         <div className="web-perm-bar" role="alertdialog" aria-label="Site permission">
-          <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in Settings, Browser.</span></span>
+          <span className="web-perm-t"><Icon name="lock" size={14} /> {permOrigin(perm.origin)} wants to {wantsText(perm.kinds)}. <span className="hint">Remembered for this site; change it in {SETTINGS_PATHS.browser}.</span></span>
           <span className="web-perm-act">
             <button type="button" className="btn sm primary" disabled={!armed} onClick={() => answerPerm(true)}>Allow</button>
             <button type="button" className="btn sm" disabled={!armed} onClick={() => answerPerm(false)}>Block</button>

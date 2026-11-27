@@ -65,7 +65,7 @@ const shot = async (page: Page, info: TestInfo, name: string) => {
 }
 async function openComputer(page: Page, botId: string) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if ((await dev.getAttribute('aria-checked')) !== 'true') await dev.click()
   await page.locator(`.rail-bot[data-id="${botId}"]`).click()

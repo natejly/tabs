@@ -856,7 +856,7 @@ t('budget: a reached claude-code feature limit refuses start and resume; no SDK 
   await idle(x, id)
   assert.equal(x.fakes.length, 1)
   overspend(x)
-  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings → Usage/.test((e as Error).message)
+  const refused = (e: unknown) => (e as { status?: number }).status === 429 && /Daily claude-code spend limit reached .*Settings > Models > Spending/.test((e as Error).message)
   await assert.rejects(x.start(), refused)
   assert.equal(sessions(x.ctx).list().length, 1, 'no record left behind')
   await stop(x.ctx, id)
@@ -1470,6 +1470,16 @@ test('no push for an owner-opened session turn', () => pushed((pushes) => {
     assert.equal(pushes.length, 0)
   } finally { r.cleanup() }
 }))
+
+t('a finished SDK turn keeps its job idle (the pump touch after the result must not clear idleAt)', [[init(), say('hi'), done()]], async (x) => {
+  const id = await x.start({ title: 'IdleJob' })
+  await waitFor(() => x.get(id).state === 'idle')
+  const k = taskOf(x, id)!
+  assert.equal(k.status, 'running')
+  assert.notEqual(k.idleAt, undefined, 'idleAt survives the trailing pump touch')
+  x.ctx.tasks.recover()
+  assert.equal(taskOf(x, id)!.status, 'done', 'a restart between turns closes it as done, not failed')
+})
 
 t('a restart with a running session: one notice and no model turn, even through Tasks.recover (any backend, any taint)', [[]], async (x) => {
   const sent: { text: string }[] = []

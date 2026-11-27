@@ -10,6 +10,9 @@
 .ab[data-idle] .ab-input:not(#x) { color: transparent; caret-color: transparent; } /* the real text is under the clean view */
 .ab-shown { position: absolute; inset: 0; display: flex; align-items: center; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 14px; color: var(--text-3); pointer-events: none; }
 .ab-shown strong { font-weight: 500; color: var(--text); }
+.ab-shown > strong, .ab-shown > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* text-overflow does not reach a flex container's text: each part ellipsizes itself (the path first, then the host) instead of the pill cutting "127.0.0.1" mid-word */
+.ab-shown > strong { flex: 0 1 auto; }
+.ab-shown > span { flex: 0 100 auto; }
 
 /* The web tab's toolbar row. Buttons collapse (labels first, then the driving text) before the pill shrinks below 200px. */
 .wtb { flex: none; height: 48px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }

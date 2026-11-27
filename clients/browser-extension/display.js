@@ -146,7 +146,8 @@ export function stepPhrase(name, input) {
     return r ? { doing: r[1], done: r[2] } : null;
 }
 /** An id as words: "some_new_tool" -> "Some new tool"; "claude_code.x" -> "Claude Code x". */
-const worded = (name) => { const w = name.replace(/^claude_code\./, 'Claude Code ').replace(/[_.]+/g, ' ').trim(); return w ? w[0].toUpperCase() + w.slice(1) : name; };
+const worded = (name) => { const mcp = mcpToolLabel(name); if (mcp)
+    return mcp; const w = name.replace(/^claude_code\./, 'Claude Code ').replace(/[_.]+/g, ' ').trim(); return w ? w[0].toUpperCase() + w.slice(1) : name; };
 const known = (name, input) => {
     const q = (...k) => trunc(scrubSecrets(str(input, ...k)));
     switch (name) {
@@ -194,9 +195,25 @@ const known = (name, input) => {
         case 'routine_report': return 'Reported to you';
     }
 };
+/** Tabs' own coding-session tools (the per-session MCP host, server `boathouse`): plain verbs, not the tool id. */
+const SESSION_TOOLS = { delegate_task: 'Start a helper', task_status: 'Check helpers', task_send: 'Message a helper', task_cancel: 'Stop a helper', list_engines: 'List coding engines' };
+/** An MCP tool name as people say it: `mcp__boathouse__delegate_task` is "Start a helper", `mcp__github__create_issue` is "Create issue (github)". undefined when `name` is not an MCP tool. */
+export function mcpToolLabel(name) {
+    const m = /^mcp__(.+?)__(.+)$/.exec(name);
+    if (!m)
+        return undefined;
+    const server = m[1], tool = m[2];
+    if (server === 'boathouse') {
+        if (Object.hasOwn(SESSION_TOOLS, tool))
+            return SESSION_TOOLS[tool];
+        if (/^(browser_|boathouse_browser$)/.test(tool))
+            return 'Use the browser';
+    }
+    return `${worded(tool)} (${server.replace(/[_-]+/g, ' ')})`;
+}
 /** Compact past-tense label for one tool call, e.g. "Ran `ls -la`". Unmapped tools read as words, never as the raw id. */
 export function toolLabel(name, input) {
-    return known(name, input) ?? stepPhrase(name, input)?.done ?? worded(name);
+    return known(name, input) ?? mcpToolLabel(name) ?? stepPhrase(name, input)?.done ?? worded(name);
 }
 /** Gate-class titles (server SURFACE_TITLES); a title equal to one of these is the generic default and may be made specific. */
 const GENERIC = new Set([

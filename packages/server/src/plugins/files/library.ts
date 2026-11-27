@@ -73,7 +73,7 @@ export async function autoSaveTurn(ctx: Ctx, t: Target, turn: TurnState, finalTe
   if (taken.has(name.toLowerCase())) name = name.replace(/(\.[a-z0-9]+)$/i, ` ${new Date().toISOString().slice(0, 16).replace('T', ' ')}$1`)
   try {
     const f = createFile(ctx, t.agent.id, name, plan.text, 'agent', [...turn.sources][0], undefined, { kind: kindFor(name), autoSaved: true })
-    ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Auto-saved to the Library as ${f.name}. Turn this off in Settings.` }, t.author)
+    ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: `Auto-saved to the Library as ${f.name}. Delete it there if you do not want it.` }, t.author)
   } catch (e) {
     log.warn('files', '[files] auto-save skipped:', { extra: (e as Error).message })
   }

@@ -47,7 +47,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
   const moreItems: MenuEntry[] = bar ? [
-    { label: 'Back', icon: 'chevron', shortcut: `${MOD}[`, onSelect: bar.act.back },
+    { label: 'Back', icon: 'chevronLeft', shortcut: `${MOD}[`, onSelect: bar.act.back },
     { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, onSelect: bar.act.forward },
     'sep',
     { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
@@ -89,7 +89,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}
-          {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={() => setLayout(l)} />)} {/* the other layouts, one click each; ⌘⇧B cycles */}
+          {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={(e) => { const kb = e.currentTarget.matches(':focus-visible'); setLayout(l); if (kb) setTimeout(() => document.querySelector<HTMLElement>('.tr-right .tr-layout')?.focus(), 60) }} />)} {/* the other layouts, one click each; ⌘⇧B cycles. The buttons remount per layout, so a keyboard user's focus moves to the first one instead of falling to the page */}
         </div>
       </div>
     </div>

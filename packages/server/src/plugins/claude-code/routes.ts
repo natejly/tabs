@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { attachRoutes } from './routes.attach.js'
@@ -19,7 +20,7 @@ import { viewRoutes } from './viewroutes.js'
 import { outsideRoutes } from './outside.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
-  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: 'Claude Code is off. Turn it on from the Apps page' }, 404) : next()
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
