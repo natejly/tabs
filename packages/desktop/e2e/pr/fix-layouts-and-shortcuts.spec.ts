@@ -136,9 +136,11 @@ test('switching Bots keeps the layout and the sidebar, in every layout', async (
 
 test('⌘W on the last tab goes to Chat only; the same Bot stays; ⌘W again does nothing', async ({ page, size: vp }) => {
   test.skip(vp.width < 1000, 'wide layouts')
-  // Another Bot has a tab open: closing the last tab here must not fall through to it
+  // Another Bot has a tab of its own open (your web tabs are shared, a Details tab is not): closing the last tab here must not fall through to it
   await bots(page).nth(1).click()
-  await openWeb(page, '/two')
+  await app(page)
+  await page.keyboard.press(`${MOD}+Shift+i`)
+  await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
   const other = await who(page)
   await bots(page).nth(0).click()
   await expect.poll(() => who(page)).not.toBe(other)
@@ -159,11 +161,13 @@ test('⌘W on the last tab goes to Chat only; the same Bot stays; ⌘W again doe
   // the other Bot still has its tab
   await bots(page).nth(1).click()
   await page.keyboard.press(`${MOD}+Shift+2`)
-  await expect(page.locator('.bs-tab', { hasText: 'Page Two' })).toBeVisible()
+  await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
 })
 
 test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order', async ({ page, size: vp }) => {
   test.skip(vp.width < 1000, 'wide layouts')
+  await app(page)
+  for (let i = 0; i < 15 && (await page.locator('.top-rail .bs-tab').count()) > 0; i++) { await page.keyboard.press(`${MOD}+w`); await page.waitForTimeout(150) } // earlier tests leave tabs open
   for (const p of ['/', '/two', '/three']) await openWeb(page, p)
   const tabs = page.locator('.top-rail .bs-tab')
   const names = async () => (await tabs.allInnerTexts()).map((t) => t.trim())
