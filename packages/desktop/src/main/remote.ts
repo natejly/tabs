@@ -15,6 +15,11 @@ export function normalizeServerUrl(raw: string): { url: string; warning?: string
   return warning ? { url, warning } : { url }
 }
 
+/** Cookies leave this Mac for the server, so a remote one must be https. The login-share error to show, or undefined when fine. */
+export function shareRefusal(remoteUrl: string | undefined): string | undefined {
+  return remoteUrl && !remoteUrl.startsWith('https:') ? 'Your server is remote and not on https, so a login is not sent to it. Use an https address for it in Settings first.' : undefined
+}
+
 /** Pairing target: https anywhere, plain http only to loopback or a Tailscale (100.64.0.0/10) address. */
 export function isPairableUrl(raw: string): boolean {
   let u: URL

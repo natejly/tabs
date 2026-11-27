@@ -38,6 +38,8 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
   const site = siteOfUrl(page.url)
   const can = canShareLogin(site)
   const identity = can && isIdentitySite(site)
+  const [host, setHost] = useState<string>()
+  useEffect(() => { window.desktop.getRemoteServer().then((r) => setHost(r ? new URL(r.url).host : undefined)).catch(() => {}) }, [])
   useEffect(() => {
     window.addEventListener('blur', onClose) // a click in the page moves focus to the webview; Popover handles Escape and a press outside
     return () => window.removeEventListener('blur', onClose)
@@ -66,7 +68,7 @@ export function HandOffSheet({ page, bots, botId, onBot, onClose, onDone, move, 
         </label>
       )}
       {identity && !share && <p className="hos-hint">{IDENTITY_HINT(bot.name, site!)}</p>}
-      {site && <p className="hos-hint">{can ? LOGIN_HINT() : SENSITIVE_REASON(site, bot.name)}</p>}
+      {site && <p className="hos-hint">{can ? LOGIN_HINT(host) : SENSITIVE_REASON(site, bot.name)}</p>}
       <p className="hos-note">{HAND_NOTE(bot.name)}</p>
       {err && <p className="hos-err" role="alert">{err}</p>}
       <div className="hos-act">

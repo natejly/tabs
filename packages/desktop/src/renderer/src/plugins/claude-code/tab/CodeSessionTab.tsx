@@ -26,7 +26,8 @@ import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, to
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
-import { HandoffLinks } from './Handoff'
+import { forkAndOpen, HandoffLinks } from './Handoff'
+import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
@@ -227,6 +228,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       onUp: (v) => { if (idNow.current === mine) setUp(v) },
     })
   }, [id, hasS, gone, front, visible, take])
+  useEffect(() => { if (s?.queued !== undefined) setQueued(s.queued) }, [s]) // the server's count is the truth after every read (a reload, a second window); the local bump only covers the gap between reads
   const idleNow = s?.state === 'idle'
   useEffect(() => { if (!live || idleNow) setQueued(0) }, [live, idleNow]) // a queued message starts the moment its turn ends, so nothing is queued while idle
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
@@ -279,14 +281,14 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <header className="ct-head">
         <div className="ct-row">
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
-          <strong className="ct-title truncate" title={s.title}>{s.title}</strong>
+          <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
-        {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
+        {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -296,7 +298,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript events={events} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : retry} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">

@@ -6,13 +6,14 @@ import { emit, on } from '../../lib/bus'
 import { hasOpenLayer } from '../../ui/hooks'
 import { BringBrowser } from './BringBrowser'
 import { Connect } from './Connect'
+import { ConnectApps } from './ConnectApps'
 import { MeetBot } from './MeetBot'
 import { nextStep, stepNumber, stepText, withSkipped, type Step } from './steps'
 import { Welcome } from './Welcome'
 import './firstrun.css'
 
 /**
- * First run: four skippable screens (Welcome, Connect a model, Bring your browser, Meet your first Bot). The server keeps the position, so quitting resumes at the same step;
+ * First run: five skippable screens (Welcome, Connect a model, Bring your browser, Connect your apps, Meet your first Bot). The server keeps the position, so quitting resumes at the same step;
  * it shows on a fresh data root and after Settings, "Run setup again", never for an existing install (plugins/onboarding/state.ts).
  */
 export function Onboarding() {
@@ -77,6 +78,7 @@ export function Onboarding() {
         {step === 'welcome' && <Welcome onNext={() => next()} />}
         {step === 'model' && <Connect onNext={() => next()} onLater={() => next(true)} />}
         {step === 'browser' && <BringBrowser onNext={() => next()} />}
+        {step === 'apps' && <ConnectApps onNext={() => next()} onLater={() => next(true)} onOpenApp={(id) => { setShown(false); navigate(`connect:${id}`) }} />}
         {step === 'bot' && <MeetBot bot={main} onDone={finish} />}
       </main>
     </div>

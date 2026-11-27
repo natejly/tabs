@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { postConnectCard, SHOWN } from './plugins/core/connect.js'
 import { addTrustedSite } from './trusted.js'
 import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
@@ -194,6 +195,8 @@ class Guard {
   stuck = new StuckTracker()
   denied = 0
   consecutiveDenied = 0
+  /** Approval cards that expired unanswered in an unattended run (not denials, but capped). */
+  expiredCards = 0
   wrotePlan = false
   /** Failed calls: run total, and per tool (one flaky tool must not use up the budget of unrelated ones). */
   toolFails = 0
@@ -254,6 +257,11 @@ export interface ConversationOpts {
   source?: Initiator
   /** Why-you're-seeing-this for proactive output. */
   why?: string
+  /** What an unattended run was started to do (the routine's instruction, another Bot's message, a worker's brief), and who wrote it. Only what stored state establishes is `owner`; the Auto check gets it as data. */
+  task?: string
+  taskAuthor?: 'owner' | 'bot'
+  /** The transcript's owner messages are the context this run came from (a worker started in an owner turn), so the Auto check may read them. */
+  ownerContext?: boolean
   /** The reply is a normal assistant message: no Subagent badge, not held (a subagent handing its result back). */
   plain?: boolean
   /** Restrict to these client tools (heartbeat). */
@@ -288,6 +296,9 @@ export interface ConversationOpts {
 /** A streamed tool input past this is no longer forwarded (the finished call still runs on all of it). */
 const MAX_STREAM_INPUT = 400 * 1024
 /** Per-block streaming of text/thinking into throttled transcript upserts. */
+/** Unattended runs stop after this many approval cards expire unanswered. */
+const MAX_EXPIRED_CARDS = 5
+
 /** What a tool call gets while the Bot's `planMode` is on and the tool is not read-only. */
 export const PLAN_REFUSAL = 'Plan mode: read-only until the owner taps Build'
 
@@ -486,7 +497,7 @@ export class Loop {
   private changed(agentId: string): void { const a = this.ctx.agents.get(agentId); if (a) this.ctx.hub.publish('agent', a) }
 
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
-  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[]; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
+  async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
     const { ctx } = this
     const driver = ctx.plugins.threadDriver(req.agentId)
     if (driver) return driver.threads!.send(ctx, req)
@@ -546,7 +557,7 @@ export class Loop {
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
@@ -944,7 +955,7 @@ export class Loop {
    * A fresh one-shot session for a triggered routine: never the Bot's main session, never queued, no user_message.
    * Quiet (no assistant text, no status change); the owner hears about it only through the `extraTools` it is given.
    */
-  async runIsolated(o: { agent: Agent; text: string; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[]; /** Gets the actions whose approval card expired unanswered during the run (plugins can't reach approvals). */ onExpired?: (labels: string[]) => void }): Promise<string> {
+  async runIsolated(o: { agent: Agent; text: string; /** The routine's own instruction (without the run's payload), for the Auto check. */ task?: string; taskAuthor?: 'owner' | 'bot'; wrapAs: string; why: string; routine: { id: string; runId: string }; tools?: ToolDef[]; /** Gets the actions whose approval card expired unanswered during the run (plugins can't reach approvals). */ onExpired?: (labels: string[]) => void }): Promise<string> {
     const { ctx } = this
     const scope = `rt:${o.routine.id}` // hidden transcript scope for this routine's tool cards
     const sid = `${scope}:${o.routine.runId}`
@@ -954,7 +965,7 @@ export class Loop {
     try {
       return await this.runConversation({
         t: { agent: o.agent, tAgentId: scope, tSessionId: scope, mSessionId: sid },
-        signal: ac.signal, quiet: true, source: 'routine', why: o.why, untrusted: true, routine: o.routine, extraTools: o.tools, child: false,
+        signal: ac.signal, quiet: true, source: 'routine', why: o.why, untrusted: true, routine: o.routine, extraTools: o.tools, child: false, ...(o.task ? { task: o.task, taskAuthor: o.taskAuthor ?? 'bot' } : {}), // the routines plugin states who last wrote the prompt; anything unstated is a Bot's
       })
     } finally {
       o.onExpired?.(ctx.approvals.takeExpired(sid))
@@ -1242,7 +1253,7 @@ export class Loop {
         if (att) native = { at: ctx.msgs.load(t.mSessionId).length - 1, content: [...head, ...att.native, ...tail] }
       } else if (ctx.msgs.last(t.mSessionId)?.role !== 'user' && !ctx.approvals.replayFor(t.mSessionId)) return '' // an approved call to replay has no user turn last
       // H10/P5: routine payloads are untrusted data; a message from a tainted Bot turn carries its sources over.
-      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
+      const out = await this.runConversation({ t, signal, source, native, untrusted: source === 'routine', inheritSources: m?.inheritSources, chain: m?.from?.hop, noteItems, messageId: m?.messageId, mentions: m?.mentions, ...(source !== 'user' && m?.text ? { task: m.text.slice(0, 2000), taskAuthor: 'bot' as const } : {}), ...(!m || m.keepPlan ? { continuePlan: true } : {}), ...o, ...(system ? { system, hint } : {}) })
       if (m && source === 'user' && t.mSessionId === t.agent.currentSessionId) this.rememberThread(t, m.text, out)
       // A4: a turn that ended on its own leaves no plan to "resume" at the next boot (this session's only; a side turn must not drop the main turn's).
       if (!signal.aborted && loadCheckpoint(ctx.db, t.agent.id)?.sessionId === t.mSessionId) clearCheckpoint(ctx.db, t.agent.id)
@@ -1411,6 +1422,8 @@ export class Loop {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
     o.t = { ...o.t, agent: unattendedAgent(ctx, o.t.agent, o.source ?? 'user') } // a plan/OpenCode Bot's background runs use the Background model
+    // A Bot left in Plan mode: its routines and wakes are not a planning chat, so they get its normal tools (the owner's turns and workers stay read-only).
+    if ((o.source ?? 'user') !== 'user' && !o.child && o.t.agent.planMode) o.t = { ...o.t, agent: { ...o.t.agent, planMode: undefined } }
     const { t, signal } = o
     const quiet = o.quiet ?? false
     const source = o.source ?? 'user'
@@ -1421,6 +1434,7 @@ export class Loop {
     const pro = !o.plain && !quiet && source !== 'user' && source !== 'agent' && source !== 'heartbeat' && !o.hold ? { source: source as ProactiveSource, why: o.why ?? (source === 'routine' ? 'A routine ran' : 'A background task finished') } : undefined
     const turn: TurnState = {
       quiet, source, startedAt: Date.now(), why: pro?.why ?? o.why, ...(o.chain ? { chain: o.chain } : {}),
+      ...(o.task ? { task: o.task, taskAuthor: o.taskAuthor ?? 'bot' } : {}), ownerContext: !!o.ownerContext,
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     // Persisted per session (kv) so a restart does not clear it; a New chat has a new session id.
@@ -1724,6 +1738,12 @@ export class Loop {
       }
       if (uses.some((u) => u.name === LOAD_TOOLS_NAME || (snap.local && u.name === LOCAL_SEARCH_NAME))) snap = this.snapshotFor(t.agent, t.mSessionId, { child: o.child, only: o.tools, extra: o.extraTools }) // loaded namespaces join the list after the cache breakpoint
 
+      // An unanswered card is not a denial, so a run cannot be stopped by them as such; but each one waits out its whole expiry, so cap them.
+      // ponytail: a flat count; per-rule dedupe already covers routines and heartbeats (approvals `expired`), this bounds task and agent runs.
+      if (source !== 'user' && guard.expiredCards >= MAX_EXPIRED_CARDS && !signal.aborted) {
+        end.reason = 'denials_stop'
+        return this.halt(o, `This ${source === 'routine' ? 'routine' : 'background run'} stopped because ${guard.expiredCards} approval cards went unanswered, so the rest didn't run. Approve it next time or tell the Bot how to proceed.`, 'denials_stop', { expired: guard.expiredCards }, finalText)
+      }
       // H3: 3 consecutive / 10 total denials (unattended runs: 3 in total, E23) stop the run.
       if ((guard.consecutiveDenied >= 3 || guard.denied >= (source === 'user' ? 10 : 3)) && !signal.aborted) {
         end.reason = 'denials_stop'
@@ -1839,8 +1859,9 @@ export class Loop {
       return { type: 'tool_result', tool_use_id: u.id, content: images.length && !isError && !bridged ? [{ type: 'text', text }, ...images] : text, ...(isError ? { is_error: true } : {}) }
     }
     // Hard gate (also for bridged and subagent calls, which share this path): a Bot in plan mode may only call read-only tools.
+    // Owner turns and workers only: a Bot left in Plan mode must not silently refuse its own routines' writes.
     if (!def?.readOnly) {
-      if ((ctx.agents.get(t.agent.id) ?? t.agent).planMode) return finish('error', PLAN_REFUSAL, true)
+      if ((source === 'user' || o.child) && (ctx.agents.get(t.agent.id) ?? t.agent).planMode) return finish('error', PLAN_REFUSAL, true)
     }
     if (policy === 'block' && def) return finish('error', `${u.name} is blocked by the owner's settings.`, true)
     if (!def && snap.unloaded.has(u.name)) return finish('error', `${u.name} is not loaded yet. Call tool_search {query} to load it, then call it again.`, true)
@@ -1848,7 +1869,11 @@ export class Loop {
     // A tool of an enabled app that needs reconnecting is missing from the list; say that, not "not enabled".
     if (!def) {
       const down = ctx.plugins.idsFor(t.agent).flatMap((id) => { const m = ctx.plugins.get(id); return m && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name) ? [{ m, st: ctx.plugins.status(m) }] : [] }).find((x) => x.st.state !== 'ready')
-      if (down) return finish('error', `${u.name} is unavailable right now: ${down.st.state === 'needs_connection' ? ctx.plugins.connectNote(down.m, down.st.hint) : `${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'})`}. It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
+      if (down?.st.state === 'needs_connection') {
+        const card = source === 'user' ? (postConnectCard(ctx, t, down.m), true) : false // one card per chat and app, a repeat refreshes it; nothing unprompted from a routine or heartbeat
+        return finish('error', `${u.name} is unavailable right now: ${card ? `${down.m.name} needs connecting. It is still enabled for you, so do not say it was disabled. ${SHOWN(down.m.name)}` : ctx.plugins.connectNote(down.m, down.st.hint)}. This is not a permission denial.`, true)
+      }
+      if (down) return finish('error', `${u.name} is unavailable right now: ${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'}). It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
     }
     if (!def) {
       const hidden = ctx.plugins.activeFor(t.agent).flatMap((m) => (Array.isArray(m.tools) ? m.tools : [])).find((d) => d.name === u.name && d.when?.(ctx, t.agent, t.mSessionId) === false)
@@ -1950,9 +1975,12 @@ export class Loop {
           const skip = standing || taskGranted || !autoVet && (!askAnyway && source === 'user' && !o.child && !def.vault && mode !== 'blocked' && !!def.skipApproval?.(input, { ctx, t, tainted, turn })
             || (macChat && !gd.force && !askAnyway && ctx.approvals.macAllowed(t.mSessionId)))
           if (skip) ctx.audit.log('approval_skipped', t.agent.id, { tool: u.name, input: redactValue(redacted), ...(standing ? { reason: 'standing' } : taskGranted ? { reason: 'task-grant' } : {}) })
+          // Auto may vet a forced card when nobody is present only if nothing the owner set or the kernel floors forced it: not a danger-list hit, an Ask the owner chose, a floor, a destructive or irreversible call.
+          const ownerRule = !!hit || (policy === 'ask' && !!ctx.settings.get().toolPolicy[u.name])
+          const autoForced = !ownerRule && !floor && !destructive && !hard && mode !== 'blocked'
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ...(autoVet ? { autoOnly: true } : {}),
+            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ownerRule, autoForced, task: turn.task, taskAuthor: turn.taskAuthor, ownerContext: turn.ownerContext, turnTainted: !!(turn.tainted || turn.chatPrior), ...(autoVet ? { autoOnly: true } : {}),
             skip: skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
@@ -1963,6 +1991,11 @@ export class Loop {
             // 'cancelled' leaves guard.denied alone, so two instant retries can't halt the run before it reports.
             if (!g.ok && g.repeat) return finish('cancelled', g.reason, true, JSON.stringify({ denied: true, reason: 'already asked in this run and nobody answered, so it did not run and no new card was shown. Do not retry it; finish your other steps. The owner can see it was skipped.' }))
             // E23: nobody is there to answer an unattended run's card; the model gets a denial it can read and the run goes on (the third one halts it).
+            // An unanswered card is not the owner saying no: it does not count toward the stop. The model is still told it did not run.
+            if (!g.ok && source !== 'user' && !signal.aborted && !g.steered && g.reason === EXPIRED_REASON) {
+              guard.expiredCards++
+              return finish('cancelled', g.reason, true, JSON.stringify({ denied: false, expired: true, reason: 'nobody answered the approval card in time, so this did not run. Do not retry it or work around it; carry on with your other steps and say in your report that it was skipped.' }))
+            }
             if (!g.ok && source !== 'user' && !signal.aborted && !g.steered) return finish('denied', g.reason, true, JSON.stringify({ denied: true, reason: 'nobody can approve this; do not retry or work around it' }))
             if (!g.ok) return finish(signal.aborted || g.steered || g.reason === EXPIRED_REASON ? 'cancelled' : 'denied', g.reason, true) // a steered card is the owner changing course and an expired one was never answered: neither is a denial toward the stop
             authorizedBy = g.authorizedBy

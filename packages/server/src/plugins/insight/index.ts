@@ -46,11 +46,13 @@ export async function weekly(ctx: Ctx, now = new Date()): Promise<boolean> {
   const key = day(due.getTime())
   if (due.getTime() <= Number(kvGet(ctx.db, 'insight.installedAt') ?? 0) || kvGet(ctx.db, 'insight.lastReport') === key) return false
   const input = reportInput(ctx, due.getTime(), 7)
-  const { main, entryId, file } = saveReport(ctx, buildReport(input), due.getTime(), true)
-  kvSet(ctx.db, 'insight.lastReport', key)
   const n = input.turns.filter((t) => t.endedAt >= due.getTime() - 7 * 86_400_000 && t.endedAt < due.getTime()).length
+  kvSet(ctx.db, 'insight.lastReport', key)
+  if (!n) return false // a week with no turns has nothing to report
+  const { main, entryId, file } = saveReport(ctx, buildReport(input), due.getTime(), true)
+  // the file card is the card; `carded` stops a second notice card for the same report
   ctx.inbox.publish({
-    id: `insight:report:${key}`, pluginId: 'insight', agentId: main.id, kind: 'result', title: 'Weekly friction report',
+    id: `insight:report:${key}`, pluginId: 'insight', agentId: main.id, kind: 'result', carded: true, title: 'Weekly friction report',
     summary: `${n} working turn${n === 1 ? '' : 's'} last week. Saved as ${file.name}.`, actionable: false, href: `chat/${main.id}?entry=${entryId}`,
   })
   prune(ctx, now.getTime())

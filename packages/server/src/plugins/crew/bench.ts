@@ -1,5 +1,6 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
+import { denyNonApp } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'
@@ -73,6 +74,7 @@ export function benchRoutes(app: Hono, ctx: Ctx): void {
     return c.json(setArchived(ctx, c.req.param('id'), archived))
   })
   app.post('/api/agents/:id/merge', async (c) => {
+    const no = denyNonApp(c); if (no) return no // moves files, routines and memories, then archives the source
     const { into } = z.object({ into: z.string().min(1).max(100) }).parse(await c.req.json())
     return c.json(mergeBot(ctx, c.req.param('id'), into))
   })

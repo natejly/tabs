@@ -42,6 +42,8 @@ export const calSignal = (e: GEv, start: number, end: number): Signal => {
 
 /** Everything that reaches Google; tests replace these. A failing source is logged and skipped. Reads only. */
 export const sources = {
+  /** Is there any account to read? With none, a sweep has nothing to do and must not wake. */
+  readable(ctx: Ctx, agentId: string): boolean { return safe(() => pickReadable(ctx, agentId, 'gmail').length + pickReadable(ctx, agentId, 'calendar').length > 0, false) },
   /** Last 14 days of inbox threads, newest message of each. */
   async gmail(ctx: Ctx, agentId: string, _now: number): Promise<Signal[]> {
     const out: Signal[] = []
@@ -142,7 +144,7 @@ const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
   const cfg = getConfig(ctx)
   const main = mainOf(ctx)
-  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx)) return 0
+  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx) || !sources.readable(ctx, main.id)) return 0
   running.add(ctx)
   try {
     kvSet(ctx.db, 'proactive:lastSweep', String(now))
@@ -188,7 +190,7 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
 export function sweepDue(ctx: Ctx, now: number): boolean {
   const cfg = getConfig(ctx)
   const main = mainOf(ctx)
-  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx)) return false
+  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx) || !sources.readable(ctx, main.id)) return false
   if (!inActiveHours(new Date(now), ctx.settings.timezone(), proactivityOf(main).activeHours)) return false
   const last = num(ctx, 'proactive:lastSweep'), owner = num(ctx, 'proactive:lastOwner')
   if (now - last >= cfg.everyHours * HOUR) return true

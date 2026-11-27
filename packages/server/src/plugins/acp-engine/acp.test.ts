@@ -821,7 +821,7 @@ t('browser: session/new carries only our server; the call shows the ACP card the
   assert.equal(br.gates(), 2, 'the ACP card and the handler card')
   assert.ok(notes(x, id).some((n) => /Waiting for approval: mcp__acp__boathouse_browser/.test(n)), notes(x, id).join('\n'))
   assert.deepEqual(answers(), ['ao'], 'only the one-time allow is ever answered')
-  assert.ok(log().some((l) => /Welcome/.test(l.mcpResult ?? '') && !l.isError), JSON.stringify(log().filter((l) => l.mcpResult || l.mcpFailed)))
+  assert.ok(log().some((l) => /Loaded\. Call read_page/.test(l.mcpResult ?? '') && !l.isError), JSON.stringify(log().filter((l) => l.mcpResult || l.mcpFailed)))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: not in argv, the agent's own environment, the transcript, the events or the stderr tail
@@ -871,13 +871,13 @@ t('browser: an agent that does not advertise HTTP MCP gets no server, its sessio
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')), 'our handler never ran')
 }, { FAKE_ACP_NOHTTP: '1' })
 
-t('browser: with no live host (browser off for the Bot) there is no server and the call is the normal card', async (x) => {
+t('browser: with the browser off for the Bot the host serves only the orchestration tools, and a browser call is the normal card', async (x) => {
   const br = browser(x)
   x.ctx.agents.update(x.agentId, { plugins: (x.ctx.agents.get(x.agentId)!.plugins ?? []).filter((p) => p !== B.ID) })
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
   await x.approve(id, false)
   await idle(x, id)
-  assert.deepEqual(given(), [])
+  assert.deepEqual(given().map((m) => m.name), ['boathouse']) // the session's own orchestration host (delegate.ts); no browser tool behind it
   assert.deepEqual(answers(), ['ro'])
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 })
