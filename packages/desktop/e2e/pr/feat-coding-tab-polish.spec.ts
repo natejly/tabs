@@ -27,7 +27,7 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   const agent = await call('POST', '/api/agents', { name: 'Kite' })
   await boot()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Kite')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Kite"]')

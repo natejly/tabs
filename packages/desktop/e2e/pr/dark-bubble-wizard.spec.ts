@@ -19,7 +19,7 @@ const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((
 const css = (el: Locator, prop: 'color' | 'backgroundColor') => el.first().evaluate((e, p) => getComputedStyle(e)[p as 'color'], prop)
 
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer, or the text lands in the old one

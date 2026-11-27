@@ -7,7 +7,7 @@ const css = (page: import('@playwright/test').Page, sel: string, props: string[]
 test('halted banner overlays and shifts nothing; Resume is a 32px r8 primary', async ({ page, env }) => {
   const top = () => page.locator('.composer').first().evaluate((e) => Math.round(e.getBoundingClientRect().top))
   const before = await top()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('stop all')
   await page.getByRole('option', { name: /^Stop all\b/ }).first().click()
   const banner = page.locator('.halted-banner')
@@ -46,7 +46,7 @@ test('model picker: bounded, above the composer, plain words, Esc closes', async
 
 test('dialog 16 / 24 / widths, menu 16 / 8 / 32 / 8, control radius 8, segmented never wraps', async ({ page }) => {
   // dialog: New crew (Modal, size md)
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()

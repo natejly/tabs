@@ -49,19 +49,38 @@ test('close lands on the most recent item; closing the last hides the Stage', ()
   assert.equal(s.items.length, 0)
 })
 
-test('hide keeps the items; focus shows again; step wraps; recent goes to the one before', () => {
+test('hide keeps the items; focus shows again', () => {
   let s = run([open(f('1')), open(f('2')), open(f('3')), { t: 'hide' }])
   assert.equal(s.shown, false)
   assert.equal(s.items.length, 3)
-  s = run([{ t: 'step', dir: 1 }], s)
+  s = run([{ t: 'focus', id: 'file:1' }], s)
   assert.equal(s.shown, true)
-  assert.equal(s.current, 'file:1') // 3 was current, wraps to 1
-  s = run([{ t: 'step', dir: -1 }], s)
-  assert.equal(s.current, 'file:3')
-  s = run([{ t: 'recent' }], s)
   assert.equal(s.current, 'file:1')
-  s = run([{ t: 'recent' }], s)
-  assert.equal(s.current, 'file:3')
+})
+
+test('reopen brings back the newest closed tab of this Bot, in front, and shows a hidden Stage', () => {
+  const g = (n: string, botId = 'a'): OpenItem => ({ ...f(n), botId })
+  let s = run([open(g('1')), open(g('2')), open(g('3', 'b')), { t: 'close', id: 'file:2' }, { t: 'close', id: 'file:3' }, { t: 'close', id: 'file:1' }])
+  assert.equal(s.shown, false)
+  assert.deepEqual(s.closed.map((i) => i.id), ['file:1', 'file:3', 'file:2'])
+  s = run([{ t: 'reopen', own: (i) => i.botId === 'a' }], s)
+  assert.equal(s.current, 'file:1'); assert.equal(s.shown, true)
+  s = run([{ t: 'reopen', own: (i) => i.botId === 'a' }], s)
+  assert.equal(s.current, 'file:2')
+  assert.deepEqual(s.closed.map((i) => i.id), ['file:3'], 'the other Bot\'s tab stays in the stack')
+  assert.equal(run([{ t: 'reopen', own: (i) => i.botId === 'a' }], s), s, 'nothing of this Bot left: unchanged')
+})
+
+test('closed stack: capped at 10, a blank New tab and the Bot\'s own pages are never kept', () => {
+  const many = Array.from({ length: 12 }, (_, n) => f(String(n)))
+  let s = run(many.map((m) => open(m)))
+  s = run(many.map((_, n) => ({ t: 'close' as const, id: `file:${n}` })), s)
+  assert.equal(s.closed.length, 10)
+  assert.equal(s.closed[0]!.id, 'file:11')
+  const blank: OpenItem = { kind: 'newtab', ref: 'x', botId: 'a', title: 'New tab' }
+  const bw: OpenItem = { kind: 'botweb', ref: 'y', botId: 'a', title: 'Page' }
+  s = run([open(blank), open(bw), { t: 'close', id: 'newtab:x' }, { t: 'close', id: 'botweb:y' }])
+  assert.deepEqual(s.closed, [])
 })
 
 test('replace swaps a blank item in place, or focuses the one that already exists', () => {

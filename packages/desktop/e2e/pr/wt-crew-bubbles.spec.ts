@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 const out = shotPath('settings3-qa', 'after')
 
 test('crew chat: dots only during streaming, sender name on the first bubble and avatar on the first', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator('.rail-folder').first().click()
   await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()

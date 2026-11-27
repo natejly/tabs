@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 
 // Attached documents render as compact cards (160-220px) that sit side by side, open on click, and keep a keyboard-reachable open button.
 test('attachment cards are compact, side by side, and open the document', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 01"]') // a Main chat (#828) is already open: wait for Bot 01's own composer

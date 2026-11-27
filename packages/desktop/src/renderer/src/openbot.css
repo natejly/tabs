@@ -128,7 +128,7 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-
 button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
 
 /* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
-html[data-rail-hidden] .rail, html[data-stage-full]:not([data-rail-peek]) .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
+html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
 @property --rail-live-w { syntax: '<length>'; inherits: true; initial-value: 76px; }
 /* The window row's columns follow the sidebar: the same duration and easing as .rail's width, from the same variable (drags never set data-rail-anim, so they track the pointer 1:1). */
 html[data-rail-anim] { transition: --rail-live-w var(--dur-hover) var(--ease-out); }
@@ -137,7 +137,7 @@ html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover
 html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
 html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
-html[data-rail-hidden], html[data-stage-full]:not([data-rail-peek]) { --rail-live-w: 0px !important; }
+html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
 .window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 calc(var(--s-2) + 1px) 0 calc(var(--rail-live-w) + var(--s-2) + 1px); display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }

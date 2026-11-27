@@ -19,7 +19,7 @@ test('Settings buttons are Button: 32px, radius 8, one focus outline', async ({ 
 })
 
 test('Bot editor dialog footer buttons', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('New bot')
   await page.getByRole('option', { name: /New bot/i }).first().click()
   const dlg = page.getByRole('dialog')

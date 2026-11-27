@@ -355,7 +355,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   const toggle = (
     <Tip label={`${detailsOpen ? 'Hide' : 'Show'} details`}>
-      <Button type="button" data-shortcut="details" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}`}>
+      <Button type="button" data-shortcut="stage" aria-label={detailsOpen ? 'Hide details' : 'Show details'} aria-pressed={detailsOpen} onClick={toggleDetails} variant="ghost" className={`icon${detailsOpen ? ' on' : ''}`}>
         <Icon name="panel" />
       </Button>
     </Tip>

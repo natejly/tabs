@@ -11,7 +11,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ page, env }) => { writeFileSync(env.fakeScript, before); await page.emulateMedia({ reducedMotion: null }) })
 
 test('the in-chat status text shimmers with a neutral band, and is static text under reduced motion', async ({ page, theme }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('shimmer hold'); await box.press('Enter')
   const line = page.locator('.typing-row .activity-line.shimmer')

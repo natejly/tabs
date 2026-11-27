@@ -15,7 +15,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(({ env }) => writeFileSync(env.fakeScript, before))
 
 async function ask(page: Page, bot: string, text: string) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   await expect(box).toBeVisible()
   await box.fill(text); await box.press('Enter')

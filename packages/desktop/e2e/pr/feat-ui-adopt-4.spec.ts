@@ -3,7 +3,7 @@ import { test, expect } from '../fixtures'
 // Step 4: the ⌘N Omnibox is a bare Dialog: focus trapped and returned, page inert and scroll-locked, Escape closes. Screenshots go to qa-shots/ui-adopt-4.
 test('Omnibox opens as a Dialog, filters, closes on Escape and returns focus', async ({ page }) => {
   await page.locator('.rail-bot').first().focus()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   const dlg = page.getByRole('dialog', { name: 'Open anything' })
   await expect(dlg).toBeVisible()
   await expect(dlg).toHaveClass(/palette/)
