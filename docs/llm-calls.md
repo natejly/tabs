@@ -188,7 +188,7 @@ Everything else is API key (or local, free) only. That covers embeddings (#23, #
 ### 3. Heartbeat turn
 
 - **Where:** `heartbeat.ts:146`, a read-only `runConversation` with effort low.
-- **Model:** the full Bot model. It is not downgraded to lowModel, except for a Claude plan or OpenCode Bot: those models only run attended chats, so `unattendedAgent` (`providers/background.ts`) swaps the run to the Background model when the owner has picked one. With no pick (Automatic) the plan client throws `NeedsUnattendedModel` and the UI asks for a Background model. The same swap applies to routines and wakes. The plan clients accept only the sources `user`, `task` and `triage` for turns (`ATTENDED`).
+- **Model:** the full Bot model. It is not downgraded to lowModel, except for an OpenCode Bot: OpenCode only runs attended chats (`user`, `task`, `triage`), so `unattendedAgent` (`providers/background.ts`) swaps the run to the Background model when the owner has picked one; with no pick (Automatic) the client throws `NeedsUnattendedModel` and the UI asks for a Background model. The same swap applies to routines and wakes. The Claude plan runs every source, background included (it counts against the plan's usage). Background sources get their own CLI process, separate from the owner's chat process (`keyOf` in `claude-plan/client.ts`). If the plan hits its usage limit during a background run (before any output), `claude.ts` retries once on the Background model, else the owner's fallback model; with neither set, the run fails and the routine reports it.
 - **Gate:** the optional quick-check gate (`decisionsGate`) is listed under quick checks.
 
 ### 4. Prompt-cache prewarm
