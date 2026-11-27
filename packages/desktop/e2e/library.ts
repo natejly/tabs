@@ -6,11 +6,11 @@ export async function openLibraryTab(page: Page, bot: string): Promise<Locator> 
   await page.keyboard.press('ControlOrMeta+n')
   await page.locator('.palette input').fill(bot)
   await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await expect(page.locator('.composer textarea')).toBeAttached() // a small window shows the Stage over the chat
   await page.getByRole('button', { name: 'Library', exact: true }).click()
-  const grid = page.getByRole('region', { name: 'Library files' }).locator('.lib-grid').first()
-  await expect(grid).toBeVisible()
-  return grid
+  const pane = page.getByRole('region', { name: 'Library files' })
+  await expect(pane).toBeVisible()
+  return pane
 }
 
 /** Open a file from the Bot's Library tab (double-click its card). The file opens as a workbench tab pane (a group named "<Bot> file", since the viewer left the Bot panel); returns that pane. */

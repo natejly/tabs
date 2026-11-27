@@ -71,16 +71,18 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
   if (ql && at >= 0) qlLast.current = at
   useEffect(() => { if (ql && at < 0 && page) setQl(null) }, [ql, at, page]) // the last file was deleted or filtered out
   const wasOpen = useRef(false)
+  const opened = useRef(false) // Quick Look closed because the item opened: focus belongs to the new tab
   useEffect(() => { // closing returns focus to the tile you were on
     if (ql) { wasOpen.current = true; return }
     if (!wasOpen.current) return
     wasOpen.current = false
+    if (opened.current) { opened.current = false; return }
     const k = list[qlLast.current] ? qlKey(list[qlLast.current]!) : ''
     ;(document.querySelector<HTMLElement>(`[data-lib-key="${CSS.escape(k)}"]`) ?? document.querySelector<HTMLElement>('.lib-grid [data-lib-key]'))?.focus()
   }, [ql]) // eslint-disable-line react-hooks/exhaustive-deps
   const open = (i: LibraryItem) => {
     const p = panelItemOf(i)
-    if (p) { setQl(null); openTab(p, i.agentId ?? agent.id) }
+    if (p) { opened.current = true; setQl(null); openTab(p, i.agentId ?? agent.id) }
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: qlKey(i), at: from }); else open(i) }
@@ -165,12 +167,12 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
           <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
             {page.items.map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} />)}
           </ul>
-        ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Upload one or drop it here.'} />}
+        ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
         {!term && cat === 'all' && emptyDirs.length > 0 && (
           <ul className="lib-grid lib-folders" aria-label="Empty folders">
             {emptyDirs.map((path) => (
               <li key={path} className="lib-card lib-folder">
-                <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name truncate" title={path}>{path}</span></span><span className="lib-card-src">Empty</span></span>
+                <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name truncate" title={path}>{path}</span></span><span className="lib-card-src">Empty folder</span></span>
                 <Button type="button" variant="ghost" size="sm" aria-label={`Remove folder ${path}`} tip="Remove folder" className="icon lib-folder-rm" onClick={() => void api.deleteFolder(agent.id, path).then(loadDirs).catch((e) => setErr(e))}><Icon name="x" size={14} /></Button>
               </li>
             ))}
@@ -186,7 +188,7 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
         </>}>
           <form onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
             <input className="input" autoFocus aria-label="New folder name" aria-invalid={!!nameErr || undefined} placeholder="Folder name (a/b makes nested folders)" value={folderName} onChange={(e) => { setFolderName(e.target.value); setFolderErr('') }} />
-            {nameErr && <p className="error-text lib-folder-err" role="alert">{nameErr}</p>}
+            {nameErr && <p id="folder-err" className="error-text lib-folder-err" role="alert">{nameErr}</p>}
           </form>
         </Modal>
       )}

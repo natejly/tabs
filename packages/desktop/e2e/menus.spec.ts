@@ -121,7 +121,7 @@ test.describe('right-click menus', () => {
 
   test('task and routine row menus', async ({ page }) => {
     await go(page, 'Routines')
-    await expect(page.getByRole('heading', { name: 'Routines' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Routines' }).first()).toBeVisible()
   })
 })
 

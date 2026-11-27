@@ -18,7 +18,7 @@ test('rail names: Library and Search, never Files or More', async ({ page }) => 
   await expect(page.locator('.rail').getByRole('button', { name: 'Files', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail').getByRole('button', { name: 'More', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Library', exact: true }).click()
-  await expect(page.getByRole('main', { name: 'Library' })).toBeVisible()
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1) // the Library is a tab, not a page
 })
 
 test('active rail tile: a soft Bot-tinted square, no ring, glow or bar', async ({ page }) => {
