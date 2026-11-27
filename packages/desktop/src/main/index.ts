@@ -28,6 +28,7 @@ import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
 import { lifecycle } from './state'
 import { createTray } from './tray'
+import { applyActivationPolicy } from './activation'
 import { startUpdater } from './updater'
 import { createWindow, lockDownSession } from './window'
 import { disableDnsPrefetch, installPreviewGuard } from './preview'
@@ -70,7 +71,10 @@ app.setAboutPanelOptions({ applicationName: 'Tabs', credits: 'Everything is a ta
 const e2e = process.env.BOATHOUSE_E2E === '1'
 
 // Smoke and e2e set this so the window never becomes the key window.
-if (process.env.BOATHOUSE_NO_FOCUS && process.platform === 'darwin') app.setActivationPolicy('accessory')
+applyActivationPolicy(app, process.env, process.platform)
+// Re-assert after ready and whenever a window appears (overlay/quick-entry/helpers): anything that transforms the process to a UIElement drops the menu bar name and Cmd+Tab entry.
+void app.whenReady().then(() => applyActivationPolicy(app, process.env, process.platform))
+app.on('browser-window-created', () => setTimeout(() => applyActivationPolicy(app, process.env, process.platform), 0)) // deferred: the transform happens after the window is created
 
 let mainWindow: BrowserWindow | null = null
 const quick = createQuickEntry()
