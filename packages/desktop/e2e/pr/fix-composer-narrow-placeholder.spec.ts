@@ -84,10 +84,10 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
   for (const name of ['Attach files']) await composer.getByRole('button', { name }).click({ trial: true })
   await page.locator(".composer-meta .mode-label:visible").first().click({ trial: true }) // the mode chip, or the "…" it folds into at this width
   await picker.click({ trial: true })
-  await composer.locator('button.send').click({ trial: true })
 
   // typed text wraps by words, not letters
   await area.fill('alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima')
+  await composer.locator('button.send').click({ trial: true }) // Send is disabled while the field is empty, so it is only clickable once something is typed
   await shot('typed')
   const lines = await area.evaluate((el) => {
     const t = el as HTMLTextAreaElement
@@ -105,25 +105,32 @@ test('a 40+ character Bot name keeps the placeholder on one line', async ({ page
   // a long model id: the select clips, the control row must still hold
   const m = await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'anthropic:claude-opus-4-1-20250805-with-an-extremely-long-model-identifier' }) })
   expect(m.ok).toBe(true)
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await showPanel(page)
-  await narrowest(page)
-  const area = page.locator('.composer').getByLabel('Message', { exact: true })
-  await expect(area).toHaveAttribute('placeholder', new RegExp(name.slice(0, 20)))
-  const a = await boxOf(area)
-  expect(a.height, 'one line even with a long name').toBeLessThan(48)
-  expect(a.width).toBeGreaterThan(120)
-  const composer = page.locator('.composer')
-  expect((await boxOf(composer)).height, 'long name keeps two rows').toBeLessThan(130)
-  const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
-  const wrap = await boxOf(page.locator('.composer-wrap'))
-  const pb = await boxOf(picker)
-  expect(pb.height, 'the picker stays one line').toBeLessThan(48)
-  expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
-  expect(pb.x + pb.width, 'a long model id clips inside the wrap').toBeLessThanOrEqual(wrap.x + wrap.width + 0.5)
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-longname.png` })
+  try {
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.locator('.palette input').fill(name)
+    await page.keyboard.press('Enter')
+    await showPanel(page)
+    await narrowest(page)
+    const area = page.locator('.composer').getByLabel('Message', { exact: true })
+    await expect(area).toHaveAttribute('placeholder', new RegExp(name.slice(0, 20)))
+    const a = await boxOf(area)
+    expect(a.height, 'one line even with a long name').toBeLessThan(48)
+    expect(a.width).toBeGreaterThan(120)
+    const composer = page.locator('.composer')
+    expect((await boxOf(composer)).height, 'long name keeps two rows').toBeLessThan(130)
+    const picker = page.locator('.composer-meta').getByRole('button', { name: /^Model: / }) // the Model button sits next to the mode picker (#929); there is no Model and plan group
+    const wrap = await boxOf(page.locator('.composer-wrap'))
+    const pb = await boxOf(picker)
+    expect(pb.height, 'the picker stays one line').toBeLessThan(48)
+    expect(pb.x, 'picker inside left').toBeGreaterThanOrEqual(wrap.x - 0.5)
+    expect(pb.x + pb.width, 'a long model id clips inside the wrap').toBeLessThanOrEqual(wrap.x + wrap.width + 0.5)
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/${testInfo.project.name}-longname.png` })
+  } finally {
+    // Leave the Bot before it goes: deleted while open, the chat keeps asking the server for it and the 404s land in the next spec's console check.
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter')
+    await expect(page.locator('.composer').getByLabel('Message', { exact: true })).toHaveAttribute('placeholder', /Bot 01/)
+    await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: `Bearer ${env.token}` } })
+  }
 })

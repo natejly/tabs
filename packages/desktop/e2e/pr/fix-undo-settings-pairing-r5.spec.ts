@@ -1,6 +1,7 @@
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
+import { openStagePanel } from '../stage'
 
 // Friction r5 #3 (delete and undo), #6 (Settings order), #7 (phone pairing), plus the add-provider form P3s.
 // Screenshots: set UNDO_R5_SHOTS=<dir>. Nothing here reaches a real network: Tailscale is an IPC stub, and the custom provider points at a closed loopback port.
@@ -22,8 +23,8 @@ test('routine delete is immediate, shows Undo, and Undo brings it back', async (
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 02"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 02' })).toBeVisible()
-  await page.keyboard.press('Meta+i')
-  await page.getByRole('button', { name: 'More for Undo me r5', exact: true }).click()
+  const pane = await openStagePanel(page, 'Details') // ⌘I only shows the Stage (a New tab on a fresh Bot); Details is ⌘⇧I
+  await pane.getByRole('button', { name: 'More for Undo me r5', exact: true }).first().click() // Details embeds Bot settings (#1230): the routine row can show twice
   await page.getByRole('menuitem', { name: 'Delete' }).click()
   await expect(page.getByRole('alertdialog')).toHaveCount(0) // no confirm: the Undo is the safety net
   await expect.poll(names).toBe(0)

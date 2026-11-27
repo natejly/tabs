@@ -1,7 +1,7 @@
 import http from 'node:http'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { gotoUrl } from '../stage'
+import { gotoUrl, openBotChipMenu } from '../stage'
 
 // The web tab's toolbar row is Chrome-like: back, forward, reload, the omnibox pill, then one agent button (Ask / driving). The New tab page draws the same pill.
 // Local fixtures only; a search never leaves the machine (the webview's loadURL is stubbed to record the address).
@@ -17,6 +17,8 @@ test.afterAll(() => { srv.close() })
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => { if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`); return r.json() })
 
+let scriptBefore = ''
+test.afterEach(async ({ env }) => { if (scriptBefore) writeFileSync(env.fakeScript, scriptBefore); scriptBefore = ''; await fetch(`${env.url}/api/approvals/deny-all`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } }).catch(() => {}) })
 test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeover, the New tab pill, the webview fills its slot', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(180_000)
   mkdirSync(SHOTS, { recursive: true })
@@ -69,23 +71,25 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   // the agent button: its menu asks, hands over, or picks another Bot (a list, never text)
   const bots = (await call(env, 'GET', '/api/agents')) as { id: string; name: string; kind: string }[]
   const agent = item.locator('.wtb .wtb-agent')
-  const mine = ((await agent.getAttribute('aria-label')) ?? '').replace(/: hand off or ask about this page$/, '') // the tab's own Bot: handing to another one would move the chat away from this tab set
+  const mine = ((await page.getByTestId('chat-identity').first().getAttribute('aria-label')) ?? '').replace(/ — details$/, '').replace(/, \d+ Bots?$/, '') // the selected Bot: the chip always shows it (the toolbar's in Split and Chat only; in Full the top rail's carries Ask and Hand off)
   const target = bots.find((b) => b.name === mine)!
   await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
   const t0 = (await call(env, 'GET', '/api/agents')).find((b: { id: string }) => b.id === target.id)
   await call(env, 'PATCH', `/api/agents/${target.id}`, { plugins: [...new Set([...(t0.plugins ?? []), 'boathouse-browser'])] })
-  await expect(agent).not.toContainText('Ask')
-  await agent.click()
+  const inToolbar = await agent.isVisible()
+  if (inToolbar) { await expect(agent).not.toContainText('Ask'); await expect(agent).toHaveAccessibleName(`${mine}: hand off or ask about this page`) }
+  await openBotChipMenu(page)
   await expect(page.getByRole('menuitem', { name: /^Ask .* about this page/ })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Choose another Bot' })).toHaveCount(0) // the chip is the selected Bot, never a picker
   await shot('agent-menu')
-  await page.getByRole('menuitem', { name: 'Choose another Bot' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Bot 05' }).click()
-  await expect(agent).toHaveAccessibleName('Bot 05: hand off or ask about this page')
-  await agent.click(); await page.getByRole('menuitem', { name: 'Choose another Bot' }).click(); await page.getByRole('menuitemcheckbox', { name: mine, exact: true }).click()
-  await expect(agent).toHaveAccessibleName(`${mine}: hand off or ask about this page`)
-  await agent.click()
+  await page.keyboard.press('Escape')
+  await openBotChipMenu(page)
   await page.getByRole('menuitem', { name: new RegExp(`^Hand this tab to ${mine}`) }).click()
   const sheet = page.getByRole('dialog', { name: new RegExp(`^Hand this page to ${mine}\\?`) })
+  // The grant ends with the Bot's turn, and the mock Bot's quick reply would end it before Take back: hold the turn with a scripted tool call.
+  scriptBefore = readFileSync(env.fakeScript, 'utf8')
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(scriptBefore), 'obrow-hold': { match: 'obrow hold', tool: 'calendar_list', input: {}, holdMs: 25_000 } }))
+  await sheet.getByRole('textbox').fill('obrow hold')
   await sheet.getByRole('button', { name: 'Hand off' }).click()
   await expect(sheet).toHaveCount(0)
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
@@ -98,6 +102,6 @@ test('omnibox row: type a URL, type words, Esc, ⌘L, the agent menu and takeove
   expect(g2.w).toBeLessThanOrEqual(2); expect(g2.h).toBeLessThanOrEqual(2)
   await drive.getByRole('button', { name: 'Take back' }).click()
   await expect(drive).toHaveCount(0)
-  await expect(agent).toBeVisible()
+  await expect(agent).toHaveCount(1) // back (hidden in Full, where the rail's chip has it)
   await expect(item.locator('.web-view')).not.toHaveAttribute('inert', '')
 })

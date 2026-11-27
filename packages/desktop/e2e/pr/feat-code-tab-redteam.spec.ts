@@ -135,7 +135,7 @@ test('a refused send shows the server\'s own words and the composer stays live (
   const { tab } = await boot(page, env, { events: 3, sendStatus: 409 })
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   await tab.getByLabel('Message to the session').fill('hi')
-  await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click()
+  await tab.getByRole('button', { name: /^(Send|Queue)\b/ }).click()
   await expect(tab.getByRole('alert').first()).toContainText('memory is free')
   await expect(tab.getByLabel('Message to the session')).toBeEnabled() // a refusal is a message, not "server too old"
 })

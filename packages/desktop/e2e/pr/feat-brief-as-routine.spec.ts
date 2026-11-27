@@ -18,11 +18,12 @@ test('the Daily brief routine is on the main Bot, not on other Bots, and has the
   await boot()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Routines')
-  const row = page.locator(`#routine-${mine.find((r) => r.name === 'Daily brief')!.id}`)
+  const settings = page.getByTestId('bot-settings') // Details shows the Bot's routines above its settings, so scope to the settings' Routines tab
+  const row = settings.locator(`#routine-${mine.find((r) => r.name === 'Daily brief')!.id}`)
   await expect(row).toBeVisible()
   await expect(row).toContainText('Daily brief')
   await expect(row.getByRole('switch', { name: 'Pause Daily brief' })).toBeVisible()
-  await expect(page.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
+  await expect(settings.locator('.routine-item', { hasText: 'Daily brief' })).toHaveCount(1)
   // The briefings section (Meetings app detail, Dev mode > Engines & Macs > Built-in features) keeps only the meeting cards; the old morning-briefing card is gone.
   await page.keyboard.press('Escape') // close the Bot editor
   await enableDevMode(page)
@@ -74,7 +75,7 @@ test('the Details pane menu has Edit, and it edits instructions in place', async
   const pane = await openStagePanel(page, 'Details')
   await pane.getByRole('button', { name: 'More for Pane edit', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit', exact: true }).click() // the routine row's own menu (not the Bot's)
-  await pane.getByLabel('Instructions').fill('new words')
-  await pane.getByRole('button', { name: 'Save', exact: true }).click()
+  await pane.locator('textarea[aria-label="Instructions"]').fill('new words') // the routine's own field, not the Bot's Instructions in the settings below
+  await pane.locator('.routine-item').filter({ has: page.locator('textarea[aria-label="Instructions"]') }).getByRole('button', { name: 'Save', exact: true }).click() // the routine's Save, not the Bot settings'
   await expect.poll(async () => ((await call('GET', '/api/routines')) as any[]).find((x) => x.id === r.id)?.prompt).toBe('new words')
 })

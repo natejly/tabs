@@ -25,7 +25,7 @@ test('phone pairing works without Dev mode; Chrome import needs it; memory is li
   await expect(page.getByText('likes tea')).toBeVisible()
   await page.getByRole('button', { name: 'Edit likes tea' }).click()
   await page.getByRole('textbox', { name: 'Edit memory: likes tea' }).fill('likes coffee')
-  await page.getByRole('dialog').getByRole('button', { name: 'Save', exact: true }).first().click()
+  await page.getByTestId('bot-settings').getByRole('button', { name: 'Save', exact: true }).first().click()
   await expect(page.getByText('likes coffee')).toBeVisible()
   await page.getByRole('button', { name: 'Delete likes coffee' }).click()
   await expect(page.getByText('likes coffee')).toHaveCount(0)

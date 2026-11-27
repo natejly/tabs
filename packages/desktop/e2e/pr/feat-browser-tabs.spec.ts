@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { dismissAddress, dragChip, gotoUrl, openStagePanel } from '../stage'
+import { dismissAddress, dragChip, gotoUrl, openBotChipMenu, openStagePanel } from '../stage'
 import { devOn } from '../devMode'
 
 // The Browser segment as a tabbed browser: one strip for your pages and the Bot's, the live page filling the area under one toolbar, the Bot's action
@@ -48,7 +48,8 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('.bs-list')).toHaveCount(0) // nothing open: no tabs (just the +)
+  await expect(tabs(page)).toHaveCount(1) // ⌘I on a fresh Bot shows just a New tab
+  await expect(page.locator('.bs-tab[data-kind="newtab"]')).toHaveCount(1)
   await newPage(page); await newPage(page); await newPage(page)
   await expect(tabs(page)).toHaveCount(3)
   expect((await tabs(page).first().boundingBox())!.height).toBe(28)
@@ -276,7 +277,8 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
   await newPage(page)
   await expect(tabs(page)).toHaveCount(1)
   await rail(A.id).click()
-  await expect(tabs(page)).toHaveCount(1) // A's page only
+  await expect(aTab).toHaveCount(1) // A's own page is in A's strip; B's page is not (A's strip also has its own New tab since the Stage opened)
+  await expect(page.locator('.bs-tab[data-kind="web"]')).toHaveCount(0)
   await expect(aTab).toHaveClass(/\bon\b/) // A's active tab is restored
   await expect(page.locator('.stage-item[data-bot="' + A.id + '"][data-kind="botweb"]:not(.kept)')).toBeVisible()
   await rail(B.id).click()
@@ -299,23 +301,13 @@ test('switching Bots with the Stage open: the Stage follows (segment, panels, ta
     await rail(B.id).click()
     await expect(panelOf().getByRole('region', { name: t, exact: true }), `B is on ${t}`).toBeVisible()
   }
-  // Each Bot keeps its own layout (#1127): hiding the Stage on B leaves A's as A had it, and a hidden Stage stays hidden for the Bot that hid it.
-  await page.keyboard.press(`${MOD}+i`)
-  await expect(stage).toHaveAttribute('data-stage', 'off')
-  await rail(A.id).click()
-  await expect(stage).toHaveAttribute('data-stage', 'on')
-  await page.keyboard.press(`${MOD}+i`)
-  await expect(stage).toHaveAttribute('data-stage', 'off')
-  await rail(B.id).click()
-  await expect(stage).toHaveAttribute('data-stage', 'off')
-  await rail(A.id).click()
-  await expect(stage).toHaveAttribute('data-stage', 'off')
+  // (Per-Bot layout memory was removed in #1231: the layout is one setting for every Bot, so there is nothing to assert about it per Bot.)
 })
 
 test('focus stays in the Open box and the hand-off sheet; Open never runs under the controls', async ({ page }) => {
   test.setTimeout(120_000)
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').first().click()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // the seeded extra-*.md files are Bot 01's, and the New tab lists only the open Bot's files (#1238)
   // the Open box: Tab never leaves the field
   await page.keyboard.press(`${MOD}+t`)
   const box = page.getByTestId('newtab')
@@ -328,7 +320,7 @@ test('focus stays in the Open box and the hand-off sheet; Open never runs under 
   // the hand-off sheet: Tab and Shift+Tab wrap inside it
   await newPage(page)
   await gotoUrl(page, `http://127.0.0.1:${port}/`)
-  await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
+  await openBotChipMenu(page); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
   for (let i = 0; i < 9; i++) { await page.keyboard.press('Tab'); expect(await page.evaluate(() => !!document.activeElement?.closest('.hos'))).toBe(true) }

@@ -37,7 +37,7 @@ const name = (page: Page) => page.locator('.top-rail [data-testid="chat-identity
 const detailsTab = (page: Page) => rail(page).locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })
 const stageOn = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i') }
 
-test('no pins; the Bot name opens Details as a closable tab, once; the chevron opens the menu', async ({ page, theme, size }) => {
+test('no pins; the Bot name opens Details as a closable tab, once; right-click opens the menu', async ({ page, theme, size }) => {
   mkdirSync(SHOTS, { recursive: true })
   const tag = `${size.width < 1000 ? 900 : 1600}-${theme}`
   await boot(page)
@@ -56,11 +56,10 @@ test('no pins; the Bot name opens Details as a closable tab, once; the chevron o
   await detailsTab(page).hover()
   await detailsTab(page).getByRole('button', { name: /^Close tab Details/ }).click()
   await expect(detailsTab(page)).toHaveCount(0)
-  // the menu: the chevron, right-click and ArrowDown; Start fresh and Bot settings, no Details item
+  // the menu: right-click and ArrowDown (no chevron); Start fresh, Bot settings and Details
   await rail(page).getByTestId('chat-identity').first().click({ button: 'right' })
   const menu = page.getByRole('menu').first()
-  for (const n of ['Start fresh', 'Bot settings']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'Details' })).toHaveCount(0)
+  for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/after-${tag}-pill-menu.png` })
   await page.keyboard.press('Escape')
   await name(page).click({ button: 'right' })
@@ -91,15 +90,17 @@ test('⌘I on a fresh Bot shows a New tab, not Details', async ({ page }) => {
   await expect(detailsTab(page)).toHaveCount(0)
 })
 
-test('Full layout: the Chat tab is first in the strip and the pill opens Details, not the chat', async ({ page, size }) => {
+test('Full layout: no Chat tab and no top-left pill; the right-end Bot chip opens the chat and its menu opens Details', async ({ page, size }) => {
   await boot(page)
   await stageOn(page)
   if (size.width > 1000) await setLayout(page, 'full')
   await expect(rail(page)).toHaveAttribute('data-layout', 'full')
   const chat = rail(page).getByTestId('chat-identity')
   await expect(chat).toHaveCount(1)
-  await expect(rail(page).getByTestId('chat-tab')).toHaveCount(0) // no Chat tab: the Bot name opens the chat
-  await name(page).click()
+  await expect(rail(page).locator('.tr-bot').getByTestId('chat-identity')).toHaveCount(1) // the one pill is the chip at the right end
+  await expect(rail(page).getByTestId('chat-tab')).toHaveCount(0) // no Chat tab: the Bot chip opens the chat
+  await chat.click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Details' }).click() // Details stays in the chip's menu
   await expect(detailsTab(page)).toHaveClass(/\bon\b/)
   await chat.click() // the chat is one click away
   if (size.width > 1000) await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
