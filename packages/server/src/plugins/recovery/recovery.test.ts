@@ -141,6 +141,7 @@ function interrupted(ctx: Ctx, agentId: string): void {
 const settle = async (ctx: Ctx, agentId: string): Promise<void> => { await ctx.loop.idle(agentId) }
 
 t('ask mode holds the interrupted turn; Resume runs it', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' }) // these cover the held (ask) path
   interrupted(ctx, agentId)
   ctx.loop.resume()
   await settle(ctx, agentId)
@@ -151,6 +152,12 @@ t('ask mode holds the interrupted turn; Resume runs it', async ({ ctx, agentId }
   assert.equal(r.status, 'resumed')
   await settle(ctx, agentId)
   assert.equal(ctx.msgs.last(ctx.agents.get(agentId)!.currentSessionId)?.role, 'assistant')
+})
+
+t('autoResume defaults to auto; a stored ask is kept; careful still holds it', async ({ ctx }) => {
+  assert.equal(autoResumeOf(ctx), 'auto')
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' })
+  assert.equal(autoResumeOf(ctx), 'ask')
 })
 
 t('auto mode resumes the turn on boot unless autonomy is careful', async ({ ctx, agentId }) => {
@@ -188,6 +195,7 @@ t('auto mode on boot resumes claude-code but leaves an interrupted routine for t
 })
 
 t('held plan continuation is also released by resumeHeld', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' }) // these cover the held (ask) path
   const s = ctx.agents.get(agentId)!.currentSessionId
   saveCheckpoint(ctx.db, agentId, { sessionId: s, source: 'user', todos: stepsFrom([{ id: 'a', content: 'first', status: 'pending', dependsOn: [] }]), effects: [] })
   kvSet(ctx.db, `inflight:${agentId}`, JSON.stringify({ session: s, source: 'user' })) // a crashed turn leaves its marker
@@ -205,7 +213,7 @@ t('routes: GET shape, settings validation, 404 and dismiss', async ({ ctx, root,
   app.onError((e, c) => c.json({ error: e.message }, e instanceof HttpError ? (e.status as 400) : 500))
   recovery.routes!(app, ctx)
   const get = (await (await app.request('/api/recovery')).json()) as { items: { id: string; status: string }[]; autoResume: string }
-  assert.deepEqual([get.items.map((i) => i.id), get.autoResume], [[e.id], 'ask'])
+  assert.deepEqual([get.items.map((i) => i.id), get.autoResume], [[e.id], 'auto']) // deliberately changed from 'ask': an unset install resumes on its own
   assert.equal((await app.request('/api/recovery/settings', { method: 'PUT', body: JSON.stringify({ autoResume: 'sure' }) })).status, 400)
   assert.equal((await app.request('/api/recovery/settings', { method: 'PUT', body: JSON.stringify({ autoResume: 'auto' }) })).status, 200)
   assert.equal((await app.request('/api/recovery/nope/dismiss', { method: 'POST' })).status, 404)

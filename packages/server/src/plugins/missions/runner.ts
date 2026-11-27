@@ -75,7 +75,7 @@ async function wakeLead(ctx: Ctx, mm: Mission, kind: 'draft' | 'replan' | 'check
       ? `${head}${o.reason ?? 'The plan needs to change.'}\nCurrent plan:\n${planText(ctx, m)}\n${outputsText(m)}\nCall mission_plan once with the steps that should replace the pending and failed ones. Finished and in-progress steps are kept as they are and can be named in dependsOn. Crew members:\n${membersText(ctx, m)}\n${RULES}`
       : `${head}Every step is finished.\n${planText(ctx, m)}\n${outputsText(m)}\nCall mission_check_done: met is true only if the evidence for "Done when" exists, and evidence names the output file or recorded approval that shows it.`
   try {
-    await ctx.loop.sendPrompt({ agentId: m.leadId, messageId: `mission|${m.id}|lead|${kind}|${uid()}`, text, initiator: 'user', sessionId: m.leadThreadId, queue: true, ...(m.plan.some((s) => s.output) && kind !== 'draft' ? { inheritSources: [STEP_SOURCE] } : {}) })
+    await ctx.loop.sendPrompt({ agentId: m.leadId, messageId: `mission|${m.id}|lead|${kind}|${uid()}`, text, initiator: 'user', scripted: true, sessionId: m.leadThreadId, queue: true, ...(m.plan.some((s) => s.output) && kind !== 'draft' ? { inheritSources: [STEP_SOURCE] } : {}) })
   } catch (e) {
     const x = getMission(ctx, m.id)
     x.wakes = { ...x.wakes, pending: undefined }
@@ -131,7 +131,7 @@ async function startStep(ctx: Ctx, id: string, stepId: string): Promise<void> {
   save(ctx, m)
   try {
     await ctx.loop.sendPrompt({
-      agentId: agent.id, messageId: `mission|${m.id}|${s.id}|${s.attempts}|${uid()}`, text: stepText(ctx, m, s), initiator: 'user', sessionId: tid, queue: true,
+      agentId: agent.id, messageId: `mission|${m.id}|${s.id}|${s.attempts}|${uid()}`, text: stepText(ctx, m, s), initiator: 'user', scripted: true, sessionId: tid, queue: true,
       ...(s.dependsOn.some((d) => m.plan.find((x) => x.id === d)?.output) ? { inheritSources: [STEP_SOURCE] } : {}), // upstream output is colleague data: the turn starts tainted, so any send, spend or delete asks
     })
   } catch (e) {

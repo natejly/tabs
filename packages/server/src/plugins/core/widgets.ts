@@ -255,6 +255,8 @@ export const askOwner: ToolDef = {
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
+    // A routine's isolated run has no owner view: say so as an error the model can act on, not a hint to "ask in plain text" into the void.
+    if (c.turn.quiet) throw new Error('Nobody is here to answer, so no question was posted. Decide with your best judgement, proceed, and state what you assumed in your report.')
     const posted = Array.isArray(i.questions)
       ? c.widget('core.questions', { title: base.title, questions: i.questions }, `${base.title}. Reply with your answers.`)
       : opts
