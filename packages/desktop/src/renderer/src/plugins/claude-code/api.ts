@@ -1,4 +1,4 @@
-import type { CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -67,6 +67,10 @@ export const codeApi = {
   /** Full-text search over Boathouse sessions (owner only). */
   search: (q: string) => req<CodeSearchHit[]>('GET', `${B}/search?q=${encodeURIComponent(q)}`),
   pin: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/pin`, { on }),
+  /** Owner only: rename (one line, 1 to 200 characters). */
+  rename: (id: string, title: string) => req<CodeRenameRes>('PATCH', `${B}/sessions/${encodeURIComponent(id)}`, { title }),
+  /** Owner only: remove a stopped session and its worktree. 409 while live or for a scratch session. */
+  del: (id: string) => req<{ ok: true }>('DELETE', `${B}/sessions/${encodeURIComponent(id)}`),
   settle: (id: string, on: boolean) => req<CodeSession>('POST', `${B}/sessions/${id}/settle`, { on }),
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),

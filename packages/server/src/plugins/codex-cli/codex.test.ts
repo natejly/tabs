@@ -201,7 +201,7 @@ t('a patch is gated per file: a plain file in the worktree follows the policy, a
   const id = await x.start({ prompt: 'PATCH: yes.txt=hello' })
   await idle(x, id)
   assert.equal(fs.readFileSync(path.join(x.proj, 'yes.txt'), 'utf8'), 'hello')
-  assert.ok(notes(x, id).some((n) => /^Auto-approved by .+: Write yes\.txt .* inside the worktree/.test(n)), notes(x, id).join('\n'))
+  assert.ok(!notes(x, id).some((n) => /^Waiting for approval/.test(n)), notes(x, id).join('\n')) // Coding permissions are Auto by default: a plain file in the worktree asks nothing
   const no = await x.start({ prompt: 'PATCH: .env=TOKEN=1' })
   await x.approve(no, false)
   await idle(x, no)
@@ -951,7 +951,7 @@ t('browser: another server, another tool, or no live host is the normal card; on
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
   await x.approve(id, false) // ours, but with no live host: today's card flow
   await idle(x, id)
-  assert.equal(startLog().config.mcp_servers.boathouse, undefined, 'a session without a host runs without the server')
+  assert.ok(startLog().config.mcp_servers.boathouse, 'the host serves orchestration tools only (delegate.ts), never the browser, when the Bot has the browser off')
   assert.ok(lines().some((e) => e.mcpAnswer === ''), 'denied: no answer is sent')
 })
 

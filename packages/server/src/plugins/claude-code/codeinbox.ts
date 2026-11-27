@@ -10,7 +10,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const phase = s.phase
   if (phase !== 'needs_you' && phase !== 'ready' && phase !== 'failed') return undefined
   // An approval is answered on the session card and is a pending approval entry of its own (notch, unread, push): no second message. It does not check `gate.isPending`: the gate registers its waiter after `onAsk`, so the first save would still post one. Terminal prompts and post-restart cards have no approval and keep theirs.
-  if (phase === 'needs_you' && s.waiting?.kind === 'approval' && s.waiting.approvalId) return undefined
+  if (phase === 'needs_you' && ((s.waiting?.kind === 'approval' && s.waiting.approvalId) || (s.waiting?.kind === 'question' && s.waiting.entryId))) return undefined // a question has its own card too (prompts.ts askQuestions)
   const r = s.result
   if (phase === 'ready' && !r) return undefined // not measured yet: 'ready' is a guess, and the same save that measures it posts the card (a no-change run would otherwise say Ready for review, then retract it)
   const where = `${repoLabel(ctx, s)}${s.branch && !s.scratch ? ` · ${s.branch}` : ''}`
