@@ -74,7 +74,7 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
     if (e.altKey) return e.shiftKey ? null : k === 'ArrowUp' ? 'agent-prev' : k === 'ArrowDown' ? 'agent-next' : null
     const l = k.toLowerCase()
     if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : l === 'a' ? 'focus-approval' : null
-    return l === 'l' ? 'focus-composer' : null
+    return l === 'l' ? 'focus-composer' : l === 'b' ? 'hide-rail' : null // ⌘B too: the editors above and the message-body box (it handles ⌘B first, defaultPrevented) keep bold
   }
   // Ctrl-<digit> jumps to a section on the Mac (off the Mac Ctrl-<digit> already picks an agent).
   if (mac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(k)) return `section:${Number(k)}`
