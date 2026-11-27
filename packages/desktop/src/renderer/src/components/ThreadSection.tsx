@@ -56,7 +56,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
       <h3 className="pane-title">This thread</h3>
       <div className="wi-head">
         {pill}
-        <div className="wi-cost-wrap">
+        <div className="wi-cost-wrap" style={model || (usage && usage.calls > 0) ? undefined : { display: 'none' }} /* no model name and no calls: the button would be a bare chevron */>
           <button ref={popRef} className="wi-cost" aria-label={model ? `Model and cost: ${model}` : 'Model and cost'} aria-haspopup="dialog" aria-expanded={pop} onClick={() => setPop(!pop)}><span className="truncate">{model}</span>{usage && usage.calls > 0 && <span className="wi-cost-amt">· {costLabel(usage.usd, usage.priced, usage.unpriced)}</span>}<span className={pop ? 'wi-flip' : ''}><Icon name="chevron" size={12} /></span></button>
           {pop && (
             <Popover anchor={popRef} onClose={() => setPop(false)} side="bottom" align="start" label="Thread usage" className="wi-pop">

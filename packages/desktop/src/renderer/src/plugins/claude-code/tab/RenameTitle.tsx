@@ -16,12 +16,12 @@ export function RenameTitle({ id, title, onSaved }: { id: string; title: string;
   }
   if (draft !== null) {
     return <input className="ct-title-edit" aria-label="Session title" data-testid="ct-rename-input" autoFocus value={draft} maxLength={200} onChange={(e) => setDraft(e.target.value)} onFocus={(e) => e.currentTarget.select()}
-      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void save() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setDraft(null) } }} onBlur={() => void save()} />
+      onKeyDown={(e) => { const host = e.currentTarget.parentElement; const back = () => requestAnimationFrame(() => host?.querySelector<HTMLElement>('.ct-rename')?.focus()) /* the input unmounts: focus goes back to the edit button, not the page */; if (e.key === 'Enter') { e.preventDefault(); void save(); back() } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setDraft(null); back() } }} onBlur={() => void save()} />
   }
   return (
     <>
       <strong className="ct-title truncate" title={err ?? title} data-testid="ct-title" onDoubleClick={() => { setErr(null); setDraft(title) }}>{title}</strong>
-      <Button variant="ghost" size="sm" icon="edit" className="ct-rename" data-testid="ct-rename" aria-label="Rename session" title="Rename" onClick={() => { setErr(null); setDraft(title) }} />
+      <Button variant="ghost" size="sm" icon="edit" className="ct-rename" data-testid="ct-rename" aria-label="Rename session" tip="Rename" onClick={() => { setErr(null); setDraft(title) }} />
       {err && <span className="ct-title-err" role="alert" data-testid="ct-rename-err">{err}</span>}
     </>
   )
