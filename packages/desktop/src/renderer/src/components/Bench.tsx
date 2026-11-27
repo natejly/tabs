@@ -61,7 +61,7 @@ export function ArchiveDialog({ agent, onClose, onDone }: { agent: Agent; onClos
       </>
     }>
       <div className="stack gap-3">
-        <p>It leaves the rail and the ⌘N results. All of its data is kept.</p>
+        <p>It leaves the rail and the ⌘K results. All of its data is kept.</p>
         <p>{names === null ? 'Checking routines…' : archiveSummary(names)}</p>
         {err && <div className="error-text" role="alert">{err}</div>}
       </div>

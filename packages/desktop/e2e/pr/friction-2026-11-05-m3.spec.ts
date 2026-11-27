@@ -23,7 +23,7 @@ async function useScript(env: Env) {
 }
 
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()

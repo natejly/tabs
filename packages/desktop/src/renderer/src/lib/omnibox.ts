@@ -5,7 +5,7 @@ import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import type { PanelItem } from './panel'
 
 /**
- * The ⌘N box: what typed text means and how candidates rank. Pure (the UI is components/Omnibox.tsx).
+ * The ⌘K box: what typed text means and how candidates rank. Pure (the UI is components/Omnibox.tsx).
  * Prefixes force a meaning: `@name` Bot, `?` ask, `/` or `~` file path, `#` thread, `>` commands (the old ⌘K palette). Otherwise the first match wins: a URL, then a Bot name, then fuzzy text.
  */
 export type Filter = 'all' | 'thread' | 'file' | 'canvas' | 'bot' | 'command' | 'search'

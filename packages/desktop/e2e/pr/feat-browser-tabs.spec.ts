@@ -39,7 +39,7 @@ async function newPage(page: Page): Promise<void> {
 }
 async function pickBot(page: Page, name: string): Promise<void> {
   await page.locator('.rail [data-id]', { has: page.locator(`[aria-label="${name}"], [title="${name}"]`) }).first().click().catch(async () => {
-    await page.keyboard.press(`${MOD}+n`); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+    await page.keyboard.press(`${MOD}+k`); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   })
 }
 

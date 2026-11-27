@@ -10,7 +10,7 @@ const shot = async (page: import('@playwright/test').Page, name: string) => { if
 
 test('Settings, Browser shows without Dev mode: import card, passwords, history, Shared with Bots', async ({ page, size, theme }) => {
   await page.locator('.rail').waitFor()
-  if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode off
+  if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Dev mode off
   await page.waitForFunction(() => !document.documentElement.hasAttribute('data-dev'))
   await openSettingsPage(page, 'general')
   const sec = page.getByRole('region', { name: 'Browser', exact: true })

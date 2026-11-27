@@ -91,7 +91,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await openStagePanel(page, 'Details')
   await shot(page, 'cmd-i')
 
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   const pane = await openStagePanel(page, 'Computer') // the Computer panel is the live screen itself (no Screen sub-tab)
   await expect(pane.locator('.screen-card')).toBeVisible()
@@ -116,7 +116,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await shot(page, 'sidebar-crews')
 
   await page.locator('.rail-row-crew').first().click()
-  if (!(await page.locator('.composer textarea').isVisible())) await page.locator('.top-rail [data-testid="chat-tab"]').click() // 900px: the Stage is Full (the Computer panel above), so the chat comes as the drawer
+  if (!(await page.locator('.composer textarea').isVisible())) await page.locator('.top-rail [data-testid="chat-identity"]').click() // 900px: the Stage is Full (the Computer panel above), so the chat comes as the drawer
   await page.locator('.composer textarea').fill('hello crew')
   await page.locator('.composer textarea').press('Enter')
   await expect(page.locator('.sender-run.first .sender-name').first()).toBeVisible({ timeout: 30_000 })

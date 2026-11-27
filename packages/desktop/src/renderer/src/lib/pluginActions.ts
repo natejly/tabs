@@ -1,6 +1,6 @@
 import type { PanelItem } from './panel'
 
-/** What a plugin's ⌘N command may do; ⌘N supplies the real implementations. */
+/** What a plugin's ⌘K command may do; ⌘K supplies the real implementations. */
 export interface PaletteEnv {
   /** The Bot whose chat is open (undefined outside a chat). */
   agentId?: string
@@ -9,10 +9,10 @@ export interface PaletteEnv {
   openBeside(item: PanelItem, agentId?: string): void
   toast(msg: string): void
 }
-/** One ⌘N command, matched by its label like the built-in ones. */
+/** One ⌘K command, matched by its label like the built-in ones. */
 export interface PaletteAction { id: string; label: string; run(env: PaletteEnv): Promise<void> | void }
 
-// plugins/<id>/palette.ts exports `paletteActions` (read each time ⌘N opens, so it can list server data). No edit here to add a plugin's.
+// plugins/<id>/palette.ts exports `paletteActions` (read each time ⌘K opens, so it can list server data). No edit here to add a plugin's.
 type Mod = { paletteActions?: () => Promise<PaletteAction[]> | PaletteAction[] }
 const mods = Object.values(import.meta.glob<Mod>('../plugins/*/palette.ts', { eager: true }))
 

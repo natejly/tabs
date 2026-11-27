@@ -584,7 +584,7 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .palette-list li.palette-label { height: 26px; cursor: default; color: var(--text-3); font-size: 12px; font-weight: 500; pointer-events: none; }
 .palette-list li.palette-hit { height: auto; min-height: 38px; padding-block: 8px; }
 .palette-hit-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
-/* ⌘N open-anything box: the palette's shell, with a target filter row, Bot-colored rows and a key footer */
+/* ⌘K open-anything box: the palette's shell, with a target filter row, Bot-colored rows and a key footer */
 .omni .palette-list { flex: 1; min-height: 0; }
 .omni-filters { display: flex; gap: var(--s-1); padding: var(--s-2) var(--s-3) 0; }
 .omni-chip { height: 24px; padding: 0 var(--s-2); border: 1px solid transparent; border-radius: var(--radius-full); background: transparent; color: var(--text-3); font: 500 var(--fs-0)/1 var(--font); cursor: pointer; }

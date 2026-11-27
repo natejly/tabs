@@ -109,7 +109,7 @@ test('chat approval card shows the command, the session title and an Open sessio
   const command = 'rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build'
   const chat = { kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Bash', intent: 'Run a complex command', detail: `In /repo\n${command}`, command, folded: true, context: 'Add greeting helper', open: { label: 'Open session', kind: 'code', ref: 's1', title: 'Add greeting helper' }, status: 'pending', actionHash: 'h', grant: true }
   const stage = await boot(page, env, { events: [...settled.slice(0, 2)], state: 'waiting', chat })
-  const show = page.getByTestId('chat-tab') // a narrow window starts with the chat folded away
+  const show = page.getByTestId('chat-identity') // a narrow window starts with the chat folded away
   if (await show.count()) await show.click()
   const card = stage.locator('.approval.pending')
   await expect(card).toContainText('Run a complex command', { timeout: 15_000 }) // the act is the title, the engine the context line (#1181)

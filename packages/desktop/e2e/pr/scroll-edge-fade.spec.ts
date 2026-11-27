@@ -36,7 +36,7 @@ test('overflowing tables and code blocks fade the side with more content; fittin
   for (const [k, reply] of Object.entries(REPLIES)) s[`sef-${k}`] = { match: `sef-${k}`, tool: 'none', input: {}, reply }
   writeFileSync(e.fakeScript, JSON.stringify(s))
   try {
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 15')
     await page.keyboard.press('Enter')
     await expect(page.locator('.composer textarea')).toBeVisible()

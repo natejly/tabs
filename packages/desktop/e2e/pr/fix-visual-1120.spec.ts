@@ -135,7 +135,7 @@ test('the chat window in full view starts below its expand button', async ({ pag
   await call(env, 'POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'fp hold please' })
   await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/`)
   await toggleFull(page)
-  const pill = page.getByTestId('full-pill'); await expect(pill).toBeVisible()
+  const pill = page.page.locator('.top-rail [data-testid="chat-identity"]'); await expect(pill).toBeVisible()
   const b = (await pill.boundingBox())!
   await page.mouse.move(0, 0); await page.mouse.move(b.x - 200, b.y + b.height / 2, { steps: 8 }); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 })
   const win = page.locator('.cs-chat.strip.drawer .cs-chat-in')

@@ -20,7 +20,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await call('PATCH', `/api/agents/${agent.id}`, { plugins: [...new Set([...(agent.plugins ?? []), 'genui'])] })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   const box = page.locator(`.composer textarea[placeholder^="Message ${name}"]`) // since #828 a Main chat is already open after a reload: wait for this Bot's own composer

@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 
 test('chat identity shows the active Bot and follows a switch', async ({ page }) => {
   const open = async (name: string) => {
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill(name)
     await page.keyboard.press('Enter')
   }

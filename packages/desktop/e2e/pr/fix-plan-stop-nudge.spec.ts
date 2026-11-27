@@ -14,7 +14,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 test('a stopped plan docks one Stopped line, not a pinned Ready card', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Stop Plan Bot'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Stop Plan Bot'); await page.keyboard.press('Enter')
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('stop plan demo'); await box.press('Enter')

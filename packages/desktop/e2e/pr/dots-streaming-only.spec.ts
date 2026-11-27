@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
 test('shimmer status before tokens, dots during streaming, no boat animation', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeVisible()

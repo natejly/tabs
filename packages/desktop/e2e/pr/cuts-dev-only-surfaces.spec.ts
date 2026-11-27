@@ -5,7 +5,7 @@ import { openStagePanel } from '../stage'
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const devOn = async (page: Page) => {
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect(page.getByText('Dev mode on')).toBeVisible()
 }
 const settingsApps = async (page: Page) => {
@@ -28,7 +28,7 @@ test('crews: visible in plain mode, New crew does not need Dev mode, and a crew 
   await rail.locator('.rail-folder, .rail-row-crew').first().click()
   await expect(page.getByRole('tab', { name: 'Thread' })).toHaveCount(0)
   await expect(page.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette-list').waitFor()
   await expect(page.getByRole('option', { name: 'New crew', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
