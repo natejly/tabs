@@ -75,7 +75,7 @@ test('without client credentials the app asks for them instead of connecting', a
   const s = mk()
   const row = (await s.rows()).find((r) => r.id === 'google')!
   assert.equal(row.state, 'needs_connection')
-  assert.match(row.hint!, /Add a Google OAuth client \(ID and secret\) in Apps/)
+  assert.match(row.hint!, /Add a Google OAuth client \(ID and secret\) in Settings > Connections > Google Workspace, or put GOOGLE_CLIENT_ID/)
   const r = await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:1/callback' })
   assert.equal(r.status, 400)
   s.cleanup()
