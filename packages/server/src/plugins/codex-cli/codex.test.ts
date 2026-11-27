@@ -919,7 +919,7 @@ t('browser: the thread config carries only our server next to the disabled owner
   assert.equal(br.gates(), 1, 'one owner card, not two')
   const l = lines()
   assert.ok(l.some((e) => e.mcpAnswer === 'Allow'), 'only the one-time Allow is ever answered')
-  assert.ok(l.some((e) => /Welcome/.test(e.mcpResult ?? '') && !e.isError), JSON.stringify(l.filter((e) => e.mcpResult || e.mcpFailed)))
+  assert.ok(l.some((e) => /Loaded\. Call read_page/.test(e.mcpResult ?? '') && !e.isError), JSON.stringify(l.filter((e) => e.mcpResult || e.mcpFailed)))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: not in argv, the transcript, the events or the stderr tail
@@ -1018,7 +1018,7 @@ t('browser: the elicitation form for OUR live server takes the early allow, then
   await x.approve(id, true)
   await idle(x, id)
   assert.equal(br.gates(), 1, 'one owner card')
-  assert.ok(lines().some((e) => e.elicit === 'accept' && /Welcome/.test(JSON.stringify(lines()))))
+  assert.ok(lines().some((e) => e.elicit === 'accept' && /Loaded\. Call read_page/.test(JSON.stringify(lines()))))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true)
 })
