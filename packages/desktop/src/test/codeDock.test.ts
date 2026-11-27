@@ -1,30 +1,32 @@
-import type { CodeSession } from '@boathouse/protocol'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { getSessions } from '../renderer/src/lib/dock'
-import { syncCodeDock } from '../renderer/src/plugins/claude-code/dock'
+import { DOCK_MIN, clampDock, dockWasOpen, orphans, setDockOpen } from '../renderer/src/plugins/claude-code/tab/dock'
+import { viewApi } from '../renderer/src/plugins/claude-code/tab/viewApi'
 
-const rec = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r', cwd: '/x', title: `T${id}`, prompt: 'p', source: 'user', state: 'running', live: true, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1000, startedAt: 1000, ...over }) as CodeSession
-const calls: string[] = []
-const deps = { open: (s: CodeSession) => void calls.push(`open:${s.id}`), stop: (id: string) => void calls.push(`stop:${id}`), Detail: () => (() => null), Settings: () => null }
-const mine = () => getSessions().filter((s) => s.plugin === 'claude-code')
+test('dock height stays between the minimum and what leaves the transcript room', () => {
+  assert.equal(clampDock(10, 800), DOCK_MIN)
+  assert.equal(clampDock(300, 800), 300)
+  assert.equal(clampDock(900, 800), 640)
+  assert.equal(clampDock(500, 200), DOCK_MIN, 'a tiny tab never goes below the minimum')
+})
 
-test('dock: one icon per live Claude Code session, controls stop and open, hidden when none live', () => {
-  syncCodeDock([], deps)
-  assert.equal(mine().length, 0)
-  syncCodeDock([rec('1'), rec('2', { live: false, state: 'stopped' }), rec('3', { state: 'waiting' }), rec('4', { state: 'queued' })], deps)
-  assert.deepEqual(mine().map((s) => s.id), ['claude-code:1', 'claude-code:3'])
-  const one = mine()[0]!
-  assert.equal(one.tone, 'live')
-  assert.equal(mine()[1]!.tone, 'busy')
-  assert.deepEqual(one.controls.map((c) => c.id), ['open', 'stop'])
-  assert.ok(one.Detail && one.Settings)
-  assert.match(String((one.status as (n: number) => string)(61_000 + 1000)), /^Running · 01:01/)
-  one.controls[1]!.run()
-  assert.deepEqual(calls, ['stop:1'])
-  syncCodeDock([rec('1', { step: 'Editing a.ts' })], deps)
-  assert.deepEqual(mine().map((s) => s.id), ['claude-code:1'])
-  assert.match(String((mine()[0]!.status as (n: number) => string)(2000)), /Editing a\.ts/)
-  syncCodeDock([], deps)
-  assert.equal(mine().length, 0)
+test('open state is per session and toggles', () => {
+  assert.equal(dockWasOpen('a'), false)
+  setDockOpen('a', true); assert.equal(dockWasOpen('a'), true); assert.equal(dockWasOpen('b'), false)
+  setDockOpen('a', false); assert.equal(dockWasOpen('a'), false)
+})
+
+test('a dock shell is reaped only when no coding tab holds its session any more', () => {
+  const items = [{ kind: 'code', ref: 's1' }, { kind: 'codeview', ref: 'diff:s2' }, { kind: 'web', ref: 's3' }]
+  assert.deepEqual(orphans(['s1', 's2', 's3', 's4'], items), ['s2', 's3', 's4'])
+  assert.deepEqual(orphans(['s1'], items), [])
+})
+
+test('cwd is never sent by the client: the shell start body carries no folder, so the server resolves it from the session record', async () => {
+  const seen: { url: string; body: unknown }[] = []
+  const g = globalThis as unknown as { fetch: unknown; window?: unknown }
+  const keep = g.fetch
+  g.fetch = async (u: string, init?: { body?: string }) => { seen.push({ url: String(u), body: init?.body ? JSON.parse(init.body) : undefined }); return new Response('{}', { headers: { 'content-type': 'application/json' } }) }
+  try { await viewApi.startShell('s1').catch(() => {}) } finally { g.fetch = keep }
+  for (const s of seen) assert.ok(!('cwd' in ((s.body as object) ?? {})), 'no cwd in the request')
 })
