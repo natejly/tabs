@@ -82,6 +82,8 @@ export interface Session {
   startedAt: number
   /** When each tab was last acted on: the tab cap closes the least recently used one. */
   touched?: Map<string, number>
+  /** Sites whose sign-in page already got a proactive login offer in this browser session (once each). */
+  offered?: Set<string>
 }
 export const touch = (s: Session, targetId?: string): void => { if (targetId) (s.touched ??= new Map()).set(targetId, Date.now()) }
 /** Own tabs a Bot may keep open at once. A new one past this closes the least recently used. */
