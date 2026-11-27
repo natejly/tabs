@@ -19,7 +19,7 @@ export const without = (items: RecoveryItem[], ids: Iterable<string>): RecoveryI
 export const bannerText = (n: number): string => `${n} ${n === 1 ? 'item was' : 'items were'} interrupted.`
 
 // One shared copy so the banner, the Routines page and the tab badge never disagree.
-let state: RecoveryState = { items: [], autoResume: 'ask' }
+let state: RecoveryState = { items: [], autoResume: 'auto' }
 let later = false // per launch: a reload/restart clears it
 const subs = new Set<() => void>()
 const set = (s: RecoveryState) => { state = s; subs.forEach((f) => f()) }

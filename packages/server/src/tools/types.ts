@@ -42,6 +42,10 @@ export interface TurnState {
   replyTo?: string
   /** The owner message this turn answers (`react` defaults to it). */
   messageId?: string
+  /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
+  task?: string
+  taskAuthor?: 'owner' | 'bot'
+  ownerContext?: boolean
 }
 
 export interface ToolCtx {

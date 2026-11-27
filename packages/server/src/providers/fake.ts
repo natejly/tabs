@@ -88,6 +88,8 @@ export function createFakeClaude(): ClaudeClient {
     },
     // The review guide's narrative (plugins/claude-code/reviewguide.ts): a fixed answer that reads its own input, so a spec can see what was sent.
     review: async (req) => {
+      // Auto mode's classifier: allows only an unattended call whose input carries the e2e marker, so no other spec's card changes.
+      if (req.source === 'auto-mode' && req.user.includes('"unattended"') && req.user.includes('e2e-auto-ok')) return { verdict: 'allow', reason: 'read_only', confidence: 0.97 }
       if (req.source !== 'code-review-guide') return { verdict: 'allow', reason: 'fake provider' }
       const paths = [...req.user.matchAll(/^Files: (.*)$/gm)].flatMap((m) => [...m[1]!.matchAll(/(?:^|; )[A-Z?] (\S+) \+\d+ -\d+/g)].map((x) => x[1]!))
       return { summary: `Fake guide for ${paths.length} files. The agent's claims were ${/<agent_claims>/.test(req.user) ? 'labelled as claims' : 'missing'}.`, order: paths.slice(0, 3), checks: ['Fake check: run the tests.'] }

@@ -622,3 +622,69 @@ test('heartbeat decisionsGate: fails open on an error or junk answer, and runs o
     })
   }
 })
+
+test('unattended: an expired card is not a denial (five of them are needed to stop a background run, never three); the model is told it did not run', async () => {
+  const ask = (i: number) => [toolUse(`x${i}`, 'box_shell', { command: `echo ${i}` })]
+  await withCtx([ask(1), ask(2), ask(3), [text('carried on, one step skipped')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents'), autoMode: false })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    ctx.approvals.ttlMs = 30
+    await send(ctx, main.id, 'tk', 'job', 'task')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 4) // three expired cards did not halt it
+    assert.deepEqual(errors(ctx, main.id), [])
+    assert.equal(toolCalls(ctx, main.id).filter((t) => t.status === 'denied').length, 0)
+    assert.match(JSON.stringify(claude.calls[1].messages), /did not run/)
+    assert.equal(auditRows(ctx, 'denials_stop').length, 0)
+  })
+  await withCtx([1, 2, 3, 4, 5].map(ask).concat([[text('never')]]), async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { plugins: LEGACY_PLUGINS.filter((p) => p !== 'agents'), autoMode: false })
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'needs-approval' } })
+    ctx.approvals.ttlMs = 30
+    await send(ctx, main.id, 'tk', 'job', 'task')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 5) // the cap: a run cannot loop forever on expiring cards
+    assert.match(errors(ctx, main.id)[0] ?? '', /5 approval cards went unanswered/)
+    assert.equal(auditRows(ctx, 'denials_stop')[0].source, 'task')
+  })
+})
+
+test('unattended: an explicit denial (a rule) still counts and the third stops the run', async () => {
+  await withCtx([1, 2, 3].map((i) => [toolUse(`d${i}`, 'box_shell', { command: `echo ${i}` })]).concat([[text('never')]]), async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
+    await send(ctx, main.id, 'tk', 'job', 'task')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 3)
+    assert.equal(toolCalls(ctx, main.id).filter((t) => t.status === 'denied').length, 3)
+  })
+})
+
+test('5b: a Bot left in Plan mode still runs its routine\'s writes; the owner\'s turn in Plan mode stays read-only', async () => {
+  await withCtx([[toolUse('w1', 'memory_note', { text: 'routine note' })], [text('done')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { planMode: true })
+    await send(ctx, main.id, 'r1', 'tidy up', 'routine')
+    await ctx.loop.idle(main.id)
+    assert.ok(claude.calls[0].tools.map((t) => (t as { name: string }).name).includes('memory_note'), 'a routine is offered its normal tools')
+    assert.equal(toolCalls(ctx, main.id)[0]!.status, 'done')
+    assert.doesNotMatch(JSON.stringify(claude.calls[0].system), /Plan mode is on/)
+    assert.equal(ctx.agents.get(main.id)!.planMode, true) // the flag itself is untouched
+  })
+  await withCtx([[toolUse('w2', 'memory_note', { text: 'x' })], [text('ok')]], async ({ ctx, claude, main }) => {
+    ctx.agents.update(main.id, { planMode: true })
+    await send(ctx, main.id, 'u1', 'do it')
+    await ctx.loop.idle(main.id)
+    assert.ok(!claude.calls[0].tools.map((t) => (t as { name: string }).name).includes('memory_note'))
+  })
+})
+
+test('5a: ask_owner in a routine run is a tool error telling the model to decide and report; nothing is posted', async () => {
+  const claude = new FakeClaude([[toolUse('q1', 'ask_owner', { title: 'Pay the invoice?', confirm: { label: 'Go' } })], [text('assumed yes, archived')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    const out = await ctx.loop.runIsolated({ agent: main, text: 'tidy', wrapAs: 'dash', why: 'r', routine: { id: 'r1', runId: 'x1' } })
+    assert.match(out, /assumed yes/)
+    assert.match(JSON.stringify(claude.calls[1].messages), /Nobody is here to answer/)
+    assert.ok(!ctx.tx.page(main.id).some((e) => e.body.kind === 'widget'))
+  } finally { cleanup() }
+})
