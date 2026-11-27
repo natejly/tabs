@@ -30,7 +30,8 @@ test('Mod+K opens the switcher, toggles closed, Esc closes', async ({ page }) =>
   const sw = page.getByRole('dialog', { name: 'Open anything' })
   await page.keyboard.press(`${MOD}+k`); await expect(sw).toBeVisible()
   await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0) // ⌘N does not toggle off while the box is open
-  await page.keyboard.press(`${MOD}+k`); await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+k`); await expect(sw).toBeVisible() // wait for it to open: an Escape sent before it mounts is lost
+  await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
 })
 
 test('Mod+, opens Settings', async ({ page }) => {
@@ -81,7 +82,7 @@ test('Mod+Shift+E opens Files, Mod+Shift+N creates a note', async ({ page, env }
   await expect.poll(async () => JSON.stringify(await api(env, '/api/files')).split('Untitled note').length).toBeGreaterThan(before)
 })
 
-test('Mod+1..9 open the Nth sidebar Bot; Mod+Alt+Up/Down step; Ctrl+Tab cycles recent', async ({ page }) => {
+test('Mod+1..9 open the Nth sidebar Bot; Mod+Alt+Up/Down step; Ctrl+Tab stays on the Bot', async ({ page }) => {
   await wide(page)
   const ids = await page.evaluate(() => [...new Set([...document.querySelectorAll('.rail [data-id]')].map((x) => (x as HTMLElement).dataset.id!))])
   const slot = await page.evaluate(() => [...document.querySelectorAll('.rail [data-shortcut^="agent:"]')].map((x) => [(x as HTMLElement).dataset.shortcut, (x as HTMLElement).dataset.id]))
@@ -103,9 +104,10 @@ test('Mod+1..9 open the Nth sidebar Bot; Mod+Alt+Up/Down step; Ctrl+Tab cycles r
   await expect.poll(() => selectedId(page)).not.toBe(b)
   await page.waitForTimeout(350)
   const c = await selectedId(page)
+  // Ctrl+Tab now steps the tabs in strip order (⌘⇧[ ⌘⇧], #1231), so it no longer changes the Bot.
   await page.keyboard.down('Control'); await page.keyboard.press('Tab'); await page.keyboard.up('Control')
-  await expect.poll(() => selectedId(page)).toBe(b) // MRU: the Bot before the current one
-  void c
+  expect(await selectedId(page)).toBe(c)
+  void b
   expect(ids.length).toBeGreaterThan(3)
 })
 
@@ -120,7 +122,7 @@ test('? cheat sheet lists every documented group and closes with Esc', async ({ 
   await page.keyboard.press('Shift+?')
   const d = page.getByRole('dialog', { name: 'Keyboard shortcuts' })
   await expect(d).toBeVisible()
-  for (const g of ['Go to', 'Create and act', 'Panels', 'Read and scroll', 'Lists']) await expect(d).toContainText(g)
+  for (const g of ['Go to', 'Tabs', 'Layout', 'Chat', 'Coding session', 'Read and scroll', 'Lists', 'Regions']) await expect(d).toContainText(g)
   await page.keyboard.press('Escape'); await expect(d).toHaveCount(0)
 })
 

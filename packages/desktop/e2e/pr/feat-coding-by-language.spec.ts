@@ -24,10 +24,14 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   const login = mkRepo('login-app')
   const fresh = mkRepo('brand-new')
   await call(env, 'POST', '/api/claude-code/repos', { path: login, label: 'login-app' })
+  await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === env.throwaway)?.status, { timeout: 60_000 }).toBe('idle') // an earlier spec's session wakes the Bot when it ends; fresh refuses while it works
+  await call(env, 'POST', `/api/agents/${env.throwaway}/fresh`) // a coding session's report taints the chat it came back to (an earlier spec's), and a tainted chat's start asks the owner; start clean
   await openBotChat(page, 'Throwaway')
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const by = async (title: string) => (await sessions()).find((s) => s.title === title)
   const send = async (script: Record<string, unknown>, text: string) => {
+    // A finished session wakes the Bot (#1228) and its report turn would take this message; let the Bot settle first.
+    await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === env.throwaway)?.status, { timeout: 60_000 }).toBe('idle')
     writeFileSync(env.fakeScript, JSON.stringify(script))
     await showChat(page)
     const b = page.locator('.composer textarea'); await b.fill(text); await b.press('Enter')
@@ -71,7 +75,8 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   const bot = env.throwaway
   await call(env, 'POST', '/api/claude-code/repos', { path: login, label: 'login-app' })
   await send({ b: { match: 'qq-b', tool: 'code', input: { action: 'start', repo: 'login-app', prompt: 'Add a dark mode toggle.', title: 'Dark mode', engine: 'use codex', effort: 'go hard' } } }, 'qq-b use codex to add a dark mode toggle, go hard')
-  await expect.poll(async () => (await by('Dark mode'))?.engine, { timeout: 40_000 }).toBe('codex')
+  // Codex cannot make its own agent ask first, so its start always raises the owner's one Start Codex card (enforcesAsk === false); approve it.
+  await expect.poll(async () => { const b = page.getByRole('button', { name: 'Approve', exact: true }).first(); if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined); return (await by('Dark mode'))?.engine }, { timeout: 40_000 }).toBe('codex')
   await openSessionTab(page, (await by('Dark mode')).id)
   await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('title', 'Codex · login-app', { timeout: 10_000 })
   expect((await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine ?? '').toBe('')
@@ -80,6 +85,9 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   await call(env, 'POST', `/api/claude-code/sessions/${(await by('Dark mode')).id}/stop`).catch(() => undefined)
 
   // (c) a new folder: exactly one Allow card, nothing started before the tap.
+  // The Codex session's report taints this chat (#1228), and a tainted chat gets the Approve card, not the Allow card: start a clean chat.
+  await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.status, { timeout: 60_000 }).toBe('idle')
+  await call(env, 'POST', `/api/agents/${bot}/fresh`)
   await send({ c: { match: 'qq-c', tool: 'code', input: { action: 'start', repo: fresh, prompt: 'Scaffold it.', title: 'Scaffold' } } }, `qq-c start on ${fresh}`)
   await showChat(page)
   const card = page.locator('.wg').filter({ hasText: /Let Throwaway work in .*brand-new\?/ })

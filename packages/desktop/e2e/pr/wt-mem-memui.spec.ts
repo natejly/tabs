@@ -13,7 +13,7 @@ test('memory settings shows search, source and date; no conflict or summary sect
   if (!saved.ok) throw new Error(`memory: ${saved.status} ${await saved.text()}`)
 
   await openBotEditor(page, bot.id, 'Memory') // per-Bot memory is the Memory tab of the Bot editor
-  const mem = page.getByRole('dialog', { name: 'Edit Bot' })
+  const mem = page.getByTestId('bot-settings')
   const row = mem.getByRole('listitem').filter({ hasText: 'Prefers oat milk' })
   await expect(row).toBeVisible()
   await expect(row).toContainText(/\d{4}-\d{2}-\d{2}/)

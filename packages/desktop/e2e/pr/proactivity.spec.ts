@@ -6,7 +6,7 @@ const openSettings = async (page: import('@playwright/test').Page) => {
   await openBotSettings(page, 'routines') // Check-ins are a section of the Bot editor's Routines tab
 }
 
-test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page }) => {
+test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page, env }) => {
   await openSettings(page)
   const sw = page.getByRole('switch', { name: 'Check-ins' })
   await expect(sw).toBeChecked()
@@ -15,6 +15,7 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   await expect(every.locator('option')).toHaveText(['1 hour', '2 hours', '3 hours', '4 hours', '6 hours', '12 hours'])
   await every.selectOption('6')
   await expect(every).toHaveValue('6')
+  await expect.poll(async () => ((await (await fetch(`${env.url}/api/proactive/config`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { everyHours: number }).everyHours).toBe(6) // the select is local state until the PUT lands: a reload before it read 3
   await page.reload()
   await page.locator('.rail').waitFor()
   await openSettings(page)

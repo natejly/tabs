@@ -277,7 +277,7 @@ test('journey 5: settings, no bubbles row, dev budget, google permissions, backu
   await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
   // Google account permissions
   await page.getByRole('tab', { name: 'Connections', exact: true }).click()
-  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
   await shot('apps')
   await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
   await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
@@ -382,12 +382,12 @@ test('journey 6: a subagent opens its conversation, a coding session opens its t
     await showChat(page) // the Details panel above has the window at 900px
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
-    // No chat card (#1149): the session opens from the Sessions panel, as its own tab, and there is no Coding tab.
+    // No chat card (#1149): the session opens from the Sessions panel, as its own tab.
     let id = ''
     await expect.poll(async () => { id = (await call('GET', '/api/claude-code/sessions')).find((x: { title: string }) => x.title === 'Add greeting')?.id ?? ''; return id }, { timeout: 30_000 }).not.toBe('')
     await openSessionTab(page, id)
     await expect(page.getByTestId('code-session')).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Coding' })).toHaveCount(0)
+    await expect(page.locator('.top-rail .bs-tab[data-kind="code"], .top-rail .bs-tab', { hasText: 'Add greeting' }).first()).toBeVisible() // the session is its own tab (the Sessions panel the helper went through stays beside it)
     await shot('coding-card')
   } finally { restore() }
 })

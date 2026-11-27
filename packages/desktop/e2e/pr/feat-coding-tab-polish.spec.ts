@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openNewTab, openSessions } from '../stage'
+import { openNewTab, openSessions, setLayout } from '../stage'
 
 // Coding tab polish: ⌘T has no Bookmarks and ends with Start coding session; no floating Pinned card on canvases; the Sessions panel reads "Coding";
 // the session's model, branch and cost sit in the composer bar; Details is open by default in a wide window (closed in a narrow one) and has no Open in Cursor.
@@ -118,6 +118,7 @@ for (const state of ['idle', 'running'] as const) {
     await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
     const tab = page.getByTestId('code-session')
     await expect(tab).toBeVisible()
+    await setLayout(page, 'full') // Split leaves the tab under 560px, where the cost chip hides by design
 
     // header: title, switcher and status only (no meta row, no model)
     await expect(tab.locator('.ct-meta')).toHaveCount(0)

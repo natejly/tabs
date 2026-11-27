@@ -191,7 +191,7 @@ export function ChatStage() {
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⌥1/2/3 pick Chat only, Split or Full and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
-  const X = useRef({ owner: ownerBot, bots, codeOn, crew: !!selectedCrew }); X.current = { owner: ownerBot, bots, codeOn, crew: !!selectedCrew }
+  const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = S.current
@@ -202,7 +202,7 @@ export function ChatStage() {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
         if (e.code === 'KeyT') { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
-        if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(o.id, 'Details'); return }
+        if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(X.current.crew ?? o.id, 'Details'); return } // a crew's Details (its members), not its first Bot's
         if (e.code === 'KeyC' && X.current.codeOn && X.current.owner?.kind === 'bot' && !X.current.crew) { eat(); if (!e.repeat) requestCodeComposer(X.current.owner.id); return }
         if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) {
           eat()

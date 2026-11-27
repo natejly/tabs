@@ -71,7 +71,7 @@ test('cheat sheet: one vocabulary, glyphs, duplicate chords noted, no Normal', a
   const t = await sheet.innerText()
   expect(t).not.toMatch(/\bMod\b|Normal|\(Mac\)/)
   expect(t).toMatch(/Cycle Ask first, Auto and Act on its own/)
-  await expect(sheet.locator('.cheat-row', { hasText: 'Open anything (same as' }).locator('kbd')).toHaveCount(2)
+  await expect(sheet.locator('.cheat-row', { hasText: 'Open anything' }).locator('kbd')).toHaveCount(1) // ⌘K only: ⌘N is no longer a second chord for it (#1231)
 })
 
 // Chat-browser friction #4, #5, #9: a Bot's background page, the Stage and the top rail.
@@ -103,7 +103,7 @@ test('a Bot page in the background: ⌘I shows it and the chip clears the panel 
       for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
       await page.waitForTimeout(400)
     }
-    await expect(page.getByTestId('pages-chip')).toContainText('1 page')
+    await expect(page.getByTestId('pages-chip')).toContainText('1 tab')
     if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i') // start with the Stage hidden
     await page.locator('.cs-chat').click({ position: { x: 5, y: 300 } })
     await page.keyboard.press('ControlOrMeta+i')

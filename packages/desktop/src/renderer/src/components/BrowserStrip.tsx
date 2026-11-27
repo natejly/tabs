@@ -36,6 +36,7 @@ export const BS_MIME = 'application/x-boathouse-tab'
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
+const TIGHT_BELOW = 600 // px of strip width under which the Bot group shows just its face
 function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
   const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
@@ -83,13 +84,15 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
+  const [tight, setTight] = useState(false)
   const [more, setMore] = useState(false) // tabs overflow: a chevron lists them all (this is the old "N open" switcher, folded into the strip)
   useEffect(() => {
     const el = list.current
     if (!el) return
-    const check = () => setMore(el.scrollWidth > el.clientWidth + 1)
+    // `tight` (the Bot's group drops its name) follows the strip's width alone. It used to follow `more`, and hiding the name freed room that made the strip fit again, so a strip that only just overflowed flipped every frame (tabs jumping 36px).
+    const check = () => { setMore(el.scrollWidth > el.clientWidth + 1); setTight((el.parentElement?.clientWidth ?? 9999) < TIGHT_BELOW) }
     check()
-    const ro = new ResizeObserver(check); ro.observe(el)
+    const ro = new ResizeObserver(check); ro.observe(el); if (el.parentElement) ro.observe(el.parentElement)
     return () => ro.disconnect()
   }, [tabs.length])
   const ids = tabs.map((t) => t.id)
@@ -113,7 +116,7 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
       : chip(t)}</Fragment>
   })
   return (
-    <div className="bs" data-testid="browser-strip" data-tight={more || undefined}>
+    <div className="bs" data-testid="browser-strip" data-tight={tight || undefined}>
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>

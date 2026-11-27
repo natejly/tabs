@@ -107,6 +107,8 @@ test('crew settings: Members and Add Bot come first, and the empty crew chat has
     await expect(dlg.getByRole('combobox', { name: 'Add Bot' })).toBeInViewport()
     await page.screenshot({ path: `${SHOTS}/after-${info.project.name}-crew-settings.png` })
   } finally {
+    await page.keyboard.press('Escape'); await expect(page.getByRole('dialog', { name: 'Crew settings' })).toHaveCount(0) // close it first: the open dialog refetches the crew's files, and a 404 after the delete is a console error
+    await page.locator('.rail .rail-bot').first().click() // leave the crew too: its open tabs (Library lists the crew's trash) refetch against a crew that is gone
     await api(env, 'DELETE', `/api/crews/${crew.id}`).catch(() => {})
   }
 })

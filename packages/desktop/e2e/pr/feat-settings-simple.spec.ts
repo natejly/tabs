@@ -62,7 +62,7 @@ test('search finds a moved row and lands on it, and sends a Bot setting to the B
   await (await search(page, 'search memories')).getByRole('option').first().click()
   await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('[data-setting="memory.this-bot"]')).toBeVisible()
-  await page.getByRole('button', { name: 'Cancel' }).click()
+  await openSettings(page) // the Bot's settings are the Details tab now (no dialog to cancel): back to the Settings page
   // Dev rows stay out of results without Dev mode
   await expect((await search(page, 'compaction')).getByText('No setting matches')).toBeVisible()
 })
