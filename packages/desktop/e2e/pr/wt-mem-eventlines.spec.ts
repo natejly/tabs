@@ -21,8 +21,8 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
     // filter+count, not not.toContainText: the greeting and the "Done." reply are separate .assistant nodes, and a negated text check on several nodes is a strict-mode violation
     await expect(page.locator('.transcript .assistant').filter({ hasText: 'New routine' })).toHaveCount(0)
     await line.click()
-    await expect(page.getByRole('heading', { name: 'Routines' })).toBeVisible()
-    await expect(page.getByText('Morning digest', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('bot-settings').getByRole('heading', { name: 'Routines' })).toBeVisible() // Details also has a Routines status heading
+    await expect(page.getByTestId('bot-settings').getByText('Morning digest', { exact: true })).toBeVisible()
   } finally {
     writeFileSync(env.fakeScript, raw)
     await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h })

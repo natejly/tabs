@@ -39,7 +39,7 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
 
   // Shared: the header names the Bot and there is no switch; the composer is live from the start.
   await expect(tab.locator('.ct-title')).toHaveText('Stage farewell')
-  await expect(tab).toContainText('Claude Code')
+  await expect(tab.locator('.ct-head')).not.toContainText('Claude Code') // the header no longer names the engine (it is the model chip's mark)
   await expect(tab.getByLabel('Message to the session')).toBeEnabled()
   await expect(tab.getByRole('button', { name: /Take over|^Hand to Throwaway/ })).toHaveCount(0)
   await expect(tab.locator('.ct-scroll')).toContainText('Fake session: nothing ran.')
@@ -60,7 +60,7 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
 
   // An approval the session raises: shown in the tab, answered there, and the chat card clears.
   await msg.fill('this needs approval')
-  await tab.getByRole('button', { name: /^(Send|Queue)$/ }).click() // the turn ended: the session is idle, so this is a Send
+  await tab.getByRole('button', { name: /^(Send|Queue)\b/ }).click() // the turn ended: the session is idle, so this is a Send
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible({ timeout: 20_000 })
   await expect(tab.getByTestId('ct-needs')).toHaveCount(0) // the pinned card is the ask; the 'Needs you' banner only points at one answered in chat (#1174)

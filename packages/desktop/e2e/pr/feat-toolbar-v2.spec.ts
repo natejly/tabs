@@ -4,11 +4,10 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { expect, test } from '../fixtures'
-import { gotoUrl, toggleFull } from '../stage'
+import { gotoUrl, openNewTab, toggleFull } from '../stage'
 
 // Option K: one toolbar row (pins, back/forward, the active tab as the address field, chips, +, Hand to the Bot, more, full screen, layout) and a calm New tab. Local fixture pages only.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/toolbar-v2'
-const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''
 test.beforeAll(async () => {
   srv = http.createServer((req, res) => { res.setHeader('content-type', 'text/html'); res.end(`<title>Fixture ${req.url}</title><body style="margin:0;font:20px sans-serif;background:#fff;color:#222"><h1>${req.url}</h1>`) })
@@ -26,7 +25,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const rail = page.locator('.top-rail')
 
   // The New tab: the chip says "New tab", the field is in the body (44px, no hint line), rows are 30px
-  await page.keyboard.press(`${MOD}+t`)
+  await openNewTab(page)
   const body = page.getByTestId('newtab')
   await expect(rail.locator('.bs-tab[data-kind="newtab"]')).toContainText('New tab')
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toHaveCount(0)
@@ -71,13 +70,13 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
 
   // Many tabs: the others shrink to chips; past that, a chevron lists them all
   for (let i = 2; i <= 16; i++) {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t') // blur first: Playwright's ⌘T goes to the page guest while it holds focus
+    await openNewTab(page) // blurs a page that holds focus first
     const g = page.getByTestId('newtab').getByRole('combobox'); await g.fill(`${base}/page-${i}`); await g.press('Enter')
     await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   }
   await expect(rail.getByRole('button', { name: 'All tabs' })).toBeVisible()
   // The right group never gives way to the tabs, at any width: Hand to, ⋯, full screen and the layout control are visible, inside the window and not covered (the chips shrink and overflow instead).
-  for (const c of [rail.getByRole('button', { name: 'More' }), rail.getByRole('button', { name: /^Layout/ })]) {
+  for (const c of [rail.getByRole('button', { name: 'More' }), rail.locator('.tr-layout').first()]) {
     await expect(c).toBeVisible()
     const b = (await c.boundingBox())!
     expect(b.x).toBeGreaterThanOrEqual(0); expect(b.x + b.width).toBeLessThanOrEqual(vp.width); expect(b.width).toBeGreaterThan(0)
@@ -135,23 +134,23 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await page.evaluate(() => (window as any).desktop.chromeOwner.clearHistory()) // the pages the earlier test visited are not the fixture's
     expect((await page.evaluate(() => (window as any).desktop.chromeOwner.run('Default', { cookies: false, passwords: false, bookmarks: true, history: true }))).ok).toBe(true)
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-    await page.keyboard.press(`${MOD}+t`)
+    await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
     await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show library')
-    await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(8) // the newest 8 (this server also holds the earlier tests' files)
+    await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(5) // this Bot's own files only (the New tab lists the open Bot's, #1238), the five seeded above
     const lib = body.locator('section[aria-label="Library"] .ntp-prev')
     await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
     await expect(lib.filter({ hasText: 'CPSC 488 notes' }).locator('.truncate')).toHaveText('CPSC 488 notes') // a document loses its extension
     await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
-    await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
-    await expect(body.locator('.ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
+    await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
+    await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
     await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the prominent button; no duplicate row
     await expect(body.getByText(/'s screen$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
-    await expect(body.locator('.ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')
-    await expect(body.locator('.ntp-row', { hasText: 'Fix flaky login test' }).locator('.ntp-age')).toHaveText(/^Done 2 h$/)
-    await expect(body.locator('section[aria-label="Recent"] .ntp-row')).toHaveCount(5)
+    await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')
+    await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('.ntp-age')).toHaveText(/^Done 2 h$/)
+    await expect(body.locator('section[aria-label="Recent"] .ntp-row')).toHaveCount(2) // the open Bot's own canvases and sessions (#1238; no owner Chrome history): the two sessions seeded above, no canvas
     for (const r of await body.locator('.ntp-row').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(30); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
     await page.mouse.move(1, 1)
     await shot('newtab-populated')

@@ -22,6 +22,8 @@
 .wtb .ab { margin: 0 var(--s-1); min-width: 72px; } /* the address field gives way first: in a split pane the icons and the Bot chip stay in view */
 .wtb-agent { flex: none; gap: var(--s-2); padding: 0 var(--s-2); }
 .wtb-agent { max-width: 160px; min-width: 0; overflow: hidden; }
+/* Full (and a narrow window, where the Stage has the window): the rail's Bot chip is the one Bot chip and carries Ask and Hand off in its menu. Split and Chat only keep this one. */
+.chat-stage[data-full] .wtb-agent, .chat-stage[data-narrow] .wtb-agent { display: none; }
 .wtb-agent .ui-btn-label { min-width: 0; overflow: hidden; } /* the name ellipsizes inside the chip, never over the icons beside it */
 .wtb-agent-t { overflow: hidden; text-overflow: ellipsis; }
 .wtb-agent-t { min-width: 0; font-size: var(--t-13); font-weight: 600; }

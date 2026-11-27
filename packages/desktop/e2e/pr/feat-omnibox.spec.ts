@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { expect, test, deleteBotsItCreates } from '../fixtures'
 
-/** ⌘N open-anything box: Bot, file path, localhost page, external URL (row only, never launched), split, background, dedupe, Esc, footer. */
+/** ⌘K open-anything box: Bot, file path, localhost page, external URL (row only, never launched), split, background, dedupe, Esc, footer. */
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/omnibox'
 deleteBotsItCreates()
 
@@ -15,7 +15,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { web.close() })
 
-test('⌘N: open anything', async ({ page, env }, info) => {
+test('⌘K: open anything', async ({ page, env }, info) => {
   test.setTimeout(120_000)
   const call = async (method: string, path: string, body?: unknown) => {
     const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -36,7 +36,7 @@ test('⌘N: open anything', async ({ page, env }, info) => {
   const box = page.getByRole('dialog', { name: 'Open anything' })
   const input = box.getByRole('combobox')
   const press = async (k: string) => { await page.mouse.move(1, 1); await page.keyboard.press(`ControlOrMeta+${k}`) }
-  const openBox = async () => { await press('n'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
+  const openBox = async () => { await press('k'); await expect(box).toBeVisible(); await expect(input).toBeFocused() }
 
   // opens with recents and no new-thread row; the footer points at > for commands
   await openBox()

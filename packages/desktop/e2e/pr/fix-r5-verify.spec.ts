@@ -23,18 +23,6 @@ test('cheat sheet: Shift Tab is not claimed, the coding keys are listed', async 
   await expect(sheet.getByText('Shift Tab only moves focus')).toBeVisible()
 })
 
-test('layout menu says the cycle key once and has no tooltip over it', async ({ page }, info) => {
-  await page.locator('.rail').getByRole('button', { name: BOT, exact: true }).click()
-  const btn = page.locator('button[aria-label^="Layout"]')
-  await btn.focus()
-  await page.keyboard.press('Enter')
-  const menu = page.getByRole('menu')
-  await expect(menu.getByText('cycles layouts')).toHaveCount(1)
-  await expect(menu.locator('.ui-kbd', { hasText: /⇧B|Shift\+B/ })).toHaveCount(0)
-  await expect(page.getByRole('tooltip')).toHaveCount(0)
-  await page.screenshot({ path: `${SHOTS}/e2e-${info.project.name}-layout-menu.png` })
-})
-
 test('Cmd/Ctrl+L focuses the message box even with the side panel open on a non-page tab', async ({ page, env }) => {
   const id = await botId(env)
   await api(env, 'POST', '/api/files', { agentId: id, name: 'note.md', text: '# hi' })

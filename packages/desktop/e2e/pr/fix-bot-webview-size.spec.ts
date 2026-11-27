@@ -55,7 +55,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
   await page.locator('.cs-chat').waitFor()
   await run('bw open the page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 })
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   const tab = (t: string) => page.locator('.top-rail .bs-tab', { hasText: t }).locator('[role="tab"], .bs-body').first()
   await tab('Bot Fixture').click()
@@ -94,7 +94,8 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   const win = (fn: string) => env.app.evaluate(({ BrowserWindow }, f) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.getURL().includes('quick')) as any; return new Function('w', f)(w) }, fn)
   const fs = async (on: boolean) => { await win(`w.setFullScreen(${on})`); await page.waitForTimeout(2500) }
   const toggleStage = () => page.keyboard.press('ControlOrMeta+i')
-  const showPanel = async () => { await page.locator('.top-rail [data-testid="chat-identity"]').click(); await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible() }
+  const showPanel = async () => { await page.keyboard.press('ControlOrMeta+Shift+i'); // ⌘⇧I: Details (the pill is hidden in native full screen)
+    await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible() }
 
   // 1. Stage hidden (page parked), window changes, Stage shown again.
   await toggleStage(); await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')

@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { dismissAddress, gotoUrl, toggleFull } from '../stage'
+import { dismissAddress, gotoUrl, openNewTab, toggleFull } from '../stage'
 import { openLibraryFile } from '../library'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -48,8 +48,7 @@ async function settle(page: Page, label: string, want = 2): Promise<void> {
   }, { message: `${label}: guest tracks pane ${JSON.stringify(last)}`, timeout: 8000 }).toBe(true)
 }
 async function openWeb(page: Page, path: string): Promise<void> {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.keyboard.press(`${MOD}+t`)
+  await openNewTab(page) // blurs a page that holds focus first, and presses ⌘T again if a loading page took it back
   await gotoUrl(page, `http://127.0.0.1:${port}/${path}`)
   await page.locator('.stage-item[data-kind="web"]:not(.kept) webview').first().waitFor()
   await dismissAddress(page)
@@ -92,18 +91,12 @@ test('split web tabs: the guest page tracks its pane through every layout change
   await page.keyboard.press(`${MOD}+i`); await page.waitForTimeout(400)
   await page.keyboard.press(`${MOD}+i`); await settle(page, 'stage panel off/on (⌘I)')
 
-  // full view: the sidebar goes with it, and comes back as it was
+  // full view: the sidebar stays as it was (Full no longer hides it)
   const railW = async () => (await page.locator('.rail').boundingBox())!.width
   const w0 = await railW()
   await toggleFull(page)
-  await expect.poll(railW).toBeLessThan(2)
+  await expect.poll(railW).toBe(w0)
   await settle(page, 'full view')
-  const row = await page.evaluate(() => { const f = document.querySelector('.top-rail > :first-child') as HTMLElement, l = f.getBoundingClientRect().left + parseFloat(getComputedStyle(f).paddingLeft), t = document.querySelector('.rail-reveal')!.getBoundingClientRect().right; return { first: l, toggleRight: t } })
-  expect(row.first).toBeGreaterThanOrEqual(row.toggleRight - 1) // the rail's first column clears the toggle with the sidebar gone
-  await page.getByRole('button', { name: /sidebar$/ }).first().click() // peek
-  await expect.poll(railW).toBeGreaterThan(40); await settle(page, 'full view, sidebar peeked')
-  await page.getByRole('button', { name: /sidebar$/ }).first().click()
-  await expect.poll(railW).toBeLessThan(2); await settle(page, 'full view, peek closed')
   await toggleFull(page)
   await expect.poll(railW).toBe(w0); await settle(page, 'left full view')
 
@@ -142,7 +135,7 @@ test('split with a Bot tab: both guests track their panes through divider drags,
       for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
       await page.waitForTimeout(400)
     }
-    await expect(page.getByTestId('pages-chip')).toContainText('1 page')
+    await expect(page.getByTestId('pages-chip')).toContainText('1 tab')
     await page.keyboard.press(`${MOD}+i`)
     await openWeb(page, 'owner')
     await page.waitForTimeout(600)

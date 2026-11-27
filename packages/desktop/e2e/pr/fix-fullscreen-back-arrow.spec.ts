@@ -6,7 +6,8 @@ import { openLibraryFile } from '../library'
 const full = async (page: import('@playwright/test').Page) => {
   const pane = await openLibraryFile(page, 'Bot 01', 'notes.md')
   await toggleFull(page)
-  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
+  // A narrow window already gives the Stage the whole window: Full is not a state there (no data-full).
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(await page.locator('.chat-stage[data-narrow]').count() ? 0 : 1)
   return pane
 }
 

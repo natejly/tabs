@@ -23,7 +23,7 @@ const openBot = async (page: Page, name: string) => {
 }
 const openDetails = async (page: Page) => {
   const pane = page.getByRole('region', { name: 'Details' })
-  if (!(await pane.isVisible())) await page.keyboard.press('ControlOrMeta+i')
+  if (!(await pane.isVisible())) await page.keyboard.press('ControlOrMeta+Shift+i') // ⌘⇧I is Details; ⌘I shows the Stage with a New tab
   await expect(pane).toBeVisible()
   return pane
 }
@@ -34,8 +34,10 @@ const api = (env: { url: string; token: string }) => async (method: string, path
 }
 const focusIn = (page: Page, sel: string) => page.evaluate((s) => !!document.activeElement?.closest(s), sel)
 
-test('the morning card is a checklist with buttons, in plain words', async ({ page }) => {
+test('the morning card is a checklist with buttons, in plain words', async ({ page, env }) => {
   test.slow()
+  // Setup-type findings wait on a fresh install until someone has written to a Bot (health forOwner): write to one before the daily check, 15 s after the server starts.
+  await api(env)('POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'hello' })
   const card = page.locator('.wg-items').first()
   await expect(card).toBeVisible({ timeout: 60_000 }) // the daily check runs 15 s after the server starts
   await expect(page.getByText('Mac daemon')).toHaveCount(0)
@@ -115,6 +117,7 @@ test('a routine suggestion offers Make it a routine, prefilled', async ({ page, 
   const call = api(env)
   const name = `R6 Suggester ${[...String(Date.now() % 100000)].map((d) => 'abcdefghij'[+d]).join('')}` // one fresh Bot per project: a repeat suggestion on the same Bot is refused
   const bot = await call('POST', '/api/agents', { name })
+  await page.reload(); await page.locator('.rail').waitFor() // the palette only knows Bots the app loaded: without this it can open another Bot
   await openBot(page, name)
   await call('POST', '/api/sendPrompt', { agentId: bot.id, messageId: crypto.randomUUID(), text: 'r6 sugg' })
   const card = page.getByRole('group', { name: /New routine: Weekday digest/ })
@@ -133,6 +136,7 @@ test('a routine suggestion offers Make it a routine, prefilled', async ({ page, 
 test('Cmd+Shift+N opens a new note in Edit mode with the caret in the body, not in the chat box', async ({ page, env }) => {
   const call = api(env)
   await call('POST', '/api/agents', { name: 'R6 Note Bot' })
+  await page.reload(); await page.locator('.rail').waitFor() // the palette only knows Bots the app loaded
   await openBot(page, 'R6 Note Bot')
   const box = page.locator('textarea[aria-label="Message"]')
   await box.fill('half typed'); await box.focus()
@@ -141,4 +145,5 @@ test('Cmd+Shift+N opens a new note in Edit mode with the caret in the body, not 
   await page.keyboard.type('note body')
   await expect(page.locator('.cm-content, [contenteditable="true"]').filter({ hasText: 'note body' }).first()).toBeVisible()
   await expect(box).toHaveValue('half typed') // the draft is untouched
+  await expect(page.locator('.vh-status.unsaved')).toHaveCount(0, { timeout: 15_000 }) // let the note autosave: a dirty editor makes the next test's page.reload() wait on a beforeunload prompt
 })

@@ -131,7 +131,7 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
 
   // a Bot's browser tab (its own session, drawn in BotWebHost's layer)
   await run('gs open the page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 }) // Chat only counts the Bot's tabs (#1238)
   await expect.poll(() => guest(`${base}/bot`), { timeout: 20_000 }).toBeGreaterThan(-1)
   const bid = await guest(`${base}/bot`)
   await expect.poll(() => env.app.evaluate(({ webContents }, i) => webContents.fromId(i)!.executeJavaScript('window.__k !== undefined'), bid)).toBe(true)
@@ -157,19 +157,19 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
   await card.locator('iframe').click({ position: { x: 30, y: 30 } })
   const main = await mainId()
   await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('IFRAME')
-  await press(main, { code: '\\', mods: ['meta'] }, false)
+  await press(main, { code: 'b', mods: ['meta'] }, false)
   await expect(html).toHaveAttribute('data-rail-hidden', /.*/)
   await card.locator('iframe').click({ position: { x: 30, y: 30 } }) // the sidebar change moved the card
-  await press(main, { code: '\\', mods: ['meta'] }, false)
+  await press(main, { code: 'b', mods: ['meta'] }, false)
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
-  expect(await frame.evaluate(() => (window as unknown as { __k: string[] }).__k.filter((k) => /^(meta|ctrl)\+\\$/.test(k)))).toEqual([])
+  expect(await frame.evaluate(() => (window as unknown as { __k: string[] }).__k.filter((k) => /^(meta|ctrl)\+b$/.test(k)))).toEqual([])
   // an editing key in the frame stays there: main's listener (ours ran first) left it unprevented, so it goes on to the frame. (Synthetic input does not reach a cross-process frame, so its own log can't show it.)
   await env.app.evaluate(({ webContents }, i) => { (globalThis as any).__bi = []; webContents.fromId(i)!.on('before-input-event', (e, inp) => { if (inp.type === 'keyDown') (globalThis as any).__bi.push([inp.key.toLowerCase(), e.defaultPrevented]) }) }, main)
   await card.locator('iframe').click({ position: { x: 30, y: 30 } })
   await press(main, { code: 'a', mods: ['meta'] }, false)
-  await press(main, { code: '\\', mods: ['meta'] }, false)
+  await press(main, { code: 'b', mods: ['meta'] }, false)
   await expect.poll(() => env.app.evaluate(() => (globalThis as any).__bi)).toEqual([['a', false], ['b', true]])
-  await press(main, { code: '\\', mods: ['meta'] }, false) // put the sidebar back
+  await press(main, { code: 'b', mods: ['meta'] }, false) // put the sidebar back
   await expect(html).not.toHaveAttribute('data-rail-hidden', /.*/)
   // focus back in the app: ⌘B is the app's own again (not replayed, not doubled)
   await page.locator('.composer textarea').click()

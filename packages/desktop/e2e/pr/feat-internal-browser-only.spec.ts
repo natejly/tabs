@@ -85,9 +85,9 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
   const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
   writeFileSync(env.fakeScript, JSON.stringify({
     ...script,
-    'ib-a1': { match: 'ib a before import', steps: [step({ action: 'tab_new', url: `${base}/whoami?a1` })] },
-    'ib-a2': { match: 'ib a after share', steps: [step({ action: 'navigate', url: `${base}/whoami?a2` })] },
-    'ib-b1': { match: 'ib b after share', steps: [step({ action: 'tab_new', url: `${base}/whoami?b1` })] },
+    'ib-a1': { match: 'ib a before import', steps: [step({ action: 'tab_new', url: `${base}/whoami?a1` }), step({ action: 'get_text' })] },
+    'ib-a2': { match: 'ib a after share', steps: [step({ action: 'navigate', url: `${base}/whoami?a2` }), step({ action: 'get_text' })] },
+    'ib-b1': { match: 'ib b after share', steps: [step({ action: 'tab_new', url: `${base}/whoami?b1` }), step({ action: 'get_text' })] },
   }))
   const run = async (id: string, text: string) => {
     await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })
@@ -102,14 +102,14 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
   }
   const outputs = async (id: string): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
   const openBot = async (id: string) => { await page.locator(`.rail .rail-bot[data-id="${id}"]`).click(); await showChat(page); await page.locator('.cs-chat').waitFor() }
-  const pagesChip = (n: number) => expect(page.getByTestId('pages-chip')).toContainText(`${n} page`, { timeout: 20_000 })
+  const pagesChip = (n: number) => expect(page.getByTestId('pages-chip')).toContainText(`${n} ${n === 1 ? 'tab' : 'tabs'}`, { timeout: 20_000 })
 
   await page.reload(); await page.locator('.rail').waitFor()
   // Before any import: the Bot browses anyway, in its own tab in the Stage, signed out.
   await openBot(a)
   await run(a, 'ib a before import')
   await pagesChip(1)
-  const first = (await outputs(a)).find((o) => o.includes('Whoami'))! // other specs may have used this Bot before
+  const first = (await outputs(a)).find((o) => o.includes('Whoami') && o.includes('cookie:'))! // the page text (get_text; tab_new and navigate return only the title and address); other specs may have used this Bot before
   expect(first).toContain('Whoami')
   expect(first).not.toContain('lost your tab') // the app's tab (relay), not the hidden fallback
   expect(first).toContain('cookie: none')
@@ -143,7 +143,7 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
     expect((await outputs(a)).at(-1)).toContain('cookie: sid=[secret hidden]') // the Bot sees that it is signed in, never the value
     await openBot(b)
     await run(b, 'ib b after share')
-    const bOut = (await outputs(b)).find((o) => o.includes('Whoami'))!
+    const bOut = (await outputs(b)).find((o) => o.includes('Whoami') && o.includes('cookie:'))!
     expect(bOut).toContain('cookie: none')
     expect(bOut).not.toContain('other-site-cookie')
     expect(seen).toEqual(['', 'sid=fixture-session-A', '']) // what the site really received: A signed out, A after the share, B signed out; no other site's cookie anywhere

@@ -102,9 +102,12 @@ function grew(samples: Sample[], prior: Set<string>): string[] {
   return [...new Set(bad)]
 }
 
-test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page }) => {
+test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page, env }) => {
   await simple(page)
   await openBot(page, 'Bot 01')
+  // An earlier spec's turn on this shared Bot can still be finishing: its late reply would be mistaken for a partial bubble of this one. Let the Bot go idle before taking the baseline.
+  await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { name: string; status: string }[]).find((a) => a.name === 'Bot 01')?.status, { timeout: 60_000 }).toBe('idle')
+  await page.waitForTimeout(1500) // its last reply reaches the transcript a beat after the status
   // A new Bot opens with no greeting any more (#828, starter cards), so there is nothing to wait for before `prior` is read.
   await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)

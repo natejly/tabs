@@ -5,11 +5,12 @@ test('Plan first combines with the mode chip, and Shift+Tab does not cycle the m
   const box = page.locator('.composer textarea')
   const chip = page.locator('.composer-meta').getByRole('button', { name: /^Mode:/ })
 
+  const before = (await chip.getAttribute('aria-label'))!
   await chip.click()
   await page.getByRole('menuitemcheckbox', { name: /^Plan first/ }).click()
-  await expect(chip).toHaveAccessibleName(/· Plan$/)
-  const named = await chip.getAttribute('aria-label')
+  const named = `${before} · Plan`
+  await expect(chip).toHaveAttribute('aria-label', named)
   await box.click()
   await box.press('Shift+Tab')
-  await expect(chip).toHaveAttribute('aria-label', named!)
+  await expect(chip).toHaveAttribute('aria-label', named)
 })

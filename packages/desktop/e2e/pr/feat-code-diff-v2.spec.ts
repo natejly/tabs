@@ -106,19 +106,19 @@ test('the diff switches between Branch, Turn and Commits, and Undo turn asks fir
   const panel = await open(page, env)
   const diff = panel.getByLabel('Diff')
   // Branch is the default and is unchanged.
-  await expect(diff).toContainText('3 files against origin/main')
+  await expect(diff.getByTestId('cd-summary')).toHaveAttribute('title', /^3 files.* against origin\/main$/) // the base is in the summary's tooltip now
   await expect(panel.locator('.cd-path')).toHaveText(['src/a.ts', 'src/b.ts', 'src/c.ts'])
   await snap(panel, 'branch', theme, size)
 
   // Turn: newest turn first; checkpoint 0 is a baseline, not a turn.
   await panel.getByRole('radio', { name: 'Turn', exact: true }).click()
   await expect(panel.getByRole('combobox', { name: 'Turn' })).toContainText('Turn 2')
-  await expect(diff).toContainText('2 files against Turn 2')
+  await expect(diff.getByTestId('cd-summary')).toHaveAttribute('title', /^2 files.* against Turn 2$/) // the base is in the summary's tooltip now
   await expect(panel.locator('.cd-path')).toHaveText(['src/b.ts', 'src/c.ts'])
   await panel.getByRole('combobox', { name: 'Turn' }).click()
   await expect(page.getByRole('option')).toHaveCount(2)
   await page.getByRole('option', { name: /Turn 1/ }).click()
-  await expect(diff).toContainText('1 file against Turn 1')
+  await expect(diff.getByTestId('cd-summary')).toHaveAttribute('title', /^1 file.* against Turn 1$/) // the base is in the summary's tooltip now
   await expect(panel.locator('.cd-path')).toHaveText(['src/a.ts'])
   await expect(panel.locator('.cd-line.add').first()).toContainText('const a = 2')
   await snap(panel, 'turn', theme, size)

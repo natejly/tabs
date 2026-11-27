@@ -63,6 +63,7 @@ test('live preview typing makes one version per session; agent edit refreshes op
   const v0 = (await find()).version
   const full = await openFull(page, 'v.md')
   await full.getByRole('radio', { name: 'Edit' }).click() // View and Edit are one page; Edit makes the blocks editable in place
+  await page.evaluate(() => getSelection()?.removeAllRanges()) // the card double-click left a selection over the page; a block ignores a click while text is selected
   await full.locator('.lp-block', { hasText: 'base' }).click()
   await full.locator('.cm-content').first().click()
   await page.keyboard.type('abc')

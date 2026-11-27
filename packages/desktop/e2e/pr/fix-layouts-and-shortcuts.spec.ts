@@ -168,8 +168,8 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   for (let i = 0; i < 15 && (await page.locator('.top-rail .bs-tab').count()) > 0; i++) { await page.keyboard.press(`${MOD}+w`); await page.waitForTimeout(150) } // earlier tests leave tabs open
   for (const p of ['/', '/two', '/three']) await openWeb(page, p)
   const tabs = page.locator('.top-rail .bs-tab')
-  const names = async () => (await tabs.allInnerTexts()).map((t) => t.trim())
-  const front = () => page.locator('.top-rail .bs-tab.on').first().innerText()
+  const names = async () => (await tabs.locator('.bs-title').allInnerTexts()).map((t) => t.trim()) // titles only: a chip's site label appears once its page has loaded
+  const front = () => page.locator('.top-rail .bs-tab.on .bs-title').first().innerText()
   expect((await names()).filter((n) => /Page (One|Two|Three)/.test(n)).length).toBe(3)
   // ⌘⇧T: close the middle tab, then bring it back
   await app(page)
@@ -180,23 +180,26 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   await page.keyboard.press(`${MOD}+Shift+t`)
   await expect(page.locator('.bs-tab', { hasText: 'Page Two' })).toBeVisible()
   await expect.poll(front).toContain('Page Two')
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('webview')].every((w) => !(w as unknown as { isLoading(): boolean }).isLoading()))).toBe(true) // the reopened page has loaded, so it is done taking focus into its guest
   // Ctrl+Tab: strip order (not most-recent), wrapping; Ctrl+Shift+Tab back
   const order = (await names()).filter((n) => /Page (One|Two|Three)/.test(n))
   await app(page)
   const first = order.indexOf((await front()).trim())
   expect(first).toBeGreaterThan(-1)
+  // The reopened page can take focus into its <webview> as it loads, and a key pressed there never reaches the app: take focus back and check it is not in a guest right before each press.
+  const press = async (key: string) => { await app(page); await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe('WEBVIEW'); await page.keyboard.press(key) }
   for (let i = 1; i <= 4; i++) {
-    await page.keyboard.press('Control+Tab')
+    await press('Control+Tab')
     const want = order[(first + i) % order.length]!
     await expect.poll(async () => (await front()).trim(), { message: `Ctrl+Tab #${i}` }).toBe(want)
   }
-  await page.keyboard.press('Control+Shift+Tab')
+  await press('Control+Shift+Tab')
   await expect.poll(async () => (await front()).trim()).toBe(order[(first + 3) % order.length]!)
   // ⌘⇧] / ⌘⇧[ do the same
   const at = order.indexOf((await front()).trim())
-  await page.keyboard.press(`${MOD}+Shift+BracketRight`)
+  await press(`${MOD}+Shift+BracketRight`)
   await expect.poll(async () => (await front()).trim()).toBe(order[(at + 1) % order.length]!)
-  await page.keyboard.press(`${MOD}+Shift+BracketLeft`)
+  await press(`${MOD}+Shift+BracketLeft`)
   await expect.poll(async () => (await front()).trim()).toBe(order[at]!)
 })
 
@@ -254,6 +257,7 @@ test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I
   await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect.poll(dev).toBe(was)
   // the cheat sheet says the same
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // the new Coding tab focuses its composer, which would take the ?
   await page.keyboard.press('Shift+?')
   const sheet = page.locator('.cheat')
   await expect(sheet).toBeVisible()

@@ -38,7 +38,7 @@ test('one ask shows one toast, and the Stage toast hands over to the bell', asyn
   }
 })
 
-test('a very long Bot name ellipsizes in the title pill; the rail shows a scroll cue', async ({ page, env, theme, size }) => {
+test('a very long Bot name ellipsizes in the title pill; the rail has no scroll gradient', async ({ page, env, theme, size }) => {
   const name = 'The Extremely Long Named Research and Customer Success Assistant Bot Number One of Many'
   await call(env, 'POST', '/api/agents', { name })
   await openBotChat(page, name)
@@ -49,7 +49,7 @@ test('a very long Bot name ellipsizes in the title pill; the rail shows a scroll
   expect(await pill.locator('.chat-id-name').evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
   const bg = await page.locator('.rail-scroll').first().evaluate((e) => getComputedStyle(e).backgroundImage)
-  expect(bg).toContain('radial-gradient')
+  expect(bg).toBe('none') // the scroll-cue gradient was removed with the rail polish (#1236)
   await page.screenshot({ path: `${SHOTS}/f4-f5-longbot-${tag(size, theme)}.png` })
 })
 

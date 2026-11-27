@@ -4,7 +4,7 @@ import { expect, test, openBotChat } from '../fixtures'
 test('Stage divider: focus shows a solid cue and arrows resize', async ({ page }, ti) => {
   test.skip(ti.project.name.startsWith('small'), 'the Stage and chat take turns at 900px: no divider')
   await openBotChat(page, 'Bot 01')
-  await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press('ControlOrMeta+Shift+i') // Details: a New tab (what ⌘I opens now) keeps focus in its field, so Tab never reaches the divider
   const d = page.locator('.stage-divider[aria-label="Resize Stage"]')
   await d.focus()
   await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab') // focus-visible needs a keyboard focus
