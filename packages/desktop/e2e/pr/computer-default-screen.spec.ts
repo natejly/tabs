@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures'
 import { openStagePanel } from '../stage'
 
 test('Computer tab opens on Screen by default (Dev mode; plain mode shows the terminal only)', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await openStagePanel(page, 'Details')

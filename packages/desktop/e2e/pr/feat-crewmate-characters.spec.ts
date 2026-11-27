@@ -36,7 +36,7 @@ test('rail Bots are solid Crewmates in both themes', async ({ page, env, theme: 
 })
 
 test('chat header shows the Bot as a Crewmate', async ({ page, env, theme: project }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const id = page.locator('[data-testid="chat-identity"] .crewmate, .chat-head .crewmate').first()
   await expect(id).toBeVisible()
@@ -95,7 +95,7 @@ test('perf: idle with the full rail visible, and the 30x48px + 1x160px scene', a
     return { scenario, rounds: out, mean: { total: mean('total'), Tab: mean('Tab'), GPU: mean('GPU'), Browser: mean('Browser') } }
   }
   const results = []
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   await page.mouse.move(1500, 900)
   await page.waitForTimeout(3000)

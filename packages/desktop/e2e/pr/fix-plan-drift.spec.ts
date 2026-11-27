@@ -27,7 +27,7 @@ const bar = (page: Page) => dock(page).locator('.sp-bar')
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
 
 test('a steered run: the dock count follows the plan, one plan card, and a running step is never "Not finished"', async ({ page, theme }) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 07'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) { // a message typed right after switching Bots can be dropped by the composer's draft reset: resend until it shows

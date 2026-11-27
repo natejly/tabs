@@ -2,7 +2,7 @@ import { test, expect } from './fixtures'
 import { mkdirSync } from 'node:fs'
 
 test('composer: "+" attaches files, no mic or read-aloud control, fits the window', async ({ page }, testInfo) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const composer = page.locator('.composer')

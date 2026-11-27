@@ -38,9 +38,14 @@ export interface StageState {
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
   mru: string[]
-  /** Focus page (browse mode): the Stage fills the window and the chat is a 48px strip. Not persisted. */
+  /** Full: the Stage fills the window and the chat opens from the Bot name. Not persisted. */
   full: boolean
+  /** Tabs closed this session, newest first (⌘⇧T reopens). Not persisted. */
+  closed: StageItem[]
 }
+export const CLOSED_MAX = 10
+/** Kinds ⌘⇧T never brings back: a blank New tab, and the Bot's own browser pages (the Bot opens those). */
+const NOT_REOPENED = new Set(['newtab', 'botweb', 'browser'])
 export const RATIO_MIN = 0.3
 export const RATIO_MAX = 0.75
 export const RATIO_DEFAULT = 0.58
@@ -48,7 +53,7 @@ export const HALF_MIN = 0.2
 export const HALF_MAX = 0.8
 export const HALF_DEFAULT = 0.5
 export const clampHalf = (h: number): number => Math.min(HALF_MAX, Math.max(HALF_MIN, h))
-export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false }
+export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false, closed: [] }
 
 const withBot = new Set(['browser', 'pane'])
 export const itemId = (kind: string, ref: string, botId?: string): string => (withBot.has(kind) && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`)
@@ -69,12 +74,10 @@ export type StageAction =
   | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
-  | { t: 'step'; dir: 1 | -1 }
-  | { t: 'recent' }
+  /** ⌘⇧T: reopen the newest closed tab `own` accepts (the current Bot's), in front. */
+  | { t: 'reopen'; own: (i: StageItem) => boolean }
   | { t: 'ratio'; ratio: number }
   | { t: 'keep'; keep: (i: StageItem) => boolean }
-  /** Apply a Bot's saved layout in one step (switching Bots). `shown` is the caller's call: a Bot with nothing to show stays hidden. */
-  | { t: 'layout'; shown: boolean; full: boolean; ratio: number; half: number }
 
 export const clampRatio = (r: number): number => Math.min(RATIO_MAX, Math.max(RATIO_MIN, r))
 const touch = (mru: string[], id: string): string[] => [id, ...mru.filter((x) => x !== id)]
@@ -122,7 +125,9 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (split?.includes(a.id)) { const other = split.find((x) => x !== a.id)!; split = null; if (current === a.id) current = other }
       else if (current === a.id) current = mru.find((x) => items.some((i) => i.id === x)) ?? items.at(-1)?.id ?? null
       if (!current) shown = false
-      return { ...s, items, mru, current, split, shown, full: shown && s.full }
+      const gone = s.items.find((i) => i.id === a.id)!
+      const closed = NOT_REOPENED.has(gone.kind) ? s.closed : [{ ...gone, dirty: undefined }, ...s.closed.filter((c) => c.id !== a.id)].slice(0, CLOSED_MAX)
+      return { ...s, items, mru, current, split, shown, full: shown && s.full, closed }
     }
     case 'show': return s.shown ? s : { ...s, shown: true }
     case 'hide': return s.shown || s.full ? { ...s, shown: false, full: false } : s
@@ -156,20 +161,13 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (next.title === cur.title && next.hint === cur.hint && next.dirty === cur.dirty && next.item === cur.item) return s
       return { ...s, items: s.items.map((i) => (i.id === a.id ? next : i)) }
     }
-    case 'step': {
-      if (s.items.length < 2) return s
-      const i = s.items.findIndex((x) => x.id === s.current)
-      return show(s, s.items[i < 0 ? (a.dir > 0 ? 0 : s.items.length - 1) : (i + a.dir + s.items.length) % s.items.length]!.id)
-    }
-    case 'recent': { // Ctrl+Tab: the item viewed just before this one
-      const prev = s.mru.find((x) => x !== s.current && has(s, x))
-      return prev ? show(s, prev) : s
+    case 'reopen': {
+      const at = s.closed.findIndex((i) => a.own(i) && !has(s, i.id))
+      if (at < 0) return s
+      const { dirty: _d, ...item } = s.closed[at]!
+      return stageReducer({ ...s, closed: s.closed.filter((_, k) => k !== at) }, { t: 'open', item })
     }
     case 'ratio': { const ratio = clampRatio(a.ratio); return ratio === s.ratio ? s : { ...s, ratio } }
-    case 'layout': {
-      const shown = a.shown && !!s.current, full = shown && a.full, ratio = clampRatio(a.ratio), half = clampHalf(a.half)
-      return shown === s.shown && full === s.full && ratio === s.ratio && half === s.half ? s : { ...s, shown, full, ratio, half }
-    }
     case 'keep': {
       const gone = s.items.filter((i) => !a.keep(i)).map((i) => i.id)
       return gone.reduce((acc, id) => stageReducer(acc, { t: 'close', id }), s)
@@ -258,7 +256,7 @@ export function sanitizeState(raw: unknown): StageState {
   const shown = !!current && (old ? true : r.shown !== false)
   const ratio = typeof r.ratio === 'number' && Number.isFinite(r.ratio) ? clampRatio(r.ratio) : RATIO_DEFAULT
   const half = typeof r.half === 'number' && Number.isFinite(r.half) ? clampHalf(r.half) : HALF_DEFAULT
-  return { items, current: current ?? null, split, half, shown, ratio, mru, full: false }
+  return { items, current: current ?? null, split, half, shown, ratio, mru, full: false, closed: [] }
 }
 
 export function loadState(st: Store = localStorage): StageState {
@@ -290,7 +288,7 @@ export const frontCount = (): number => fronts
 export function stageDispatch(a: StageAction): void {
   const prev = get(), next = stageReducer(prev, a)
   if (next === state) return
-  if (next.shown && (a.t === 'open' || a.t === 'focus' || a.t === 'show' || a.t === 'step' || a.t === 'recent' || (a.t === 'split' && !a.quiet)) && !(a.t === 'focus' && a.quiet)) fronts++
+  if (next.shown && (a.t === 'open' || a.t === 'focus' || a.t === 'show' || a.t === 'reopen' || (a.t === 'split' && !a.quiet)) && !(a.t === 'focus' && a.quiet)) fronts++
   state = next
   saveState(next)
   subs.forEach((f) => f())
@@ -315,17 +313,15 @@ export const panelLabel = (name: string): string => (name === 'Sessions' ? 'Codi
 export const PINNED_PANELS = [] as readonly PanelName[]
 export type PanelName = (typeof PANEL_NAMES)[number]
 
-// ---- layout: split (chat and Stage), full (the Stage fills the window), hidden (chat only) ----
+// ---- layout: split (chat and Stage), full (the Stage fills the window), hidden ("Chat only") ----
 export type Layout = 'split' | 'full' | 'hidden'
 export const layoutOf = (s: StageState): Layout => (!s.shown ? 'hidden' : s.full ? 'full' : 'split')
 let lastFull = false // what ⌘I brings back: the layout the Stage had when it was hidden
-export const getLastFull = (): boolean => lastFull
-export const setLastFull = (v: boolean): void => { lastFull = v }
 export const setLayout = (l: Layout): void => {
   if (l === 'hidden') { lastFull = get().full; stageDispatch({ t: 'hide' }); return }
   stageDispatch({ t: 'show' }); stageDispatch({ t: 'full', on: l === 'full' })
 }
-/** ⌘I and the rail's panel control: hide the Stage, or bring back the split or full view it had. */
+/** ⌘I: hide the Stage, or bring back the split or full view it had. */
 export const toggleStage = (): void => { const s = get(); if (s.shown) { lastFull = s.full; stageDispatch({ t: 'hide' }) } else setLayout(lastFull ? 'full' : 'split') }
 /** ⌘⇧B: split, full, hidden. A narrow window has no split (the Stage takes the window), so it flips full and hidden. */
 export function cycleLayout(narrow = false): void {

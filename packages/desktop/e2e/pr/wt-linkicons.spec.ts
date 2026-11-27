@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
 test('chat shows a brand icon on a known link and no icon when there is none', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea')

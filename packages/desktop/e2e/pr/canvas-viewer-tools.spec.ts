@@ -23,7 +23,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
 
   const agent = await call('POST', '/api/agents', { name: 'Kite' })
   await boot()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Kite')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Kite"]') // a Main chat is open after boot (#828): wait for Kite's own composer

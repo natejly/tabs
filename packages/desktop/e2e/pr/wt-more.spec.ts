@@ -17,7 +17,7 @@ test('More menu ends with New bot, New routine (New crew is Dev mode only); inst
   await expect(page.getByRole('dialog').locator('textarea')).toBeVisible()
   await page.keyboard.press('Escape')
 
-  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New crew', exact: true }).click()

@@ -18,24 +18,23 @@ test('? opens the shortcuts sheet, Esc closes it', async ({ page }) => {
   await expect(sheet).toHaveCount(0)
 })
 
-test('mod+F opens the ⌘N box like mod+N', async ({ page }) => {
+test('mod+K opens the open-anything box; mod+F and mod+N do not', async ({ page }) => {
   const sw = page.getByRole('dialog', { name: 'Open anything' })
-  await page.keyboard.press(`${MOD}+f`)
+  await page.keyboard.press(`${MOD}+k`)
   await expect(sw).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(sw).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+n`)
-  await expect(sw).toBeVisible()
-  await page.keyboard.press('Escape')
+  await page.keyboard.press(`${MOD}+f`)
+  await expect(sw).toHaveCount(0)
 })
 
-test('mod+B toggles the sidebar between icons and hidden', async ({ page }) => {
-  // ⌘B stopped reaching the wide rail in b4ac0c05b: icons <-> hidden. Wide comes from dragging the edge.
+test('mod+\\ toggles the sidebar between icons and hidden (mod+B is not bound)', async ({ page }) => {
+  // ⌘\ is the one sidebar chord (⌘B was dropped). Wide comes from dragging the edge.
   const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
   const was = await hidden()
-  await page.keyboard.press(`${MOD}+b`)
+  await page.keyboard.press(`${MOD}+Backslash`)
   await expect.poll(hidden).toBe(!was)
-  await page.keyboard.press(`${MOD}+b`)
+  await page.keyboard.press(`${MOD}+Backslash`)
   await expect.poll(hidden).toBe(was)
 })
 

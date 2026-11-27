@@ -93,9 +93,9 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   // Bot rail: hide (⌘\) and show; wide <-> icons (⌘B).
   await page.keyboard.press('ControlOrMeta+\\'); await exact('rail hidden'); await shot('rail-hidden')
   await page.keyboard.press('ControlOrMeta+\\'); await exact('rail shown')
-  await page.keyboard.press('ControlOrMeta+b'); await exact('rail icons')
-  await page.keyboard.press('ControlOrMeta+b'); await exact('rail hidden by B')
-  await page.keyboard.press('ControlOrMeta+b'); await exact('rail wide')
+  await page.keyboard.press('ControlOrMeta+Backslash'); await exact('rail icons')
+  await page.keyboard.press('ControlOrMeta+Backslash'); await exact('rail hidden by B')
+  await page.keyboard.press('ControlOrMeta+Backslash'); await exact('rail wide')
 
   // Window size.
   const resize = (w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.getURL().includes("quick")); win?.setSize(w!, h!) }, [w, h])

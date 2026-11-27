@@ -43,13 +43,10 @@ test('+ is icon-only with a name, opens a new tab; light frame and rail are tran
     if (narrow) continue // a narrow window shows inactive chips as 40px icons by design (browserstrip.css); only the wide layout keeps one width
     w.forEach((x, j) => expect(Math.abs(x - before[j]), `chip ${j} after clicking ${i}`).toBeLessThanOrEqual(1))
   }
-  // The top-right x closes the panel like the shortcut, and is there only while it is open.
-  const close = rail.getByRole('button', { name: 'Close panel', exact: true })
-  await expect(close).toBeVisible()
+  // ⌘I hides the panel (there is no × any more).
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-rail-tabs.png`, clip: { x: 0, y: 0, width: vp.width, height: 120 } })
-  await close.click()
+  await page.keyboard.press('ControlOrMeta+i')
   await expect(page.locator('.top-rail[data-layout="hidden"]')).toHaveCount(1)
-  await expect(close).toHaveCount(0)
 
   // Translucency (the fixture is not native vibrancy, so check the tokens and the rail's alpha).
   const t = await page.evaluate(() => {

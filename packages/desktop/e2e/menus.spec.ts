@@ -9,7 +9,7 @@ async function go(page: Page, label: string) {
     if (label !== 'Settings') await openSettingsPage(page, label)
     return
   }
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(label)
   await page.getByRole('option', { name: new RegExp(`^${label}\\b`) }).first().click() // the ⌘N box row's name carries its shortcut or verb hint (Create ↵), so match the label as a prefix
   await expect(page.locator('.palette')).toHaveCount(0)
@@ -63,7 +63,7 @@ async function checkMenu(page: Page, menu: Locator, what: string) {
 
 test.describe('right-click menus', () => {
   test('Bot menu near the bottom edge: every item and every Crews entry visible, last one clickable', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
     const tile = page.locator('.rail-scroll .rail-bot').last()
     await tile.scrollIntoViewIfNeeded()
@@ -98,7 +98,7 @@ test.describe('right-click menus', () => {
   })
 
   test('crew menu: Color list fully reachable', async ({ page }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only; the fixture resets Dev mode per test
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
     const folder = page.locator('.rail-folder').first()
     await folder.scrollIntoViewIfNeeded()

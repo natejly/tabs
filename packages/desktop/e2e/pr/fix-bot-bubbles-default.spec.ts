@@ -19,9 +19,9 @@ test('Bot replies are bubbles by default: left, character on the first of a turn
   const raw = readFileSync(e.fakeScript, 'utf8')
   writeFileSync(e.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'bb-md': { match: 'bb-md', tool: 'none', input: {}, reply: SAMPLE }, 'bb-write': { match: 'bb-write', tool: 'box_write_file', input: { path: 'bb.txt', content: 'hello' } } }))
   try {
-    await page.keyboard.press('ControlOrMeta+Shift+t') // Dev mode: tool rows show
+    await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Dev mode: tool rows show
     await expect(page.getByText('Dev mode on')).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 07')
     await page.keyboard.press('Enter')
     const box = page.locator('.composer textarea')
@@ -64,7 +64,7 @@ test('Bot replies are bubbles by default: left, character on the first of a turn
 
 test('crew chat keeps sender names on bubbles', async ({ page, env, theme }) => {
   const e = env as Env
-  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator('.rail-folder').first().click()
   await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()
@@ -87,7 +87,7 @@ test('prose stays selectable: messageBubbles off drops the bubble layer', async 
   await call(e, 'PUT', '/api/settings', { ...s, messageBubbles: 'off' })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 07')
   await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea')

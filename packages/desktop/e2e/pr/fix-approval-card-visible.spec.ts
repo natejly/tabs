@@ -12,7 +12,7 @@ const call = (env: Env, method: string, path: string, body?: unknown) =>
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
   await expect(composer(page)).toBeVisible()

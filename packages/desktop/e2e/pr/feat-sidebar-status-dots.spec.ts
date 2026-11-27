@@ -116,7 +116,7 @@ test('Bench row actions: hidden at rest, shown on hover and on keyboard focus (s
   const parked = (await call(env, 'GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Throwaway')!
   await call(env, 'POST', `/api/agents/${parked.id}/archive`, { archived: true })
   try {
-    await page.keyboard.press('ControlOrMeta+Shift+t')
+    await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
     await expect(page.getByText('Dev mode on')).toBeVisible()
     await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '72'))
     await page.reload()
