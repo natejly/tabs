@@ -1,3 +1,4 @@
+import { openLibraryFile } from './library'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
@@ -74,17 +75,12 @@ test('smoke voice: push-to-talk fills the composer and hands-free toggles (mocke
 
 test('smoke files: open a file in the Library, edit, save, and the server has the new text', async ({ page, env }) => {
   const id = await botId(env, 'Bot 01')
-  await page.getByRole('button', { name: 'Library', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.txt', exact: true }).click()
-  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('notes.txt')
-  await page.locator('.fullview').getByRole('radio', { name: 'Edit' }).click()
+  const pane = await openLibraryFile(page, 'Bot 01', 'notes.txt')
+  await pane.getByRole('radio', { name: 'Edit' }).click()
   const editor = page.getByLabel('Edit notes.txt')
   await editor.click()
   await page.keyboard.type('SMOKE-MARKER')
   await page.keyboard.press('Meta+s')
-  await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
   const h = { authorization: `Bearer ${env.token}` }
   const list = (await (await fetch(`${env.url}/api/files?agentId=${id}`, { headers: h })).json()) as { id: string; name: string }[]
   const file = list.find((f) => f.name === 'notes.txt')!

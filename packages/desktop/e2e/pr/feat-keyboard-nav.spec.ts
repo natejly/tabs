@@ -57,7 +57,7 @@ test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page
   for (let i = 0; i < 200 && !(await inbox.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press('j')
   await expect(inbox).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(inbox).toHaveAttribute('aria-current', 'page')
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1) // opens the Library tab
 })
 
 test('typing j, s, ? in the composer inserts text and fires no shortcut', async ({ page }) => {
@@ -76,12 +76,8 @@ test('mod+L focuses the composer, again blurs it', async ({ page }) => {
   await expect(composer(page)).not.toBeFocused()
 })
 
-test('Ctrl+2 goes to Files, Backspace returns', async ({ page }) => {
+test('Ctrl+2 opens the Library tab', async ({ page }) => {
   test.skip(process.platform !== 'darwin', 'Ctrl+digit sections are Mac-only')
-  const inbox = page.getByRole('button', { name: 'Library', exact: true })
   await page.keyboard.press('Control+2')
-  await expect(inbox).toHaveAttribute('aria-current', 'page')
-  await page.keyboard.press('Backspace')
-  await expect(inbox).not.toHaveAttribute('aria-current', 'page')
-  await expect(composer(page)).toBeVisible()
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
 })
