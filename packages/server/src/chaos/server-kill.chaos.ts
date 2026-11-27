@@ -18,6 +18,7 @@ const status = async () => (await s.api<{ id: string; status: string }[]>('GET',
 before(async () => {
   await s.start()
   agentId = (await s.api('POST', '/api/agents', { name: 'Chaos' })).body.id
+  await s.api('PUT', '/api/recovery/settings', { autoResume: 'ask' }) // the default is auto now; this test checks the held card
   await waitUntil(async () => (await status()) === 'idle' && (await entries()).some((e) => e.body.kind === 'assistant_text' && !(e.body as Body).streaming), 15_000, 'intro turn') // creation starts a setup turn
 })
 after(() => s.cleanup())
@@ -27,7 +28,7 @@ async function afterRestartChecks(id: string): Promise<void> {
   assert.equal((await withId(id)).length, 1, 'user message exactly once')
   // Not stuck: either idle straight away or the held/resumed turn settles.
   await waitUntil(async () => (await status()) === 'idle', 20_000, 'agent idle')
-  // The owner is told: the interrupted turn is listed as a recovery card (autoResume defaults to ask).
+  // The owner is told: the interrupted turn is listed as a recovery card (autoResume is set to ask above).
   const rec = (await s.api<{ items: { agentId?: string; kind: string; title: string }[] }>('GET', '/api/recovery')).body
   assert.ok(rec.items.some((i) => i.agentId === agentId && i.kind === 'turn'), `recovery card for the turn: ${JSON.stringify(rec)}`)
   // Re-sending the same messageId is a no-op.
