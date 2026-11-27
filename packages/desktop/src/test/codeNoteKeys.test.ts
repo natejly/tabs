@@ -25,7 +25,7 @@ test('every tab key is a chord with Shift or Alt on top of Mod (or a bare slash 
 })
 
 test('no clash with the app: ⌘T ⌘W ⌘B ⌘I ⌘L ⌘N ⌘D ⌘J ⌘F ⌘. ⌘[ ⌘] ⌘\\ ⌘⇧T ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧B ⌘⇧\\ ⌘⌥B ⌘⌥↑ ⌘⌥↓ Ctrl+Tab are not tab keys', () => {
-  const plain: [string, string][] = [['t', 'KeyT'], ['w', 'KeyW'], ['b', 'KeyB'], ['i', 'KeyI'], ['l', 'KeyL'], ['n', 'KeyN'], ['d', 'KeyD'], ['j', 'KeyJ'], ['f', 'KeyF'], ['.', 'Period'], ['[', 'BracketLeft'], [']', 'BracketRight'], ['\\', 'Backslash']]
+  const plain: [string, string][] = [['t', 'KeyT'], ['w', 'KeyW'], ['b', 'KeyB'], ['i', 'KeyI'], ['l', 'KeyL'], ['n', 'KeyN'], ['d', 'KeyD'], ['f', 'KeyF'], ['.', 'Period'], ['[', 'BracketLeft'], [']', 'BracketRight'], ['\\', 'Backslash']]
   for (const [key, code] of plain) assert.equal(codeKey(k({ metaKey: true, key, code }), true), null, `⌘${key}`)
   for (const [key, code] of [['T', 'KeyT'], ['E', 'KeyE'], ['N', 'KeyN'], ['M', 'KeyM'], ['P', 'KeyP'], ['B', 'KeyB'], ['|', 'Backslash']]) assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key, code }), true), null, `⌘⇧${key}`)
   for (const [key, code] of [['b', 'KeyB'], ['ArrowUp', 'ArrowUp'], ['ArrowDown', 'ArrowDown']]) assert.equal(codeKey(k({ metaKey: true, altKey: true, key, code }), true), null, `⌘⌥${key}`)
@@ -33,6 +33,15 @@ test('no clash with the app: ⌘T ⌘W ⌘B ⌘I ⌘L ⌘N ⌘D ⌘J ⌘F ⌘. �
   assert.equal(codeKey(k({ metaKey: true, altKey: true, shiftKey: true, key: '.', code: 'Period' }), true), null, 'stop all')
   const labels = CODE_KEYS.map((c) => c.keys(true))
   assert.equal(new Set(labels).size, labels.length)
+})
+
+test('⌘J (Ctrl+J off the Mac) toggles the terminal dock; with Shift it is still the terminal view; with Alt or the other modifier it is nothing', () => {
+  assert.equal(codeKey(k({ metaKey: true, key: 'j', code: 'KeyJ' }), true), 'dock')
+  assert.equal(codeKey(k({ ctrlKey: true, key: 'j', code: 'KeyJ' }), false), 'dock')
+  assert.equal(codeKey(k({ ctrlKey: true, key: 'j', code: 'KeyJ' }), true), null)
+  assert.equal(codeKey(k({ metaKey: true, shiftKey: true, key: 'J', code: 'KeyJ' }), true), 'terminal')
+  assert.equal(codeKey(k({ metaKey: true, altKey: true, key: 'j', code: 'KeyJ' }), true), null)
+  assert.equal(codeKey(k({ key: 'j', code: 'KeyJ' }), true), null)
 })
 
 test('the other platform\'s modifier never mixes in; Ctrl is the modifier off the Mac; a slash typed in a field stays a slash; composing text is left alone', () => {
