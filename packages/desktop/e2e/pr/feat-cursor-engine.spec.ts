@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
 // The Cursor engine against the scripted fake SDK (server/src/plugins/cursor-engine/fakesdk.mjs, own HOME; BOATHOUSE_CURSOR_SDK/_HOME are set in e2e/fixtures.ts): no @cursor/sdk call and no Cursor account is ever touched.
@@ -35,6 +35,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
 
   // Settings > Models: the status card, the "agent decides" chip, and the engine in the default select.
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const card = page.locator('[data-setting="models.cursor"]')
   await expect(card.getByText('Ready', { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(card.getByText('Agent decides what to ask')).toBeVisible()
@@ -48,6 +49,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
   await call(env, 'PUT', '/api/opencode/default-engine', { engine: 'cursor' })
   await openSettingsPage(page, 'general')
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   await expect(engineRow.locator('[data-chip="agent-decides"]')).toBeVisible({ timeout: 30_000 })
   await engineRow.scrollIntoViewIfNeeded()
   await shot(page, 'settings-default-chip', theme)
@@ -139,6 +141,7 @@ test('Cursor engine: the Models card says Ready and "agent decides", say "use cu
 
   // Sign out through the card: it then says "Not signed in" in plain words, and signing back in is offered.
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const c2 = page.locator('[data-setting="models.cursor"]')
   await c2.getByRole('button', { name: 'Sign out' }).click()
   await expect(c2.getByText('Not signed in', { exact: true })).toBeVisible({ timeout: 30_000 })

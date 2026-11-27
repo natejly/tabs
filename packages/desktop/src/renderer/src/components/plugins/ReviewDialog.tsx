@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
@@ -66,7 +67,7 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">Installed, currently {done ? 'on' : 'off'}.</strong><span className="hint">Turn on</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint desc">Then choose which Bots use it in Settings &gt; Apps.</span>
+          <span className="hint desc">Then choose which Bots use it in {SETTINGS_PATHS.apps}.</span>
         </div>
       )}
       <div className="row gap wrap" aria-label="Signature">

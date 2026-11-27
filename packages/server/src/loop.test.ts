@@ -912,7 +912,7 @@ test('G: a full Stop that drops a queued worker result posts a notice saying whe
     const ns = ctx.tx.page(main.id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
     assert.equal(ns.length, 1)
     assert.match(ns[0], /Subagent "Scan" finished/)
-    assert.match(ns[0], /Dev mode/, 'a subagent result is listed only in Dev mode, under Settings > Bots')
+    assert.match(ns[0], /Dev mode/, 'a subagent result is listed only in Dev mode, under Settings > Safety > Activity')
     assert.doesNotMatch(ns[0], /Coding tab/)
     assert.equal(claude.calls.length, 0) // the hung call never recorded, and nothing was replayed
   } finally { cleanup() }

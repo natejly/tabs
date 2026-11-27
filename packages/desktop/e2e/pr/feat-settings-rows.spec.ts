@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '../fixtures'
 import { devOn } from '../devMode'
-import { openSettingsPage, PAGE_LABELS } from '../settingsNav'
+import { openCodingAgents, openSettingsPage, PAGE_LABELS } from '../settingsNav'
 
 // SETTINGS_SHOTS=<dir> adds a screenshot of every page (QA only, never committed).
 const shots = process.env.SETTINGS_SHOTS
@@ -130,6 +130,7 @@ test('Models: Main model, Background model, Coding engine and the Connect action
   await devOn(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Models')
+  await openCodingAgents(page)
   for (const label of ['Main model', 'Background model', 'Coding engine']) {
     const row = page.locator('.set-row').filter({ has: page.locator('.set-row-label', { hasText: new RegExp(`^${label}$`) }) })
     const sel = row.locator('select, [role="combobox"]').first()

@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -128,7 +129,7 @@ const selfimprove: PluginManifest = {
     kvSet(ctx.db, 'selfimprove.given', '1')
   },
   routes: (app, ctx) => {
-    const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('selfimprove') ? c.json({ error: 'off', message: 'Self-improvement is off in Settings > Plugins' }, 404) : next()
+    const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('selfimprove') ? c.json({ error: 'off', message: `Self-improvement is off in ${SETTINGS_PATHS.builtIn}` }, 404) : next()
     app.use('/api/selfimprove', guard)
     app.use('/api/selfimprove/*', guard)
     app.get('/api/selfimprove', (c) => c.json(gaps(ctx).map((g) => ({ id: g.id, path: g.id, title: g.title, status: g.status, count: g.count, last: g.last }))))

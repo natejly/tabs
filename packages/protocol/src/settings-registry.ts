@@ -63,13 +63,13 @@ export const SETTINGS_CONTEXT_FIELDS = [
 export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // General
   e('general.notifications', 'Notifications', 'connections', { key: 'budget.ntfy', ios: true, kw: ['phone notifications', 'topic', 'send test', 'phone', 'ntfy', 'push', 'alerts'], was: ['Phone notifications'] }),
-  e('general.timezone', 'Timezone', 'advanced', { key: 'timezone', kw: ['time zone', 'clock'] }),
+  e('general.timezone', 'Timezone', 'general', { key: 'timezone', kw: ['time zone', 'clock'] }),
   e('general.browser', 'Browser', 'general', { scope: 'mac', kw: ['boathouse browser', 'window', 'take over', 'idle', 'import from chrome', 'cookies', 'logins', 'bookmarks', 'favorites', 'history', 'remove imported', 'import again', 'address bar'], was: ['Tabs browser'] }),
   e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
   e('general.browser-history', 'Browsing history', 'general', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
   e('general.browser-shared', 'Shared with Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing'], was: ['Logins', 'Chrome logins'] }),
   e('general.browser-sites', 'Site permissions', 'general', { scope: 'mac', kw: ['camera', 'microphone', 'location', 'geolocation', 'notifications', 'clipboard', 'allow', 'block', 'site settings'] }),
-  e('general.dev-mode', 'Dev mode', 'advanced', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
+  e('general.dev-mode', 'Dev mode', 'general', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
   e('general.setup', 'Get started', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'run setup again', 'welcome', 'setup', 'import from chrome', 'connect a model', 'first bot'] }),
 
   // Appearance
@@ -82,15 +82,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.dashboard-style', 'Style of pages a Bot builds', 'advanced', { key: 'dashboardStyle', kw: ['pages', 'generated ui'], was: ['Dashboard style'] }),
 
   // Autonomy
-  e('autonomy.level', 'How much the Bot does on its own', 'safety', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask first', 'review then act', 'act on its own', 'permissions'], was: ['Approvals', 'Permissions'] }),
+  e('autonomy.level', 'How much Bots do on their own', 'safety', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask first', 'review then act', 'act on its own', 'permissions'], was: ['Approvals', 'Permissions'] }),
   e('autonomy.override', 'Custom settings', 'advanced/tuning', { tier: 'dev', key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
   e('autonomy.danger', 'Always ask me before', 'safety', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
   e('autonomy.allow-rules', 'Always allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.allowInstructions', kw: ['standing rules'], was: ['Allow rules'] }),
   e('autonomy.block-rules', 'Never allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
-  e('autonomy.standing', 'Standing permissions', 'bot/permissions', { scope: 'bot', ios: true, kw: ['always allow', 'tools'] }),
+  e('autonomy.standing', 'Always allowed', 'bot/permissions', { scope: 'bot', ios: true, kw: ['always allow', 'standing permissions', 'tools'] }),
   e('autonomy.trusted-domains', 'Trusted sites', 'safety', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),
-  e('autonomy.skip-permissions', 'Chats acting on their own', 'bot/permissions', { scope: 'bot', kw: ['bypass', 'skip permissions', 'never asks'], was: ['Skip permissions by Bot', 'Bots that never ask'] }),
-  e('autonomy.resume', 'Unfinished work', 'advanced', { scope: 'mac', kw: ['crash', 'recovery', 'restart'], was: ['Resume interrupted work on launch'] }),
+  e('autonomy.skip-permissions', 'Permission level', 'bot/permissions', { scope: 'bot', kw: ['chats acting on their own', 'ask first', 'act on its own', 'bypass', 'skip permissions', 'never asks'], was: ['Skip permissions by Bot', 'Bots that never ask'] }),
+  e('autonomy.resume', 'Unfinished work', 'general', { scope: 'mac', kw: ['crash', 'recovery', 'restart'], was: ['Resume interrupted work on launch'] }),
   ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'advanced/tuning', { tier: 'dev', g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 
   // Apps
@@ -103,7 +103,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.unsigned', 'Allow unsigned plugins', 'advanced/engines', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
   e('apps.used-by', 'Used by', 'bot/permissions', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),
   e('apps.tools', 'What it can do', 'connections', { g: 'detail', scope: 'bot', cond: true, kw: ['tool policy', 'allow', 'ask', 'block'] }),
-  e('apps.plugin-admin', 'Plugin availability and source', 'advanced/engines', { tier: 'dev', g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
+  e('apps.plugin-admin', 'Availability', 'advanced/engines', { tier: 'dev', g: 'detail', cond: true, kw: ['remove', 'update', 'whole app'] }),
   e('apps.memory-io', 'Export and import memories', 'advanced', { g: 'detail', cond: true, kw: ['jsonl', 'backup'] }),
   e('apps.view.backup', 'Backups', 'safety', { g: 'detail', cond: true, kw: ['snapshots', 'encryption', 'restore'] }),
   e('apps.view.claude-code', 'Claude Code', 'connections', { g: 'detail', cond: true, kw: ['repos', 'sessions', 'limits'] }),
@@ -130,13 +130,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('routines.list', 'Routines', 'bot/routines', { scope: 'bot', kw: ['scheduled', 'tasks'], was: ['Tasks'] }),
   e('insight.jobs', 'Saved jobs', 'bot/routines', { kw: ['jobs', 'saved prompts', 'run', 'rerun'] }),
   e('routines.proactive', 'Check-ins', 'bot/routines', { kw: ['check every', 'hours', 'interval', 'inbox', 'mail', 'calendar'], was: ['Check every', 'Proactive check-ins'] }),
-  e('routines.run-now', 'Run a check now', 'advanced/server', { tier: 'dev', kw: ['sweep'] }),
+  e('routines.run-now', 'Run a check now', 'bot/routines', { tier: 'dev', kw: ['sweep'] }),
 
   // Models (the Models page; per-Bot models live on Bots)
   e('models.default', 'Main model', 'models', { key: 'model', kw: ['llm', 'claude', 'gpt', 'default model'], was: ['Default model'] }),
   e('models.reviewer', 'Background model', 'models', { key: 'reviewerModel', kw: ['cheap model', 'quick checks', 'titles', 'auto approval', 'safety check', 'risky actions', 'reviewer'], was: ['Safety check model', 'Reviewer', 'Reviewer model', 'Activity line model', 'Quick checks', 'Quick check model'] }),
   e('models.effort', 'Thinking effort', 'advanced', { key: 'effort', kw: ['thinking', 'reasoning', 'effort'], was: ['Effort'] }),
-  e('models.per-bot', 'Bot models', 'bot/model', { scope: 'bot', kw: ['override', 'model per bot'], was: ['Per Bot'] }),
+  e('models.per-bot', 'Model', 'bot/model', { scope: 'bot', kw: ['bot models', 'override', 'model per bot'], was: ['Per Bot'] }),
   e('models.chatgpt-plan', 'ChatGPT plan', 'models', { kw: ['subscription', 'sign in', 'openai'] }),
   e('models.plan-fallback', 'If my ChatGPT plan runs out', 'models', { key: 'planFallback', cond: true, kw: ['api key', 'chatgpt', 'plan fallback'], was: ['When my ChatGPT plan runs out, use my API key', 'Never use my API key while signed in', 'Plan fallback', 'ChatGPT plan only'] }),
   e('models.coding-engine', 'Coding engine', 'models', { kw: ['opencode', 'codex', 'claude code', 'coding', 'default engine', 'sessions'] }),
@@ -145,7 +145,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.cursor', 'Cursor', 'models', { kw: ['cursor', 'cli', 'sign in', 'login', 'version', 'coding', 'agent'] }),
   e('models.opencode-bots', 'Use OpenCode models for Bots', 'models', { cond: true, kw: ['opencode', 'models', 'bots', 'chat', 'sign in', 'provider'] }),
   e('models.acp-agents', 'Other agents', 'models', { kw: ['acp', 'gemini', 'kiro', 'grok', 'agent client protocol', 'other agent', 'coding', 'cli', 'custom command', 'preset'] }),
-  e('models.per-bot-coding-engine', 'Bot coding engine', 'bot/model', { scope: 'bot', kw: ['opencode', 'codex', 'claude code', 'coding engine'] }),
+  e('models.per-bot-coding-engine', 'Coding engine', 'bot/model', { scope: 'bot', kw: ['opencode', 'codex', 'claude code', 'coding engine'] }),
   e('models.engine-accounts', 'Engine accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude code', 'codex', 'cursor', 'profile', 'sign in'] }),
   e('models.accounts.claude-code', 'Claude Code accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'claude-code', 'profile'] }),
   e('models.accounts.codex', 'Codex accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
@@ -157,15 +157,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.local-backend', 'Models on this Mac', 'advanced/engines', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend'] }),
 
   // Usage (the Usage page: spend and spending caps)
-  e('usage.details', 'Usage details', 'models', { cond: true, kw: ['range', 'today', 'daily spend', 'spend by bot', 'where it goes', 'spend by model', 'paid with', 'chart', 'cost', 'tokens', 'breakdown'], was: ['Range', 'Today', 'Daily spend', 'Spend by Bot', 'Where it goes', 'Spend by model', 'Paid with'] }),
-  e('usage.cap-per-bot', 'Each Bot, per day', 'models', { key: 'budget.dailyUsdPerBot', kw: ['daily cap', 'limit', 'budget'], was: ['Limits', 'Per Bot (USD)'] }),
-  e('usage.cap-total', 'All Bots, per day', 'models', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
+  e('usage.details', 'Today', 'models', { cond: true, kw: ['usage details', 'usage', 'range', 'today', 'daily spend', 'spend by bot', 'where it goes', 'spend by model', 'paid with', 'chart', 'cost', 'tokens', 'breakdown'], was: ['Range', 'Today', 'Daily spend', 'Spend by Bot', 'Where it goes', 'Spend by model', 'Paid with'] }),
+  e('usage.cap-per-bot', 'Daily limit, each Bot', 'models', { key: 'budget.dailyUsdPerBot', kw: ['daily cap', 'limit', 'budget'], was: ['Limits', 'Per Bot (USD)'] }),
+  e('usage.cap-total', 'Daily limit, all Bots', 'models', { key: 'budget.dailyUsdTotal', kw: ['daily cap', 'limit', 'budget'], was: ['All Bots (USD)', 'Spending caps'] }),
   e('usage.cap-provider', 'Per provider caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perProvider' }),
   e('usage.cap-feature', 'Per feature caps', 'advanced/tuning', { tier: 'dev', key: 'budget.perFeature' }),
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
-  e('health.checklist', 'Bot computer checklist', 'advanced/engines', { tier: 'dev', cond: true, scope: 'mac', kw: ['docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
+  e('health.checklist', 'Setup', 'advanced/engines', { tier: 'dev', cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
   e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
   e('health.local-exec', 'Commands on this Mac', 'advanced/tuning', { tier: 'dev', scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
@@ -174,13 +174,13 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // Memory
   e('memory.search', 'Search memories', 'bot/memory', { scope: 'mac', cond: true }),
   e('memory.this-bot', 'This Bot memories', 'bot/memory', { scope: 'bot', cond: true, kw: ['remember', 'edit', 'delete'] }),
-  e('memory.shared', 'Shared memories', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
+  e('memory.shared', 'Shared with every Bot', 'bot/memory', { cond: true, kw: ['about you', 'owner'] }),
   e('memory.corrections', 'Corrections', 'bot/memory', { scope: 'bot', cond: true, kw: ['learned', 'feedback'] }),
   e('memory.summaries', 'Summaries', 'advanced/tuning', { tier: 'dev', cond: true }),
   e('memory.search-model', 'Search model', 'advanced/tuning', { tier: 'dev', cond: true, kw: ['embedding', 'retrieval'] }),
 
   // Activity
-  e('activity.feed', 'Activity', 'safety', { kw: ['bot to bot', 'bot messages', 'audit', 'undo', 'log'], was: ['Bot messages'] }),
+  e('activity.feed', 'Activity', 'safety', { tier: 'dev', kw: ['bot to bot', 'bot messages', 'audit', 'undo', 'log'], was: ['Bot messages'] }),
 
   // Computer
   e('computer.runtime', 'Bot computers run in', 'advanced/engines', { cond: true, kw: ['docker', 'apple container', 'sandbox'] }),

@@ -43,7 +43,7 @@ test('explicit pick honoured; unavailable explicit pick throws, no fallback', ()
 test('rows grey out unavailable providers with a reason', () => {
   const rows = providerRows(setup(), L(true, false), 'darwin')
   assert.equal(rows.find((r) => r.id === 'loopback')!.available, false)
-  assert.equal(rows.find((r) => r.id === 'device')!.reason, 'Pick a system audio device in Apps > Meetings')
+  assert.equal(rows.find((r) => r.id === 'device')!.reason, 'Pick a system audio device in Settings > Connections > Meetings')
   assert.equal(rows.find((r) => r.id === 'mic')!.available, true)
 })
 test('loopback and pipewire throw when started', async () => {
@@ -51,7 +51,7 @@ test('loopback and pipewire throw when started', async () => {
   await assert.rejects(systemSources.pipewire(), /Not built yet/)
 })
 test('mic-only note and pill copy', () => {
-  assert.equal(MIC_ONLY_NOTE, 'Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in Apps > Meetings.')
+  assert.equal(MIC_ONLY_NOTE, 'Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in Settings > Connections > Meetings.')
   assert.equal(clock(723_000), '12:03')
   assert.equal(clock(3_725_000), '1:02:05')
   assert.equal(pillLabel(723_000, true), 'Recording 12:03 · Me + Them')

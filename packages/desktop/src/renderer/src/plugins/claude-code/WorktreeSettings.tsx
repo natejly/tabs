@@ -43,7 +43,7 @@ export function WorktreeSettings() {
   return (
     <section className="stack gap-3" aria-label="Worktrees">
       <h3 className="code-group">Worktrees</h3>
-      <SettingRow setting="coding.branch-prefix" label="Branch prefix" desc="Added in front of the name of each session branch, like boathouse/.">
+      <SettingRow setting="coding.branch-prefix" label="Branch prefix" desc="Added in front of the name of each session branch, like tabs/.">
         {(id) => <input id={id} className="mono" value={prefix} placeholder="None" maxLength={40} onChange={(e) => setPrefix(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit() }} />}
       </SettingRow>
       <SettingRow setting="coding.worktree-location" label="Worktree location" desc="Where each session's working copy is created.">
