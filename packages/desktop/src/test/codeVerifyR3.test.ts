@@ -10,10 +10,10 @@ const ev = (seq: number, e: object): CodeEvent => ({ seq, at: seq, ...e }) as Co
 const result = (seq: number, o: object = {}) => ev(seq, { kind: 'result', costUsd: 0.31, turns: 1, durationMs: 1, subtype: 'success', ...o })
 const texts = (es: CodeEvent[]) => buildRows(es).filter((r) => r.kind === 'turn').map((r) => r.kind === 'turn' && r.text)
 
-test('a Stop that sends two results leaves one divider, and it says stopped', () => {
-  assert.deepEqual(texts([result(1, { stopped: true }), result(2)]), ['Turn stopped · $0.31'])
-  assert.deepEqual(texts([result(1), result(2, { stopped: true })]), ['Turn stopped · $0.31'])
-  assert.deepEqual(texts([result(1), ev(2, { kind: 'note', from: 'owner', text: 'Owner: again' }), result(3)]), ['Turn finished · $0.31', 'Turn finished · $0.31'])
+test('a Stop that sends two results leaves one row, and it says stopped', () => {
+  assert.deepEqual(texts([result(1, { stopped: true }), result(2)]), ['Stopped'])
+  assert.deepEqual(texts([result(1), result(2, { stopped: true })]), ['Stopped'])
+  assert.deepEqual(texts([result(1), ev(2, { kind: 'note', from: 'owner', text: 'Owner: again' }), result(3)]), ['', ''])
 })
 
 test('a coding session draft has its own key and survives a remount', () => {

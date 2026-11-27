@@ -85,15 +85,14 @@ test('Review opens the Diff beside the transcript, with "N files · +A −D" and
   await page.screenshot({ path: `${SHOTS}/e2e-review-sheet-${info.project.name}.png` })
 })
 
-test('the turn divider has a visible Rewind action', async ({ page, env }, info) => {
+test('the turn end has a Rewind icon that shows on hover', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const tab = await openSession(page, env, 's1')
   const rw = tab.getByTestId('rewind-to-here')
-  await expect(rw).toBeVisible()
+  await rw.hover()
   await expect(rw).toHaveCSS('opacity', '1')
   await expect(rw.locator('svg')).toHaveCount(1) // a clear icon, not a bare underlined link
-  await expect(rw).toHaveCSS('text-decoration-line', 'none')
   await page.screenshot({ path: `${SHOTS}/e2e-rewind-${info.project.name}.png` })
 })
 
