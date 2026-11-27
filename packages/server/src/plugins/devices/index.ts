@@ -112,11 +112,13 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     const b = completeBody.parse(await c.req.json())
-    const done = p.complete(b.code)
+    // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
+    const done = p.check(b.code)
     if (done === 'expired') return c.json({ error: 'That code expired. Show a new code on your Mac.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Show a new code on your Mac.', reason: 'wrong' }, 400)
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt))) return c.json({ error: 'That computer is already paired.' }, 409)
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt && Date.now() <= expiryOf(existing)))) return c.json({ error: 'That computer is already paired.' }, 409)
+    p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
