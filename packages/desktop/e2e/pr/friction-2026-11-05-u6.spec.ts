@@ -99,7 +99,8 @@ test('path back: card opens a viewer; full screen, exit, the tab × shows the li
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
   await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the card opens the file on the Stage
   await toggleFull(page) // top-bar full screen: a tab's viewer has no Expand
-  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
+  // A narrow window already gives the Stage the whole window: Full is not a state there (no data-full).
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(await page.locator('.chat-stage[data-narrow]').count() ? 0 : 1)
   await toggleFull(page)
   await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
   await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×

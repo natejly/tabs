@@ -1,5 +1,5 @@
 import http from 'node:http'
-import { gotoUrl, showChat } from '../stage'
+import { gotoUrl, openBotChipMenu, showChat } from '../stage'
 import { devOn } from '../devMode'
 import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
@@ -44,7 +44,7 @@ test('hand-off sheet: task prefilled, Bot select, login checkbox on, Hand off po
     await page.keyboard.press('Meta+t')
     await gotoUrl(page, url)
     await expect(page.locator('.bs-tab', { hasText: 'Lisbon' })).toBeVisible()
-    await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
+    await openBotChipMenu(page); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
     const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
     await expect(sheet.getByLabel(/^What should .* do\?$/)).toHaveValue('Finish this for me')
     await expect(sheet.getByLabel('Hand to')).toBeVisible()

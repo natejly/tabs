@@ -154,14 +154,19 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
     await setMainSize(env.app, page, size.width, size.height)
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight]), { message: 'the window is the project size' }).toEqual([size.width, size.height])
     const errors: string[] = []
-    // A session's /events/stream: a spec that stubs fetch for a fake session cannot stub EventSource, so the 404 only means "poll instead" (and it can land during the next test's setup, before that spec's allow-console-error). Same for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
+    // A session's /events/stream and the Details panel's polled /details, /ports, /lineage, /git and /scripts: a spec that stubs fetch for a fake session cannot stub EventSource, so the 404 only means "poll instead" (and it can land during the next test's setup, before that spec's allow-console-error). Same for the Files panel's /api/files/trash and /tree of a crew a spec just deleted (the request was already in flight; the panel keeps its list), and for /api/thumb/: a 404 means "no picture, keep the icon" (thumb.ts), which a text or csv attachment always gets.
     // A spec that breaks something on purpose (a route stub that answers garbage) lists the console errors it expects: test.info().annotations.push({ type: 'allow-console-error', description: '<regex source>' }).
     const expected = (text: string) => testInfo.annotations.some((n) => n.type === 'allow-console-error' && new RegExp(n.description ?? '$^').test(text))
-    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(thumb\/|claude-code\/sessions\/[^/]+\/events\/stream)/.test(m.location().url) && m.text().includes('404')) && !expected(m.text())) errors.push(m.text()) }
+    const onConsole = (m: { type(): string; text(): string; location(): { url: string } }) => { if (m.type() === 'error' && !(/\/api\/(thumb\/|files\/(trash|tree)|claude-code\/sessions\/[^/]+\/(events\/stream|details|ports|lineage|git|scripts))/.test(m.location().url) && m.text().includes('404')) && !expected(m.text())) errors.push(m.text()) }
     const onErr = (e: Error) => errors.push(String(e))
     page.on('console', onConsole)
     page.on('pageerror', onErr)
     // Dev mode lives in Electron's local settings (userData), not the renderer, so it outlives reloads and spec files within the worker: reset it per test.
+    // The previous test's page can still write its Stage state (tabs, Full) after the clear below and before this reload, which started a test with the Stage open and the chat hidden. This one init script, registered once per page, drops the Stage keys at the first load after the clear (no __e2e_test marker yet).
+    if (!(page as unknown as { __stageReset?: boolean }).__stageReset) {
+      (page as unknown as { __stageReset?: boolean }).__stageReset = true
+      await page.addInitScript(() => { try { if (localStorage.getItem('__e2e_test') === null) { localStorage.removeItem('boathouse.stage'); localStorage.removeItem('boathouse.workbench') } } catch { /* */ } })
+    }
     await page.evaluate(async () => { try { localStorage.clear(); sessionStorage.clear() } catch { /* */ } try { await (window as any).desktop?.setDevMode?.(false) } catch { /* */ } })
     await page.reload()
     await page.locator('.rail').waitFor()

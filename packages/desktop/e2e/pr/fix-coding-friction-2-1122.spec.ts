@@ -60,7 +60,7 @@ test('a running session has Stop; it interrupts the turn, and /stop is the same 
   const { panel } = await boot(page, env, { over: RUNNING, events: [{ kind: 'note', from: 'owner', text: 'Owner: run the build', first: true }, { kind: 'status', state: 'running' }] })
   await open(page, panel)
   const stop = page.getByTestId('ct-stop')
-  await expect(stop).toHaveText('Stop')
+  await expect(stop).toHaveAttribute('aria-label', 'Stop') // an icon button since #1223
   await shot(page, 'running-stop', info)
   await stop.click()
   await expect.poll(() => calls(page)).toContain('POST interrupt')
@@ -76,7 +76,7 @@ test('an unconfirmed interrupt turns Stop into Force stop, which kills the sessi
   await open(page, panel)
   await set(page, { ...RUNNING, step: 'Not responding. Force stop to kill it' })
   const stop = page.getByTestId('ct-stop')
-  await expect(stop).toHaveText('Force stop', { timeout: 15_000 })
+  await expect(stop).toHaveAttribute('aria-label', 'Force stop', { timeout: 15_000 })
   await shot(page, 'force-stop', info)
   await stop.click()
   await expect.poll(() => calls(page)).toContain('POST stop')

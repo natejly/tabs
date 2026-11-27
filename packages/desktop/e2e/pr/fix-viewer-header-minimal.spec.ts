@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { shotPath } from '../shot'
-import { dismissAddress, setLayout } from '../stage'
+import { dismissAddress, openNewTab, setLayout } from '../stage'
 import { openLibraryFile } from '../library'
 
 const TSX = `import { Section } from 'boathouse/canvas'\nexport default function Canvas() {\n  return (<Section id="s1" title="Sunset tasks" />)\n}\n`
@@ -67,24 +67,20 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   if (!narrow) {
     await setLayout(page, 'full')
     await expect(page.locator('.chat-stage[data-full]')).toHaveCount(1)
-    await expect(rail.locator('.tr-right').getByRole('button', { name: /^Layout/ })).toHaveCount(1) // one layout control, no separate full-screen toggle
+    await expect(rail.locator('.tr-right .tr-layout')).toHaveCount(2) // two layout buttons (a button for each layout but this one), no separate full-screen toggle
     await expect(rail.locator('.tr-full')).toHaveCount(0)
     console.log(`top-bar right buttons in full screen after: ${await rail.locator('.tr-right').getByRole('button').count()}`)
   }
   await expect(head.getByRole('button', { name: /^(Expand|Restore|Close)$/ })).toHaveCount(0)
   await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
 
-  // Full screen: the Chat tab (first in the strip) brings the chat up; the Bot pill's name opens Details and its menu is right-click and ArrowDown.
-  const chatTab = rail.getByTestId('chat-identity')
-  await expect(chatTab).toHaveCount(1)
-  await expect(chatTab).toHaveAttribute('role', 'tab')
-  const pill = rail.getByRole('button', { name: /— details$/ })
+  // Full screen: no Chat tab; the Bot chip at the right end of the rail opens the chat, and its menu is right-click and ArrowDown (#1242).
+  const pill = rail.locator('.tr-bot').getByTestId('chat-identity')
   await expect(pill).toHaveCount(1)
+  await expect(rail.locator('.tr-chat-tab')).toHaveCount(0)
   await expect(pill).toHaveAttribute('aria-haspopup', 'menu')
   await shot('full-before-pill')
   await pill.click()
-  await expect(rail.locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })).toHaveClass(/\bon\b/)
-  await chatTab.click()
   if (narrow) { // the Stage has the window: the chat comes back as the view
     await expect(page.locator('.cs-chat')).toBeVisible()
     await shot('full-after-pill')
@@ -98,9 +94,6 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   await pill.click({ button: 'right' })
-  await expect(page.getByRole('menu')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await rail.getByTestId('chat-identity').first().click({ button: 'right' })
   await expect(page.getByRole('menu')).toBeVisible()
   await page.keyboard.press('Escape')
   if (!narrow) {
@@ -123,7 +116,7 @@ const contrast = (a: number[], b: number[]) => { const [hi, lo] = [lum(a), lum(b
 
 const PANEL_PATH = 'M2.5 3h11v10h-11zM10 3v10' // icons.tsx `panel`
 async function newPage(page: Page) {
-  await page.keyboard.press('ControlOrMeta+t')
+  await openNewTab(page)
   const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter')
   await dismissAddress(page)
 }
@@ -161,7 +154,7 @@ test('no + in split, full, hidden and narrow; the active tab is one shape with t
   for (let i = 0; i < 4 && seen.size < 3; i++) {
     const l = (await layout())!
     if (!seen.has(l)) { seen.add(l); await check(l) }
-    await expect(rail.locator('.tr-layout')).toHaveCount(2); await expect(rail.locator(`.tr-layout[data-layout-btn="${l}"]`)).toHaveCount(0) // a button for each layout but this one
+    await expect(rail.locator('.tr-layout')).toHaveCount(size.width > 1000 ? 2 : 1); await expect(rail.locator(`.tr-layout[data-layout-btn="${l}"]`)).toHaveCount(0) // a button for each layout but this one (a narrow window has no Split)
     // ⌘⇧B cycles split, full, chat only, from the app's own focus (a focused page would swallow it)
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+Shift+B')
     await page.waitForTimeout(300)

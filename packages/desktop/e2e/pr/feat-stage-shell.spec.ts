@@ -70,22 +70,22 @@ test('Stage: hidden at first; Open box opens a page and files; switcher, beside,
   await page.keyboard.press('Escape') // then leaves the split
   await expect(page.locator('.stage-item.split')).toHaveCount(0)
 
-  // ⌘[ ⌘] step, Ctrl+Tab goes to the most recent; the details panel is an item on the Stage.
+  // ⌘⇧[ ⌘⇧] step through the tabs (⌘[ ⌘] are Back and Forward now), Ctrl+Tab does too; the details panel is an item on the Stage.
   const cur = () => page.locator('.stage-item:not(.kept)').first().getAttribute('data-tab')
   const a = await cur()
-  await page.keyboard.press(`${MOD}+BracketRight`)
+  await page.keyboard.press(`${MOD}+Shift+BracketRight`)
   const b = await cur()
   expect(b).not.toBe(a)
   const strip = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId)) // Ctrl+Tab steps through the strip (ab11f51b7); with one web tab or none it falls back to the most recent
   await page.keyboard.press('Control+Tab')
   expect(await cur()).toBe(strip.length > 1 ? strip[(strip.indexOf(b!) + 1) % strip.length] : a)
   // Details (the Bot pill's name), Library and Computer (the New tab) are ordinary tabs; the front tab is remembered per Bot.
-  await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  await openStagePanel(page, 'Details') // ⌘⇧I: the pill's name opens the chat in a narrow window
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept) .stage-panel')).toBeVisible()
   await shot('details')
   const offered = await panelNames(page)
   if (offered.includes('Computer')) { await openStagePanel(page, 'Computer'); await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept) .stage-panel')).toBeVisible(); await shot('computer') }
-  await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  await openStagePanel(page, 'Details')
   await page.reload(); await page.locator('.rail').waitFor()
   await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Details$/) // remembered per Bot
   await expect(page.locator('.top-rail .bs-tab').first()).toBeVisible()
@@ -146,12 +146,13 @@ test('Deep links open files on the Stage and old workbench state migrates', asyn
   const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = await (await fetch(env.url + '/api/agents', { headers: auth })).json() as { id: string; name: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01')!
-  await page.evaluate(([id]) => {
+  await page.addInitScript(([id]) => { // before the app loads: the unload of the running page would otherwise write a fresh stage key over the old state
     localStorage.removeItem('boathouse.stage')
     localStorage.setItem('boathouse.workbench', JSON.stringify({ v: 2, tabs: [{ id: 'new:x', kind: 'new', ref: 'x', botId: id, title: 'New page' }, { id: 'history:s1', kind: 'history', ref: 's1', botId: id, title: 'Old' }], focus: { kind: 'tab', tabId: 'history:s1' }, layout: null, last: {} }))
   }, [bot.id])
-  await page.addInitScript(() => localStorage.removeItem('boathouse.botLayouts')) // old state has no per-Bot layout (the unload just saved one with the Stage hidden, which would win at start)
   await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01', exact: true }).click() // tabs belong to a Bot (#1238): the migrated ones are Bot 01's, so the Stage was hidden for the Bot that opened (nothing of its own in front); Bot 01's Stage shows them
+  await setLayout(page, 'split')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
   expect(await page.evaluate(() => localStorage.getItem('boathouse.workbench'))).toBeNull() // read once, then replaced
   await expect(page.locator('.stage-item:not(.kept)')).toHaveCount(1) // the "new" tab did not map and is gone
@@ -221,7 +222,7 @@ test('the rail fits at the Stage minimum and at 900px, never scrolling', async (
   expect(f.over, 'the rail does not scroll').toBeLessThanOrEqual(0)
   expect(f.kids, 'Open and the layout control sit inside the rail').toBe(true)
   await expect(page.locator('.top-rail .tr-layout').first()).toBeVisible()
-  await expect(page.locator('.top-rail [data-shortcut="details"]')).toBeVisible()
+  await expect(page.locator('.top-rail').getByTestId('chat-identity').first()).toBeVisible() // the Bot's name (there are no pinned icons)
   if (vp.width > 1000) { // the Stage's share persists per Bot: hand it back, or a split in a later spec stacks in the narrow body
     const div = page.locator('.stage-divider').first(); await div.focus()
     for (let i = 0; i < 40 && Number(await div.getAttribute('aria-valuenow')) < share0; i++) await page.keyboard.press('ArrowLeft')

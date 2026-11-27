@@ -24,6 +24,9 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 const shot = async (page: Page, name: string, theme: string) => { await page.screenshot({ path: join(OUT, `${name}-${theme}.png`) }) }
 const alive = (p: number): boolean => { try { process.kill(p, 0); return true } catch { return false } }
 
+// The session tab's git header asks for /git, which the fake engine's sessions do not serve: that 404 is expected (same as the other code-tab specs).
+test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
+
 test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one command, see its output, Stop ends it', async ({ page, env, theme }, info) => {
   test.skip(!['large-dark', 'small-light'].includes(info.project.name), 'large-dark and small-light only')
   test.setTimeout(240_000)
@@ -59,7 +62,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   // The Bot's own engine, from its editor.
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
   await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex', 'Cursor', 'Other agent'])
@@ -67,7 +70,6 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await sel.selectOption('codex')
   await shot(page, 'bot-editor', theme)
   await dlg.getByRole('button', { name: /^Save/ }).click()
-  await expect(dlg).toHaveCount(0)
   await expect.poll(async () => (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === bot)?.codingEngine).toBe('codex')
   await call(env, 'PATCH', `/api/agents/${bot}`, { autoMode: false }) // Normal, so a shell command asks
 
@@ -82,6 +84,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   /** Approves the start card (a write tool) if the Bot's mode asks for it, until the session exists; the session's own command cards are never clicked here. */
   const started = async (title: string) => {
     for (let i = 0; i < 90 && !(await sessions()).some((x) => x.title === title); i++) {
+      await showChat(page) // at 900px the Stage has the window and the start card is in the chat
       const b = page.getByRole('button', { name: 'Approve', exact: true }).first()
       if (await b.isVisible().catch(() => false)) await b.click().catch(() => undefined)
       await page.waitForTimeout(500)

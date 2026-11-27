@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -24,8 +24,13 @@ const dock = (page: Page) => page.locator('.sp-dock')
 const bar = (page: Page) => dock(page).locator('.sp-bar')
 const shot = async (page: Page, theme: string, name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: `${SHOTS}/${name}-${theme}.png` }) } }
 
-test('todo dock: docked above the composer, collapsed by default, expands capped at 40% of the chat, live updates, Done then hides', async ({ page, theme }) => {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+deleteBotsItCreates()
+test('todo dock: docked above the composer, collapsed by default, expands capped at 40% of the chat, live updates, Done then hides', async ({ page, env, theme }) => {
+  // A Bot of its own: a shared Bot may still carry the plan of an earlier spec in the worker, which the dock would show instead of this one's.
+  const made = await fetch(`${env.url}/api/agents`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Dock Bot' }) })
+  expect(made.ok).toBe(true)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Dock Bot')
   const box = page.getByRole('textbox', { name: 'Message' })
   for (let i = 0; i < 4; i++) {
     await box.fill('dock demo'); await box.press('Enter')

@@ -91,15 +91,17 @@ test('downloaded file viewers get chips; a very long Bot name truncates', async 
   const toolbar = page.locator('.stage-item[data-kind="web"]:not(.kept)').getByRole('toolbar', { name: 'Browser' })
   await page.waitForTimeout(600)
   // 2: the long name is cut in the top row's pill and in the toolbar's chip, and nothing is covered
-  const pill = await box(page, '.top-rail .tr-chat .chat-id')
+  const pill = await box(page, '.top-rail [data-testid="chat-identity"]') // in .tr-chat in Split, the right-end .tr-bot chip in Full and narrow windows
   expect(pill.w, 'the Bot pill is capped').toBeLessThanOrEqual(vp.width > 1000 ? 262 : 150)
   const tabs = await box(page, '.top-rail .bs-scroll')
   if (vp.width < 1000) expect(tabs.w, 'a narrow window still has room for a tab').toBeGreaterThan(80)
   if (vp.width > 1000) expect(tabs.w, 'the tab strip keeps its room for the open tab at full width').toBeGreaterThanOrEqual(160) // the strip holds the chips only since #1183 (+ moved beside it): one page tab is 160px
-  const chip = await box(page, '.wtb .wtb-agent'), dl = await box(page, '.wtb .wtb-dl'), tb = await box(page, '.wtb')
-  expect(chip.x, 'the Bot chip starts after the Downloads button').toBeGreaterThanOrEqual(dl.r - 1)
-  expect(chip.r, 'the Bot chip stays inside the toolbar').toBeLessThanOrEqual(tb.r + 1)
-  expect(await page.locator('.wtb .wtb-agent-t').first().evaluate((e) => e.scrollWidth > e.clientWidth), 'the chip name is ellipsized').toBe(true)
+  if (vp.width > 1000) { // the toolbar's Bot chip is hidden in Full and narrow windows (the rail's chip is the entry there)
+    const chip = await box(page, '.wtb .wtb-agent'), dl = await box(page, '.wtb .wtb-dl'), tb = await box(page, '.wtb')
+    expect(chip.x, 'the Bot chip starts after the Downloads button').toBeGreaterThanOrEqual(dl.r - 1)
+    expect(chip.r, 'the Bot chip stays inside the toolbar').toBeLessThanOrEqual(tb.r + 1)
+    expect(await page.locator('.wtb .wtb-agent-t').first().evaluate((e) => e.scrollWidth > e.clientWidth), 'the chip name is ellipsized').toBe(true)
+  }
   await shot('long-name-toolbar')
   // 1: the pdf and the text file, opened in the browser, are tabs in the strip
   await ev(`document.getElementById('pdf').click()`); await page.waitForTimeout(1500)
@@ -135,9 +137,8 @@ test('the chat window in full view starts below its expand button', async ({ pag
   await call(env, 'POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'fp hold please' })
   await page.keyboard.press(`${MOD}+t`); await gotoUrl(page, `http://127.0.0.1:${port}/`)
   await toggleFull(page)
-  const pill = page.page.locator('.top-rail [data-testid="chat-identity"]'); await expect(pill).toBeVisible()
-  const b = (await pill.boundingBox())!
-  await page.mouse.move(0, 0); await page.mouse.move(b.x - 200, b.y + b.height / 2, { steps: 8 }); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 })
+  const pill = page.locator('.top-rail [data-testid="chat-identity"]'); await expect(pill).toBeVisible()
+  await pill.click() // the chat opens on a click (hovering the pill no longer opens it)
   const win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(win.locator('.row-user, .bub-user, [data-role="user"]').first()).toBeVisible({ timeout: 15_000 })
   await page.waitForTimeout(800)
@@ -146,7 +147,7 @@ test('the chat window in full view starts below its expand button', async ({ pag
     const bub = Array.from(document.querySelectorAll('.cs-chat.strip .transcript *')).filter((e) => e.children.length === 0 && /fp hold/.test(e.textContent ?? ''))[0]!.getBoundingClientRect()
     return bub.top >= x.bottom - 1 || bub.right <= x.left + 1
   })
-  expect(await clear(), 'hover-open window: the first bubble clears the expand button').toBe(true)
+  expect(await clear(), 'click-open window: the first bubble clears the expand button').toBe(true)
   await shot('hover-open')
   await win.getByTestId('chat-expand').click(); await page.waitForTimeout(800)
   expect(await clear(), 'expanded: the first bubble clears the collapse button').toBe(true)

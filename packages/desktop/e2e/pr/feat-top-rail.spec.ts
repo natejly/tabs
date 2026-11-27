@@ -101,7 +101,8 @@ test('pinned panel tabs: Details, Computer and Library are icon-only, never clos
   const pane = page.locator('.stage-item[data-kind="pane"]:not(.kept)')
   await newPage(page) // an opened tab
   await expect(rail.locator('[data-pin], .tr-div')).toHaveCount(0) // nothing is pinned; the strip is just closable tabs
-  await rail.locator('[data-testid="chat-identity"]').click() // the Bot's name opens Details as a tab
+  if (vp.width < 1000) await page.keyboard.press(`${MOD}+Shift+i`) // under 960px the Bot name goes back to Chat only; ⌘⇧I opens Details
+  else await rail.locator('[data-testid="chat-identity"]').click() // the Bot's name opens Details as a tab
   await expect(pane.getByRole('region', { name: 'Details', exact: true })).toBeVisible()
   const dtab = rail.locator('.bs-tab[data-kind="pane"]', { hasText: 'Details' })
   await expect(dtab).toHaveClass(/\bon\b/)
@@ -140,7 +141,7 @@ test('the Computer tab: a box-only Bot, a sessions-only Bot, both stacked, none;
   const computerRows = () => page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ })
   const freshNewTab = async () => { if (await page.getByTestId('newtab').isVisible()) await page.getByTestId('newtab').getByRole('combobox').press('Escape'); await openNewTab(page) } // close and reopen: the page reads the mocks on mount
   const computer = { click: async () => { await openStagePanel(page, 'Computer') } }
-  const sessions = { '/api/claude-code/sessions$': [{ ...SESSION, agentId: id }, { ...SESSION, id: 's2', title: 'Add the signup form', step: 'Reading', agentId: id, createdAt: Date.now() - 60_000 }], '/api/claude-code/sessions/s1(\\?|$)': { ...SESSION, agentId: id }, '/api/claude-code/sessions/s[12]/events': [], '/api/claude-code/sessions/s[12]/git': { branch: 'cc/x', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null }, '/api/claude-code/sessions/s[12]/checkpoints': { turns: [], latest: null, redo: null }, /* the tab's git bar and checkpoint list poll these; the mock sessions have no server record */ /* the session tab reads its transcript: these sessions exist only in the mock */ '/api/claude-code/sessions/s2(\\?|$)': { ...SESSION, id: 's2', title: 'Add the signup form', agentId: id }, '/api/claude-code/sessions/s2/term': { text: 'second run\\r\\n', next: 12, reset: false, source: 'log' }, '/api/claude-code/sessions/s1/term': { text: 'hello from the run\r\n', next: 20, reset: false, source: 'log' }, '/api/coding/terminals\\?': [] }
+  const sessions = { '/api/claude-code/sessions$': [{ ...SESSION, agentId: id }, { ...SESSION, id: 's2', title: 'Add the signup form', step: 'Reading', agentId: id, createdAt: Date.now() - 60_000 }], '/api/claude-code/sessions/s1(\\?|$)': { ...SESSION, agentId: id }, '/api/claude-code/sessions/s[12]/events': [], '/api/claude-code/sessions/s[12]/git': { branch: 'cc/x', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null }, '/api/claude-code/sessions/s[12]/checkpoints': { turns: [], latest: null, redo: null }, '/api/claude-code/sessions/s[12]/details': { machine: 'Mac', cwd: '/tmp/x', editors: [], live: false, folderGone: false }, '/api/claude-code/sessions/s[12]/ports': { ports: [] }, '/api/claude-code/sessions/s[12]/lineage': { items: [] }, /* the tab's git bar and checkpoint list poll these; the mock sessions have no server record */ /* the session tab reads its transcript: these sessions exist only in the mock */ '/api/claude-code/sessions/s2(\\?|$)': { ...SESSION, id: 's2', title: 'Add the signup form', agentId: id }, '/api/claude-code/sessions/s2/term': { text: 'second run\\r\\n', next: 12, reset: false, source: 'log' }, '/api/claude-code/sessions/s1/term': { text: 'hello from the run\r\n', next: 20, reset: false, source: 'log' }, '/api/coding/terminals\\?': [] }
   const noSessions = { '/api/claude-code/sessions$': [], '/api/coding/terminals\\?': [] }
   const box = (state: string) => ({ [`/api/agents/${id}/box$`]: { state, provider: 'fake', label: 'Fake' } })
   const pane = page.locator('.stage-item[data-kind="pane"]:not(.kept)')
@@ -219,9 +220,10 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
     await press(page, `${MOD}+Shift+b`)
     await expect(stage).toHaveAttribute('data-stage', 'on')
     await expect(page.locator('.cs-chat')).toBeHidden()
-    await expect(stage).toHaveAttribute('data-full', 'true') // the sidebar has stepped aside: before that the window still counts as narrow and the key would hide the Stage
-    await page.locator('.top-rail [data-testid="chat-identity"]').click() // the chat is the other view: Full hides the sidebar, so 900px is no longer narrow and the chat comes as the drawer
-    await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
+    await expect(stage).not.toHaveAttribute('data-full', /./) // a window under 960px is never the Full strip: the Stage simply has the window
+    await page.locator('.top-rail [data-testid="chat-identity"]').click() // the Bot name goes back to Chat only here (there is no drawer)
+    await expect(stage).toHaveAttribute('data-stage', 'off')
+    await expect(page.locator('.cs-chat')).toBeVisible()
     return
   }
   await expectLayout(page, 'split')

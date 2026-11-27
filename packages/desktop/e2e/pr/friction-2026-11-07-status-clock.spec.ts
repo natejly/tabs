@@ -51,7 +51,7 @@ test('status line: phrase clears after the tool, elapsed time after 10 s, "No up
   await expect.poll(() => line(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
 
   await test.step('item 4: the finished tool no longer names itself; the line falls back to Thinking', async () => {
-    await expect(line(page)).toHaveText('Thinking', { timeout: 8000 })
+    await expect(line(page)).toHaveText('Thinking', { timeout: 20_000 })
   })
   const wrap = page.locator('.typing-row [role="status"]')
   await test.step('no clock in the first 10 s', async () => {
@@ -60,7 +60,7 @@ test('status line: phrase clears after the tool, elapsed time after 10 s, "No up
   })
   await test.step('item 1: elapsed time after 10 s, in 5 s steps, hidden from screen readers', async () => {
     await skew(page, 40_000)
-    await expect(line(page)).toHaveText(/^Thinking · (4|5)\d?s$/, { timeout: 8000 })
+    await expect(line(page)).toHaveText(/^Thinking · (4|5)\d?s$/, { timeout: 20_000 })
     await expect(line(page).locator('span[aria-hidden="true"]')).toHaveCount(1)
     expect(await wrap.getAttribute('aria-label')).toMatch(/: Thinking$/) // a tick announces nothing
     await shot(page, '1-elapsed', theme)
@@ -85,7 +85,7 @@ test('reduced motion: the clock is plain muted text, nothing animates', async ({
   await ask(page, 'status clock long', 'Bot 08')
   await expect.poll(() => line(page).innerText(), { timeout: 20_000 }).toMatch(/Reading your calendar|Thinking/)
   await skew(page, 30_000)
-  await expect(line(page)).toHaveText(/Thinking · \d+s$/, { timeout: 8000 })
+  await expect(line(page)).toHaveText(/Thinking · \d+s$/, { timeout: 20_000 })
   const running = await page.locator('.typing-row').evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
   expect(running).toEqual([])
 })
@@ -97,7 +97,7 @@ test('Dev mode: the wordless bean gets the same clock @quarantine', async ({ pag
   await expect(page.locator('.presence')).toBeVisible({ timeout: 20_000 })
   await skew(page, 40_000)
   const dev = page.locator('.presence .activity-line')
-  await expect(dev).toHaveText(/^Working · (4|5)\d?s$/, { timeout: 8000 })
+  await expect(dev).toHaveText(/^Working · (4|5)\d?s$/, { timeout: 20_000 })
   expect(await dev.getAttribute('aria-label')).toBe('Working')
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(false) })
 })

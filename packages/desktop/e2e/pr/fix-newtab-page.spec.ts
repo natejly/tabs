@@ -38,11 +38,11 @@ test('New tab: styled sections and tiles, no Bookmarks group, Favorites are pinn
     const [thumb, label] = await Promise.all([tile.locator('.file-thumb').boundingBox(), tile.locator('.truncate').boundingBox()])
     expect(label!.y).toBeGreaterThan(thumb!.y + thumb!.height - 1)
 
-    // Bookmarks: imported Chrome bookmarks no longer get a group here. Favorites: the pinned Bot, and no bookmarks.
+    // Bookmarks: imported Chrome bookmarks no longer get a group here, and Favorites hold no bookmarks.
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0)
     await expect(body.getByText('Mail')).toHaveCount(0)
     const favs = body.locator('section[aria-label="Favorites"]')
-    await expect(favs.locator('.ntp-row', { hasText: 'Throwaway' })).toBeVisible()
+    await expect(favs.locator('.ntp-row', { hasText: 'Throwaway' })).toHaveCount(0) // a Bot's New tab shows only its own favorites, not the other Bots pinned in the sidebar (#1238)
     await expect(favs.getByText('Mail')).toHaveCount(0)
     await expect(favs.getByText('Schedule')).toHaveCount(0)
     await page.mouse.move(1, 1)

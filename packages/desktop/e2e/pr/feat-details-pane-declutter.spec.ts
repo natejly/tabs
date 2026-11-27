@@ -19,7 +19,7 @@ test('empty routines: one empty state, no routines text, no orphan heading, one 
   await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0)
   await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(1) // the empty state's one action (f87fc1721, #1180)
   await expect(pane.getByText('Nothing here yet')).toHaveCount(0)
-  await expect(pane).toHaveText(/Nothing running\s*Plans, background work and routines for this Bot show up here\.\s*Add routine$/) // only the one empty state (34e49dcf), no routine chrome beyond its one Add routine action; the "This thread" section above it (98febe61) is not part of the Routines area
+  await expect(pane.locator('.empty-state')).toHaveText(/^\s*Nothing running\s*Plans, background work and routines for this Bot show up here\.\s*Add routine$/) // only the one empty state (34e49dcf), no routine chrome beyond its one Add routine action; the "This thread" section above it (98febe61) is not part of the Routines area
 })
 
 test('a seeded routine is listed; Run and Delete live in one More menu, keyboard reachable, delete confirms', async ({ page, env }) => {
@@ -58,7 +58,7 @@ test('the Bot editor Routines tab keeps its own Run and Delete buttons', async (
   await page.locator('.rail-tile[aria-label="Bot 02"]').click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 02' })).toBeVisible()
   await openBotSettings(page, 'routines') // Routines live on the Bot now (Settings > "On each Bot")
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
   await dlg.getByRole('tab', { name: 'Routines' }).click()
   await expect(dlg.getByRole('button', { name: 'Run Page routine now' })).toBeVisible()
   await expect(dlg.getByRole('button', { name: 'Delete Page routine' })).toBeVisible()
