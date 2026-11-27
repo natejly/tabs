@@ -134,7 +134,8 @@ test.describe('viewer shell', () => {
     await expect(full.locator('.lp.viewer-doc')).toBeVisible()
     await expect.poll(async () => Math.round((await full.locator('.lp.viewer-doc').boundingBox())!.width)).toBe(Math.round(view!.width))
     // clicking a paragraph edits it in place: the editor uses the page's own font, not a monospace block
-    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).click()
+    await page.evaluate(() => getSelection()?.removeAllRanges()) // a click while text is still selected only drops the selection (the block ignores it, so a drag-select is not an edit)
+    await full.locator('.lp-block', { hasText: 'Two days in the second week' }).click({ position: { x: 12, y: 8 } })
     await expect(full.locator('.lp-block.editing .cm-content')).toBeVisible()
     const fam = await full.locator('.lp-block.editing .cm-content').evaluate((e) => getComputedStyle(e).fontFamily)
     expect(fam).not.toMatch(/mono|Menlo|Courier/i)

@@ -94,12 +94,22 @@ test('Full: no top-left pill; the right chip is the selected Bot and opens the c
   await page.locator('.top-rail').click({ position: { x: 1, y: 1 } }).catch(() => {}); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // focus leaves the page guest, which would take ⌘K
   await pickBot(page, 'Bot 02') // the chips follow the selection (the top rail's and the toolbar's hand-off chip), never the tab's opener
   await expect(chip).toContainText('Bot 02')
-  const tb = page.locator('.stage-item[data-kind="web"]:not(.kept) .wtb-agent')
-  if (!(await tb.isVisible())) { await openNewTab(page); await gotoUrl(page, `${base}/two`) } // tabs may be scoped to their Bot: open one under Bot 02
-  await expect(tb).toHaveAttribute('aria-label', /^Bot 02:/)
-  await tb.click()
-  await expect(page.getByRole('menuitem', { name: 'Hand this tab to Bot 02' })).toBeVisible() // the hand-off stays on the toolbar chip's menu
+  // One Bot chip on a web tab in Full: the rail's. The toolbar's is hidden and its Ask and Hand off moved into the rail chip's menu.
+  const web = page.locator('.stage-item[data-kind="web"]:not(.kept)')
+  if (!(await web.isVisible())) { await openNewTab(page); await gotoUrl(page, `${base}/two`) } // tabs may be scoped to their Bot: open one under Bot 02
+  await expect(web.locator('.wtb-agent')).toBeHidden()
+  await expect(page.getByTestId('chat-identity')).toHaveCount(1)
+  if (process.env.CHIP_SHOTS) await page.screenshot({ path: `${process.env.CHIP_SHOTS}/chip-full-web-${size.width}.png`, clip: { x: 0, y: 0, width: size.width, height: 120 } })
+  await chip.click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: 'Ask Bot 02 about this page' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Hand this tab to Bot 02' })).toBeVisible()
   await page.keyboard.press('Escape')
+  if (size.width >= 1000) { // Split keeps the toolbar chip (the narrow window is always Full)
+    await setLayout(page, 'split')
+    await expect(web.locator('.wtb-agent')).toBeVisible()
+    await expect(web.locator('.wtb-agent')).toHaveAttribute('aria-label', /^Bot 02:/)
+    await setLayout(page, 'full')
+  }
   const narrow = size.width < 1000
   const openChat = async () => { await chip.click(); if (narrow) { expect(await currentLayout(page)).toBe('hidden') } else await expect(page.locator('.cs-chat.drawer')).toHaveCount(1); await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible() } // the floating chat window (a narrow window: the chat as the view)
   const back = async () => { if (narrow) await setLayout(page, 'full'); else { await page.keyboard.press('Escape'); await expect(page.locator('.cs-chat.drawer')).toHaveCount(0) } }

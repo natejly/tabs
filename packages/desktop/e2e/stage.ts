@@ -18,8 +18,12 @@ export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 
 
 /** ⌘T: the New tab (the rail has no + button), with its page showing. */
 export async function openNewTab(page: Page): Promise<void> {
-  if (!(await page.getByTestId('newtab').isVisible())) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t') } // a page that holds focus would take ⌘T: blur the <webview> first
-  await page.getByTestId('newtab').waitFor()
+  const nt = page.getByTestId('newtab')
+  // A page that holds focus takes ⌘T (blur the <webview> first), and a page that has just loaded can pull focus back right after the blur: press again until the New tab shows (a second ⌘T only refronts the one New tab).
+  await expect(async () => {
+    if (!(await nt.isVisible())) { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t') }
+    await expect(nt).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 30_000 })
 }
 
 /** Start coding session on the New tab: it becomes the Sessions panel (the start composer, then the list). Returns its `.stage-panel`. */
@@ -119,4 +123,11 @@ export async function dragChip(page: Page, from: Locator, to: Locator): Promise<
   await page.mouse.move((sx0 + sx1) / 2, s.y + s.height / 2); await page.mouse.down()
   await page.mouse.move((sx0 + sx1) / 2 - 10, s.y + s.height / 2, { steps: 3 })
   await page.mouse.move(t.x + 8, t.y + t.height / 2, { steps: 12 }); await page.mouse.up()
+}
+
+/** The Bot chip's menu with Ask and Hand off: the web toolbar's chip in Split and Chat only, the top rail's chip (right-click) in Full, where the toolbar's is hidden. */
+export async function openBotChipMenu(page: Page): Promise<void> {
+  const tb = page.locator('.wtb .wtb-agent')
+  if (await tb.isVisible()) await tb.click()
+  else await page.locator('.top-rail .tr-bot').getByTestId('chat-identity').click({ button: 'right' })
 }

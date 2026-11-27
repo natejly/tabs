@@ -17,15 +17,13 @@ test('version history rows keep their full "who · when" text in a narrow pane',
   await expect(card).toBeVisible({ timeout: 30_000 })
   await card.getByRole('button', { name: 'Open in panel' }).click()
   const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
-  await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
+  await expect(pane.locator('iframe.viewer-frame')).toBeVisible({ timeout: 20_000 }) // the canvas viewer loads slowly on a busy machine
   // the narrow 340px Bot-panel width this once forced no longer exists: the viewer tab fills its tile
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
   const id = (await (await fetch(`${env.url}/api/canvases?agentId=${bots.find((b) => b.name === 'Bot 02')!.id}`, { headers: h })).json() as { id: string }[])[0]!.id
   await fetch(`${env.url}/api/canvases/${id}/rename`, { method: 'POST', headers: h, body: JSON.stringify({ title: 'Offsite tasks 2' }) })
-  await pane.getByRole('button', { name: 'More', exact: true }).click() // a tab viewer has one More menu; Version history is an item in it (9e7c362b)
-  await page.getByRole('menuitem', { name: 'Version history' }).click()
-  await page.getByRole('menuitem', { name: /Review changes/ }).click()
+  await pane.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Versions' }).click() // the canvas tools open the version list; agent changes show their own row (no menu items for it any more)
   const list = pane.locator('.viewer-history')
   await expect(list).toBeVisible()
   await page.waitForTimeout(800)

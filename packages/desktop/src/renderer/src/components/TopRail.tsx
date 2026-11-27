@@ -65,7 +65,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
     <>
       {selectedCrew
           ? <BotPillMenu crew={selectedCrew} members={members} onShow={pillClick} />
-          : selected && <BotPillMenu agent={selected} onShow={pillClick} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+          : selected && <BotPillMenu agent={selected} extra={full && bar?.url ? [{ label: `Ask ${selected.name} about this page`, icon: 'chat', onSelect: bar.act.ask }, { label: `Hand this tab to ${selected.name}`, icon: 'share', onSelect: bar.act.hand }] : []} onShow={pillClick} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
     </>
   )
   const rail = (

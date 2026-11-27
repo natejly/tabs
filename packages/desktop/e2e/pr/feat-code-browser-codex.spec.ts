@@ -62,7 +62,7 @@ test('a Codex session opens a page in its own browser tab: one card in the sessi
   await shot('approval-card')
   await ask.getByRole('button', { name: /^Approve/ }).click()
   const said = async (): Promise<string> => JSON.stringify(await call(env, 'GET', `/api/claude-code/sessions/${s.id}/events`))
-  await expect.poll(said, { timeout: 60_000 }).toContain('Opened by the coding session')
+  await expect.poll(said, { timeout: 60_000 }).toContain('Session page') // navigate returns title + url + 'Loaded.' only (850b9e4e1 slimmed browser context), not the page body
   expect(await said()).not.toContain('mcp failed')
   await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().includes('127.0.0.1'))), { timeout: 20_000 }).toBe(true)
   await expect(page.locator('.bs-tab', { hasText: 'Session page' })).toBeVisible({ timeout: 20_000 })
@@ -70,5 +70,7 @@ test('a Codex session opens a page in its own browser tab: one card in the sessi
   await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`, {})
 })
 
-// The worker's server outlives this spec: leave the Bot on the default engine for the specs after it.
-test.afterEach(async ({ env }) => { await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { codingEngine: '' }).catch(() => undefined) })
+// The worker's server outlives this spec: put the Bot back as found (engine; patching skip/auto also drops the autonomy override), or the specs after it start in Careful with Codex.
+let botBefore: Record<string, unknown> | undefined
+test.beforeEach(async ({ env }) => { const b = (await call(env, 'GET', '/api/agents')).find((a: { id: string }) => a.id === env.throwaway); botBefore = { skipPermissions: !!b.skipPermissions, autoMode: b.autoMode !== false } })
+test.afterEach(async ({ env }) => { await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { ...botBefore, codingEngine: '' }).catch(() => undefined) })

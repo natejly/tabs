@@ -1,4 +1,4 @@
-import { toggleFull } from '../stage'
+import { openStagePanel, toggleFull } from '../stage'
 import { expect, test } from '../fixtures'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -55,7 +55,7 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   await page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
   await page.locator('.cs-chat').waitFor()
   await run('bw open the page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 })
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   const tab = (t: string) => page.locator('.top-rail .bs-tab', { hasText: t }).locator('[role="tab"], .bs-body').first()
   await tab('Bot Fixture').click()
@@ -117,11 +117,11 @@ test('Bot page stays on its pane through rail, resize, panel, focus, tab and spl
   if (await div.count()) { await div.focus(); await page.keyboard.press('ArrowLeft'); await page.keyboard.press('ArrowLeft'); await exact('divider'); await page.keyboard.press('ArrowRight'); await exact('divider back') }
 
   // Another item and back (a panel), then another Bot page and back.
-  await page.locator('.top-rail [data-testid="chat-identity"]').click()
+  await openStagePanel(page, 'Details') // ⌘⇧I: the pill's name opens the chat in Full and a narrow window
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible()
   await tab('Bot Fixture').click(); await exact('back from panel')
   await run('bw open page two')
-  await expect(page.getByTestId('pages-chip')).toContainText('2 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('2 pages', { timeout: 20_000 })
   await tab('Bot Two').click(); await exact('page two')
   await tab('Bot Fixture').click(); await exact('page one again')
 

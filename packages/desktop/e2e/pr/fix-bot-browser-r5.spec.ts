@@ -111,7 +111,7 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   expect(await resolved.getAttribute('title')).toContain('page-end') // the full line is the tooltip
   // #5: eight pages against a cap of six: two are closed, and both the owner and the Bot are told.
   await run('r5 many pages')
-  await expect(page.getByTestId('pages-chip')).toContainText('6 pages', { timeout: 30_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('6 tabs', { timeout: 30_000 })
   await expect(page.locator('.notice', { hasText: /closed the oldest/ }).first()).toBeVisible({ timeout: 20_000 })
   expect((await outputs()).join('\n')).toMatch(/Closed tab t\d+.*to stay within 6 tabs\. Open it again with navigate/)
   await page.screenshot({ path: `${SHOTS}/after-5-cap-${theme}.png` })
@@ -125,7 +125,7 @@ test('P3 one hand-back control while you hold a page; point mode keeps its label
   await page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
   await page.locator('.cs-chat').waitFor()
   await run('r5 hold page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 })
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await page.locator('.top-rail .bs-tab[data-kind="botweb"] .bs-body').first().click()
   const ctl = page.locator('.bt-ctl:visible')

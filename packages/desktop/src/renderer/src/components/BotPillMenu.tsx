@@ -5,7 +5,7 @@ import { ChatIdentity, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
 import { useChatItems } from './ChatMenu'
 import { CrewSettings } from './CrewSettings'
 
-type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu is on right-click and ArrowDown. */ onShow?(): void }
+type Props = { /** Rows at the top of the menu (the rail adds Ask and Hand off for a web tab). */ extra?: MenuItem[]; agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu is on right-click and ArrowDown. */ onShow?(): void }
 
 /**
  * The chat's name as a button that opens its menu: Start fresh, Bot settings and Details for a Bot; Members and Crew settings for a crew.
@@ -16,13 +16,14 @@ export function BotPillMenu(p: Props) {
   const toggle = (r: DOMRect) => setAt(at ? null : { x: Math.max(8, r.left), y: r.bottom + 4 })
   if (p.crew) return <CrewPill onShow={p.onShow} crew={p.crew} members={p.members ?? []} at={at} toggle={toggle} close={() => setAt(null)} />
   if (!p.agent) return null
-  return <BotPill onShow={p.onShow} agent={p.agent} sessionId={p.sessionId ?? ''} label={p.label} status={p.status} onFresh={p.onFresh ?? (() => {})} at={at} toggle={toggle} close={() => setAt(null)} />
+  return <BotPill extra={p.extra} onShow={p.onShow} agent={p.agent} sessionId={p.sessionId ?? ''} label={p.label} status={p.status} onFresh={p.onFresh ?? (() => {})} at={at} toggle={toggle} close={() => setAt(null)} />
 }
 
 type Host = { at: { x: number; y: number } | null; toggle(r: DOMRect): void; close(): void }
 
-function BotPill({ agent, sessionId, label, status, onFresh, onShow, at, toggle, close }: Host & { onShow?(): void; agent: Agent; sessionId: string; label?: string; status?: AgentStatus; onFresh(): void }) {
-  const items = useChatItems(agent.id, sessionId, onFresh)
+function BotPill({ extra, agent, sessionId, label, status, onFresh, onShow, at, toggle, close }: Host & { extra?: MenuItem[]; onShow?(): void; agent: Agent; sessionId: string; label?: string; status?: AgentStatus; onFresh(): void }) {
+  const base = useChatItems(agent.id, sessionId, onFresh)
+  const items: MenuItem[] = extra?.length ? [...extra, 'sep', ...base] : base
   return (
     <>
       <ChatIdentity agent={agent} status={status} label={label} open={!!at} onOpen={toggle} onShow={onShow} />

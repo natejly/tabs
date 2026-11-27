@@ -101,7 +101,7 @@ test('Routines are on the Bot editor, not in a table; Stop all marks a paused ro
   await page.reload()
   await page.locator('.rail').waitFor()
   await openBotEditor(page, env.throwaway, 'Routines')
-  await expect(page.locator('li', { hasText: 'Paused by halt check' }).getByText('Paused by Stop all')).toBeVisible()
+  await expect(page.getByTestId('bot-settings').locator('li', { hasText: 'Paused by halt check' }).getByText('Paused by Stop all')).toBeVisible()
   await fetch(`${env.url}/api/resume`, { method: 'POST', headers, body: JSON.stringify({ resumeHaltPaused: true }) })
 })
 
@@ -140,7 +140,7 @@ test('Models: providers, then models, then spending; per-Bot model is on the Bot
   await fetch(`${env.url}/api/agents/${bot.id}`, { method: 'PATCH', headers: h, body: JSON.stringify({ model: own }) })
   await page.reload(); await page.locator('.rail').waitFor()
   await openBotEditor(page, bot.id, 'General')
-  const editor = page.getByRole('dialog')
+  const editor = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
   await editor.getByText('More', { exact: true }).click() // closed for an existing Bot; click waits for the editor (a count() check raced it)
   await expect(editor.getByRole('combobox', { name: 'Model', exact: true })).toHaveValue(own)
   await editor.getByRole('combobox', { name: 'Model', exact: true }).selectOption('')
@@ -207,8 +207,8 @@ test('Safety: Stop all, What Bots can do, Your data; Commands on this Mac and Yo
   await page.locator('.rail').waitFor()
   // Turning it off happens in the Bot editor.
   await openBotEditor(page, env.throwaway, 'General')
-  await page.getByRole('dialog').getByText('More', { exact: true }).click()
-  await page.getByRole('dialog').getByLabel('Permission level').selectOption('ask') // Ask first clears skipPermissions
+  await page.getByTestId('bot-settings').getByText('More', { exact: true }).click()
+  await page.getByTestId('bot-settings').getByLabel('Permission level').selectOption('ask') // Ask first clears skipPermissions
   await page.keyboard.press('Escape')
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers })).json()) as { id: string; skipPermissions?: boolean }[]).find((a) => a.id === env.throwaway)?.skipPermissions ?? false, { message: 'the select saves through the API a beat later' }).toBe(false)
 })

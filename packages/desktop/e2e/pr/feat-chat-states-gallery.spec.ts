@@ -22,6 +22,7 @@ test('chat states gallery renders every state without errors and screenshots eac
     const id = (await s.getAttribute('data-state'))!
     await s.scrollIntoViewIfNeeded()
     expect(errors, `${id}: console errors before it`).toEqual([])
+    if (id === 'dock-done') await s.getByRole('button', { name: 'Replay' }).click() // the "Done" line hides after 4 s: replay it right before it is read, however long the run took to get here
     // aria-labelledby points at a visible, non-empty heading
     const heading = s.locator('h2')
     await expect(heading, id).toBeVisible()
@@ -33,7 +34,7 @@ test('chat states gallery renders every state without errors and screenshots eac
     // every button has an accessible name
     const unnamed = await s.locator('button').evaluateAll((bs) => bs.filter((b) => !(b.getAttribute('aria-label') || b.textContent?.trim() || b.getAttribute('title'))).length)
     expect(unnamed, `${id}: buttons without a name`).toBe(0)
-    if (id === 'dock-done') { await s.getByRole('button', { name: 'Replay' }).click(); await expect(s.locator('.sp-dock')).toHaveAttribute('data-state', 'done') } // the "Done" line hides after 4 s
+    if (id === 'dock-done') await expect(s.locator('.sp-dock')).toHaveAttribute('data-state', 'done')
     await s.screenshot({ path: `${SHOTS}/${info.project.name}-${id}.png` })
   }
   expect(errors).toEqual([])

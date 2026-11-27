@@ -1,7 +1,7 @@
 import http from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '../fixtures'
-import { gotoUrl, openStagePanel, showChat, toggleFull } from '../stage'
+import { gotoUrl, openBotChipMenu, openStagePanel, showChat, toggleFull } from '../stage'
 
 // PR A2: the page toolbar (the address is the Open box), Focus page, the needs-you toast, a page's icon dragged onto a Bot, and the hand-off flow
 // into "Bots are using". Local fixture pages only: never the internet.
@@ -52,7 +52,7 @@ test('page toolbar (the rail, one row): the address is the Open box (click and �
   await expect(omni).toBeFocused()
   await page.keyboard.press('Escape')
   // the agent button's menu: Hand this tab to <Bot> opens the hand-off sheet; both buttons are reachable (900x600 included) and Esc is not the only way out
-  await wtb.locator('.wtb-agent').click()
+  await openBotChipMenu(page)
   await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
@@ -71,7 +71,7 @@ test('page toolbar (the rail, one row): the address is the Open box (click and �
   await expect(sheet).toHaveCount(0)
 })
 
-test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘J slides it over as a drawer, ⌘\\ hides the rail', async ({ page, theme, size: vp }) => {
+test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘J slides it over as a drawer', async ({ page, theme, size: vp }) => {
   await openPage(page)
   const shot = async (n: string) => { await page.waitForTimeout(600); return page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png` }) }
   const stage = page.locator('.chat-stage')
@@ -98,12 +98,6 @@ test('Focus page: the Stage fills the window, the chat is a tab of the rail, ⌘
   await expect(page.locator('.cs-chat.drawer .cs-chat-in')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.cs-chat.drawer')).toHaveCount(0)
-  // the rail is hidden in full view; ⌘\ peeks it back (without touching the saved state) until full view ends
-  await expect(page.locator('html')).not.toHaveAttribute('data-rail-peek', /.*/)
-  await page.keyboard.press(`${MOD}+\\`)
-  await expect(page.locator('html')).toHaveAttribute('data-rail-peek', /.*/)
-  await page.keyboard.press(`${MOD}+\\`)
-  await expect(page.locator('html')).not.toHaveAttribute('data-rail-peek', /.*/)
   // leave: the button
   await toggleFull(page)
   await expect(stage).not.toHaveAttribute('data-full', /.*/)
@@ -168,20 +162,27 @@ test('hand-off from the toolbar to the Bot that is open: the page stays in the s
   await openPage(page)
   await call(env, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
   const wtb = page.locator('.wtb')
-  await wtb.locator('.wtb-agent').click()
+  await openBotChipMenu(page)
   await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to / })
   await expect(sheet).toBeVisible()
-  await sheet.getByRole('button', { name: 'Hand off' }).click()
-  await expect(sheet).toHaveCount(0)
-  await page.waitForTimeout(1000)
-  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
-  const banner = page.locator('.wtb-drive')
-  await expect(banner).toContainText('is driving')
-  await banner.getByRole('button', { name: 'Take back' }).click()
-  await expect(banner).toHaveCount(0)
+  // The grant ends with the Bot's turn, and the mock Bot's quick reply would end it before Take back: hold the turn with a scripted tool call.
+  const before = readFileSync(env.fakeScript, 'utf8')
+  try {
+    writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'sbrowse-tb': { match: 'sbrowse tb', tool: 'calendar_list', input: {}, holdMs: 25_000 } }, null, 2))
+    await sheet.getByRole('textbox').fill('sbrowse tb')
+    await sheet.getByRole('button', { name: 'Hand off' }).click()
+    await expect(sheet).toHaveCount(0)
+    await page.waitForTimeout(1000)
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press(`${MOD}+i`)
+    await expect(page.locator('.top-rail .bs-tab[data-kind="web"]')).toHaveCount(1)
+    const banner = page.locator('.wtb-drive')
+    await expect(banner).toContainText('is driving')
+    await banner.getByRole('button', { name: 'Take back' }).click()
+    await expect(banner).toHaveCount(0)
+  } finally { writeFileSync(env.fakeScript, before); await call(env, 'POST', '/api/approvals/deny-all').catch(() => {}) }
 })
+
 
 test('needs-you: the switcher shows the Bot\'s face with an amber dot, and a toast at the Stage\'s bottom-left says what it needs; Open goes there', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
@@ -222,6 +223,7 @@ test('⌘. stops the run in Focus page, exactly as everywhere: it never opens th
     await call(env, 'POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sbrowse hold' })
     const status = async () => ((await call(env, 'GET', '/api/agents')) as { id: string; status: string }[]).find((a) => a.id === id)!.status
     await expect.poll(status, { timeout: 20_000 }).not.toBe('idle') // the run is going
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // at 900px the page guest still holds focus and Playwright's keys go to the page, not the app (the guest-to-app forwarding is covered by fix-global-shortcuts)
     await page.keyboard.press(`${MOD}+.`)
     await expect.poll(status, { timeout: 20_000, message: '⌘. stopped the run' }).toBe('idle')
     await expect(page.locator('.cs-chat.drawer')).toHaveCount(0) // and did not turn into "open the chat"

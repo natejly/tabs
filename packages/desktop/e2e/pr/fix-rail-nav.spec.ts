@@ -42,8 +42,7 @@ test('the chat name pill and the ⋯ button open real menus', async ({ page }) =
   await expect(page.getByRole('dialog')).toHaveCount(0) // Bot settings are the Details tab now
   await expect(page.getByTestId('bot-settings')).toBeVisible()
   await pill.click({ button: 'right' }) // the pill is the only menu now (no ⋯ in the chat)
-  for (const n of ['Start fresh', 'Bot settings']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
-  await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Details' })).toHaveCount(0) // the name opens it as a tab
+  for (const n of ['Start fresh', 'Bot settings', 'Details']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible() // Details is in the menu too (in Full the name opens the chat)
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('chat-menu')).toHaveCount(0)
 })

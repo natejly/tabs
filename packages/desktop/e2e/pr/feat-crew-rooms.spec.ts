@@ -52,7 +52,7 @@ test('a crew room is the Bot chat with several speakers and no options UI', asyn
   await expect(room.getByText(/ · /).filter({ hasText: /Acknowledge|→/ })).toHaveCount(0)
 
   // the one place for members, rename and delete: the header
-  await pill.click()
+  await pill.click({ button: 'right' }) // the name opens Details; the menu is the right-click
   await page.getByRole('menuitem', { name: 'Crew settings' }).click()
   const dlg = page.getByRole('dialog', { name: 'Crew settings' })
   await expect(dlg).toBeVisible()

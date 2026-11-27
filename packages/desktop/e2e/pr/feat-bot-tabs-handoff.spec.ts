@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { gotoUrl, showChat } from '../stage'
+import { gotoUrl, openBotChipMenu, showChat } from '../stage'
 
 // A Bot opens and switches its own tabs, gets a tab context line each turn, and tabs change hands in both directions: the owner's very tab goes to the Bot
 // (same webContents: what the owner typed is still there), and the Bot's page opens as an owner tab. 127.0.0.1 fixtures only, no real site, no Chrome.
@@ -84,7 +84,7 @@ test('a Bot opens two tabs and switches; its tab context line reaches the turn w
   const [t1, t2] = [...list.matchAll(/tabId (t\d+)/g)].map((m) => m[1]!)
   expect(list).toContain('Page /one'); expect(list).toContain('Page /two')
   expect(list).toMatch(/\* tabId t\d+: "Page \/two"/) // the newest tab is the active one
-  await expect(page.getByTestId('pages-chip')).toContainText('2 page', { timeout: 20_000 })
+  await expect(page.getByTestId('pages-chip')).toContainText('2 pages', { timeout: 20_000 })
   // switch to the first tab and list again: it is the active one now
   script(env, { 'bt-sw': { match: 'bth switch back', steps: [step({ action: 'tab_switch', tabId: t1 }), step({ action: 'tabs_list' })] } })
   await run('bth switch back')
@@ -147,7 +147,7 @@ test('owner to Bot through the hand-off sheet: the Bot reads the owner\'s own ta
   await openBot()
   const g = await ownerTab(page, env, '/form')
   await inGuest(env, g, `(()=>{const n=document.querySelector('#note');n.value='sheet value';n.dispatchEvent(new Event('input',{bubbles:true}))})()`)
-  await page.locator('.wtb .wtb-agent').click(); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
+  await openBotChipMenu(page); await page.getByRole('menuitem', { name: /^Hand this tab to / }).click()
   const sheet = page.getByRole('dialog', { name: /^Hand this page to .*\?$/ })
   await sheet.getByLabel(/^What should .* do\?$/).fill('bth finish the form')
   await sheet.getByRole('checkbox', { name: /^Share my login for / }).uncheck()

@@ -14,7 +14,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('hover-opened chat folds when the pointer leaves it onto the page', async ({ page, size: vp }) => {
+test('a click-opened full-view chat folds on a press outside it', async ({ page, size: vp }) => {
   test.setTimeout(120_000)
   test.skip(vp.width < 1000, 'the pill is a full-view, wide-window feature')
   await page.reload(); await page.locator('.rail').waitFor()
@@ -23,17 +23,13 @@ test('hover-opened chat folds when the pointer leaves it onto the page', async (
   { const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter') }
   await gotoUrl(page, base)
   await toggleFull(page)
-  const pill = page.page.locator('.top-rail [data-testid="chat-identity"]'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
+  const pill = page.locator('.top-rail [data-testid="chat-identity"]'), win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(pill).toBeVisible()
-  await page.mouse.move(0, 0)
-  { const b = (await pill.boundingBox())!, cx = b.x + b.width / 2, cy = b.y + b.height / 2; await page.mouse.move(cx - 200, cy, { steps: 8 }); await page.mouse.move(cx, cy, { steps: 8 }) }
+  await pill.click() // the chat opens on a click (hovering the pill no longer opens it)
   await expect(win).toBeVisible()
-  // Out of this document entirely: what the host gets when the pointer goes onto a page in another process or off the window (a mouseleave on the document, or a pointerout with no target). Playwright's synthetic mouse is routed straight to the guest and never reaches that path, so the signature is dispatched and the pointer parked off-document.
-  const t0 = Date.now()
-  await page.mouse.move(-4, -4, { steps: 3 })
-  await page.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent('mouseleave')))
+  // A press outside the chat folds it. A page lives in another process and swallows the press, so the signal is the synthetic event on the document, as in the app's own capture listener.
+  await page.evaluate(() => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
   await expect(page.locator('.cs-chat.strip.drawer')).toHaveCount(0, { timeout: 1500 })
-  expect(Date.now() - t0).toBeLessThan(1500)
 })
 
 test('the window row follows the sidebar width over several frames', async ({ page }) => {
