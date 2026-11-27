@@ -5,7 +5,6 @@ import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
 import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
-import { emit } from '../lib/bus'
 import { Button, MenuTrigger, type MenuEntry } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
@@ -60,15 +59,19 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
     ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
     ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
   ] : []
-  const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
+  const pill = (
+    <>
+      {selectedCrew
+          ? <BotPillMenu crew={selectedCrew} members={members} onShow={pillClick} />
+          : selected && <BotPillMenu agent={selected} onShow={pillClick} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+    </>
+  )
   const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
-        {selectedCrew
-          ? <BotPillMenu crew={selectedCrew} members={members} onShow={pillClick} />
-          : selected && <BotPillMenu agent={selected} onShow={pillClick} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
+        {!full && pill}
         {layout === 'hidden' && tabs.length > 0 // Chat only: every open tab of this Bot (yours and its own); the chip brings the Stage back on the last one
           ? <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'} open`} onClick={() => stageDispatch({ t: 'focus', id: tabs.at(-1)!.id })}>{tabs.length} {tabs.length === 1 ? 'tab' : 'tabs'}</button>
           : selected?.kind === 'bot' && pages > 0 && (
@@ -78,12 +81,11 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            <BrowserStrip bots={bots} end={openBtn} />
+            <BrowserStrip bots={bots} />
           </div>
         )}
-        {/* One new-tab control, right after the last tab (the strip shrinks and scrolls, this never leaves). */}
-        {layout === 'hidden' && openBtn}
         <div className="tr-right">
+          {full && <div className="tr-bot">{pill}</div>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}

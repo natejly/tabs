@@ -88,13 +88,13 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
 }
 
 /** Two-tone rail icons (22px box, mockup App-Rail): body in currentColor, cut-out in the rail ground so it reads on any tile fill. */
-export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'settings'; size?: number }) {
+export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'gear'; size?: number }) {
   const cut = 'var(--rail-ground, var(--bg))'
   return (
     <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
       {name === 'library' && <><rect x="3" y="2" width="16" height="18" rx="4" fill="currentColor" /><rect x="5" y="4" width="12" height="14" rx="2.5" fill={cut} /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
       {name === 'search' && <><circle cx="9.5" cy="9.5" r="7" fill="currentColor" /><circle cx="9.5" cy="9.5" r="5" fill={cut} /><rect x="14" y="15" width="3" height="7" rx="1.5" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
-      {name === 'settings' && <><rect x="2" y="5" width="18" height="2" rx="1" fill="currentColor" /><rect x="2" y="15" width="18" height="2" rx="1" fill="currentColor" /><circle cx="14" cy="6" r="3.2" fill="currentColor" /><circle cx="8" cy="16" r="3.2" fill="currentColor" /></>}
+      {name === 'gear' && <><path fill="currentColor" fillRule="evenodd" d="M9.2 1h3.6l.5 2.6 1.4.8 2.5-.9 1.8 3.1-2 1.7v1.6l2 1.7-1.8 3.1-2.5-.9-1.4.8-.5 2.6H9.2l-.5-2.6-1.4-.8-2.5.9-1.8-3.1 2-1.7V9.3l-2-1.7 1.8-3.1 2.5.9 1.4-.8zM11 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></>}
     </svg>
   )
 }

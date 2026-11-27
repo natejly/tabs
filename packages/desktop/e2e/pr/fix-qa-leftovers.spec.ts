@@ -15,7 +15,7 @@ test('the active address chip on a blank page keeps its × inside the chip and c
   const rail = page.locator('.top-rail')
   const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
   const dismiss = async () => { await page.waitForTimeout(500); while (await page.locator('.palette-backdrop').count()) { await page.keyboard.press('Escape'); await page.waitForTimeout(300) } } // a blank page opens its address box a beat after it loads
-  for (let i = 0; i < 5; i++) { await dismiss(); if (await rail.locator('.stage-open').count()) await rail.locator('.stage-open').click(); else await page.keyboard.press(`${mod}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter'); await expect(rail.locator('.bs-tab.on')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) } // blank pages: the active chip is the address field
+  for (let i = 0; i < 5; i++) { await dismiss(); await page.keyboard.press(`${mod}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter'); await expect(rail.locator('.bs-tab.on')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) } // blank pages: the active chip is the address field
   await dismiss()
   await page.mouse.move(400, 500)
   const chips = rail.locator('.bs-tab')

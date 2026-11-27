@@ -27,7 +27,7 @@ test('New tab: one per scope from ⌘T, Open and +; a pick replaces it in place;
   await page.mouse.click(10, 500) // focus off the field
   await page.keyboard.press(`${MOD}+t`)
   await expect(field).toBeFocused()
-  await page.locator('.top-rail .stage-open').click()
+  await page.keyboard.press(`${MOD}+t`) // again: the New tab is fronted, never a second one
   await expect(tabs).toHaveCount(1)
   await expect(field).toBeFocused()
 

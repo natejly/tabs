@@ -8,8 +8,8 @@ import { openSettingsPage } from '../settingsNav'
 // Shell and Settings friction pass (friction/ui-pass-2026-11-22-shell-settings.md): New Bot button, ⌘I and ⌘K, Safety control at 1600px, Dev mode off hides jargon.
 const MOD = 'ControlOrMeta'
 
-test('a New Bot button in the rail opens the New Bot dialog with Name focused', async ({ page }) => {
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+test('New Bot from the palette opens the New Bot dialog with Name focused', async ({ page }) => {
+  await page.keyboard.press(`${MOD}+k`); await page.locator('.palette input').fill('New bot'); await page.locator('.palette').getByRole('option', { name: /New bot/i }).first().click()
   await expect(page.getByRole('dialog', { name: /New Bot/ })).toBeVisible()
   await page.getByRole('button', { name: /Skip, I'll fill it in/ }).click()
   const name = page.getByLabel('Name', { exact: true })
