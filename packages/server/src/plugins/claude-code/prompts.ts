@@ -203,7 +203,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   let judgeIntent: string | undefined
   const given = (): string | undefined => (typeof input.description === 'string' && input.description.trim() ? `Bot says: ${redactSecrets(scrub(input.description.trim()))}`.slice(0, 160) : judgeIntent) // the worker's own words, marked as such (approvalTitle never headlines them)
   const intentOf = (): string => given() ?? (typeof input.command === 'string' ? (parseSteps(input.command).complex ? 'Run a complex command' : deterministicIntent(toolName, { ...input, command: steps(input.command).join(' && ') })) : deterministicIntent(toolName, input))
-  const said = (): string => `${intentOf()} (${brief(rec.cwd, toolName, input)})`
+  const said = (): string => { const b = brief(rec.cwd, toolName, input); return b === 'Working' ? intentOf() : `${intentOf()} (${b})` } // a tool with no step phrase has no detail to add
   const allow = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (audit(ctx, rec, toolName, 'allow', by, reason, extra), { behavior: 'allow', updatedInput: input })
   if (rule.r === 'deny') { // a rule deny is final: no escalation, no model
     note(ctx, rec, `Auto-denied: ${said()} — ${rule.why}`)
