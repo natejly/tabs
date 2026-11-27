@@ -11,7 +11,7 @@ import { migrateOfficeSkills } from './office-skills.js'
 import { migrateAppSkill } from './appskill.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
-import { connectCards, connectWidgets, refreshConnectCards } from './connect.js'
+import { connectCards, connectWidgets, offerConnect, refreshConnectCards } from './connect.js'
 import { noticeCards, noticeWidgets } from './notice.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
@@ -40,6 +40,7 @@ const core: PluginManifest = {
   tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, submitPlan, ...reactTools, ...ctxTools],
   hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
+  connectPrompt: offerConnect,
   turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
   defaultEnabled: true,
   guide: CORE_GUIDE,

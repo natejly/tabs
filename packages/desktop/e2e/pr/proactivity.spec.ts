@@ -13,7 +13,7 @@ test('Settings shows Proactive check-ins and Check every; Run a check now is Dev
   const every = page.getByRole('combobox', { name: 'Check every' })
   await expect(every).toHaveValue('3')
   await expect(every.locator('option')).toHaveText(['1 hour', '2 hours', '3 hours', '4 hours', '6 hours', '12 hours'])
-  await every.selectOption('6')
+  await Promise.all([page.waitForResponse((r) => r.url().includes('/api/proactive/config') && r.request().method() === 'PUT' && r.ok()), every.selectOption('6')]) // the control shows 6 at once; reload only after the server has it
   await expect(every).toHaveValue('6')
   await expect.poll(async () => ((await (await fetch(`${env.url}/api/proactive/config`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { everyHours: number }).everyHours).toBe(6) // the select is local state until the PUT lands: a reload before it read 3
   await page.reload()

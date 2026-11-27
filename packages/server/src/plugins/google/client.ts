@@ -67,7 +67,7 @@ export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 export const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
-export const NEED_CREDS = "Add a Google OAuth client (ID and secret) in ${SETTINGS_PATHS.google}, or put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server's .env"
+export const NEED_CREDS = `Add a Google OAuth client (ID and secret) in ${SETTINGS_PATHS.google}, or put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server's .env`
 export const relogin = (a: { email: string }) => `Google sign-in expired for ${a.email}: ask the owner to sign in again in Apps.`
 export const GONE = 'That Google account is no longer connected.'
 

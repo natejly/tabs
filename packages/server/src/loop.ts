@@ -1,6 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { randomUUID } from 'node:crypto'
-import { postConnectCard, SHOWN } from './plugins/core/connect.js'
 import { addTrustedSite } from './trusted.js'
 import { rawCtx } from './rawctx.js'
 import { log } from './log.js';
@@ -1871,8 +1870,8 @@ export class Loop {
     if (!def) {
       const down = ctx.plugins.idsFor(t.agent).flatMap((id) => { const m = ctx.plugins.get(id); return m && Array.isArray(m.tools) && m.tools.some((d) => d.name === u.name) ? [{ m, st: ctx.plugins.status(m) }] : [] }).find((x) => x.st.state !== 'ready')
       if (down?.st.state === 'needs_connection') {
-        const card = source === 'user' ? (postConnectCard(ctx, t, down.m), true) : false // one card per chat and app, a repeat refreshes it; nothing unprompted from a routine or heartbeat
-        return finish('error', `${u.name} is unavailable right now: ${card ? `${down.m.name} needs connecting. It is still enabled for you, so do not say it was disabled. ${SHOWN(down.m.name)}` : ctx.plugins.connectNote(down.m, down.st.hint)}. This is not a permission denial.`, true)
+        const shown = ctx.plugins.showConnect(t, down.m, { source }) // a plugin that offers a Connect card says what it showed; none (or a routine or heartbeat) falls back to the link
+        return finish('error', `${u.name} is unavailable right now: ${shown ? `${down.m.name} needs connecting. It is still enabled for you, so do not say it was disabled. ${shown.replace(/[.\s]+$/, '')}` : ctx.plugins.connectNote(down.m, down.st.hint)}. This is not a permission denial.`, true)
       }
       if (down) return finish('error', `${u.name} is unavailable right now: ${down.m.name} has an error (${down.st.state === 'error' ? down.st.error : 'needs review'}). It is still enabled for you, so do not say it was disabled; tell the owner this. This is not a permission denial.`, true)
     }
