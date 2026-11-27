@@ -1,5 +1,4 @@
 import type { SuggestionPayload } from '@boathouse/protocol'
-import { offerConnect } from '../plugins/core/connect.js'
 import { S, str, type ToolDef } from './types.js'
 
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
@@ -48,7 +47,7 @@ export const suggestTools: ToolDef[] = [
     summary: (i) => `Suggest ${i.kind}`,
     async run(i, c) {
       const p = payloadOf(i)
-      const shown = p.kind === 'integration' ? offerConnect(c.ctx, c.t, p.pluginId, c.source) : undefined
+      const shown = p.kind === 'integration' ? (() => { const m = c.ctx.plugins.get(p.pluginId); return m ? c.ctx.plugins.showConnect(c.t, m, { source: c.source, suggest: true }) : undefined })() : undefined
       if (shown) return shown
       const s = c.ctx.suggestions.create(c.t, c.turn, p, str(i.reason, 'reason'))
       return `Suggested to the owner: ${s.title}. They will accept or dismiss it; don't ask again.`
