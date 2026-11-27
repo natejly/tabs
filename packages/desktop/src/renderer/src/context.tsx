@@ -21,7 +21,8 @@ import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
 import { setThreads } from './lib/threads'
-import { itemFor, openItem, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { aimSettings } from './lib/botSettings'
+import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { deliveryHere, parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { showError, showToast, ToastLayer } from './lib/toast'
@@ -185,10 +186,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!ready) return
     setSelectedId((cur) => cur && (agents.some((x) => x.id === cur) || crews.crews.some((c) => c.id === cur)) ? cur : (agents.find((x) => x.isMain) ?? agents[0])?.id ?? null)
   }, [ready, agents, crews])
-  const [view, setView] = useState<View>('chat')
+  const [view, setViewState] = useState<View>('chat')
+  // 'library' is not a page: every way in (⌘⇧E, the sidebar, a link) opens the Library tab for the current Bot.
+  const setView = useCallback((v: View) => {
+    if (v !== 'library') return setViewState(v)
+    const id = selectedIdRef.current ?? agentsRef.current[0]?.id
+    setViewState('chat')
+    if (id) openPanel(id, 'Library')
+  }, [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
   const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
-  const [editor, setEditor] = useState<BotEditorState>(null)
+  const [editor, setEditorState] = useState<BotEditorState>(null)
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
@@ -269,6 +277,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     selectedIdRef.current = id // navigate() reads this in the same tick (a memory hit selects its Bot, then opens that Bot's editor)
     setSelectedId(id); setView('chat'); markRead(id)
   }, [markRead])
+  // Settings of an existing Bot are the lower half of its Details tab; the dialog is only for a new Bot.
+  const setEditor = useCallback((e: BotEditorState) => {
+    if (!e?.agent) return setEditorState(e)
+    select(e.agent.id)
+    aimSettings(e.agent.id, { tab: e.tab, more: e.more })
+    openPanel(e.agent.id, 'Details')
+  }, [select])
   useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
   useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
@@ -328,7 +343,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
-  }, [select, setPage, openCodeSession])
+  }, [select, setPage, openCodeSession, setEditor])
   const openCodeRef = useRef(openCodeSession)
   openCodeRef.current = openCodeSession
   const navRef = useRef(navigate)
