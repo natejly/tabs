@@ -32,7 +32,6 @@ function HelpNote() {
   return <div className="help-line" role="status"><p>{text}</p></div>
 }
 
-const Library = lazy(() => import('./pages/Library').then((m) => ({ default: m.Library })))
 const Settings = lazy(() => import('./pages/Settings').then((m) => ({ default: m.Settings })))
 const BotEditor = lazy(() => import('./components/BotEditor').then((m) => ({ default: m.BotEditor })))
 const Onboarding = lazy(() => import('./components/onboarding/Onboarding').then((m) => ({ default: m.Onboarding })))
@@ -75,7 +74,7 @@ function Shell() {
     <div className="app" data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
-      <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" />{view === 'library' && <div className="window-title">Library</div>}</div>
+      <div className="window-row"><RailReveal hidden={railOff} /><div id="top-rail-slot" /></div>
       <div className="app-body">
       <Sidebar />
       <main className="main">
@@ -94,7 +93,6 @@ function Shell() {
               action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
             />
           ))}
-        {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
         {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>

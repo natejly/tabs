@@ -58,7 +58,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   // The Bot's own engine, from its editor.
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings')
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
   await expect(sel).toHaveValue('')
@@ -166,7 +166,7 @@ test('OpenCode models: switch them on in Settings > Models, pick an opencode: mo
   // The Bot's own model, from its editor's Model select.
   await page.locator(`.rail-bot[data-id="${bot}"]`).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings')
   await dlg.getByText('More', { exact: true }).click()
   const pick = dlg.getByRole('combobox', { name: 'Model', exact: true })
   await expect(pick.locator(`option[value="${MODEL}"]`)).toHaveCount(1)
