@@ -15,7 +15,7 @@ test('plain mode lists the six pages in order', async ({ page }) => {
   await expect(page.locator('.set-nav [role=tab]')).toHaveText(PLAIN)
 })
 
-test('General has no voice rows; Voice has the Voice select and Wake word', async ({ page }) => {
+test('General has no voice rows; Shortcuts has the quick entry shortcut and no voice rows', async ({ page }) => {
   await openSettingsPage(page, 'General')
   const s = page.locator('.settings-page')
   await expect(s.getByLabel('Timezone')).toHaveCount(0) // Timezone moved to Advanced
@@ -23,9 +23,9 @@ test('General has no voice rows; Voice has the Voice select and Wake word', asyn
   await expect(s.locator('.set-row-label', { hasText: /^Voice$/ })).toHaveCount(0)
   await openSettingsPage(page, 'Advanced')
   await expect(s.getByLabel('Timezone')).toBeVisible()
-  await openSettingsPage(page, 'Voice')
-  await expect(s.getByRole('combobox', { name: 'Voice', exact: true })).toBeVisible()
-  await expect(s.getByRole('switch', { name: 'Wake word' })).toBeVisible()
+  await openSettingsPage(page, 'Shortcuts')
+  await expect(s.getByRole('button', { name: /^Quick entry shortcut/ })).toBeVisible()
+  await expect(s.getByRole('switch', { name: 'Wake word' })).toHaveCount(0)
 })
 
 test('Models: Models before Connect; no Routines or Usage. Routines are on the Bot. Spending: Daily limits', async ({ page }) => {
@@ -42,7 +42,7 @@ test('Models: Models before Connect; no Routines or Usage. Routines are on the B
   await expect(page.getByRole('dialog').getByRole('combobox', { name: 'Main model', exact: true })).toHaveCount(0)
 })
 
-for (const [target, label] of [['settings:voice', 'Voice & shortcuts'], ['settings:usage', 'Models'], ['settings:models', 'Models']] as const) {
+for (const [target, label] of [['settings:voice', 'Shortcuts'], ['settings:usage', 'Models'], ['settings:models', 'Models']] as const) {
   test(`navigate ${target} opens ${label}`, async ({ page, env }) => {
     await open(page)
     await nav(env as never, target)

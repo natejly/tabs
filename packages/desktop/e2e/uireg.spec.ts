@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, expectInside, test } from './fixtures'
 import { openStagePanel, panelNames } from './stage'
 
-/** Cmd-K, sidebar icons, the shimmer status indicator, the Details panel, and the chat mic. */
+/** Cmd-K, sidebar icons, the shimmer status indicator, the Details panel, and the chat composer. */
 
 const call = (env: { url: string; token: string }, method: string, path: string, body?: unknown) =>
   fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -107,10 +107,11 @@ test('details: no memories or add buttons; todo list and subagents stay', async 
   await expect.soft(pane.getByRole('button', { name: /^Add\b(?! routine$)/ })).toHaveCount(0) // the always-on Routines section keeps its Add routine (#216)
 })
 
-test('composer: chat mic button', async ({ page }) => {
+test('composer: no mic button, Send and attach stay inside the window', async ({ page }) => {
   await openBot(page, 'Bot 01')
-  const mic = page.locator('.composer').getByRole('button', { name: /hands-free voice|microphone|dictate|\bmic\b/i })
-  await expect(mic).toHaveCount(1)
-  await expect(mic).toBeVisible()
-  await expectInside(mic, page, 'mic button inside the window')
+  const composer = page.locator('.composer')
+  await expect(composer.getByRole('button', { name: /hands-free voice|microphone|dictate|\bmic\b/i })).toHaveCount(0)
+  const send = composer.getByRole('button', { name: 'Send', exact: true })
+  await expect(send).toBeVisible()
+  await expectInside(send, page, 'send button inside the window')
 })

@@ -53,7 +53,6 @@ const patchSchema = z
     customProviders: z.array(customProvider).max(30).superRefine((l, ctx) => { if (new Set(l.map((p) => p.id)).size !== l.length) ctx.addIssue({ code: 'custom', message: 'duplicate provider id' }) }),
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
-    voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
     theme: z.enum(THEME_IDS),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
@@ -318,8 +317,8 @@ export class SettingsStore {
   /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). `by: 'device'` (a paired phone): a plugin field changes only if its schema says `device: true`, else HttpError(403); that covers plugins[id][key] and the flat `legacy` alias alike. */
   put(patch: unknown, by: 'owner' | 'device'): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
-    // webPages was removed (page maps are always on); an older client still sending it (or taskLocation) is accepted and ignored.
-    const { halted: _halted, webPages: _webPages, taskLocation: _tl, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // webPages was removed (page maps are always on); an older client still sending it (or taskLocation, or voiceAckMs from the archived voice feature) is accepted and ignored.
+    const { halted: _halted, webPages: _webPages, taskLocation: _tl, voiceAckMs: _va, ...rest } = (patch ?? {}) as Record<string, unknown>
     // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
     if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)

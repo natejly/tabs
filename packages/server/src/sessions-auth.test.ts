@@ -51,7 +51,7 @@ test('websocket upgrades: no or invalid bearer subprotocol is refused; Origin nu
     w.once('unexpected-response', (_q, r) => res(r.statusCode ?? 0))
     w.once('error', () => res(0))
   })
-  const paths = ['/api/agents/x/display/ws', '/api/coding/terminals/x/ws', '/api/voice/live/ws']
+  const paths = ['/api/agents/x/display/ws', '/api/coding/terminals/x/ws']
   try {
     for (const p of paths) {
       const u = `ws://${LOCAL_HOST}:${port}${p}`

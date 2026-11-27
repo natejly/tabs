@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { DEFAULT_MODEL, DEFAULT_VOICE_SETTINGS, REVIEWER_MODEL } from '@boathouse/protocol'
+import { DEFAULT_MODEL, REVIEWER_MODEL } from '@boathouse/protocol'
 import { storeKey } from './providers/keys.js'
 import { tierModel } from './providers/models.js'
 import { FakeClaude, makeCtx } from './testutil.js'
@@ -12,15 +12,6 @@ test('tierModel maps each provider to medium and low', () => {
   assert.equal(tierModel('claude-cli', 'low'), 'claude-cli:claude-sonnet-5-5')
   assert.equal(tierModel('openai', 'medium'), 'openai:gpt-6.1-terra')
   assert.equal(tierModel('openai', 'low'), 'openai:gpt-6.1-terra')
-})
-
-test('voice defaults use the pipeline', () => {
-  assert.equal(DEFAULT_VOICE_SETTINGS.engine, 'openai')
-  assert.equal(DEFAULT_VOICE_SETTINGS.talkMode, 'standard')
-  assert.equal(DEFAULT_VOICE_SETTINGS.handsFree, 'always')
-  assert.equal(DEFAULT_VOICE_SETTINGS.stt, 'auto')
-  assert.equal(DEFAULT_VOICE_SETTINGS.tts, 'auto')
-  assert.equal(DEFAULT_VOICE_SETTINGS.wake, false)
 })
 
 test('lowModel follows the Bot provider; an explicit reviewer pick wins', () => {

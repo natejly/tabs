@@ -9,7 +9,7 @@ import { openSettingsPage } from '../settingsNav'
 const SHOTS = process.env.SHOTS === 'before' ? 'before' : 'after'
 const out = shotPath('settings3-qa', SHOTS)
 
-const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Voice & shortcuts', 'Advanced']
+const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
 const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
 
 async function setDev(page: Page, on: boolean) {
@@ -46,7 +46,7 @@ for (const name of PLAIN) {
   })
 }
 
-test('general rows and dev-only voice controls', async ({ page }) => {
+test('general rows; the voice controls are gone', async ({ page }) => {
   test.setTimeout(90_000)
   await setDev(page, false)
   await openSettings(page)
@@ -56,14 +56,12 @@ test('general rows and dev-only voice controls', async ({ page }) => {
   await expect(page.getByText("Use this computer's zone")).toHaveCount(0)
   await expect(page.getByText('How the bot sees web pages')).toHaveCount(0)
   await expect(page.getByLabel('Morning note')).toHaveCount(0) // the morning note became the Briefings card's morning briefing
-  await openSettingsPage(page, 'Voice')
-  await expect(page.getByRole('switch', { name: 'Hands-free' })).toHaveCount(0)
-  await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0) // the engine select is Advanced
+  await openSettingsPage(page, 'Shortcuts')
+  await expect(page.getByRole('combobox', { name: 'Dictation' })).toHaveCount(0)
   await setDev(page, true)
   await openSettings(page)
-  await openSettingsPage(page, 'Engines & Macs') // Voice engines is a section there
-  await expect(page.getByLabel('Dictation')).toBeVisible()
-  await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
+  await openSettingsPage(page, 'Engines & Macs')
+  await expect(page.getByLabel('Dictation')).toHaveCount(0)
   await page.getByRole('region', { name: 'Built-in features', exact: true }).getByRole('button', { name: /Meetings/ }).click() // the briefings card is in the Meetings app detail
   await expect(page.getByRole('region', { name: 'Before meetings', exact: true })).toBeVisible()
   await page.locator('.back').first().click()
@@ -82,9 +80,9 @@ test('t313: defaults on, dev-only Autonomy and Prompt size, no Model, Session vi
   for (const n of ['Prompt size', 'Model', 'Coding session view']) await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Advanced') // webhooks: 'Let other apps start routines' is on Advanced
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
-  await openSettingsPage(page, 'Voice')
-  await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // fn vs shortcut hint depends on Input Monitoring
-  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveAttribute('max', '300')
+  await openSettingsPage(page, 'Shortcuts')
+  await expect(page.locator('.set-row-label', { hasText: 'Quick entry shortcut' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0)
 })
 
 for (const name of DEV) {

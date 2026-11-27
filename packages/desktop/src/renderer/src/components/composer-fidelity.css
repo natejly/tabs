@@ -9,16 +9,11 @@
 .composer.composer .btn.btn.icon, .composer.composer .ui-btn.ui-btn.icon { flex: none; width: 32px; height: 32px; padding: 0; border-radius: 8px; }
 .composer .btn.ghost.icon, .composer .ui-btn.ghost.icon { color: var(--text-3); }
 .composer .btn.ghost.icon:hover:not(:disabled), .composer .ui-btn.ghost.icon:hover:not(:disabled) { color: var(--text); }
-/* Send: Bot color with ink on it. Voice (empty box): the ink-filled wave. */
+/* Send: Bot color with ink on it. */
 .composer .btn.primary.icon.send, .composer .ui-btn.primary.icon.send { background: var(--bot); border-color: var(--bot); color: var(--bot-contrast); }
 .composer .btn.primary.icon.send:hover:not(:disabled), .composer .ui-btn.primary.icon.send:hover:not(:disabled) { background: var(--bot); border-color: var(--bot); filter: brightness(1.08); }
-.composer .btn.primary.icon.send.voice, .composer .ui-btn.primary.icon.send.voice { background: var(--glass-rail-bg); border-color: var(--glass-rail-bg); color: var(--text); }
-.composer .btn.primary.icon.send.voice:hover:not(:disabled), .composer .ui-btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(1.25); }
-[data-theme='light'] .composer .btn.primary.icon.send.voice, [data-theme='light'] .composer .ui-btn.primary.icon.send.voice { border-color: var(--border-strong); }
-[data-theme='light'] .composer .btn.primary.icon.send.voice:hover:not(:disabled), [data-theme='light'] .composer .ui-btn.primary.icon.send.voice:hover:not(:disabled) { filter: brightness(0.97); }
-.voice-mic .boat-live { left: 14px; bottom: 9px; }
 
-/* Chip row inside the card's bottom line, left of mic and send (T3 layout): [+] [chips ...] [mic] [send]. The text field takes the full line above. Crews keep the single line. */
+/* Chip row inside the card's bottom line, left of send (T3 layout): [+] [chips ...] [send]. The text field takes the full line above. Crews keep the single line. */
 .composer-row.has-foot { flex-wrap: wrap; align-items: center; row-gap: 2px; }
 .composer.composer .composer-row.has-foot textarea, .composer.composer .composer-row.has-foot textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
 .composer-meta.composer-meta { flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: 4px; padding-inline: 0; margin: 0; }

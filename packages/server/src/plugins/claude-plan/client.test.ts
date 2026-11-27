@@ -371,7 +371,7 @@ test('9. tool continuation keeps one process even when earlier result content wa
 // 10 -----------------------------------------------------------------------------------------------------------------------------
 
 test('10. every source runs on the plan; a disabled backend is refused with no spawn', async () => {
-  const sources = ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'voice', 'meetings'] as const
+  const sources = ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'meetings'] as const
   const r = rig({ turns: sources.map(() => [T('hi')]) })
   try {
     for (const source of sources) assert.equal((await r.client.stream(req({ source }), handlers().h)).content.length, 1, source)

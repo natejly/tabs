@@ -46,8 +46,8 @@ final class ParityTests: XCTestCase {
     }
 
     func testSettingsIAFollowsDesktopPages() {
-        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" })
-        XCTAssertEqual(SettingsIA.groups.map(\.count), [5, 2])
+        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" && $0 != "shortcuts" }) // Shortcuts is Mac-only
+        XCTAssertEqual(SettingsIA.groups.map(\.count), [4, 2])
         XCTAssertEqual(SettingsIA.phoneBotEntries.map(\.id), ["bots", "memory"])
     }
 
@@ -61,8 +61,6 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(AutonomyModel.adding(" github.com ", to: ["a.com"]), ["a.com", "github.com"])
         XCTAssertEqual(AutonomyModel.adding("A.com", to: ["a.com"]), ["a.com"])
         XCTAssertEqual(AutonomyModel.adding("  ", to: []), [])
-        XCTAssertEqual(AutonomyModel.nearestAck(1500), 1200)
-        XCTAssertEqual(AutonomyModel.nearestAck(0), 0)
         XCTAssertEqual(AutonomyModel.levels.map(\.id), ["careful", "balanced", "high"])
         XCTAssertEqual(AutonomyModel.levels.map(\.label), ["Ask first", "Review, then act", "Act on its own"])
         XCTAssertEqual(PermissionSteps.next("act"), "ask")

@@ -2,7 +2,7 @@ import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boatho
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
-import { cardInView, revealCard } from '../lib/talk/scroll'
+import { cardInView, revealCard } from '../lib/transcriptScroll'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
 import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
@@ -30,13 +30,9 @@ const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.
 import { Icon } from './icons'
 import { runMeetingCommand } from '../plugins/meetings/command'
 import { showHelp } from '../lib/helpme'
-import { composerButtons, isStopIntent, trailingButton, retryPayload, surfaceError } from '../lib/chatSend'
+import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
 import { clearSend, markSend } from '../lib/sendState'
-import { dictateShortcut } from '../lib/dictateHold'
-import { useVoiceSettings } from '../plugins/voice/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
-import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
-import { useTalk } from './TalkProvider'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
 
@@ -138,14 +134,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const t = next ? `${next}\n\n${q}` : q
     pendingCaret.current = t.length; setText(t); area.current?.focus()
   }), [agentId])
-  useEffect(() => on('dictate-insert', (d) => {
-    const r = d as { agentId: string; text: string }
-    const el = area.current
-    if (r.agentId !== agentId || !el) return
-    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
-    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text
-    pendingCaret.current = pre.length + ins.length; setText(pre + ins + cur.slice(b)); el.focus()
-  }), [agentId])
   useEffect(() => setReply(null), [agentId])
   // Drafts follow the chat: save on every edit, load the other chat's draft on a switch.
   const draftOwner = useRef(agentId)
@@ -160,11 +148,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
   const typing = /^\/[\w-]*$/.test(text)
-  const noVoice = !pluginsOn.includes('voice')
-  const matches = typing ? matchCommands(text.slice(1), devMode).filter((c) => !(noVoice && c.name === 'talk')) : []
+  const matches = typing ? matchCommands(text.slice(1), devMode) : []
   const parsed = parseCommand(text)
   const found = parsed ? findCommand(parsed.name, devMode) : undefined
-  const cmd = found && !(noVoice && found.name === 'talk') ? found : undefined
+  const cmd = found
   const unknown = !!parsed && !cmd && matches.length === 0
   // "/model <typed>": autocomplete from the server's real model list (connected providers only).
   const { list: providers } = useProviders()
@@ -225,7 +212,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await c.run(args, {
         agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Tabs guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast('Meetings is off in Settings > Connections'),
-        toggleTalk: () => emit('talk:toggle', agentId),
         plan: async (t) => {
           if (isCrew) return setToast('Plan mode works in a Bot chat')
           await setPlan(true)
@@ -327,11 +313,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
-  const voiceOn = pluginsOn.includes('voice')
-  const talk = useTalk()
-  const [vs] = useVoiceSettings()
-  const push = vs?.handsFree === 'ptt'
-  const voiceFor = (t: string) => spokenVoice('typed', t)
   const submit = async (payload: Payload) => {
     inflight.current++
     setError(null)
@@ -340,7 +321,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
       const up = payload.page ? pageUpload(payload.page) : null
       const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
-      const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, voiceFor(payload.text), payload.replyTo, payload.messageId)
+      const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, payload.replyTo, payload.messageId)
       if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
       last.current = null
     } catch (e) {
@@ -374,7 +355,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
-    markTurn(agentId, 'typed', t)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     setReply(null)
     setPageContext(agentId, null)
@@ -390,13 +370,10 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }
   const stop = () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId).catch((e) => setError(errText(e)))
 
-  const hands = handsFreeButton(talk.active && talk.agentId === agentId)
-  const recording = usePttRecording(agentId)
   const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
-  const wakeArmed = useWakeArmed()
   const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
   const actions = composerButtons(busy, hasContent)
-  const stopShows = busy && !hasContent && !halted && !(talk.active && talk.agentId === agentId) // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
+  const stopShows = busy && !hasContent && !halted // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
   const stoppedMsg = error && /^stopped\b/i.test(error.trim())
 
   return (
@@ -411,8 +388,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           {surfaceError(error, devMode)}
         </Banner>
       )}
-      {recording && <div className="ptt-bar" role="status" aria-label="Recording"><span className="ptt-boat" aria-hidden="true"><i /><i /><i /><i /><i /></span><span>{`Listening · ${mac ? '⌘D' : 'Ctrl+D'} to insert · Esc to cancel`}</span></div>}
-      {wakeArmed && !recording && <div className="wake-arm hint" role="status">Listening for Hey Tabby</div>}
       {popup && (
         <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
           <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
@@ -484,8 +459,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               if (files.length) { e.preventDefault(); void addFiles(files) }
             }}
             onKeyDown={(e) => {
-              const dk = voiceOn && !isCrew ? dictateShortcut(e, mac, recording) : null
-              if (dk) { e.preventDefault(); emit(dk === 'toggle' ? 'dictate-toggle' : 'dictate-cancel', agentId); return }
               if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
               if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
               if (popup) {
@@ -507,26 +480,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
               {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
             </div>
           )}
-          {voiceOn && !isCrew && (
-            <Tip label={push ? 'Push to talk: hold the mic or fn' : hands.label} side="top"><button type="button" className={`btn ghost icon voice-mic${hands.live ? ' on' : ''}`} aria-label={push ? 'Push to talk' : hands.live ? hands.label : 'Hands-free voice'} aria-pressed={hands.pressed || (push && recording)} title={hands.label} disabled={halted}
-              onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
-              onPointerUp={() => { if (push) talk.hold(false) }}
-              onPointerLeave={() => { if (push) talk.hold(false) }}
-              onClick={() => { if (push) return; emit('talk:toggle', agentId) }}>
-              <Icon name="mic" />
-              {hands.live && <span className="boat-live" aria-hidden="true" />}
-            </button></Tip>
-          )}
           {stopShows ? (
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
-          ) : voiceOn && !isCrew && trailingButton(hasContent) === 'voice' ? (
-            <Tip label="Live voice" side="top"><button type="button" className="btn primary icon send voice" aria-label="Start live voice" disabled={halted}
-              onPointerDown={() => { if (!push) return; talk.hold(true); if (!talk.active) void talk.start(agentId) }}
-              onPointerUp={() => { if (push) talk.hold(false) }}
-              onPointerLeave={() => { if (push) talk.hold(false) }}
-              onClick={() => { if (!push) emit('talk:toggle', agentId) }}>
-              <Icon name="wave" />
-            </button></Tip>
           ) : (
           <>
           {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn" disabled={halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}

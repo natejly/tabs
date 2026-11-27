@@ -20,7 +20,7 @@ struct SettingsPagesView: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
                 }
-                Text("Models, voices and shortcuts are set up on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
+                Text("Models and shortcuts are set up on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
@@ -52,7 +52,6 @@ struct SettingsPagesView: View {
         case "general": GeneralSettingsView()
         case "bots": BotsSettingsView()
         case "memory": MemoryFilesSettingsView()
-        case "voice": Form { VoiceSettingsSection() }.parityChrome(title)
         case "connections": ConnectionsSettingsView()
         case "safety": AutonomySettingsView()
         default: PlaceholderView(title: title)

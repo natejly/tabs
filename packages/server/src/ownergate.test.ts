@@ -246,11 +246,8 @@ test('device settings writes: plugin fields are owner-only unless the schema say
     assert.equal(ctx.settings.get().plugins?.['claude-code']?.cliPath, '/tmp/evil')
     assert.equal(await own({ plugins: { computer: { agentDesktop: true } } }), 200)
     assert.equal(await own({ dashboardStyle: 'terminal' }), 200)
-    // What a device could always do: the phone's voiceAckMs (flat and plugins), theme/accent, budget.ntfy, and the whole page back unchanged.
+    // What a device could always do: theme/accent, budget.ntfy, and the whole page back unchanged. A retired key (voiceAckMs, archived voice) from an old phone is accepted and ignored.
     assert.equal(await dev({ voiceAckMs: 800 }), 200)
-    assert.equal(ctx.settings.pluginSetting('voice', 'voiceAckMs'), 800)
-    assert.equal(await dev({ plugins: { voice: { voiceAckMs: 600 } } }), 200)
-    assert.equal(ctx.settings.pluginSetting('voice', 'voiceAckMs'), 600)
     assert.equal(await dev({ theme: 'dark', accent: 'default', budget: { ntfy: true } }), 200)
     assert.equal(await dev({ loop: { profile: 'hello' } }), 403) // the global prompt is the owner's
     assert.equal(await dev(ctx.settings.get()), 200)

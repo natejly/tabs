@@ -3,8 +3,8 @@
  *  2. the current Stage item (then the Stage hides when none are left; components/Stage.tsx)
  *  Nothing else: the key never closes the window (the Electron menu gave up Cmd+W; the pop-out window closes itself). */
 
-/** Anything that sits above the page and answers Esc. The voice call and dock panel are `dialog`s too but are not dismissed by it. */
-export const LAYER = '[role="dialog"]:not(.call):not(.vover), [role="menu"], [role="listbox"]'
+/** Anything that sits above the page and answers Esc. The dock panel is a dialog too but is not dismissed by it. */
+export const LAYER = '[role="dialog"], [role="menu"], [role="listbox"]'
 
 
 export const isCloseKey = (e: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }, mac: boolean): boolean =>

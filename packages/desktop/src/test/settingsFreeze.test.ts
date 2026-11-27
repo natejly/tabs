@@ -5,9 +5,9 @@ import { SHORTCUTS } from '../renderer/src/lib/shortcuts'
 
 // Changing Settings layout or shortcuts? Update this snapshot deliberately.
 test('Settings layout and shortcut registry are frozen', () => {
-  assert.deepEqual([...SETTINGS_PAGES], ['general', 'models', 'safety', 'connections', 'voice', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'])
+  assert.deepEqual([...SETTINGS_PAGES], ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
-  assert.deepEqual(Object.keys(ALIASES), ['activity', 'health', 'privacy', 'usage', 'advanced/computer', 'advanced/logs'])
+  assert.deepEqual(Object.keys(ALIASES), ['activity', 'health', 'voice', 'privacy', 'usage', 'advanced/computer', 'advanced/logs'])
   assert.deepEqual(SHORTCUTS, {
     new: { key: 'N' }, open: { key: 'K' }, settings: { key: ',' }, stop: { key: '.' }, stage: { key: 'I' }, details: { key: 'I', shift: true }, files: { key: 'E', shift: true },
     newnote: { key: 'N', shift: true }, code: { key: 'C', shift: true }, composer: { key: 'L' }, sidebar: { key: 'B' }, hidesidebar: { key: '\\' }, find: { key: 'F' }, thread: { key: 'T' }, reopen: { key: 'T', shift: true },

@@ -9,7 +9,7 @@ export type SettingsScope = 'account' | 'bot' | 'mac' | 'device'
 export type SettingsTier = 'everyday' | 'more' | 'dev'
 export type SettingsPlatform = 'mac' | 'ios'
 /** The five everyday pages, the Advanced page, three Dev pages, and the Bot editor (`bot/<tab>`): a row that moved onto a Bot points there. */
-export type SettingsTarget = 'general' | 'models' | 'safety' | 'connections' | 'voice' | 'advanced' | `advanced/${string}` | `bot/${string}`
+export type SettingsTarget = 'general' | 'models' | 'safety' | 'connections' | 'shortcuts' | 'advanced' | `advanced/${string}` | `bot/${string}`
 
 export interface SettingsEntry {
   id: string
@@ -119,24 +119,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
 
-  // Voice (the Voice page hosts dictation and instant commands; the notch rows live on Appearance)
-  e('voice.dictation-key', 'Dictate in a chat', 'voice', { g: 'voice', scope: 'mac', kw: ['hold fn', 'composer', 'shortcut'], was: ['Dictation'] }),
-  e('voice.sidebar-key', 'Hide the sidebar', 'voice', { g: 'voice', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
-  e('voice.voice', 'Voice', 'voice', { g: 'voice', scope: 'mac', key: 'voice.openaiVoice', kw: ['speech', 'sample', 'say'] }),
-  e('voice.speed', 'Speaking speed', 'voice', { g: 'voice', scope: 'mac', key: 'voice.speechWpm', kw: ['wpm', 'rate', 'talk speed'], was: ['Live voice speed'] }),
-  e('voice.wake', 'Wake word', 'voice', { g: 'voice', scope: 'mac', key: 'voice.wake', kw: ['hey tabby', 'hey boathouse', 'hands free'] }),
-  e('voice.on-device', 'Keep my speech on this Mac', 'advanced', { g: 'voice', scope: 'mac', key: 'voice.transcriber', kw: ['apple', 'local', 'transcription'], was: ['On-device transcription'] }),
-  e('voice.mic', 'Microphone', 'voice', { g: 'voice', scope: 'mac', kw: ['accessibility', 'input monitoring', 'fn key', 'allow pasting', 'window and music control', 'permission', 'access'], was: ['Allow pasting into other apps', 'Allow the fn key', 'Allow window and music control'] }),
-  e('voice.stt-engine', 'Dictation engine', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.stt', kw: ['whisper', 'openai', 'transcription'] }),
-  e('voice.transcriber', 'Local transcription model', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['whisper.cpp', 'model size', 'homebrew'] }),
-  e('voice.setup-key', 'Dictation setup', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', cond: true, kw: ['openai key'] }),
-  e('voice.shortcut', 'Open voice shortcut', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.shortcut', kw: ['fn', 'hotkey'] }),
-  e('voice.ptt', 'Push-to-talk', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.pttShortcut', kw: ['input monitoring', 'fn'] }),
-  e('voice.tts-engine', 'Spoken reply engine', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.tts', kw: ['macos voice', 'openai'] }),
-  e('voice.pause', 'Pause before done', 'advanced/engines', { g: 'engines', scope: 'mac', tier: 'dev', key: 'voice.vadSilenceMs', kw: ['silence', 'vad'] }),
-  e('voice.dictate', 'Dictate anywhere', 'voice', { g: 'dictate', scope: 'mac', cond: true, kw: ['shortcut', 'hotkey', 'paste', 'any app'], was: ['Dictate anywhere shortcut'] }),
-  e('voice.commands', 'Instant commands', 'voice', { g: 'commands', scope: 'mac', cond: true, kw: ['hold fn', 'open app', 'no model'] }),
-  e('voice.notch', 'Show Bots in the menu bar', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
+  // Shortcuts (the page was Voice & shortcuts until voice was archived; the notch row lives on General)
+  e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
+  e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
+  e('general.notch', 'Show Bots in the menu bar', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -254,6 +240,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Show what the Bot is doing', was: ['activity line', 'status line', 'live activity'], where: 'Removed: the status line is always on' },
   { label: 'Backup model', was: ['fallback model', 'failover', 'outage'], where: 'Removed: chosen from the models you have connected' },
   { label: 'Save long replies as files', was: ['autosave', 'long replies'], where: 'Removed: always on, delete files in the Library' },
+  { label: 'Dictation, voice, wake word, push-to-talk and instant commands', was: ['dictation', 'dictate anywhere', 'hey tabby', 'wake word', 'push-to-talk', 'instant commands', 'spoken replies', 'reply voice', 'speaking speed'], where: 'Removed: voice was archived (git tag archive/voice-2026-11-26)' },
   { label: 'Spoken replies model', was: ['voice model', 'spoken replies'], where: 'Removed: Automatic is always right' },
   { label: 'New tab and close tab shortcuts', was: ['new tab', 'close tab', 'command t', 'command w', 'thread shortcut'], where: 'Removed: there are no tabs' },
   { label: 'Instant commands list, where speech goes', was: ['commands list', 'where speech goes'], where: 'Now the help line under Instant commands' },

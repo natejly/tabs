@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openBotEditor, openBotSettings, openSettingsPage, openUsage } from '../settingsNav'
 
-const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Voice & shortcuts', 'Advanced']
+const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
 const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -36,7 +36,7 @@ test('six plain tabs, Dev adds its group of three, and every old page id still o
   const nav = (target: string) => env.app.evaluate(({ BrowserWindow }, t) => {
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', t)
   }, target)
-  for (const [old, now] of [['health', 'Server & logs'], ['models', 'Models'], ['usage', 'Models'], ['voice', 'Voice & shortcuts'], ['activity', 'Safety']]) {
+  for (const [old, now] of [['health', 'Server & logs'], ['models', 'Models'], ['usage', 'Models'], ['voice', 'Shortcuts'], ['activity', 'Safety']]) {
     await nav(`settings:${old}`)
     await expect(page.locator('.set-nav').getByRole('tab', { name: now, exact: true }), old).toHaveAttribute('aria-selected', 'true')
   }
@@ -105,22 +105,14 @@ test('Routines are on the Bot editor, not in a table; Stop all marks a paused ro
   await fetch(`${env.url}/api/resume`, { method: 'POST', headers, body: JSON.stringify({ resumeHaltPaused: true }) })
 })
 
-test('Voice holds voice, dictation, instant commands; the notch is on General; voice engines are Dev only', async ({ page }) => {
+test('Shortcuts holds the quick entry shortcut; the notch is on General; no voice rows anywhere', async ({ page }) => {
   await openSettings(page)
-  await tab(page, 'Voice & shortcuts')
-  const voice = page.getByRole('region', { name: 'Voice', exact: true })
-  await expect(voice).toBeVisible()
-  await expect(page.locator('[data-setting="voice.dictate"]').getByRole('switch', { name: 'Dictate anywhere' })).toBeVisible()
-  await expect(page.locator('[data-setting="voice.commands"]').getByRole('switch', { name: 'Instant commands' })).toBeVisible()
+  await tab(page, 'Shortcuts')
+  await expect(page.getByRole('button', { name: /^Quick entry shortcut/ })).toBeVisible()
+  await expect(page.locator('[data-setting="voice.dictate"], [data-setting="voice.commands"]')).toHaveCount(0)
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
-  await expect(page.getByRole('region', { name: 'Voice engines', exact: true })).toHaveCount(0)
   await tab(page, 'General') // the menu bar pill (notch) sits with Appearance
   await expect(page.getByRole('region', { name: 'Menu bar pill', exact: true })).toBeVisible()
-  await setDev(page, true)
-  await openSettings(page)
-  await tab(page, 'Engines & Macs') // Voice engines is a section of the Dev engines page
-  await expect(page.getByRole('region', { name: 'Voice engines', exact: true })).toBeVisible()
-  await setDev(page, false)
 })
 
 test('Models: providers, then models, then spending; per-Bot model is on the Bot editor; power rows are on Advanced', async ({ page, env }) => {
@@ -233,15 +225,15 @@ test('plain mode shows your own controls: no appearance extras, usage by Bot, he
   await expect(page.getByRole('columnheader', { name: 'Bot' }).first()).toBeVisible()
 })
 
-test('palette: Memory lands on the Bot editor Memory tab, Voice lands on Voice, Stop all and Resume work', async ({ page, env }) => {
+test('palette: Memory lands on the Bot editor Memory tab, Voice lands on Shortcuts, Stop all and Resume work', async ({ page, env }) => {
   await palette(page, 'memory')
   await page.getByRole('option', { name: /^Memory\b/ }).first().click() // the ⌘N box row's name carries its shortcut or verb hint
   await expect(page.getByRole('tab', { name: 'Memory', exact: true })).toHaveAttribute('aria-selected', 'true') // Memory is on each Bot now
   await page.keyboard.press('Escape')
 
-  await palette(page, 'voice')
-  await page.getByRole('option', { name: /^Voice\b/ }).first().click()
-  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Voice & shortcuts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await palette(page, 'shortcuts')
+  await page.getByRole('option', { name: /^Shortcuts\b/ }).first().click()
+  await expect(page.locator('.set-nav').getByRole('tab', { name: 'Shortcuts', exact: true })).toHaveAttribute('aria-selected', 'true')
 
   expect(await halted(env)).toBe(false)
   await palette(page, 'stop all')

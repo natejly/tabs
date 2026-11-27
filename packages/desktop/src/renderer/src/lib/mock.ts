@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -137,23 +137,6 @@ export const mockImsgMessages: ImsgMsg[] = [
   { id: 5, thread: 'c1', fromMe: false, sender: 'Sam Rivera', at: t0 - 5 * 60_000, text: 'Running 10 min late, start without me', attachments: 0 },
   { id: 6, thread: 'c1', fromMe: true, sender: 'Me', at: t0 - 4 * 60_000, text: 'No problem', attachments: 0 },
 ]
-/** Stand-in for window.desktop.voice when running in a plain browser (#mock / vite dev). */
-export const mockVoice: DesktopApi['voice'] = (() => {
-  let s: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
-  return {
-    getSettings: async () => s,
-    setSettings: async (patch) => { s = { ...s, ...patch }; return { ok: true, settings: s } },
-    micStatus: async () => 'granted',
-    askMic: async () => true,
-    openMicSettings: async () => {},
-    say: async () => {},
-    stopSaying: async () => {},
-    listVoices: async () => [{ name: 'Samantha', lang: 'en_US' }, { name: 'Daniel', lang: 'en_GB' }],
-    quickEntry: { hide: async () => {}, openMain: async () => {}, resize: async () => {} },
-  }
-})()
-
-
 /** Sample Usage page report for `#mock`: a few Bots over the period, shaped like the server's range report. */
 export function mockUsageRange(ids: string[], range: UsageRange): UsageRangeResponse {
   const n = range === 'today' ? 24 : range === '7d' ? 7 : range === '30d' ? 30 : 12

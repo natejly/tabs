@@ -1,11 +1,11 @@
 import SwiftUI
 import UIKit
 
-/// Hosts a view in its own window above sheets, so a floating overlay (the voice call) stays on top of everything.
+/// Hosts a view in its own window above sheets, so a floating overlay stays on top of everything.
 /// The window is sized to the content at the top of the screen, so touches below it reach the app.
 struct FloatingWindow<Content: View>: UIViewRepresentable {
     var shown: Bool
-    /// Cover the whole screen (the voice call screen) instead of a strip at the top.
+    /// Cover the whole screen instead of a strip at the top.
     var full = false
     @ViewBuilder var content: () -> Content
 
