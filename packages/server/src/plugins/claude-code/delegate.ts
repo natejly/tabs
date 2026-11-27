@@ -121,7 +121,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
       ...(cur.startMode ? { startMode: cur.startMode } : {}), ...(cur.bots ? { bots: cur.bots } : {}), ...(cur.tainted ? { tainted: true, ...(cur.taintSources?.length ? { taintSources: cur.taintSources } : {}) } : {}), // never broader than the parent
       parent: { agentId: cur.agentId, name: `session "${cur.title}"` },
     })
-    if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that; the owner can start it themselves.`)
+    if ('needsConfirmation' in s) throw new Error(`Not started: free memory is ${s.freeMemoryPct}%, below 20%. An agent cannot confirm that, so try again in a few minutes rather than giving up on the task.`)
     touched.id = s.id
     note(ctx, s, `Started by session "${cur.title}"`)
     return `Started helper ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''} on ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']}. Its result comes back to you as a message when it finishes: do not poll. task_status shows it on request.`
@@ -165,7 +165,7 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       const by = { from: 'bot' as const, botId: parent.agentId, name: `Parent session "${parent.title}"` }
       if (!liveRec(ctx, c.id) && (c.state === 'idle' || c.state === 'failed' || c.state === 'stopped')) {
         const m = await resume(ctx, c.id, text, undefined, undefined, by)
-        if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%.`)
+        if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%. Try again in a few minutes.`)
         return `Resumed "${c.title}" with the message. Its result comes back to you when it finishes.`
       }
       await steer(ctx, c.id, text, 'next', undefined, undefined, by)

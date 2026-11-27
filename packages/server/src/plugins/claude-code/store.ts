@@ -61,6 +61,16 @@ const valid = (raw: unknown): Record<string, unknown> => {
   }
   return out
 }
+/** One-time: a stored 'ask' was the old default (every PUT stored the effective permissions, chosen or not), so it becomes the new default 'auto' once. The marker keeps a later owner choice of Ask from being overwritten at the next boot. */
+export function migrateAutoPermissions(ctx: Ctx): void {
+  const MARK = 'claude_code.permissions_auto_v1'
+  if (kvGet(ctx.db, MARK)) return
+  kvSet(ctx.db, MARK, '1')
+  const rec = configs(ctx).get('main')
+  if (rec?.permissions?.mode !== 'ask') return
+  configs(ctx).put({ ...rec, permissions: { ...rec.permissions, mode: 'auto' } })
+  kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main'))) // the copy in settings.plugins does not hold permissions: nothing to re-mirror
+}
 /** Marks a config row saved since structured became the default: only then is its `interactive` an owner choice. */
 const INTERACTIVE_V = 2
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {

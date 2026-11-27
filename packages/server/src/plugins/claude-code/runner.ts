@@ -489,7 +489,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     if (text) for (const b of bots) postInstead(ctx, b, text) // (no text: the result card said it all)
     // The delegating Bot then gets a wake turn to tell the owner (botwake.ts); a restart cut stays a notice (no model turn at boot). A Bot that was woken needs no heads-up on top.
     const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
-    for (const b of bots) if (!woken.includes(b)) ctx.suggestions.addNotice(b, note)
+    for (const b of bots) if (!woken.includes(b) && !ctx.suggestions.pendingNotices(b).includes(note)) ctx.suggestions.addNotice(b, note) // once: the turn end and the idle close both report
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
 }
 

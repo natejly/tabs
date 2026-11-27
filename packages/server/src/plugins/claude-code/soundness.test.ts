@@ -43,9 +43,9 @@ t('A1: a delegated child wakes no Bot; the same record without delegatedBy does'
   const base = { origin: 'agent' as const, source: 'agent' as const }
   const sent: string[] = []
   ;(x.ctx.loop as { sendPrompt: unknown }).sendPrompt = async (o: { agentId: string }) => void sent.push(o.agentId) // no real Bot turn
-  assert.deepEqual(wakeBots(x.ctx, put(x, { ...base, delegatedBy: 'parent' }), 'finished'), [])
+  assert.deepEqual(wakeBots(x.ctx, put(x, { ...base, delegatedBy: 'parent' }), 'failed'), [])
   assert.deepEqual(sent, [])
-  assert.deepEqual(wakeBots(x.ctx, put(x, base), 'finished'), [x.bot])
+  assert.deepEqual(wakeBots(x.ctx, put(x, base), 'failed'), [x.bot])
   assert.deepEqual(sent, [x.bot])
 })
 

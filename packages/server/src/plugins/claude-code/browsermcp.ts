@@ -42,6 +42,8 @@ const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(c
 
 /** The engine's permission flow lets this one call through (see prompts.ask): the handler below is the decision point. Only while this session's own host is up. */
 export const isBrowserCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === MCP_TOOL && !!hosts(ctx).get(rec.id)?.browser
+/** delegate_task, task_send and task_cancel while this session's own host serves them: not "never auto" like a foreign MCP tool (prompts.ask), the session's level decides. */
+export const isOrchWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ['delegate_task', 'task_send', 'task_cancel'].some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
 export const isOrchRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ORCH_READS.some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 
