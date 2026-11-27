@@ -17,7 +17,11 @@ test.afterAll(() => { srv.close() })
 
 // Full keeps the chat folded, so openBotChat's composer check does not apply: pick from ⌘K and let the chip say who is selected.
 const pickBot = async (page: import('@playwright/test').Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
+  await expect(async () => { // a page guest that holds focus takes ⌘K: blur it and retry
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.keyboard.press('ControlOrMeta+k')
+    await expect(page.locator('.palette input')).toBeVisible({ timeout: 2000 })
+  }).toPass({ timeout: 20_000 })
   await page.locator('.palette input').fill(name)
   await page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${name}`) }).filter({ hasNotText: /Main chat|^Ask / }).first().click()
 }
