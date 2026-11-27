@@ -6,6 +6,9 @@ import { BOT_SAFE_ID, isSensitiveSite, keyCommandsDenied, NAVIGATING_METHODS, ow
 import { isPreviewNav } from '../shared/previewUrl'
 import { agentPreviews, boundedEval, cappedExpression } from './previewGuard'
 
+/** Wait before redialling the relay, or null to stop: the server closes with 4000 when another desktop took its one slot, and redialling would evict that one in turn, forever. */
+export const relayRetryMs = (code: number, up: boolean, attempt: number): number | null => code === 4000 ? null : up ? 500 : Math.min(15_000, 1000 * 2 ** Math.min(attempt, 4))
+
 /** The slice of Electron's WebContents the shim uses. */
 export interface BotWc {
   id: number
