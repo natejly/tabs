@@ -1556,6 +1556,8 @@ export interface ChromeGrant { id: string; agentId: string; site: string; import
 export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
 /** One live share of a site's login from a Browser tab ("Shared with <Bot>"): who and since when, never a value. */
 export interface ChromeWebShare { id: string; agentId: string; agentName: string; site: string; importedAt: number; expiresAt?: number }
+/** One site a Bot may use the owner's login on (Details > Logins). `idle`/'always': the owner said Always but nothing is shared right now. Never a value. */
+export interface BotLogin { site: string; source: 'chrome' | 'box-signin' | 'web-tab' | 'always'; status: ChromeGrant['status'] | 'idle'; importedAt?: number; expiresAt?: number; always: boolean }
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
