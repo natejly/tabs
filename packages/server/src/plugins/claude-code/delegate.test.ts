@@ -15,7 +15,7 @@ import { done, FakeQuery, Gate, init, installFake, newRec, say, type Step } from
 import { mem } from './memory.js'
 import { isOrchRead } from './browsermcp.js'
 import { ownerEnv } from './ownerstart.js'
-import { classify, policyInput } from './policy.js'
+import { classify, policyEnv, policyInput } from './policy.js'
 import { ask } from './prompts.js'
 import { closeIdle, create, liveRec, measure, recoverQuick, save, stop } from './runner.js'
 import { DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
@@ -206,7 +206,7 @@ t('rule 5: Stop all, a block in Apps, a plugin refusal, the session cap and low 
   const low = mem.level
   mem.level = () => 5
   const r = await x.call('delegate_task', { task: 'x' })
-  assert.equal(r.isError, true); assert.match(r.text, /free memory is 5%/)
+  assert.equal(r.isError, true); assert.match(r.text, /free memory is 5%.*try again in a few minutes/)
   mem.level = low
   assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
 })
@@ -305,3 +305,20 @@ t('A3: a lifetime cap on helpers per parent, counted over every child ever start
 })
 
 test('A3: the default lifetime cap is 16', () => assert.equal(LIMIT.total, 16))
+
+t('C2: under Act the quick check lets a delegate call run with no card; a child\'s host, a foreign server and Ask still card it', async (x) => {
+  const q = policyEnv.quick
+  policyEnv.quick = async () => 0.99
+  try {
+    const o = x.fake.fakes[0]!.options
+    const v = await o.canUseTool!('mcp__boathouse__delegate_task', { task: 'x' }, { signal: sig(), toolUseID: 'a' } as never)
+    assert.equal(v?.behavior, 'allow'); assert.equal(x.pending().length, 0)
+    await x.delegate()
+    for (const [opts, name] of [[x.fake.fakes[1]!.options, 'mcp__boathouse__delegate_task'], [o, 'mcp__other__delegate_task']] as const) { // the child's host does not serve orchestration; the other server is not ours
+      const p = opts.canUseTool!(name, { task: 'x' }, { signal: sig(), toolUseID: name } as never)
+      await waitFor(() => x.pending().length === 1)
+      x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
+      assert.equal((await p)?.behavior, 'deny', name)
+    }
+  } finally { policyEnv.quick = q }
+}, { parent: { startMode: 'act' } })
