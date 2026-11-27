@@ -1500,6 +1500,8 @@ export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
+/** Sent once before a replay that hit the server's cap: rows after the client's `since` were dropped, so it must refetch its history instead of resuming. */
+export const SSE_RESYNC = 'resync'
 /** A client closes and reconnects a stream that has been silent this long (3 missed heartbeats; iOS uses the same 45 s). */
 export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 

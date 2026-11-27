@@ -88,13 +88,17 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
-  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. */
-  since(since: number, agentId?: string): Entry[] {
+  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. `truncated`: older matches were dropped, so the caller must tell the client to refetch. */
+  replay(since: number, agentId?: string): { entries: Entry[]; truncated: boolean } {
+    const cap = agentId ? 1000 : 200
     const rows = agentId
-      ? this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND updated_seq>? ORDER BY updated_seq DESC LIMIT 1000').all(agentId, since)
-      : this.db.prepare('SELECT data FROM entries WHERE updated_seq>? ORDER BY updated_seq DESC LIMIT 200').all(since)
-    return rows.map(row).reverse()
+      ? this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(agentId, since, cap + 1)
+      : this.db.prepare('SELECT data FROM entries WHERE updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(since, cap + 1)
+    const truncated = rows.length > cap
+    return { entries: rows.slice(0, cap).map(row).reverse(), truncated }
   }
+
+  since(since: number, agentId?: string): Entry[] { return this.replay(since, agentId).entries }
 
   /** Entries of an agent after a seq, oldest first (thread context). */
   after(agentId: string, seq: number): Entry[] {
