@@ -29,6 +29,7 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
   v['--control-border'] = controlBorder(def.t)
   v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame behind the inset panel
   if (def.base === 'dark') v['--bg-sunk'] = v['--glass-rail-bg'] // the rail and tab strip
+  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // the sidebar and title area are solid black: no vibrancy show-through
   const st = STAGE[def.id]
   if (st) [v['--stage-bg'], v['--stage-surface'], v['--stage-surface-2'], v['--stage-surface-hover']] = st
   // Selected rows: a neutral 7% overlay (white on dark, black on light), or the picked accent at 9% (light enough that status/text3 keep 4.5:1 on it, themes.test.ts)
