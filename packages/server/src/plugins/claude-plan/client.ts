@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
@@ -30,7 +31,7 @@ export interface CliDeps {
 
 const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
-const SIGNED_OUT = 'Claude sign-in expired or missing. Go to Settings → Bots & Models → Providers → Sign in with Claude, then try again.'
+const SIGNED_OUT = 'Claude sign-in expired or missing. Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude, then try again.'
 const OFF = 'Turn on Claude plan in Settings → Models first.'
 /** Chats the owner is sitting at share one CLI process per session; everything else (routine, heartbeat, agent, voice...) gets its own so it never touches the owner's. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])

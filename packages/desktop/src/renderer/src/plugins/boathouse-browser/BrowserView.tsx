@@ -13,13 +13,16 @@ export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
   const { patchSettings, select } = useApp()
   const [list, setList] = useState<Running[]>([])
   const [err, setErr] = useState<unknown>(null)
+  const [saveErr, setSaveErr] = useState<unknown>(null)
+  const save = (patch: Parameters<typeof patchSettings>[0]) => { setSaveErr(null); return patchSettings(patch).catch(setSaveErr) } // context reverts the control; this says why
   const load = useCallback(() => { req<{ browsers: Running[] }>('GET', '/api/boathouse-browser/status').then((r) => setList(r.browsers)).catch(setErr) }, [])
   useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
   const post = (id: string, path: string, body?: unknown) => { setErr(null); req('POST', `/api/boathouse-browser/${id}/${path}`, body).then(load).catch(setErr) }
   return (
     <>
       <Sec title="Tabs browser">
-        <SchemaSettings id="boathouse-browser" save={patchSettings} />
+        <ErrorBanner error={saveErr} onDismiss={() => setSaveErr(null)} />
+        <SchemaSettings id="boathouse-browser" save={save} />
       </Sec>
       <Sec title="Open now">
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />

@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
 import { ALIASES, SETTINGS_PAGES } from '../renderer/src/lib/nav'
 import { PAGE_LABELS, pageOf } from '../../e2e/settingsNav'
 
 test('e2e openSettingsPage labels equal the nav labels in Settings.tsx', () => {
   const src = fs.readFileSync(path.join(import.meta.dirname, '../renderer/src/pages/Settings.tsx'), 'utf8')
+  assert.match(src, /label: SETTINGS_PAGE_LABELS\[id\]/) // Settings.tsx takes its labels from the shared constants
   for (const id of SETTINGS_PAGES) {
-    const m = new RegExp(`['"]?${id.replace('/', '\\/')}['"]?: \\{ label: '([^']+)'`).exec(src)
-    assert.equal(PAGE_LABELS[id], m?.[1], id)
+    assert.equal(PAGE_LABELS[id], SETTINGS_PAGE_LABELS[id], id)
   }
 })
 

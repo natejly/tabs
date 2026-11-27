@@ -5,7 +5,7 @@ import type { PluginModule } from '../registry'
 export const claudeCodeDesktop: DesktopPlugin = {
   id: 'claude-code',
   screens: [{ id: 'autoOpen', kind: 'panel', slot: 'shell' }], // headless: opens a Bot-started session's tab
-  settings: [{ id: 'accounts', title: 'Engine accounts', place: 'models' }],
+  settings: [{ id: 'accounts', title: 'Engine accounts', place: 'coding-agents' }],
 }
 
 const mod: PluginModule = { id: 'claude-code', desktop: claudeCodeDesktop, desktopOrder: 51 }

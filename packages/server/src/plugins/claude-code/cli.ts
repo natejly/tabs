@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -30,7 +31,7 @@ export function resolveClaudeCli(override?: string, deps: Partial<CliDeps> = {})
   const d = { ...defaults, ...deps }
   const o = override?.trim()
   if (o) {
-    if (!path.isAbsolute(o) || !d.ok(o)) throw new Error(`Claude Code CLI not found at ${o}. Fix the CLI path in Settings → Claude Code, or clear it.`)
+    if (!path.isAbsolute(o) || !d.ok(o)) throw new Error(`Claude Code CLI not found at ${o}. Fix the CLI path in ${SETTINGS_PATHS.claudeCode} (Dev mode), or clear it.`)
     return o
   }
   const installed = (): string | undefined => {

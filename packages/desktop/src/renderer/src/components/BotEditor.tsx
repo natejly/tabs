@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import { AGENT_DECIDES_CHIP, ENGINES_THAT_DECIDE } from '@boathouse/protocol'
 import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
@@ -156,7 +157,7 @@ function BotSpending({ agentId }: { agentId: string }) {
     <div className="stack gap">
       <div className="row gap"><span className="grow item-title">Today</span><span className="tnum">{today === null ? '' : formatUsd(today)}</span></div>
       <div className="row gap">
-        <span className="grow stack"><span className="item-title">Daily limit</span><span className="hint">{cap > 0 ? `${formatUsd(cap)} a day for every Bot.` : 'No limit.'} It is the same for every Bot and is changed in Settings, Models.</span></span>
+        <span className="grow stack"><span className="item-title">Daily limit</span><span className="hint">{cap > 0 ? `${formatUsd(cap)} a day for every Bot.` : 'No limit.'} It is the same for every Bot and is changed in {SETTINGS_PATHS.spending}.</span></span>
       </div>
     </div>
   )
@@ -489,7 +490,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                   </div>
                 </fieldset>
                 <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
-                <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select>{ENGINES_THAT_DECIDE.includes(codingEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}<span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in Settings, Models.</span></>}</Field>
+                <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select>{ENGINES_THAT_DECIDE.includes(codingEngine) && <span className="badge" data-chip="agent-decides">{AGENT_DECIDES_CHIP}</span>}<span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in {SETTINGS_PATHS.codingAgents}.</span></>}</Field>
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
                 <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
@@ -547,7 +548,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
             <div className="pro-row">
               <div className="grow stack">
                 <span className="item-title">Custom context for this Bot</span>
-                <span className="hint">Off: follows Settings › Context.</span>
+                <span className="hint">Off: follows {SETTINGS_PATHS.context}.</span>
               </div>
               <Switch checked={ctxOn} onChange={(v) => { setCtxOn(v); if (!v) setCtxVal(global) }} label="Custom context for this Bot" />
             </div>

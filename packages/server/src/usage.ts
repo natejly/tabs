@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
 import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
@@ -231,4 +232,4 @@ export class Usage {
 }
 
 const refusal = (spent: number, cap: number, what = '') =>
-  `Daily ${what}spend limit reached (${usd(spent)} of ${usd(cap)}). Raise it in Settings → Usage or wait until tomorrow.`
+  `Daily ${what}spend limit reached (${usd(spent)} of ${usd(cap)}). Raise it in ${SETTINGS_PATHS.spending} or wait until tomorrow.`

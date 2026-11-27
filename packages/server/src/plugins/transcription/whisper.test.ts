@@ -76,12 +76,12 @@ test('provision status hints and localStatus', () => {
   const a = mk(), b = mk(false)
   try {
     setTools({ whisper: null, brew: '/fake/brew' })
-    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Meetings.', provider: 'local' })
+    assert.deepEqual(a.ctx.slots.status('transcriber'), { state: 'needs_connection', hint: 'Install whisper.cpp in Settings > Connections > Meetings.', provider: 'local' })
     assert.equal(localStatus(a.ctx).binary, null)
     assert.equal(localStatus(a.ctx).brew, true)
     setTools({ whisper: '/fake/whisper-cli' })
     assert.equal(b.ctx.slots.status('transcriber').state, 'needs_connection')
-    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > Meetings.')
+    assert.equal((b.ctx.slots.status('transcriber') as { hint: string }).hint, 'Download the whisper model in Settings > Connections > Meetings.')
     assert.equal(a.ctx.slots.status('transcriber').state, 'ready')
     const s = localStatus(a.ctx)
     assert.equal(s.model, 'base.en')
@@ -243,7 +243,7 @@ test('tdrz is pinned to the tinydiarize repo; a tampered model is refused, audit
     const f = fakeExec()
     const file = path.join(root, 'whisper', 'ggml-base.en.bin')
     fs.writeFileSync(file, 'tampered') // new size/mtime: the sidecar no longer matches, so it is re-hashed and fails
-    await assert.rejects(whisperTranscriber(ctx, f).transcribe(wav), (e: TranscriptionError) => /integrity check\. Download it again in Settings > Meetings/.test(e.message))
+    await assert.rejects(whisperTranscriber(ctx, f).transcribe(wav), (e: TranscriptionError) => /integrity check\. Download it again in Settings > Connections > Meetings/.test(e.message))
     assert.equal(f.calls.length, 0)
     assert.ok(!fs.existsSync(file) && fs.existsSync(`${file}.bad`))
     assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='model_integrity_failed'").get())

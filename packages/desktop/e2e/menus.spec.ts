@@ -149,8 +149,8 @@ test.describe('select-like controls', () => {
     await page.reload()
     await page.locator('.rail').waitFor()
     await go(page, 'Settings')
-    await openSettingsPage(page, 'Advanced') // Timezone is on Advanced
-    const combo = page.locator('.settings-body input[role=combobox]').first()
+    await openSettingsPage(page, 'General') // Timezone is on General
+    const combo = page.getByRole('combobox', { name: 'Timezone' })
     await combo.scrollIntoViewIfNeeded()
     await combo.click()
     const list = page.getByRole('listbox')

@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -41,7 +42,7 @@ export interface McpServer {
   /** The server's tools differ from the approved ones: held here for the owner to review. */
   pending?: { hash: string; tools: McpTool[] }
   lastConnectedAt?: number
-  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed in Settings > Plugins, not removable here. */
+  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed under Engines & Macs (Dev mode), not removable here. */
   source?: string
   /** Package-declared servers only: whether the owner must enter a bearer token on first connect. */
   auth?: 'none' | 'bearer'
@@ -322,7 +323,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       const cur = servers(ctx).get(id)
       if (!cur) return { state: 'error', error: 'Removed' }
       const owner = cur.source ? ctx.plugins.get(cur.source) : undefined
-      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? 'Turn it on in Settings > Plugins.' : 'Review the package in Settings > Plugins.' }
+      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? `Turn it on in ${SETTINGS_PATHS.builtIn}.` : `Review the package in ${SETTINGS_PATHS.builtIn}.` }
       if (!cur.hash) return { state: 'needs_connection', hint: 'Connect this server with its URL.' }
       if (cur.stdio) { const st = stdioStatus(ctx, id); if (st.state === 'stopped') return { state: 'error', error: `Stopped${st.reason ? `: ${st.reason}` : ''}` } }
       if (cur.pending) return { state: 'needs_review' }
@@ -341,7 +342,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     },
     async disconnect() {
       const cur = servers(ctx).get(id)
-      if (cur?.source) throw new HttpError(400, 'This server belongs to a plugin package. Remove the package in Settings > Plugins.')
+      if (cur?.source) throw new HttpError(400, `This server belongs to a plugin package. Remove the package in ${SETTINGS_PATHS.builtIn}.`)
       await forget(ctx, id)
     },
   }

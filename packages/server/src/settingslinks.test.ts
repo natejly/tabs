@@ -5,9 +5,9 @@ import { digestItem } from './plugins/health/digest.js'
 
 const here = (p: string) => new URL(p, import.meta.url)
 
-test('health digest: points at a page that exists after the settings consolidation (Settings › General)', () => {
+test('health digest: points at a page that exists after the settings consolidation (Settings > Server & logs)', () => {
   const d = digestItem({ bySurface: { server: 3 }, byLevel: { loud: 3 } }, { enabled: true, threshold: 1 } as never, 'a')!
-  assert.equal(d.href, 'settings:general')
+  assert.equal(d.href, 'settings:advanced/server')
   assert.doesNotMatch(d.summary ?? '', /Settings > Health/)
 })
 

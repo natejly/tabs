@@ -80,7 +80,7 @@ function watchPhone(ctx: Ctx): () => void {
     if (ch !== 'entry') return
     const e = p as Entry
     const reason = pingReason(e)
-    if (!reason || done.has(`${e.entryId}:${reason}`) || !hasPhone(ctx)) return
+    if (!reason || done.has(`${e.entryId}:${reason}`) || !hasPhone(ctx) || !ctx.settings.get().budget.ntfy) return
     if (reason !== 'approval') {
       const now = Date.now()
       recent = recent.filter((t) => now - t < 3_600_000)

@@ -12,9 +12,9 @@ const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
 const names = (page: Page) => page.locator('.set-nav [role=tab]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
 const search = async (page: Page, q: string) => {
-  const box = page.getByRole('searchbox', { name: 'Search settings' })
+  const box = page.getByRole('combobox', { name: 'Search settings' })
   await box.fill(q)
-  return page.getByRole('listbox', { name: 'Settings results' })
+  return page.locator('.set-search-list') // the options sit in a listbox inside it; removed-setting notes sit beside the listbox
 }
 const headers = (env: { token: string }) => ({ authorization: `Bearer ${env.token}`, 'content-type': 'application/json' })
 
@@ -28,12 +28,12 @@ test('the nav is five pages and Advanced; Dev mode adds its three', async ({ pag
 test('every page renders its own sections', async ({ page }) => {
   await openSettings(page)
   const expected: Record<string, string[]> = {
-    General: ['Look and feel', 'Browser'],
-    Models: ['Connect', 'Models', 'Spending'],
+    General: ['Look and feel', 'Browser', 'Time and work', 'Dev mode'],
+    Models: ['Connect', 'Models', 'Coding agents', 'Spending'],
     Safety: ['Stop everything', 'What Bots can do', 'Your data'],
     Connections: ['Apps', 'Skills', 'Phone alerts'],
     Shortcuts: ['Shortcuts'],
-    Advanced: ['Time and models', 'Work', 'Setup'],
+    Advanced: ['Models', 'Work'],
   }
   for (const [name, sections] of Object.entries(expected)) {
     await page.locator('.set-nav').getByRole('tab', { name, exact: true }).click()
@@ -109,7 +109,7 @@ test('at 900px the page list still works as the nav, and below 760px it is a sel
   await page.locator('.set-nav').getByRole('tab', { name: 'Safety', exact: true }).click()
   await expect(page.locator('.settings-page').getByRole('heading', { name: 'Stop everything' })).toBeVisible()
   await page.locator('.set-nav').getByRole('tab', { name: 'Advanced', exact: true }).click()
-  await expect(page.locator('.settings-page').getByRole('heading', { name: 'Setup' })).toBeVisible()
+  await expect(page.locator('.settings-page').getByRole('heading', { name: 'Work' })).toBeVisible()
   await setMainSize(env.app, page, 700, 700)
   await expect(page.getByLabel('Settings page', { exact: true })).toBeVisible()
   await page.getByLabel('Settings page', { exact: true }).selectOption({ label: 'Models' })

@@ -18,8 +18,8 @@ const pluginBlocks = (): Record<string, string[]> => {
 }
 
 test('core owns every Settings page label; plugins only join pages that exist', () => {
-  const core = read('pages/Settings.tsx').match(/CORE_PAGES[^{]*\{([\s\S]*?)\n\}/)![1]!
-  const coreIds = [...core.matchAll(/^\s{2}'?([\w/]+)'?: \{ label:/gm)].map((m) => m[1]!)
+  const core = read('pages/Settings.tsx').match(/const ICONS[^{]*\{([\s\S]*?)\n\}/)![1]! // ids and icons; the labels come from the protocol's SETTINGS_PAGE_LABELS
+  const coreIds = [...core.matchAll(/'?([a-z]+(?:\/[a-z]+)?)'?: '/g)].map((m) => m[1]!)
   assert.deepEqual(coreIds, [...SETTINGS_PAGES])
   const plug = pluginBlocks()
   for (const [plugin, pages] of Object.entries(plug)) for (const p of pages) assert.ok((SETTINGS_PAGES as readonly string[]).includes(p), `${plugin} -> ${p}`)

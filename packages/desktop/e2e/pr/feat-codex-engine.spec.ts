@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { openStagePanel, showChat } from '../stage'
 
 // The Codex engine against the scripted fake CLI (server/src/plugins/codex-cli/fakecodex.mjs, isolated HOME and CODEX_HOME; BOATHOUSE_CODEX_BIN/_HOME are set in e2e/fixtures.ts): no `codex` and no OpenAI account is ever touched.
@@ -46,11 +46,12 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   await expect(view).toContainText('Codex 0.0.0')
   await expect(view).toContainText('Signed in with ChatGPT')
   await expect(page.getByRole('region', { name: 'Codex sessions' })).not.toContainText('Codex approve') // earlier specs in the worker leave stopped Codex sessions behind: this one's own has not started
-  await expect(page.getByRole('switch', { name: 'Use Codex for new coding sessions' })).not.toBeChecked()
+  await expect(page.getByRole('switch', { name: 'Use Codex for new coding sessions' })).toHaveCount(0) // the default engine is set in one place: Models > Coding agents
   await shot(page, 'app-view', theme)
 
   // Settings > Models: the status card and the engine in the default select.
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const row = page.locator('[data-setting="models.codex"]')
   await expect(row.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   await expect(row).toContainText(/Codex \d+\.\d+\.\d+/)

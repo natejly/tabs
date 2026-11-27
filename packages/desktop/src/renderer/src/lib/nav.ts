@@ -1,4 +1,4 @@
-import { PERMISSION_STEPS, SURFACES, autonomyPatch, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
+import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
@@ -79,4 +79,9 @@ export function displayedAutonomy(s: { autonomy: Autonomy; autonomyOverride?: bo
   const p = autonomyPatch(s.autonomy)
   const same = s.assistant.decide === p.assistant.decide && (s.autoReview?.isEnabled ?? true) === p.autoReview.isEnabled && SURFACES.every((x) => s.approvalModes[x] === p.approvalModes[x])
   return same ? s.autonomy : 'custom'
+}
+
+/** Bots whose own permission level differs from the global one (it wins over the global level in their chats). */
+export function botsWithOwnLevel<A extends { kind: string; archived?: boolean; autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean }>(agents: readonly A[], global: Autonomy): A[] {
+  return agents.filter((a) => a.kind === 'bot' && !a.archived && chatStep(a, global) !== stepOfAutonomy(global))
 }

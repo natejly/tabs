@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Agent, CodeSession, NativeListing, NativeSession, NativeTranscript } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
@@ -47,7 +48,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
         <p className="hint">Sessions you already ran in a terminal. You choose which to bring in; they keep their own history and run here only when you write to them.</p>
         {repos && repos.length > 0 && <Select label="Project" value={repo} options={repos} onChange={setRepo} />}
       </div>
-      {repos && !repos.length && <EmptyState title="No approved project yet" desc="Approve a repo first (your Bot asks, or Settings > Coding), then its earlier sessions show up here." />}
+      {repos && !repos.length && <EmptyState title="No approved project yet" desc={`Approve a repo first (your Bot asks, or add one in ${SETTINGS_PATHS.claudeCode}), then its earlier sessions show up here.`} />}
       {err && <p className="hint" role="alert">{err}</p>}
       {repo && !list && !err && <Skeleton lines={4} />}
       {list && !sessions.length && <EmptyState title="No earlier sessions found" desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}
