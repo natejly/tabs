@@ -25,6 +25,8 @@ export const SETTINGS_WHERE = {
   connections: ['connections'],
   apps: ['connections', 'Apps'],
   google: ['connections', 'Google Workspace'],
+  claudeCode: ['connections', 'Claude Code'],
+  outsideAgents: ['connections', 'Outside agents'],
   meetings: ['connections', 'Meetings'],
   skills: ['connections', 'Skills'],
   phoneAlerts: ['connections', 'Phone alerts'],
