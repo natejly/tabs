@@ -17,6 +17,7 @@ import './toprail.css'
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
 const SHIFT = MAC ? '⇧' : 'Shift+'
+const ALT = MAC ? '⌥' : 'Alt+'
 const LAYOUT: Record<Layout, { icon: IconName; label: string; tip: string }> = {
   split: { icon: 'panel', label: 'Split', tip: 'chat and tabs side by side' },
   full: { icon: 'layoutFull', label: 'Full', tip: 'tabs fill the window, chat opens from the Bot name' },
@@ -48,6 +49,9 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const webItem = st.shown ? st.items.find((i) => i.id === st.current && i.kind === 'web') : undefined
   const bar = useWebBar(webItem?.id)
   const moreItems: MenuEntry[] = bar ? [
+    { label: 'Back', icon: 'chevron', shortcut: `${MOD}[`, onSelect: bar.act.back },
+    { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, onSelect: bar.act.forward },
+    'sep',
     { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
     { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },
     { label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome },
@@ -60,9 +64,9 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const layoutItems: MenuEntry[] = [
-    { label: 'Chat only', icon: 'layoutChat', shortcut: `${MOD}${SHIFT}1`, checked: lay === 'hidden', onSelect: () => setLayout('hidden') },
-    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, shortcut: `${MOD}${SHIFT}2`, checked: lay === 'split', onSelect: () => setLayout('split') }]),
-    { label: 'Full', icon: 'layoutFull', shortcut: `${MOD}${SHIFT}3`, checked: lay === 'full', onSelect: () => setLayout('full') },
+    { label: 'Chat only', icon: 'layoutChat', shortcut: `${MOD}${ALT}1`, checked: lay === 'hidden', onSelect: () => setLayout('hidden') },
+    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, shortcut: `${MOD}${ALT}2`, checked: lay === 'split', onSelect: () => setLayout('split') }]),
+    { label: 'Full', icon: 'layoutFull', shortcut: `${MOD}${ALT}3`, checked: lay === 'full', onSelect: () => setLayout('full') },
     'sep', { label: 'Cycle layouts', icon: 'routines', shortcut: `${MOD}${SHIFT}B`, onSelect: () => cycleLayout(narrow) },
   ]
   const rail = (

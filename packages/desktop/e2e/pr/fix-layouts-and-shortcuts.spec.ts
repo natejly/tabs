@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { currentLayout, gotoUrl, layoutButton } from '../stage'
 
-// One window layout (Chat only, Split, Full) for every Bot, set by ⌘⇧1/2/3 (also from a focused web page); the Bot name opens the chat in Full; ⌘W on the last tab goes to Chat only and never switches
+// One window layout (Chat only, Split, Full) for every Bot, set by ⌘⌥1/2/3 (also from a focused web page); the Bot name opens the chat in Full; ⌘W on the last tab goes to Chat only and never switches
 // Bots; ⌘⇧T reopens a closed tab; Ctrl+Tab steps through the tabs in strip order; a narrow window stays narrow when it enters Full. Local fixture pages only.
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/layouts-after'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -50,7 +50,7 @@ test('Full: the Bot name opens the chat; no Chat tab, right-edge tile, × or ⌘
   test.skip(vp.width < 1000, 'Full is the wide layout; the narrow window has its own test')
   await openWeb(page, '/')
   await app(page)
-  await page.keyboard.press(`${MOD}+Shift+3`)
+  await page.keyboard.press(`${MOD}+Alt+3`)
   await expect.poll(() => currentLayout(page)).toBe('full')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-full', 'true')
   expect((await railBox(page))!.width).toBeGreaterThan(40) // the Bot list stays: another Bot is always one click away
@@ -76,25 +76,25 @@ test('Full: the Bot name opens the chat; no Chat tab, right-edge tile, × or ⌘
   await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
 })
 
-test('⌘⇧1 Chat only, ⌘⇧2 Split, ⌘⇧3 Full: from the chat and with a web page focused; the menu shows the keys', async ({ page, env, size: vp }) => {
+test('⌘⌥1 Chat only, ⌘⌥2 Split, ⌘⌥3 Full: from the chat and with a web page focused; the menu shows the keys', async ({ page, env, size: vp }) => {
   test.skip(vp.width < 1000, 'Split exists only in a wide window')
   await openWeb(page, '/')
   const id = await guestId(env, `${base}/`)
   expect(id).toBeGreaterThan(-1)
   const layouts: [string, string][] = [['1', 'hidden'], ['2', 'split'], ['3', 'full'], ['1', 'hidden'], ['3', 'full'], ['2', 'split']]
   for (const [k, want] of layouts) { // the page is focused (sendKey focuses its guest) for every one of these
-    await sendKey(env, id, k, ['meta', 'shift'])
-    await expect.poll(() => currentLayout(page), { message: `⌘⇧${k} from a page` }).toBe(want)
+    await sendKey(env, id, k, ['meta', 'alt'])
+    await expect.poll(() => currentLayout(page), { message: `⌘⌥${k} from a page` }).toBe(want)
   }
   await app(page)
-  for (const [k, want] of layouts) { await page.keyboard.press(`${MOD}+Shift+${k}`); await expect.poll(() => currentLayout(page), { message: `⌘⇧${k}` }).toBe(want) }
+  for (const [k, want] of layouts) { await page.keyboard.press(`${MOD}+Alt+${k}`); await expect.poll(() => currentLayout(page), { message: `⌘⌥${k}` }).toBe(want) }
   // the layout menu: real rows with their keys, Chat only (not "Hide panel"), a live cycle row
   await layoutButton(page).click()
   const menu = page.getByRole('menu', { name: 'Layout' })
-  const mod = process.platform === 'darwin' ? '⌘⇧' : 'Ctrl+Shift+'
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Chat only/ })).toContainText(`${mod}1`)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Split/ })).toContainText(`${mod}2`)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Full/ })).toContainText(`${mod}3`)
+  const mod = process.platform === 'darwin' ? '⌘⇧' : 'Ctrl+Shift+', alt = process.platform === 'darwin' ? '⌘⌥' : 'Ctrl+Alt+'
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Chat only/ })).toContainText(`${alt}1`)
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Split/ })).toContainText(`${alt}2`)
+  await expect(menu.getByRole('menuitemcheckbox', { name: /^Full/ })).toContainText(`${alt}3`)
   await expect(menu.getByRole('menuitem', { name: /^Cycle layouts/ })).toBeEnabled()
   await expect(menu.getByRole('menuitem', { name: /^Cycle layouts/ })).toContainText(`${mod}B`)
   await expect(page.getByText(/^Hide panel/)).toHaveCount(0)
@@ -111,7 +111,7 @@ test('switching Bots keeps the layout and the sidebar, in every layout', async (
   await expect(bots(page).nth(1)).toBeVisible()
   for (const k of ['3', '2', '1']) {
     await app(page)
-    await page.keyboard.press(`${MOD}+Shift+${k}`)
+    await page.keyboard.press(`${MOD}+Alt+${k}`)
     const want = await currentLayout(page)
     const before = await who(page)
     const w0 = (await railBox(page))!.width
@@ -160,7 +160,7 @@ test('⌘W on the last tab goes to Chat only; the same Bot stays; ⌘W again doe
   await expect(page.locator('.chat-stage')).toBeVisible()
   // the other Bot still has its tab
   await bots(page).nth(1).click()
-  await page.keyboard.press(`${MOD}+Shift+2`)
+  await page.keyboard.press(`${MOD}+Alt+2`)
   await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
 })
 
@@ -200,6 +200,33 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   await expect.poll(async () => (await front()).trim()).toBe(order[(at + 1) % order.length]!)
   await page.keyboard.press(`${MOD}+Shift+BracketLeft`)
   await expect.poll(async () => (await front()).trim()).toBe(order[at]!)
+})
+
+test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focused; the More menu lists them', async ({ page, env, size: vp }) => {
+  test.skip(vp.width < 1000, 'wide layouts')
+  await openWeb(page, '/')
+  const wtb = page.locator('.wtb')
+  const omni = wtb.getByTestId('omnibox').getByRole('textbox')
+  await omni.click(); await omni.fill(base + '/two'); await omni.press('Enter')
+  await expect(page.locator('.bs-tab', { hasText: 'Page Two' })).toBeVisible()
+  const id = await guestId(env, `${base}/two`)
+  await sendKey(env, id, '[', ['meta']) // the page has focus
+  await expect(page.locator('.bs-tab', { hasText: 'Page One' })).toBeVisible()
+  await sendKey(env, await guestId(env, `${base}/`), ']', ['meta'])
+  await expect(page.locator('.bs-tab', { hasText: 'Page Two' })).toBeVisible()
+  await app(page)
+  await page.keyboard.press(`${MOD}+BracketLeft`)
+  await expect(page.locator('.bs-tab', { hasText: 'Page One' })).toBeVisible()
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  const menu = page.getByRole('menu', { name: 'More' })
+  await expect(menu.getByRole('menuitem', { name: /^Back/ })).toContainText(process.platform === 'darwin' ? '⌘[' : 'Ctrl+[')
+  await expect(menu.getByRole('menuitem', { name: /^Forward/ })).toContainText(process.platform === 'darwin' ? '⌘]' : 'Ctrl+]')
+  await page.keyboard.press('Escape')
+  // outside web tabs they do nothing
+  await page.keyboard.press(`${MOD}+t`)
+  await expect(page.getByTestId('newtab')).toBeVisible()
+  await page.keyboard.press(`${MOD}+BracketLeft`)
+  await expect(page.getByTestId('newtab')).toBeVisible()
 })
 
 test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I Details, ⌘⇧E the Library tab, ⌘⇧C a coding session, ⌘⌥⇧D Dev mode; ⌘B is unbound', async ({ page, size: vp }) => {
@@ -243,7 +270,7 @@ test('a narrow window entering Full stays narrow, keeps the sidebar and never sh
   await expect(stage).toHaveAttribute('data-narrow', 'true')
   for (const [k, want] of [['3', 'full'], ['1', 'hidden'], ['3', 'full'], ['2', 'full']] as const) {
     await app(page)
-    await page.keyboard.press(`${MOD}+Shift+${k}`)
+    await page.keyboard.press(`${MOD}+Alt+${k}`)
     await expect(stage).toHaveAttribute('data-narrow', 'true') // measured on the window: a layout change can't flip it
     if (want !== 'hidden') expect(await currentLayout(page)).toBe(want) // a narrow window has no Split: Split shows as Full
     await expect(page.locator('.cs-chat.strip')).toHaveCount(0)
@@ -254,7 +281,7 @@ test('a narrow window entering Full stays narrow, keeps the sidebar and never sh
   await page.keyboard.press(`${MOD}+Shift+b`); await page.keyboard.press(`${MOD}+Shift+b`)
   await expect(stage).toHaveAttribute('data-narrow', 'true')
   // the Bot name goes back to the chat (Chat only) when the Stage has the window
-  await page.keyboard.press(`${MOD}+Shift+3`)
+  await page.keyboard.press(`${MOD}+Alt+3`)
   await expect(page.locator('.cs-chat')).toBeHidden()
   await page.locator('.top-rail [data-testid="chat-identity"]').click()
   await expect.poll(() => currentLayout(page)).toBe('hidden')
@@ -272,7 +299,7 @@ test('screenshots: Split, Full and Chat only at 1440 and 900', async ({ page, en
     await resize(env, w, h)
     for (const [k, name] of [['2', 'split'], ['3', 'full'], ['1', 'chat-only']] as const) {
       await app(page)
-      await page.keyboard.press(`${MOD}+Shift+${k}`)
+      await page.keyboard.press(`${MOD}+Alt+${k}`)
       await page.waitForTimeout(600)
       await page.screenshot({ path: `${SHOTS}/${w}-${name}.png` })
       if (name === 'full') { await page.locator('.top-rail [data-testid="chat-identity"]').click(); await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${w}-full-chat-open.png` }); await page.locator('.top-rail [data-testid="chat-identity"]').click() }

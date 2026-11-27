@@ -18,6 +18,7 @@ import type { OCommand } from './omnibox'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
+const ALT = MAC ? '⌥' : 'Alt+'
 const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${l}` : undefined }
 
 /**
@@ -57,9 +58,9 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}\\` })
     add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide', shortcut: `${MOD}I` })
-    add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: keys('chatonly') })
-    add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: keys('splitlayout') })
-    add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: keys('fulllayout') })
+    add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: `${MOD}${ALT}1` })
+    add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: `${MOD}${ALT}2` })
+    add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: `${MOD}${ALT}3` })
     add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })

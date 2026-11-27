@@ -187,7 +187,7 @@ export function ChatStage() {
     if (known.size) stageDispatch({ t: 'keep', keep: (i) => i.kind === 'web' || known.has(i.botId) })
   }, [agents, crews.crews, st.items])
 
-  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⇧1/2/3 pick Chat only, Split or Full and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
+  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⌥1/2/3 pick Chat only, Split or Full and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: !!selectedCrew }); X.current = { owner: ownerBot, bots, codeOn, crew: !!selectedCrew }
   useEffect(() => {
@@ -195,9 +195,9 @@ export function ChatStage() {
       const s = S.current
       const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
+      if (mod && e.altKey && !e.shiftKey && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3')) { eat(); setLayout(e.code === 'Digit1' ? 'hidden' : e.code === 'Digit2' ? 'split' : 'full'); return } // ⌘⌥1/2/3: Chat only, Split, Full
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
-        if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3') { eat(); setLayout(e.code === 'Digit1' ? 'hidden' : e.code === 'Digit2' ? 'split' : 'full'); return }
         if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
         if (e.code === 'KeyT') { eat(); if (!e.repeat) stageDispatch({ t: 'reopen', own: (i) => X.current.bots.has(i.botId) }); return }
         if (e.code === 'KeyI') { eat(); const o = X.current.owner; if (o && !e.repeat) openPanel(o.id, 'Details'); return }

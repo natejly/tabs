@@ -33,11 +33,11 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   { group: 'Tabs', rows: [
     ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
     ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer'],
-    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'],
+    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
     ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
-    ['Mod Shift 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod Shift 2', 'Split: chat on one side, tabs on the other'], ['Mod Shift 3', 'Full: tabs fill the window; the chat opens from the Bot name'],
+    ['Mod Opt 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod Opt 2', 'Split: chat on one side, tabs on the other'], ['Mod Opt 3', 'Full: tabs fill the window; the chat opens from the Bot name'],
     ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod I', 'Chat only, and back to the layout you had'], ['Mod \\', 'Hide or show the sidebar'],
   ] },
   { group: 'Chat', rows: [
