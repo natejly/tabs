@@ -168,3 +168,24 @@ test('a denied approval names its own Bot and tool, and never shows in another B
     assert.equal(widgets(theirs).length, 0, 'no card crosses into another Bot\'s chat')
   } finally { r.cleanup() }
 })
+
+test('an ask_owner turn adds no "Needs you: your answer to the question above" card beside the question card', async () => {
+  const r = rig([[toolUse('p1', 'file_read', { path: 'missing-file.md' })], [toolUse('a1', 'ask_owner', { title: 'Which one?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }] })], [text('Which one do you want?')]])
+  try {
+    await r.say('m1', 'help me pick')
+    assert.equal(r.entries().some((e) => e.body.kind === 'widget' && e.body.type === 'core.choice'), true)
+    assert.equal(widgets(r.entries()).length, 0)
+  } finally { r.cleanup() }
+})
+
+test('delivered files get no "Done" summary card listing them again', async () => {
+  const r = rig([[text('hi')]])
+  try {
+    const t = { agent: r.ctx.agents.get(r.main.id)!, tAgentId: r.main.id, tSessionId: r.ctx.agents.get(r.main.id)!.currentSessionId, author: undefined } as never
+    const startedAt = Date.now() - 10
+    r.ctx.tx.add(r.main.id, r.ctx.agents.get(r.main.id)!.currentSessionId, { kind: 'widget', pluginId: 'files', type: 'files.delivered', data: { files: [{ id: 'f1', name: 'a.md', size: 1, kind: 'md', version: 1 }] }, fallback: 'a.md', state: 'active' })
+    const { default: handoff } = await import('./index.js')
+    await handoff.turnEnd!(r.ctx, t, {} as never, { finalText: 'Here it is.', startedAt, signal: new AbortController().signal, outcome: 'done', outcomeReasons: [] })
+    assert.equal(widgets(r.entries()).length, 0)
+  } finally { r.cleanup() }
+})

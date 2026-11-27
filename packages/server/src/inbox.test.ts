@@ -103,3 +103,14 @@ test('an inline action runs once; the second tap is a no-op and ownerOnly needs 
     assert.equal((s.cards()[0]!.body as { state: string }).state, 'done')
   } finally { s.cleanup() }
 })
+
+test('carded: a publisher that already posted its own card adds no notice card; retract is still safe', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ id: 'probe:own-card', carded: true }))
+    assert.equal(s.cards().length, 0)
+    assert.doesNotThrow(() => s.ctx.inbox.retract('probe:own-card'))
+    s.ctx.inbox.publish(s.item({ id: 'probe:plain' }))
+    assert.equal(s.cards().length, 1) // without the flag an id outside HAS_CARD still posts
+  } finally { s.cleanup() }
+})

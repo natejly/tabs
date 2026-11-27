@@ -11,6 +11,7 @@ import { migrateOfficeSkills } from './office-skills.js'
 import { migrateAppSkill } from './appskill.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
+import { connectCards, connectWidgets, refreshConnectCards } from './connect.js'
 import { noticeCards, noticeWidgets } from './notice.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
@@ -63,12 +64,14 @@ const core: PluginManifest = {
     void forgetSummaries(ctx, id)
     ctx.approvals.chatRules.forget(id)
   },
-  cards: noticeCards,
+  cards: { ...noticeCards, ...connectCards },
   start: (ctx) => {
     sweepSummaries(ctx)
     const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
     t.unref()
-    return () => clearInterval(t)
+    const c = setInterval(() => { try { refreshConnectCards(ctx) } catch { /* the next tick tries again */ } }, 5_000) // a Connect card turns to "connected" once its app is ready
+    c.unref()
+    return () => { clearInterval(t); clearInterval(c) }
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
@@ -76,7 +79,7 @@ const core: PluginManifest = {
     skillRoutes(app, ctx)
     app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Tabs guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
-  widgets: { ...coreWidgets, ...noticeWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
+  widgets: { ...coreWidgets, ...noticeWidgets, ...connectWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
   onSteer: skipCards,
   turnRoute: closeOnTypedReply,
 }

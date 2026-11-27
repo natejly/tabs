@@ -52,7 +52,7 @@ export class Inbox {
 
   /**
    * Upsert by id. A re-publish updates the card in place (read state is the chat's own unread). A different `revision`, or a publish after the
-   * card was closed (retracted or acted on), posts a fresh message. A source that already has a card of its own (HAS_CARD) posts nothing.
+   * card was closed (retracted or acted on), posts a fresh message. A source that already has a card of its own (`carded`, or a HAS_CARD id) posts nothing.
    */
   publish(p: InboxPublish): InboxItem {
     const bot = this.home(p.agentId)
@@ -66,7 +66,7 @@ export class Inbox {
       ...(p.revision !== undefined ? { revision: p.revision } : {}),
       ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),
     }
-    if (HAS_CARD.test(p.id)) return { ...data, agentId: bot.id, href: p.href, createdAt: data.createdAt! }
+    if (p.carded || HAS_CARD.test(p.id)) return { ...data, agentId: bot.id, href: p.href, createdAt: data.createdAt! }
     const state = p.actionable ? 'active' as const : 'done' as const
     const fallback = `${data.title}${data.summary ? `: ${data.summary}` : ''}`.slice(0, 600)
     const cur = this.latest(p.id)
@@ -87,7 +87,8 @@ export class Inbox {
     if (HAS_CARD.test(id)) return void this.ctx.hub.publish('inbox', { type: 'remove', id }) // the card closes itself; this only tells the phone push to go
     const cur = this.latest(id)
     const d = cur?.body.data as NoticeData | undefined
-    if (!cur || !d || d.closed) return
+    if (!cur) return void this.ctx.hub.publish('inbox', { type: 'remove', id }) // a carded item: the card closes itself
+    if (!d || d.closed) return
     this.ctx.tx.update(cur.entryId, { data: { ...d, closed: true }, ...(cur.body.state === 'active' ? { state: 'done', note } : {}) } as never)
     this.ctx.hub.publish('inbox', { type: 'remove', id })
   }

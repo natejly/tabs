@@ -1,4 +1,5 @@
 import type { SuggestionPayload } from '@boathouse/protocol'
+import { offerConnect } from '../plugins/core/connect.js'
 import { S, str, type ToolDef } from './types.js'
 
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
@@ -27,7 +28,7 @@ export const suggestTools: ToolDef[] = [
   {
     name: 'suggest',
     description:
-      'Propose something to the owner as a one-line card they can Accept or Dismiss. Nothing happens until they accept. Kinds: integration {pluginId} (a plugin from the not-connected list that would clearly beat what you can do now), agent {name, instructions, color?, plugins?} (a new Bot), crew {name, memberIds} (a group of Bots with a shared brief and one thread; existing Bot ids, or "new:<name>" for an agent you suggested in the same turn), skill {name, description, body}, routine {name, prompt, cron}. Always give a short reason. At most 2 open suggestions; do not repeat one.',
+      'Propose something to the owner as a one-line card they can Accept or Dismiss. Nothing happens until they accept. Kinds: integration {pluginId} (a plugin from the not-connected list that would clearly beat what you can do now; one that needs connecting shows a one-tap Connect card instead), agent {name, instructions, color?, plugins?} (a new Bot), crew {name, memberIds} (a group of Bots with a shared brief and one thread; existing Bot ids, or "new:<name>" for an agent you suggested in the same turn), skill {name, description, body}, routine {name, prompt, cron}. Always give a short reason. At most 2 open suggestions; do not repeat one.',
     properties: {
       kind: { type: 'string', enum: ['integration', 'agent', 'crew', 'skill', 'routine'] },
       reason: S('One short sentence: why this helps the owner'),
@@ -46,7 +47,10 @@ export const suggestTools: ToolDef[] = [
     parentOnly: true,
     summary: (i) => `Suggest ${i.kind}`,
     async run(i, c) {
-      const s = c.ctx.suggestions.create(c.t, c.turn, payloadOf(i), str(i.reason, 'reason'))
+      const p = payloadOf(i)
+      const shown = p.kind === 'integration' ? offerConnect(c.ctx, c.t, p.pluginId, c.source) : undefined
+      if (shown) return shown
+      const s = c.ctx.suggestions.create(c.t, c.turn, p, str(i.reason, 'reason'))
       return `Suggested to the owner: ${s.title}. They will accept or dismiss it; don't ask again.`
     },
   },
