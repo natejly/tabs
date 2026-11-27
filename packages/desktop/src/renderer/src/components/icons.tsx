@@ -9,6 +9,7 @@ const P = {
   search: 'M7 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM14 14l-3.5-3.5',
   plus: 'M8 3v10M3 8h10',
   chevron: 'M6 3.5 10.5 8 6 12.5',
+  chevronLeft: 'M10 3.5 5.5 8 10 12.5',
   panel: 'M2.5 3h11v10h-11zM10 3v10',
   layoutFull: 'M2.5 3h11v10h-11zM5 5.5h6v5H5z',
   layoutChat: 'M2.5 3h11v10h-11zM5 6.5h6M5 9.5h4',
@@ -87,14 +88,13 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   )
 }
 
-/** Two-tone rail icons (22px box, mockup App-Rail): body in currentColor, cut-out in the rail ground so it reads on any tile fill. */
+/** Rail icons (22px box): 2px strokes in currentColor, no cut-outs, so they read on any ground (vibrancy, hover and selected fills) and the three share one weight. */
 export function DuoIcon({ name, size = 22 }: { name: 'library' | 'search' | 'gear'; size?: number }) {
-  const cut = 'var(--rail-ground, var(--bg))'
   return (
-    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
-      {name === 'library' && <><rect x="3" y="2" width="16" height="18" rx="4" fill="currentColor" /><rect x="5" y="4" width="12" height="14" rx="2.5" fill={cut} /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
-      {name === 'search' && <><circle cx="9.5" cy="9.5" r="7" fill="currentColor" /><circle cx="9.5" cy="9.5" r="5" fill={cut} /><rect x="14" y="15" width="3" height="7" rx="1.5" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
-      {name === 'gear' && <><path fill="currentColor" fillRule="evenodd" d="M9.2 1h3.6l.5 2.6 1.4.8 2.5-.9 1.8 3.1-2 1.7v1.6l2 1.7-1.8 3.1-2.5-.9-1.4.8-.5 2.6H9.2l-.5-2.6-1.4-.8-2.5.9-1.8-3.1 2-1.7V9.3l-2-1.7 1.8-3.1 2.5.9 1.4-.8zM11 8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></>}
+    <svg width={size} height={size} viewBox="0 0 22 22" aria-hidden="true" focusable="false" className="duo-icon" style={{ flex: 'none' }}>
+      {name === 'library' && <><rect x="4" y="3" width="14" height="16" rx="3.25" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="8" y="8" width="6" height="2" rx="1" fill="currentColor" /><rect x="8" y="12" width="4" height="2" rx="1" fill="currentColor" /></>}
+      {name === 'search' && <><circle cx="9.5" cy="9.5" r="6" fill="none" stroke="currentColor" strokeWidth="2" /><rect x="14.5" y="15" width="2" height="7" rx="1" fill="currentColor" transform="rotate(-45 15.5 18.5)" /></>}
+      {name === 'gear' && <g fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round"><path d="M9.1 5.0L9.7 2.9L12.3 2.9L12.9 5.0L13.9 5.4L15.8 4.3L17.7 6.2L16.6 8.1L17.0 9.1L19.1 9.7L19.1 12.3L17.0 12.9L16.6 13.9L17.7 15.8L15.8 17.7L13.9 16.6L12.9 17.0L12.3 19.1L9.7 19.1L9.1 17.0L8.1 16.6L6.2 17.7L4.3 15.8L5.4 13.9L5.0 12.9L2.9 12.3L2.9 9.7L5.0 9.1L5.4 8.1L4.3 6.2L6.2 4.3L8.1 5.4z" /><circle cx="11" cy="11" r="2.5" /></g>}
     </svg>
   )
 }

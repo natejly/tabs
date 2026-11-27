@@ -1,6 +1,6 @@
 /* Needs-you card per decisions.md (Fix-NeedsYou): 720 wide, radius 12, a 3px amber bar, a title and one summary line, a 32px footer (Details and the chat-scope text button left, Not now and a neutral Approve right). Key hints show only while the card has focus. Resolved is one 13/20 line with Undo. Doubled selectors beat styles.css and structure.css regardless of import order. */
-:root:root .approval.approval:not(.resolved) { position: relative; width: 100%; max-width: var(--col-w, 720px); box-sizing: border-box; padding: 12px 16px 12px 19px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); box-shadow: none; }
-:root:root .approval.approval:not(.resolved)::before { content: ''; position: absolute; top: -1px; bottom: -1px; left: -1px; width: 3px; border-radius: 12px 0 0 12px; background: var(--needs, var(--warn)); }
+:root:root .approval.approval:not(.resolved) { position: relative; width: 100%; max-width: var(--col-w, 720px); box-sizing: border-box; padding: 12px 16px 12px 19px; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(var(--needs, var(--warn)), var(--needs, var(--warn))) left / 3px 100% no-repeat, var(--surface); box-shadow: none; }
+/* The 3px bar is a solid fill (not a gradient look) on the card's own background, so the card's rounded corners clip it: a ::before bar with its own radius never matched the card's curve. */
 .approval-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
 .approval-head > .crewmate, .approval-head > :first-child:not(.approval-head-text) { flex: none; }
 .approval-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
@@ -50,6 +50,6 @@
 .approval-context-text { min-width: 0; flex: 0 1 auto; }
 .approval-open.ui-btn, .approval-open { flex: none; border: 0; background: none; padding: 0; height: auto; font: inherit; color: var(--info); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .approval-open.ui-btn:hover:not(:disabled), .approval-open:hover { background: none; color: var(--text); }
-.approval-more > summary { width: auto; padding: 0 var(--s-2); gap: 4px; }
+.approval .approval-more > summary { width: auto; min-width: 28px; padding: 0 var(--s-2); gap: 4px; } /* styles.css pins 28px and wins on order, so icon plus label overflowed to the left of the card's content edge */
 .approval-more-label { font-size: var(--fs-1); }
 .approval-elsewhere { margin: 0; padding: var(--s-2) var(--s-3); font-size: var(--fs-1); color: var(--text-3); }
