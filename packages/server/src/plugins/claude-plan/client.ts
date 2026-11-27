@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import type { Effort } from '@boathouse/protocol'
-import { ConfigError, NeedsUnattendedModel, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
+import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
 import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
@@ -32,9 +32,9 @@ const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
 const SIGNED_OUT = 'Claude sign-in expired or missing. Go to Settings → Bots & Models → Providers → Sign in with Claude, then try again.'
 const OFF = 'Turn on Claude plan in Settings → Models first.'
-/** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
+/** Chats the owner is sitting at share one CLI process per session; everything else (routine, heartbeat, agent, voice...) gets its own so it never touches the owner's. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
-const UNATTENDED = "Your Claude plan only runs chats you're in."
+const keyOf = (req: { agentId?: string; sessionId?: string; source?: string }): string => `${req.agentId}\0${req.sessionId}${req.source && !ATTENDED.has(req.source) ? `\0${req.source}` : ''}`
 const MAX_LIVE = 4
 const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
@@ -535,7 +535,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const model = req.model
     const { stable, volatile } = splitSystem(req.system)
     const rkey = `${model}\0${req.effort}\0${sha(stable)}`
-    const key = `${req.agentId}\0${req.sessionId}`
+    const key = keyOf(req)
 
     const stop = sticky.get(key)
     if (stop) { sticky.delete(key); throw stop }
@@ -635,14 +635,12 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     }
   }
 
-  const gate = (source: string | undefined): void => {
+  const gate = (): void => {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (!source || !ATTENDED.has(source)) throw new NeedsUnattendedModel(UNATTENDED)
   }
 
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (req.source === 'routine' || req.source === 'heartbeat') throw new NeedsUnattendedModel(UNATTENDED)
     req.paid = { billing: 'subscription' }
     const env = cliEnv()
     const w = work(req.system)
@@ -706,13 +704,13 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   return {
     // toolChoice 'none' has no CLI flag; the loop's final-round note arrives in the tail and the model follows it.
     stream: async (req, h) => {
-      gate(req.source)
+      gate()
       req.paid = { billing: 'subscription' }
-      return lock(`${req.agentId}\0${req.sessionId}`, () => turn(req, h))
+      return lock(keyOf(req), () => turn(req, h))
     },
     review,
     prewarm,
-    runsUnattended: (_model, source) => deps.enabled() && ATTENDED.has(source), // must agree with gate()
+    runsUnattended: () => deps.enabled(), // must agree with gate()
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {
