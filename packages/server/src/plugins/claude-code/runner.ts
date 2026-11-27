@@ -185,10 +185,10 @@ export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, a
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
 /** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
-function beat(ctx: Ctx, s: Rec): void {
+function beat(ctx: Ctx, s: Rec, say?: string): void {
   const idle = s.state === 'waiting' || s.state === 'idle'
   const waiting = s.state === 'waiting'
-  const line = s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  const line = say ?? s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
   try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle, waiting }) } catch { /* not registered */ }
 }
 export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
@@ -346,7 +346,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     save(ctx, s)
   } else if (m.type === 'result') result(ctx, l, m)
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
-  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
+  beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
 }
 
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
