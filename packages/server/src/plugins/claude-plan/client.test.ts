@@ -370,34 +370,37 @@ test('9. tool continuation keeps one process even when earlier result content wa
 
 // 10 -----------------------------------------------------------------------------------------------------------------------------
 
-test('10. only attended sources run; everything else and a disabled backend are refused with no spawn', async () => {
-  const r = rig({ turns: [[T('hi')]] })
+test('10. every source runs on the plan; a disabled backend is refused with no spawn', async () => {
+  const sources = ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'voice', 'meetings'] as const
+  const r = rig({ turns: sources.map(() => [T('hi')]) })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', undefined, 'prewarm'] as const) {
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), (e) => e instanceof NeedsUnattendedModel && describeApiError(e).code === 'needs_unattended_model', String(source))
-    }
-    await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {}, source: 'routine' }), (e) => e instanceof NeedsUnattendedModel && describeApiError(e).code === 'needs_unattended_model')
+    for (const source of sources) assert.equal((await r.client.stream(req({ source }), handlers().h)).content.length, 1, source)
     r.state.enabled = false
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError)
-    await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), (e) => e instanceof ConfigError)
-    r.state.enabled = true
     await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {}, source: 'routine' }), (e) => e instanceof ConfigError)
-    assert.equal(r.of('start').length, 0, 'nothing was spawned')
-    const mm = await r.client.stream(req({ source: 'task' }), handlers().h)
-    assert.equal(mm.content.length, 1)
   } finally { r.cleanup() }
 })
 
-test('10. runsUnattended agrees with the gate: false wherever stream refuses, true only for attended sources', async () => {
-  const r = rig({ turns: [[T('hi')]] })
+test('10. a routine in the same chat session gets its own process; the owner chat process keeps serving its tail', async () => {
+  const r = rig({ turns: [[T('chat')], [T('routine')], [T('chat again')]] })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', 'prewarm', '']) {
-      assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), NeedsUnattendedModel, source)
-    }
-    for (const source of ['user', 'task', 'triage']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
+    const hist: Msg[] = [{ role: 'user', content: 'hi' }]
+    const m1 = await r.client.stream(req({ messages: hist, source: 'user' }), handlers().h)
+    await r.client.stream(req({ messages: [{ role: 'user', content: 'nightly' }], source: 'routine' }), handlers().h)
+    assert.equal(r.of('start').length, 2, 'the routine did not borrow the chat process')
+    hist.push({ role: 'assistant', content: m1.content as never }, { role: 'user', content: 'again' })
+    await r.client.stream(req({ messages: hist, source: 'user' }), handlers().h)
+    assert.equal(r.of('start').length, 2, 'the owner chat continued in its own process, not respawned')
+    assert.equal(r.of('sigint').length, 0)
+  } finally { r.cleanup() }
+})
+
+test('10. runsUnattended agrees with the gate: true for every source while enabled, false when disabled', async () => {
+  const r = rig({ turns: [] })
+  try {
+    for (const source of ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'voice', 'meetings', '']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
     r.state.enabled = false
-    for (const source of ['user', 'task', 'triage', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
+    for (const source of ['user', 'routine', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
     assert.equal(r.of('start').length, 0)
   } finally { r.cleanup() }
 })

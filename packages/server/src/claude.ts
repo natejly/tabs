@@ -3,7 +3,7 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import { NEEDS_UNATTENDED_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, attendedOnlyModel, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
 import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
@@ -332,6 +332,10 @@ function fallbackWorthy(e: unknown): boolean {
   if (OUT_OF_QUOTA.test(`${(e as any)?.code ?? ''} ${bodyType(e) ?? ''} ${(e as any)?.message ?? ''}`)) return false
   return isTransient(e) || isProviderRateLimit(e) || (e instanceof Anthropic.APIError && e.status === 429)
 }
+/** The Claude plan ran out under a turn nobody is watching: the one case a PlanStop may be answered by another model (attended chats stop and tell the owner). */
+const planLimitInBackground = (e: unknown, model: string, source: string): boolean => e instanceof PlanStop && e.code === 'plan_limit' && model.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(source)
+/** The owner's Background model (never the plan itself), else their fallback model. */
+const backgroundFallback = (s: Settings): string | undefined => (s.reviewerModel !== REVIEWER_MODEL && !attendedOnlyModel(s.reviewerModel) ? s.reviewerModel : s.fallbackModel)
 /** The fallback model for a failed request, or undefined when it should not be used: none set, same model, or it cannot do what the request needs (tools, images, PDFs, size). */
 function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefined {
   if (!fb || fb === req.model || normModel(fb) === normModel(req.model)) return undefined
@@ -406,7 +410,9 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
           if (delayMs === null) {
             if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
             // One more try on the owner's fallback model: transient failures only, before any output, never after a Stop. The fallback call never falls back again (it goes straight to the client).
-            const fb = req.signal?.aborted || (e as Error)?.name === 'AbortError' || ttftMs !== undefined || NO_FALLBACK_SOURCES.has(source) || !fallbackWorthy(e) ? undefined : fallbackFor(g.settings().fallbackModel, req)
+            const fb = req.signal?.aborted || (e as Error)?.name === 'AbortError' || ttftMs !== undefined || NO_FALLBACK_SOURCES.has(source) ? undefined
+              : planLimitInBackground(e, req.model, source) ? fallbackFor(backgroundFallback(g.settings()), req)
+              : !fallbackWorthy(e) ? undefined : fallbackFor(g.settings().fallbackModel, req)
             if (fb) {
               const fbReq: TurnRequest = { ...req, model: fb, paid: undefined }
               known = undefined

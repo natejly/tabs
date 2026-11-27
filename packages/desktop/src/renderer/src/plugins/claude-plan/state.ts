@@ -33,4 +33,4 @@ export function claudeState(st: ClaudePlanStatus): ClaudeState {
 
 export const CLAUDE_LOGIN = 'claude auth login'
 export const CLAUDE_INSTALL_URL = 'https://claude.com/claude-code'
-export const CLAUDE_LIMITS = "Routines, voice and background work can't use a Claude plan. They need a ChatGPT plan or an API key."
+export const CLAUDE_LIMITS = "Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits."
