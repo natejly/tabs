@@ -1,4 +1,4 @@
 import type { FC } from 'react'
-import { OpenCodeSettings } from './OpenCodeSettings'
+import { CodingEngine, OpenCodeSettings } from './OpenCodeSettings'
 
-export const settingsSections: Record<string, FC> = { engine: OpenCodeSettings }
+export const settingsSections: Record<string, FC> = { engine: OpenCodeSettings, 'coding-engine': CodingEngine }

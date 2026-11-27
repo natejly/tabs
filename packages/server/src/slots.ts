@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
 import { denyNonOwner } from './auth.js'
 import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
@@ -234,7 +235,7 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in Settings › Connections.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${SETTINGS_PATHS.engines}.`)
   }
 }
 
@@ -297,7 +298,7 @@ export class Slots {
     const av = all.filter((x) => this.available(slot, x.p, w))
     const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: 'Choose one in Settings › Connections' }
+    if (top.length > 1) return { reason: `Choose one in ${SETTINGS_PATHS.engines}` }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 

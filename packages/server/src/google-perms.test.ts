@@ -49,7 +49,7 @@ const FULL_SCOPES = [...LEGACY_SCOPES]
 test('gate: each level allows and refuses the right tools', async () => {
   const s = mk()
   const cases: [string, Perms, Record<string, unknown>, RegExp | null][] = [
-    ['gmail_search', P('off'), { query: 'x' }, /allows Off for Gmail; the owner can change it in Apps → Google Workspace/],
+    ['gmail_search', P('off'), { query: 'x' }, /allows Off for Gmail; the owner can change it in Settings > Connections > Google Workspace/],
     ['gmail_search', P('read'), { query: 'x' }, null],
     ['gmail_modify', P('read'), { ids: ['m'], archive: true }, /allows Read for Gmail/],
     ['gmail_modify', P('draft'), { ids: ['m'], archive: true }, null],
@@ -74,7 +74,7 @@ test('gate: legacy rows without perms keep Full; missing grant gives the grant-a
   s.put('a')
   await s.run('gmail_search', { query: 'x' })
   s.put('a', FULL_PERMS, { granted: ['openid'] })
-  await assert.rejects(s.run('gmail_search', { query: 'x' }), /has not been granted Read access to Gmail in Google yet.*grant access in Apps/)
+  await assert.rejects(s.run('gmail_search', { query: 'x' }), /has not been granted Read access to Gmail in Google yet.*grant access in Settings > Connections/)
   s.put('a', P('read'), { granted: ['https://www.googleapis.com/auth/gmail.readonly'] })
   await s.run('gmail_search', { query: 'x' })
   s.put('a', P('draft'), { granted: ['https://www.googleapis.com/auth/gmail.readonly'] })

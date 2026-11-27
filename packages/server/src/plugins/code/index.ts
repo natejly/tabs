@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -104,7 +105,7 @@ const execute: ToolDef = {
   describe,
   callsTools: true,
   when: (ctx) => ctx.settings.get().loop.codeMode,
-  whenNot: 'Code mode is turned off in Settings › Agent loop (Dev mode)',
+  whenNot: 'Code mode is turned off in ' + SETTINGS_PATHS.agentLoop,
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),

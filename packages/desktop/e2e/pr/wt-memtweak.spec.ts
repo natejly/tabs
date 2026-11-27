@@ -11,7 +11,7 @@ test('meeting cards, the background model and Memory are listed without Dev mode
 
   await openSettingsPage(page, 'General') // Appearance is the Look and feel card on General
   await expect(page.getByRole('radiogroup', { name: 'Theme' })).toBeVisible()
-  await openSettingsPage(page, 'Advanced') // Dev mode is on Advanced
+  await openSettingsPage(page, 'General') // Dev mode is on Advanced
   await page.getByRole('switch', { name: 'Dev mode' }).click()
   await expect(nav.getByRole('tab', { name: 'Memory & files', exact: true })).toHaveCount(0)
   await openSettingsPage(page, 'Engines & Macs') // the meeting cards are in the Meetings app detail, a built-in feature

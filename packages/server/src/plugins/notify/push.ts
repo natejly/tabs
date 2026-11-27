@@ -6,7 +6,7 @@ import { recordError } from '../../errors.js'
 import { redact } from '../../redact.js'
 import { stripNoReply } from '@boathouse/protocol'
 
-export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured'
+export type PushResult = 'sent' | 'failed' | 'limited' | 'unconfigured' | 'off'
 export const DEFAULT_SERVER = 'https://ntfy.sh'
 export const PUSH_TIMEOUT_MS = 5000
 export const PUSHES_PER_HOUR = 20
@@ -74,6 +74,7 @@ export async function post(server: string, topic: string, m0: { title?: string; 
 export async function push(ctx: Ctx, agentId: string, m: { title?: string; message: string; urgent?: boolean; click?: string; image?: Buffer; id?: string }): Promise<PushResult> {
   m = { ...m, message: stripNoReply(m.message) }
   if (!m.message) return 'sent' // nothing to say: NO_REPLY is never pushed
+  if (!ctx.settings.get().budget.ntfy) return 'off' // the Notifications switch (budget.ntfy): off means no phone push of any kind
   const c = config(ctx)
   if (!c) return 'unconfigured'
   const now = clock.now()

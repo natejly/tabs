@@ -46,7 +46,7 @@ test('both model pickers are on Models and persist; a Bot without its own model 
 
 test('search "background model" lands on Models', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('searchbox', { name: 'Search settings' }).fill('background model')
+  await page.getByRole('combobox', { name: 'Search settings' }).fill('background model')
   const first = page.getByRole('listbox', { name: 'Settings results' }).getByRole('option').first()
   await expect(first).toContainText('Models')
   await first.click()

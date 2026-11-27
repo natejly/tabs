@@ -25,8 +25,8 @@ export function DevicesPage() {
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
         {devices && devices.length === 0 && <EmptyState title="No devices yet" desc="Pair your phone to get Bots in your pocket." action={<Button onClick={() => document.getElementById('pair-a-phone')?.scrollIntoView({ block: 'start', behavior: 'smooth' })} variant="primary" size="sm">Pair a phone</Button>} />}
         {!devices && !err && <Spinner label="Loading…" />}
-        <ul className="plain">
-          {(devices ?? []).map((d) => {
+        {!!devices?.length && <ul className="plain">
+          {devices.map((d) => {
             const isBox = settings.agentBox ? settings.agentBox === d.id : d.kind === 'home'
             return (
               <li key={d.id} className="row gap-3">
@@ -50,7 +50,7 @@ export function DevicesPage() {
               </li>
             )
           })}
-        </ul>
+        </ul>}
       </Sec>
       <div id="pair-a-phone"><PairDevice /></div>
     </>

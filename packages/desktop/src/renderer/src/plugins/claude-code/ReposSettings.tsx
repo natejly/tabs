@@ -1,6 +1,6 @@
 import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { errText } from '../../api'
+import { api, errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
@@ -16,9 +16,22 @@ const AUTH: { value: CodeConfig['auth']; label: string }[] = [
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
 
+type NumField = { min: number; max: number; default: number }
+/** The server's own bounds and defaults for the limit fields (CODE_SETTINGS), so the inputs never offer what Save would reject. */
+function useLimitSchema(): Record<string, NumField> {
+  const [m, setM] = useState<Record<string, NumField>>({})
+  useEffect(() => {
+    let live = true
+    api.plugins().then((l) => { if (live) setM(Object.fromEntries((l.find((p) => p.id === 'claude-code')?.settings?.fields ?? []).flatMap((f) => (f.kind === 'number' ? [[f.key, f]] : [])))) }).catch(() => {})
+    return () => { live = false }
+  }, [])
+  return m
+}
+
 /** Repos, permissions and the app's global limits; one Save sends the whole config. */
 export function ReposSettings() {
   const dev = useDevMode()
+  const limits = useLimitSchema()
   const { agents } = useApp()
   const { config, reload } = useCodeConfig()
   const [draft, setDraft] = useState<CodeConfig | null>(null)
@@ -39,7 +52,7 @@ export function ReposSettings() {
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k] ?? (k === 'stallMin' ? 5 : k === 'turnCapMin' ? 120 : k === 'maxSessions' ? 3 : '')} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
+    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={(limits[k]?.min ?? 0) >= 1 ? 1 : 'any'} value={draft[k] ?? limits[k]?.default ?? ''} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
   )
   return (
     <div className="stack gap-4">
@@ -62,7 +75,7 @@ export function ReposSettings() {
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>
         {(dev || draft.interactive) && <Field label="Session terminal">
-          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Structured (rendered in the tab; Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (advanced)</option></select><span className="hint">{draft.interactive ? 'Claude Code runs as its real terminal app; open it from the task card\'s Log to watch and type. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; the task card\'s Log shows a text record.'}</span></>}
+          {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Structured (rendered in the tab; Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (Dev mode)</option></select><span className="hint">{draft.interactive ? 'Claude Code runs as its real terminal app; open it from the task card\'s Log to watch and type. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; the task card\'s Log shows a text record.'}</span></>}
         </Field>}
         <Field label="Codex tools">
           {(id) => <><select id={id} aria-label="Codex tools" value={draft.codexGlobalSetup ? 'global' : 'own'} onChange={(e) => { setOk(false); setDraft({ ...draft, codexGlobalSetup: e.target.value === 'global' }) }}><option value="own">Tabs only (no plugins, apps or MCP servers)</option><option value="global">Use my global Codex setup</option></select><span className="hint">Your own Codex plugins, apps and MCP servers can control apps on your Mac and are not covered by approval cards. Off by default; takes effect for new sessions.</span></>}
