@@ -200,23 +200,24 @@ test('rsvp sends the right status; refused for the organizer', async () => {
   s.cleanup()
 })
 
-test('tasks: card shows done rows, text lists open only; toggle refuses foreign ids and patches one row', async () => {
+// #1216: tasks_list asks Google for open tasks only (showCompleted=false), so completed ones neither show nor eat the cap.
+test('tasks: card and text list open only; toggle refuses foreign ids and patches one row', async () => {
   const s = await mk()
   const items = [{ id: 't1', title: 'Milk', status: 'needsAction' }, { id: 't2', title: 'Invoice', status: 'completed' }]
-  handler = (r) => (r.method === 'PATCH' ? { json: { id: 'x' } } : { json: { items } })
+  handler = (r) => (r.method === 'PATCH' ? { json: { id: 'x' } } : { json: { items: r.url.searchParams.get('showCompleted') === 'false' ? items.filter((k) => k.status !== 'completed') : items } })
   assert.deepEqual(JSON.parse(await s.run('tasks_list', {})), [{ id: 't1', title: 'Milk', status: 'needsAction' }])
-  assert.equal(calls.find((c) => c.url.pathname.endsWith('/tasks'))!.url.searchParams.get('showCompleted'), 'true')
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/tasks'))!.url.searchParams.get('showCompleted'), 'false')
   const card = s.cards('google.tasks')[0]!
-  assert.deepEqual((card.body as any).data.tasks.map((k: any) => k.done), [false, true])
+  assert.deepEqual((card.body as any).data.tasks.map((k: any) => k.done), [false])
   assert.equal((await s.act(card, 'toggle', { taskId: 'zzz', done: true })).status, 400)
-  assert.equal((await s.act(card, 'toggle', { taskId: 't2', done: false })).status, 200)
-  const p = calls.find((c) => c.method === 'PATCH')!
-  assert.deepEqual(p.body, { status: 'needsAction', completed: null })
-  assert.ok(p.url.pathname.endsWith('/tasks/t2'))
-  assert.deepEqual((s.state(card).data as any).tasks.map((k: any) => k.done), [false, false])
-  assert.equal(s.state(card).state, 'active')
+  assert.equal((await s.act(card, 'toggle', { taskId: 't2', done: false })).status, 400)
   assert.equal((await s.act(card, 'toggle', { taskId: 't1', done: true })).status, 200)
-  assert.deepEqual(calls.filter((c) => c.method === 'PATCH').at(-1)!.body, { status: 'completed' })
+  const p = calls.find((c) => c.method === 'PATCH')!
+  assert.deepEqual(p.body, { status: 'completed' })
+  assert.ok(p.url.pathname.endsWith('/tasks/t1'))
+  assert.deepEqual((s.state(card).data as any).tasks.map((k: any) => k.done), [true])
+  assert.equal((await s.act(card, 'toggle', { taskId: 't1', done: false })).status, 200)
+  assert.deepEqual(calls.filter((c) => c.method === 'PATCH').at(-1)!.body, { status: 'needsAction', completed: null })
   s.cleanup()
 })
 

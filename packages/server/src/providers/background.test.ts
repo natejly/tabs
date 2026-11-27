@@ -41,7 +41,10 @@ test('choices never include plan or OpenCode models, preselect the cheapest low 
     const ok = await backgroundChoices(m.ctx)
     assert.ok(ok.options.length > 2 && ok.options.every((o) => /^(anthropic|openai):/.test(o.id)))
     assert.ok(ok.suggested && ok.options.some((o) => o.id === ok.suggested))
+    // The Claude plan runs background work since bd70c88 (only OpenCode is attended-only), so it is never blocked, yet never offered (it does not pay by key).
     m.ctx.settings.put({ reviewerModel: 'claude-cli:claude-sonnet-5-5' } as never, 'owner')
+    assert.equal((await backgroundChoices(m.ctx)).blocked, false)
+    m.ctx.settings.put({ reviewerModel: 'opencode:some/model' } as never, 'owner')
     const info = await backgroundChoices(m.ctx)
     assert.equal(info.blocked, true)
     assert.ok(info.options.every((o) => !/^(claude-cli|opencode):/.test(o.id)))

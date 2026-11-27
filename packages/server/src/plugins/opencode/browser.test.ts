@@ -214,7 +214,7 @@ t('browser: our server is added to the running OpenCode; the call is ONE card, r
   assert.deepEqual(x.f.mcp.map((m) => m.name), ['boathouse'], 'only ours')
   assert.equal(br.gates(), 1, 'one owner card, not two')
   assert.deepEqual(x.f.replies.map((r) => r.decision), ['once'], 'only a one-time allow is ever answered')
-  assert.ok(x.f.ran.some((r) => /^mcp:ok:[\s\S]*Welcome/.test(r)), x.f.ran.join())
+  assert.ok(x.f.ran.some((r) => /^mcp:ok:[\s\S]*Loaded\. Call read_page/.test(r)), x.f.ran.join())
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: only in the request body that added the server; not in the server's environment, the transcript, the events, the stderr tail, the record, or any file
