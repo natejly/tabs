@@ -38,6 +38,7 @@ export function stepText(action: unknown, input: Record<string, unknown> = {}): 
     case 'tab_switch': return 'Switched tabs'
     case 'tabs_list': return 'Checked the open tabs'
     case 'handoff': return 'Waiting for you to finish signing in'
+    case 'request_login': return 'Asking to use your login'
     default: return 'Working in Chrome'
   }
 }
