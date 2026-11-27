@@ -115,6 +115,7 @@ test('OpenCode engine: pick it, run a session on the fake provider, see it in Co
   await shot(page, 'computer-sessions', theme)
 
   // A second session: the command is denied and never runs.
+  await showChat(page) // 900px: the Computer panel has the window, and the start card to approve is in the chat
   await send('oc-run-deny')
   await started('OpenCode deny')
   await expect.poll(async () => (await sessions()).find((s) => s.title === 'OpenCode deny')?.waiting?.toolName, { timeout: 60_000 }).toBe('Bash')
