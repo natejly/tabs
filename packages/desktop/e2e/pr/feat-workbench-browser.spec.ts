@@ -39,9 +39,9 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: false })
   { const a0 = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id); await call('PATCH', `/api/agents/${id}`, { plugins: (a0.plugins ?? []).filter((p: string) => p !== 'boathouse-browser') }) }
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.getByText('Browser is off')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/${size}-off-${theme}.png` })
 
@@ -92,7 +92,7 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
   await expect(page.locator('.bs-tab[data-kind="botweb"]')).toHaveCount(0)
   await expect.poll(async () => (await call('GET', '/api/boathouse-browser/status')).browsers[0]?.held ?? false, { timeout: 15_000 }).toBe(false)
   // The omnibox offers "Open in <Bot>'s browser" for a web address once the kind is registered, and it opens this tab.
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   const omni = page.getByRole('dialog', { name: 'Open anything' })
   await expect(omni).toBeVisible()
   await omni.getByRole('combobox').fill('http://93.184.216.34/quote')
@@ -103,9 +103,9 @@ test('Browser tab shell: Bot pages open as tabs, the always-asks card, steps', a
 })
 
 async function openTab(page: Page) {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
   await expect(page.locator('.palette')).toHaveCount(0)
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
 }
 /** A point on the shown page as a fraction of the picture (the frame fills the stage, contained). */

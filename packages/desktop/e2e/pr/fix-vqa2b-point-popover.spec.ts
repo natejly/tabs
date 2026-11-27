@@ -9,7 +9,7 @@ test('point popover keeps a margin inside the pane; version history stays inside
   script['ct-create'] = { match: 'make the canvas tools page', tool: 'canvas_create', input: { title: 'Offsite tasks', tsx: TSX } }
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await boot()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]') // a Main chat (#828) is open already: wait for this Bot's own composer
   await box.fill('make the canvas tools page'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()

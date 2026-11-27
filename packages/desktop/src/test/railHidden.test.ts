@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadRailHidden, nextRailStep, RAIL_HIDDEN_KEY, saveRailHidden } from '../renderer/src/lib/railHidden'
+import { loadRailHidden, RAIL_HIDDEN_KEY, saveRailHidden } from '../renderer/src/lib/railHidden'
 import { SHORTCUTS, CHEAT_SHEET } from '../renderer/src/lib/shortcuts'
 
 const mem = () => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) } }
@@ -18,9 +18,9 @@ test('Cmd+\\ is unique in the registry and listed in the cheat sheet', () => {
   assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k.split(' / ').includes('Mod \\'))))
 })
 
-test('Cmd+B toggles icons <-> hidden', () => {
-  assert.equal(nextRailStep(false), 'hidden')
-  assert.equal(nextRailStep(true), 'icons')
+test('Cmd+B is not bound: the sidebar has one chord', () => {
+  assert.equal(SHORTCUTS.sidebar, undefined)
+  assert.equal(CHEAT_SHEET.flatMap((g) => g.rows).filter(([k]) => k.split(' / ').includes('Mod B')).length, 0)
 })
 
 test('cheat sheet text shows chords as glyphs, never "Mod N"', async () => {

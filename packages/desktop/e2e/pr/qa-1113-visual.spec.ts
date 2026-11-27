@@ -17,7 +17,7 @@ test('visual capture', async ({ page, env, theme, size }) => {
       const tag = `${w}-${theme}`
       await setMainSize(env.app, page, w, 800)
       await page.locator('.rail').waitFor()
-      await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+      await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
       const box = page.getByRole('textbox', { name: 'Message' })
       await expect(box).toBeVisible()
       await page.screenshot({ path: `${OUT}/chat-${tag}.png` })
@@ -29,7 +29,7 @@ test('visual capture', async ({ page, env, theme, size }) => {
       await box.fill('a typed message that is long enough to see the composer at rest and typed')
       await page.screenshot({ path: `${OUT}/chat-typed-${tag}.png` })
       await box.fill('')
-      await page.keyboard.press('ControlOrMeta+n')
+      await page.keyboard.press('ControlOrMeta+k')
       await page.screenshot({ path: `${OUT}/cmdn-empty-${tag}.png` })
       await page.locator('.palette input').fill('>')
       await page.screenshot({ path: `${OUT}/cmdn-commands-${tag}.png` })

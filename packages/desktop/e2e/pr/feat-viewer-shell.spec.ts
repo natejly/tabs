@@ -204,7 +204,7 @@ test.describe('viewer shell', () => {
   })
 
   test('side pane: header wraps, Expand fills the main panel and Restore returns, Esc leaves expand', async ({ page, theme }) => {
-    await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
     await page.getByRole('button', { name: 'Library', exact: true }).first().click().catch(() => {})
     await page.waitForTimeout(500)
     await shot(page, theme, 'pane-files')

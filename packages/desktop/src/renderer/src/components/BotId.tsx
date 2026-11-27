@@ -38,7 +38,7 @@ export function BotChip({ agent, at, from, onClick }: { agent: Who; at?: boolean
 
 /**
  * Listbox of Bots (avatar, name, role) for an @mention popup. Arrow keys move, Enter picks, Escape closes.
- * `query` filters with the same ranking as the ⌘N box (name first, then role words). Pass `index`/`onIndexChange` to drive it from a text field.
+ * `query` filters with the same ranking as the ⌘K box (name first, then role words). Pass `index`/`onIndexChange` to drive it from a text field.
  */
 export function BotPicker({ agents, query = '', onPick, onClose, index, onIndexChange, autoFocus }: {
   agents: Agent[]

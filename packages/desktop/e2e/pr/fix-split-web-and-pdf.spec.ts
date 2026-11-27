@@ -83,8 +83,8 @@ test('split web tabs: the guest page tracks its pane through every layout change
   await mouseDrag('.chat-stage > .cs-body > .stage-divider', 150); await settle(page, 'stage divider narrower')
 
   // sidebar: ⌘B (icons <-> hidden) and the top-row toggle
-  await page.keyboard.press(`${MOD}+b`); await settle(page, 'sidebar toggled (⌘B)')
-  await page.keyboard.press(`${MOD}+b`); await settle(page, 'sidebar toggled back')
+  await page.keyboard.press(`${MOD}+Backslash`); await settle(page, 'sidebar toggled (⌘B)')
+  await page.keyboard.press(`${MOD}+Backslash`); await settle(page, 'sidebar toggled back')
   await page.getByRole('button', { name: /sidebar$/ }).first().click(); await settle(page, 'rail-reveal button')
   await page.getByRole('button', { name: /sidebar$/ }).first().click(); await settle(page, 'rail-reveal button again')
 
@@ -110,7 +110,7 @@ test('split web tabs: the guest page tracks its pane through every layout change
   // full-view chat sidebar (browse mode drawer), expanded
   await toggleFull(page); await settle(page, 'full again')
   const exp = page.getByTestId('chat-expand')
-  if (await exp.count()) { await page.keyboard.press(`${MOD}+j`); await page.waitForTimeout(400); await exp.click({ force: true }).catch(() => {}); await settle(page, 'chat sidebar expanded') }
+  if (await exp.count()) { await page.locator('.top-rail [data-testid="chat-identity"]').click(); await page.waitForTimeout(400); await exp.click({ force: true }).catch(() => {}); await settle(page, 'chat sidebar expanded') }
   await toggleFull(page); await settle(page, 'full view off')
 
   // window resize
@@ -172,7 +172,7 @@ test('split with a Bot tab: both guests track their panes through divider drags,
     const w0 = (await page.locator('.stage-item.split[data-slot="0"]').boundingBox())!.width
     await drag('.stage-half', -150); await bot('half divider')
     expect((await page.locator('.stage-item.split[data-slot="0"]').boundingBox())!.width, 'the divider followed the drag').toBeLessThan(w0 - 100)
-    await page.keyboard.press(`${MOD}+b`); await bot('sidebar'); await page.keyboard.press(`${MOD}+b`); await bot('sidebar back')
+    await page.keyboard.press(`${MOD}+Backslash`); await bot('sidebar'); await page.keyboard.press(`${MOD}+Backslash`); await bot('sidebar back')
     await toggleFull(page); await bot('full view')
     await toggleFull(page); await bot('full view off')
     await setMainSize(env.app, page, 1200, 800); await bot('window smaller'); await setMainSize(env.app, page, size.width, size.height); await bot('window back')

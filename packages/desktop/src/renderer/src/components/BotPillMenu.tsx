@@ -5,10 +5,10 @@ import { ChatIdentity, ChatMenuChevron, ContextMenu, CrewAvatar, type MenuItem }
 import { useChatItems } from './ChatMenu'
 import { CrewSettings } from './CrewSettings'
 
-type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail opens Details); the menu moves to the chevron, right-click and ArrowDown. */ onShow?(): void }
+type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu moves to the chevron, right-click and ArrowDown. */ onShow?(): void }
 
 /**
- * The chat's name as a button that opens its menu: Start fresh and Bot settings for a Bot (Details too where the name does not open it); Members and Crew settings for a crew.
+ * The chat's name as a button that opens its menu: Start fresh, Bot settings and Details for a Bot; Members and Crew settings for a crew.
  * Standalone (takes the selected Bot or crew), so any header can host it unchanged; the host restyles `.chat-id`.
  */
 export function BotPillMenu(p: Props) {
@@ -22,7 +22,7 @@ export function BotPillMenu(p: Props) {
 type Host = { at: { x: number; y: number } | null; toggle(r: DOMRect): void; close(): void }
 
 function BotPill({ agent, sessionId, label, status, onFresh, onShow, at, toggle, close }: Host & { onShow?(): void; agent: Agent; sessionId: string; label?: string; status?: AgentStatus; onFresh(): void }) {
-  const items = useChatItems(agent.id, sessionId, onFresh, !onShow)
+  const items = useChatItems(agent.id, sessionId, onFresh)
   return (
     <>
       <ChatIdentity agent={agent} status={status} label={label} open={!!at} onOpen={toggle} onShow={onShow} />
