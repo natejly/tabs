@@ -1,0 +1,34 @@
+{
+  "name": "one-running",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "off"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b1",
+        "name": "Sage",
+        "avatar": {
+          "color": "#6fa8dc",
+          "pattern": "stripes"
+        },
+        "state": "running",
+        "phrase": "Reading the web",
+        "startedAt": 1700000000000,
+        "endedAt": null,
+        "workers": 2,
+        "approvalId": null,
+        "approvals": 0
+      }
+    ]
+  },
+  "hoverStop": "b1"
+}
