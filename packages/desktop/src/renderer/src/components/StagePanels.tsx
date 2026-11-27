@@ -32,6 +32,7 @@ import { computerItem, itemFor, openItem, openPanel, type PanelName, type StageI
 import { useChatInfo, type ChatInfo } from '../lib/chatInfo'
 import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
 import { AddRoutine } from './AddRoutine'
+import { PluginPanels } from './PluginSurfaces'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
 
@@ -156,6 +157,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
         </section>
       )}
       {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0 && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
+      <PluginPanels slot="bot-details" agentId={agent.id} />
       <div ref={settingsRef}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></div>
     </>
   )
