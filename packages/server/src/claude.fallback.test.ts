@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { guardTiming, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
+import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
 import { setModelConfig } from './providers/registry.js'
 import { FakeClaude, makeCtx, text } from './testutil.js'
@@ -143,4 +144,23 @@ test('fallback through a real ctx: the chat gets one notice per turn, naming bot
     const turn = page.flatMap((e) => ((e.body as { turn?: { model: string; usd: number; priced: boolean } }).turn ? [(e.body as { turn: { model: string; usd: number; priced: boolean } }).turn] : []))
     assert.ok(turn.length > 0 && turn.every((t) => t.model === 'anthropic:claude-haiku-5-5' && t.priced && t.usd === (7 * 0.1 + 3 * 0.5) / 1e6), JSON.stringify(turn))
   } finally { cleanup() }
+})
+
+test('fallback: a Claude plan limit in a background run is answered by the Background model; attended chats and Automatic stop', async () => {
+  const plan = 'claude-cli:claude-sonnet-5-5'
+  const broken = { [plan]: () => new PlanStop('Claude plan limit reached.') }
+  const bg = rig({ broken, settings: { reviewerModel: 'openai:gpt-5-mini' } })
+  const m = await bg.c.stream(R({ model: plan, source: 'routine' }), H)
+  assert.deepEqual(bg.calls, [plan, 'openai:gpt-5-mini'])
+  assert.match(JSON.stringify(m.content), /from openai:gpt-5-mini/)
+  for (const source of ['user', 'task', 'triage']) {
+    const a = rig({ broken, settings: { reviewerModel: 'openai:gpt-5-mini' } })
+    await assert.rejects(a.c.stream(R({ model: plan, source: source as never }), H), PlanStop)
+    assert.deepEqual(a.calls, [plan], source)
+  }
+  const auto = rig({ broken, fallback: 'openai:gpt-5-mini', settings: { reviewerModel: 'anthropic:claude-haiku-5-5' } })
+  await auto.c.stream(R({ model: plan, source: 'heartbeat' }), H)
+  assert.deepEqual(auto.calls, [plan, 'openai:gpt-5-mini'], 'Automatic uses the owner fallback model')
+  const none = rig({ broken, fallback: '', settings: { reviewerModel: 'anthropic:claude-haiku-5-5' } })
+  await assert.rejects(none.c.stream(R({ model: plan, source: 'routine' }), H), PlanStop)
 })
