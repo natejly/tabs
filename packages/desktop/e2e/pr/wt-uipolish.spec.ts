@@ -6,11 +6,10 @@ const SETTINGS = 'M2.5 4h3.7M9.8 4h3.7M8 2.5v3M2.5 8h5.7M11.8 8h1.7M10 6.5v3M2.5
 
 test('the rail Settings button is a gear; the General tab keeps sliders', async ({ page }) => {
   const gear = page.getByRole('button', { name: 'Settings', exact: true })
-  // The rail draws the gear two-tone (DuoIcon, #1242): one filled path with a hole, no sliders rects or knob circles.
+  // The rail draws the gear as an outline (DuoIcon, #1242 then #1249): one stroked cog path and its hub circle, no slider rects.
   await expect(gear.locator('svg path')).toHaveCount(1)
-  await expect(gear.locator('svg path')).toHaveAttribute('fill-rule', 'evenodd')
+  await expect(gear.locator('svg circle')).toHaveCount(1)
   await expect(gear.locator('rect')).toHaveCount(0)
-  await expect(gear.locator('circle')).toHaveCount(0)
   await gear.click()
   await expect(page.getByRole('tab', { name: 'General' }).locator('path')).toHaveAttribute('d', SETTINGS)
   await openSettingsPage(page, 'General') // the Dev mode switch is on General

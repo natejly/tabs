@@ -68,18 +68,17 @@ test('no + new-tab button in the top rail; ⌘T opens a New tab', async ({ page 
   await openNewTab(page) // the helper uses ⌘T too
 })
 
-test('Settings is a gear; no New Bot button in the rail; the palette and Settings still create a Bot', async ({ page }) => {
+test('Settings is a gear; no New Bot button in the rail; the palette creates a Bot', async ({ page }) => {
   await expect(page.locator('.rail').getByRole('button', { name: 'New Bot', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail-nav button, .rail-nav .rail-tile').first()).toBeVisible()
-  await expect(page.locator('.rail').getByRole('button', { name: 'Settings', exact: true }).locator('svg path[fill-rule="evenodd"]')).toHaveCount(1) // the gear glyph
+  const gear = page.locator('.rail').getByRole('button', { name: 'Settings', exact: true })
+  await expect(gear.locator('svg path')).toHaveCount(1); await expect(gear.locator('svg circle')).toHaveCount(1) // the outline gear glyph: a cog path and its hub
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('New bot')
   await page.locator('.palette').getByRole('option', { name: /New bot/i }).first().click()
   await expect(page.getByRole('dialog', { name: /New Bot/ })).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: /New Bot/ })).toBeVisible()
+  // (Settings no longer carries a New Bot button since #1250: the palette is the way to a new Bot.)
 })
 
 test('Full: no top-left pill; the right chip is the selected Bot and opens the chat, also in native full screen', async ({ page, env, size }) => {

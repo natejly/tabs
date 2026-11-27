@@ -189,8 +189,8 @@ test('chat status pulses all use dot-pulse; the status text shimmer is the only 
 // PR fix/cards-needs-you: the one approval card (measured by e2e/pr/fix-cards-needs-you.spec.ts).
 const approvalCss = strip('components/entries/approval-fidelity.css')
 test('approval card: 720 wide, radius 12, 3px amber bar, 32px footer, neutral Approve, hints only on focus', () => {
-  assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: 12px/)
-  assert.match(approvalCss, /::before \{[^}]*width: 3px;[^}]*var\(--needs, var\(--warn\)\)/)
+  assert.match(approvalCss, /\.approval\.approval:not\(\.resolved\) \{[^}]*max-width: var\(--col-w, 720px\)[^}]*border-radius: var\(--radius-md\)/) // the radius token (12px), since the corner-following bar
+  assert.match(approvalCss, /linear-gradient\(var\(--needs, var\(--warn\)\), var\(--needs, var\(--warn\)\)\) left \/ 3px 100% no-repeat/) // the 3px bar is a gradient that follows the card's corner (#1249)
   assert.match(approvalCss, /\.approval-actions \.btn[^{]*\{ min-height: 32px; height: 32px;/)
   assert.match(approvalCss, /\.approval-actions \.btn\.primary[^{]*\{ order: 3; background: var\(--text\); border-color: var\(--text\); color: var\(--bg\)/)
   assert.doesNotMatch(approvalCss, /background: var\(--bot\)/)
