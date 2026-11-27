@@ -56,7 +56,7 @@ test('signed in: Use my Claude plan sends PUT, then Connected with the plan and 
   await openModels(page, true)
   const card = page.getByRole('group', { name: 'Claude plan' })
   await expect(card.getByRole('listitem')).toHaveCount(0)
-  await expect(card.getByText("Routines, voice and background work can't use a Claude plan. They need a ChatGPT plan or an API key.")).toBeVisible()
+  await expect(card.getByText("Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits.")).toBeVisible()
   await expect(card.getByRole('switch', { name: 'Keep a process ready' })).toHaveCount(0) // only once enabled
   await card.getByRole('button', { name: 'Use my Claude plan' }).click()
   await expect.poll(() => puts(page)).toEqual([{ enabled: true }])
