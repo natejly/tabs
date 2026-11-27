@@ -31,7 +31,7 @@ export function ClaudePlan() {
         <strong className="grow">Claude plan</strong>
         {s && <span className={`badge ${s.badge.cls}`.trim()}>{s.badge.text}</span>}
       </div>
-      <p className="hint">Use your Claude subscription. Works in chats you are in.</p>
+      <p className="hint">Use your Claude subscription for chats, routines and background work.</p>
       {!s && <Skeleton lines={1} />}
       {s && s.steps.length > 0 && (
         <ol className="hint" style={{ margin: 0, paddingLeft: 'var(--s-5)' }}>
@@ -41,7 +41,7 @@ export function ClaudePlan() {
       {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
       {s?.planLine && <p className="hint">{s.planLine}</p>}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
-      {s?.showLimits && <BackgroundModelFix lead="Routines and other background work run on your Background model instead." label="Background model for Claude plan Bots" />}
+      {s?.showLimits && <BackgroundModelFix lead="If your Claude plan runs out, routines and other background work fall back to your Background model." label="Background model for Claude plan Bots" />}
       {s && (
         <div className="row gap">
           {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">Check again</Button>}
