@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { ntfyNotifier } from './plugins/notify/push.js'
-import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
+import { APPROVAL_CHAT_LABEL, approvalTitle, ATTENDED_APPROVAL_TTL_MS, mcpToolLabel, SURFACE_TITLES, toolAction, UNATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Presentation, ApprovalResolution, ChatRule, ApprovalStrength, ApprovalStatus, AuthorizedBy, DecidedBy, EntryBody, Initiator, Mode, Surface } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import type { Block } from './claude.js'
@@ -29,7 +29,7 @@ export function deterministicIntent(toolName: string, input: Record<string, unkn
   if (typeof input.command === 'string' && input.command.trim()) return sanitizeText(commandIntent(input.command.trim()), 160)
   const f = [input.file_path, input.notebook_path, input.path].find((x) => typeof x === 'string' && x) as string | undefined
   if (f) return sanitizeText(`${/write|create/i.test(toolName) ? 'Write' : /read|view|open/i.test(toolName) ? 'Read' : /grep|glob|search|find|(^|[._])ls$/i.test(toolName) ? 'Search' : 'Edit'} ${base_(f)}`, 160) // a Grep over a folder is a search, not an edit
-  return sanitizeText(toolAction(toolName) ?? humanizeKey(toolName.replace(/^claude_code\./, '')), 160)
+  return sanitizeText(toolAction(toolName) ?? mcpToolLabel(toolName) ?? humanizeKey(toolName.replace(/^claude_code\./, '')), 160)
 }
 function commandIntent(cmd: string): string {
   const seg = cmd.split(/&&|;|\|\||\||\n/).map((x) => x.trim()).filter(Boolean)

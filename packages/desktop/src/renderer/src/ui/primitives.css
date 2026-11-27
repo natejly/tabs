@@ -96,7 +96,7 @@ html[data-input='key'] .ui-option[data-active] { outline: 2px solid var(--ui-foc
 .ui-combo input.ui-field:not(#ui)[aria-invalid='true'] { border-color: var(--bad); }
 .ui-combo input.ui-field:not(#ui):focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -1px; box-shadow: none; border-color: var(--control-border); }
 .ui-combo input.ui-field:not(#ui)::placeholder { color: var(--text-3); }
-.ui-listbox { min-width: 0; }
+.ui-listbox { min-width: 0; max-width: 360px; } /* the inline min-width (the trigger's) still wins for a wide trigger; a long option label truncates instead of widening the list across the window */
 .ui-option { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); height: 32px; padding: 0 var(--s-2); border-radius: var(--radius-sm); font-size: var(--t-13); line-height: 20px; cursor: pointer; }
 .ui-option[data-active] { background: var(--ui-hv); }
 .ui-option[aria-selected='true'] { font-weight: 500; }

@@ -1,6 +1,6 @@
 // How the timeline groups, folds and labels its rows (notices: THIRD_PARTY_NOTICES.md);
 // this is Boathouse's own implementation over its CodeEvent log.
-import type { CodeEvent } from '@boathouse/protocol'
+import { mcpToolLabel, type CodeEvent } from '@boathouse/protocol'
 import { buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'
 
@@ -89,10 +89,9 @@ const SEARCH = /^(Grep|Glob|LS|ls|find|search|ListDir|list_dir|grep|glob)$/
 const WEB = /^(WebFetch|WebSearch|web_search|web_fetch)$/i
 const READ = /^(Read|NotebookRead|read|view)$/
 
-/** The tool name of an MCP call as people say it: `mcp__github__create_issue` is "github: create issue". */
+/** The tool name of an MCP call as people say it (protocol mcpToolLabel): Tabs' session tools in plain verbs, `mcp__github__create_issue` as "Create issue (github)". */
 export function toolTitle(name: string): string {
-  const m = /^mcp__(.+?)__(.+)$/.exec(name)
-  return m ? `${m[1]!.replace(/[_-]+/g, ' ')}: ${m[2]!.replace(/[_-]+/g, ' ')}` : name
+  return mcpToolLabel(name) ?? name
 }
 
 function toneOf(r: ToolRow): Tone {
@@ -161,7 +160,8 @@ const name = (r: ToolRow): string => {
   const run = r.status === 'running'
   if (r.name === 'EnterWorktree') { const n = str(i.name) ?? (str(i.path) ? base(str(i.path)!) : undefined); return `${run ? 'Creating' : 'Created'} worktree${n ? ` ${n}` : ''}` }
   if (r.name === 'ExitWorktree') return run ? 'Leaving the worktree' : 'Left the worktree'
-  return `${run ? 'Using' : 'Used'} ${toolTitle(r.name)}`
+  const mcp = mcpToolLabel(r.name)
+  return mcp ?? `${run ? 'Using' : 'Used'} ${r.name}` // an MCP label is already a phrase ("Start a helper"); a plain tool id follows Using/Used
 }
 
 /** Notes the server writes around a gated call. Folded into the call's row; the audit log keeps them as events. */
