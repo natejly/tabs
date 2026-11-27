@@ -11,7 +11,8 @@ import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
 import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
-import { serverToken, serverUrl } from './server'
+import { remoteServer, serverToken, serverUrl } from './server'
+import { shareRefusal } from './remote'
 import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
@@ -132,6 +133,8 @@ const post = async (path: string, body: unknown): Promise<{ ok: boolean; json: a
 export async function webShare(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }> {
   const site = siteOfUrl(url)
   if (!site) return { ok: false, error: 'This page has no site to share a login for.' }
+  const refused = shareRefusal(remoteServer()?.url)
+  if (refused) return { ok: false, error: refused }
   const jar = cookiesForSite(await webSession().cookies.get({}), site)
   try {
     const r = await post('/api/chromeimport/web-share', { agentId, site, cookies: jar })

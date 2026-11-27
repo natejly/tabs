@@ -197,3 +197,29 @@ test('owner-input: only the owner-authenticated desktop socket can report it; ba
   assert.equal(softHeld(t.ctx, t.bot.id, 't8'), false)
   d.ws.close()
 })
+
+test('a second desktop replacing the first rejects the first one\'s pending calls at once, not at the call timeout', async () => {
+  const t = await mk()
+  const a = await t.dial({}, () => undefined) as { ws: WebSocket }
+  await settle()
+  const p = relayOf(t.ctx).call(t.bot.id, 'Target.getTargets')
+  const out = p.then(() => 'ok', (e: unknown) => (isRelayLost(e) ? 'lost' : 'other'))
+  await settle()
+  const b = await t.dial() as { ws: WebSocket }
+  const r = await Promise.race([out, settle(1000).then(() => 'hung')])
+  assert.equal(r, 'lost')
+  a.ws.close(); b.ws.close()
+})
+
+test('halted: Boathouse.releaseAll still reaches the desktop, every other call is refused', async () => {
+  const t = await mk()
+  const d = await t.dial() as { ws: WebSocket; seen: RelayRequest[] }
+  await settle()
+  t.ctx.settings.setHalted(true)
+  const relay = relayOf(t.ctx)
+  await assert.rejects(relay.call(t.bot.id, 'Target.getTargets'), /halted/)
+  await assert.rejects(relay.call(t.bot.id, 'Boathouse.takeTab'), /halted/)
+  await relay.call(t.bot.id, 'Boathouse.releaseAll')
+  assert.deepEqual(d.seen.map((r) => r.method), ['Boathouse.releaseAll'])
+  d.ws.close()
+})
