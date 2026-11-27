@@ -345,3 +345,10 @@ test('group: persists while a tab outside it is in front', () => {
   assert.deepEqual(back.split, ['file:1', 'file:2'])
   assert.equal(back.current, 'file:3')
 })
+
+test('saved owner web pages survive a load unchanged and are one list: no migration needed, ids never carried a Bot', () => {
+  const saved = { v: 3, items: [{ kind: 'web', ref: 'https://x.test/', botId: 'a', title: 'X' }, { kind: 'web', ref: 'https://x.test/', botId: 'b', title: 'X' }, { kind: 'web', ref: 'https://y.test/', botId: 'b', title: 'Y' }, { kind: 'botweb', ref: 'k1', botId: 'a', title: 'K' }], current: null, shown: false }
+  const s = sanitizeState(saved)
+  assert.deepEqual(s.items.map((i) => i.id), ['web:https://x.test/', 'web:https://y.test/', 'botweb:k1'], 'the same page opened from two Bots is one tab')
+}
+)
