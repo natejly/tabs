@@ -129,7 +129,7 @@ test('owner tab: prompt as a bar under the toolbar, Block and Allow are remember
   await expect(rowB.getByRole('combobox', { name: `Location for ${B}` })).toContainText('Allow')
   await shot('settings-rows')
   await rowB.getByRole('combobox', { name: `Location for ${B}` }).click()
-  await page.getByRole('option', { name: 'Ask' }).click()
+  await page.getByRole('option', { name: 'Ask', exact: true }).click()
   await expect(block.locator('.bset-site')).toHaveCount(1) // Ask deleted the only key of that site, so the row is gone
   await rowA.getByRole('combobox', { name: `Location for ${A}` }).click()
   await page.getByRole('option', { name: 'Allow' }).click()
