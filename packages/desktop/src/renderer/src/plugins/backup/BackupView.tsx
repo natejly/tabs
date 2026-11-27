@@ -1,4 +1,5 @@
 import type { AppRow } from '@boathouse/protocol'
+import { SettingRow } from '../../pages/settingRow'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
@@ -113,8 +114,8 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
     <Sec title="Backups" setting={setting}>
       <p className="hint desc">Encrypted, versioned copies of your Tabs data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <div className="stack">
-        <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />
+      <div className="stack gap-3">
+        <SettingRow label="Back up my data"><Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
         <Field label="Protect backups with">
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
             <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
