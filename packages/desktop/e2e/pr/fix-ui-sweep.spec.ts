@@ -139,8 +139,10 @@ test('tab menu: Hand to excludes the tab owner; address pill parts ellipsize', a
     const pill = await page.locator('.ab-shown > strong').first().evaluate((e) => getComputedStyle(e).textOverflow)
     expect(pill).toBe('ellipsis')
     await page.locator('.top-rail [role=tab]').last().click({ button: 'right' })
-    const items = await page.getByRole('menuitem').allTextContents()
-    expect(items.some((t) => /Bot 07/.test(t))).toBe(true)
+    const menu = page.getByRole('menu', { name: 'Tab menu' })
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('menuitem', { name: /Bot 07/ })).toHaveCount(1) // web-first: the list renders a beat after the click
+    const items = await menu.getByRole('menuitem').allTextContents()
     expect(items.some((t) => /^\s*Bot 06\s*$/.test(t)), items.join('|')).toBe(false)
     await page.keyboard.press('Escape')
   } finally { srv.close() }
