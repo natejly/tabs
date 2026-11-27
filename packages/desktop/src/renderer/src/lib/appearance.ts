@@ -1,4 +1,4 @@
-import { ACCENTS, BAD_FG, FRAME, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
+import { ACCENTS, BAD_FG, FRAME, STAGE, contrast, controlBorder, themeById, type Settings, type ThemeDef } from '@boathouse/protocol'
 
 type Look = Pick<Settings, 'fontFamily' | 'density' | 'accent' | 'radius' | 'chatWidth'>
 
@@ -27,7 +27,11 @@ export function themeVars(def: ThemeDef, accent?: Settings['accent']): Record<st
     v['--accent-fg'] = contrast(pref, a[0]) >= 4.5 ? pref : pref === INK ? WHITE : INK // the swatch must stay readable under its own label
   }
   v['--control-border'] = controlBorder(def.t)
-  v['--glass-rail-bg'] = FRAME[def.base] // the frame behind the inset panel
+  v['--glass-rail-bg'] = FRAME[def.id] ?? FRAME[def.base] // the frame behind the inset panel
+  if (def.base === 'dark') v['--bg-sunk'] = v['--glass-rail-bg'] // the rail and tab strip
+  if (def.id === 'midnight') { v['--frame-tint'] = '100%'; v['--rail-glass-bg'] = v['--glass-rail-bg'] } // T3's sidebar and title area are solid black: no vibrancy show-through
+  const st = STAGE[def.id]
+  if (st) [v['--stage-bg'], v['--stage-surface'], v['--stage-surface-2'], v['--stage-surface-hover']] = st
   // Selected rows: a neutral 7% overlay (white on dark, black on light), or the picked accent at 9% (light enough that status/text3 keep 4.5:1 on it, themes.test.ts)
   v['--accent-soft'] = a ? mix(v['--accent'], 9) : def.base === 'dark' ? 'rgba(255, 255, 255, 0.07)' : 'rgba(0, 0, 0, 0.07)'
   for (const k of ['ok', 'warn', 'bad', 'info']) v[`--${k}-soft`] = mix(def.t[k as 'ok'], 9)
@@ -48,7 +52,7 @@ export function appearanceVars(s: Partial<Look>, def: ThemeDef): Record<string, 
   return v
 }
 
-/** What <html> gets for a theme setting: data-theme is the light/dark base, id the exact theme (the same two values now). */
+/** What <html> gets for a theme setting: data-theme is the light/dark base (so every dark rule covers Midnight), id (data-theme-id) the exact theme. */
 export function themeAttrs(theme: Settings['theme']): { theme: 'dark' | 'light'; id: string } {
   const def = themeById(theme)
   return { theme: def.base, id: def.id }
