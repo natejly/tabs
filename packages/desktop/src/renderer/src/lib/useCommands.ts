@@ -56,7 +56,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     if (plugins.enabled.includes('voice')) add('voice', 'Hands-free voice', 'talk')
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
-    add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}\\` })
+    add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}B` })
     add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide', shortcut: `${MOD}I` })
     add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: `${MOD}${ALT}1` })
     add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: `${MOD}${ALT}2` })

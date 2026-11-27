@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import type { Agent, AgentStatus, Crew } from '@boathouse/protocol'
 import { openPanel } from '../lib/stage'
-import { ChatIdentity, ChatMenuChevron, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
+import { ChatIdentity, ContextMenu, CrewAvatar, type MenuItem } from '../ui'
 import { useChatItems } from './ChatMenu'
 import { CrewSettings } from './CrewSettings'
 
-type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu moves to the chevron, right-click and ArrowDown. */ onShow?(): void }
+type Props = { agent?: Agent; crew?: Crew; members?: Agent[]; sessionId?: string; label?: string; status?: AgentStatus; onFresh?(): void; /** Click does this (the rail: Details, or the chat in Full); the menu is on right-click and ArrowDown. */ onShow?(): void }
 
 /**
  * The chat's name as a button that opens its menu: Start fresh, Bot settings and Details for a Bot; Members and Crew settings for a crew.
@@ -46,7 +46,6 @@ function CrewPill({ crew, members, onShow, at, toggle, close }: Host & { onShow?
         <span className="chat-id-name truncate">{crew.name}</span>
         <span className="chat-id-sub">{count}</span>
       </button>
-      {onShow && <ChatMenuChevron open={!!at} onOpen={toggle} />}
       {at && <ContextMenu x={at.x} y={at.y} items={items} onClose={close} />}
       {settings && <CrewSettings id={crew.id} onClose={() => setSettings(false)} />}
     </>

@@ -18,9 +18,9 @@ test('Cmd+\\ is unique in the registry and listed in the cheat sheet', () => {
   assert.ok(CHEAT_SHEET.some((g) => g.rows.some(([k]) => k.split(' / ').includes('Mod \\'))))
 })
 
-test('Cmd+B is not bound: the sidebar has one chord', () => {
-  assert.equal(SHORTCUTS.sidebar, undefined)
-  assert.equal(CHEAT_SHEET.flatMap((g) => g.rows).filter(([k]) => k.split(' / ').includes('Mod B')).length, 0)
+test('Cmd+B toggles the sidebar (Cmd+\\ is the alias): one registry entry each, one cheat-sheet row', () => {
+  assert.deepEqual(SHORTCUTS.sidebar, { key: 'B' })
+  assert.equal(CHEAT_SHEET.flatMap((g) => g.rows).filter(([k]) => k.split(' / ').includes('Mod B')).length, 1)
 })
 
 test('cheat sheet text shows chords as glyphs, never "Mod N"', async () => {

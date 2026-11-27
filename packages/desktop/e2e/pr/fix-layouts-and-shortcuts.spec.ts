@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { currentLayout, gotoUrl, layoutButton } from '../stage'
+import { currentLayout, gotoUrl } from '../stage'
 
 // One window layout (Chat only, Split, Full) for every Bot, set by ⌘⌥1/2/3 (also from a focused web page); the Bot name opens the chat in Full; ⌘W on the last tab goes to Chat only and never switches
 // Bots; ⌘⇧T reopens a closed tab; Ctrl+Tab steps through the tabs in strip order; a narrow window stays narrow when it enters Full. Local fixture pages only.
@@ -57,7 +57,7 @@ test('Full: the Bot name opens the chat; no Chat tab, right-edge tile, × or ⌘
   await expect(bots(page).first()).toBeVisible()
   for (const gone of ['chat-tab', 'full-pill', 'full-dock']) await expect(page.getByTestId(gone)).toHaveCount(0)
   await expect(page.locator('.top-rail .tr-close')).toHaveCount(0)
-  await expect(layoutButton(page)).not.toHaveAttribute('data-shortcut', /.+/)
+  await expect(page.locator('.top-rail .tr-layout').first()).not.toHaveAttribute('data-shortcut', /.+/)
   const win = page.locator('.cs-chat.strip.drawer .cs-chat-in')
   await expect(win).toHaveCount(0)
   await page.locator('.top-rail [data-testid="chat-identity"]').click() // the Bot name
@@ -69,14 +69,14 @@ test('Full: the Bot name opens the chat; no Chat tab, right-edge tile, × or ⌘
   await page.keyboard.press(`${MOD}+j`); await page.keyboard.press(`${MOD}+Alt+b`)
   await expect(win).toHaveCount(0)
   // Details stays one step away: the pill's menu, and ⌘⇧I
-  await page.locator('.top-rail .chat-id-chev').click()
+  await page.locator('.top-rail .chat-id').first().click({ button: 'right' })
   await expect(page.getByRole('menuitem', { name: 'Details' })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.keyboard.press(`${MOD}+Shift+i`)
   await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
 })
 
-test('⌘⌥1 Chat only, ⌘⌥2 Split, ⌘⌥3 Full: from the chat and with a web page focused; the menu shows the keys', async ({ page, env, size: vp }) => {
+test('⌘⌥1 Chat only, ⌘⌥2 Split, ⌘⌥3 Full: from the chat and with a web page focused; the tooltips show the keys', async ({ page, env, size: vp }) => {
   test.skip(vp.width < 1000, 'Split exists only in a wide window')
   await openWeb(page, '/')
   const id = await guestId(env, `${base}/`)
@@ -88,15 +88,13 @@ test('⌘⌥1 Chat only, ⌘⌥2 Split, ⌘⌥3 Full: from the chat and with a w
   }
   await app(page)
   for (const [k, want] of layouts) { await page.keyboard.press(`${MOD}+Alt+${k}`); await expect.poll(() => currentLayout(page), { message: `⌘⌥${k}` }).toBe(want) }
-  // the layout menu: real rows with their keys, Chat only (not "Hide panel"), a live cycle row
-  await layoutButton(page).click()
-  const menu = page.getByRole('menu', { name: 'Layout' })
-  const mod = process.platform === 'darwin' ? '⌘⇧' : 'Ctrl+Shift+', alt = process.platform === 'darwin' ? '⌘⌥' : 'Ctrl+Alt+'
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Chat only/ })).toContainText(`${alt}1`)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Split/ })).toContainText(`${alt}2`)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /^Full/ })).toContainText(`${alt}3`)
-  await expect(menu.getByRole('menuitem', { name: /^Cycle layouts/ })).toBeEnabled()
-  await expect(menu.getByRole('menuitem', { name: /^Cycle layouts/ })).toContainText(`${mod}B`)
+  // the two buttons for the layouts you are not in: tooltips with the name and the key
+  const alt = process.platform === 'darwin' ? '⌘⌥' : 'Ctrl+Alt+'
+  await expect(page.locator('.top-rail .tr-layout')).toHaveCount(2)
+  for (const [l, name, k] of [['hidden', 'Chat only', '1'], ['full', 'Full', '3']]) {
+    await page.locator(`.top-rail .tr-layout[data-layout-btn="${l}"]`).hover()
+    await expect(page.getByRole('tooltip')).toContainText(`${name}`); await expect(page.getByRole('tooltip')).toContainText(`${alt}${k}`)
+  }
   await expect(page.getByText(/^Hide panel/)).toHaveCount(0)
   await page.keyboard.press('Escape')
   // ⌘⇧B still cycles; ⌘I toggles between Chat only and the layout you had
@@ -229,7 +227,7 @@ test('⌘[ and ⌘] are Back and Forward in a web tab, also with the page focuse
   await expect(page.getByTestId('newtab')).toBeVisible()
 })
 
-test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I Details, ⌘⇧E the Library tab, ⌘⇧C a coding session, ⌘⌥⇧D Dev mode; ⌘B is unbound', async ({ page, size: vp }) => {
+test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I Details, ⌘⇧E the Library tab, ⌘⇧C a coding session, ⌘⌥⇧D Dev mode; ⌘B hides the sidebar', async ({ page, size: vp }) => {
   test.skip(vp.width < 1000, 'wide layouts')
   await app(page)
   await page.keyboard.press(`${MOD}+n`)
@@ -239,10 +237,10 @@ test('the other keys: ⌘N is a New tab, ⌘K the palette, ⌘F nothing; ⌘⇧I
   await page.keyboard.press('Escape')
   await page.keyboard.press(`${MOD}+f`)
   await expect(page.getByRole('dialog', { name: 'Open anything' })).toHaveCount(0)
-  const rail0 = (await railBox(page))!.width
   await page.keyboard.press(`${MOD}+b`)
-  await page.waitForTimeout(300)
-  expect(Math.abs((await railBox(page))!.width - rail0)).toBeLessThan(2) // ⌘B no longer hides the sidebar
+  await expect(html(page)).toHaveAttribute('data-rail-hidden', /.*/) // ⌘B hides the sidebar again
+  await page.keyboard.press(`${MOD}+b`)
+  await expect(html(page)).not.toHaveAttribute('data-rail-hidden', /.*/)
   await page.keyboard.press(`${MOD}+Shift+i`)
   await expect(page.locator('.bs-tab', { hasText: 'Details' })).toBeVisible()
   await page.keyboard.press(`${MOD}+Shift+e`)
