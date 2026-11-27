@@ -1,6 +1,6 @@
 import { attendedOnlyModel, type BackgroundModelInfo } from '@boathouse/protocol'
 
-/** The Background model picker's groups with the models that only run chats you watch (Claude plan, OpenCode) taken out; empty groups go too. */
+/** The Background model picker's groups with the models that only run chats you watch (OpenCode) taken out; empty groups go too. */
 export function backgroundGroups<O extends { id: string }>(groups: readonly { label: string; options: readonly O[] }[]): { label: string; options: O[] }[] {
   return groups.map((g) => ({ ...g, options: g.options.filter((o) => !attendedOnlyModel(o.id)) })).filter((g) => g.options.length)
 }
