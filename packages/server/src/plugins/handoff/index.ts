@@ -32,12 +32,9 @@ const planOf = (ctx: Ctx, turn: TurnState): PlanItem[] => {
   return e?.body.kind === 'plan' ? e.body.todos : []
 }
 
-/** A turn's deliverables: the files its `deliver` calls handed over. */
-const delivered = (entries: ReturnType<typeof since>): HandoffFile[] => {
-  const seen = new Map<string, HandoffFile>()
-  for (const e of entries) if (e.body.kind === 'widget' && (e.body.type === 'files.delivered' || e.body.type === 'computer.delivered')) for (const f of ((e.body.data as { files?: HandoffFile[] }).files ?? [])) seen.set(f.id, f)
-  return [...seen.values()]
-}
+/** The turn posted an ask_owner card: the card is the question, and a "Needs you: your answer" card beside it would repeat it. */
+const ASK_CARDS = new Set(['core.questions', 'core.choice', 'core.confirm'])
+const postedAsk = (entries: ReturnType<typeof since>): boolean => entries.some((e) => e.body.kind === 'widget' && ASK_CARDS.has(e.body.type))
 
 const handoff: PluginManifest = {
   id: 'handoff',
@@ -91,14 +88,14 @@ const handoff: PluginManifest = {
   async turnEnd(ctx, t, turn, { startedAt, outcome, outcomeReasons }) {
     if (!outcome) return
     const entries = since(ctx, t, startedAt)
-    const files = delivered(entries)
+    const files: HandoffFile[] = [] // delivered files already show their own card (files.delivered); listing them again was a second card
     // The chat's earlier card: an Approve-and-resume continuation updates it; any other new card closes what is still open.
     const cards = ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e): e is WidgetEntry => e.body.kind === 'widget' && e.body.type === TYPE).sort((a, b) => a.createdAt - b.createdAt)
     const last = cards.at(-1)
     const prev = last && (last.body.data as HandoffData).resuming ? last : undefined
-    if (!files.length && !prev && outcome !== 'blocked') return // only files to open or something that needs the owner earns a card
+    if (!files.length && !prev && outcome !== 'blocked') return // only something that needs the owner earns a card
     const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: approvalTitle({ title: e.body.presentation?.title || e.body.title, toolName: e.body.toolName, surface: e.body.surface }, t.agent.name), by: e.body.decidedBy }] : []))
-    const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, asks })
+    const data = buildHandoff({ outcome, reasons: (outcomeReasons ?? []).filter((r) => r !== 'question' || !postedAsk(entries)), files, asks })
     if (!files.length && !prev && !data.needs.length) return // a denial the owner made needs no card
     let entryId: string
     if (prev) {

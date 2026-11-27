@@ -20,11 +20,18 @@ export class Pairing {
 
   /** Burns the code on success and after 3 wrong guesses. */
   complete(code: string): 'ok' | 'expired' | 'wrong' {
+    const r = this.check(code)
+    if (r === 'ok') this.cur = undefined
+    return r
+  }
+
+  /** Same answer and attempt counting as `complete`, but a right code is not spent: lets the caller refuse for another reason first. */
+  check(code: string): 'ok' | 'expired' | 'wrong' {
     const c = this.cur
     if (!c) return 'wrong'
     if (this.now() > c.expiresAt) return (this.cur = undefined), 'expired'
     const a = Buffer.from(code), b = Buffer.from(c.code)
-    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return (this.cur = undefined), 'ok'
+    if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok'
     if (++c.wrong >= MAX_WRONG) this.cur = undefined
     return 'wrong'
   }

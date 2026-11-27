@@ -25,6 +25,7 @@ test('seq is per-agent monotonic; updates bump updatedSeq but not seq', () => {
   // replay: only entries touched after `since`
   assert.deepEqual(tx.since(2, 'a').map((e) => e.entryId), [a2.entryId])
   assert.deepEqual(tx.since(0).map((e) => e.entryId), [a1.entryId, b1.entryId, a2.entryId])
+  assert.equal(tx.replay(0).truncated, false)
   // paging: newest last, `before` is exclusive
   assert.deepEqual(tx.page('a').map((e) => e.seq), [1, 2])
   assert.deepEqual(tx.page('a', 2).map((e) => e.seq), [1])
@@ -127,4 +128,18 @@ test('messages.trim keeps the last N turns; 0 clears the session instead of thro
   assert.equal(msgs.load('s').length, 4)
   assert.doesNotThrow(() => msgs.trim('s', 0))
   assert.deepEqual(msgs.load('s'), [])
+})
+
+test('since: flags truncation once matches exceed the replay cap, and keeps the newest rows', () => {
+  const tx = new Transcript(openDb(':memory:'), new Hub())
+  for (let i = 0; i < 1000; i++) tx.add('a', 's', { kind: 'notice', text: String(i) })
+  assert.equal(tx.replay(0, 'a').truncated, false) // exactly the cap: nothing lost
+  tx.add('a', 's', { kind: 'notice', text: 'last' })
+  const r = tx.replay(0, 'a')
+  assert.equal(r.truncated, true)
+  assert.equal(r.entries.length, 1000)
+  assert.equal((r.entries.at(-1)!.body as { text: string }).text, 'last')
+  assert.equal(tx.replay(1, 'a').truncated, false) // 1000 rows after seq 1 fit
+  for (let i = 0; i < 201; i++) tx.add('b', 's', { kind: 'notice', text: 'x' })
+  assert.equal(tx.replay(1000).truncated, true) // global replay cap is 200
 })

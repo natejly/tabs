@@ -1,5 +1,6 @@
 import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
 import { z } from 'zod'
+import { denyNonApp } from '../../auth.js'
 import { HttpError, uid } from '../../util.js'
 import { diskFiles } from '../files/disk.js'
 import { files, purgeFile } from '../files/tools.js'
@@ -111,6 +112,7 @@ const plugin: PluginManifest = {
     })
 
     app.delete('/api/crews/:id', (c) => {
+      if (c.req.query('files') === 'delete') { const no = denyNonApp(c); if (no) return no } // purges the crew's files for good
       const s = crew(c.req.param('id'))
       // Ungroup (default) keeps the crew's files: they move to the main Bot, else the first member Bot. Only ?files=delete deletes them.
       let deletedFiles = 0, movedFiles = 0

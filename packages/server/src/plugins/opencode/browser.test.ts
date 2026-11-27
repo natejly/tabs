@@ -214,7 +214,7 @@ t('browser: our server is added to the running OpenCode; the call is ONE card, r
   assert.deepEqual(x.f.mcp.map((m) => m.name), ['boathouse'], 'only ours')
   assert.equal(br.gates(), 1, 'one owner card, not two')
   assert.deepEqual(x.f.replies.map((r) => r.decision), ['once'], 'only a one-time allow is ever answered')
-  assert.ok(x.f.ran.some((r) => /^mcp:ok:[\s\S]*Welcome/.test(r)), x.f.ran.join())
+  assert.ok(x.f.ran.some((r) => /^mcp:ok:[\s\S]*Loaded\. Call read_page/.test(r)), x.f.ran.join())
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: only in the request body that added the server; not in the server's environment, the transcript, the events, the stderr tail, the record, or any file
@@ -277,13 +277,13 @@ t('browser: a server that reports failed is not ours either', async (x) => {
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 }, { status: 'failed' })
 
-t('browser: with no live host (browser off for the Bot) nothing is added and the call is the normal card', async (x) => {
+t('browser: with the browser off for the Bot only the orchestration host is added and the browser call is the normal card', async (x) => {
   const br = browser(x)
   x.ctx.agents.update(x.agentId, { plugins: (x.ctx.agents.get(x.agentId)!.plugins ?? []).filter((p) => p !== B.ID) })
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
   await x.approve(id, false)
   await idle(x, id)
-  assert.equal(x.f.puts, 0)
+  assert.equal(x.f.puts, 1) // the host with the orchestration tools (delegate.ts)
   assert.deepEqual(x.f.replies.map((r) => r.decision), ['reject'])
   assert.ok(!br.log.some((e) => e.startsWith('Page.navigate')))
 })

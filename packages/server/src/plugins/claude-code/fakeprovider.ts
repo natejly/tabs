@@ -53,6 +53,16 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           }
         } catch (e) { push(say(`Fake browse failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const del = /^delegate (.+)/is.exec(t.trim()) // e2e: "delegate <brief>" starts a helper over the session's own MCP server (permission check first, as the engine would)
+      if (del && srv && options?.canUseTool) {
+        const ok = await options.canUseTool('mcp__boathouse__delegate_task', { task: del[1] }, { signal: options.abortController!.signal, toolUseID: 'fake-delegate' } as never)
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: 'delegate_task', arguments: { task: del[1], title: 'Fake helper' } })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join('\n') : 'not allowed'
+          push(say(`Fake delegate: ${r.split('\n')[0]!.slice(0, 160)}`))
+        } catch (e) { push(say(`Fake delegate failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
+      }
       if (!/needs approval/i.test(t)) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)

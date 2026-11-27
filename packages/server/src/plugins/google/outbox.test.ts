@@ -53,3 +53,11 @@ test('a failing boot sweep tells the owner instead of vanishing', async () => {
   await new Promise((r) => setTimeout(r, 20))
   assert.ok(ctx.inbox.get('google:boot-sweep'))
 })
+
+test('a held email shows its one outbox card, not a second "Email about to send" notice', async () => {
+  accounts(ctx).put({ ...accounts(ctx).get('main')!, holdSeconds: 90 })
+  await send()
+  const cards = ctx.tx.page(ctx.agents.ensureMain().id, undefined, 100).filter((e) => e.body.kind === 'widget' || e.body.kind === 'outbox')
+  assert.deepEqual(cards.map((e) => e.body.kind), ['outbox'])
+  assert.equal(ctx.inbox.list().length, 0)
+})

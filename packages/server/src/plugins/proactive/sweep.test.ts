@@ -27,6 +27,7 @@ const run = async (fn: (c: { ctx: Ctx; set(s: Signal[]): void; cal(s: Signal[]):
   sources.gmail = async () => signals
   sources.calendar = async () => cals
   sources.gtasks = async () => []
+  sources.readable = () => true // these tests fake the collectors, so an account is assumed
   const main = ctx.agents.ensureMain()
   ctx.agents.update(main.id, { proactivity: { ...proactivityOf(ctx.agents.get(main.id)!), activeHours: null } })
   try { await fn({ ctx, set: (s) => { signals = s }, cal: (s) => { cals = s }, main: main.id }) } finally { Object.assign(sources, real); cleanup() }
@@ -249,4 +250,22 @@ test('dropConflicts deletes stored conflict cards and retracts the open ones, le
     assert.ok(nudges(ctx).get(keep.id))
     assert.ok(ctx.inbox.get(keep.id))
   })
+})
+
+test('nothing connected: the sweep neither becomes due nor reads, and stamps nothing', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    let reads = 0
+    const real = { ...sources }
+    sources.gmail = async () => (reads++, [])
+    sources.calendar = async () => (reads++, [])
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { proactivity: { ...proactivityOf(ctx.agents.get(main.id)!), activeHours: null } })
+    assert.equal(sweepDue(ctx, NOW), false)
+    assert.equal(await runSweep(ctx, NOW), 0)
+    assert.equal(reads, 0)
+    assert.equal(kvGet(ctx.db, 'proactive:lastSweep'), undefined)
+    Object.assign(sources, real)
+  } finally { cleanup() }
 })

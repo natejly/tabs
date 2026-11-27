@@ -257,11 +257,12 @@ test('retention: prune keeps 90 days of turns and runs', () => {
   } finally { r.cleanup() }
 })
 
-test('weekly: Monday 08:00 saves one report file and one Inbox item, once, never before install; on demand saves a file too', async () => {
+test('weekly: Monday 08:00 saves one report file and one file card (no second notice), once, never before install; on demand saves a file too', async () => {
   const r = rig([[text('hi')]])
   try {
     const mon9 = new Date(2026, 10, 9, 9, 0) // a Monday
     kvSet(r.ctx.db, 'insight.installedAt', String(new Date(2026, 10, 1).getTime()))
+    for (const [i, d] of [1, 8, 15, 22].entries()) turnsOf(r.ctx).put(turn(i, { endedAt: new Date(2026, 10, d, 12).getTime() })) // a working turn in each week
     assert.equal(await weekly(r.ctx, new Date(2026, 10, 9, 7, 59)), true) // the Monday before: 2 Nov 08:00 is after install
     assert.equal(await weekly(r.ctx, new Date(2026, 10, 9, 7, 59)), false) // once
     assert.equal(await weekly(r.ctx, mon9), true) // now the 9th is due
@@ -272,10 +273,7 @@ test('weekly: Monday 08:00 saves one report file and one Inbox item, once, never
     kvSet(r.ctx.db, 'insight.lastReport', '')
     assert.equal(await weekly(r.ctx, new Date(2026, 10, 22, 12, 0)), false) // Monday the 16th is before this install
     assert.equal(await weekly(r.ctx, new Date(2026, 10, 23, 12, 0)), true)
-    const items = r.ctx.inbox.list().filter((i) => i.title === 'Weekly friction report')
-    assert.equal(items.length, 4)
-    assert.equal(new Set(items.map((i) => i.id)).size, 4)
-    assert.match(items[0]!.href, /^chat\/[^?]+\?entry=/)
+    assert.equal(r.ctx.inbox.list().filter((i) => i.title === 'Weekly friction report').length, 0) // the file card is the only card
     const files = (await r.call('GET', `/api/files?agentId=${r.main.id}`)).body as { name: string }[]
     assert.equal(files.filter((f) => f.name.includes('friction-')).length, 4)
     const od = await r.call('POST', '/api/insight/report', { days: 7 })
@@ -318,4 +316,14 @@ test('errorReason keeps the failure and drops what was typed', () => {
   assert.equal(errorReason('HTTP 500 from https://api.x.com/v1/q?key=abc#frag'), 'HTTP 500 from https://api.x.com')
   assert.equal(errorReason("\n  Timeout after 30000 ms reading '/Users/a/b.txt'"), 'Timeout after # ms reading "…"')
   assert.equal(errorReason('x'.repeat(300)).length, 100)
+})
+
+test('weekly: a week with no turns posts nothing (no file, no card) and is not retried', async () => {
+  const r = rig([[text('hi')]])
+  try {
+    kvSet(r.ctx.db, 'insight.installedAt', String(new Date(2026, 10, 1).getTime()))
+    assert.equal(await weekly(r.ctx, new Date(2026, 10, 9, 9)), false)
+    assert.equal(r.ctx.tx.page(r.main.id, undefined, 100).filter((e) => e.body.kind === 'artifact' || e.body.kind === 'widget').length, 0)
+    assert.equal(await weekly(r.ctx, new Date(2026, 10, 9, 10)), false)
+  } finally { r.cleanup() }
 })
