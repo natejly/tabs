@@ -6,6 +6,7 @@ import type { PluginModule } from '../registry'
 export const chromeimportDesktop: DesktopPlugin = {
   id: 'chromeimport',
   settings: [{ id: 'browser', title: 'Browser', place: 'browser' }],
+  screens: [{ id: 'logins', kind: 'panel', slot: 'bot-details' }],
 }
 
 const mod: PluginModule = { id: 'chromeimport', desktop: chromeimportDesktop, desktopOrder: 40 }

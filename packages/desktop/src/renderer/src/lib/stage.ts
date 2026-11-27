@@ -70,7 +70,7 @@ export type StageAction =
   /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
   | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
   | { t: 'swap' }
-  /** Re-file an owner web page under another Bot (its hand-off origin). Web pages show in every chat, so the strip no longer offers it; a split holding it ends. */
+  /** Move an owner's web page to another Bot's tab set. The Bot it leaves keeps its other tabs; a split holding it ends. */
   | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
@@ -215,11 +215,12 @@ function readItems(list: unknown): StageItem[] {
   const out: StageItem[] = []
   for (const v of Array.isArray(list) ? list : []) {
     const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
-    if (!str(o.kind) || !str(o.ref) || !str(o.botId) || GONE.has(o.kind)) continue
-    const id = itemId(o.kind, o.ref, o.botId)
+    if (!str(o.kind) || !str(o.ref) || (!str(o.botId) && o.kind !== 'web') || GONE.has(o.kind)) continue
+    const botId = str(o.botId) ? o.botId : '' // a web page saved without a Bot: Stage files it under the main Bot
+    const id = itemId(o.kind, o.ref, botId)
     if (seen.has(id)) continue
     seen.add(id)
-    const t: StageItem = { id, kind: o.kind, ref: o.ref, botId: o.botId, title: typeof o.title === 'string' ? o.title : '' }
+    const t: StageItem = { id, kind: o.kind, ref: o.ref, botId, title: typeof o.title === 'string' ? o.title : '' }
     const it = o.item as Record<string, unknown> | undefined
     if (it && typeof it === 'object' && str(it.id) && str(it.type)) t.item = { type: it.type as PanelItem['type'], id: it.id, title: typeof it.title === 'string' ? it.title : '', ...(typeof it.version === 'number' ? { version: it.version } : {}), ...(str(it.kind) ? { kind: it.kind } : {}) }
     out.push(t)

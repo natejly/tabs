@@ -25,7 +25,7 @@ export function createQuickEntry() {
       webPreferences: webPreferences(),
     })
     w.setAlwaysOnTop(true, 'floating')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) // without skip, Electron turns the whole app into a UIElement (no menu bar name, no Cmd+Tab)
     secureWindow(w, '#/quick')
     w.on('blur', () => { if (Date.now() - shownAt > BLUR_GRACE_MS) w.hide() })
     w.on('closed', () => { if (win === w) win = null })

@@ -164,3 +164,17 @@ test('fallback: a Claude plan limit in a background run is answered by the Backg
   const none = rig({ broken, fallback: '', settings: { reviewerModel: 'anthropic:claude-haiku-5-5' } })
   await assert.rejects(none.c.stream(R({ model: plan, source: 'routine' }), H), PlanStop)
 })
+
+test('fallback: a plan Background model that hits its limit goes to the owner fallback model, never back to the plan (no loop)', async () => {
+  const plan = 'claude-cli:claude-sonnet-5-5'
+  const broken = { [plan]: () => new PlanStop('Claude plan limit reached.'), 'claude-cli:claude-haiku-5-5': () => new PlanStop('Claude plan limit reached.') }
+  const viaFallback = rig({ broken, fallback: 'openai:gpt-5-mini', settings: { reviewerModel: 'claude-cli:claude-haiku-5-5' } })
+  await viaFallback.c.stream(R({ model: plan, source: 'routine' }), H)
+  assert.deepEqual(viaFallback.calls, [plan, 'openai:gpt-5-mini'])
+  const none = rig({ broken, fallback: '', settings: { reviewerModel: 'claude-cli:claude-haiku-5-5' } })
+  await assert.rejects(none.c.stream(R({ model: plan, source: 'routine' }), H), PlanStop)
+  assert.deepEqual(none.calls, [plan], 'fails cleanly, no retry on the exhausted plan')
+  const planFallback = rig({ broken, fallback: 'claude-cli:claude-haiku-5-5', settings: { reviewerModel: 'claude-cli:claude-haiku-5-5' } })
+  await assert.rejects(planFallback.c.stream(R({ model: plan, source: 'routine' }), H), PlanStop)
+  assert.deepEqual(planFallback.calls, [plan])
+})
