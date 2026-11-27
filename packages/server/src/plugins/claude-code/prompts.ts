@@ -15,7 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
-import { isBrowserCall } from './browsermcp.js'
+import { isBrowserCall, isOrchRead } from './browsermcp.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
@@ -191,6 +191,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
+  if (isOrchRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'read-only tool of this session\'s own host'), { behavior: 'allow', updatedInput: input }) // list_engines, task_status: no card, only while this session's own host is up
   if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'

@@ -1110,6 +1110,8 @@ export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.promp
 /** Messages sent while a session is still starting (before its process exists): held here, then queued behind the first turn. A start or resume registers its id; `steer` appends. */
 type Held = NonNullable<Live['queuedNext']>[number]
 const startBuf = new Map<string, Held[]>()
+/** Messages the server holds for a session right now: queued behind its turn plus held while it starts. */
+export const queuedCount = (ctx: Ctx, id: string): number => (livesOf(ctx).get(id)?.queuedNext?.length ?? 0) + (startBuf.get(id)?.length ?? 0)
 function drainStart(ctx: Ctx, id: string): void {
   const held = startBuf.get(id)
   startBuf.delete(id)
@@ -1141,7 +1143,7 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -1170,7 +1172,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
@@ -1187,7 +1189,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
@@ -1486,6 +1488,11 @@ export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
 
 /** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
 export function recoverQuick(ctx: Ctx): Recovery[] {
+  for (const s of sessions(ctx).list()) { // nothing stays queued across a restart (only startSession's await sets it): a ghost would hold its worktree forever, so it settles like a cut-off session
+    if (s.state === 'queued' && !s.live) { s.state = 'idle'; note(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
+    const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing
+    if (from && !from.continuedOn) { from.continuedOn = { sessionId: s.id, engine: s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: s.createdAt }; save(ctx, from, true) }
+  }
   for (const s of sessions(ctx).list()) if (s.startMode === 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Skip permissions reset to Act when Tabs restarted. Pick Skip again to turn it back on.') } // Skip is never carried across a restart: it needs its confirm again
   const jobs: Recovery[] = recoverSessions(ctx)
   const seen = new Set(jobs.map((j) => j.rec.id))
