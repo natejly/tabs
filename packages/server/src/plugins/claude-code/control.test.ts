@@ -261,7 +261,7 @@ t('participants hear when the worker ends: the home chat and every handed-to Bot
   x.ctx.loop.sendPrompt = (async (r: { agentId: string }) => void woken.push(r.agentId)) as never
   deliver(x.ctx, s, 'finished its turn')
   for (const id of [x.agentId, x.other]) assert.match(notices(x, id).join('\n'), /finished "Ends"/)
-  assert.deepEqual(woken.sort(), [x.agentId, x.other].sort(), 'each participant Bot is woken once')
+  assert.deepEqual(woken, [x.other], 'the handed-to Bot is woken once; the home chat already has the result card, so its Bot is not')
 })
 
 // ---- review probes of #1078, kept as tests ----

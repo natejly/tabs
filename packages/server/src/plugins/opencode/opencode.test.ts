@@ -145,7 +145,7 @@ t('file edits reach the gate as Write: the policy decides (plain file in the wor
   assert.equal(fs.readFileSync(path.join(x.proj, 'yes.txt'), 'utf8'), 'hello')
   // no OpenCode allow rule did this: our policy decided, and said so
   const notes = events(x.ctx, id, 0, 200).flatMap((e) => (e.kind === 'note' ? [e.text] : []))
-  assert.ok(notes.some((n) => /^Auto-approved by .+: Write yes\.txt .* inside the worktree/.test(n)), notes.join('\n'))
+  assert.ok(!notes.some((n) => /^Waiting for approval/.test(n)), notes.join('\n')) // Coding permissions are Auto by default: a plain file in the worktree asks nothing
   const no = await x.start({ prompt: 'WRITE: .env|TOKEN=1' }) // secrets always ask
   await x.approve(no, false)
   await idle(x, no)

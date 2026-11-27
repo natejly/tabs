@@ -15,7 +15,7 @@ const SUMMARY_MAX = 600
 const sent = new CtxWeakMap<Map<string, string>>()
 
 /** Who delegated it: the Bot that started it plus every Bot the owner handed it to. An owner-started session has none until a Bot joins. */
-const botsOf = (s: Rec): string[] => (originOf(s) === 'agent' ? [...new Set([s.agentId, ...(s.bots ?? [])])] : s.bots ?? [])
+const botsOf = (s: Rec): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' ? [...new Set([s.agentId, ...(s.bots ?? [])])] : s.bots ?? [])
 
 const flat = (x: string, n: number): string => { const t = x.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t }
 
@@ -57,7 +57,7 @@ export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
     if (ownerActive(s) && (kind === 'finished' || kind === 'needs')) return [] // the owner is in the session and sees it
     const key = `${kind}:${ask ?? ''}:${s.turns}:${s.waiting?.approvalId ?? s.waiting?.entryId ?? ''}:${(s.error ?? '').slice(0, 80)}`
     const seen = sent.get(ctx) ?? (sent.set(ctx, new Map()), sent.get(ctx)!)
-    const bots = botsOf(s).filter((b) => ctx.agents.get(b))
+    const bots = botsOf(s).filter((b) => ctx.agents.get(b) && !(kind === 'finished' && b === s.agentId)) // a plain finish is already said in the home chat (result card and one notice): no model turn to retell it; that Bot gets the heads-up note instead (runner deliver) and code_status wait polls the phase
     if (!bots.length || seen.get(s.id) === key) return bots // already told about this state
     seen.set(s.id, key)
     const text = wakeText(ctx, s, kind, ask)

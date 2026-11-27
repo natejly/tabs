@@ -43,7 +43,8 @@ export function dateBucket(ts: number, now: number): DateBucket {
 }
 
 /** One project's rows split under date headers. Pinned and running/needs-you rows lead with no header (the group's order already puts them first); the rest follow newest first, a header at each change of bucket. */
-export function byDate(rows: readonly CodeSession[], now: number): { label: DateBucket | null; rows: CodeSession[] }[] {
+export function byDate(all: readonly CodeSession[], now: number): { label: DateBucket | null; rows: CodeSession[] }[] {
+  const { top: rows, kids } = nestHelpers(all)
   const lead = rows.filter((s) => s.pinnedAt || RANK[stateOf(s)] <= 1)
   const rest = rows.filter((s) => !lead.includes(s)).sort((a, b) => at(b) - at(a))
   const out: { label: DateBucket | null; rows: CodeSession[] }[] = lead.length ? [{ label: null, rows: lead }] : []
@@ -53,5 +54,19 @@ export function byDate(rows: readonly CodeSession[], now: number): { label: Date
     if (last && last.label === label) last.rows.push(s)
     else out.push({ label, rows: [s] })
   }
+  for (const b of out) b.rows = b.rows.flatMap((s) => [s, ...(kids.get(s.id) ?? [])]) // a helper sits directly under its parent, in the parent's bucket
   return out
+}
+
+/** Helpers whose parent is in `rows` leave the top level and wait under it (newest first); a helper whose parent is elsewhere stays a plain row. */
+export function nestHelpers(rows: readonly CodeSession[]): { top: CodeSession[]; kids: Map<string, CodeSession[]> } {
+  const ids = new Set(rows.map((s) => s.id))
+  const kids = new Map<string, CodeSession[]>()
+  const top: CodeSession[] = []
+  for (const s of rows) {
+    if (s.delegatedBy && s.delegatedBy !== s.id && ids.has(s.delegatedBy)) (kids.get(s.delegatedBy) ?? kids.set(s.delegatedBy, []).get(s.delegatedBy)!).push(s)
+    else top.push(s)
+  }
+  for (const k of kids.values()) k.sort((a, b) => at(b) - at(a))
+  return { top, kids }
 }
