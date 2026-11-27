@@ -14,6 +14,8 @@
     "components/ContextBar.tsx": 1,
     "components/ContextPanel.tsx": 1,
     "components/Dock.tsx": 1,
+    "components/LibraryCard.tsx": 2,
+    "components/LibraryPane.tsx": 3,
     "components/Lists.tsx": 1,
     "components/MarkGallery.tsx": 2,
     "components/ModelPicker.tsx": 1,
