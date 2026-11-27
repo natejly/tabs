@@ -8,7 +8,7 @@ import { api } from '../api'
 import { emit } from '../lib/bus'
 import { Button, MenuTrigger, Tip, type MenuEntry } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
-import { BrowserStrip } from './BrowserStrip'
+import { BrowserStrip, useStripTabs } from './BrowserStrip'
 import { Icon, type IconName } from './icons'
 import { useWebBar } from '../lib/webBar'
 import { useStageScope } from './useStageScope'
@@ -31,6 +31,7 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
   useLayoutEffect(() => { setSlot(document.getElementById('top-rail-slot')) }, [])
   const st = useStage()
   const { bots } = useStageScope()
+  const { tabs } = useStripTabs(bots)
   const layout = layoutOf(st)
   const pages = useBotPagesCount(selected?.kind === 'bot' ? selected.id : '') // pages the Bot has open
   const { entries } = useBotWeb()
@@ -65,7 +66,9 @@ export function TopRail({ stageW, left, narrow, strip, drawer, onChatTab }: { st
         {selectedCrew
           ? <BotPillMenu crew={selectedCrew} members={members} onShow={showDetails} />
           : selected && <BotPillMenu agent={selected} onShow={showDetails} status={selected.status} sessionId={selected.currentSessionId} onFresh={() => { void api.freshSession(selected.id).catch(() => {}) }} />}
-        {selected?.kind === 'bot' && pages > 0 && (
+        {layout === 'hidden' && tabs.length > 0 // Chat only: every open tab of this Bot (yours and its own); the chip brings the Stage back on the last one
+          ? <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'} open`} onClick={() => stageDispatch({ t: 'focus', id: tabs.at(-1)!.id })}>{tabs.length} {tabs.length === 1 ? 'tab' : 'tabs'}</button>
+          : selected?.kind === 'bot' && pages > 0 && (
           <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${pages} ${pages === 1 ? 'page' : 'pages'} open in ${selected.name}'s browser`} onClick={() => { const e = entries.filter((x) => x.agentId === selected.id).at(-1); if (e) stageDispatch({ t: 'focus', id: pageItemId(e) }) }}>{pages} {pages === 1 ? 'page' : 'pages'}</button>
         )}
       </div>

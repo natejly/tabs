@@ -57,3 +57,10 @@
 /* Drop indicator while a tab is dragged along the strip */
 .bs-tab[data-drop="before"] { box-shadow: inset 2px 0 0 var(--accent, currentColor); }
 .bs-tab[data-drop="after"] { box-shadow: inset -2px 0 0 var(--accent, currentColor); }
+
+/* The Bot's own browser: a group after yours that never scrolls off. Yours compress (then scroll) first; the group only gives up a little, never below its chips' minimum. */
+.bs-bot { flex: 0 0.25 auto; display: flex; align-items: flex-end; min-width: min-content; }
+.bs-bot-list { display: flex; align-items: flex-end; min-width: 0; flex: 1 1 auto; }
+.bs-glabel { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 150px; margin: 0 var(--s-1); padding: 0 var(--s-2) 0 var(--s-1); height: 22px; border-radius: var(--radius-full); background: var(--tab-hover-bg); color: var(--text-3); font-size: var(--t-12); font-weight: 600; }
+.bs[data-tight] .bs-gname { display: none; } /* tight: just the face */
+.bs[data-tight] .bs-glabel { padding: 0 var(--s-1); }
