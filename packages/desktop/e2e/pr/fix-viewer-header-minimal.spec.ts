@@ -129,7 +129,7 @@ async function newPage(page: Page) {
 }
 
 // One new-tab control (Open), right after the last tab, in every layout; the ⌘I button shows the panel icon when only the chat is shown.
-test('Open follows the last tab in split, full, hidden and narrow; no separate +; panel icon when hidden', async ({ page, env, boot, theme, size }) => {
+test('no + in split, full, hidden and narrow; the active tab is one shape with the Stage', async ({ page, env, boot, theme, size }) => {
   const tag = `${size.width > 1000 ? 'large' : 'small'}-${theme}`
   const rail = page.locator('.top-rail')
   const open = rail.getByRole('button', { name: 'New tab', exact: true })
@@ -140,16 +140,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   const check = async (name: string) => {
     await page.waitForTimeout(500)
     await expect(rail.locator('.bs-new')).toHaveCount(0)
-    await expect(open).toHaveCount(1)
-    await expect(open).toHaveAttribute('data-shortcut', 'thread')
-    const o = (await open.boundingBox())!
-    expect(o.x + o.width, `${name}: Open inside the window`).toBeLessThanOrEqual(page.viewportSize()?.width ?? 1e5)
-    if ((await layout()) !== 'hidden') {
-      // Open follows the last chip within a few px, or (chips overflowing) sits sticky at the scroller's edge.
-      const g = await rail.locator('.bs-scroll').evaluate((sc) => ({ scrollRight: sc.getBoundingClientRect().right, lastRight: [...sc.querySelectorAll('.bs-tab')].at(-1)!.getBoundingClientRect().right }))
-      const adjacent = o.x - g.lastRight >= 0 && o.x - g.lastRight <= 12, sticky = Math.abs(o.x + o.width - g.scrollRight) <= 3
-      expect(adjacent || sticky, `${name}: Open sits right after the last tab (gap ${o.x - g.lastRight}, scroller edge ${g.scrollRight - o.x - o.width})`).toBe(true)
-    }
+    await expect(open).toHaveCount(0) // no + in any layout
     if ((await layout()) !== 'hidden') { // the active tab is one shape with the Stage: same surface, foot on the rail's bottom edge, no border
       const on = rail.locator('.bs-tab.on')
       await expect(on).toHaveCount(1)

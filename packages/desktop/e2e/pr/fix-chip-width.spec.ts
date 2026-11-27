@@ -23,7 +23,7 @@ test('inactive chips show their full names while there is room, then shrink to t
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
   const rail = page.locator('.top-rail')
-  const open = async (host: string) => { if (await rail.locator('.stage-open').count()) await rail.locator('.stage-open').click(); else await page.keyboard.press(`${MOD}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`http://${host}.localhost:${port}/`); await f.press('Enter'); await expect(rail.locator('.bs-tab.on')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) }
+  const open = async (host: string) => { await page.keyboard.press(`${MOD}+t`); const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill(`http://${host}.localhost:${port}/`); await f.press('Enter'); await expect(rail.locator('.bs-tab.on')).toBeVisible(); await expect(page.getByTestId('newtab')).toHaveCount(0) }
   for (const h of ['youtube', 'github', 'linkedin']) await open(h) // three, not four: Open (after the last chip) takes more room than the old + did
   await page.mouse.move(400, 500); await page.waitForTimeout(400)
   const idle = rail.locator('.bs-tab:not(.on)')
@@ -63,14 +63,14 @@ test('every tab kind keeps its label out of the × slot: new tab, file, subagent
   await openStagePanel(page, 'Computer')
   await page.locator('[data-session="cw-sh"]').click()
   // a file, from the New tab's Library
-  await rail.locator('.stage-open').click()
+  await page.keyboard.press(`${MOD}+t`)
   const nt = page.getByTestId('newtab')
   await nt.getByRole('combobox').fill('A very long')
   await nt.getByRole('option').filter({ hasText: 'A very long title' }).filter({ hasNotText: 'Search' }).first().click()
   // a page and a New tab
-  await rail.locator('.stage-open').click()
+  await page.keyboard.press(`${MOD}+t`)
   const f = nt.getByRole('combobox'); await f.fill(`http://youtube.localhost:${port}/`); await f.press('Enter')
-  await rail.locator('.stage-open').click()
+  await page.keyboard.press(`${MOD}+t`)
   await page.mouse.move(400, 500)
   const kinds = await rail.locator('.bs-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')))
   for (const k of ['subagent', 'viewer', 'web', 'newtab']) expect(kinds, k).toContain(k)

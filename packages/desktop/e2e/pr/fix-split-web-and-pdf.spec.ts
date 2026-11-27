@@ -49,7 +49,7 @@ async function settle(page: Page, label: string, want = 2): Promise<void> {
 }
 async function openWeb(page: Page, path: string): Promise<void> {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.getByRole('button', { name: 'New tab', exact: true }).first().click().catch(() => page.keyboard.press(`${MOD}+t`))
+  await page.keyboard.press(`${MOD}+t`)
   await gotoUrl(page, `http://127.0.0.1:${port}/${path}`)
   await page.locator('.stage-item[data-kind="web"]:not(.kept) webview').first().waitFor()
   await dismissAddress(page)
