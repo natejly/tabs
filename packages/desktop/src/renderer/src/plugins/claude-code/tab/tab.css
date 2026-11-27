@@ -181,3 +181,10 @@
 .ct-model-ico.claude-code { color: #d97757; } /* the Claude mark's own orange */
 .ct-model-eff { color: var(--text-3); }
 .ct-model:disabled .ct-model-ico { opacity: 1; }
+
+/* ⌘J terminal dock under the composer: grip on top, themed surface below. */
+.ct-dock { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--surface); position: relative; }
+.ct-dock[hidden] { display: none; }
+.ct-dock-grip { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: ns-resize; z-index: 1; }
+.ct-dock-grip:hover { background: var(--border); }
+.ct-dock .tv-pane { flex: 1; min-height: 0; }
