@@ -40,7 +40,7 @@ test('U5: approval card Approve double-click sends one resolve', async ({ page, 
     // A real waiting approval: every surface asks, and the fake model asks to write a file.
     writeFileSync(env.fakeScript, JSON.stringify({ u5: { match: 'u5 write', tool: 'box_write_file', input: { path: 'u5.txt', content: 'hi' } }, ...JSON.parse(before) }, null, 2))
     await call('PUT', '/api/settings', { ...settings, autonomyOverride: true, assistant: { ...settings.assistant, decide: false }, approvalModes: Object.fromEntries(Object.keys(settings.approvalModes).map((k) => [k, 'needs-approval'])) })
-    await page.keyboard.press(`${mod}+n`)
+    await page.keyboard.press(`${mod}+k`) // open anything: ⌘N became ⌘K (#1231)
     await page.locator('.palette input').fill('Bot 14')
     await page.keyboard.press('Enter')
     const box = page.getByRole('textbox', { name: 'Message' })

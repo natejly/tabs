@@ -125,7 +125,7 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
   await msg.press('Tab')
   await expect(msg).toHaveValue('/goal ')
   await msg.type('every test passes')
-  await tab.getByRole('button', { name: /^(Send|Queue|Steer)$/ }).first().click()
+  await tab.getByRole('button', { name: /^(Send|Queue|Steer)\b/ }).first().click()
   const goal = tab.getByTestId('ct-goal')
   await expect(goal).toContainText('every test passes', { timeout: 15_000 })
   await expect(goal).toContainText('the agent checks it')
@@ -133,7 +133,7 @@ test('coding tab: attach by picking, pasting and dropping, thumbnails in the tra
   await shot('goal-pinned')
   await goal.getByRole('button', { name: 'Clear the goal' }).click()
   await expect(goal).toHaveCount(0, { timeout: 15_000 })
-  await msg.fill('/goal'); await tab.getByRole('button', { name: /^(Send|Queue|Steer)$/ }).first().click()
+  await msg.fill('/goal'); await tab.getByRole('button', { name: /^(Send|Queue|Steer)\b/ }).first().click()
   await expect(tab.getByTestId('ct-attach-notice')).toContainText('Say what done looks like')
 
   // Layout: nothing overflows, also squeezed to 320px.

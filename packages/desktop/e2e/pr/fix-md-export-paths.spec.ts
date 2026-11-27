@@ -27,9 +27,9 @@ test('md, html and pdf export of a doc with ../ images, an svg and math', async 
   await page.reload(); await page.locator('.rail').waitFor()
   await openBotChat(page, 'Bot 01')
   const panel = await openStagePanel(page, 'Library')
-  await panel.getByRole('button', { name: /^notes(?!\.)/ }).first().dblclick()
-  await page.waitForTimeout(1500); console.log('PANEL', JSON.stringify(await panel.innerText()))
-  await panel.getByRole('button', { name: /^doc\.md/ }).first().click()
+  // The Library tab is a card grid (no folder rows): search for the doc, then a double-click opens it as a tab.
+  await panel.getByRole('searchbox', { name: 'Search library' }).fill('doc')
+  await panel.getByRole('button', { name: /^doc\b/ }).first().dblclick()
   const pane = page.locator('.stage-item:not(.kept)').filter({ has: page.locator('.viewer-head') }).last()
   await expect(pane.locator('.viewer-head')).toBeVisible()
   // the viewer itself: every image loaded, svg included

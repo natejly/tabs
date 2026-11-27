@@ -25,6 +25,9 @@ async function stub(page: import('@playwright/test').Page, agentId: string, sess
       if (path.startsWith('/api/coding/terminals/s-tui/')) return json({ ok: true })
       if (path === '/api/claude-code/sessions/s-tui/git') return json({ branch: 'cc/tui', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
       if (path === '/api/claude-code/sessions/s-tui/checkpoints') return json({ turns: [], latest: null, redo: null })
+      if (path === "/api/claude-code/sessions/s-tui/ports") return json({ ports: [] }) // the Details panel polls these: unstubbed they 404 into console errors
+      if (path === "/api/claude-code/sessions/s-tui/lineage") return json({ items: [] })
+      if (path === "/api/claude-code/sessions/s-tui/details") return json({ machine: "local", cwd: "/repo", editors: [], live: term.live, folderGone: false, branch: "cc/tui" })
       if (path === '/api/claude-code/sessions/s-tui/scripts') return json({ pm: 'pnpm', pmPath: null, scripts: [], baseKnown: true, changed: [] })
       if (path.endsWith('/events')) return json([]) // the session tab's transcript
       if (path === '/api/claude-code/sessions') return json([session])

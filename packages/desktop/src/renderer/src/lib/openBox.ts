@@ -201,7 +201,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
-      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, more: { label: 'Show library', act: { do: 'library' } } },
+      { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
       { id: 'recent', title: 'Recent', layout: 'list', rows: bot ? recentOf(src, now) : src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
     ]

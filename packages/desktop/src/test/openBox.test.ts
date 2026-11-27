@@ -124,7 +124,8 @@ const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: 
 
 test('New tab, empty: Favorites (only with items), Library, Computer, Recent; no Bookmarks; empty groups are left out (open pages are the strip chips)', () => {
   const bare = tabModel('', src()).sections
-  assert.deepEqual(bare.map((x) => x.title), []) // an empty Favorites is not shown
+  assert.deepEqual(bare.map((x) => x.title), ['Library']) // an empty Favorites is not shown; Library stays (empty, with Show library) so a Bot with no files still reaches it
+  assert.equal(bare[0]!.empty, 'No files yet')
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
   const t = tabModel('', src({ pages, computer, computerPanel: true, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
   assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer', 'Recent'])
@@ -150,7 +151,7 @@ test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canva
   assert.deepEqual(fav.rows.map((r) => r.label), ['Ada', 'Fix login', 'File 1']) // Bots first, then newest pin; the unpinned file is not a favorite
   assert.deepEqual(fav.rows[0]!.act, { do: 'bot', botId: 'b1' })
   assert.ok(fav.rows.every((r) => r.group === 'Favorites' && r.url !== 'https://mail.test/'))
-  assert.equal(t.sections.length, 1) // the bookmark has no group of its own on the empty page
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library']) // the bookmark has no group of its own on the empty page
 })
 
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {

@@ -22,7 +22,7 @@ const openBot = async (page: Page, name: string) => {
 /** Cmd+I toggles the Details pane and the choice is remembered, so only press it when the pane is closed. */
 const openDetails = async (page: Page) => {
   const pane = page.getByRole('region', { name: 'Details' })
-  if (!(await pane.isVisible())) await page.keyboard.press('ControlOrMeta+i')
+  if (!(await pane.isVisible())) await page.keyboard.press('ControlOrMeta+Shift+i') // ⌘⇧I is Details; ⌘I shows the Stage with a New tab
   await expect(pane).toBeVisible()
   return pane
 }
@@ -40,8 +40,8 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   const pane = await openDetails(page)
 
   await test.step('#2 the empty state offers Add routine, one click to the form', async () => {
-    await expect(pane.getByText('Nothing running')).toBeVisible()
-    await pane.getByRole('button', { name: 'Add routine' }).click()
+    await expect(pane.getByRole('button', { name: 'Add routine' }).first()).toBeVisible() // no empty-state sentence any more: the Details pane just offers the button (Details embeds Bot settings, #1230, so it can show twice)
+    await pane.getByRole('button', { name: 'Add routine' }).first().click()
     const dlg = page.getByRole('dialog', { name: 'Add routine' })
     await expect(dlg).toBeVisible()
     // #3 its own Save/Cancel; the Bot's Delete and the Bot editor are nowhere near
@@ -59,8 +59,8 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   await test.step('#4 cards: no repeated sentence, title is a button, controls are siblings', async () => {
     await expect(pane.getByText('Your Bot does these on its own and tells you the result.')).toHaveCount(1)
     await expect(pane.locator('.routine-item[role="button"]')).toHaveCount(0)
-    await expect(pane.locator('.routine-item button.routine-link')).toHaveText('Morning brief')
-    const more = pane.getByRole('button', { name: 'More for Morning brief' })
+    await expect(pane.locator('.routine-item button.routine-link', { hasText: 'Morning brief' }).first()).toHaveText('Morning brief') // Details also lists the built-in Daily brief routine, and Bot settings (#1230) may repeat the row
+    const more = pane.getByRole('button', { name: 'More for Morning brief' }).first()
     const box = await more.boundingBox()
     expect(box!.width).toBeGreaterThanOrEqual(32)
     expect(box!.height).toBeGreaterThanOrEqual(32)
@@ -69,7 +69,7 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   const rem = await call('POST', '/api/routines', { agentId: bot.id, name: 'Stretch', reminder: 'Stand up and stretch.', trigger: { kind: 'cron', cron: '0 9 * * *' } })
 
   await test.step('#1 Run now shows Running, then a toast with Open that lands on the message', async () => {
-    await pane.getByRole('button', { name: 'More for Stretch' }).click()
+    await pane.getByRole('button', { name: 'More for Stretch' }).first().click()
     await page.getByRole('menuitem', { name: 'Run now' }).click()
     const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'Stretch ran' })
     await expect(toast).toBeVisible({ timeout: 15_000 })
@@ -82,7 +82,7 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   })
 
   await test.step('#1 clicking the title opens the routine view, not the Edit Bot modal', async () => {
-    await pane.getByRole('button', { name: 'Stretch', exact: true }).click()
+    await pane.getByRole('button', { name: 'Stretch', exact: true }).first().click()
     const dlg = page.getByRole('dialog', { name: 'Stretch' })
     await expect(dlg).toBeVisible()
     await expect(dlg.getByText('Last runs')).toBeVisible()

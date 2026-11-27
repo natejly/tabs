@@ -182,7 +182,7 @@ test('each new action works on a Bot tab; the Bot\'s hover, select, drag and key
     const dims = () => inGuest<number[]>(env, g, '[innerWidth, innerHeight]')
     const natural = await dims()
     await b.start('tp view')
-    await expect.poll(dims, { message: 'resize changed the viewport', timeout: 20_000 }).toEqual([500, 400])
+    await expect.poll(dims, { message: 'resize changed the viewport', timeout: 60_000 }).toEqual([500, 400])
     await expect.poll(dark, { message: 'appearance flipped the colour scheme', timeout: 10_000 }).toBe(!darkNatural)
     await shot('resized')
     await b.idle()

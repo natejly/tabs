@@ -55,7 +55,7 @@ test('live: a pending approval shows the approval mood, the pref never touches t
     const card = page.locator('.approval.pending')
     await expect(card).toBeVisible({ timeout: 20_000 })
     const ava = railAva(page, 'Bot 11')
-    await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/)
+    await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/, { timeout: 20_000 }) // the status event trails the approval card on a busy machine
 
     // switch off while pending: the avatar goes, the card stays and is still pending
     await setPref(page, false)

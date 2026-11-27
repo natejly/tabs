@@ -88,7 +88,7 @@ test.use({ keys: false })
 test('the diff shows a file tree, stacked and split layouts, colours and per-file collapse', async ({ page, env, theme, size }) => {
   const panel = await open(page, env)
   const diff = panel.getByLabel('Diff')
-  await expect(diff).toContainText('5 files against origin/main')
+  await expect(diff.getByTestId('cd-summary')).toHaveAttribute('title', /^5 files.* against origin\/main$/) // the base is in the summary's tooltip now
 
   // Tree: folders first, single-child folders joined, per-file counts.
   const tree = panel.getByRole('navigation', { name: 'Changed files' })
@@ -140,5 +140,5 @@ test('the diff shows a file tree, stacked and split layouts, colours and per-fil
   await expect(tree).toBeVisible()
   await panel.getByRole('radio', { name: 'Commits', exact: true }).click()
   await panel.getByRole('radio', { name: 'Branch', exact: true }).click()
-  await expect(diff).toContainText('5 files against origin/main')
+  await expect(diff.getByTestId('cd-summary')).toHaveAttribute('title', /^5 files.* against origin\/main$/) // the base is in the summary's tooltip now
 })

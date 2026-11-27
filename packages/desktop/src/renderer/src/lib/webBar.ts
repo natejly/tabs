@@ -12,6 +12,8 @@ export interface WebBar {
     back(): void; forward(): void; reload(): void; stop(): void; find(): void
     copyLink(): void; openInChrome(): void; inspect(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
+    /** The toolbar Bot chip's two actions; in Full the rail's Bot chip carries them in its menu. */
+    ask(): void; hand(): void
   }
 }
 const bars = new Map<string, WebBar>()

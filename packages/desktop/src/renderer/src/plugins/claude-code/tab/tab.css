@@ -148,7 +148,7 @@
 .ct-pages:hover { color: var(--text); }
 .ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
-.ct-head > .ct-row:first-child > .wg-chip { flex: none; }
+.ct-head > .ct-row:first-child > .wg-chip { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a long state (Waiting until 17:25) yields before the buttons do, so the row never overflows past the tab's edge */
 .ct-perm.skip, .ct-perm.skip:hover { color: var(--bad); }
 
 /* Scratch sessions: the dialogs behind /project and /discard (ScratchActions.tsx). Restored from the old Git actions styles. */
@@ -185,4 +185,6 @@
 .ct-title-edit { flex: 1 1 auto; min-width: 12ch; font: inherit; font-size: var(--t-15); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 var(--s-2); }
 .ct-rename.ui-btn { opacity: 0; color: var(--text-3); } /* like the rewind icon: hover or focus reveals it */
 .ct-row:hover .ct-rename.ui-btn, .ct-rename.ui-btn:focus-visible { opacity: 1; }
+.ct-head { container: cthead / inline-size; }
+@container cthead (max-width: 460px) { .ct-rename.ui-btn { display: none; } } /* a narrow tab has no room for the pencil beside the switcher, state chip and four buttons (the title squeezed to nothing and the row overflowed); double-click on the title still renames */
 .ct-title-err { font-size: var(--t-12); color: var(--bad); }

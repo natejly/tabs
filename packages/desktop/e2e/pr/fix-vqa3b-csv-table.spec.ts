@@ -10,6 +10,7 @@ test('CSV in the side pane renders as a table, with a View source toggle', async
   const bot = await (await fetch(env.url + '/api/agents', { method: 'POST', headers: h, body: JSON.stringify({ name: 'Csv Bot' }) })).json() as { id: string }
   const r = await fetch(env.url + '/api/files', { method: 'POST', headers: h, body: JSON.stringify({ agentId: bot.id, name: 'venues.csv', text: CSV }) })
   expect(r.ok).toBe(true)
+  await page.reload(); await page.locator('.rail').waitFor() // the app reads the Bot list at load: the palette must know Csv Bot
   const grid = await openLibraryTab(page, 'Csv Bot')
   await grid.locator('.lib-card-main', { hasText: 'venues' }).first().click()
   await page.getByRole('dialog', { name: /Quick Look/ }).getByRole('button', { name: 'Open beside chat' }).click()

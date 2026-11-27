@@ -10,6 +10,7 @@ export async function openLibraryTab(page: Page, bot: string): Promise<Locator> 
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   const pane = page.getByRole('region', { name: 'Library files' })
   await expect(pane).toBeVisible()
+  await expect(pane.getByLabel(`Choose files to add to ${bot}'s library`, { exact: true })).toBeAttached() // this Bot's grid, not the previous Bot's tab still on screen
   return pane
 }
 

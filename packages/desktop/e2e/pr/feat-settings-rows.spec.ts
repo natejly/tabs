@@ -24,7 +24,7 @@ test('every Settings page: nav, active state, row style, no horizontal overflow'
       const sel = document.querySelectorAll('.set-nav [role="tab"][aria-selected="true"]')
       const rows = [...document.querySelectorAll('.settings-page > .sec > .set-row:not(.block)')].filter((r) => (r as HTMLElement).offsetParent)
       const sec = document.querySelector('.settings-page > .sec') as HTMLElement
-      const card = document.querySelector('.settings-page > .sec > .sec-title + *') as HTMLElement | null
+      const card = document.querySelector('.settings-page > .sec > .sec-title + *:not(.ui-btn)') as HTMLElement | null // (General opens with a button, e.g. Run setup again, not a group)
       const doc = document.scrollingElement!
       const body = document.querySelector('.settings-body') as HTMLElement
       return {

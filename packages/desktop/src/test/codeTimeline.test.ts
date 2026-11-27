@@ -30,7 +30,7 @@ test('tools map to kinds, edits count +/- lines', () => {
   const w = works(t[0]!)
   assert.deepEqual(w.map((x) => x.tone), ['edit', 'search', 'web', 'tool', 'edit'])
   assert.deepEqual([w[0]!.add, w[0]!.del], [3, 2]); assert.deepEqual([w[4]!.add, w[4]!.del], [2, 0])
-  assert.equal(w[1]!.label, 'Searched foo in src'); assert.equal(w[3]!.label, 'Used gh: list prs')
+  assert.equal(w[1]!.label, 'Searched foo in src'); assert.equal(w[3]!.label, 'List prs (gh)')
 })
 
 test('grouping: runs of 2+ merge under a summary, one stays a plain row, text breaks the run', () => {

@@ -62,6 +62,8 @@ test('Sessions panel: coding icon, composer on top, Enter starts a session and o
   expect(await panel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0) // no horizontal overflow
   await shot('3-empty')
 
+  const healthRows = () => page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Add a /health route' })
+  const rowsBefore = await healthRows().count() // an earlier spec on this server may have started a session with the same title
   const box = ncs.getByRole('textbox', { name: 'Coding request' })
   await box.fill('Add a /health route')
   await shot('4-text')
@@ -72,7 +74,7 @@ test('Sessions panel: coding icon, composer on top, Enter starts a session and o
   await shot('5-started')
   await openSessions(page)
   await expect(page.getByTestId('sessions-panel').getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })).toHaveValue('') // cleared
-  await expect(page.getByTestId('sessions-panel').locator('[data-session]', { hasText: 'Add a /health route' })).toHaveCount(1)
+  await expect(healthRows()).toHaveCount(rowsBefore + 1) // exactly one new row for the session just started
   expect(await page.getByTestId('sessions-panel').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
   await shot('6-list')
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)

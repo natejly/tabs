@@ -11,7 +11,7 @@ test('Bot editor Ambition select defaults to High and persists', async ({ page, 
   await page.locator('.rail.wide').waitFor()
   await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
-  const dlg = page.getByRole('dialog')
+  const dlg = page.getByTestId('bot-settings') // Bot settings are the lower half of the Details tab (#1230)
   await dlg.getByText('More', { exact: true }).click() // Ambition sits under More in the editor
   const sel = dlg.getByRole('combobox', { name: 'Ambition' })
   await expect(sel).toHaveValue('high')
@@ -20,9 +20,11 @@ test('Bot editor Ambition select defaults to High and persists', async ({ page, 
   await sel.selectOption('normal')
   await dlg.getByRole('button', { name: /^Save/ }).click()
   expect((await patch).postDataJSON()).toMatchObject({ ambition: 'normal' })
-  await expect(dlg).toHaveCount(0)
-  const list = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { name: string; ambition?: string }[]
-  expect(list.find((a) => a.name === 'Bot 13')!.ambition).toBe('normal')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(async () => { // Save keeps the page now, so poll for the write
+    const list = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { name: string; ambition?: string }[]
+    return list.find((a) => a.name === 'Bot 13')!.ambition
+  }).toBe('normal')
 })
 
 test('ambition.plan card is hidden in normal mode', async ({ page, env }) => {

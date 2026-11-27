@@ -123,7 +123,8 @@ test('files: tree hides .git and ignored files, previews a file, never serves an
   const { root, wt } = worktree()
   try {
     const { tab, sessionId } = await boot(page, env, wt)
-    await expect(tab.getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(0) // plain mode: Files is a normal view, Terminal is Dev mode only
+    await expect(tab.getByTestId('ct-dock-toggle')).toHaveAccessibleName('Terminal') // the ⌘J dock toggle (#1232) is in the header in plain mode; Terminal is no view button there
+    await expect(tab.locator('.ct-actions').getByRole('button', { name: 'Terminal', exact: true })).toHaveCount(1)
     await tab.getByRole('button', { name: 'Files', exact: true }).click()
     const view = page.getByTestId('code-files')
     await expect(view.getByRole('button', { name: 'src', exact: true })).toBeVisible({ timeout: 10_000 })

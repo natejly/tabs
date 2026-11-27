@@ -68,7 +68,8 @@ test('owner tab: right-click menus per target, Open link in new tab, Inspect and
   await inGuest(`getSelection().removeAllRanges(); 0`)
   await rightClick(60, 260)
   const edit = await menu()
-  expect(edit).toContain('Paste and match style'); expect(edit).toContain('Select all'); expect(edit.at(-1)).toBe('Inspect')
+  expect(edit.map((l) => l.replace(' (off)', ''))).toContain('Paste and match style'); expect(edit).toContain('Select all'); // Paste is greyed while the system clipboard is empty (it is shared with the machine), so match the label either way
+  expect(edit.at(-1)).toBe('Inspect')
   expect(edit).not.toContain('Back')
   await rightClick(600, 500)
   expect(await menu()).toEqual(['Back', 'Forward (off)', 'Reload', '|', 'Print…', '|', 'Inspect']) // Back is on: the tab went about:blank to the page
