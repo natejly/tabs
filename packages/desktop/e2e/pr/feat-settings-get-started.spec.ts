@@ -27,8 +27,9 @@ test('Get started shows each row, opens the Chrome step, and Run setup again ope
   const dlg = page.getByRole('dialog', { name: 'Setup' })
   const sheet = dlg.getByRole('region', { name: 'Bring your browser' })
   await expect(sheet.getByLabel('Chrome profile').locator('option')).toHaveText(['Fixture Person (fixture@example.test)'])
-  await expect(dlg.getByText('Step 3 of 4')).toBeVisible()
+  await expect(dlg.getByText('Step 3 of 5')).toBeVisible()
   await sheet.getByRole('button', { name: 'Skip for now' }).click()
+  await dlg.getByRole('button', { name: 'Do this later' }).click() // Connect your apps
   await expect(dlg.getByLabel('Bot name')).toBeVisible()
   await dlg.getByRole('button', { name: 'Skip setup', exact: true }).click()
   await expect(dlg).toHaveCount(0)
@@ -36,7 +37,7 @@ test('Get started shows each row, opens the Chrome step, and Run setup again ope
   await openSettingsPage(page, 'General') // finishing setup lands in the chat
   await sec.getByRole('button', { name: 'Run setup again' }).click()
   await expect(dlg.getByText('Welcome to Tabs')).toBeVisible()
-  await expect(dlg.getByText('Step 1 of 4')).toBeVisible()
+  await expect(dlg.getByText('Step 1 of 5')).toBeVisible()
   await dlg.getByRole('button', { name: 'Skip setup', exact: true }).click()
   await expect(dlg).toHaveCount(0)
 })

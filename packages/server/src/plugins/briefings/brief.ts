@@ -11,7 +11,6 @@ import { dateOf, hm, nextDate, rawConfig, sources, type Ev, type OldMorning } fr
 export const FEED = 'briefings'
 export const BRIEF_NAME = 'Daily brief'
 const SEEDED = 'briefings:brief-seeded'
-const HINTED = 'briefings:connect-hint'
 const HOUR = 3_600_000, DAY = 24 * HOUR
 
 /** Editable by the owner. Only says what to do with the data; gathering happens in code and does not depend on this text. */
@@ -124,14 +123,7 @@ export async function gather(ctx: Ctx, self: Routine, now: number): Promise<stri
     ...(() => { const l = rs.filter((r) => !isReminder(r) && !r.until && r.nextRunAt! <= end); return l.length ? [`Also scheduled today: ${l.map((r) => `${clean(r.name, 40)} ${hm(r.nextRunAt!, tz)}`).join(', ')}`] : [] })(),
   ])
 
-  // At most once, and only when something it would add is missing.
-  const conn = sources.connected(ctx, main.id)
-  const lacking = [conn.calendar ? '' : "today's calendar", conn.gmail ? '' : 'email that needs a reply'].filter(Boolean)
-  let hinted = false
-  if (lacking.length && !kvGet(ctx.db, HINTED)) { add('Note', [`Connect Google (Settings, Connections) to add ${lacking.join(' and ')} to this brief.`]); hinted = true }
-
   if (!sections.length) return null
-  if (hinted) kvSet(ctx.db, HINTED, '1')
   const text = sections.map(([t, items]) => `## ${t}\n${items.map((i) => `- ${i}`).join('\n')}`).join('\n\n')
   return `Now: ${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(now)} (${tz}).\n\n${text}`
 }

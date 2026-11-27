@@ -4,6 +4,7 @@ import type { BotExchange, Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
 import { mainThread } from '../botthreads/threads.js'
+import { botMessageTools } from './botmsg.js'
 import { BOT_MSG, completeExchange, exchanges, refusal, saveExchange, setMuted } from './exchange.js'
 
 function setup(n = 3, refuse: number[] = []) {
@@ -48,6 +49,9 @@ test('message_bot: lands in the target chat as a message from the sender, wakes 
   const card = s.log(a.id).find((e) => e.body.kind === 'tool_call' && e.body.name === 'message_bot')!
   assert.equal(x[0]!.fromEntryId, card.entryId)
   assert.ok(s.ctx.audit.list({ agentId: a.id, limit: 50 }).some((r) => r.kind === 'bot_message'))
+  // the owner already sees Ben's reply as a bubble, so the sender is told to add only what is new
+  assert.match((card.body as { output?: string }).output ?? '', /owner already sees that reply.*add only what is new/s)
+  assert.match(botMessageTools[0]!.description, /already sees it.*only what is new/s)
 }))
 
 test('message_bot without replyTo: no reply is delivered back', run(async (s) => {

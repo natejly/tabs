@@ -3,9 +3,11 @@ import type { Ctx } from '../../ctx.js'
 import { proactivityOf } from '../../agents.js'
 import { repeatedErrors, wakeRuns } from '../../errors.js'
 import { providerOf } from '../../providers/models.js'
-import { resolveKey } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
-import { accounts, needsGrant, permsOf } from '../google/client.js'
+import { repoNames } from '../claude-code/repos.js'
+import { sessions as codeSessions } from '../claude-code/store.js'
+import { accounts, invalidId, needsGrant, permsOf } from '../google/client.js'
+import { hasModelRoute } from '../onboarding/models.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE, DISK_WARN_FREE, GB } from '../../uploads/limits.js'
@@ -27,6 +29,9 @@ export const diskBand = (ctx: Ctx): DiskBand => bandOf(freeBytes(ctx.cfg.dataRoo
 
 const googleUsed = (ctx: Ctx): boolean => accounts(ctx).list().length > 0 || ctx.agents.list().some((a) => a.plugins?.includes('google'))
 
+/** Coding counts as in use once a repo is set up or a session was ever started: a missing CLI is only a problem for someone who uses it. */
+const codingUsed = (ctx: Ctx): boolean => repoNames(ctx).length > 0 || codeSessions(ctx).list().length > 0
+
 /** What is broken or about to break. Empty when every checked connection is fine. */
 export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   const out: Finding[] = []
@@ -38,6 +43,7 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
       out.push({ id: 'calendar', title: 'Calendar is not connected', summary: 'Fix: open Settings › Connections and sign in to Google.', go, setup: true })
     } else for (const a of rows) {
       if (a.invalid) {
+        if (ctx.inbox.get(invalidId(a.id))) continue // the sign-in-again card is already open in chat
         out.push({ id: `google:${a.id}`, title: `Google sign-in for ${a.email} expired`, summary: 'Fix: open Settings › Connections and sign in to that account again.', go: { label: 'Sign in again', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
         continue
       }
@@ -47,10 +53,10 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
       if (needsGrant(a) && p.gmail !== 'off' && p.calendar !== 'off') out.push({ id: `grant:${a.id}`, title: `Google access for ${a.email} is about to break`, summary: 'Some scopes are not granted yet. Fix: grant access in Settings › Connections.', go: { label: 'Grant access', navigate: `connect:google:${encodeURIComponent(a.id)}` } })
     }
   }
-  if (!bins.claude) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.', go: { label: 'Open Claude Code', navigate: 'connect:claude-code' }, setup: true })
+  if (!bins.claude && codingUsed(ctx)) out.push({ id: 'claude', title: 'Claude CLI is missing', summary: 'Fix: install the claude CLI, or set its path in Settings.', go: { label: 'Open Claude Code', navigate: 'connect:claude-code' }, setup: true })
   const model = ctx.settings.get().model
   const provider = providerOf(model || 'anthropic:claude')
-  if (!resolveKey(ctx, provider)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
+  if (!hasModelRoute(ctx)) out.push({ id: 'model', title: `${provider} API key is missing`, summary: `Fix: add a ${provider} key in Settings. The current model is ${model || provider}.`, go: { label: 'Open Models', navigate: 'settings:models' }, setup: true })
   // No Mac row: it has nowhere useful to send the owner (pairing happens in the Tabs app itself), and every row on the card needs a button.
   const free = freeBytes(ctx.cfg.dataRoot), band = bandOf(free)
   // First: the inbox summary is capped, and a full disk is the one that can crash the app.

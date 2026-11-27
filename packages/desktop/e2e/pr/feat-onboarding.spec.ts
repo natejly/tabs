@@ -36,10 +36,10 @@ deleteBotsItCreates()
 test.afterEach(async ({ env }) => { await done(env) }) // leave the shared worker as seeded
 
 test('Skip setup is visible on every step and ends the flow', async ({ page, env, boot }) => {
-  for (const [step, marker] of [['welcome', 'Welcome to Tabs'], ['model', 'Connect a model'], ['browser', 'Bring your browser'], ['bot', 'Your first Bot']] as const) {
+  for (const [step, marker] of [['welcome', 'Welcome to Tabs'], ['model', 'Connect a model'], ['browser', 'Bring your browser'], ['apps', 'Connect your apps'], ['bot', 'Your first Bot']] as const) {
     await openAt(page, env, boot, step)
     await expect(dlg(page).getByText(marker).first()).toBeVisible()
-    await expect(dlg(page).getByText(`Step ${['welcome', 'model', 'browser', 'bot'].indexOf(step) + 1} of 4`)).toBeVisible()
+    await expect(dlg(page).getByText(`Step ${['welcome', 'model', 'browser', 'apps', 'bot'].indexOf(step) + 1} of 5`)).toBeVisible()
     await dlg(page).getByRole('button', { name: 'Skip setup', exact: true }).click()
     await expect(dlg(page)).toHaveCount(0)
     await expect.poll(async () => (await status(env)).done).toBe(true)
@@ -60,6 +60,8 @@ test('every screen has its own skip, and walking them all lands in the chat', as
   await expect(sheet).toContainText('Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.')
   expect((await status(env)).wizardSkipped).toContain('model')
   await sheet.getByRole('button', { name: 'Skip for now' }).click() // reads nothing from Chrome: Import was not pressed
+  await expect(dlg(page).getByRole('heading', { name: 'Connect your apps' })).toBeVisible()
+  await dlg(page).getByRole('button', { name: 'Do this later' }).click()
   await expect(dlg(page).getByLabel('Bot name')).toBeVisible()
   await dlg(page).getByRole('button', { name: 'Skip, start with an empty chat' }).click()
   await expect(dlg(page)).toHaveCount(0)
