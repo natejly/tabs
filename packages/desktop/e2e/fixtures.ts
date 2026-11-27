@@ -286,7 +286,7 @@ export const setMainSize = async (app: ElectronApplication, page: Page, w: numbe
 
 /** Open a Bot's chat from the ⌘N box and wait for that Bot's own composer. A Main chat is already open after boot (#828), so "a composer is visible" proves nothing: text typed before the swap lands in the old chat. */
 export async function openBotChat(page: Page, name: string): Promise<void> {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   // The Bot's own row (not its "Main chat" row, a thread, or "Ask Boathouse: ..."): a Bot made over the API reaches the box a beat later and the list re-sorts meanwhile, so click the row instead of trusting Enter on whatever is first.
   const esc = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

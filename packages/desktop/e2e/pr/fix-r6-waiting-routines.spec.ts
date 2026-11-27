@@ -18,7 +18,7 @@ test.beforeEach(async ({ env }) => {
 test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
 }
 const openDetails = async (page: Page) => {

@@ -38,7 +38,7 @@ function reveal(id: string) {
   setTimeout(tick, 40)
 }
 
-/** ⌘N: open anything as a tab (a Bot, thread, file, canvas or local page), create things, run commands (`>`), search, or ask the focused Bot. Rules: lib/omnibox.ts. */
+/** ⌘K: open anything as a tab (a Bot, thread, file, canvas or local page), create things, run commands (`>`), search, or ask the focused Bot. Rules: lib/omnibox.ts. */
 export function Omnibox() {
   const { agents, crews, routines, selected, selectedId, navigate, view, select, setEditor, openBeside, openInLibrary, devMode, refreshAgents, halted, stopAll, resume, tasks, toast } = useApp()
   const wb = useStage()

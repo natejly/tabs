@@ -3,7 +3,7 @@ import { expect, test } from '../fixtures'
 import { openStagePanel } from '../stage'
 
 async function openContext(page: Page) {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // Context tab is Dev mode only; the key updates the app's own dev state (setDevMode over IPC alone leaves the pane tabs unchanged)
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Context tab is Dev mode only; the key updates the app's own dev state (setDevMode over IPC alone leaves the pane tabs unchanged)
   await expect(page.getByText('Dev mode on')).toBeVisible()
   const firstBot = page.locator('.rail-bot').first()
   const botName = await firstBot.getAttribute('aria-label')

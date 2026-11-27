@@ -11,7 +11,7 @@ async function openComputer(page: import('@playwright/test').Page, id: string) {
 }
 
 test('Computer opens with the live screen on top and one Sessions list below', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await openComputer(page, env.throwaway)
   await expect(page.getByRole('region', { name: 'Live screen' })).toBeVisible()

@@ -9,7 +9,7 @@ export interface WebBar {
   saved: { id: string; label: string; host: string }[]
   shared: { id: string; label: string }[]
   act: {
-    reload(): void; stop(): void; find(): void
+    back(): void; forward(): void; reload(): void; stop(): void; find(): void
     copyLink(): void; openInChrome(): void; inspect(): void; importLogins(): void
     fill(id: string): void; stopSharing(id: string): void
   }

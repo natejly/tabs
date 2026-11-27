@@ -35,7 +35,7 @@ test('palette: grouped sections for chats, files, memory; Esc closes', async ({ 
   await expect(page.locator('.transcript')).toContainText('okapi chat message')
   await page.waitForTimeout(1500)
   await page.locator('body').click({ position: { x: 5, y: 5 } })
-  await page.keyboard.press(`${MOD}+n`)
+  await page.keyboard.press(`${MOD}+k`)
   const pal = page.locator('.palette')
   await pal.locator('input').fill('okapi')
   // search hits show under All (3) and the Search chip; the old section headers are gone
@@ -53,7 +53,7 @@ test('Mod+F inside a file editor does not hijack into the switcher', async ({ pa
   const main = await openLibraryFile(page, 'Bot 01', 'notes.md')
   await viewerMenu(page, main, 'Side by side') // the source editor beside the preview (it renders outside the file pane, so look on the page)
   await page.getByLabel('Edit notes.md').click()
-  await page.keyboard.press(`${MOD}+f`)
+  await page.keyboard.press(`${MOD}+k`)
   await page.waitForTimeout(400)
   await expect(page.getByRole('dialog', { name: 'Open anything' })).toHaveCount(0)
   await page.keyboard.press('Escape')
@@ -91,7 +91,7 @@ test('modal stack: a confirm over the cheat sheet closes top-first with Esc', as
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press('Shift+?')
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible()
-  await page.keyboard.press(`${MOD}+n`) // adversarial: global shortcut while a modal is open
+  await page.keyboard.press(`${MOD}+k`) // adversarial: global shortcut while a modal is open
   const n = await page.getByRole('dialog').count()
   console.log('DIALOGS after Mod+K over modal', n)
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
@@ -99,7 +99,7 @@ test('modal stack: a confirm over the cheat sheet closes top-first with Esc', as
 })
 
 test('create a Bot from the UI', async ({ page, env }) => {
-  await page.keyboard.press(`${MOD}+n`)
+  await page.keyboard.press(`${MOD}+k`)
   await page.locator('.palette input').fill('new bot')
   await page.screenshot({ path: '/Users/natejly/.claude/jobs/76d3286d/tmp/shots/newbot-palette.png' })
   const opt = page.locator('.palette').getByRole('option', { name: /new (bot|chat)/i }).first()

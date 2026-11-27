@@ -98,7 +98,7 @@ test('a waiting draft is the only prompt: no needs-you pill, Take over and Stop 
 
 test('Switch panel side puts focus back in the composer', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  await page.keyboard.press(`${MOD}+n`)
+  await page.keyboard.press(`${MOD}+k`)
   await page.locator('.palette input').fill('>switch panel')
   await page.keyboard.press('Enter')
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()

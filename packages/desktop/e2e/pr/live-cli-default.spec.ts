@@ -15,7 +15,7 @@ test('Session terminal defaults to Headless in Settings (structured mode is the 
 })
 
 test('switching from Computer to another tab while Screen is shown works', async ({ page, env }) => {
-  await page.keyboard.press('ControlOrMeta+Shift+t') // the Screen view is Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // the Screen view is Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   await openStagePanel(page, 'Details')

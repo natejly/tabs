@@ -26,7 +26,7 @@ type Mode = 'open' | 'beside' | 'background'
 /**
  * The Open box (⌘T): one focused field for a web address, a search or a file name; New browser page, Open a file and From Library under it;
  * your imported Chrome bookmarks and recent pages (nothing there until something is imported); inline completion from history.
- * Rows and ranking: lib/openBox.ts. ⌘N and ⌘F keep the Omnibox search.
+ * Rows and ranking: lib/openBox.ts. ⌘K keeps the Omnibox search.
  */
 export function OpenBox() {
   const { agents, selected, selectedCrew, navigate, select, view, settings, tasks } = useApp()
