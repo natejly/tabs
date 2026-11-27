@@ -15,7 +15,7 @@ import { getSites } from '../web/gate.js'
 import { brief, classify, judgeTool, localCheck, outbound, policyEnv, policyInput, touchesOwnerData, withProfileVars, webLeak, type Judged } from './policy.js'
 import { HALTED, liveRec, note, pendingAsks, resume, save, setState, steer } from './runner.js'
 import { engineFor } from './engines.js'
-import { isBrowserCall } from './browsermcp.js'
+import { isBrowserCall, isOrchRead, isOrchWrite } from './browsermcp.js'
 import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
@@ -191,6 +191,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     return (audit(ctx, rec, toolName, 'deny', 'rule', 'Tabs is stopped'), { behavior: 'deny', message: HALTED })
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
+  if (isOrchRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'read-only tool of this session\'s own host'), { behavior: 'allow', updatedInput: input }) // list_engines, task_status: no card, only while this session's own host is up
   if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'
@@ -220,13 +221,13 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
   const level = levelOf(ctx, rec)
-  const never = risky || toolName.startsWith('mcp__') // MCP tools are unknown
+  const never = risky || (toolName.startsWith('mcp__') && !isOrchWrite(ctx, rec, toolName)) // MCP tools are unknown; Tabs' own orchestration tools (this session's host only) take the level's normal path
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)
     || (!!rec.tainted && outbound(pi)) || leak
   if (!risky && !plan) { // a plan is only ever accepted by the owner: no allow list, edits mode or session rule applies
     if (keys.length && keys.every((k) => rec.allow?.includes(k))) return allow('session', 'allowed for this session')
-    // E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
-    if (!noAuto && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
+    // Auto is now the default, so a rule 'ask' (secrets, .git, hooks) is never waved through by it. E16: the Coding-config skipPermissions field is ignored; only the Bot's own Skip (skipAllows above) waives prompts.
+    if (!noAuto && rule.r !== 'ask' && autoAllowed(perms, rec.cwd, toolName, input)) return allow('rule', 'allowed by the Coding permissions')
     if (!noAuto && editsAllowed(rec, repoOf(ctx, rec.repoId), toolName, input)) return allow('rule', 'allowed: file edit in the task worktree (repo mode edits)')
     if (!noAuto && rec.engine === 'codex' && toolName === 'Bash' && autoOn(ctx, levelOf(ctx, rec)) && localCheck(pi) === 'read') return allow('rule', 'allowed: read-only command') // Claude Code's own CLI waves these through before it asks us; Codex asks for every command
   }

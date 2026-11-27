@@ -85,8 +85,7 @@ t('a worker that pushes and opens a PR: the owner notice has the whole message a
   assert.equal(r.result?.pr?.checks, 'passed')
   assert.equal(r.result?.claimedPrUrl, URL7)
   assert.equal(r.state, 'idle')
-  assert.equal(x.sent.length, 1, 'one wake turn for the delegating Bot')
-  assert.equal((x.sent[0] as { initiator: string }).initiator, 'task')
+  assert.equal(x.sent.length, 0, 'a clean finish is said once (result card and notice): no wake turn for the delegating Bot')
   // the worker was given the contract once, with the exact commands
   const first = (x.fakes[0]!.pushed[0]!.message as { content: string }).content
   assert.match(first, new RegExp(`Work only on branch ${s.branch} in this worktree\\. Commit your work\\.`))
@@ -171,11 +170,11 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   const r = x.get(s.id)
   assert.deepEqual([r.state, r.phase, r.result?.reviewOn, r.error], ['idle', 'ready', 'local', undefined]) // no failure loop
   assert.equal(x.fakes.length, 1, 'nothing restarted the session')
-  assert.equal(x.sent.length, 1)
+  assert.equal(x.sent.length, 0)
 })
 
 for (const [label, model] of [['an API-key Bot', undefined], ['a Claude plan / claude-cli Bot', 'claude-cli:claude-sonnet-5-5']] as const) {
-  t(`${label}: the notice is posted and the Bot gets one wake turn (a tainted task turn carrying the worker's words), no extra heads-up`, {
+  t(`${label}: the notice is posted and the Bot gets a heads-up note with no worker words, not a turn`, {
     model, scripts: (b) => [[init(), { wait: b.gate.promise }, say(final(URL7)), done()]],
   }, async (x, b) => {
     const s = await x.start({ authorised: true })
@@ -183,12 +182,10 @@ for (const [label, model] of [['an API-key Bot', undefined], ['a Claude plan / c
     x.gh.pr(s.branch!, { url: URL7, headRefName: s.branch! }); x.gh.pr(URL7, { url: URL7, headRefName: s.branch! })
     b.gate.open()
     await waitFor(() => x.notices().length === 1, 15_000)
-    await waitFor(() => x.sent.length === 1)
-    const w = x.sent[0] as { initiator: string; hidden: boolean; inheritSources: string[]; text: string }
-    assert.deepEqual([w.initiator, w.hidden, w.inheritSources.includes('claude-code')], ['task', true, true])
-    assert.match(w.text, /Added hello\.txt/)
+    await waitFor(() => x.ctx.suggestions.pendingNotices(x.agentId).length === 1)
+    assert.equal(x.sent.length, 0)
+    assert.doesNotMatch(x.ctx.suggestions.pendingNotices(x.agentId)[0]!, /Added hello/)
     assert.equal(x.ctx.agents.get(x.agentId)!.markedUnread, true)
-    assert.deepEqual(x.ctx.suggestions.pendingNotices(x.agentId), [])
   })
 }
 

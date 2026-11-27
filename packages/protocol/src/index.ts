@@ -2319,7 +2319,7 @@ export interface CodePermissions {
   /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
   agentDecides: boolean
 }
-export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
@@ -2457,6 +2457,10 @@ export interface CodeSession {
   continuedOn?: CodeLink
   /** The session this one continues (same worktree, another engine). */
   continuedFrom?: CodeLink
+  /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
+  delegatedBy?: string
+  /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
+  queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */

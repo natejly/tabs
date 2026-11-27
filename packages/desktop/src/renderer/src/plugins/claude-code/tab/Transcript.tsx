@@ -17,13 +17,14 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; none?: string; lastSeq?: number } }
+type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
   const pt = rw && pointFor(row.seq, rw.points)
   const none = !pt && rw?.none && row.seq === rw.lastSeq ? rw.none : undefined
   if (!row.text && !pt && !none) return null
   return <div className={`ct-turnend${row.failed ? ' failed' : ''}`}>{row.text && <span className="ct-turnend-note">{row.text}</span>}
+    {pt && rw!.onFork && <Button variant="ghost" size="sm" icon="branch" className="ct-rewind" data-testid="fork-from-here" aria-label="Fork from here" title="Fork from here" onClick={() => rw!.onFork!(pt.turn)} />}
     {pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" aria-label="Rewind files to here" title="Rewind files to here" onClick={() => rw!.onRewind(pt.turn)} />
       : none ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-none" aria-label="No rewind here" title={none} disabled /> : null}</div>
 }
@@ -55,7 +56,7 @@ function Rows(p: RowsProps) {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, botName, session, waitingPlan, onPlanDone, sessionId }: { events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** For the thumbnails of files sent with a message. */ sessionId?: string ; }) {
+export function Transcript({ events, botName, session, waitingPlan, onPlanDone, onFork, sessionId }: { events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string ; }) {
   const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
@@ -94,7 +95,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
     const t = setTimeout(() => void load(), 1500)
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
-  const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
+  const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, onFork, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
   // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
   const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (

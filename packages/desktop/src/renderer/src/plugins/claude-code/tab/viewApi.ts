@@ -1,4 +1,4 @@
-import type { CodeReviewRes } from '@boathouse/protocol'
+import type { CodeLineageItem, CodeReviewRes } from '@boathouse/protocol'
 import { getConnection, req } from '../../../api'
 import { bearerProtocol, wsUrl } from '../../computer/screen'
 
@@ -21,7 +21,7 @@ export interface Details {
   changes?: { add: number; del: number; files: number; base: string | null }
 }
 export interface ServerPort { port: number; pid: number; process: string }
-export interface LineageItem { id?: string; agentId?: string; title: string; relation: string; state?: string }
+export type LineageItem = CodeLineageItem
 /** The Details panel's routes (owner only). */
 export const detailsApi = {
   get: (id: string) => req<Details>('GET', `${at(id)}/details`),

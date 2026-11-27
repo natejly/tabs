@@ -22,7 +22,7 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number | null, key: unknown
     const mine = ++seq.current // a slower, older response never overwrites a newer one
     try { const d = await ref.current(); if (mine === seq.current) { setData(d); setErr(null) } } catch (e) { if (mine === seq.current) setErr(errText(e)) }
   }, [])
-  useEffect(() => { seq.current++; setData(null); void reload() }, [key, reload])
+  useEffect(() => { seq.current++; setData(null); setErr(null); void reload() }, [key, reload])
   useEffect(() => {
     if (ms === null) return
     const t = setInterval(() => void reload(), ms)

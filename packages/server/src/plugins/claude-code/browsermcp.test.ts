@@ -112,7 +112,7 @@ test('wiring: SDK gets only the boathouse server next to strictMcpConfig; one to
     assert.ok(!('allowedTools' in o))
     const c = await x.client(0)
     const tools = (await c.listTools()).tools
-    assert.deepEqual(tools.map((t) => t.name), ['boathouse_browser'])
+    assert.deepEqual(tools.map((t) => t.name), ['boathouse_browser', 'list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel']) // the browser first, then the session's orchestration tools (delegate.ts)
     const en = (tools[0]!.inputSchema.properties as { action: { enum: string[] } }).action.enum
     assert.deepEqual(en, [...ALLOWED])
     for (const bad of ['handoff', 'take_owner_tab', 'give_tab']) assert.ok(!(en as string[]).includes(bad))
@@ -126,9 +126,15 @@ test('wiring: SDK gets only the boathouse server next to strictMcpConfig; one to
   } finally { await x.done() }
 })
 
-test('no server for a session whose Bot has the browser tool off', async () => {
+test('a session whose Bot has the browser tool off gets the host with the orchestration tools only, never the browser', async () => {
   const x = await rig(1, { plugins: false })
-  try { assert.equal(x.server(0), undefined); assert.equal(x.fake.fakes[0]!.options.strictMcpConfig, true) } finally { await x.done() }
+  try {
+    assert.equal(x.fake.fakes[0]!.options.strictMcpConfig, true)
+    assert.deepEqual((await (await x.client(0)).listTools()).tools.map((t) => t.name), ['list_engines', 'delegate_task', 'task_status', 'task_send', 'task_cancel'])
+    const v = x.fake.fakes[0]!.options.canUseTool!(MCP_TOOL, { action: 'navigate', url: NEW }, { signal: new AbortController().signal, toolUseID: 'x' } as never)
+    await waitFor(() => x.pending().length === 1) // a card, not an early allow: the browser tool is not served here
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny'); assert.equal((await v)?.behavior, 'deny')
+  } finally { await x.done() }
 })
 
 test('auth: no bearer, a wrong bearer, another session\'s bearer and a call after the session ended are refused', async () => {

@@ -176,9 +176,9 @@ t('routes: repo permissionMode accepts ask/edits and rejects anything else', () 
 
 t('routes: config permissions round trip, defaults kept when omitted, validated', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
-  assert.deepEqual(cfg.permissions, { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true })
+  assert.deepEqual(cfg.permissions, { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true })
   const { permissions: _p, ...bare } = cfg
-  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true })
+  assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true })
   const perms = { mode: 'allowed', allowedTools: ['git', 'WebFetch'], skipPermissions: true, agentDecides: false }
   assert.deepEqual(((await (await x.http('/config', 'PUT', { ...bare, permissions: perms })).json()) as typeof DEFAULT_CONFIG).permissions, perms)
   assert.deepEqual(((await (await x.http('/config', 'PUT', bare)).json()) as typeof DEFAULT_CONFIG).permissions, perms) // omitted keeps what is saved
@@ -196,7 +196,7 @@ t('routes: worktrees list for the picker', () => [], async (x) => {
 
 t('E21: start below 20% free memory is refused with no confirm path; the tool no longer takes confirm', hold, async (x) => {
   mem.level = () => 15
-  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'low-mem', worktree: 'new', ...extra }), /free memory is 15%.*cannot be overridden/)
+  for (const extra of [{}, { confirm: 'yes' }]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'low-mem', worktree: 'new', ...extra }), /free memory is 15%.*try again in a few minutes.*cannot be overridden/)
   assert.equal(x.fakes.length, 0)
   assert.equal(sessions(x.ctx).list().length, 0)
   assert.ok(!('confirm' in (codeTools.find((d) => d.name === 'code')!.properties ?? {})))
@@ -225,7 +225,7 @@ t('code message resumes an own stopped session, refuses when memory is low', hol
   await assert.rejects(x.call(x.other, 'code', { action: 'message', session: id, prompt: 'p' }), /No session matches|no coding sessions/i)
   await stop(x.ctx, id)
   mem.level = () => 15
-  assert.match(await x.call(x.agentId, 'code', { action: 'message', prompt: 'go on' }), /free memory is 15%.*cannot be overridden/) // no words: the latest session, since none is running
+  assert.match(await x.call(x.agentId, 'code', { action: 'message', prompt: 'go on' }), /free memory is 15%.*try again in a few minutes.*cannot be overridden/) // no words: the latest session, since none is running
   assert.equal(x.fakes.length, 1)
   mem.level = () => 20
   assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'go on' }), /Resumed/)

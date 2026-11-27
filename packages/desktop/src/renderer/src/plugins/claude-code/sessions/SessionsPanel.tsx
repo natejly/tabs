@@ -2,11 +2,12 @@ import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
 import { engineLabel } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { notifyError, useApp } from '../../../context'
+import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
-import { itemFor, itemId, openItem, replaceItem } from '../../../lib/stage'
-import { Button, EmptyState, Skeleton, useNow } from '../../../ui'
+import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
+import { Banner, Button, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
 import { ImportPane } from './ImportPane'
 import { byDate, group, snippetParts, stateLabel, stateOf } from './model'
@@ -45,21 +46,34 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const flag = (s: CodeSession, kind: 'pin' | 'settle', on: boolean) => {
     codeApi[kind](s.id, on).then(() => { void load(); if (kind === 'settle') toast(on ? `Settled "${s.title}"` : `Brought back "${s.title}"`, { ms: 6000, undo: { label: 'Undo', run: () => void codeApi.settle(s.id, !on).then(load).catch(notifyError) } }) }).catch(notifyError)
   }
+  const [del, setDel] = useState<CodeSession | null>(null)
+  const [delBusy, setDelBusy] = useState(false)
+  const [delErr, setDelErr] = useState<string | null>(null)
+  const remove = async (s: CodeSession) => {
+    setDelBusy(true); setDelErr(null)
+    try {
+      await codeApi.del(s.id)
+      for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
+      setDel(null); void load()
+    } catch (e) { setDelErr(errText(e)) } finally { setDelBusy(false) }
+  }
   const row = (s: CodeSession) => {
     const st = stateOf(s)
+    const kid = !!s.delegatedBy && byId.has(s.delegatedBy) && !byId.get(s.delegatedBy)!.settledAt
     return (
-      <li key={s.id} className="item-col pane-tile ss-tile" data-pinned={s.pinnedAt ? '' : undefined}>
+      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined}>
         <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} onClick={(e) => openCode(s, agent.id, e.metaKey || e.ctrlKey)}>
           <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
           <span className="ss-main">
             <span className="truncate item-title" title={s.title}>{s.title}</span>
-            <span className="hint truncate">{[stateLabel(s), s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
+            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
           </span>
           {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
         </Button>
         <span className="ss-acts">
           {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => flag(s, 'pin', !s.pinnedAt)} />}
           <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => flag(s, 'settle', !s.settledAt)} />
+          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => { setDelErr(null); setDel(s) }} />
         </span>
       </li>
     )
@@ -78,6 +92,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
           <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>Import</Button>
         </div>
+      )}
+      {del && (
+        <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
+          <p>The session, its transcript and its worktree are removed. This cannot be undone.</p>
+          {delErr && <Banner kind="error">{delErr}</Banner>}
+        </Dialog>
       )}
       {list === null && <Skeleton lines={4} />}
       {hits && (

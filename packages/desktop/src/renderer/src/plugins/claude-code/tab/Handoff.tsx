@@ -3,11 +3,18 @@ import { useEffect, useState } from 'react'
 import { errText } from '../../../api'
 import { openItem } from '../../../lib/stage'
 import { Banner, Button, Dialog, Select } from '../../../ui'
-import { profilesApi } from '../api'
+import { codeApi, profilesApi } from '../api'
+import { usePoll } from '../../coding/hooks'
 import { tabApi } from './api'
 
 /** Opens the session a handoff made (or the one a link names) as its own coding tab. */
-export const openSession = (id: string, agentId: string, title: string): void => openItem({ kind: 'code', ref: id, botId: agentId, title }, {})
+export const openSession = (id: string, agentId: string, title: string, beside = false): void => openItem({ kind: 'code', ref: id, botId: agentId, title }, beside ? { beside: true } : {})
+
+/** Fork from the session's HEAD or the end of checkpoint `turn`, and open the new session beside this tab. Throws the server's refusal sentence. */
+export async function forkAndOpen(s: Pick<CodeSession, 'id' | 'agentId'>, turn?: number): Promise<void> {
+  const r = await tabApi.fork(s.id, turn)
+  openSession(r.sessionId, s.agentId, r.session.title, true)
+}
 
 /** "Continue on…": the engines that are installed, on and signed in, their own models, and what to tell it first. The old session ends; the new one takes over the same worktree. */
 export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose: () => void; onDone: (e: unknown | null, id?: string) => void }) {
@@ -49,12 +56,21 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
   )
 }
 
+/** "Helper of <parent>": read once (the title never changes under it). A parent that is gone is said so, not linked. */
+function HelperOf({ s, parent }: { s: CodeSession; parent: string }) {
+  const p = usePoll(() => codeApi.session(parent), null, parent)
+  if (p.err) return <span className="hint" data-testid="ct-helper-of">Helper of a session that no longer exists</span>
+  const title = p.data?.title
+  return <Button size="sm" variant="ghost" className="ct-link-btn" data-testid="ct-helper-of" disabled={!title} onClick={() => openSession(parent, s.agentId, title ?? 'Coding session', true)}>{title ? `Helper of ${title}` : 'Helper of …'}</Button>
+}
+
 /** Where this session came from or went: "Continued on Codex →", "← Continued from Claude Code", "Forked from …". */
 export function HandoffLinks({ s }: { s: CodeSession }) {
   const L = ({ link, text }: { link: { sessionId: string; engine?: CodeSession['engine']; title?: string }; text: string }) => <Button size="sm" variant="ghost" className="ct-link-btn" onClick={() => openSession(link.sessionId, s.agentId, link.title ?? 'Coding session')}>{text}</Button>
   const name = (l: { engine?: CodeSession['engine'] }) => CODE_ENGINE_LABELS[l.engine ?? 'claude-code']
   return (
     <>
+      {s.delegatedBy && <HelperOf s={s} parent={s.delegatedBy} />}
       {s.continuedOn && <L link={s.continuedOn} text={`Continued on ${name(s.continuedOn)} →`} />}
       {s.continuedFrom && <L link={s.continuedFrom} text={`← Continued from ${name(s.continuedFrom)}`} />}
       {s.forkedFrom && <L link={s.forkedFrom} text={`← Forked from ${s.forkedFrom.title ?? engineLabel({ engine: s.forkedFrom.engine })}${s.forkedFrom.turn ? `, turn ${s.forkedFrom.turn}` : ''}`} />}
