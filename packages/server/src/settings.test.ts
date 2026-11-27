@@ -45,12 +45,12 @@ test('an unknown timezone is rejected and the old zone is kept; "" still follows
   cleanup()
 })
 
-test('theme: only dark and light are accepted', () => {
+test('theme: only dark, light and midnight are accepted', () => {
   const { ctx, cleanup } = mk()
-  assert.deepEqual(THEME_IDS, ['dark', 'light'])
+  assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'])
   for (const theme of THEME_IDS) assert.equal(ctx.settings.put({ theme: theme as 'dark' }, 'owner').theme, theme)
   assert.throws(() => ctx.settings.put({ theme: 'neon' as never }, 'owner'))
-  assert.equal(ctx.settings.get().theme, 'light')
+  assert.equal(ctx.settings.get().theme, 'midnight')
   assert.throws(() => ctx.settings.put({ accent: 'teal' as never }, 'owner'))
   cleanup()
 })
