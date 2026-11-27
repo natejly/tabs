@@ -1,7 +1,7 @@
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import { AGENT_DECIDES_CHIP, ENGINES_THAT_DECIDE } from '@boathouse/protocol'
-import type { CapabilitySlot, Device } from '@boathouse/protocol'
-import { useEffect, useState, type CSSProperties, type FormEvent } from 'react'
+import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
+import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
@@ -162,11 +162,18 @@ function BotSpending({ agentId }: { agentId: string }) {
   )
 }
 
-export function BotEditor() {
+/** The editor's frame: a dialog for a new Bot; inline (the Details tab's settings) for an existing one. */
+function EditorShell({ inline, title, onClose, footer, children }: { inline: boolean; title: ReactNode; onClose(): void; footer: ReactNode; children: ReactNode }) {
+  if (!inline) return <Modal title={title} onClose={onClose} footer={footer}>{children}</Modal>
+  return <section className="pane-section" id="bot-settings" data-testid="bot-settings"><h3 className="pane-title">{title}</h3>{children}<div className="row gap">{footer}</div></section>
+}
+
+export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; more?: boolean } } = {}) {
   const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings } = useApp()
-  const existing = editor?.agent
+  const ed = embed ?? editor
+  const existing = ed?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
-  const [tab, setTab] = useState<BotTab>(editor?.tab ?? 'general')
+  const [tab, setTab] = useState<BotTab>(ed?.tab ?? 'general')
   const [name, setName] = useState(existing?.name ?? '')
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
@@ -190,7 +197,7 @@ export function BotEditor() {
   const [tplTools, setTplTools] = useState<string[]>([])
   const [err, setErr] = useState<string | null>(null)
   // Identity: look, role line, badge. New Bots start from the least-used look.
-  const [step, setStep] = useState<'describe' | 'form'>(!existing && editor ? 'describe' : 'form')
+  const [step, setStep] = useState<'describe' | 'form'>(!existing && ed ? 'describe' : 'form')
   const [desc, setDesc] = useState('')
   const [overlap, setOverlap] = useState<BotIdSuggestion['overlap'] | null>(null)
   const [adding, setAdding] = useState(false)
@@ -207,8 +214,8 @@ export function BotEditor() {
   const [previewMood, setPreviewMood] = useState<Mood>('idle')
   const [badge, setBadge] = useState<BadgeId | 'none' | ''>(existing?.badge ?? '')
 
-  if (!editor) return null
-  const close = () => setEditor(null)
+  if (!ed) return null
+  const close = embed ? () => setBusy(false) : () => setEditor(null) // inline: Save keeps the page, so only the busy state resets
   // A template fills the form so its tools can be reviewed before the Bot is created.
   const useTemplate = (t: BotTemplate) => {
     setErr(null)
@@ -382,15 +389,16 @@ export function BotEditor() {
     img.src = url
   }
   return (
-    <Modal
-      title={<>{title}<span className="ed-sub" aria-hidden="true">{existing && (tab === 'routines' || tab === 'memory') ? (tab === 'memory' ? 'Memory changes save as you make them. Bot settings save when you press Save.' : 'Routine changes save as you make them. Bot settings save when you press Save.') : <>Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</>}</span></>}
+    <EditorShell
+      inline={!!embed}
+      title={embed ? 'Bot settings' : <>{title}<span className="ed-sub" aria-hidden="true">{existing && (tab === 'routines' || tab === 'memory') ? (tab === 'memory' ? 'Memory changes save as you make them. Bot settings save when you press Save.' : 'Routine changes save as you make them. Bot settings save when you press Save.') : <>Changes show live. Nothing is saved until you press {existing ? 'Save' : 'Create'}.</>}</span></>}
       onClose={close}
       footer={
         <>
           {existing && !existing.isMain && <Button type="button" onClick={del} variant="danger">Delete</Button>}
           <span className="spacer" />
           {!name.trim() && !busy && <span className="hint" id="ed-why">Give the Bot a name to {existing ? 'save' : 'create it'}.</span>}
-          <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>
+          {!embed && <Button type="button" onClick={close} className="ed-cancel">Cancel</Button>}
           <Button type="submit" form="bot-editor" style={{ '--ed': tint, '--ed-contrast': contrastOn(tint) } as CSSProperties} disabled={busy || !name.trim()} aria-describedby={!name.trim() ? 'ed-why' : undefined} loading={busy} variant="primary" className="ed-save">{existing ? 'Save' : 'Create'}</Button>
         </>
       }
@@ -449,7 +457,7 @@ export function BotEditor() {
                 </div>
               </div>
             )}
-            <details className="ed-more" open={!existing || !!editor?.more}>
+            <details className="ed-more" open={!existing || !!ed?.more}>
               <summary>More</summary>
               <div className="ed-more-body">
                 <Field label="Role">
@@ -572,6 +580,6 @@ export function BotEditor() {
         {tab === 'computer' && existing && <BotComputers agentId={existing.id} />}
 
       </div>
-    </Modal>
+    </EditorShell>
   )
 }

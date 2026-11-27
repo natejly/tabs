@@ -1,5 +1,6 @@
 import { LIBRARY_ACCEPT, type Agent, type BoxResponse, type Crew, type BoxState, type Canvas, type PlanItem } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { onAim, takeAim } from '../lib/botSettings'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -38,6 +39,8 @@ import { SessionsPanel } from '../plugins/claude-code/sessions/SessionsPanel'
 import { AddRoutine } from './AddRoutine'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
+
+const BotEditor = lazy(() => import('./BotEditor').then((m) => ({ default: m.BotEditor })))
 
 // Was the last click a ⌘-click (Ctrl elsewhere)? Panel lists read it to open an item beside the front tab.
 let modClick = false
@@ -123,6 +126,11 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   const hasSubagents = visibleTasks(work).some((t) => t.kind === 'subagent' && !(thread?.sessionId && t.sessionId && t.sessionId !== thread.sessionId))
   const now = useNow(1000, work.some((t) => t.kind === 'subagent' && t.status === 'running'))
   const coding = activeSessions(useCodingSessions(agent.id)) // every engine's live sessions, not only Claude Code's
+  // Bot settings sit under the status summary; "Bot settings" elsewhere opens this tab and scrolls here (and picks the section).
+  const [aim, setAim] = useState(() => takeAim(agent.id))
+  useEffect(() => onAim(() => { const a = takeAim(agent.id); if (a) setAim(a) }), [agent.id])
+  const settingsRef = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (aim) requestAnimationFrame(() => settingsRef.current?.scrollIntoView({ block: 'start' })) }, [aim])
   return (
     <>
       {thread && <ThreadSection agent={agent} {...thread} />}
@@ -153,6 +161,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
         </section>
       )}
       {!showPlan && !showWorkers && !showTasks && mine.length === 0 && meetings === 0 && !hasSubagents && coding.length === 0 && <EmptyState {...emptyCopy(agent.status === 'waiting')} action={<AddRoutine agentId={agent.id} variant="primary" size="md" />} />}
+      <div ref={settingsRef}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></div>
     </>
   )
 }
