@@ -119,13 +119,19 @@ Decisions made here, each open to change:
 6. **Wake on completion**, once per child run, as the parent's next turn; a finished parent is resumed unless the owner stopped it.
 7. **Guidance lives in tool descriptions**, the one channel every engine reads, not in a system prompt.
 
-Branches (worktrees under `.claude/worktrees/`):
+8. **A helper never wakes a Bot.** The parent session gets the result; the parent's own end still wakes its Bots.
+9. **Limits:** 4 live helpers per parent, 16 over a parent's lifetime, 30 calls a minute, plus the global session cap and the low-memory refusal. Only an `idle` parent is resumed by a wake; a failed or owner-stopped one is not.
+10. **Own tools follow the level.** The three mutating tools are exempt from the "MCP is never auto-approved" rule, only while that session's own host serves them: Ask first cards, Auto and Act go through the quick check. Engines whose agent decides its own asks always card a delegated start.
 
-| Branch | Scope |
+Shipped:
+
+| PR / branch | Scope |
 |---|---|
-| `fix/handoff-browser-leases` | H1, H2, M1, M5, L1 |
-| `fix/handoff-device-gates` | M7, M8, L4, L5 |
-| `feat/t3-orchestration` | G1, then M6, L3 and the coding-tab wiring for G3 |
+| #1244 `fix/handoff-browser-leases` | H1, H2, M1, M5, L1 |
+| #1245 `fix/handoff-device-gates` | M7 (as `denyNonApp`: app clients keep delete and merge, `web` and `telegram` tokens are refused), M8, L4, L5 |
+| `feat/t3-orchestration` | G1; M6; session delete owner-only; 50,000-character follow-ups; rename; helper lineage; server-side queued count; the coding tab's Fork, Hand to Bot, rename, delete and Helpers (G3, part of G4); coding permissions default to Auto; a session's question, approval and clean finish said once |
+
+L3 (retry keys) was dropped: no client was found that retries a POST, so it is speculative until one does.
 
 ## 5. Not in this pass
 
