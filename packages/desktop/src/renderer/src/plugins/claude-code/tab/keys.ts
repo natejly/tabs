@@ -4,7 +4,7 @@ import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
  * uses (⌘T ⌘N ⌘W ⌘I ⌘L ⌘K ⌘D ⌘F ⌘. ⌘\ ⌘⇧1-3 ⌘⇧B ⌘⇧T ⌘⇧I ⌘⇧C ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧[ ⌘⇧] ⌘⇧\ ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧D ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
  */
-export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files'
+export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'dock'
 
 export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: string }[] = [
   { id: 'composer', keys: () => '/', label: 'Focus the message box' },
@@ -13,6 +13,7 @@ export const CODE_KEYS: { id: CodeKey; keys: (mac: boolean) => string; label: st
   { id: 'prev', keys: (m) => (m ? '⌘⌥←' : 'Ctrl+Alt+←'), label: 'Previous session tab' },
   { id: 'next', keys: (m) => (m ? '⌘⌥→' : 'Ctrl+Alt+→'), label: 'Next session tab' },
   { id: 'diff', keys: (m) => (m ? '⌘⇧D' : 'Ctrl+Shift+D'), label: 'Open the diff' },
+  { id: 'dock', keys: (m) => (m ? '⌘J' : 'Ctrl+J'), label: 'Show or hide the terminal' },
   { id: 'terminal', keys: (m) => (m ? '⌘⇧J' : 'Ctrl+Shift+J'), label: 'Open the terminal' },
   { id: 'files', keys: (m) => (m ? '⌘⇧O' : 'Ctrl+Shift+O'), label: 'Open the files' },
 ]
@@ -35,7 +36,7 @@ export function codeKey(e: KeyLike & { code?: string; isComposing?: boolean; rep
     return null
   }
   if (e.altKey) return e.shiftKey ? null : c === 'ArrowRight' ? 'next' : c === 'ArrowLeft' ? 'prev' : null
-  if (!e.shiftKey) return null
+  if (!e.shiftKey) return c === 'KeyJ' ? 'dock' : null
   return c === 'KeyA' ? 'ask' : c === 'Period' ? 'stop' : c === 'KeyD' ? 'diff' : c === 'KeyJ' ? 'terminal' : c === 'KeyO' ? 'files' : null
 }
 
