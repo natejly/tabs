@@ -41,7 +41,7 @@ export class Relay {
   connected(): boolean { return !!this.ws && this.ws.readyState === 1 }
 
   attach(ws: WebSocket): void {
-    if (this.ws && this.ws !== ws) this.ws.close(4000, 'replaced')
+    if (this.ws && this.ws !== ws) { this.failPending(); this.ws.close(4000, 'replaced') } // its close handler returns early, so pending calls on it would hang to their timeout
     this.ws = ws
     clearTimeout(this.grace)
     this.ctx.audit.log('browser_relay', undefined, { event: 'connect' })
@@ -52,11 +52,15 @@ export class Relay {
         if (this.ws !== ws) return
       this.ws = undefined
       this.ctx.audit.log('browser_relay', undefined, { event: 'disconnect' })
-      const err = new RelayLost()
-      for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.rej(err) }
+      this.failPending()
       this.grace = setTimeout(() => { for (const id of [...this.live]) this.ended(id) }, relayOpts.graceMs)
       this.grace.unref()
     })
+  }
+
+  private failPending(): void {
+    const err = new RelayLost()
+    for (const [id, p] of this.pending) { clearTimeout(p.timer); this.pending.delete(id); p.rej(err) }
   }
 
   private ended(agentId: string): void {
@@ -93,7 +97,7 @@ export class Relay {
     if (!BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
     if (!RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
     if (NAVIGATING_METHODS.has(method) && typeof params?.url === 'string' && params.url !== 'about:blank') await checkUrl(params.url) // the relay's own SSRF check, ahead of main's
-    if (this.ctx.settings.get().halted) throw new Error('Tabs is halted')
+    if (this.ctx.settings.get().halted && method !== 'Boathouse.releaseAll') throw new Error('Tabs is halted') // a revoke is never an act: Stop all must still end handed tabs
     if (!this.connected() && !(await this.reconnected())) throw new RelayLost()
     const ws = this.ws!
     const id = this.next++

@@ -51,10 +51,17 @@ export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string)
   }
 }
 
-/** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only.
+/** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only. Destructive actions the app itself offers (delete or merge a Bot, purge a crew's files) use `denyNonApp`: full app clients (ios, darwin, win32, linux) pass, embedded or bridge tokens (web, telegram) do not.
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
 export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the home device can do that'): Response | undefined =>
   (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: msg }, 403)
+
+const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
+/** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */
+export const denyNonApp = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the Tabs app can do that'): Response | undefined => {
+  const p = c.get('principal') as Principal | undefined
+  return p?.kind === 'owner' || (p?.kind === 'device' && !!p.platform && APP_PLATFORMS.includes(p.platform)) ? undefined : c.json({ error: msg }, 403)
+}
 
 /** Device management and other home-only routes: a paired device's token is not enough. */
 export const ownerOnly: MiddlewareHandler = async (c, next) => {

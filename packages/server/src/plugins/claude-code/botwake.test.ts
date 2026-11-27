@@ -29,26 +29,25 @@ function h(name: string, fn: (x: { ctx: Ctx; agentId: string; sent: Record<strin
 }
 const RESULT = { at: 1, branch: 'fix-1', base: 'origin/main', commitsAhead: 1, filesChanged: 3, insertions: 10, deletions: 4, pushed: true, dirty: false, message: `Fixed the failing test. ${'x'.repeat(900)}`, pr: { url: 'https://github.com/o/r/pull/12', state: 'open', checks: 'passed' } } as unknown as Rec['result']
 
-h('a finished Bot-started session wakes the Bot once with the summary, files, branch and PR', async ({ ctx, agentId, sent, mk }) => {
+h('a finished Bot-started session wakes no Bot turn (the home chat has the result card and the notice); the Bot gets one heads-up note', async ({ ctx, agentId, sent, mk }) => {
   const s = mk({ result: RESULT, state: 'idle', phase: 'ready' })
   deliver(ctx, s, 'finished its turn')
-  deliver(ctx, s, 'finished and was closed; code message continues it') // second report of the same end: no second wake
+  deliver(ctx, s, 'finished and was closed; code message continues it')
+  assert.equal(sent.length, 0)
+  assert.equal(ctx.suggestions.pendingNotices(agentId).length, 1)
+})
+
+h('a failure wakes once with the summary, branch and the reason, and the worker\'s words taint the turn', async ({ ctx, agentId, sent, mk }) => {
+  const s = mk({ error: 'boom', result: RESULT })
+  deliver(ctx, s, 'failed: boom'); deliver(ctx, s, 'failed: boom')
   assert.equal(sent.length, 1)
   const w = sent[0]!
   assert.equal(w.agentId, agentId); assert.equal(w.initiator, 'task'); assert.equal(w.hidden, true)
   assert.ok((w.inheritSources as string[]).includes('claude-code'), 'worker words taint the turn')
   const t = String(w.text)
-  assert.match(t, /^\[Coding session "Fix the test" \(Claude Code\) finished\]/)
-  assert.match(t, /3 files changed/); assert.match(t, /fix-1/); assert.match(t, /pull\/12/); assert.match(t, /Fixed the failing test\./)
+  assert.match(t, /^\[Coding session "Fix the test" \(Claude Code\) failed\]/)
+  assert.match(t, /3 files changed/); assert.match(t, /fix-1/); assert.match(t, /Fixed the failing test\./); assert.match(t, /reason: boom/)
   assert.ok(t.split('\n').find((l) => l.startsWith('> Fixed'))!.length < 620, 'trimmed to about 600 characters')
-  assert.match(t, /tell the owner in plain words/i)
-})
-
-h('a failure wakes once with the reason', async ({ ctx, sent, mk }) => {
-  const s = mk({ error: 'boom', result: RESULT })
-  deliver(ctx, s, 'failed: boom'); deliver(ctx, s, 'failed: boom')
-  assert.equal(sent.length, 1)
-  assert.match(String(sent[0]!.text), /failed\]\n[\s\S]*reason: boom/)
 })
 
 h('a stop by the owner wakes once; a restart cut wakes nobody', async ({ ctx, sent, mk }) => {
@@ -60,24 +59,31 @@ h('a stop by the owner wakes once; a restart cut wakes nobody', async ({ ctx, se
   assert.equal(sent.length, 1)
 })
 
-h('waiting on the owner wakes once with the question, however often it is saved', async ({ ctx, sent, mk }) => {
+h('a question is on its card: no Bot relay; a prompt with no card of its own wakes the Bot once, however often it is saved', async ({ ctx, sent, mk }) => {
+  const q = mk({ state: 'running', live: true })
+  Object.assign(q, { state: 'waiting', phase: 'needs_you', waiting: { kind: 'question', entryId: 'e1', title: 'Which branch should I base this on?' } })
+  save(ctx, q, true); save(ctx, q, true)
+  await sleep(80)
+  assert.equal(sent.length, 0)
   const r = mk({ state: 'running', live: true })
-  Object.assign(r, { state: 'waiting', phase: 'needs_you', waiting: { kind: 'question', entryId: 'e1', title: 'Which branch should I base this on?' } })
+  Object.assign(r, { state: 'waiting', phase: 'needs_you', waiting: { kind: 'approval', title: 'Trust this folder?' } })
   save(ctx, r, true); save(ctx, r, true)
   await sleep(80)
   assert.equal(sent.length, 1)
   const t = String(sent[0]!.text)
-  assert.match(t, /is asking the owner a question\]/); assert.match(t, /Which branch should I base this on\?/)
+  assert.match(t, /is asking the owner to approve a step\]/); assert.match(t, /Trust this folder\?/)
   assert.match(t, /wait for the owner to reply/)
 })
 
-h('an owner-started session wakes no Bot, until it is handed to one', async ({ ctx, agentId, sent, mk }) => {
+h('an owner-started session wakes no Bot, until it is handed to one', async ({ ctx, sent, mk }) => {
   const s = mk({ origin: 'user', bots: [], result: RESULT })
   deliver(ctx, s, 'finished its turn'); stoppedByOwner(ctx, s.id)
   assert.equal(sent.length, 0)
-  const joined = mk({ origin: 'user', bots: [agentId], result: RESULT, turns: 1 })
+  const other = ctx.agents.create({ name: 'Other', emoji: 'o' }).id // the route never hands a session to its own host
+  const joined = mk({ origin: 'user', bots: [other], result: RESULT, turns: 1 })
   deliver(ctx, joined, 'finished its turn')
   assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.agentId, other)
 })
 
 h('a session the owner is typing into does not wake the Bot on a plain finish', async ({ ctx, sent, mk }) => {
@@ -86,12 +92,12 @@ h('a session the owner is typing into does not wake the Bot on a plain finish', 
   assert.equal(sent.length, 0)
 })
 
-h('codex takes the same path: finish and a failure each wake the Bot once', async ({ ctx, sent, mk }) => {
+h('codex takes the same path: a failure wakes the Bot once, a clean finish none', async ({ ctx, sent, mk }) => {
   const s = mk({ engine: 'codex', result: RESULT, turns: 1 })
   deliver(ctx, s, 'finished its turn')
-  assert.match(String(sent[0]!.text), /\(Codex\) finished\]/)
+  assert.equal(sent.length, 0)
   const f = mk({ engine: 'codex', error: 'sandbox denied' })
   deliver(ctx, f, 'failed: sandbox denied')
-  assert.equal(sent.length, 2)
-  assert.match(String(sent[1]!.text), /\(Codex\) failed\]/)
+  assert.equal(sent.length, 1)
+  assert.match(String(sent[0]!.text), /\(Codex\) failed\]/)
 })

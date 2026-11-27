@@ -62,7 +62,7 @@ export interface BackgroundModelInfo {
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
-export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'bot'] as const
+export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 /** What GET /api/onboarding found already set up (the Model step shows it). */
 export interface OnboardingDetected { models: boolean }
@@ -1063,7 +1063,7 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Written by a Bot or plugin and sent on the owner's behalf (a brief), not typed by the owner: a safety check must not read it as the owner's own words. */ scripted?: boolean; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
   | { kind: 'assistant_text'; text: string; streaming: boolean; /** The owner pressed Stop while this reply was streaming: it ends here. */ stopped?: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   /** Crew thread: a Bot that was picked and passed, or one whose drafted reply only agreed and was held back (shown as a reaction). */
   | { kind: 'thinking'; summary: string; streaming: boolean }
@@ -1431,7 +1431,8 @@ export interface InboxItem {
   fix?: InboxFix
 }
 export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
-export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number }
+/** `carded`: the publisher already posted its own card for this item, so no notice card is added (retract still works). */
+export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean }
 
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
@@ -1500,6 +1501,8 @@ export const SSE_CHANNELS: SseChannel[] = ['entry', 'agent', 'task', 'routine', 
 export const SSE_HEARTBEAT_MS = 15_000
 /** Liveness event sent every heartbeat. A named event, not a comment: EventSource never surfaces comments, so clients could not tell a dead stream from a quiet one. */
 export const SSE_PING = 'ping'
+/** Sent once before a replay that hit the server's cap: rows after the client's `since` were dropped, so it must refetch its history instead of resuming. */
+export const SSE_RESYNC = 'resync'
 /** A client closes and reconnects a stream that has been silent this long (3 missed heartbeats; iOS uses the same 45 s). */
 export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 
@@ -2317,7 +2320,7 @@ export interface CodePermissions {
   /** Live (terminal) sessions: the agent approves routine tool calls through a PreToolUse hook and escalates only real decisions. Off = every prompt goes to the owner. */
   agentDecides: boolean
 }
-export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
+export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'auto', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
@@ -2455,6 +2458,10 @@ export interface CodeSession {
   continuedOn?: CodeLink
   /** The session this one continues (same worktree, another engine). */
   continuedFrom?: CodeLink
+  /** The coding session whose own agent started this one (delegate_task): its children are the records that name it here. One level deep: a child never delegates. */
+  delegatedBy?: string
+  /** Only on the owner's single-session GET: messages the server holds for it now (queued behind the turn, or while it starts). Never stored. */
+  queued?: number
   /** The session this one was forked from (a new worktree), and the turn it forked at when that was a checkpoint. */
   forkedFrom?: CodeLink & { turn?: number }
   /** A scratch session (codeScratch.ts): `cwd` is a fresh git-init'd folder with no remote and no project; `repoId` is SCRATCH_REPO. Gone once turned into a project. */

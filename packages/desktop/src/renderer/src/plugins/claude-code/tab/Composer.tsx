@@ -168,7 +168,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
-        ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={4000}
+        ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={50_000}
         placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}

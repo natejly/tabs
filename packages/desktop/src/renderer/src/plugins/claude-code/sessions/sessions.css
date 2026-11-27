@@ -52,3 +52,4 @@
 .ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }
 /* Wide windows: the list and composer widen a step instead of floating as a narrow column in a big pane. */
 @media (min-width: 1900px) { .ss > :not(.ss-hero), .ss-hero { max-width: 800px; } }
+.ss-helper { padding-left: var(--s-4); } /* a helper sits under its parent, indented */

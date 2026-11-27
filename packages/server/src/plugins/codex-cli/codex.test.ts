@@ -201,7 +201,7 @@ t('a patch is gated per file: a plain file in the worktree follows the policy, a
   const id = await x.start({ prompt: 'PATCH: yes.txt=hello' })
   await idle(x, id)
   assert.equal(fs.readFileSync(path.join(x.proj, 'yes.txt'), 'utf8'), 'hello')
-  assert.ok(notes(x, id).some((n) => /^Auto-approved by .+: Write yes\.txt .* inside the worktree/.test(n)), notes(x, id).join('\n'))
+  assert.ok(!notes(x, id).some((n) => /^Waiting for approval/.test(n)), notes(x, id).join('\n')) // Coding permissions are Auto by default: a plain file in the worktree asks nothing
   const no = await x.start({ prompt: 'PATCH: .env=TOKEN=1' })
   await x.approve(no, false)
   await idle(x, no)
@@ -919,7 +919,7 @@ t('browser: the thread config carries only our server next to the disabled owner
   assert.equal(br.gates(), 1, 'one owner card, not two')
   const l = lines()
   assert.ok(l.some((e) => e.mcpAnswer === 'Allow'), 'only the one-time Allow is ever answered')
-  assert.ok(l.some((e) => /Welcome/.test(e.mcpResult ?? '') && !e.isError), JSON.stringify(l.filter((e) => e.mcpResult || e.mcpFailed)))
+  assert.ok(l.some((e) => /Loaded\. Call read_page/.test(e.mcpResult ?? '') && !e.isError), JSON.stringify(l.filter((e) => e.mcpResult || e.mcpFailed)))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true); assert.ok(x.get(id).taintSources?.includes('boathouse-browser'))
   // the token: not in argv, the transcript, the events or the stderr tail
@@ -951,7 +951,7 @@ t('browser: another server, another tool, or no live host is the normal card; on
   const id = await x.start({ prompt: `BROWSE: ${NEW}` })
   await x.approve(id, false) // ours, but with no live host: today's card flow
   await idle(x, id)
-  assert.equal(startLog().config.mcp_servers.boathouse, undefined, 'a session without a host runs without the server')
+  assert.ok(startLog().config.mcp_servers.boathouse, 'the host serves orchestration tools only (delegate.ts), never the browser, when the Bot has the browser off')
   assert.ok(lines().some((e) => e.mcpAnswer === ''), 'denied: no answer is sent')
 })
 
@@ -1018,7 +1018,7 @@ t('browser: the elicitation form for OUR live server takes the early allow, then
   await x.approve(id, true)
   await idle(x, id)
   assert.equal(br.gates(), 1, 'one owner card')
-  assert.ok(lines().some((e) => e.elicit === 'accept' && /Welcome/.test(JSON.stringify(lines()))))
+  assert.ok(lines().some((e) => e.elicit === 'accept' && /Loaded\. Call read_page/.test(JSON.stringify(lines()))))
   assert.ok(br.log.some((e) => e === `Page.navigate ${NEW}`))
   assert.equal(x.get(id).tainted, true)
 })

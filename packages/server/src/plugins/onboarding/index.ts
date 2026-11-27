@@ -1,14 +1,12 @@
-import { PROVIDER_IDS, type OnboardingStatus } from '@boathouse/protocol'
+import type { OnboardingStatus } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet } from '../../db.js'
 import { log } from '../../log.js'
 import { errMsg, HttpError } from '../../util.js'
-import { resolveKey } from '../../providers/keys.js'
-import { readFlag } from '../chatgpt/session.js'
-import { planConfig } from '../claude-plan/status.js'
 import { accounts } from '../google/client.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import type { PluginManifest } from '../types.js'
+import { hasModelRoute } from './models.js'
 import { isStep, parse, settle, type Existing, type Progress } from './state.js'
 
 type Row = Progress & { id: string }
@@ -39,10 +37,9 @@ const load = (ctx: Ctx): Progress => {
 
 const status = (ctx: Ctx): OnboardingStatus => {
   const p = load(ctx)
-  const flag = readFlag(ctx)
   return {
     show: !p.done, done: p.done, phoneDone: p.phoneDone, wizardStep: p.wizardStep, wizardSkipped: p.wizardSkipped,
-    detected: { models: PROVIDER_IDS.some((id) => id !== 'local' && !!resolveKey(ctx, id)) || (flag.status === 'connected' && flag.sharing) || planConfig(ctx).enabled },
+    detected: { models: hasModelRoute(ctx) },
   }
 }
 

@@ -182,3 +182,7 @@
 .ct-dock-grip { position: absolute; left: 0; right: 0; top: -3px; height: 6px; cursor: ns-resize; z-index: 1; }
 .ct-dock-grip:hover { background: var(--border); }
 .ct-dock .tv-pane { flex: 1; min-height: 0; }
+.ct-title-edit { flex: 1 1 auto; min-width: 12ch; font: inherit; font-size: var(--t-15); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 var(--s-2); }
+.ct-rename.ui-btn { opacity: 0; color: var(--text-3); } /* like the rewind icon: hover or focus reveals it */
+.ct-row:hover .ct-rename.ui-btn, .ct-rename.ui-btn:focus-visible { opacity: 1; }
+.ct-title-err { font-size: var(--t-12); color: var(--bad); }

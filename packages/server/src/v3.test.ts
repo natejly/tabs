@@ -649,7 +649,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
   const script: Script = [
     [toolUse('a1', 'suggest', { kind: 'agent', name: 'Chef', instructions: 'You cook.', reason: 'You asked about recipes' })],
     [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
-    [toolUse('i1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'Email would help' }), toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
+    [toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
     [text('proposed')],
     [text('after notices')],
   ]
@@ -661,6 +661,8 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     // patch the real member id into the scripted input
     script[1] = [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
     await run(ctx, main.id, 'm1', 'I want to cook more')
+    // an app that needs connecting is offered as a Connect card by the tool (see connect.test.ts); the suggestion path stays for direct callers
+    ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }, { kind: 'integration', pluginId: 'google' }, 'Email would help')
     const cards = entries(ctx, main.id, 'suggestion')
     // agent + group chat (travels with its agent card, not counted) + integration => 3 cards; the duplicate agent is rejected
     assert.equal(cards.length, 3)

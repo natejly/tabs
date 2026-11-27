@@ -7,9 +7,12 @@ import { clearErrors, recordError } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
+import { setPlanConfig } from '../claude-plan/status.js'
+import { sessions as codeSessions } from '../claude-code/store.js'
 import { collectHealth, forOwner, hintOf, type Finding, publishHealth, watchDisk, watchResume, watchUnattended } from './check.js'
 
 const bins = { claude: true }
+const useCoding = (ctx: Ctx) => void codeSessions(ctx).put({ id: 'cs1' } as never) // coding counts as used once a session was ever started
 disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
 
 test('health stays out of the inbox until something is broken, then leaves when it is fixed', () => {
@@ -25,6 +28,8 @@ test('health stays out of the inbox until something is broken, then leaves when 
     publishHealth(ctx, collectHealth(ctx, bins))
     assert.equal(ctx.inbox.list().length, 0)
 
+    assert.ok(!collectHealth(ctx, { claude: false }).some((f) => f.id === 'claude'), 'no coding in use: a missing CLI is not reported')
+    useCoding(ctx)
     const broken = collectHealth(ctx, { claude: false })
     assert.ok(broken.some((f) => /Claude CLI/.test(f.title) && /Fix:/.test(f.summary)))
     publishHealth(ctx, broken)
@@ -97,6 +102,7 @@ const quiet = () => {
   delete process.env.CLAUDE_KEY
   const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
   addMac(m.ctx)
+  useCoding(m.ctx)
   m.ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-4-0' }, 'owner') // the Background model refuses too, so a refusing Bot has nowhere to fall back to
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: (main.plugins ?? []).filter((p) => p !== 'google') })
@@ -456,4 +462,25 @@ test('fresh install: setup findings wait for 24 hours or the first message; real
     if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved
     cleanup()
   }
+})
+
+test('health: no model-key finding while a plan sign-in covers the models; one when no route exists', () => {
+  const saved = [process.env.ANTHROPIC_API_KEY, process.env.OPENAI_API_KEY]
+  delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    assert.ok(collectHealth(ctx, bins).some((f) => f.id === 'model'))
+    setPlanConfig(ctx, { enabled: true })
+    assert.ok(!collectHealth(ctx, bins).some((f) => f.id === 'model'))
+  } finally { if (saved[0] !== undefined) process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.OPENAI_API_KEY = saved[1]; cleanup() }
+})
+
+test('health: an account whose sign-in-again notice is open is not repeated on the daily card', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    accounts(ctx).put({ id: 'g1', email: 'a@b.c', color: 'blue', refresh: 'r', connectedAt: 1, invalid: true, perms: FULL_PERMS, granted: scopesFor(FULL_PERMS) })
+    assert.ok(collectHealth(ctx, bins).some((f) => /expired/.test(f.title)))
+    ctx.inbox.publish({ id: 'google-invalid:g1', pluginId: 'google', agentId: ctx.agents.ensureMain().id, kind: 'info', title: 'Google needs you to sign in again', summary: 's', href: 'x', actionable: true })
+    assert.ok(!collectHealth(ctx, bins).some((f) => /expired/.test(f.title)))
+  } finally { cleanup() }
 })

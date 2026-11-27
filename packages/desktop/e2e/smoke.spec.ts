@@ -69,7 +69,7 @@ test('smoke handoffs: request_handoff shows the card, cancel and hand back both 
     const card = page.locator('.transcript').getByText('Sign in to the portal for me')
     await send(page, 'smoke handoff cancel')
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(page.getByRole('button', { name: 'Take control' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Take control', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect(page.locator('.transcript')).toContainText('Done.', { timeout: 20_000 })
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)

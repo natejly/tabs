@@ -15,7 +15,7 @@ export function ViewTab({ tab }: TabViewProps) {
   const { devMode } = useApp()
   const [gone, setGone] = useState(false)
   const { data: s, reload } = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (e instanceof ApiError && e.status === 404) { setGone(true); return null } throw e } }, gone ? null : 3000, id)
-  useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) void reload() }), [id, reload]) // who drives changed (header switch or stream): the view follows at once
+  useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) void reload() }), [id, reload]) // the session changed (a turn ended, a rename or Bot change elsewhere): the view follows at once
   const v = secondaryViews.find((x) => x.id === view)
   if (gone) return <div className="stage-panel"><EmptyState title="This session no longer exists" /></div>
   if (!v || (v.devOnly && !devMode)) return <div className="stage-panel"><EmptyState title="This view isn't available" /></div>
