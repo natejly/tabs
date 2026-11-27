@@ -47,8 +47,8 @@ export const DEFAULT_MODEL = 'anthropic:claude-opus-5-5'
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
 export const NEEDS_UNATTENDED_MODEL = 'needs_unattended_model'
-/** Models that only run chats the owner is watching (Claude plan, OpenCode): never offered for background work. */
-export const attendedOnlyModel = (id: string): boolean => /^(claude-cli|opencode):/.test(id)
+/** Models that only run chats the owner is watching (OpenCode): never offered for background work. The Claude plan runs background work too (its helper calls are one-shot CLI runs apart from the chat's process). */
+export const attendedOnlyModel = (id: string): boolean => /^opencode:/.test(id)
 /** GET /api/providers/background-model: the API-key models that can do background work, the cheapest suitable one, and the stored Background model. */
 export interface BackgroundModelInfo {
   options: { id: string; label: string }[]
@@ -56,7 +56,7 @@ export interface BackgroundModelInfo {
   suggested?: string
   /** The stored Background model (the REVIEWER_MODEL default = Automatic). */
   stored: string
-  /** The stored choice is a plan/OpenCode model, so background work cannot use it. */
+  /** The stored choice is an OpenCode model, so background work cannot use it. */
   blocked: boolean
 }
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
