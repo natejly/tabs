@@ -1,5 +1,5 @@
 import { expect, test } from '../fixtures'
-import { gotoUrl, openNewTab } from '../stage'
+import { gotoUrl } from '../stage'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -32,7 +32,7 @@ test('tabs belong to the Bot they were opened in: switch, restore, split, move',
   const bName = ((await bots.nth(1).getAttribute('aria-label')) ?? '').replace(/\s*[·,(].*$/, '')
   const chips = page.locator('.top-rail .bs-tab[data-kind="web"]')
   const bot = (id: string) => page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
-  const open = async (path: string) => { await openNewTab(page); await gotoUrl(page, `http://127.0.0.1:${port}${path}`); await expect(page.locator('.stage-item:not(.kept)[data-kind="web"]')).toBeVisible() }
+  const open = async (path: string) => { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('ControlOrMeta+t'); await gotoUrl(page, `http://127.0.0.1:${port}${path}`); await expect(page.locator('.stage-item:not(.kept)[data-kind="web"]')).toBeVisible() }
   const ids = () => chips.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.tabId!))
   const wcOf = (tabId: string) => page.evaluate((id) => (document.querySelector(`.stage-item[data-tab="${id}"] webview`) as unknown as { getWebContentsId(): number } | null)?.getWebContentsId() ?? null, tabId)
 
