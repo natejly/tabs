@@ -38,7 +38,7 @@ test('Details lists this chat\'s subagents as cards: running and done, live, ope
     const pane = page.locator(PANE)
     const cards = pane.getByTestId('subagent-card')
     await expect(pane.getByRole('heading', { name: 'Subagents' })).toBeVisible({ timeout: 30_000 })
-    await expect(cards).toHaveCount(2)
+    await expect(cards).toHaveCount(2, { timeout: 30_000 }) // both jobs are queued by the turn, which a loaded machine takes a while to run
     const slow = cards.filter({ hasText: 'Slow research' })
     const quick = cards.filter({ hasText: 'Quick lookup' })
     await expect(quick).toHaveAttribute('data-state', 'done', { timeout: 30_000 }) // live: no refresh

@@ -168,8 +168,8 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   for (let i = 0; i < 15 && (await page.locator('.top-rail .bs-tab').count()) > 0; i++) { await page.keyboard.press(`${MOD}+w`); await page.waitForTimeout(150) } // earlier tests leave tabs open
   for (const p of ['/', '/two', '/three']) await openWeb(page, p)
   const tabs = page.locator('.top-rail .bs-tab')
-  const names = async () => (await tabs.allInnerTexts()).map((t) => t.trim())
-  const front = () => page.locator('.top-rail .bs-tab.on').first().innerText()
+  const names = async () => (await tabs.locator('.bs-title').allInnerTexts()).map((t) => t.trim()) // titles only: a chip's site label appears once its page has loaded
+  const front = () => page.locator('.top-rail .bs-tab.on .bs-title').first().innerText()
   expect((await names()).filter((n) => /Page (One|Two|Three)/.test(n)).length).toBe(3)
   // ⌘⇧T: close the middle tab, then bring it back
   await app(page)
@@ -180,6 +180,7 @@ test('⌘⇧T reopens the last closed tab; ⌘⇧[ ⌘⇧] and Ctrl+Tab step thr
   await page.keyboard.press(`${MOD}+Shift+t`)
   await expect(page.locator('.bs-tab', { hasText: 'Page Two' })).toBeVisible()
   await expect.poll(front).toContain('Page Two')
+  await expect.poll(() => page.evaluate(() => [...document.querySelectorAll('webview')].every((w) => !(w as unknown as { isLoading(): boolean }).isLoading()))).toBe(true) // the reopened page has loaded, so it is done taking focus into its guest
   // Ctrl+Tab: strip order (not most-recent), wrapping; Ctrl+Shift+Tab back
   const order = (await names()).filter((n) => /Page (One|Two|Three)/.test(n))
   await app(page)

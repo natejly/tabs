@@ -24,8 +24,8 @@ async function sweepSelects(page: Page, scope: Locator = page.locator('body')) {
     const s = scope.locator(`select[data-sweep="${tag}-${i}"]`)
     if (!(await s.isVisible())) continue
     const name = (await s.getAttribute('aria-label')) ?? (await s.evaluate((e) => (e as HTMLSelectElement).labels?.[0]?.textContent ?? e.id)) ?? `#${i}`
-    await s.scrollIntoViewIfNeeded()
-    await expectInside(s, page, `select "${name}" inside the window`)
+    // Re-scrolled on every poll: a section that fills in late (Devices lists its machines after the page opens) shifts the select off the screen after the first scroll.
+    await expect.poll(async () => { await s.scrollIntoViewIfNeeded(); return inside(await boxOf(s), await viewport(page)) }, { message: `select "${name}" inside the window` }).toBe(true)
     if (name === 'Model size') continue // picking an undownloaded whisper model starts a real multi-hundred-MB download and locks the select
     const vals = await s.evaluate((e) => [...(e as HTMLSelectElement).options].filter((o) => !o.disabled).map((o) => o.value))
     const orig = await s.inputValue()

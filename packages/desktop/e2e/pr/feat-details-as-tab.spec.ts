@@ -44,14 +44,15 @@ test('no pins; the Bot name opens Details as a closable tab, once; right-click o
   await stageOn(page)
   await expect(rail(page).locator('[data-pin], .tr-pin')).toHaveCount(0) // no pinned icons at all
   await expect(detailsTab(page)).toHaveCount(0)
-  await name(page).click()
+  const openDetails = () => size.width < 1000 ? page.keyboard.press('ControlOrMeta+Shift+i') : name(page).click() // a narrow window is Full: the name opens the chat there, ⌘⇧I is Details
+  await openDetails()
   await expect(detailsTab(page)).toHaveCount(1)
   await expect(detailsTab(page)).toHaveClass(/\bon\b/)
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('region', { name: 'Details', exact: true })).toBeVisible()
   await expect(detailsTab(page).locator('.bs-ico svg')).toHaveCount(1) // an icon
   await expect(detailsTab(page).getByRole('button', { name: /^Close tab Details/ })).toBeAttached() // a close button
   await page.screenshot({ path: `${SHOTS}/after-${tag}-details-tab.png`, clip: { x: 0, y: 0, width: size.width, height: 90 } })
-  await name(page).click() // again: focus, never a second tab
+  await openDetails() // again: focus, never a second tab
   await expect(detailsTab(page)).toHaveCount(1)
   await detailsTab(page).hover()
   await detailsTab(page).getByRole('button', { name: /^Close tab Details/ }).click()
