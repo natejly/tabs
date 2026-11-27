@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { cycleIndex, isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, pushMru, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
+import { isNavMessage, isTypingTarget, keyAction, listIndex, msgStep, paneSwitchOk, sectionIndex, stepId, turnIndex } from '../renderer/src/lib/keynav'
 
 /** A target whose closest() matches when any listed selector fragment appears in the query. */
 const el = (...frags: string[]) => ({ closest: (s: string) => (frags.some((f) => s.includes(f)) ? {} : null) }) as unknown as EventTarget
@@ -58,9 +58,9 @@ test('Opt-Up/Down jump between turns', () => {
 })
 
 test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
-  assert.equal(act('f', body, { metaKey: true }), 'search')
+  assert.equal(act('f', body, { metaKey: true }), null, '⌘F is find-in-page on a web tab, nothing here')
   assert.equal(act('l', body, { metaKey: true }), 'focus-composer')
-  assert.equal(act('b', body, { metaKey: true }), 'toggle-sidebar')
+  assert.equal(act('b', body, { metaKey: true }), null, '⌘B is gone: ⌘\\ hides the sidebar')
   assert.equal(act('\\', body, { metaKey: true }), 'hide-rail')
   assert.equal(act('\\', el('.cm-editor'), { metaKey: true }), 'hide-rail', 'works while typing')
   assert.equal(act('\\', body, { metaKey: true, shiftKey: true }), null)
@@ -72,12 +72,11 @@ test('Cmd combos map; Ctrl is not Cmd on the Mac', () => {
   assert.equal(act('ArrowUp', body, { metaKey: true, altKey: true }), 'agent-prev')
   assert.equal(act('ArrowDown', body, { metaKey: true, altKey: true }), 'agent-next')
   assert.equal(act('f', body, { ctrlKey: true }), null)
-  assert.equal(act('f', body, { ctrlKey: true }, false), 'search') // Ctrl is the app key off the Mac
   assert.equal(act('p', body, { metaKey: true }), null) // no ⌘P
   assert.equal(act('k', body, { metaKey: true }), null) // ⌘K does nothing now
 })
 
-test('Cmd-F, B, L and the rest are not taken inside editors (their find, bold, italic)', () => {
+test('Cmd-L and the rest are not taken inside editors (their find, bold, italic)', () => {
   for (const k of ['f', 'l', 'b']) assert.equal(act(k, el('.cm-editor'), { metaKey: true }), null, k)
   assert.equal(act('f', el('[data-md-editor]'), { metaKey: true }), null)
   assert.equal(act('E', el('.cm-editor'), { metaKey: true, shiftKey: true }), null)
@@ -92,24 +91,10 @@ test('Ctrl-digits are sections on the Mac only', () => {
   assert.equal(act('0', body, { ctrlKey: true }), null)
 })
 
-test('Ctrl-Tab cycles recent agents, even from the composer', () => {
-  assert.equal(act('Tab', el('textarea'), { ctrlKey: true }), 'mru-next')
-  assert.equal(act('Tab', body, { ctrlKey: true, shiftKey: true }), 'mru-prev')
-  assert.equal(act('Tab', body, { ctrlKey: true }, false), 'mru-next')
+test('Ctrl-Tab is the Stage\'s (next tab); keynav leaves it alone', () => {
+  assert.equal(act('Tab', el('textarea'), { ctrlKey: true }), null)
+  assert.equal(act('Tab', body, { ctrlKey: true, shiftKey: true }), null)
   assert.equal(act('Tab'), null)
-})
-
-test('MRU: newest first, no duplicates, capped; Ctrl-Tab walks the frozen snapshot and wraps', () => {
-  let m: string[] = []
-  for (const id of ['a', 'b', 'c', 'a']) m = pushMru(m, id)
-  assert.deepEqual(m, ['a', 'c', 'b'])
-  assert.equal(pushMru(['a', 'b', 'c'], 'd', 3).length, 3)
-  let i = 0
-  i = cycleIndex(i, 3, 1); assert.equal(m[i], 'c')
-  i = cycleIndex(i, 3, 1); assert.equal(m[i], 'b')
-  i = cycleIndex(i, 3, 1); assert.equal(m[i], 'a')
-  assert.equal(cycleIndex(0, 3, -1), 2)
-  assert.equal(cycleIndex(0, 0, 1), 0)
 })
 
 test('list and agent stepping', () => {

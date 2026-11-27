@@ -20,7 +20,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   script['vh-create'] = { match: 'make the sunset canvas', tool: 'canvas_create', input: { title: 'Sunset', tsx: TSX } }
   writeFileSync(env.fakeScript, JSON.stringify(script, null, 2))
   await boot()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const box = page.locator('.composer textarea[placeholder^="Message Bot 02"]')
   await box.fill('make the sunset canvas'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
@@ -75,7 +75,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await expect(head.getByRole('button', { name: 'More', exact: true })).toHaveCount(1)
 
   // Full screen: the Chat tab (first in the strip) brings the chat up; the Bot pill's name opens Details and its menu is the chevron, right-click and ArrowDown.
-  const chatTab = rail.getByTestId('chat-tab')
+  const chatTab = rail.getByTestId('chat-identity')
   await expect(chatTab).toHaveCount(1)
   await expect(chatTab).toHaveAttribute('role', 'tab')
   const pill = rail.getByRole('button', { name: /— details$/ })
@@ -134,7 +134,7 @@ test('Open follows the last tab in split, full, hidden and narrow; no separate +
   const rail = page.locator('.top-rail')
   const open = rail.getByRole('button', { name: 'New tab', exact: true })
   await boot()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   await newPage(page); await newPage(page)
   const layout = () => rail.getAttribute('data-layout')
   const check = async (name: string) => {
@@ -210,7 +210,7 @@ test('preview and history items have their own tabs; no switcher in any layout',
   entry(2, 'assistant_text', { kind: 'assistant_text', text: 'Sure. First step: book the venue.', streaming: false })
   db.close()
   await boot()
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 02'); await page.keyboard.press('Enter')
   const rail = page.locator('.top-rail')
   await rail.getByTestId('chat-menu-chevron').click()
   await page.getByRole('menuitem', { name: /^Past threads/ }).click()

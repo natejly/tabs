@@ -28,9 +28,9 @@ test.beforeEach(async ({ page }) => {
 
 test('Mod+K opens the switcher, toggles closed, Esc closes', async ({ page }) => {
   const sw = page.getByRole('dialog', { name: 'Open anything' })
-  await page.keyboard.press(`${MOD}+n`); await expect(sw).toBeVisible()
+  await page.keyboard.press(`${MOD}+k`); await expect(sw).toBeVisible()
   await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0) // ⌘N does not toggle off while the box is open
-  await page.keyboard.press(`${MOD}+n`); await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
+  await page.keyboard.press(`${MOD}+k`); await page.keyboard.press('Escape'); await expect(sw).toHaveCount(0)
 })
 
 test('Mod+, opens Settings', async ({ page }) => {
@@ -57,18 +57,18 @@ test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/
   await expect(pane).toHaveCount(0)
   const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
   const was = await hidden()
-  await page.keyboard.press(`${MOD}+b`)
+  await page.keyboard.press(`${MOD}+Backslash`)
   await expect.poll(hidden).toBe(!was)
-  await page.keyboard.press(`${MOD}+b`)
+  await page.keyboard.press(`${MOD}+Backslash`)
   await expect.poll(hidden).toBe(was)
   await page.keyboard.press(`${MOD}+l`); await expect(composer(page)).toBeFocused()
   await page.keyboard.press('Escape'); await expect(composer(page)).not.toBeFocused()
 })
 
 test('Mod+Shift+T toggles Dev mode with a toast', async ({ page }) => {
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect(page.getByText('Dev mode on').first()).toBeVisible()
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   await expect(page.getByText('Dev mode off').first()).toBeVisible()
 })
 

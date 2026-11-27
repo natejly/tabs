@@ -6,7 +6,7 @@ const mid = (b: Box) => b.y + b.height / 2
 const bottom = (b: Box) => b.y + b.height
 
 async function openBot(page: Page) {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()

@@ -19,7 +19,7 @@ test('model and effort picks reach the request, persist across reload, reset to 
   const clear = () => fetch(`${env.url}/api/agents/${bot.id}/chatprefs`, { method: 'PUT', headers: auth, body: JSON.stringify({ model: null, effort: null }) })
   await clear()
   try {
-    await page.keyboard.press('ControlOrMeta+n')
+    await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 01')
     await page.keyboard.press('Enter')
     const meta = page.locator('.composer-meta')
@@ -111,7 +111,7 @@ test('model and effort picks reach the request, persist across reload, reset to 
 })
 
 test('narrow composer: chip words fold into icons, then the mode chip folds into a "…" menu', async ({ page, env }, testInfo) => {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
   const meta = page.locator('.composer-meta')

@@ -3,7 +3,7 @@ import { currentLayout, layoutButton, setLayout } from './stage'
 
 /** Open a Bot's Library tab: pick the Bot, then any Library entry (the sidebar's) lands on its tab. */
 export async function openLibraryTab(page: Page, bot: string): Promise<Locator> {
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(bot)
   await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeAttached() // a small window shows the Stage over the chat

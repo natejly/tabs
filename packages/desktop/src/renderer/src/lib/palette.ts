@@ -28,7 +28,7 @@ const LABELS: Record<SettingsPage, string> = {
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 }
 
-/** Every Settings page as a ⌘N command; Dev-only pages need Dev mode. */
+/** Every Settings page as a ⌘K command; Dev-only pages need Dev mode. */
 export function settingsEntries(dev: boolean): { id: SettingsPage; label: string }[] {
   return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${LABELS[id]} settings` }))
 }

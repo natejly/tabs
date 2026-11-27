@@ -12,7 +12,7 @@ const script = (env: { fakeScript: string }, input: Record<string, unknown>) =>
   writeFileSync(env.fakeScript, JSON.stringify({ 'u2-ask': { match: 'u2 ask owner', tool: 'ask_owner', input }, ...JSON.parse(before) }, null, 2))
 
 async function say(page: Page, text: string, bot?: string) {
-  if (bot) { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
+  if (bot) { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')

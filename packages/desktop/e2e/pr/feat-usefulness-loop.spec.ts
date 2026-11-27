@@ -30,7 +30,7 @@ const freshBot = async (env: Env, name: string) => {
   return bot
 }
 const open = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
 }
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
@@ -49,7 +49,7 @@ const replied = (env: Env, id: string, text: string) => expect.poll(async () => 
   return i >= 0 && es.slice(i).some((e) => e.body.kind === 'assistant_text' && !e.body.streaming) && !es.slice(i).some((e) => e.body.streaming)
 }, { timeout: 30_000 }).toBe(true)
 // Chat hits that contain the words rank above Actions, so pick the row by its label instead of pressing Enter.
-const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill(q); await page.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click() } // anchored: the "Ask <Bot>: <query>" row also contains the label and wins the click while the actions are still loading
+const palette = async (page: Page, q: string, label: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(q); await page.getByRole('option', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`) }).first().click() } // anchored: the "Ask <Bot>: <query>" row also contains the label and wins the click while the actions are still loading
 
 test('mark a reply wrong with /wrong and undo it with a second /wrong', async ({ page, env }) => {
   const bot = await freshBot(env, 'IX mark')

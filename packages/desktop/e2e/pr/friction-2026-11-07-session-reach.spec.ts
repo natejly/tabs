@@ -90,7 +90,7 @@ test('a Bot that never coded, or not lately, keeps the quiet pane', async ({ pag
 test('⌘K: a coding task opens its Bot chat (where its card is), not Settings > Routines', async ({ page, env }) => {
   const task = { id: 'ktask', agentId: env.throwaway, kind: 'cli', title: 'Zebra refactor', status: 'failed', startedAt: Date.now() - DAY, endedAt: Date.now() - DAY + 5000, handle: 'claude-code:s1', result: 'zebra refactor failed' }
   await load(page, { sessions: [session(env.throwaway, { state: 'failed', title: 'Zebra refactor', error: 'boom' })], tasks: [task], hits: [{ kind: 'task', id: 'ktask', title: 'Zebra refactor', detail: 'failed', agentId: env.throwaway }] })
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('zebra refactor')
   const hit = page.locator('.palette-list li', { hasText: 'Zebra refactor' }).first()
   await expect(hit).toBeVisible({ timeout: 10_000 })

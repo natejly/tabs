@@ -386,9 +386,9 @@ test('Browser view: while the owner types in tab A, a Bot read and tab_switch on
   try {
     put(env, { 'cd-v-a': { match: 'cd view a', steps: [step({ action: 'tab_new', url: `${base()}/work` })] }, 'cd-v-b': { match: 'cd view b', steps: [step({ action: 'tab_new', url: `${base()}/second` })] } })
     await page.reload(); await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 05'); await page.keyboard.press('Enter')
     await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-    await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
+    await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
     await expect(page.locator('.bt')).toBeVisible()
     const last = async () => (await b.outputs()).filter(Boolean).at(-1) ?? '' // (the transcript read is a window of the latest calls: read from the end)
     await b.run('cd view a'); const ta = /tabId (t\d+)/.exec(await last())?.[1]

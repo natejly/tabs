@@ -15,7 +15,7 @@ const toasts = (page: Page) => page.locator('[data-sileo-toast]:not([data-exitin
 const shot = async (page: Page, name: string) => { mkdirSync(SHOTS, { recursive: true }); await page.waitForTimeout(900); await page.screenshot({ path: `${SHOTS}/${test.info().project.name}-${name}.png` }) } // spring settles first
 
 test('an info toast is sentence case, matches the app surface and closes itself', async ({ page }) => {
-  await page.keyboard.press(`${MOD}+Shift+t`)
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`)
   const t = toasts(page).filter({ hasText: 'Dev mode on' })
   await expect(t).toBeVisible()
   const title = t.locator('[data-sileo-title]').first()
@@ -30,7 +30,7 @@ test('an info toast is sentence case, matches the app surface and closes itself'
   expect(fill).toBe(surface)
   await shot(page, 'info')
   await expect(t).toHaveCount(0, { timeout: 12_000 }) // default 4 s plus the exit
-  await page.keyboard.press(`${MOD}+Shift+t`) // leave Dev mode as found
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`) // leave Dev mode as found
   await expect(toasts(page).filter({ hasText: 'Dev mode off' })).toBeVisible()
 })
 

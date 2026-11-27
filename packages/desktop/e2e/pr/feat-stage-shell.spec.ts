@@ -136,7 +136,7 @@ test('Stage at 900px: the Stage has the window, the chat is a tab of the rail', 
   await expect(page.locator('.cs-chat')).toBeHidden() // the Stage has the window
   await expect(page.locator('.stage')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/900-stage-${theme}.png` })
-  await page.locator('.top-rail [data-testid="chat-tab"]').click() // the Chat tab: back to the chat
+  await page.locator('.top-rail [data-testid="chat-identity"]').click() // the Chat tab: back to the chat
   await expect(page.locator('.cs-chat')).toBeVisible()
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await setLayout(page, 'split') // the page is still open: the layout control brings the Stage back
@@ -160,7 +160,7 @@ test('Deep links open files on the Stage and old workbench state migrates', asyn
 
 test('Details from a crew folder opens that crew\'s panel, not the open Bot\'s', async ({ page }) => {
   await page.reload(); await page.locator('.rail').waitFor()
-  await page.keyboard.press(`${MOD}+Shift+t`) // crews are Dev mode only
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`) // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail .rail-bot').first().click()
@@ -190,7 +190,7 @@ test('Library is a panel tab: a Bot shows its files and it comes back with the B
   await expect(page.locator('.top-rail .bs-tab.on')).toHaveAttribute('data-tab-id', /:Library$/) // remembered per Bot
 
   // a crew: its shared files
-  await page.keyboard.press(`${MOD}+Shift+t`) // crews are Dev mode only
+  await page.keyboard.press(`${MOD}+Alt+Shift+d`) // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.reload(); await page.locator('.rail').waitFor()
   await page.locator('.rail-folder').first().click()

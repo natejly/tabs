@@ -20,7 +20,7 @@ test('a routine report with a skipped line renders both lines in the Bot chat', 
   const routine = (await res.json()) as { id: string }
   expect((await fetch(`${env.url}/api/routines/${routine.id}/run`, { method: 'POST', headers: h })).status).toBe(200)
 
-  await page.keyboard.press('ControlOrMeta+n'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
+  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 06'); await page.keyboard.press('Enter')
   await expect(page.locator('.composer')).toBeVisible()
   const bubble = page.locator('.assistant', { hasText: 'Checked mail.' })
   await expect(bubble).toBeVisible({ timeout: 30_000 })

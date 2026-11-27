@@ -217,7 +217,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(mac ? e.metaKey : e.ctrlKey) || e.altKey || e.shiftKey) return
       const k = e.key.toLowerCase()
-      if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') { e.preventDefault(); try { if (e.code === 'BracketLeft') wv.current?.goBack(); else wv.current?.goForward() } catch { /* not ready */ } } // ⌘[ and ⌘]: Back and Forward
+      else if (k === 'l') { e.preventDefault(); openAddr() } // focuses and selects the address
       else if (k === 'r') { e.preventDefault(); try { loading ? wv.current?.stop() : wv.current?.reload() } catch { /* not ready */ } }
       else if (k === 'f') { e.preventDefault(); openFind() }
     }
@@ -279,6 +280,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   // The toolbar is the top rail's one row: this page publishes its address, state and actions for it (lib/webBar.ts).
   const act = useRef<WebBar['act'] | null>(null)
   act.current = {
+    back: () => { try { wv.current?.goBack() } catch { /* not ready */ } }, forward: () => { try { wv.current?.goForward() } catch { /* not ready */ } },
     reload: () => wv.current?.reload(), stop: () => wv.current?.stop(),
     find: () => (finding ? closeFind() : openFind()),
     copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
@@ -295,7 +297,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     stopSharing: (id) => { const g = shared.find((x) => x.id === id); if (g) void stopSharing(g) },
   }
   const proxy = useMemo<WebBar['act']>(() => ({
-    reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
+    back: () => act.current!.back(), forward: () => act.current!.forward(), reload: () => act.current!.reload(), stop: () => act.current!.stop(), find: () => act.current!.find(),
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id),
   }), [])

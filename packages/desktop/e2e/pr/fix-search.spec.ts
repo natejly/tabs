@@ -8,7 +8,7 @@ test('⌘N searches files and memory (Search chip); arrow + Enter opens in place
   if (!saved.ok) throw new Error(`memory: ${saved.status} ${await saved.text()}`)
   await fetch(`${env.url}/api/files`, { method: 'POST', headers, body: JSON.stringify({ agentId: bot.id, name: 'quokka-plan.md', text: '# Quokka plan' }) })
 
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   const pal = page.locator('.palette')
   await pal.locator('input').fill('quokka')
   await pal.getByRole('button', { name: 'Search', exact: true }).click()
@@ -19,7 +19,7 @@ test('⌘N searches files and memory (Search chip); arrow + Enter opens in place
   await expect(pal.getByRole('option').first()).toHaveAttribute('aria-selected', 'false')
   await pal.locator('input').press('Escape')
 
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await pal.locator('input').fill('quokka smoothie')
   const mem = pal.getByRole('option', { name: /Quokka smoothie/ })
   await expect(mem).toBeVisible()

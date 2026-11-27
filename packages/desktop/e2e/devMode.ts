@@ -4,6 +4,6 @@ import type { Page } from '@playwright/test'
 export async function devOn(page: Page): Promise<void> {
   await page.locator('.rail').waitFor()
   if (await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))) return
-  await page.keyboard.press('ControlOrMeta+Shift+t')
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d')
   await page.waitForFunction(() => document.documentElement.hasAttribute('data-dev'))
 }

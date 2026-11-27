@@ -27,9 +27,9 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Daily rowing log')
   await page.keyboard.press('ControlOrMeta+i')
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
-  await page.keyboard.press('ControlOrMeta+n')
+  await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('>')
   const list = page.locator('.palette-list')
   for (const t of ['Routines', 'New routine', 'New bot', 'New crew']) await expect(list.getByText(t, { exact: true }).first()).toBeVisible()
