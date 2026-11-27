@@ -27,14 +27,10 @@
 .ncs-effort-v { color: var(--text-3); }
 .ncs-bar .mode-more { display: none; }
 .ncs-bar .ncs-decides { cursor: default; }
-/* the round + (left), mic and the white voice button (right) */
+/* the round + (left) and send (right) */
+.ncs-send:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
 .ncs-plus:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--surface-hover); color: var(--text-2); }
 .ncs-plus.on, .ncs-plus:hover:not(:disabled) { color: var(--text); }
-.ncs-mic:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; color: var(--text-2); }
-.ncs-mic.on { color: var(--bad); }
-.ncs-voice:not(#x), .ncs-send:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: 50%; }
-.ncs-voice:not(#x) { background: var(--text); border-color: var(--text); color: var(--bg); } /* white in dark, near-black in light */
-.ncs-voice:hover:not(:disabled) { filter: brightness(.92); }
 @container (max-width: 560px) { .ncs-bar .mode-text { display: none; } .ncs-bar .composer-chip { padding: 0 6px; } }
 @container (max-width: 420px) { .ncs-bar .mode-chip, .ncs-bar .ncs-decides { display: none; } .ncs-bar .mode-more { display: inline-flex; } }
 .ncs-effort { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-1) 0; border-top: 1px solid var(--border); margin-top: var(--s-2); }

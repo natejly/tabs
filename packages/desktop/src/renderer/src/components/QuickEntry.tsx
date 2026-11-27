@@ -5,7 +5,6 @@ import { showHelp } from '../lib/helpme'
 import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { Avatar } from '../ui'
-import { vd } from '../plugins/voice/voiceApi'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()
@@ -35,7 +34,7 @@ export function QuickEntry() {
     const blur = () => draft.save(textRef.current)
     window.addEventListener('focus', focus)
     window.addEventListener('blur', blur)
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void vd().quickEntry.hide() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void window.desktop.shortcuts.quickEntry.hide() }
     window.addEventListener('keydown', esc)
     area.current?.focus()
     return () => { window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
@@ -45,7 +44,7 @@ export function QuickEntry() {
   useEffect(() => {
     const el = frame.current
     if (!el) return
-    const ro = new ResizeObserver(() => { void vd().quickEntry.resize(el.getBoundingClientRect().height) })
+    const ro = new ResizeObserver(() => { void window.desktop.shortcuts.quickEntry.resize(el.getBoundingClientRect().height) })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -61,8 +60,8 @@ export function QuickEntry() {
     try {
       await api.sendPrompt(bot.id, t)
       pick(bot.id); setText(''); draft.clear()
-      if (openMain) await vd().quickEntry.openMain(bot.id)
-      await vd().quickEntry.hide()
+      if (openMain) await window.desktop.shortcuts.quickEntry.openMain(bot.id)
+      await window.desktop.shortcuts.quickEntry.hide()
     } catch (e) { setNote(errText(e)) }
   }
   const key = (e: React.KeyboardEvent) => {

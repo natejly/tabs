@@ -14,7 +14,6 @@ struct PendingFile: Identifiable, Equatable {
 }
 
 struct ScreenRoute: Identifiable, Equatable { var id: String }
-struct TalkRoute: Identifiable, Equatable { var id: String }
 
 @MainActor
 @Observable
@@ -47,7 +46,7 @@ final class AppState {
     var banner: ConnectionBanner = .none
     var outbox: [OutboxItem] = []
     var toast: String?
-    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
+    var locked = false
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
@@ -65,20 +64,12 @@ final class AppState {
     var screen: ScreenRoute?
     /// The coding-terminal panel (Claude Code sessions on the Mac) for this Bot.
     var terminals: ScreenRoute?
-    /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
-    var talk: TalkRoute?
-    /// The call shrunk to its top pill; the full call screen is the default.
-    var talkMinimized = false
-    /// The newest `voice` summary (finished main-chat work) for an open call. `n` bumps so a repeat still fires.
-    var voiceNote: (n: Int, agentId: String, text: String)?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
     var focusEntry: String?
     /// Cellular uses the smaller, slower screen stream.
     var cellular = false
-    private var pendingTalk = false
-    private var pendingTalkAgent: String?
     var loadingOlder = Set<String>()
 
     var lockEnabled: Bool {
@@ -110,12 +101,6 @@ final class AppState {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
         cache = Cache(directory: base.appendingPathComponent("cache"))
         outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
-        NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
-            let id = note.userInfo?["agentId"] as? String
-            MainActor.assumeIsolated { TalkIntent.pending = false }
-            Task { @MainActor in self?.beginTalk(agentId: id) }
-        }
-        if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         saved = Keychain.load()
         if let c = saved.activeCreds {
             creds = c
@@ -163,7 +148,7 @@ final class AppState {
                 catch { noteFailure(error) }
             }
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox(); openPendingTalk() }
+            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox() }
         }
         startHealthLoop()
     }
@@ -358,8 +343,6 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
-        case .talk(let id):
-            beginTalk(agentId: id)
         case .mainChat:
             if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
         case .pair(let u, let code):
@@ -375,25 +358,6 @@ final class AppState {
         unreadAgents.remove(agentId)
         path = [.chat(agentId)]
     }
-
-    /// Siri, the Action button and `boathouse://talk` land here. Waits for the Face ID unlock and for the Bot list; never opens the mic while locked.
-    func beginTalk(agentId: String? = nil) {
-        if let agentId { pendingTalkAgent = agentId }
-        guard !locked else { pendingTalk = true; return }
-        guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
-        pendingTalk = false; pendingTalkAgent = nil
-        open(agentId: id)
-        talkMinimized = false
-        talk = TalkRoute(id: id)
-    }
-
-    private func openPendingTalk() {
-        guard pendingTalk else { return }
-        beginTalk()
-    }
-
-    /// A stale request must not fire on a later open.
-    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
 
     // MARK: data
 
@@ -479,7 +443,7 @@ final class AppState {
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
-        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), canvas(CanvasPush), settings(JSONValue)
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), canvas(CanvasPush), settings(JSONValue)
 
         init?(_ e: SSEEvent) {
             let d = Data(e.data.utf8), dec = JSONDecoder()
@@ -489,7 +453,6 @@ final class AppState {
             case "activity": guard let v = try? dec.decode(LiveSync.Activity.self, from: d) else { return nil }; self = .activity(v)
             case "crews": guard let v = try? dec.decode(CrewsState.self, from: d) else { return nil }; self = .crews(v)
             case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
-            case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
             case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
             case "settings": guard let v = try? dec.decode(JSONValue.self, from: d) else { return nil }; self = .settings(v)
             default: return nil
@@ -562,8 +525,6 @@ final class AppState {
             } else { activity[frame.agentId] = step.text }
         case .crews(let c): crews = c; cache.saveCrews(c)
         case .crewfloor(let f): crewFloors[f.crewId] = f
-        case .voice(let v):
-            if v.type == "summary", !v.text.isEmpty { voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text) }
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .settings(let s):
             halted = s["halted"]?.boolValue ?? false

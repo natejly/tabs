@@ -119,7 +119,7 @@ const SMALL = new Set(['a', 'an', 'and', 'or', 'of', 'the', 'to', 'for', 'in', '
 const titleCase = (s: string): string => s.split(' ').map((w, i) => (i && SMALL.has(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ')
 
 /** Plugin id -> short role phrase, in priority order. */
-const PLUGIN_ROLE: [string, string][] = [['google', 'Mail & calendar'], ['web', 'Web research'], ['code', 'Code helper'], ['files', 'File helper'], ['computer', 'Computer helper'], ['mac', 'Mac helper'], ['voice', 'Voice notes']]
+const PLUGIN_ROLE: [string, string][] = [['google', 'Mail & calendar'], ['web', 'Web research'], ['code', 'Code helper'], ['files', 'File helper'], ['computer', 'Computer helper'], ['mac', 'Mac helper']]
 
 function firstPhrase(instructions: string): string {
   for (const raw of instructions.split('\n')) {
@@ -145,7 +145,7 @@ export function fallbackRole(name: string, instructions: string, plugins: string
   return clampRole(name) || 'Helper'
 }
 
-const CAP_PLUGINS = ['google', 'mac', 'computer', 'code', 'files', 'web', 'voice']
+const CAP_PLUGINS = ['google', 'mac', 'computer', 'code', 'files', 'web']
 const caps = (plugins: string[]): string[] => CAP_PLUGINS.filter((p) => plugins.includes(p))
 const FP_TOKENS = 60
 /** Compact "tok,tok|plugin,plugin" string of what the auto role was made from. */
@@ -164,7 +164,7 @@ export function roleStale(prev: string | undefined, name: string, instructions: 
 // ---- Badge ----
 export const BADGES: { id: BadgeId; label: string; emoji: string; plugins: string[]; keywords: RegExp }[] = [
   { id: 'money', label: 'Money', emoji: '💰', plugins: [], keywords: /\b(invoices?|budgets?|bank(ing)?|money|financ\w*|expenses?|payments?|accounting|bookkeeping|taxes)\b/i },
-  { id: 'meetings', label: 'Meetings', emoji: '🎙️', plugins: ['voice'], keywords: /\b(meetings?|minutes|transcripts?|standups?)\b/i },
+  { id: 'meetings', label: 'Meetings', emoji: '🎙️', plugins: ['meetings'], keywords: /\b(meetings?|minutes|transcripts?|standups?)\b/i },
   { id: 'imessage', label: 'iMessage', emoji: '💬', plugins: [], keywords: /\b(imessage|text messages?|sms|texts)\b/i },
   { id: 'mail', label: 'Mail', emoji: '✉️', plugins: ['google'], keywords: /\b(e-?mails?|inbox|gmail|newsletters?)\b/i },
   { id: 'calendar', label: 'Calendar', emoji: '📅', plugins: ['google'], keywords: /\b(calendar|schedul\w*|appointments?|agenda)\b/i },

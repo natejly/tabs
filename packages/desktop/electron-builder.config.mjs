@@ -7,9 +7,6 @@ import { CURSOR_NATIVE } from '../../scripts/cursor-stage.mjs'
 // Extra Mach-O files under Resources, signed explicitly (with the same identity + inherit entitlements) when signing is on.
 // osx-sign also walks Resources for binaries; listing them makes the intent explicit and fails loudly if one goes missing.
 const bin = resolve(import.meta.dirname, '../../.stage/bin')
-const wakeBin = 'boathouse-wake.app/Contents/MacOS/boathouse-wake'
-const sttBin = 'boathouse-stt.app/Contents/MacOS/boathouse-stt'
-const actBin = 'boathouse-act.app/Contents/MacOS/boathouse-act'
 // The Computer Use helper: its main executable and the two bundled agent-desktop Mach-Os are signed individually, then the bundle seals them (the daemon pins its designated requirement: docs/shipping.md).
 const cuaApp = 'Boathouse Computer Use.app'
 const cuaBins = [`${cuaApp}/Contents/MacOS/boathouse-computeruse`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-darwin-arm64`, `${cuaApp}/Contents/Resources/agent-desktop/agent-desktop-macos-helper-darwin-arm64`]
@@ -19,10 +16,7 @@ const binaries = [
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
   ...CURSOR_NATIVE.map((f) => `Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`),
-  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== 'boathouse-wake.app' && f !== 'boathouse-stt.app' && f !== 'boathouse-act.app' && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
-  ...(existsSync(resolve(bin, wakeBin)) ? [`Contents/Resources/bin/${wakeBin}`] : []),
-  ...(existsSync(resolve(bin, sttBin)) ? [`Contents/Resources/bin/${sttBin}`] : []),
-  ...(existsSync(resolve(bin, actBin)) ? [`Contents/Resources/bin/${actBin}`] : []),
+  ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
   ...cuaBins.filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
 ]
 
@@ -38,7 +32,7 @@ export default {
   directories: { output: 'release', buildResources: 'build' },
   files: ['out/**', 'build/icon.png', 'build/tray*Template*.png', 'package.json'],
   // .stage/ is assembled by scripts/package.mjs: server/ daemon/ (bundles + native modules), docs/. Future compiled helpers
-  // (Swift meetings/speech) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
+  // (Swift meetings) go to .stage/bin/; they are signed with the same identity as the app (see scripts/package.mjs).
   extraResources: [{ from: '../../.stage', to: '.', filter: ['**/*'] }],
   asar: true,
   protocols: [{ name: 'Tabs', schemes: ['boathouse', 'grokbot-clone'] }],
@@ -55,11 +49,10 @@ export default {
     binaries,
     notarize,
     extendInfo: {
-      NSMicrophoneUsageDescription: 'Tabs uses the microphone for voice conversations, push-to-talk, and the on-device wake phrase, and for a website in a Browser tab when you allow it.',
+      NSMicrophoneUsageDescription: 'Tabs uses the microphone to record meetings, and for a website in a Browser tab when you allow it.',
       NSLocationUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
       NSLocationWhenInUseUsageDescription: 'Tabs shares your location only when you allow a website in a Browser tab to use it.',
       NSCameraUsageDescription: 'Tabs uses the camera only when you allow a website in a Browser tab to use it.',
-      NSSpeechRecognitionUsageDescription: 'Tabs uses on-device speech recognition to notice the wake phrase Hey Tabby. That audio stays on this Mac.',
       NSScreenCaptureUsageDescription: 'Tabs captures the screen and system audio to record and summarize meetings.',
       NSAppleEventsUsageDescription: 'Tabs controls Messages to read and send iMessages on your behalf.',
     },

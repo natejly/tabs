@@ -187,20 +187,6 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayShot(_ id: String) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/screenshot", timeout: 8))
     }
-    /// True when this finished sentence is the owner hanging up.
-    public func voiceEnding(_ text: String) async -> Bool {
-        struct Body: Encodable { var text: String }
-        struct Out: Decodable { var end: Bool? }
-        if let out: Out = try? await call("POST", "/api/voice/end-check", body: Body(text: text)), let end = out.end { return end }
-        return Self.strictBye(text)
-    }
-
-    /// Exact parting lines, used only when the Mac did not answer.
-    private static func strictBye(_ text: String) -> Bool {
-        let n = text.lowercased().replacingOccurrences(of: "[^a-z0-9' ]", with: " ", options: .regularExpression).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        let exact: Set<String> = ["bye", "bye bye", "goodbye", "good bye", "hang up", "end the call", "end this call", "that's all", "thats all", "that's all bye", "thats all bye", "talk later", "talk to you later", "good night", "goodnight"]
-        return exact.contains(n)
-    }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
 
@@ -282,51 +268,6 @@ public final class BoathouseAPI: @unchecked Sendable {
     }
     public func widgetAction(_ entryId: String, action: String, input: [String: String] = [:]) async throws {
         let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: WidgetActionBody(action: action, input: input.isEmpty ? nil : input))
-    }
-    public func voiceInfo() async throws -> VoiceInfo { try await call("GET", "/api/voice") }
-    public func transcribe(_ audio: Data, mime: String = "audio/mp4") async throws -> String {
-        var r = try request("POST", "/api/voice/transcribe", timeout: 60)
-        r.httpBody = audio
-        r.setValue(mime, forHTTPHeaderField: "Content-Type")
-        return try decoder.decode(TranscribeResult.self, from: try await perform(r)).text
-    }
-    public func speak(text: String, voice: String, speed: Double? = nil) async throws -> Data {
-        try await perform(request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60))
-    }
-
-    /// WAV bytes as they arrive, so playback can start before OpenAI finishes the utterance.
-    public func speakAudio(text: String, voice: String, speed: Double?) -> AsyncThrowingStream<Data, Error> {
-        let req: URLRequest
-        do { req = try request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60) }
-        catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let (bytes, resp) = try await self.session.bytes(for: req)
-                    if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                        var d = Data()
-                        for try await b in bytes { d.append(b); if d.count > 4096 { break } }
-                        try Self.check(d, resp)
-                    }
-                    var buf = Data()
-                    for try await b in bytes {
-                        try Task.checkCancellation()
-                        buf.append(b)
-                        if buf.count >= 1024 {
-                            continuation.yield(buf)
-                            buf.removeAll(keepingCapacity: true)
-                        }
-                    }
-                    if !buf.isEmpty { continuation.yield(buf) }
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
     }
     /// GET /api/documents/:id -> {title, format: markdown|html, content}.
     public func document(_ id: String) async throws -> DocumentDoc { try await call("GET", "/api/documents/\(id)") }

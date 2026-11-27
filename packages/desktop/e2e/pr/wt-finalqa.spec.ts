@@ -21,7 +21,7 @@ async function shot(page: Page, name: string) {
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 
-test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badges', async ({ page, env }) => {
+test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({ page, env }) => {
   test.setTimeout(180_000)
   const call = (method: string, path: string, body?: unknown) =>
     fetch(env.url + path, { method, headers: auth(env.token), body: body === undefined ? undefined : JSON.stringify(body) }).then(async (r) => {
@@ -36,8 +36,8 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('switch', { name: 'Let other apps start routines' })).toBeChecked()
   await openSettingsPage(page, 'Models')
   await expect(page.getByRole('combobox', { name: 'Background model', exact: true })).toBeVisible() // quick checks run on it; no separate switch
-  await openSettingsPage(page, 'Voice')
-  await expect(page.locator('.set-row-label', { hasText: 'Dictate in a chat' })).toBeVisible() // 'Hold fn' vs the shortcut hint depends on Input Monitoring
+  await openSettingsPage(page, 'Shortcuts')
+  await expect(page.locator('.set-row-label', { hasText: 'Quick entry shortcut' })).toBeVisible()
   await openSettingsPage(page, 'General')
   for (const n of ['Autonomy', 'Prompt size', 'Model', 'Coding session view', 'Hands-free']) {
     await expect(page.getByRole('combobox', { name: n, exact: true })).toHaveCount(0)
@@ -51,9 +51,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await expect(page.getByRole('radiogroup', { name: 'Autonomy level' })).toBeVisible()
   await openSettingsPage(page, 'Agent tuning') // Prompt size became the Context preset
   await expect(page.getByRole('radiogroup', { name: 'Context preset' })).toBeVisible()
-  await openSettingsPage(page, 'Engines & Macs') // Voice engines is a section there
-  await expect(page.getByLabel('Dictation')).toBeVisible()
-  await expect(page.getByLabel(/Push-to-talk shortcut/)).toBeVisible()
+  await openSettingsPage(page, 'Engines & Macs')
   await shot(page, 'settings-dev')
 
   await openSettingsPage(page, 'Engines & Macs') // built-in features
@@ -132,14 +130,6 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, voice line, badge
   await shot(page, 'dm')
 
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: auth(env.token) })).json() as { id: string; name: string }[]
-  const voiceBot = agents.find((a) => a.name === 'Bot 13')!
-  const turn = fetch(`${env.url}/api/voice/turn`, { method: 'POST', headers: auth(env.token), body: JSON.stringify({ agentId: voiceBot.id, text: 'open Cursor CLI in the terminal and say hi' }) })
-  await page.locator('.rail-row', { hasText: 'Bot 13' }).click()
-  const line = page.locator('.sysline', { hasText: 'Task from voice:' })
-  await expect(line).toContainText('Task from voice: open Cursor CLI in the terminal and say hi', { timeout: 30_000 })
-  await expect(line).not.toContainText('Linux')
-  await shot(page, 'voice-handoff')
-  await turn
 
   await call('PATCH', `/api/agents/${agents.find((a) => a.name === 'Bot 12')!.id}`, { markedUnread: true })
   await page.reload()

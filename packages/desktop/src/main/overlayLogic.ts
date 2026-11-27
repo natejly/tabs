@@ -1,5 +1,5 @@
 import { DEFAULT_OVERLAY_SETTINGS, type OverlaySettings, type OverlayShortcutKey } from '@boathouse/protocol'
-import { validateAccelerator } from './voice'
+import { validateAccelerator } from './shortcuts'
 
 type Rect = { x: number; y: number; width: number; height: number }
 export const OVERLAY_KEYS: OverlayShortcutKey[] = ['toggle', 'say', 'screen']

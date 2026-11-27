@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { AppleSttEvent, CommandPrefs, DesktopApi, DictationPrefs, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
 
 const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
 
@@ -149,11 +149,6 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
-  dictation: {
-    getSettings: () => ipcRenderer.invoke('dictation:getSettings'),
-    setSettings: (patch: Partial<DictationPrefs>) => ipcRenderer.invoke('dictation:setSettings', patch),
-    openAccessibility: () => ipcRenderer.invoke('dictation:openAccessibility'),
-  },
   notch: {
     getSettings: () => ipcRenderer.invoke('notch:getSettings'),
     setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),
@@ -162,32 +157,9 @@ const api: DesktopApi = {
     reply: (text: string) => ipcRenderer.invoke('notch:reply', text),
     onCommand: (cb: (c: NotchCommand) => void) => sub('notch:cmd', (c: NotchCommand) => { if (c && typeof c === 'object' && typeof c.op === 'string') cb(c) }),
   },
-  commands: {
-    getSettings: () => ipcRenderer.invoke('commands:getSettings'),
-    setSettings: (patch: Partial<CommandPrefs>) => ipcRenderer.invoke('commands:setSettings', patch),
-    status: () => ipcRenderer.invoke('commands:status'),
-    openAccessibility: () => ipcRenderer.invoke('commands:openAccessibility'),
-    callActive: (active: boolean) => ipcRenderer.invoke('commands:callActive', active),
-  },
-  voice: {
-    getSettings: () => ipcRenderer.invoke('voice:getSettings'),
-    setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
-    micStatus: () => ipcRenderer.invoke('voice:micStatus'),
-    askMic: () => ipcRenderer.invoke('voice:askMic'),
-    openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
-    say: (text) => ipcRenderer.invoke('voice:say', text),
-    sayAudio: (text) => ipcRenderer.invoke('voice:sayAudio', text),
-    stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
-    listVoices: () => ipcRenderer.invoke('voice:listVoices'),
-    appleSttOpen: () => ipcRenderer.invoke('voice:appleSttOpen'),
-    appleSttSend: (kind, payload) => ipcRenderer.send('voice:appleSttSend', kind, payload),
-    appleSttClose: () => ipcRenderer.invoke('voice:appleSttClose'),
-    onAppleStt: (cb) => sub('voice:appleStt', (e: AppleSttEvent) => { if (e && typeof e === 'object' && typeof e.t === 'string') cb(e) }),
-    onPtt: (cb) => sub('voice:ptt', (p: unknown) => cb(p === 'up' ? 'up' : p === 'cancel' ? 'cancel' : 'down')),
-    pttMode: () => ipcRenderer.invoke('voice:pttMode'),
-    openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
-    onWake: (cb) => sub('voice:wake', () => cb()),
-    onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
+  shortcuts: {
+    getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
+    setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
       resize: (h) => ipcRenderer.invoke('quick:resize', h),

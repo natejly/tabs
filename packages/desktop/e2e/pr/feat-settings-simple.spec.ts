@@ -6,7 +6,7 @@ import { devOn } from '../devMode'
 import { openSettingsPage } from '../settingsNav'
 
 /** The simpler Settings: five pages and Advanced, Dev mode's three pages, rows that moved onto the Bot, and search. */
-const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Voice & shortcuts', 'Advanced']
+const PLAIN = ['General', 'Models', 'Safety', 'Connections', 'Shortcuts', 'Advanced']
 const DEV = ['Agent tuning', 'Engines & Macs', 'Server & logs']
 
 const openSettings = (page: Page) => page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -32,7 +32,7 @@ test('every page renders its own sections', async ({ page }) => {
     Models: ['Connect', 'Models', 'Spending'],
     Safety: ['Stop everything', 'What Bots can do', 'Your data'],
     Connections: ['Apps', 'Skills', 'Phone alerts'],
-    'Voice & shortcuts': ['Voice'],
+    Shortcuts: ['Shortcuts'],
     Advanced: ['Time and models', 'Work', 'Setup'],
   }
   for (const [name, sections] of Object.entries(expected)) {

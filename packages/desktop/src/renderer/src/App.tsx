@@ -11,7 +11,7 @@ import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
 import { Omnibox } from './components/Omnibox'
 import { AppProvider, useApp } from './context'
-import { PluginPanels, VoiceGate } from './components/PluginSurfaces'
+import { PluginPanels, PluginSyncGate } from './components/PluginSurfaces'
 import { desktopPlugins } from './lib/pluginHost'
 import { pluginDesktops } from './plugins/registry'
 import { botColorOf, botStyle } from './lib/botColor'
@@ -110,7 +110,7 @@ function Shell() {
 export function App() {
   return (
     <AppProvider>
-      <VoiceGate><Shell /></VoiceGate>
+      <PluginSyncGate><Shell /></PluginSyncGate>
       <ConfirmHost />
     </AppProvider>
   )

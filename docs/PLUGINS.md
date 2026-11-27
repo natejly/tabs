@@ -118,7 +118,7 @@ All take `label`, optional `desc` (one sentence under the label), and optional `
 Rules (`packages/server/src/settings.ts`):
 
 - A field key or `legacy` name may not be a safety key, or match `/skip|approv/i`; the server throws at boot. The schema is the only thing that can write `plugins[id]`: `put()` rejects unknown plugins, unknown keys and bad values with 400.
-- `legacy` names the old flat top-level key. Today: `docDiffs` (docs), `dashboardStyle`, `dashboardStylePrompt` (canvas), `rerank` (retrieval), `voiceAckMs` (voice). These are mirrored both ways on write and read, because older app builds and some current clients (iOS, parts of desktop) still read the flat key. A stored flat key wins on read (an older build may have written it after a rollback).
+- `legacy` names the old flat top-level key. Today: `docDiffs` (docs), `dashboardStyle`, `dashboardStylePrompt` (canvas), `rerank` (retrieval). `voiceAckMs` (archived voice plugin) is no longer declared: an old client may still send it and it is ignored. These are mirrored both ways on write and read, because older app builds and some current clients (iOS, parts of desktop) still read the flat key. A stored flat key wins on read (an older build may have written it after a rollback).
 - Migration copies `legacy` values into `plugins[id]` once per version (`PLUGINS_V`, currently 2; bump it when a release adds `legacy` fields). It never deletes the flat key, so a rollback build keeps working.
 - Whole-object PUT-backs echo `plugins`; unchanged entries are dropped so a removed field cannot 400 every save.
 

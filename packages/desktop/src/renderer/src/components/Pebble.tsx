@@ -2,7 +2,7 @@ import { cleanAvatar, type AgentStatus, type AvatarExpression, type AvatarShape,
 import { useEffect, useId, useRef, useState } from 'react'
 import { bladeFor, COLORS, CALLS, inkFor, patternInk } from '../lib/bean'
 import { BladePattern } from './BladePattern'
-import { avatarAnim, blinkTiming, glanceTiming, prefersReducedMotion, useTalkLevel, type AvatarMood } from '../lib/avatarMotion'
+import { avatarAnim, blinkTiming, glanceTiming, prefersReducedMotion, type AvatarMood } from '../lib/avatarMotion'
 import { watchOffscreen } from '../lib/avatarVisibility'
 import { AvatarBack, AvatarFront, backgroundG, badgeG, BG_SCALE, hatBackG } from './AvatarParts'
 
@@ -144,7 +144,6 @@ export function Pebble({ agent, status, size, talking }: { agent: Who; status: A
   const glance = useRef(glanceTiming())
   const el = useRef<HTMLDivElement>(null)
   const anim = avatarAnim(status, { talking, reduced: prefersReducedMotion() })
-  useTalkLevel(el, anim === 'talk')
   useEffect(() => watchOffscreen(el.current), [])
   const [happy, setHappy] = useState(false)
   useEffect(() => {

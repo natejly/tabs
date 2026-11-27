@@ -133,11 +133,6 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
-  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'voice') {
-    await voiceStep(wc, dir, quick) // fast path: mic idle/recording, in-call pill, Settings > Voice, quick entry
-    console.log('screenshots done')
-    return
-  }
   for (const theme of ['light', 'dark'] as const) {
     // Drive the real Theme picker in Settings (saves the setting, applies data-theme, sets nativeTheme).
     wc.send('desktop:navigate', 'settings')
@@ -396,52 +391,6 @@ async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Prom
   wc.off('console-message', onMsg)
   await wc.executeJavaScript("location.hash = ''")
   if (bad.length) console.error(`meetings step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
-}
-
-/** Voice UI states in both themes. Recording and in-call are forced visuals (#mock + a 'mock-voice' window event): no real mic is opened. */
-async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
-  const shot = async (target: BrowserWindow['webContents'], name: string, ms = 700) => {
-    await sleep(ms)
-    target.invalidate()
-    await sleep(300)
-    const file = join(dir, `${name}.png`)
-    writeFileSync(file, (await target.capturePage()).toPNG())
-    console.log(file)
-  }
-  const mock = (detail: object) => wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('mock-voice', { detail: ${JSON.stringify(detail)} }))`)
-  await wc.executeJavaScript("location.hash = '#mock'")
-  wc.reload()
-  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await sleep(3000)
-  await wc.executeJavaScript(`document.querySelector('[role=dialog] button')?.click()`) // dismiss the welcome tour
-  await sleep(600)
-  const agentId = await wc.executeJavaScript(`(async () => { const c = await window.desktop.getServerConnection(); const r = await fetch(c.url + '/api/agents', { headers: { authorization: 'Bearer ' + c.token } }); return (await r.json())[0]?.id ?? '' })()`)
-  for (const theme of ['light', 'dark']) {
-    wc.send('desktop:navigate', 'chat')
-    await sleep(900)
-    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    await shot(wc, `voice-composer-idle-${theme}`)
-    await mock({ kind: 'mic' })
-    await shot(wc, `voice-composer-recording-${theme}`)
-    await mock({ kind: 'talk', agentId })
-    await shot(wc, `voice-talkpill-${theme}`)
-    await mock({ kind: 'off' })
-    wc.send('desktop:navigate', 'settings:voice')
-    await sleep(900)
-    await wc.executeJavaScript(`[...document.querySelectorAll('h1,h2,h3,section,legend')].find((e) => /voice/i.test(e.textContent?.slice(0, 40) ?? ''))?.scrollIntoView()`)
-    await shot(wc, `voice-settings-${theme}`)
-    if (quick) { // the real quick-entry window (trusted by ipc), opened as the shortcut would
-      quick.toggle()
-      await sleep(1500)
-      const q = quick.window()
-      if (q) {
-        await q.webContents.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-        await shot(q.webContents, `voice-quick-${theme}`, 600)
-        q.hide()
-      }
-    }
-  }
-  await wc.executeJavaScript("location.hash = ''")
 }
 
 /** Dev mode > Settings > Context, the Context index switch off then on, in light and dark. */

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Hardened runtime exceptions, used for the app and all helpers (entitlementsInherit). Keep this list minimal:
-     allow-jit: V8 on arm64 (Electron 20+ crashes without it). audio-input: voice + meeting capture, and a site's microphone in a Browser tab. device.camera: only a site in a Browser tab (asked per site; macOS asks too).
+     allow-jit: V8 on arm64 (Electron 20+ crashes without it). audio-input: meeting capture, and a site's microphone in a Browser tab. device.camera: only a site in a Browser tab (asked per site; macOS asks too).
      apple-events: Automation of Messages.app (iMessage tools). Screen recording is a TCC prompt, no entitlement.
      Not granted: unsigned-executable-memory, disable-library-validation (every bundled .node/helper is signed with the app's identity),
      network client (not sandboxed). -->

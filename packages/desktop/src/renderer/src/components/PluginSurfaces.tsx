@@ -3,7 +3,6 @@ import type { FC, ReactNode } from 'react'
 import { panelsIn } from '../lib/pluginHost'
 import { useDesktopPlugins, usePluginSync } from '../lib/useDesktopPlugins'
 import { MoreRows, MoreSec, Sec } from '../pages/common'
-import { TalkProvider } from './TalkProvider'
 
 type PanelProps = { agentId?: string; /** The chat-status row's phase (plugins/avatar/mood.ts rowMood). */ mood?: 'thinking' | 'working'; /** The `chat-top` slot: the open thread's entries, its session and whether it is running. */ thread?: { entries: Entry[]; sessionId: string; busy: boolean } }
 type Surf = { panels?: Record<string, FC<PanelProps>>; settingsSections?: Record<string, FC> }
@@ -12,14 +11,13 @@ const surfaces = Object.entries(import.meta.glob<Surf>('../plugins/*/surfaces.ts
 const PANEL: Record<string, Record<string, FC<PanelProps>>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.panels ? [[id, m.panels]] : [])))
 const SETTING: Record<string, Record<string, FC>> = Object.fromEntries(surfaces.flatMap(([id, m]) => (m.settingsSections ? [[id, m.settingsSections]] : [])))
 
-/** Wraps the shell so voice can mount and unmount without remounting the chat. */
-export function VoiceGate({ children }: { children: ReactNode }) {
+/** Keeps the desktop plugin registry in step with the server's enabled plugins; renders the shell unchanged. */
+export function PluginSyncGate({ children }: { children: ReactNode }) {
   usePluginSync()
-  const on = useDesktopPlugins().enabled.includes('voice')
-  return <TalkProvider live={on}>{children}</TalkProvider>
+  return <>{children}</>
 }
 
-/** Every enabled panel in the slot. A notch pill is another slot; it does not replace the voice widget. */
+/** Every enabled panel in the slot. */
 export function PluginPanels({ slot, agentId, mood, thread, fallback }: { slot: string; agentId?: string; mood?: 'thinking' | 'working'; thread?: PanelProps['thread']; /** Shown when no enabled plugin has a panel in the slot. */ fallback?: ReactNode }) {
   const panels = panelsIn(useDesktopPlugins(), slot).filter((s) => PANEL[s.pluginId]?.[s.id])
   if (!panels.length) return <>{fallback}</>

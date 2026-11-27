@@ -13,7 +13,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "models", "safety", "connections", "voice", "advanced"]
+    public static let desktopPages = ["general", "models", "safety", "connections", "shortcuts", "advanced"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
     public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/server"]
     /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the two it mirrors (General, Safety as Permissions).
@@ -28,7 +28,6 @@ public enum SettingsIA {
         Entry(id: "models", title: "Models", symbol: "diamond.fill", tint: 0x8E8CF8),
         Entry(id: "safety", title: "Safety", symbol: "shield.fill", tint: 0xF38DC2),
         Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
-        Entry(id: "voice", title: "Voice & shortcuts", symbol: "mic.fill", tint: 0xFF8A6B),
     ]
     /// On the Mac these live on each Bot (its editor), not in Settings. The phone has no Bot screen for them yet, so its Settings list keeps pointing at the existing Bots and Memory screens.
     public static let phoneBotEntries: [Entry] = [
@@ -302,7 +301,6 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var id: String { approvalId }
 }
 
-/// Trusted-domains list and voice-ack choices (`settings.trustedDomains`, `settings.voiceAckMs`).
 /// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch`. Plan is a separate toggle.
 public enum PermissionSteps {
     public static let steps: [(id: String, label: String, autonomy: String, desc: String)] = [
@@ -344,11 +342,6 @@ public enum AutonomyModel {
         let d = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         return d.isEmpty || list.contains(where: { $0.caseInsensitiveCompare(d) == .orderedSame }) ? list : list + [d]
     }
-    /// Voice acknowledgement delay choices in ms; 0 is off. The server default is 1200.
-    public static let voiceAckChoices: [(ms: Int, label: String)] = [(0, "Off"), (800, "Short (0.8 s)"), (1200, "Default (1.2 s)"), (2000, "Long (2 s)")]
-    public static let voiceAckDefault = 1200
-    /// Nearest choice, so an odd value set on the Mac still selects something.
-    public static func nearestAck(_ ms: Int) -> Int { voiceAckChoices.min { abs($0.ms - ms) < abs($1.ms - ms) }!.ms }
 }
 
 public enum Fmt {

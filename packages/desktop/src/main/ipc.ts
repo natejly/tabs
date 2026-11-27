@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
@@ -38,7 +38,7 @@ import type { QuickEntry } from './quick-entry'
 import type { PopOuts } from './popout'
 
 // The quick-entry window shares the renderer bundle but may only call these.
-const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'voice:getSettings', 'voice:micStatus', 'voice:askMic', 'voice:openMicSettings', 'quick:hide', 'quick:openMain', 'quick:resize'])
+const QUICK_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'quick:hide', 'quick:openMain', 'quick:resize'])
 
 const OVERLAY_CHANNELS = new Set(['desktop:getServerConnection', 'desktop:setTheme', 'overlay:hide', 'overlay:setCompact', 'overlay:captureScreen', 'overlay:openScreenSettings', 'overlay:openMain', 'overlay:getSettings'])
 
@@ -240,6 +240,11 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
   handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
   handle('plugins:refresh', () => deps.syncPlugins())
+  handle('shortcuts:getQuick', () => getQuickShortcut())
+  handle('shortcuts:setQuick', (accel) => {
+    const r = setQuickShortcut(accel, (a) => deps.quick.setShortcut(a))
+    return r.ok ? { ok: true, shortcut: r.shortcut } : { ok: false, error: r.error, shortcut: getQuickShortcut() }
+  })
   handle('quick:hide', () => deps.quick.hide())
   handle('quick:resize', (h) => deps.quick.resize(h))
   handle('quick:openMain', (agentId) => {

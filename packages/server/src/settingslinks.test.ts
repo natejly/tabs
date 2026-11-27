@@ -20,7 +20,7 @@ test('copy names pages that exist: no "Apps" page, "Settings > Health" or "Setti
 
 test('slot errors do not end a sentence twice', async () => {
   const { SlotError } = await import('./slots.js')
-  assert.doesNotMatch(new SlotError('transcriber', 'local', 'Download the model in Settings > Voice.').message, /\.\./)
+  assert.doesNotMatch(new SlotError('transcriber', 'local', 'Download the model in Settings > Meetings.').message, /\.\./)
 })
 
 test('server copy does not name the retired "Bots & Models" page', () => {

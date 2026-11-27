@@ -188,30 +188,6 @@ export function oneLine(text: string): string {
   return t.length > 160 ? t.slice(0, 160) : t
 }
 
-/** One line, whitespace collapsed, cut to the wire's 80 characters with an ellipsis. */
-export const clip80 = (t: string): string => { const x = t.replace(/\s+/g, ' ').trim(); return x.length > MAX_PARTIAL ? `${x.slice(0, MAX_PARTIAL - 1)}…` : x }
-
-/** The talking Bot on the wire: name, Crewmate and when the call began. */
-export interface CallBot { name: string; shape: MateShape; color: string; startedAt: number }
-
-/** The voice section's mode from the signals the app already has. Pure so it can be tested. `bot` adds the call fields (phase, Bot, caption); without it the output is the plain v2 voice. */
-export function voiceFrom(active: boolean, muted: boolean, rawLevel: number, panel: { phase: string; caption?: string; lines: readonly { who: string; text: string }[] }, held: boolean, wakeArmed: boolean, bot?: CallBot): NotchVoice {
-  const level = Math.round(Math.min(1, Math.max(0, rawLevel || 0)) * 10) / 10 // coarse steps: fewer pushes
-  if (active) {
-    const heard = [...panel.lines].reverse().find((l) => l.who === 'user')?.text.replace(/\s+/g, ' ').trim() ?? ''
-    const partial = panel.phase === 'speaking' || !heard ? undefined : clip80(heard)
-    const out: NotchVoice = { mode: panel.phase === 'speaking' ? 'speaking' : 'call', muted, level, ...(partial ? { partial } : {}) }
-    if (!bot) return out
-    const said = panel.phase === 'speaking' && panel.caption ? clip80(panel.caption) : ''
-    return { ...out, phase: panel.phase as NotchCallPhase, name: bot.name.slice(0, MAX_PHRASE) || 'Bot', shape: bot.shape, color: bot.color, startedAt: bot.startedAt, ...(said ? { caption: said } : {}) }
-  }
-  if (held) return { mode: 'listening', level }
-  return { mode: wakeArmed ? 'wake-armed' : 'off' }
-}
-
-/** The call a moment after hang-up: same Bot, ended, no level or words. The notch shows "Call ended" then shrinks. */
-export const endedVoice = (v: NotchVoice): NotchVoice => ({ ...v, mode: 'call', phase: 'ended', muted: false, level: 0, partial: undefined, caption: undefined })
-
 export interface Pill { show: boolean; voice: boolean; meeting: boolean; crew: boolean }
 
 /** Idle hides the pill. wake-armed alone is ambient and never shows it. */
