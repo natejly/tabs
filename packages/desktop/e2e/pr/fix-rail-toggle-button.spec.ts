@@ -68,7 +68,7 @@ test('no + new-tab button in the top rail; ⌘T opens a New tab', async ({ page 
   await openNewTab(page) // the helper uses ⌘T too
 })
 
-test('Settings is a gear; no New Bot button in the rail; the palette creates a Bot', async ({ page }) => {
+test('Settings is a gear; no New Bot button in the rail; the palette and Settings still create a Bot', async ({ page }) => {
   await expect(page.locator('.rail').getByRole('button', { name: 'New Bot', exact: true })).toHaveCount(0)
   await expect(page.locator('.rail-nav button, .rail-nav .rail-tile').first()).toBeVisible()
   const gear = page.locator('.rail').getByRole('button', { name: 'Settings', exact: true })
@@ -78,7 +78,9 @@ test('Settings is a gear; no New Bot button in the rail; the palette creates a B
   await page.locator('.palette').getByRole('option', { name: /New bot/i }).first().click()
   await expect(page.getByRole('dialog', { name: /New Bot/ })).toBeVisible()
   await page.keyboard.press('Escape')
-  // (Settings no longer carries a New Bot button since #1250: the palette is the way to a new Bot.)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await page.getByRole('button', { name: 'New Bot', exact: true }).click() // the Bots row in Settings > General
+  await expect(page.getByRole('dialog', { name: /New Bot/ })).toBeVisible()
 })
 
 test('Full: no top-left pill; the right chip is the selected Bot and opens the chat, also in native full screen', async ({ page, env, size }) => {

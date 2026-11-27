@@ -172,7 +172,7 @@ test('a tool of an enabled app that needs reconnecting says so instead of "not e
     await ctx.loop.idle(main.id)
     const b = ctx.tx.toolCall('g1')!.body as { status: string; output?: string }
     assert.equal(b.status, 'error')
-    assert.match(b.output ?? '', /unavailable right now: Mailx needs connecting: Both accounts need reconnecting\. .*boathouse:\/\/connect\/mcp:mailx.*do not say it was disabled/)
+    assert.equal(b.output, 'mail_search is unavailable right now: Mailx needs connecting. It is still enabled for you, so do not say it was disabled. The owner has been shown a Connect card for Mailx in the chat. Say one short line pointing at it; do not paste links or setup steps. This is not a permission denial.') // the card carries the hint; no link
   } finally {
     cleanup()
   }

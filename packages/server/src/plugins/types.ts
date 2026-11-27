@@ -159,6 +159,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
+  /**
+   * Show the owner a "connect this app" prompt for plugin `m` in chat `t`, and return the sentence the model should relay (undefined: nothing was shown).
+   * Core calls this through `ctx.plugins.showConnect` when a Bot meets an app that needs connecting; the plugin that owns the prompt decides whether to show one.
+   * `o.suggest`: the Bot is only suggesting `m` (not calling one of its tools).
+   */
+  connectPrompt?(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined
   /** A small status object for `/health` and the Dev mode summary, keyed by plugin id. Only loopback callers see it. Must be sync and never block; return undefined for nothing to report. Errors are skipped. */
   health?(ctx: Ctx): Record<string, unknown> | undefined
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */

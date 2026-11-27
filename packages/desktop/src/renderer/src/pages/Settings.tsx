@@ -56,7 +56,7 @@ const NAV_MAX = () => 320
 
 export function Settings() {
   const nav = usePane('boathouse.settingsNavWidth', 200, 150, NAV_MAX)
-  const { patchSettings, devMode, setDevMode, page, setPage, setView } = useApp()
+  const { patchSettings, devMode, setDevMode, page, setPage, setView, setEditor } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [appOpen, setAppOpen] = useState(false)
   const [usage, setUsage] = useState(false)
@@ -131,6 +131,11 @@ export function Settings() {
             <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
+            <Sec title="Bots">
+              <SettingRow label="New Bot" desc="Create another Bot with its own name, model and permissions.">
+                <Button icon="plus" onClick={() => setEditor({})}>New Bot</Button>
+              </SettingRow>
+            </Sec>
             <Sec title="Time and work"><TimezoneSection save={save} /><ResumeSetting /></Sec>
             <Sec title="Dev mode">
               <LocalSwitch setting="general.dev-mode" label={PLAIN.devLabel} hint={PLAIN.devHint} checked={devMode} set={setDevMode} />
