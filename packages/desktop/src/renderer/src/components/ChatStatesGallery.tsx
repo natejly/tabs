@@ -4,7 +4,7 @@ import { api } from '../api'
 import { botStyle } from '../lib/botColor'
 import { themeVars } from '../lib/appearance'
 import { summarizeTools } from '../lib/groupEntries'
-import { themeById } from '@boathouse/protocol'
+import { THEME_IDS, themeById, type ThemeId } from '@boathouse/protocol'
 import { Button } from '../ui'
 import { ChatEntries } from './entries/reactions'
 import { EntryView } from './entries/EntryView'
@@ -17,12 +17,12 @@ import { StatusIndicator, TypingIndicator } from './TypingIndicator'
 import * as fx from './chatStateFixtures'
 import './chatStatesGallery.css'
 
-type Theme = 'light' | 'dark'
+type Theme = ThemeId
 
 /** Sets the theme the way the app does (data-theme + token vars on <html>) but never writes the look cache, so leaving the page restores the owner's theme. */
 function useTheme(): [Theme, (t: Theme) => void] {
   const root = document.documentElement
-  const [theme, set] = useState<Theme>(() => (root.dataset.theme === 'light' ? 'light' : 'dark'))
+  const [theme, set] = useState<Theme>(() => (root.dataset.themeId && THEME_IDS.includes(root.dataset.themeId as ThemeId) ? (root.dataset.themeId as ThemeId) : root.dataset.theme === 'light' ? 'light' : 'dark'))
   const saved = useRef({ theme: root.dataset.theme, id: root.dataset.themeId, style: root.getAttribute('style') })
   useEffect(() => {
     const def = themeById(theme)
@@ -107,6 +107,7 @@ export function ChatStatesGallery() {
             <h1>Chat states</h1>
             <Button size="sm" aria-pressed={theme === 'light'} onClick={() => setTheme('light')}>Light</Button>
             <Button size="sm" aria-pressed={theme === 'dark'} onClick={() => setTheme('dark')}>Dark</Button>
+            <Button size="sm" aria-pressed={theme === 'midnight'} onClick={() => setTheme('midnight')}>Midnight</Button>
             <span className="grow" />
             <p className="cs-note">Animation follows your system reduced-motion setting ({reduced ? 'reduce is on' : 'reduce is off'}); this page adds no override.</p>
             <p className="cs-note" role="status" data-testid="last-action">Last action: {last}</p>

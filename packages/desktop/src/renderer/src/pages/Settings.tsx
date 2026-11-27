@@ -181,7 +181,7 @@ function Appearance({ save }: { save: Save }) {
   return (
     <Sec title="Look and feel">
       <SettingRow setting="appearance.theme" label="Theme">
-        <Segmented<string> label="Theme" value={settings.theme === 'light' ? 'light' : 'dark'} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }]} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
+        <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
       </SettingRow>
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />

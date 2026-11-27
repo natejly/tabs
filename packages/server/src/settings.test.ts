@@ -62,8 +62,9 @@ test('theme migration: dark-based -> dark, light-based -> light, system -> the O
     kvSet(ctx.db, 'settings', JSON.stringify(theme === undefined ? {} : { theme }))
     return new SettingsStore(ctx.db, () => osDark).get().theme
   }
-  for (const t of ['dark', 'midnight', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(run(t, false), 'dark', t)
+  for (const t of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(run(t, false), 'dark', t)
   for (const t of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(run(t, true), 'light', t)
+  assert.equal(run('midnight', false), 'midnight')
   assert.equal(run('system', true), 'dark')
   assert.equal(run('system', false), 'light')
   assert.equal(run(undefined, false), 'dark') // fresh install default
@@ -71,6 +72,15 @@ test('theme migration: dark-based -> dark, light-based -> light, system -> the O
   run('system', false)
   assert.equal(new SettingsStore(ctx.db, () => true).get().theme, 'light')
   cleanup()
+})
+
+test('Midnight is a saveable theme and a bogus one is rejected', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    assert.equal(ctx.settings.put({ theme: 'midnight' }, 'owner').theme, 'midnight')
+    assert.equal(ctx.settings.get().theme, 'midnight')
+    assert.throws(() => ctx.settings.put({ theme: 'neon' }, 'owner'))
+  } finally { cleanup() }
 })
 
 test('budget patch: partial merge, records replaced whole, bad input rejected', () => {
