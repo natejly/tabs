@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
@@ -54,8 +55,8 @@ export const needsGrant = (a: Account): boolean => scopesFor(permsOf(a)).some((s
 /** Throws a tool error unless the account allows `level` for `service` and Google has granted the scopes it needs. */
 export function assertAllowed(a: Account, service: Service, level: Level): void {
   const have = permsOf(a)[service]
-  if (LEVELS.indexOf(have) < LEVELS.indexOf(level)) throw new Error(`Google account ${a.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[service]}; the owner can change it in Apps → Google Workspace.`)
-  if (!scopesOf(service, level).every((s) => granted(a, s))) throw new Error(`Google account ${a.email} has not been granted ${LEVEL_NAME[level]} access to ${SERVICE_NAME[service]} in Google yet: the owner can grant access in Apps → Google Workspace.`)
+  if (LEVELS.indexOf(have) < LEVELS.indexOf(level)) throw new Error(`Google account ${a.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[service]}; the owner can change it in ${SETTINGS_PATHS.google}.`)
+  if (!scopesOf(service, level).every((s) => granted(a, s))) throw new Error(`Google account ${a.email} has not been granted ${LEVEL_NAME[level]} access to ${SERVICE_NAME[service]} in Google yet: the owner can grant access in ${SETTINGS_PATHS.google}.`)
 }
 /** Which service a Google API URL belongs to (undefined: not one of ours). */
 const serviceOf = (u: URL): Service | undefined =>
@@ -66,7 +67,7 @@ export const AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 export const TOKEN_URL = 'https://oauth2.googleapis.com/token'
 export const REVOKE_URL = 'https://oauth2.googleapis.com/revoke'
 export const USERINFO_URL = 'https://openidconnect.googleapis.com/v1/userinfo'
-export const NEED_CREDS = "Add a Google OAuth client (ID and secret) in Apps → Google Workspace, or put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server's .env"
+export const NEED_CREDS = "Add a Google OAuth client (ID and secret) in ${SETTINGS_PATHS.google}, or put GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in the server's .env"
 export const relogin = (a: { email: string }) => `Google sign-in expired for ${a.email}: ask the owner to sign in again in Apps.`
 export const GONE = 'That Google account is no longer connected.'
 
@@ -196,7 +197,7 @@ export const invalidId = (id: string): string => `google-invalid:${id}`
 function notifyInvalid(ctx: Ctx, agentId: string, a: Account): void {
   if (ctx.inbox.get(invalidId(a.id))) return
   const title = 'Google needs you to sign in again'
-  const summary = `${a.email} was signed out. Reconnect it in Apps → Google Workspace.`
+  const summary = `${a.email} was signed out. Reconnect it in ${SETTINGS_PATHS.google}.`
   ctx.inbox.publish({ id: invalidId(a.id), pluginId: 'google', agentId, kind: 'info', title, summary, href: `chat/${agentId}`, actionable: true, actions: [{ id: 'reconnect', label: 'Reconnect', style: 'primary', navigate: `connect:google:${encodeURIComponent(a.id)}` }] })
   void Promise.resolve(ntfyNotifier.push(ctx, agentId, { title, message: summary, click: 'boathouse://connect/google' })).catch(() => {})
 }
@@ -222,7 +223,7 @@ export async function accessToken(ctx: Ctx, id: string, force = false): Promise<
         e.token = undefined
         const main = ctx.agents.list().find((x) => x.isMain)
         if (main) {
-          ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).` })
+          ctx.tx.add(main.id, main.currentSessionId, { kind: 'notice', text: `Google needs you to sign in again for ${a.email} ([Reconnect](boathouse://connect/google), or ${SETTINGS_PATHS.google}).` })
           notifyInvalid(ctx, main.id, cur)
         }
         ctx.audit.log('google_invalid_grant', undefined, { email: a.email })
@@ -291,7 +292,7 @@ export async function g(ctx: Ctx, url: string, o: Call, accountId: string): Prom
   const acct = accounts(ctx).get(accountId), svc = serviceOf(u)
   if (acct && svc) {
     const have = permsOf(acct)[svc]
-    if (have === 'off' || (svc === 'gmail' && /\/(messages|drafts)\/send$/.test(u.pathname) && have !== 'full')) throw new Error(`Google account ${acct.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[svc]}; the owner can change it in Apps → Google Workspace.`)
+    if (have === 'off' || (svc === 'gmail' && /\/(messages|drafts)\/send$/.test(u.pathname) && have !== 'full')) throw new Error(`Google account ${acct.email} allows ${LEVEL_NAME[have]} for ${SERVICE_NAME[svc]}; the owner can change it in ${SETTINGS_PATHS.google}.`)
   }
   const go = async (force: boolean) => {
     const token = await accessToken(ctx, accountId, force)

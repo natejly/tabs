@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, chatStepPatch, needsActConfirmation, PERMISSION_STEPS, toolAction, toolLabel, AMBITION_LEVELS, MATE_COLORS, type MateColor, MATE_SHAPE_LABELS, MATE_SHAPES, mateFor, BADGES, BLADE_COLORS, BLADE_PATTERN_LABELS, BLADE_PATTERNS, DEFAULT_PROACTIVITY, cleanAvatar, fallbackAvatar, fallbackRole, pickLook, ROLE_MAX, type AmbitionLevel, type CodeEngineId, CODE_ENGINE_LABELS, CODE_ENGINES, type CodeRunsOn, type AvatarSpec, type FullAvatar, type BadgeId, type BladePattern, type Proactivity, type ResolvedContext } from '@boathouse/protocol'
 import { AGENT_DECIDES_CHIP, ENGINES_THAT_DECIDE } from '@boathouse/protocol'
 import type { Agent, CapabilitySlot, Device } from '@boathouse/protocol'
@@ -547,7 +548,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
             <div className="pro-row">
               <div className="grow stack">
                 <span className="item-title">Custom context for this Bot</span>
-                <span className="hint">Off: follows Settings › Context.</span>
+                <span className="hint">Off: follows {SETTINGS_PATHS.context}.</span>
               </div>
               <Switch checked={ctxOn} onChange={(v) => { setCtxOn(v); if (!v) setCtxVal(global) }} label="Custom context for this Bot" />
             </div>

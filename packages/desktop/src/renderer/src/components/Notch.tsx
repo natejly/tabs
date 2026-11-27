@@ -50,17 +50,18 @@ export function NotchHost() {
 /** General settings for the pill. */
 export function NotchSettings() {
   const [s, setS] = useState<NotchPrefs | null>(null)
+  const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
     const n = window.desktop.notch
     if (!n) return
     n.getSettings().then(setS).catch(() => {})
   }, [])
   if (!s) return null
-  const save = (patch: Partial<NotchPrefs>) => { void window.desktop.notch?.setSettings(patch).then(setS) }
+  const save = (patch: Partial<NotchPrefs>) => { setErr(null); void window.desktop.notch?.setSettings(patch).then(setS).catch((e) => setErr(errText(e))) } // the switch shows the stored value, so a failed save leaves it where it was
   return (
     <>
       <SettingRow setting="general.notch" label="Show Bots in the menu bar" desc="A small pill at the top of your screen shows who is working and who needs you.">
-        <Switch checked={s.on} label="Show Bots in the menu bar" onChange={(v) => save({ on: v })} />
+        <><Switch checked={s.on} label="Show Bots in the menu bar" onChange={(v) => save({ on: v })} />{err && <span className="error-text" role="alert">{err}</span>}</>
       </SettingRow>
     </>
   )

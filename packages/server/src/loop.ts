@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { randomUUID } from 'node:crypto'
 import { postConnectCard, SHOWN } from './plugins/core/connect.js'
 import { addTrustedSite } from './trusted.js'
@@ -66,7 +67,7 @@ const STOP_TTL_MS = 60_000 // a Stop naming a send that never arrives is forgott
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
-const MAC_NEVER = "Not run: this Mac's Commands on this Mac setting is Never, so Bots can't use it. Tell the owner to change it in Settings > Approvals & privacy > Commands on this Mac (Ask every time or Always allow)."
+const MAC_NEVER = `Not run: this Mac's Commands on this Mac setting is Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.approvalsByArea} > Commands on this Mac (Ask every time or Always allow).`
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
@@ -167,7 +168,7 @@ class Run {
 
 /** Where the owner can look for a worker result the Stop dropped. The Bot cannot fetch a finished job's result, so the notice does not promise that. */
 function droppedResultPlace(why = ''): string {
-  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under Settings > Bots.'
+  if (why.startsWith('Subagent ')) return 'With Dev mode on, the full result is listed under ' + SETTINGS_PATHS.activity + '.'
   return 'With Dev mode on, the full result is listed under Tasks in the Bot\'s side panel.'
 }
 

@@ -84,6 +84,19 @@ test('push: url, headers, priority, 5 s timeout, no retry; failure result; 20 pe
   } finally { t.cleanup() }
 })
 
+test('push: the Notifications switch (budget.ntfy) off means no phone push at all', async () => {
+  const t = mk()
+  try {
+    await t.put({ topic: 'my_own-topic1', server: 'https://ntfy.example' })
+    t.ctx.settings.put({ budget: { ntfy: false } }, 'owner')
+    assert.equal(await push(t.ctx, t.main.id, { message: 'approve me', urgent: true }), 'off')
+    assert.equal(calls.length, 0)
+    t.ctx.settings.put({ budget: { ntfy: true } }, 'owner')
+    assert.equal(await push(t.ctx, t.main.id, { message: 'approve me' }), 'sent')
+    assert.equal(calls.length, 1)
+  } finally { t.cleanup() }
+})
+
 test('topic never reaches audit, logs or API; purge removes it; tool is not outbound and absent until set up', async () => {
   const t = mk()
   try {

@@ -21,7 +21,7 @@ test('each kind renders its control with the default', () => {
   const h = render({})
   assert.match(h, /role="switch"[^>]*aria-checked="false"|aria-checked="false"/)
   assert.match(h, /<select[^>]*><option value="a" selected="">Alpha<\/option>/)
-  assert.match(h, /type="number" min="1" max="9" value="3"/)
+  assert.match(h, /type="number"[^>]* min="1" max="9" step="1"[^>]* value="3"/)
   assert.match(h, /<input[^>]*value="dflt"/)
   assert.match(h, /<textarea[^>]*>nd<\/textarea>/)
 })

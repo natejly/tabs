@@ -69,7 +69,7 @@ export function NotifySetup({ onChanged, setting, lead }: { onChanged(): void; s
           <span className="hint desc">Send test posts one real notification through {cfg?.server ?? 'ntfy.sh'}, so it leaves this computer.</span>
           <span className="row gap">
             <Button disabled={busy || !cfg?.configured} onClick={() => act(async () => {
-              try { const r = await api.testNotify(); setTest(r.ok ? { ok: true, text: 'Sent. Check your phone.' } : { ok: false, text: r.result === 'limited' ? 'Too many notifications this hour.' : 'The push did not go through. Check the topic and server.' }) } catch (e) { setTest({ ok: false, text: errText(e) }) }
+              try { const r = await api.testNotify(); setTest(r.ok ? { ok: true, text: 'Sent. Check your phone.' } : { ok: false, text: r.result === 'limited' ? 'Too many notifications this hour.' : r.result === 'off' ? 'Notifications are switched off above.' : 'The push did not go through. Check the topic and server.' }) } catch (e) { setTest({ ok: false, text: errText(e) }) }
             })}>Send test</Button>
             {cfg?.configured && <Button disabled={busy} onClick={() => void askConfirm({ title: 'Remove your phone address?', body: 'Your phone stops getting alerts from Tabs until you make a new address and subscribe to it in ntfy.', confirmLabel: 'Remove address', danger: true }).then((yes) => { if (yes) void act(async () => { await api.removeNotify(); setCfg(await api.notifyConfig()); setFresh(null); setTest(null) }) })} variant="danger">Remove address</Button>}
           </span>

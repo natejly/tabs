@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { SseChannelMap } from '@boathouse/protocol'
 import { S, str, type ToolDef } from '../../tools/types.js'
@@ -20,7 +21,7 @@ const notifyTool: ToolDef = {
     const title = typeof i.title === 'string' ? i.title.slice(0, 80) : undefined
     const res = await push(c.ctx, c.t.agent.id, { title, message: str(i.message, 'message').slice(0, 500), urgent: i.urgent === true })
     if (res === 'sent') return 'Sent'
-    throw new Error(res === 'limited' ? 'Notification limit reached for this hour' : res === 'unconfigured' ? 'Phone notifications are not set up' : 'The phone push failed')
+    throw new Error(res === 'limited' ? 'Notification limit reached for this hour' : res === 'off' ? `Notifications are switched off in ${SETTINGS_PATHS.phoneAlerts}` : res === 'unconfigured' ? 'Phone notifications are not set up' : 'The phone push failed')
   },
 }
 

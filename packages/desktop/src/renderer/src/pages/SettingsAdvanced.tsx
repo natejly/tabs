@@ -15,7 +15,7 @@ import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
 import { backgroundGroups } from '../lib/backgroundModel'
-import { Sec, type Save } from './common'
+import { NumberInput, Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
@@ -137,7 +137,7 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
       {billingShown(st, openaiKey) && (
         <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
           {(id) => (
-            <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => void patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false })}>
+            <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => { setNote(null); patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false }).catch((x) => setNote(shownError(errText(x), devMode))) }}>
               <option value="key">Use my API key</option>
               <option value="stop">Stop</option>
             </select>
@@ -314,22 +314,6 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
       </select>
       <span className="hint">{hint}</span>
     </>
-  )
-}
-
-/** Number field that commits on blur / Enter and refuses out-of-range values. */
-function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string; value: number; min: number; max: number; int: boolean; unit: string; onCommit(n: number): void }) {
-  const [draft, setDraft] = useState(String(value))
-  useEffect(() => setDraft(String(value)), [value])
-  const n = Number(draft)
-  const bad = draft.trim() === '' || !Number.isFinite(n) || n < min || n > max || (int && !Number.isInteger(n))
-  const commit = () => { if (bad) setDraft(String(value)); else if (n !== value) onCommit(n) }
-  return (
-    <div className="row gap">
-      {unit && <span className="muted">{unit}</span>}
-      <input id={id} type="number" inputMode="decimal" min={min} max={max} step={int ? 1 : 0.5} value={draft} aria-invalid={bad}
-        onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-    </div>
   )
 }
 
