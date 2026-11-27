@@ -30,6 +30,8 @@ import { HandoffLinks } from './Handoff'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
+import { DockTerm } from './DockTerm'
+import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
@@ -79,6 +81,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const id = tab.ref
   const { agents, openHref, selectedId, offline, devMode, toast } = useApp()
   const [gone, setGone] = useState(false)
+  const [dock, setDock] = useState(() => dockWasOpen(id))
+  const [dockH, setDockH] = useState(readDockH)
+  const dockFirst = useRef(true)
   const [details, setDetails] = useState(detailsOpen)
   // Live updates come from the event stream (coding cards, approvals); polling is the fallback: fast while the stream is down, slow otherwise.
   const run = usePoll(async () => { try { return await codeApi.session(id, true) } catch (e) { if (status(e) === 404) { setGone(true); return null } throw e } }, gone ? null : offline ? 1500 : 10_000, id)
@@ -165,6 +170,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [tab.id, mac, id])
+  useEffect(() => { // ⌘J: focus follows the dock, and the choice survives the tab remounting
+    setDockOpen(id, dock)
+    if (dockFirst.current) { dockFirst.current = false; return }
+    if (!dock) requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus())
+  }, [dock, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
   const live = !!s?.live
@@ -251,7 +261,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const retry = () => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id)))
   const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
   keyAct.current = (k) => {
-    if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
+    if (k === 'dock') setDock((o) => !o)
+    else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
     else if (k === 'ask') root.current?.querySelector<HTMLElement>('.ct-ask :is(.approval.pending, .ct-askroot)')?.focus() // the request's card itself (approval, plan, question), never a button inside it; focus only: answering is ⌘↵ on the card, so a stray key never approves
     else if (k === 'stop') { if (s.live && (s.state === 'running' || s.state === 'waiting')) (unresponsive ? end() : stopTurn()) }
     else if (k === 'next' || k === 'prev') { const to = stepSession(stageGet().items, tab.id, k === 'next' ? 1 : -1); if (to) stageDispatch({ t: 'focus', id: to }) }
@@ -273,7 +284,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
-          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="panel" aria-label="Details" aria-pressed={details} tip="Details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {(s.continuedOn || s.continuedFrom || s.forkedFrom) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
@@ -300,6 +311,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+      <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
     {details && <DetailsPanel s={s} devMode={devMode} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}

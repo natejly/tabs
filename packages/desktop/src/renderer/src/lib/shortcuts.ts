@@ -46,7 +46,7 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
   ] },
   { group: 'Coding session (the tab in front)', rows: [
     ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],
-    ['Mod Opt Left / Mod Opt Right', 'Previous / next coding session tab'], ['Mod Shift D', 'Open the diff'], ['Mod Shift O', 'Open the files'], ['Mod Shift J', 'Open the terminal (Dev mode only)'],
+    ['Mod Opt Left / Mod Opt Right', 'Previous / next coding session tab'], ['Mod Shift D', 'Open the diff'], ['Mod Shift O', 'Open the files'], ['Mod J', 'Show or hide the terminal docked under the tab, in this session\'s folder'], ['Mod Shift J', 'Open the terminal view (Dev mode only)'],
   ] },
   { group: 'Dev mode', rows: [['Mod Opt Shift D', 'Turn Dev mode on or off']] },
   { group: 'Read and scroll (nothing typed in)', rows: [
