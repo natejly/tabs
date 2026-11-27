@@ -97,7 +97,8 @@ test('every app shortcut leaves a page for the app, from the one list in shared/
     const o = { shift: p.includes('Shift'), alt: p.includes('Alt'), ...(p[0] === 'Ctrl' ? { control: true } : { meta: true }) }
     assert.equal(press(k, code, o), true, `${id} ${chord}`)
   }
-  assert.equal(press('b', 'KeyB', { meta: true }), false, '⌘B is bold in a page: the sidebar is ⌘\\ only')
+  assert.equal(press('b', 'KeyB', { meta: true }), true, '⌘B toggles the sidebar even from a page (the owner\'s call over bold)')
+  assert.equal(press('b', 'KeyB', { control: true }, false), true, 'Ctrl+B off the Mac')
   assert.equal(press('ß', 'KeyB', { meta: true, alt: true }), false, '⌘⌥B is gone')
   assert.equal(press('j', 'KeyJ', { meta: true }), false, '⌘J is gone')
   // What the layout, tab and Details keys really send: Shift turns 1 into ! and [ into {, Option+Shift+D into a symbol.

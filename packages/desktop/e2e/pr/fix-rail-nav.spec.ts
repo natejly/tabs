@@ -33,15 +33,15 @@ test('active rail tile: a soft Bot-tinted square, no ring, glow or bar', async (
 
 test('the chat name pill and the ⋯ button open real menus', async ({ page }) => {
   await page.locator('.rail-bot').first().click()
-  const pill = page.getByTestId('chat-menu-chevron').first() // the chevron beside the name opens the menu; the name opens Details
-  await pill.click()
+  const pill = page.getByTestId('chat-identity').first() // right-click opens the menu; the name opens Details
+  await pill.click({ button: 'right' })
   const menu = page.getByRole('menu').first()
   await expect(menu.getByRole('menuitem', { name: 'Start fresh' })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Bot settings' })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Bot settings' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0) // Bot settings are the Details tab now
   await expect(page.getByTestId('bot-settings')).toBeVisible()
-  await pill.click() // the pill is the only menu now (no ⋯ in the chat)
+  await pill.click({ button: 'right' }) // the pill is the only menu now (no ⋯ in the chat)
   for (const n of ['Start fresh', 'Bot settings']) await expect(page.getByRole('menu').first().getByRole('menuitem', { name: n })).toBeVisible()
   await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Details' })).toHaveCount(0) // the name opens it as a tab
   await page.keyboard.press('Escape')
@@ -55,7 +55,7 @@ test('crew pill: Members and Crew settings; collapsing Crews keeps the open crew
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator('.rail').locator(`[data-id="${crew.id}"]`).first().click()
-  await page.getByTestId('chat-menu-chevron').first().click()
+  await page.getByTestId('chat-identity').first().click({ button: 'right' })
   await expect(page.getByRole('menu').first().getByRole('menuitem', { name: 'Members' })).toBeVisible()
   await page.getByRole('menu').first().getByRole('menuitem', { name: 'Crew settings' }).click()
   await expect(page.getByRole('dialog', { name: 'Crew settings' })).toBeVisible()

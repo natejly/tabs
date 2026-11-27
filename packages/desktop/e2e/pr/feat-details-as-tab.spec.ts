@@ -57,7 +57,7 @@ test('no pins; the Bot name opens Details as a closable tab, once; the chevron o
   await detailsTab(page).getByRole('button', { name: /^Close tab Details/ }).click()
   await expect(detailsTab(page)).toHaveCount(0)
   // the menu: the chevron, right-click and ArrowDown; Start fresh and Bot settings, no Details item
-  await rail(page).getByTestId('chat-menu-chevron').click()
+  await rail(page).getByTestId('chat-identity').first().click({ button: 'right' })
   const menu = page.getByRole('menu').first()
   for (const n of ['Start fresh', 'Bot settings']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
   await expect(menu.getByRole('menuitem', { name: 'Details' })).toHaveCount(0)
