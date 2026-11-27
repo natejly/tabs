@@ -207,18 +207,6 @@ Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mo
 <ChatIdentity agent={…} />
 ```
 
-### `ChatMenuChevron`
-
-The small chevron beside a pill whose click does something else: it opens the pill's menu.
-
-| Prop | Type | Notes |
-|---|---|---|
-| `open` | `boolean` |  |
-
-```tsx
-<ChatMenuChevron open={…} />
-```
-
 ### `CrewAvatar`
 
 iPhone-folder style crew icon: frosted squircle with a 2x2 (up to 4) or 3x3 (5+, first 9) grid of member avatars; no members falls back to the folder icon.

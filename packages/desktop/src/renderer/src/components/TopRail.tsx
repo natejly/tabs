@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { useApp } from '../context'
 import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
-import { cycleLayout, layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
+import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
 import { emit } from '../lib/bus'
 import { Button, MenuTrigger, type MenuEntry } from '../ui'
@@ -16,18 +16,17 @@ import './toprail.css'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
-const SHIFT = MAC ? '⇧' : 'Shift+'
 const ALT = MAC ? '⌥' : 'Alt+'
-const LAYOUT: Record<Layout, { icon: IconName; label: string; tip: string }> = {
-  split: { icon: 'panel', label: 'Split', tip: 'chat and tabs side by side' },
-  full: { icon: 'layoutFull', label: 'Full', tip: 'tabs fill the window, chat opens from the Bot name' },
-  hidden: { icon: 'layoutChat', label: 'Chat only', tip: 'just the chat, tabs stay open' },
+const LAYOUT: Record<Layout, { icon: IconName; label: string; key: string }> = {
+  split: { icon: 'panel', label: 'Split', key: `${MOD}${ALT}2` },
+  full: { icon: 'layoutFull', label: 'Full', key: `${MOD}${ALT}3` },
+  hidden: { icon: 'layoutChat', label: 'Chat only', key: `${MOD}${ALT}1` },
 }
 
 /**
- * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its name opens a Details tab, or in Full the chat; its chevron, right-click and ArrowDown open the menu: Start fresh, Bot settings, Details, Members),
- * then, over the Stage, its tabs (pages, Details and the other panels the owner opened; no pinned icons: Library, Computer and Sessions open from the New tab) and at the right end all tabs, Open and the layout control.
- * Split: the rail divides where the chat and the Stage do. Full (and a narrow window): the Stage fills the window and the pill opens the chat. Chat only: the pill, Open and the layout control.
+ * The one 40px rail across the top of the chat and the Stage (in the title-bar row, clear of the traffic lights): the Bot pill (its name opens a Details tab, or in Full the chat; right-click and ArrowDown open the menu (no chevron): Start fresh, Bot settings, Details, Members),
+ * then, over the Stage, its tabs (pages, Details and the other panels the owner opened; no pinned icons: Library, Computer and Sessions open from the New tab) and at the right end all tabs, Open and the two layouts you are not in (⌘⇧B cycles).
+ * Split: the rail divides where the chat and the Stage do. Full (and a narrow window): the Stage fills the window and the pill opens the chat. Chat only: the pill, Open and the other two layouts.
  */
 export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: number; /** The Stage is on the left of the chat (Panel side setting): the rail mirrors with it. */ left: boolean; narrow: boolean; strip: boolean; /** The pill's click in Full: open or fold the chat (narrow: back to Chat only). */ onChat(): void }) {
   const { agents, crews, selected, selectedCrew } = useApp()
@@ -63,12 +62,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   ] : []
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or here in the chat-only layout (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
-  const layoutItems: MenuEntry[] = [
-    { label: 'Chat only', icon: 'layoutChat', shortcut: `${MOD}${ALT}1`, checked: lay === 'hidden', onSelect: () => setLayout('hidden') },
-    ...(narrow ? [] : [{ label: 'Split', icon: 'panel' as const, shortcut: `${MOD}${ALT}2`, checked: lay === 'split', onSelect: () => setLayout('split') }]),
-    { label: 'Full', icon: 'layoutFull', shortcut: `${MOD}${ALT}3`, checked: lay === 'full', onSelect: () => setLayout('full') },
-    'sep', { label: 'Cycle layouts', icon: 'routines', shortcut: `${MOD}${SHIFT}B`, onSelect: () => cycleLayout(narrow) },
-  ]
+  const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
   const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
@@ -93,7 +87,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
           {bar && (
             <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
           )}
-          <MenuTrigger label="Layout" items={layoutItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon={LAYOUT[lay].icon} className="tr-layout" data-layout-btn={lay} aria-label={`Layout: ${LAYOUT[lay].label}`} tip={`Layout: ${LAYOUT[lay].label} (${LAYOUT[lay].tip})`} />}</MenuTrigger> {/* the one layout control: Chat only, Split or Full */}
+          {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={() => setLayout(l)} />)} {/* the other layouts, one click each; ⌘⇧B cycles */}
         </div>
       </div>
     </div>

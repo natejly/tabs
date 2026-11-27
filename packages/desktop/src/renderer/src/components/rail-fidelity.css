@@ -2,12 +2,7 @@
    --tile-bot is each tile's own Bot color (set inline from its Crewmate), never the selected Bot's; falls back to --bot, then the accent. */
 .rail { --rail-ground: var(--glass-rail-bg, var(--surface)); }
 .rail-scroll { gap: 8px; }
-/* Scroll cue for a long rail: a soft edge shadow appears only on a side that has more to reveal (the local cover layers hide it at rest). */
-.rail-scroll { background:
-  linear-gradient(var(--surface) 30%, transparent) top / 100% 28px no-repeat local,
-  linear-gradient(transparent, var(--surface) 70%) bottom / 100% 28px no-repeat local,
-  radial-gradient(farthest-side at 50% 0, color-mix(in srgb, var(--text) 16%, transparent), transparent) top / 100% 10px no-repeat scroll,
-  radial-gradient(farthest-side at 50% 100%, color-mix(in srgb, var(--text) 16%, transparent), transparent) bottom / 100% 10px no-repeat scroll; }
+/* No scroll-cue gradient on the rail: its cover layers painted --surface over the glass ground, a dark band at the top and bottom of a rail that is not even scrolled. */
 
 /* Tile: 52px, radius 16 (size comes from rail-bots.css). Selected = a soft Bot-tinted rounded square (the light look the owner likes), same in dark; no outline, no glow, no bar. */
 .rail-tile.rail-bot, .rail-tile.rail-folder { border-radius: 16px; }

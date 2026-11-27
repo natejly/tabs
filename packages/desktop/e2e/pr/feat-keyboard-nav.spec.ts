@@ -28,13 +28,17 @@ test('mod+K opens the open-anything box; mod+F and mod+N do not', async ({ page 
   await expect(sw).toHaveCount(0)
 })
 
-test('mod+\\ toggles the sidebar between icons and hidden (mod+B is not bound)', async ({ page }) => {
-  // ⌘\ is the one sidebar chord (⌘B was dropped). Wide comes from dragging the edge.
+test('mod+B and its alias mod+\\ toggle the sidebar between icons and hidden', async ({ page }) => {
+  // ⌘B is the sidebar chord, ⌘\ its alias. Wide comes from dragging the edge.
   const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
   const was = await hidden()
   await page.keyboard.press(`${MOD}+Backslash`)
   await expect.poll(hidden).toBe(!was)
   await page.keyboard.press(`${MOD}+Backslash`)
+  await expect.poll(hidden).toBe(was)
+  await page.keyboard.press(`${MOD}+b`)
+  await expect.poll(hidden).toBe(!was)
+  await page.keyboard.press(`${MOD}+b`)
   await expect.poll(hidden).toBe(was)
 })
 

@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { dismissAddress, openNewTab, openStagePanel, showChat, toggleFull, setLayout, layoutButton } from '../stage'
+import { dismissAddress, openNewTab, openStagePanel, showChat, toggleFull, setLayout } from '../stage'
 import { devOn } from '../devMode'
 
 // The top rail: one 40px row across the window top (pill, Stage tabs, all tabs, Open, layout), no segmented row, panels as tabs, and the layout cycle.
@@ -62,8 +62,8 @@ test('the rail: 40px, pill over the chat, tabs over the Stage, Open and layout a
     await expect(page.locator('.cs-chat')).toBeVisible()
     return
   }
-  // the pill's chevron opens the chat's menu (the name opens Details)
-  await rail.getByTestId('chat-menu-chevron').click()
+  // the pill's right-click opens the chat's menu (the name opens Details)
+  await rail.getByTestId('chat-identity').first().click({ button: 'right' })
   const menu = page.getByRole('menu').first()
   for (const n of ['Start fresh', 'Bot settings']) await expect(menu.getByRole('menuitem', { name: n })).toBeVisible()
   await shot('pill-menu')
@@ -251,7 +251,7 @@ test('the layout cycle: ⌘⇧B split, full, hidden; ⌘I hides and brings back 
   // the one layout menu does the same as the key: Split, Full, Hide panel, a check on the current one
   await setLayout(page, 'full')
   await expectLayout(page, 'full')
-  await expect(rail.getByRole('button', { name: /^Layout: Full/ })).toHaveCount(1) // one layout control in Full too, no separate ⤢
+  await expect(rail.locator('.tr-layout')).toHaveCount(2) // Chat only and Split in Full, no separate ⤢
   await page.keyboard.press(`${MOD}+i`)
   await expectLayout(page, 'hidden')
 })
@@ -344,15 +344,15 @@ test('full screen: the ⤢ button toggles full and back for a page and for Detai
   await page.locator('.rail .rail-bot').nth(1).click()
   await newPage(page)
   await stageOn(page)
-  const rail = page.locator('.top-rail'), btn = layoutButton(page)
+  const rail = page.locator('.top-rail'), btn = rail
   const stageWidth = async () => Math.round((await page.locator('aside.stage').boundingBox())!.width)
   const w0 = await stageWidth()
   // a page tab
-  await expect(btn).toHaveAttribute('data-layout-btn', 'split')
-  expect((await btn.boundingBox())!.width).toBe(32)
+  await expect(btn).toHaveAttribute('data-layout', 'split')
+  expect((await rail.locator('.tr-layout').first().boundingBox())!.width).toBe(32)
   await toggleFull(page)
   await expectLayout(page, 'full')
-  await expect(btn).toHaveAttribute('data-layout-btn', 'full')
+  await expect(btn).toHaveAttribute('data-layout', 'full')
   await shot('fullscreen-page')
   await toggleFull(page)
   await expectLayout(page, 'split')

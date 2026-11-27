@@ -90,19 +90,19 @@ export async function openSessionTab(page: Page, id: string): Promise<void> {
 }
 
 export type StageLayout = 'split' | 'full' | 'hidden'
-const LAYOUT_ITEM: Record<StageLayout, RegExp> = { split: /^Split/, full: /^Full/, hidden: /^Chat only/ }
 
-/** The rail's one layout control: its icon says which layout is on (data-layout-btn); the menu has Chat only, Split and Full. */
-export const layoutButton = (page: Page): Locator => page.locator('.top-rail .tr-layout')
+/** The rail shows a button for each layout you are NOT in (data-layout-btn is the layout it switches to); the rail itself says which one is on. */
+export const layoutButton = (page: Page, l: StageLayout): Locator => page.locator(`.top-rail .tr-layout[data-layout-btn="${l}"]`)
 export async function currentLayout(page: Page): Promise<StageLayout> {
-  return (await layoutButton(page).getAttribute('data-layout-btn')) as StageLayout
+  return (await page.locator('.top-rail').getAttribute('data-layout')) as StageLayout
 }
-/** Picks a layout from the menu. A narrow window has no Split item (the Stage has the window), so Split picks Full there. */
+/** Clicks the button for a layout (no-op when already there). A narrow window has no Split button (the Stage has the window), so Split clicks Full there. */
 export async function setLayout(page: Page, l: StageLayout): Promise<void> {
-  await layoutButton(page).click()
-  let item = page.getByRole('menuitemcheckbox', { name: LAYOUT_ITEM[l] })
-  if (!(await item.count()) && l === 'split') item = page.getByRole('menuitemcheckbox', { name: LAYOUT_ITEM.full })
-  await item.click()
+  if ((await currentLayout(page)) === l) return
+  let b = layoutButton(page, l)
+  if (!(await b.count()) && l === 'split') b = layoutButton(page, 'full')
+  if (!(await b.count())) return // narrow and already in Full
+  await b.click()
 }
 /** What the old ⤢ button did: full when not full, otherwise back to split. */
 export async function toggleFull(page: Page): Promise<void> {

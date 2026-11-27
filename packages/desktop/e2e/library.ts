@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from '@playwright/test'
-import { currentLayout, layoutButton, setLayout } from './stage'
+import { currentLayout, setLayout } from './stage'
 
 /** Open a Bot's Library tab: pick the Bot, then any Library entry (the sidebar's) lands on its tab. */
 export async function openLibraryTab(page: Page, bot: string): Promise<Locator> {
@@ -26,6 +26,6 @@ export async function openLibraryFile(page: Page, bot: string, name: string): Pr
 /** The same, then the top bar's full screen: the Stage fills the window (there is no Expand in a tab's viewer); returns the pane. Narrow windows are full already. */
 export async function openLibraryFileFull(page: Page, bot: string, name: string): Promise<Locator> {
   const pane = await openLibraryFile(page, bot, name)
-  if ((await layoutButton(page).count()) && (await currentLayout(page)) !== 'full') await setLayout(page, 'full')
+  if ((await page.locator('.top-rail').count()) && (await currentLayout(page)) !== 'full') await setLayout(page, 'full')
   return pane
 }

@@ -1,4 +1,3 @@
-import { layoutButton } from '../stage'
 import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
@@ -42,6 +41,6 @@ test('New tab: > lists commands (Stop all Bots among them) and runs one; starter
   await page.mouse.move(400, 520)
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-commands-${theme}.png` })
   await f.press('Enter')
-  await expect(layoutButton(page)).toHaveAttribute('data-layout-btn', 'full') // the command ran
+  await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full') // the command ran
   await expect(f).toHaveValue('')
 })
