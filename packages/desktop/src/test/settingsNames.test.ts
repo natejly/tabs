@@ -27,9 +27,8 @@ test('every place named in SETTINGS_PATHS is a real page and a section that page
 })
 
 test('no owner-facing string names a page that was removed', () => {
-  // plugins/claude-code (server) and onboarding are owned elsewhere and are skipped here
-  const files = [...walk(path.join(SRC, 'renderer/src')), ...walk(SERVER)].filter((f) => !/plugins\/claude-code\/|components\/onboarding\/|plugins\/onboarding\//.test(f) && !/personas|eval\//.test(f))
-  const stale = /Settings\s*(?:>|›|→|&gt;)\s*(?:Usage|Plugins|Bots|Coding|Apps|Engines & plugins|Providers|Approvals & privacy)\b|Apps\s*(?:→|>|›)\s*(?:Google|Meetings|MCP|Memory)|Open Providers|Allow incoming webhooks|to your Inbox|Engines & plugins/
+  const files = [...walk(path.join(SRC, 'renderer/src')), ...walk(SERVER)].filter((f) => !/personas|eval\/|components\/onboarding\//.test(f)) // the setup wizard is owned elsewhere; its "Settings, Models" still names a real page
+  const stale = /Settings\s*(?:>|›|→|&gt;)\s*(?:Usage|Plugins|Bots|Coding|Apps|Claude Code|Engines & plugins|Providers|Approvals & privacy)\b|\bApps page\b|Settings, (?:Models|Browser)\b|Apps\s*(?:→|>|›)\s*(?:Google|Meetings|MCP|Memory)|Open Providers|Allow incoming webhooks|to your Inbox|Engines & plugins/
   const hits = files.flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').map((l, i) => [f, i + 1, l] as const).filter(([, , l]) => !/^\s*(\/\/|\*|\/\*)/.test(l) && stale.test(l))).map(([f, i]) => `${path.relative(SRC, f)}:${i}`)
   assert.deepEqual(hits, [])
 })
