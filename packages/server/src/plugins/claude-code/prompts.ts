@@ -20,7 +20,7 @@ import { modeLevel, ownerWords, skipOn } from './startmode.js'
 import { dropPlan, holdPlan, subWords, takeEdit, takeReason } from './plan.js'
 import { shipAllowed } from './ship.js'
 import { wholeCommandShown } from '@boathouse/protocol'
-import { config, repoOf, sessions, type Rec } from './store.js'
+import { briefOf, config, repoOf, sessions, type Rec } from './store.js'
 
 /** One verdict for the SDK's `canUseTool` and the TUI's PermissionRequest hook. */
 export type Verdict = { behavior: 'allow'; updatedInput: Record<string, unknown> } | { behavior: 'deny'; message: string }
@@ -235,7 +235,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const hard = never || rule.r === 'ask' || noAuto || (JSON.stringify(input) ?? '').length > 1500 // the model only sees the first 1500 chars of the input
   let m: ModelNote | undefined
   // E2: shell and network calls get the same classifier as Approvals before the agent may auto-allow them; unsure or no key = the owner's card.
-  const screened = !plan && autoOn(ctx, level) && ( !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input, ownerMessages: rec.origin === 'user' ? ownerWords(ctx, rec) : ownerTexts(ctx, rec.agentId, 3), intent: intentOf(), agentId: rec.agentId })).verdict === 'allow')
+  const screened = !plan && autoOn(ctx, level) && ( !['Bash', 'WebFetch', 'WebSearch'].includes(toolName) || (await autoClassify(ctx, { toolName: `claude_code.${toolName}`, surface: surfaceFor(toolName), input: typeof input.command === 'string' && 'description' in input ? Object.fromEntries(Object.entries(input).filter(([k]) => k !== 'description')) : input, ownerMessages: rec.origin === 'user' ? ownerWords(ctx, rec) : rec.source === 'user' ? ownerTexts(ctx, rec.agentId, 3) : [], flags: rec.tainted ? ['tainted-turn'] : [], ...(rec.source !== 'user' ? { unattended: true, task: briefOf(rec.prompt), taskAuthor: rec.origin === 'user' ? 'owner' as const : 'bot' as const } : {}), agentId: rec.agentId })).verdict === 'allow')
   if (screened) {
     const done = (by: By, reason: string, extra: Record<string, unknown> = {}): Verdict => (note(ctx, rec, `Auto-approved by ${botName(ctx, rec)}: ${said()} — ${reason}`), allow(by, reason, extra))
     if (rule.r === 'allow' && !noAuto && !risky && !plan) return done('rule', rule.why)
