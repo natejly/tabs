@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Icon, type IconName } from '../icons'
 import { useLinkIcon } from '../LinkIcon'
 
-const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', code: 'code', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', archive: 'lock', bell: 'info', message: 'send' }
+const MAP: Record<string, IconName> = { brain: 'brain', globe: 'globe', file: 'file', terminal: 'terminal', code: 'code', layout: 'panel', tool: 'tool', routines: 'routines', library: 'library', sparkle: 'sparkle', book: 'library', plug: 'tool', lock: 'lock', archive: 'lock', bell: 'bell', message: 'chat', laptop: 'laptop', key: 'key', mail: 'mail', user: 'user', users: 'usersGroup', mic: 'mic', check: 'check', folder: 'folder', activity: 'activity', chart: 'usage', clock: 'routines', refresh: 'routines', list: 'tasks', 'file-text': 'file', search: 'search', sparkles: 'sparkle' }
 
 /** Built-in apps with no homepage of their own, by name: the homepage whose bundled mark (lib/linkicons) stands in. */
 const BRAND_HOME: Record<string, string> = { 'claude code': 'https://claude.ai', 'chatgpt plan': 'https://chatgpt.com', messages: 'https://apple.com', codex: 'https://openai.com', cursor: 'https://cursor.com' }
