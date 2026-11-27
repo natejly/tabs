@@ -59,6 +59,7 @@ export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length
 export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
 
 const SEEN_KEY = 'plugins.installedSeen'
+const WAS_READY_KEY = 'plugins.wasReady'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
@@ -338,17 +339,33 @@ export class Plugins {
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
+    const fresh = new Set(this.connectable(agent).filter((x) => !x.expected).map((x) => x.m.id)) // on by default, never connected: available, not broken
+    return this.list().filter((m) => (!on.has(m.id) || fresh.has(m.id)) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
   }
 
-  /** Connect notes (with deep links) for plugins this Bot has enabled whose tools are missing until the owner connects them. */
-  needsConnect(agent: Agent): string[] {
+  /**
+   * "Available, not broken": a default-on app the owner never connected. It counts as "enabled but not connected" only when the owner chose it
+   * (not a default) or it was seen ready once (a lapse). Readiness is stamped here, on every prompt build, in `plugins.wasReady`.
+   */
+  private expected(m: PluginManifest, ready: boolean): boolean {
+    const raw = kvGet(this.ctx.db, WAS_READY_KEY)
+    const was = new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+    if (ready && !was.has(m.id)) { was.add(m.id); kvSet(this.ctx.db, WAS_READY_KEY, JSON.stringify([...was])) }
+    return was.has(m.id) || !m.defaultEnabled
+  }
+  private connectable(agent: Agent): { m: PluginManifest; st: PluginStatus; expected: boolean }[] {
     return this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
       if (!m || id === CORE_PLUGIN || this.isOff(id) || (isHidden(m) && !(Array.isArray(m.tools) && m.tools.length))) return [] // a hidden plugin with tools (voice) is still missing them
       const st = this.status(m)
-      return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
+      const expected = this.expected(m, st.state === 'ready')
+      return st.state === 'needs_connection' ? [{ m, st, expected }] : []
     })
+  }
+
+  /** Plugins this Bot has enabled whose tools are missing until the owner connects them, and that the owner chose or had connected. */
+  needsConnect(agent: Agent): string[] {
+    return this.connectable(agent).filter((x) => x.expected).map(({ m, st }) => `${m.name} (${m.id})${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}`)
   }
 
   /**

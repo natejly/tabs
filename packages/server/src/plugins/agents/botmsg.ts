@@ -78,18 +78,18 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   if (exchanges(ctx).get(ex.id)?.status === 'thinking') patchExchange(ctx, ex.id, { status: 'delivered' }) // the reply may already have landed
   if (!to.crew) { ctx.agents.update(to.id, { markedUnread: true }); ctx.agents.touch(to.id) } // the rail's dot
   if (delegate && !to.crew) return waitReply(ctx, ex.id, to.name, c.signal)
-  return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
+  return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}. The owner already sees that reply as ${to.name}'s own message, so when it arrives add only what is new (a conclusion, the next step), never a restatement.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
 }
 
 export const botMessageTools: ToolDef[] = [
   {
     name: 'message_bot',
     description:
-      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message. A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
+      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message (the owner already sees it there, so you add only what is new). A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
     properties: {
       to: S('Id or exact name of the Bot or crew'),
       text: S('The message: say what you need and give the context, it cannot see your chat'),
-      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
+      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you; the owner already sees it, so add only what is new. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
     },
     required: ['to', 'text'],
     parentOnly: true,

@@ -121,3 +121,12 @@ test('state: settle decides once; parse drops old step names', () => {
   assert.equal(parse({ wizardStep: 'tour', wizardSkipped: ['models', 'bot'] }).wizardStep, 'welcome')
   assert.deepEqual(parse({ wizardSkipped: ['models', 'bot'] }).wizardSkipped, ['bot'])
 })
+
+test('wizard steps: "Connect your apps" sits between the browser and "Meet your first Bot", and the server accepts it as a position', async () => {
+  const { ONBOARDING_STEPS } = await import('@boathouse/protocol')
+  assert.deepEqual([...ONBOARDING_STEPS], ['welcome', 'model', 'browser', 'apps', 'bot'])
+  const a = mk()
+  assert.equal((await post(a.app, 'progress', { step: 'apps', skipped: ['model', 'apps'] })).status, 200)
+  assert.deepEqual(await status(a.app).then((s) => [s.wizardStep, s.wizardSkipped]), ['apps', ['model', 'apps']])
+  a.cleanup()
+})

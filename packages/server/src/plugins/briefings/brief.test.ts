@@ -188,9 +188,7 @@ test('content: an empty or unconnected source drops its section; a quiet connect
     assert.equal(await gather(ctx, self, NOW), null) // a failing source is skipped, not fatal
     sources.events = async () => []
     sources.connected = () => ({ calendar: false, gmail: false })
-    const first = (await gather(ctx, self, NOW))!
-    assert.match(first, /## Note\n- Connect Google .* today's calendar and email that needs a reply/)
-    assert.equal(await gather(ctx, self, NOW), null, 'mentioned once, never again')
+    assert.equal(await gather(ctx, self, NOW), null, 'nothing connected: the brief stays silent, no "Connect Google" note')
     sources.events = async () => [ev('Dentist', NOW + HOUR)]
     assert.doesNotMatch((await gather(ctx, self, NOW))!, /Note|Connect/)
   })

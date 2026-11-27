@@ -62,7 +62,7 @@ export interface BackgroundModelInfo {
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
 export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
-export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'bot'] as const
+export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
 /** What GET /api/onboarding found already set up (the Model step shows it). */
 export interface OnboardingDetected { models: boolean }
@@ -1431,7 +1431,8 @@ export interface InboxItem {
   fix?: InboxFix
 }
 export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
-export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number }
+/** `carded`: the publisher already posted its own card for this item, so no notice card is added (retract still works). */
+export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean }
 
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */
