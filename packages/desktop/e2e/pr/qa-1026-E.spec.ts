@@ -1,0 +1,89 @@
+import { expect, test } from '../fixtures'
+
+type Env = { url: string; token: string }
+const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+const bot01 = async (call: ReturnType<typeof api>) => ((await call('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
+const openFull = async (page: import('@playwright/test').Page, name: string) => {
+  await page.getByRole('button', { name: 'Files', exact: true }).click()
+  const tree = page.getByRole('navigation', { name: 'All files' })
+  const f = tree.getByRole('button', { name, exact: true })
+  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
+  await f.click()
+  const full = page.locator('.fullview')
+  await full.waitFor()
+  return full
+}
+const buttons = async (loc: import('@playwright/test').Locator) => (await loc.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
+
+test('md fullscreen: view switch, live preview edit, file menu export, no Source button', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\n' })
+  const full = await openFull(page, 'q.md')
+  const mdButtons = await buttons(full)
+  for (const b of ['Live preview', 'Side by side', 'History']) expect(mdButtons).toContain(b)
+  for (const b of ['Source', 'View source', 'Edit']) expect(mdButtons).not.toContain(b)
+  await expect(full.getByRole('group', { name: 'Document view' })).toBeVisible()
+  expect(await page.evaluate(() => (window as any).__x)).toBeUndefined()
+  await expect(full.locator('b', { hasText: 'raw' }).first()).toBeVisible()
+  const img = full.locator('img').first()
+  await expect(img).toHaveCSS('width', '120px') // |120 sizing syntax
+  // file menu
+  const more = full.getByRole('button', { name: /more|⋯|File menu/i }).first()
+  await expect(more).toHaveCount(1)
+})
+
+test('html file panel: buttons', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'side.html', text: '<p>Side QA</p>' })
+  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
+  await page.getByRole('button', { name: 'Show side panel' }).click()
+  const pane = page.locator('.right-pane')
+  await pane.getByRole('tab', { name: 'Library' }).click()
+  await pane.getByRole('button', { name: 'side.html', exact: true }).click()
+  await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
+  const paneButtons = await buttons(pane)
+  for (const b of ['Edit source', 'History', 'Fullscreen']) expect(paneButtons).toContain(b)
+})
+
+test('html fullscreen: Edit source toggles', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'page.html', text: '<h1>Hello QA</h1>' })
+  const full = await openFull(page, 'page.html')
+  await expect(full.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
+  await full.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await expect(page.getByLabel('Edit page.html')).toContainText('<h1>Hello QA</h1>')
+})
+
+test('file menu opens with export + file actions (md)', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'm.md', text: '# M\n' })
+  const full = await openFull(page, 'm.md')
+  await full.getByRole('button', { name: /more|⋯|File menu/i }).first().click()
+  const items = (await page.getByRole('menuitem').allInnerTexts()).map((s) => s.trim())
+  for (const m of ['Rename', 'Duplicate', 'Download', 'Export', 'Version history', 'Move to Trash']) expect(items).toContain(m)
+})
+
+test('live preview typing makes one version per session; agent edit refreshes open file', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'v.md', text: '# V\n\nbase\n' })
+  const find = async () => ((await call('GET', `/api/files?agentId=${await bot01(call)}`)) as any[]).find((f) => f.name === 'v.md')
+  const v0 = (await find()).version
+  const full = await openFull(page, 'v.md')
+  await full.locator('.lp-block', { hasText: 'base' }).click()
+  await full.locator('.cm-content').first().click()
+  await page.keyboard.type('abc')
+  await page.waitForTimeout(800); await page.keyboard.type('def')
+  await page.keyboard.press('Meta+s')
+  await page.waitForTimeout(1500)
+  const f1 = await find()
+  expect(f1.version, 'typing across a pause then Cmd+S is one saved version').toBe(v0 + 1)
+  // external write
+  await call('PUT', `/api/files/${f1.id}`, { text: '# V\n\nEXTERNAL\n', baseVersion: f1.version })
+  await expect(full).toContainText('Updated by agent', { timeout: 10_000 }) // open editor with unsaved-vs-agent diff shows the conflict bar
+  await expect(full.getByRole('button', { name: 'Keep mine' })).toBeVisible()
+  await expect(full.getByRole('button', { name: 'Reload' })).toBeVisible()
+})

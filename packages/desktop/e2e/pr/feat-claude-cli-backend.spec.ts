@@ -1,0 +1,88 @@
+import type { Page } from '@playwright/test'
+import { expect, test } from '../fixtures'
+import { openSettingsPage } from '../settingsNav'
+
+// The Claude plan card on Settings > Models, with /api/claude-plan/* and /api/providers stubbed at the API edge.
+type St = { state: string; plan?: string; version?: string; enabled: boolean; prewarm: boolean }
+const key = (id: string, name: string) => ({ id, name, connected: true, source: 'settings', last4: '1234', models: [{ id: `${id}:m1`, label: `${name} model`, pays: 'key' }] })
+
+/** Electron file:// fetches aren't intercepted by page.route, so the stub patches fetch in the page. PUT bodies land in window.__puts. */
+async function stub(page: Page, st: St, statusCode = 200) {
+  await page.evaluate(([cur, providers, code]) => {
+    const w = window as unknown as { __real?: typeof fetch; __puts: unknown[] }
+    w.__real ??= window.fetch.bind(window)
+    const real = w.__real
+    let now = cur
+    w.__puts = []
+    const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
+    window.fetch = async (input, init) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      if (/\/api\/providers$/.test(url) && (init?.method ?? 'GET') === 'GET') return json(providers)
+      if (/\/api\/claude-plan\/status$/.test(url)) return json(code === 200 ? now : { error: 'Owner only' }, code)
+      if (/\/api\/claude-plan\/config$/.test(url)) { const b = JSON.parse(String(init?.body)); w.__puts.push(b); now = { ...now, ...b }; return json(now) }
+      return real(input, init)
+    }
+  }, [st, [key('anthropic', 'Anthropic'), key('openai', 'OpenAI')], statusCode] as const)
+}
+const puts = (page: Page) => page.evaluate(() => (window as unknown as { __puts: unknown[] }).__puts)
+async function openModels(page: Page, dev: boolean) {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General')
+  const sw = page.getByRole('switch', { name: 'Dev mode' })
+  if ((await sw.getAttribute('aria-checked')) !== String(dev)) await sw.click()
+  await openSettingsPage(page, 'Models')
+}
+
+test('Claude plan card shows without Dev mode; API-key cards are still there', async ({ page }) => {
+  await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: false, prewarm: false })
+  await openModels(page, false)
+  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
+  await expect(card.getByText('Signed in', { exact: true })).toBeVisible()
+  await expect(card.getByText('Max plan · CLI 2.1.0')).toBeVisible()
+  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
+})
+
+test('a non-owner (status 403) sees no card and no error text', async ({ page }) => {
+  await stub(page, { state: 'signed_in', enabled: false, prewarm: false }, 403)
+  await openModels(page, false)
+  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Claude plan (CLI)' })).toHaveCount(0)
+  await expect(page.getByText('Owner only')).toHaveCount(0)
+})
+
+test('signed in on a Max plan: badge, plan line, switches send PUT, API-key cards stay', async ({ page }) => {
+  await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: false, prewarm: false })
+  await openModels(page, true)
+  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
+  await expect(card.getByText('Signed in', { exact: true })).toBeVisible()
+  await expect(card.getByText('Max plan · CLI 2.1.0')).toBeVisible()
+  await expect(card.getByText('Tools still go through Boathouse approvals', { exact: false })).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Keep a process ready' })).toHaveCount(0) // only once enabled
+  await card.getByRole('switch', { name: 'Use this plan for attended chats' }).click()
+  await expect.poll(() => puts(page)).toEqual([{ enabled: true }])
+  await card.getByRole('switch', { name: 'Keep a process ready' }).click()
+  await expect.poll(() => puts(page)).toEqual([{ enabled: true }, { prewarm: true }])
+  await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Claude plan (CLI)' }).getByLabel(/API key/i)).toHaveCount(0)
+})
+
+test('expired session shows the fix and no switch to turn it on', async ({ page }) => {
+  await stub(page, { state: 'expired', plan: 'pro', enabled: false, prewarm: false })
+  await openModels(page, true)
+  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
+  await expect(card.getByText('Session expired')).toBeVisible()
+  await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
+})
+
+test('expired session without Dev mode still shows the fix and no switch', async ({ page }) => {
+  await stub(page, { state: 'expired', plan: 'pro', enabled: false, prewarm: false })
+  await openModels(page, false)
+  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
+  await expect(card.getByText('Session expired')).toBeVisible()
+  await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
+  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
+})
