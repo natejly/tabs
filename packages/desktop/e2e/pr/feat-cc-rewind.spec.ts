@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Rewind to turn N: "Rewind to here" on a settled turn's divider, a confirm that lists the files, then the later turns stay in the transcript dimmed with a "Rewound" label.
+// Rewind to turn N: a hover Rewind icon at the end of a settled turn, a confirm that lists the files, then the later turns stay in the transcript dimmed with a "Rewound" label.
 // Stubbed session and rewind routes (the server side is covered by rewind.test.ts).
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
