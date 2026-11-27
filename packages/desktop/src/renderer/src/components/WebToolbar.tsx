@@ -11,9 +11,9 @@ import './addressbar.css'
 /**
  * The web tab's one toolbar row (as Chrome's): back, forward and reload, the address and search pill filling the rest, then the agent button.
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
- * or picks another Bot. While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
+ * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, onBot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
   url: string
@@ -23,7 +23,6 @@ export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, on
   focusToken: number
   bots: Agent[]
   bot?: Agent
-  onBot(id: string): void
   driver?: Agent
   /** The owner is using the tab right now: the mark reads "You're driving". */
   paused?: boolean
@@ -48,7 +47,6 @@ export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, on
   const items: MenuEntry[] = bot ? [
     { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
     { label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand },
-    ...(bots.length > 1 ? ['sep' as const, { label: 'Choose another Bot', icon: 'user' as const, sub: bots.map((b): MenuEntry => ({ label: b.name, checked: b.id === bot.id, onSelect: () => onBot(b.id) })) }] : []),
   ] : []
   return (
     <div className="wtb" role="toolbar" aria-label="Browser">

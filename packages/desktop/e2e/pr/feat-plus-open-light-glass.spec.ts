@@ -13,21 +13,14 @@ test('+ is icon-only with a name, opens a new tab; light frame and rail are tran
   const rail = page.locator('.top-rail')
   if ((await rail.getAttribute('data-layout')) === 'hidden') await setLayout(page, 'split') // chat only -> the panel opens
   await expect(rail).not.toHaveAttribute('data-layout', 'hidden')
-  const plus = rail.getByRole('button', { name: 'New tab', exact: true })
-  await expect(plus).toHaveCount(1)
-  await expect(plus).toHaveClass(/stage-open/)
-  expect(((await plus.innerText()) ?? '').trim()).toBe('') // no visible text
-  await expect(plus.locator('svg')).toBeVisible()
-  const box = (await plus.boundingBox())!
-  expect(box.width).toBe(28); expect(box.height).toBe(28)
-  expect(await plus.evaluate((e) => getComputedStyle(e).backgroundColor)).toMatch(/rgba?\(0, 0, 0, 0\)|transparent/) // quiet, not primary-filled
+  await expect(rail.getByRole('button', { name: 'New tab', exact: true })).toHaveCount(0) // no + in the rail
   await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${theme}-rail.png`, clip: { x: 0, y: 0, width: vp.width, height: 120 } })
-  await plus.click()
+  await page.keyboard.press('ControlOrMeta+t')
   await expect(page.locator('.stage-item[data-kind="newtab"]')).toHaveCount(1)
 
   // Tabs keep one width: open two more, click each, no chip changes width.
   for (let i = 0; i < 3; i++) {
-    await plus.click()
+    await page.keyboard.press('ControlOrMeta+t')
     const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter')
     await dismissAddress(page)
   }

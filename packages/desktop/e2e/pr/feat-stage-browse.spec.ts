@@ -236,6 +236,5 @@ test('radius scale: + and the Library Upload button are 8px controls, not pills'
   await openStagePanel(page, 'Library')
   await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('button', { name: 'Upload' })).toBeVisible()
   expect(await r(page.locator('.stage-item[data-kind="pane"]:not(.kept)').getByRole('button', { name: 'Upload' }))).toBe('8px')
-  expect(await r(page.locator('.top-rail .stage-open'))).toBe('8px')
   void vp
 })
