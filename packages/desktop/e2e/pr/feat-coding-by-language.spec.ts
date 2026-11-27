@@ -60,6 +60,8 @@ test('coding by language: start, Codex by name, one Allow card, follow-up, stop,
   await shot('d-follow-up')
 
   // (g) "looks good, ship it": the session gets the server's own ship contract (branch mode here: no origin, so nothing is pushed).
+  // The fake worker ends its turn on its own clock: finishing in the instant it closes (state still running, process gone) is a 409, so let it settle first. A finished session is resumed with the contract.
+  await expect.poll(async () => (await by('Fix failing test'))?.state, { timeout: 30_000 }).toBe('idle')
   await send({ g: { match: 'qq-g', tool: 'code', input: { action: 'finish' } } }, 'qq-g looks good, ship it')
   await expect.poll(async () => (await by('Fix failing test'))?.lastBrief ?? '', { timeout: 30_000 }).toMatch(/The owner says to ship it\. Work only on branch .*Do not push/s)
   await noPickers()

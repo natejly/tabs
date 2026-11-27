@@ -39,7 +39,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   expect(m.bar[1]).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.apH).toBe(32); expect(m.kbd).toBe('none')
   expect(m.eyebrow).toBe(false); expect(m.tech).toBe(0); expect(m.details).toBeLessThanOrEqual(1)
-  expect(m.oneLine?.[0]).toBe('nowrap'); expect(m.oneLine?.[1]).toBeLessThanOrEqual(20)
+  expect(m.oneLine?.[0]).toBe('nowrap'); expect(m.oneLine?.[1]).toBeLessThanOrEqual(20.5) // one 20px line; layout reports 20.00001 (sub-pixel)
   // Approve is the ink colour, not the Bot colour
   expect(m.apBg).toBe(await page.evaluate(() => { const d = document.createElement('i'); d.style.color = 'var(--text)'; document.body.append(d); const c = getComputedStyle(d).color; d.remove(); return c }))
   await shoot(page, e, 'needs-you', theme) // at rest: no focus ring, no key hints

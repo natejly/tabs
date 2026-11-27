@@ -87,9 +87,9 @@ test('dev mode: the tool card reads plain too', async ({ page }) => {
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(true) })
   await page.reload(); await page.locator('.rail').waitFor()
   await ask(page, 'chat activity hold')
-  const label = page.locator('.tool-row .tool-label').first()
-  await expect(label).toHaveText('Read your calendar', { timeout: 20_000 })
-  await expect(page.locator('.tool-row').first().locator('.tool-head')).not.toContainText('calendar_list')
+  const card = page.locator('.tool-row').last() // the Bot may hold older tool cards from other specs: this turn's is the newest
+  await expect(card.locator('.tool-label')).toHaveText('Read your calendar', { timeout: 20_000 })
+  await expect(card.locator('.tool-head')).not.toContainText('calendar_list')
 })
 
 test('e. reduced motion: nothing runs in the row, text is plain, the pose stays', async ({ page }) => {

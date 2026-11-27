@@ -118,7 +118,7 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   await expect(bar.getByTestId('ct-branch')).toContainText('cc/s1 ← main')
   await expect(bar.getByTestId('ct-cost')).toContainText('$0.16')
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
-  expect(names.filter((n) => !/^(Diff|Files|Terminal|Details|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
+  expect(names.filter((n) => !/^(Diff|Files|Terminal|Details|Rename session|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files', 'Terminal'])) // Terminal is the ⌘J dock toggle (#1232), not a view
   for (const t of ['Only you', 'Hand to', 'Review guide', 'Commit', 'Handoff', 'Open in editor']) await expect(tab.locator('.ct-head')).not.toContainText(t)
   await expect(tab.getByRole('combobox', { name: 'Hand to a Bot' })).toHaveCount(0) // the composer has its own mode and model selects now

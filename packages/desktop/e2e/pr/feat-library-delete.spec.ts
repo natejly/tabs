@@ -79,10 +79,11 @@ test('a folder is deleted with its files (one confirm with the count), Undo rest
   await dlg.getByRole('button', { name: 'Move to Trash' }).click()
   await expect(toast(page)).toBeVisible()
   await expect(panel.locator('.ftree').getByRole('button', { name: /^proj/ })).toHaveCount(0)
-  expect((await api(env, 'GET', `/api/files/trash?agentId=${id}`)).length).toBe(3)
+  const trashed = async () => (await api(env, 'GET', `/api/files/trash?agentId=${id}`)).length
+  await expect.poll(trashed).toBe(3)
   await undo(page).click()
   await expect(panel.locator('.ftree').getByRole('button', { name: /^proj/ }).first()).toBeVisible()
-  expect((await api(env, 'GET', `/api/files/trash?agentId=${id}`)).length).toBe(0)
+  await expect.poll(trashed, { message: 'Undo restored all three files, not just the first' }).toBe(0) // the restores run one by one: the folder shows again after the first
 })
 
 test('a folder\'s right-click menu trashes it; the Library tab has a Trash view', async ({ page, env }) => {
