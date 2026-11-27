@@ -7,7 +7,7 @@ import { HAND_MIME, PAGE_MIME } from '../lib/pageAttach'
 import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingForTab, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
-import { groupTabs, isBotPage, lit, nudgeTab, orderSnapshot, planTabDrop, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
+import { groupTabs, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { emit } from '../lib/bus'
@@ -52,6 +52,8 @@ function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: St
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const title = tabTitle(item)
+  const owner = ownerLine(item, bot?.name)
+  const tip = [item.hint ?? title, owner].filter(Boolean).join('\n')
   const site = url ? tabSite(url) : ''
   const [mark, setMark] = useState<'before' | 'after' | null>(null) // the drop indicator: which edge the dragged tab would land on
   return (
@@ -62,7 +64,7 @@ function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: St
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMark(null) }} onDragEnd={() => setMark(null)}
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
-      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={item.hint ?? title} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
+      <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'dlview' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
@@ -102,15 +104,24 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir)); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
   const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
+  const mine = tabs.filter((t) => !isBotPage(t)), theirs = tabs.filter(isBotPage)
+  // A split is drawn where its first chip sits, whichever group that is. A label (the Bot's face and "<Bot>'s browser") opens each Bot's run of pages.
+  const row = (list: StageItem[], labels = false) => list.map((t, i) => {
+    if (pair && pair.includes(t.id) && t.id !== first) return null
+    const bot = labels && (i === 0 || list[i - 1]!.botId !== t.botId) ? agents.find((a) => a.id === t.botId) : undefined
+    return <Fragment key={t.id}>{bot && <span className="bs-glabel" data-testid="bot-tabs-label" title={`${bot.name}'s browser`}><Avatar agent={bot} size={14} /><span className="bs-gname truncate">{bot.name}'s browser</span></span>}{pair && t.id === first
+      ? <div className="bs-group" role="group" aria-label="Split tabs" data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
+      : chip(t)}</Fragment>
+  })
   return (
-    <div className="bs" data-testid="browser-strip">
+    <div className="bs" data-testid="browser-strip" data-tight={more || undefined}>
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
-      {tabs.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">
-        {tabs.map((t, i) => pair && pair.includes(t.id) && t.id !== first ? null : <Fragment key={t.id}>{isBotPage(t) && i > 0 && !isBotPage(tabs[i - 1]!) && <span className="bs-sep" role="separator" aria-orientation="vertical" />}{pair && t.id === first
-          ? <div className="bs-group" role="group" aria-label="Split tabs" data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
-          : chip(t)}</Fragment>)}
-      </div>}
+      {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>
+      {theirs.length > 0 && <div className="bs-bot" role="group" aria-label="Bot browser tabs" data-testid="bot-tabs">
+        {mine.length > 0 && <span className="bs-sep" role="separator" aria-orientation="vertical" />}
+        <div className="bs-bot-list" role="tablist" aria-label="Bot browser tabs">{row(theirs, true)}</div>
+      </div>}
       {end}
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
       {more && <MenuTrigger label="All tabs" items={tabs.map((t): MenuEntry => ({ label: tabTitle(t), icon: tabIcon(t), checked: t.id === active, onSelect: () => stageDispatch({ t: 'focus', id: t.id }) }))}>{(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-more" aria-label="All tabs" tip="All tabs" />}</MenuTrigger>}
@@ -129,7 +140,6 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
   const st = useStage()
-  const [moving, setMoving] = useState(false) // the menu shows the Bots a page can move to
   if (!tab) return null
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
   const go = (a: () => void) => () => { onClose(); withMotion(a) }
@@ -139,25 +149,19 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     : tab.id === cur && prev ? [{ label: 'Split with previous tab', run: go(() => stageDispatch({ t: 'split', id: prev, with: tab.id, side: 'left', focus: tab.id })) }] : []
   const entry = (m: { label: string; run(): void }) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" onClick={m.run}>{m.label}</button>
   const pick = (b: Agent, run: (id: string) => void) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => run(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>
-  const move = (botId: string) => { onClose(); stageDispatch({ t: 'move', id: tab.id, botId }) } // the page leaves this Bot's tabs and joins the other's
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
-      {moving ? <div ref={ref} className="bs-menu" role="menu" aria-label="Move to">
-        <div className="bs-menu-head">Move to</div>
-        {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, move))}
-      </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label="Tab menu">
         {splitItems.map(entry)}
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && <>
-          {bots.length > 1 && entry({ label: 'Move to…', run: () => setMoving(true) })}
           <div className="bs-menu-head">Hand to</div>
           {bots.map((b) => pick(b, hand))}
           <div className="bs-menu-sep" role="separator" />
         </>}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
-      </div>}
+      </div>
     </LayerPortal>
   )
 }

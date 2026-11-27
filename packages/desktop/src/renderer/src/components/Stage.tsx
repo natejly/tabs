@@ -216,7 +216,7 @@ export function ChatStage() {
   // Items of Bots or crews that no longer exist go.
   useEffect(() => {
     const known = new Set([...agents.map((a) => a.id), ...crews.crews.map((c) => c.id)])
-    if (known.size) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) })
+    if (known.size) stageDispatch({ t: 'keep', keep: (i) => i.kind === 'web' || known.has(i.botId) })
   }, [agents, crews.crews, st.items])
 
   // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘⇧B cycles the layout, ⌘⌥B flips chat and tabs in full view, ⌘[ ⌘] step through items, Ctrl+Tab goes to the most recent one, Esc leaves a split, ⌘W (close-focus) closes the current item.
