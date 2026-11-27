@@ -1,17 +1,17 @@
-import type { VoiceInfo } from '@boathouse/protocol'
+import type { TranscriptionInfo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { api, errText, installWhisper, setWhisperModel, voiceLocal } from '../api'
+import { api, errText, installWhisper, setWhisperModel, transcriptionLocal } from '../api'
 import { Field, Button } from '../ui'
 
-/** The Transcription engine select and, for local whisper, install / Model size / download progress. Shared by Settings > Voice and Apps > Meetings. */
-export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: VoiceInfo | null; setInfo: (f: (i: VoiceInfo | null) => VoiceInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
+/** The Transcription engine select and, for local whisper, install / Model size / download progress. Used on the Meetings page. */
+export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, setting }: { /** Registry id: marks the first row it renders. */ setting?: string; info: TranscriptionInfo | null; setInfo: (f: (i: TranscriptionInfo | null) => TranscriptionInfo | null) => void; refresh(): void; hideSelect?: boolean }) {
   const [err, setErr] = useState<string | null>(null)
   const local = info?.local
   const working = !!(local?.installing || local?.download)
   // Poll the local engine while it installs or downloads (every 1 s), then refresh the whole panel once.
   useEffect(() => {
     if (!working) return
-    const t = setInterval(() => { voiceLocal().then((l) => { setInfo((i) => (i ? { ...i, local: l } : i)); if (!l.installing && !l.download) refresh() }).catch(() => {}) }, 1000)
+    const t = setInterval(() => { transcriptionLocal().then((l) => { setInfo((i) => (i ? { ...i, local: l } : i)); if (!l.installing && !l.download) refresh() }).catch(() => {}) }, 1000)
     return () => clearInterval(t)
   }, [working, refresh, setInfo])
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn() } catch (e) { setErr(errText(e)) } refresh() }
@@ -28,8 +28,8 @@ export function TranscriberFields({ info, setInfo, refresh, hideSelect = false, 
       {local && !local.binary && (
         <div className="field" data-setting={setting}>
           {local.brew
-            ? <div className="row gap"><Button disabled={local.installing} loading={local.installing} onClick={() => void act(installWhisper)} size="sm">{local.installing ? 'Installing…' : 'Install with Homebrew'}</Button><span className="hint">Installs whisper.cpp for local dictation.</span></div>
-            : <span className="hint">Local dictation needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
+            ? <div className="row gap"><Button disabled={local.installing} loading={local.installing} onClick={() => void act(installWhisper)} size="sm">{local.installing ? 'Installing…' : 'Install with Homebrew'}</Button><span className="hint">Installs whisper.cpp for local transcription.</span></div>
+            : <span className="hint">Local transcription needs whisper.cpp: run <code>brew install whisper-cpp</code> in Terminal.</span>}
           {local.error && <div className="error-text" role="alert">{errText(local.error)}</div>}
         </div>
       )}

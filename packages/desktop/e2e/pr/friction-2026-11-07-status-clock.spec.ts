@@ -121,7 +121,7 @@ test('item 3: server down says "Waiting for connection" and Stop does not preten
   console.log(`CONTRAST ${theme} ${JSON.stringify(ratios)}`)
   expect(ratios.offlineText, 'offline text meets WCAG AA').toBeGreaterThanOrEqual(4.5)
   await shot(page, '3-offline', theme)
-  const child = spawnServer(serverDir, { PORT: port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: env.fakeScript, BOATHOUSE_VOICE_MOCK: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
+  const child = spawnServer(serverDir, { PORT: port, BOATHOUSE_DATA_ROOT: join(env.root, 'data'), BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_FAKE_SCRIPT: env.fakeScript, ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake' }, { detached: true })
   child.unref()
   process.on('exit', () => { try { process.kill(-child.pid!) } catch { /* gone */ } }) // later specs in this worker keep using the new server
   await expect(page.locator('.app[data-offline]')).toHaveCount(0, { timeout: 40_000 })

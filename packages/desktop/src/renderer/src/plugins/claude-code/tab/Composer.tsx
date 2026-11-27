@@ -10,7 +10,6 @@ import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } fro
 import { primeStartBox } from '../../../components/NewTabCoding'
 import { Icon } from '../../../components/icons'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
-import { usePttRecording } from '../../../lib/voiceRoute'
 import { Button, Menu, Tip } from '../../../ui'
 import { usd } from '../text'
 import { ModelChip } from './ModelChip'
@@ -82,17 +81,6 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
   const [picked, setPicked] = useState<{ id: string; token: string }[]>([])
   const [scratchDlg, setScratchDlg] = useState<{ kind: 'project'; name?: string } | { kind: 'discard' } | null>(null) // /project and /discard, scratch sessions only
   const att = useAttach(s)
-  const voiceOn = useDesktopPlugins().enabled.includes('voice')
-  const dictateId = `code-session:${s.id}` // the dictation host inserts into whoever listens for this id
-  const recording = usePttRecording(dictateId)
-  useEffect(() => on('dictate-insert', (d) => {
-    const r = d as { agentId: string; text: string }
-    const el = area.current
-    if (r.agentId !== dictateId || !el) return
-    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
-    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text, c = pre.length + ins.length
-    setText(pre + ins + cur.slice(b)); setCaret(c); requestAnimationFrame(() => { el.focus(); el.setSelectionRange(c, c) })
-  }), [dictateId])
   const area = useRef<HTMLTextAreaElement>(null)
   const pickFile = useRef<HTMLInputElement>(null)
   const found = useEngineCommands(s.scratch ? undefined : s.repoId, (s.engine ?? 'claude-code') === 'claude-code')
@@ -207,7 +195,6 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
         {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
         <span className="grow" />
         <ModelChip s={s} />
-        {voiceOn && <Button size="sm" variant="ghost" icon="mic" className={`ct-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} tip={recording ? 'Stop and insert the words' : 'Dictate into this box'} onClick={() => emit('dictate-toggle', dictateId)} />}
         {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
         <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Queue (\u2318Enter to steer now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Queue it. \u2318Enter steers now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />
       </div>

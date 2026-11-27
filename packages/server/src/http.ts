@@ -110,7 +110,6 @@ const sendPrompt = z.object({
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   replyTo: z.string().min(1).optional(),
-  voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */

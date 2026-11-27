@@ -108,7 +108,7 @@ test('badgeFor', () => {
   assert.equal(b({ plugins: ['code'] }), 'code')
   assert.equal(b({ plugins: ['files'] }), 'files')
   assert.equal(b({ plugins: ['computer'] }), 'computer')
-  assert.equal(b({ plugins: ['voice'] }), 'meetings')
+  assert.equal(b({ plugins: ['meetings'] }), 'meetings')
   assert.equal(b({ instructions: 'Pay invoices and watch the budget' }), 'money')
   assert.equal(b({ role: 'Bank reconciliation', plugins: ['google'] }), 'money')
   assert.equal(b({ plugins: ['google'], badge: 'none' }), null)

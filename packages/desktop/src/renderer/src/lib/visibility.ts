@@ -141,7 +141,7 @@ export function presenceLine(busy: boolean, activity?: string): string | null {
   return line.replace(/[.…]{3}$|…$/u, '').trimEnd()
 }
 
-/** Voice status text. Normal mode drops a stock line; the status line already shows the wait. */
+/** Status line text. Normal mode drops a stock line; the status line already shows the wait. */
 export function statusLine(text: string, dev: boolean): string | null {
   const t = text.trim()
   if (!t || (!dev && isStockAck(t))) return null

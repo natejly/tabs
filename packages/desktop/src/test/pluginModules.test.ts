@@ -36,13 +36,12 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
 })
 
 test('desktop descriptors keep their registration order', () => {
-  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'notch', 'dictation', 'chromeimport', 'commands', 'coding', 'avatar', 'steerplan', 'library'])
+  assert.deepEqual(pluginDesktops.map((d) => d.id), ['meetings', 'notch', 'chromeimport', 'coding', 'avatar', 'steerplan', 'library'])
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
-  assert.deepEqual(ids(/^surfaces\.tsx$/), ['acp-engine', 'avatar', 'chromeimport', 'claude-code', 'claude-plan', 'codex-cli', 'coding', 'commands', 'cursor-engine', 'dictation', 'library', 'meetings', 'notch', 'opencode', 'steerplan', 'voice', 'waiting'])
+  assert.deepEqual(ids(/^surfaces\.tsx$/), ['acp-engine', 'avatar', 'chromeimport', 'claude-code', 'claude-plan', 'codex-cli', 'coding', 'cursor-engine', 'library', 'meetings', 'notch', 'opencode', 'steerplan', 'waiting'])
   const s = (id: string) => read(`plugins/${id}/surfaces.tsx`)
-  assert.match(s('voice'), /host:[\s\S]*widget:[\s\S]*voice: VoiceSection, permissions: MacPermissions, more: VoiceMore, engines: VoiceAdvanced/)
   assert.match(s('meetings'), /panels.*host: MeetingHost/)
   assert.match(s('notch'), /panels.*host: NotchHost[\s\S]*notch: NotchSettings/)
   assert.match(s('coding'), /panels.*host: CodeDockHost/)

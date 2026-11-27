@@ -1,6 +1,6 @@
 import { localFallbacks, type LocalFallback } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { api, voiceInfo, errText } from '../api'
+import { api, errText } from '../api'
 import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
 import { Banner, Button } from '../ui'
@@ -17,17 +17,16 @@ export function useLocalFallbacks(): LocalFallback[] {
   useEffect(() => {
     let live = true
     const load = () => {
-      Promise.all([voiceInfo(), api.retrievalStatus().catch(() => null), api.providers().catch(() => []), api.chatgpt().catch(() => null), api.localRuntimes().catch(() => null)])
-        .then(([v, r, provs, gpt, rt]) => {
+      Promise.all([api.retrievalStatus().catch(() => null), api.providers().catch(() => []), api.chatgpt().catch(() => null), api.localRuntimes().catch(() => null)])
+        .then(([r, provs, gpt, rt]) => {
           if (!live) return
           const keyed = (id: string) => provs.some((p) => p.id === id && p.connected)
           setList(localFallbacks({
-            openaiKey: v.transcriber.openaiReady,
+            openaiKey: keyed('openai'),
             anthropicKey: keyed('anthropic'),
             fireworksKey: keyed('fireworks'),
             chatgptPlan: gpt?.status === 'connected' && gpt.sharing,
             localRuntime: !!rt?.runtimes.some((x) => x.running),
-            speech: true,
             ...(backgroundModel ? { backgroundModel } : {}),
             ...(r?.provider ? { retrieval: r.provider } : {}),
           }))

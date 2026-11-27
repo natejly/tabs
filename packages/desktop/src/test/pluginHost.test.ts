@@ -7,11 +7,8 @@ import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
 import { codingDesktop } from '../renderer/src/plugins/coding'
 import { createPluginHost, enabledDesktopIds, panelsIn } from '../renderer/src/lib/pluginHost'
 import { meetingsDesktop } from '../renderer/src/plugins/meetings'
-import { voiceDesktop } from '../renderer/src/plugins/voice'
-import { dictationDesktop } from '../renderer/src/plugins/dictation'
 import { notchDesktop } from '../renderer/src/plugins/notch'
 import { settingsPage } from '../renderer/src/lib/nav'
-import { voiceThreadOpen, voiceThreadStored } from '../renderer/src/plugins/voice/thread'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
 
@@ -41,42 +38,6 @@ test('enable registers every contribution and disable unregisters it', () => {
   h.setEnabled('demo', true)
   assert.equal(h.snapshot().more.length, 1)
   assert.equal(order.filter((x) => x === 'ipc').length, 2)
-})
-
-test('disabling voice removes its widget, settings, More entry, and hooks; notch does not hide the widget', () => {
-  const h = createPluginHost()
-  let hotkey = false
-  let overlay = false
-  let ipc = false
-  h.add({
-    ...voiceDesktop,
-    ipc: () => { ipc = true; return () => { ipc = false } },
-    shortcuts: () => { hotkey = true; return () => { hotkey = false } },
-    windows: () => { overlay = true; return () => { overlay = false } },
-  })
-  h.add({ id: 'notch', screens: [{ id: 'pill', kind: 'panel', slot: 'notch' }] })
-  h.sync(['voice', 'notch'])
-  const on = h.snapshot()
-  assert.equal(hotkey && overlay && ipc, true)
-  assert.ok(on.screens.some((s) => s.pluginId === 'voice' && s.id === 'widget' && s.slot === 'chat'))
-  assert.ok(panelsIn(on, 'chat').some((s) => s.id === 'widget'))
-  assert.ok(on.settings.some((s) => s.pluginId === 'voice' && s.place === 'voice'))
-  assert.ok(on.more.some((s) => s.label === 'Voice'))
-  assert.ok(on.screens.some((s) => s.pluginId === 'notch'))
-  assert.equal(voiceThreadOpen(null), false)
-  assert.equal(voiceThreadOpen(voiceThreadStored(false)), false)
-  h.sync(['notch'])
-  const off = h.snapshot()
-  assert.equal(hotkey || overlay || ipc, false)
-  assert.equal(off.screens.some((s) => s.pluginId === 'voice'), false)
-  assert.equal(off.settings.some((s) => s.pluginId === 'voice'), false)
-  assert.equal(off.more.some((s) => s.label === 'Voice'), false)
-  assert.ok(off.screens.some((s) => s.pluginId === 'notch' && s.id === 'pill'))
-  h.sync(['voice', 'notch'])
-  assert.equal(hotkey, true)
-  assert.ok(panelsIn(h.snapshot(), 'chat').some((s) => s.pluginId === 'voice' && s.id === 'widget'))
-  assert.equal(voiceThreadOpen(voiceThreadStored(true)), true)
-  assert.equal(voiceThreadOpen(voiceThreadStored(false)), false)
 })
 
 test('disabling meetings removes its UI, IPC, shortcuts and More entry; enabling restores them', () => {
@@ -142,20 +103,20 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
     assert.deepEqual(sessions, ['s1'])
     assert.deepEqual(stopped, [])
   }
-  h.sync(enabledDesktopIds(['voice', 'coding'], []))
+  h.sync(enabledDesktopIds(['notch', 'coding'], []))
   assert.equal(ipc, true)
   assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'coding' && s.id === 'host'))
   assert.deepEqual(labels(), ['Coding'])
-  assert.deepEqual(enabledDesktopIds(['voice', 'meetings', 'coding'], ['voice']), ['meetings', 'coding'])
+  assert.deepEqual(enabledDesktopIds(['notch', 'meetings', 'coding'], ['notch']), ['meetings', 'coding'])
   assert.deepEqual(sessions, ['s1'])
 })
 
 test('More menu lists a plugin contribution only while it is enabled', () => {
   const rows = [row({ id: 'meetings', name: 'Meetings' })]
-  const voice = { id: 'voice', label: 'Voice', pluginId: 'voice', to: 'settings:voice' }
-  assert.deepEqual(moreEntries(rows, 'e', false, [voice]).map((e) => e.label), ['Meetings', 'Voice', 'New bot', 'New crew', 'Routines', 'New routine'])
+  const shortcuts = { id: 'shortcuts', label: 'Quick keys', pluginId: 'shortcuts', to: 'settings:shortcuts' }
+  assert.deepEqual(moreEntries(rows, 'e', false, [shortcuts]).map((e) => e.label), ['Meetings', 'Quick keys', 'New bot', 'New crew', 'Routines', 'New routine'])
   assert.deepEqual(moreEntries(rows, 'e').map((e) => e.label), ['Meetings', 'New bot', 'New crew', 'Routines', 'New routine'])
-  assert.equal(moreEntries(rows, 'voi', false, [voice])[0]?.label, 'Voice')
+  assert.equal(moreEntries(rows, 'quick', false, [shortcuts])[0]?.label, 'Quick keys')
 })
 
 test('a plugin with requires shows its settings only while the required plugin is on', () => {
@@ -168,25 +129,9 @@ test('a plugin with requires shows its settings only while the required plugin i
   assert.deepEqual(h.snapshot().settings, [])
 })
 
-test('dictation unmounts with voice, so its global shortcut cannot outlive its hidden settings', () => {
-  let shortcut = false
-  const h = createPluginHost()
-  h.add({ id: 'voice' })
-  h.add({ id: 'dictation', settings: [{ id: 'dictation', title: 'Dictate anywhere', place: 'voice' }], shortcuts: () => { shortcut = true; return () => { shortcut = false } } })
-  h.sync(enabledDesktopIds(h.ids(), []))
-  assert.equal(shortcut, true)
-  h.sync(enabledDesktopIds(h.ids(), ['voice']))
-  assert.equal(shortcut, false)
-  assert.deepEqual(h.snapshot().settings, [])
-  h.sync(enabledDesktopIds(h.ids(), []))
-  assert.equal(shortcut, true)
-  assert.deepEqual(enabledDesktopIds(['voice', 'dictation'], ['dictation']), ['voice'])
-})
-
-test('More links with a target resolve to a real Settings page; voice and dictation open Voice, the notch opens Appearance', () => {
-  for (const d of [voiceDesktop, dictationDesktop]) assert.equal(settingsPage(d.more!.to!), 'voice', d.id)
+test('More links with a target resolve to a real Settings page; the notch opens General', () => {
   assert.equal(settingsPage(notchDesktop.more!.to!), 'general')
-  for (const d of [voiceDesktop, dictationDesktop, notchDesktop, codingDesktop, meetingsDesktop]) {
+  for (const d of [notchDesktop, codingDesktop, meetingsDesktop]) {
     if (d.more?.to) assert.notEqual(settingsPage(d.more.to), null, `${d.id} more.to ${d.more.to}`)
   }
 })

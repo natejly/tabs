@@ -13,7 +13,6 @@ import { askConfirm, Button, Popover, Tip } from '../ui'
 import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
-import { usePttRecording } from '../lib/voiceRoute'
 import { Icon, type IconName } from './icons'
 import type { OpenItem } from '../lib/stage'
 import '../plugins/claude-code/tab/tab.css'
@@ -23,8 +22,6 @@ import './newtabcoding.css'
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
-/** The dictation host (plugins/voice) inserts into whoever listens for this id, so the chat's own composer never also takes the words. */
-const DICTATE_ID = 'code-start'
 interface Prefs { repoId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
@@ -147,13 +144,11 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
 
 /**
  * The coding start page's composer, in the Sessions panel (the file and `ncs-*` ids keep their New tab names). A context row (project, where it runs), the card
- * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode, mic, voice), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
+ * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
 export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(item: OpenItem): void }) {
   const { settings, navigate, agents } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
-  const voiceOn = pluginsOn.includes('voice')
-  const recording = usePttRecording(DICTATE_ID)
   const [cfg, setCfg] = useState<CodeConfig | null>(null)
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
   const [prefs, setPrefs] = useState<Prefs>(load)
@@ -186,16 +181,6 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const focusBox = useCallback(() => { want.current = true; if (box.current) { box.current.focus(); want.current = false } }, [])
   useEffect(() => { if (consumeComposerFocus()) want.current = true; return on('code-compose', () => { setPrefs(load()); consumeComposerFocus(); focusBox() }) }, [focusBox])
   useEffect(() => { if (repos && engines && want.current) focusBox() }, [repos, engines, focusBox])
-  // Dictation: the host transcribes and hands the words to whoever listens for our id; they land at the caret.
-  useEffect(() => on('dictate-insert', (d) => {
-    const r = d as { agentId: string; text: string }
-    const el = box.current
-    if (r.agentId !== DICTATE_ID || !el) return
-    const cur = el.value, a = el.selectionStart ?? cur.length, b = el.selectionEnd ?? cur.length
-    const pre = cur.slice(0, a), ins = (pre && !/\s$/.test(pre) ? ' ' : '') + r.text, c = pre.length + ins.length
-    setText(pre + ins + cur.slice(b)); setCaret(c); requestAnimationFrame(() => { el.focus(); el.setSelectionRange(c, c) })
-  }), [])
-
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
   const scratch = prefs.repoId === SCRATCH
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
@@ -358,10 +343,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          {voiceOn && <Button variant="ghost" size="sm" icon="mic" className={`ncs-mic${recording ? ' on' : ''}`} aria-label={recording ? 'Stop dictation' : 'Dictate'} aria-pressed={recording} tip={recording ? 'Stop and insert the words' : 'Dictate into this box'} onClick={() => emit('dictate-toggle', DICTATE_ID)} />}
-          {voiceOn && !hasContent
-            ? <Button variant="primary" icon="wave" className="ncs-voice" aria-label="Start live voice" tip={`Live voice with ${agent.name}`} onClick={() => emit('talk:toggle', agent.id)} />
-            : <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip="Start (Enter)" loading={busy} disabled={!can} onClick={() => submit()} />}
+          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip="Start (Enter)" loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {err && <p className="error-text ncs-err" role="alert">{err}{lowMem && <> <Button size="sm" onClick={() => void go(undefined, true)}>Start anyway</Button></>}</p>}

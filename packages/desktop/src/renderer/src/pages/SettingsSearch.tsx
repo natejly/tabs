@@ -8,7 +8,7 @@ import type { BotTab, SettingsPage } from '../lib/nav'
 const BOT_TAB_LABEL: Record<string, string> = { model: 'Model', permissions: 'Permissions', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer' }
 /** Section names, in the words the page list uses. */
 export const PAGE_LABELS: Record<SettingsPage, string> = {
-  general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', voice: 'Voice & shortcuts', advanced: 'Advanced',
+  general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 }
 /** Where a row lives, for the results list: a page, or "On each Bot › <tab>". */

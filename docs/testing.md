@@ -14,10 +14,9 @@ Do not run `pnpm e2e` or `pnpm test:full` on a PR.
 
 ## Smoke test (before merges)
 
-`pnpm smoke` builds the desktop app and runs `packages/desktop/e2e/smoke.spec.ts` (Playwright project `smoke`, 1600x1000, dark): four short tests against a throwaway server with the scripted fake model and mocked voice.
+`pnpm smoke` builds the desktop app and runs `packages/desktop/e2e/smoke.spec.ts` (Playwright project `smoke`, 1600x1000, dark): three short tests against a throwaway server with the scripted fake model and mocked voice.
 
 - chat: send to a Bot, the reply streams in and both survive a reload;
-- voice: push-to-talk fills the composer and hands-free toggles (mocked audio);
 - files: open, edit and save a Library file, then check the text through the server API;
 - handoffs: the fake model calls `request_handoff`, the "Needs you" card shows, and Cancel and a hand back both resume the turn. No container runs, so the screenshot and push are not exercised here (see `plugins/computer/handoff.test.ts`).
 

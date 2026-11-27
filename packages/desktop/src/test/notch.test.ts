@@ -8,9 +8,8 @@ import { trackStatus, trackTool, type RunTrack } from '../main/runs'
 import { createNotchProc, notchWindowIds } from '../main/notchProc'
 import { createPluginHost, panelsIn } from '../renderer/src/lib/pluginHost'
 import { notchDesktop } from '../renderer/src/plugins/notch'
-import { voiceDesktop } from '../renderer/src/plugins/voice'
 import {
-  decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, endedVoice, notchPrefs, oneLine, pillOf, voiceFrom,
+  decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf,
   type FromHelper, type NotchCrewMember, type NotchState, type ToHelper,
 } from '../renderer/src/lib/notch'
 
@@ -120,13 +119,11 @@ test('notch settings default off, hide in full screen, and a display id', () => 
   ])
 })
 
-test('enabling the notch does not remove the voice widget', () => {
+test('the notch is a shell host with a General settings row, and adds nothing to the chat slot', () => {
   const h = createPluginHost()
-  h.add(voiceDesktop)
   h.add(notchDesktop)
-  h.sync(['voice', 'notch'])
+  h.sync(['notch'])
   const on = h.snapshot()
-  assert.ok(panelsIn(on, 'chat').some((s) => s.pluginId === 'voice' && s.id === 'widget'))
   assert.equal(panelsIn(on, 'chat').some((s) => s.pluginId === 'notch'), false)
   assert.ok(panelsIn(on, 'shell').some((s) => s.pluginId === 'notch' && s.id === 'host'))
   assert.ok(on.settings.some((s) => s.pluginId === 'notch' && s.place === 'notch'))
@@ -244,36 +241,6 @@ test('openBot, stopBot and open ids are validated; the notch never approves or d
   }
   for (const id of ['a/b', 'a\nb', '', 5]) assert.equal(decodeFrom(JSON.stringify({ v: 2, op: 'open', id })), null)
   for (const op of ['approve', 'deny']) assert.equal(decodeFrom(`{"v":2,"op":"${op}","id":"x"}`), null)
-})
-
-test('voice mode comes from the signals the app has', () => {
-  const panel = (phase: string, lines: { who: string; text: string }[] = []) => ({ phase, lines })
-  assert.deepEqual(voiceFrom(false, false, 0.9, panel('listening'), false, false), { mode: 'off' })
-  assert.deepEqual(voiceFrom(false, false, 0.4, panel('listening'), true, false), { mode: 'listening', level: 0.4 })
-  assert.deepEqual(voiceFrom(false, false, 0, panel('listening'), false, true), { mode: 'wake-armed' })
-  assert.deepEqual(voiceFrom(true, true, 0.44, panel('listening'), false, true), { mode: 'call', muted: true, level: 0.4 })
-  assert.deepEqual(voiceFrom(true, false, 2, panel('speaking', [{ who: 'user', text: 'hi' }]), false, false), { mode: 'speaking', muted: false, level: 1 })
-  const said = voiceFrom(true, false, 0, panel('thinking', [{ who: 'user', text: 'old' }, { who: 'assistant', text: 'x' }, { who: 'user', text: ` ${'w '.repeat(60)}` }]), false, false)
-  assert.equal(said.mode, 'call')
-  assert.ok(said.partial && said.partial.length === 80 && said.partial.endsWith('…'))
-  for (const v of [voiceFrom(true, false, 0.2, panel('thinking', [{ who: 'user', text: 'what is next' }]), false, false), voiceFrom(false, false, 0, panel('x'), false, false)]) assert.ok(encodeTo({ v: 2, op: 'state', voice: v, meeting: { recording: false, transcribing: false, startedAt: null }, crew: [] }))
-})
-
-test('a call carries its Bot, phase and caption over the same wire, and old lines still decode', () => {
-  const bot = { name: 'Drip', shape: 'drop' as const, color: '#FF8A6B', startedAt: 1_700_000_000_000 }
-  const meeting = { recording: false, transcribing: false, startedAt: null }
-  const call = voiceFrom(true, false, 0.5, { phase: 'speaking', caption: ` ${'w '.repeat(60)}`, lines: [] }, false, false, bot)
-  assert.equal(call.mode, 'speaking'); assert.equal(call.phase, 'speaking'); assert.equal(call.name, 'Drip'); assert.equal(call.shape, 'drop')
-  assert.ok(call.caption && call.caption.length === 80 && call.caption.endsWith('…'))
-  assert.ok(encodeTo({ v: 2, op: 'state', voice: call, meeting, crew: [] }))
-  // the caption is spoken text: it never rides while listening
-  assert.equal(voiceFrom(true, false, 0, { phase: 'listening', caption: 'old', lines: [] }, false, false, bot).caption, undefined)
-  const end = endedVoice(call)
-  assert.deepEqual([end.phase, end.mode, end.level, end.caption, end.name], ['ended', 'call', 0, undefined, 'Drip'])
-  assert.ok(encodeTo({ v: 2, op: 'state', voice: end, meeting, crew: [] }))
-  // a line without any call field is the old v2 voice
-  assert.deepEqual((decodeTo(JSON.stringify({ v: 2, op: 'state', voice: { mode: 'call', level: 0.2 }, meeting, crew: [] })) as { voice: unknown }).voice, { mode: 'call', level: 0.2 })
-  for (const bad of [{ color: 'red' }, { shape: 'cube' }, { phase: 'warp' }, { caption: 'x'.repeat(81) }, { caption: 'a\nb' }]) assert.equal(decodeTo(JSON.stringify({ v: 2, op: 'state', voice: { mode: 'call', ...bad }, meeting, crew: [] })), null)
 })
 
 test('a v1 helper or a v2 message it cannot read stays hidden: main drops v1 lines, v2 drops v1', () => {

@@ -6,7 +6,7 @@ import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 import { hasOpenLayer } from './ui/hooks'
 import { Tooltip } from './ui/Tooltip'
-import { avatarAnim, blinkTiming, prefersReducedMotion, useSpeaking, useTalkLevel } from './lib/avatarMotion'
+import { avatarAnim, blinkTiming, prefersReducedMotion } from './lib/avatarMotion'
 import { errText } from './api'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
@@ -18,7 +18,6 @@ export function BoathouseMark({ size = 30, status = 'idle', motion, talking }: {
   const blink = useRef(blinkTiming())
   const el = useRef<HTMLSpanElement>(null)
   const anim = motion ? 'none' : avatarAnim(status, { talking, reduced: prefersReducedMotion() })
-  useTalkLevel(el, anim === 'talk')
   return (
     <span ref={el} className="bhm" data-status={status} data-motion={motion} data-anim={anim} style={{ width: size, height: size, '--bd': blink.current.delay, '--bp': blink.current.period } as CSSProperties}>
       <svg viewBox="0 0 100 100" width={size} height={size} fill="none" stroke="currentColor" strokeWidth="7" aria-hidden="true">
@@ -44,14 +43,13 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
   </span>
 )
 
-/** Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle). Talking bobs while the voice call plays its reply. */
+/** Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle). */
 export function Avatar({ agent, size = 'sm' }: {
   agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string; avatar?: AvatarSpec }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
-  const talking = useSpeaking(agent.id)
-  return <BotCrewmate agent={agent} size={px} mood={talking ? 'speaking' : undefined} />
+  return <BotCrewmate agent={agent} size={px} />
 }
 
 /** Pane identity, centred at the top, ~28px: the Bot's Crewmate wearing its live mood and the chat's name (the Bot for its Main chat, the thread title for a side thread). Draggable, no handlers. */

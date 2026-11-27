@@ -181,7 +181,7 @@ The mark gliding on water: slow bob, drifting wave lines, one lazy ripple. Empty
 
 ### `Avatar`
 
-Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle). Talking bobs while the voice call plays its reply.
+Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle).
 
 | Prop | Type | Notes |
 |---|---|---|

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { VOICE_PROSE_INSTRUCTION, type Entry } from '@boathouse/protocol'
+import { type Entry } from '@boathouse/protocol'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { createApp } from './http.js'
@@ -288,79 +288,6 @@ test('no inline tool budget: work tools keep running past two rounds', async () 
   } finally {
     cleanup()
   }
-})
-
-test('loop: a spoken chit-chat turn runs on the fast model for that turn only; same never; an error clears it', async () => {
-  const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Fine.')]])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const main = ctx.agents.ensureMain()
-    const sp = async (id: string, msg: string, model: 'auto' | 'same' | 'fast') => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice: { model } }); await ctx.loop.idle(main.id) }
-    await sp('v1', 'hey how are you', 'auto')
-    assert.equal(claude.calls[0].model, 'anthropic:claude-sonnet-5-5')
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5') // override gone
-    await sp('v2', 'hey how are you', 'same')
-    assert.equal(claude.calls[1].model, 'anthropic:claude-opus-5-5')
-    await send(ctx, main.id, 'v3', 'hey how are you') // a typed turn is never routed
-    await ctx.loop.idle(main.id)
-    assert.equal(claude.calls[2].model, 'anthropic:claude-opus-5-5')
-    assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId) // same provider: the session continued
-    await sp('v4', "what's on my calendar", 'auto') // tools: stays on the Bot's model; the script is exhausted, so this turn errors
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5')
-    await sp('v5', 'thanks a lot', 'fast') // errors too (script empty): the override must still clear
-    assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'anthropic:claude-opus-5-5')
-  } finally {
-    cleanup()
-  }
-})
-
-test('loop: a fast spoken turn keeps the Bot (same system, tools, cache markers); a tool call escalates to the Bot model; the heard note rides the interrupted follow-up', async () => {
-  const claude = new FakeClaude([[text('Hi!')], [text('Sure.')], [text('Let me look.'), toolUse('tu_f', 'memory_recall', { query: 'x' })], [text('Done.')]])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const main = ctx.agents.ensureMain()
-    const sp = async (id: string, msg: string, voice: { model: 'auto' | 'same' | 'fast'; heard?: string }) => { await ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text: msg, voice }); await ctx.loop.idle(main.id) }
-    await sp('f1', 'hey how are you', { model: 'fast' })
-    await sp('f2', 'hey how are you', { model: 'same' })
-    const [fast, same] = claude.calls
-    assert.equal(fast.model, 'anthropic:claude-sonnet-5-5')
-    assert.deepEqual(fast.tools, same.tools) // the Bot's tools, unchanged
-    const noModel = (s: typeof fast.system) => s.filter((b) => !(b as { text: string }).text.startsWith('You are running on ')) // the serving-model line names the turn's model, so it differs on purpose
-    assert.deepEqual(noModel(fast.system), noModel(same.system)) // persona, memory, context
-    assert.match((fast.system.at(-1) as { text: string }).text, /running on anthropic:claude-sonnet-5-5/)
-    assert.ok(fast.system.some((b: { cache_control?: unknown }) => b.cache_control), 'system keeps its cache breakpoint on the small model')
-    assert.ok(fast.tools.some((t) => (t as { cache_control?: unknown }).cache_control), 'the tools keep their cache breakpoint on the small model')
-    // fast turn reaches for a tool: not run on Haiku, the Bot's model takes over
-    await sp('f3', 'hey how are you', { model: 'fast', heard: 'Well, it' })
-    assert.equal(claude.calls[2].model, 'anthropic:claude-sonnet-5-5')
-    assert.equal(claude.calls[3].model, 'anthropic:claude-opus-5-5')
-    assert.match(JSON.stringify(claude.calls[2].messages.at(-1)), /They heard only up to: \\"Well, it\\"/)
-    const calls = ctx.tx.page(main.id).filter((e) => e.body.kind === 'tool_call')
-    assert.deepEqual(calls.map((e) => e.body.kind === 'tool_call' && e.body.status), ['cancelled'])
-    assert.equal(ctx.agents.get(main.id)!.currentSessionId, main.currentSessionId)
-    assert.deepEqual(ctx.audit.list({ agentId: main.id, kinds: ['voice.escalated'] }).map((e) => e.kind), ['voice.escalated'])
-  } finally {
-    cleanup()
-  }
-})
-
-test('loop: a spoken turn carries the prose instruction; a typed turn does not', async () => {
-  const claude = new FakeClaude([[text('Hi!')], [text('Ok.')], [text('Sure.')]])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const main = ctx.agents.ensureMain()
-    const last = (i: number) => JSON.stringify(claude.calls[i].messages.at(-1))
-    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'p1', text: 'hey how are you', voice: { model: 'same' } })
-    await ctx.loop.idle(main.id)
-    await send(ctx, main.id, 'p2', 'what time is it')
-    await ctx.loop.idle(main.id)
-    await send(ctx, main.id, 'p3', 'read that out loud')
-    await ctx.loop.idle(main.id)
-    assert.match(last(0), /This is a voice conversation/)
-    assert.equal(last(0).includes(VOICE_PROSE_INSTRUCTION), true)
-    assert.equal(last(1).includes(VOICE_PROSE_INSTRUCTION), false)
-    assert.equal(last(2).includes(VOICE_PROSE_INSTRUCTION), true)
-  } finally { cleanup() }
 })
 
 test('delegation: a Bot without the agents plugin is not budgeted', async () => {

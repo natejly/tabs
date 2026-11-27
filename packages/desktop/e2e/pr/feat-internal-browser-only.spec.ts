@@ -54,7 +54,7 @@ test('no extension or Chrome-control UI in Settings or onboarding, and no extens
   expect(bots.every((b) => !b.plugins?.includes('chromectl'))).toBe(true)
 
   await page.locator('.rail').waitFor()
-  for (const p of ['General', 'Models', 'Safety', 'Connections', 'Voice & shortcuts']) {
+  for (const p of ['General', 'Models', 'Safety', 'Connections', 'Shortcuts']) {
     await openSettingsPage(page, p)
     const t = await page.locator('.settings-page').first().innerText()
     expect(t, `Settings > ${p}`).not.toMatch(GONE)
