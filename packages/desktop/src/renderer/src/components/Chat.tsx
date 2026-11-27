@@ -21,7 +21,7 @@ import { openPanel, toggleStage, useStage } from '../lib/stage'
 import { replyOf, setLastReply } from '../lib/lastReply'
 import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
-import { Avatar, Banner, ChatIdentity, SkeletonList, Tip, Button } from '../ui'
+import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
@@ -383,6 +383,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
           {!loaded && <SkeletonList rows={4} />}
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
+          {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null

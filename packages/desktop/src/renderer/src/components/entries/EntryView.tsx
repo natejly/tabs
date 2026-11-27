@@ -53,7 +53,8 @@ const LONG = 12
 
 /** Small subtle label above a routine message ("⏰ Reminder"); the time is its tooltip. */
 function MsgTag({ tag, at }: { tag: string; at: number }) {
-  return <div className="msg-tag" title={msgTime(at)}>{tag}</div>
+  const clock = tag.startsWith('⏰') // stored tags carry the alarm emoji; the app draws its own clock icon instead (docs/ui-rules.md: no emoji ornamentation)
+  return <div className="msg-tag" title={msgTime(at)}>{clock && <Icon name="clock" size={12} />}{clock ? tag.replace(/^⏰\s*/, '') : tag}</div>
 }
 
 /** Dev mode only: one collapsed row for the routine plumbing (source, Held, Watch finished) with the reason on hover. */
