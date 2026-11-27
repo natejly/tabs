@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { CODEX_HOME_LOG, expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 
 // Engine accounts against the scripted fakes: fakecodex logs the CODEX_HOME it was given (FAKE_CODEX_HOME_LOG), the fake Claude SDK says the CLAUDE_CONFIG_DIR it was given. No real CLI, login or account is touched.
 const OUT = process.env.ACCOUNTS_SHOTS ?? join(import.meta.dirname, '..', '..', 'test-results', 'screenshots', 'engine-accounts')
@@ -31,6 +31,8 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
   await call(env, 'PATCH', `/api/agents/${bot}`, { autoMode: false })
 
   await openSettingsPage(page, 'models')
+
+  await openCodingAgents(page)
   const card = page.locator('[data-setting="models.engine-accounts"]')
   await card.scrollIntoViewIfNeeded()
   await expect(card.getByRole('group', { name: 'Codex accounts' })).toBeVisible({ timeout: 30_000 })

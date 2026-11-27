@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
+import { openCodingAgents, openSettingsPage } from '../settingsNav'
 import { showChat } from '../stage'
 
 // "Other agents" against the scripted fake ACP agent (server/src/plugins/acp-engine/fakeacp.mjs): no gemini, claude, codex, opencode, grok or kiro is ever started.
@@ -33,6 +33,7 @@ test('Other agents: add a custom agent in Settings, start a session from chat by
 
   // Settings > Models: the card, empty, then a preset (a select) and a custom command (the only free text).
   await openSettingsPage(page, 'models')
+  await openCodingAgents(page)
   const card = page.locator('[data-setting="models.acp-agents"]')
   await card.scrollIntoViewIfNeeded()
   await expect(card).toContainText('No other agent yet')

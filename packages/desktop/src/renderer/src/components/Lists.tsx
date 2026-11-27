@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Routine, Task } from '@boathouse/protocol'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, getConnection } from '../api'
@@ -190,7 +191,7 @@ function WebhookRow({ routine: r }: { routine: Routine }) {
         <Button onClick={() => void (url ? Promise.resolve(url) : load()).then((u) => navigator.clipboard.writeText(u)).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500) }).catch(setErr)} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
         <Button onClick={() => void askConfirm(REGEN).then((ok) => { if (ok) void api.regenerateWebhook(r.id).then(load).catch(setErr) })} size="sm">Regenerate</Button>
       </div>
-      {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Allow incoming webhooks" in Settings.</div>}
+      {r.needs === 'Webhooks are off' && <div className="hint">Webhooks are off. Turn on "Let other apps start routines" in {SETTINGS_PATHS.advanced}.</div>}
       <div className="hint">Anyone with this URL can wake this routine. It only works if your server is reachable from the internet (a Remote server, reverse proxy or tunnel is your setup). Proxy logs may show the secret; regenerate it if it leaks.</div>
     </div>
   )

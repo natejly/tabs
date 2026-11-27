@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
@@ -27,7 +28,7 @@ const list = (rows: Account[]) => rows.map(choice).join(', ')
 function usable(ctx: Ctx, agentId: string): { rows: Account[]; ok: Account[] } {
   const rows = allowedFor(ctx, agentId)
   const ok = rows.filter((a) => !a.invalid)
-  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? 'The owner has not allowed this Bot to use any Google account (Apps → Google Workspace).' : 'Google is not connected.')
+  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? 'The owner has not allowed this Bot to use any Google account (${SETTINGS_PATHS.google}).' : 'Google is not connected.')
   return { rows, ok }
 }
 

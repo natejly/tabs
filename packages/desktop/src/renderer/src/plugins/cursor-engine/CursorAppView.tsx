@@ -1,5 +1,6 @@
 import type { CodeSession } from '@boathouse/protocol'
 import { Skeleton } from '../../ui'
+import { useApp } from '../../context'
 import { ReposSettings } from '../claude-code/ReposSettings'
 import { usePoll } from '../coding/hooks'
 import { cursorApi } from './api'
@@ -28,12 +29,13 @@ function Sessions() {
 
 /** The Cursor app's page: SDK status and sign-in, its sessions, and the repos and permissions it shares with Claude Code. */
 export function CursorAppView({ plugin }: { plugin: { enabledGlobally: boolean }; onChanged(): void }) {
+  const { devMode } = useApp()
   if (!plugin.enabledGlobally) return null
   return (
     <div className="stack gap-4">
       <CursorCard />
       <Sessions />
-      <ReposSettings />
+      {devMode && <ReposSettings />}
     </div>
   )
 }

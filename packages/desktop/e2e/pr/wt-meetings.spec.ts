@@ -4,7 +4,7 @@ import { PANE, openStagePanel, panelNames } from '../stage'
 
 test('meetings page renders, and idle bot panel hides activity panels', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const dev = page.getByRole('switch', { name: 'Dev mode' })
   if (await dev.getAttribute('aria-checked') !== 'true') await dev.click()
   await openSettingsPage(page, 'Engines & Macs')

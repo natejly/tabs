@@ -1,4 +1,4 @@
-import type { CodexStatus } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type CodexStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { Button, Skeleton } from '../../ui'
@@ -20,7 +20,7 @@ export function CodexSettings() {
   return (
     <div className="card" role="group" aria-label="Codex" data-setting="models.codex">
       <div className="row gap"><strong className="grow">Codex</strong>{badge && <span className={`badge ${badge.cls}`.trim()}>{badge.text}</span>}</div>
-      <p className="hint">Runs coding sessions with your own Codex sign-in. Pick it as a coding engine above or in a Bot's settings. Sign in and see its sessions in Connections, Apps, Codex.</p>
+      <p className="hint">Runs coding sessions with your own Codex sign-in. Pick it as a coding engine above or in a Bot's settings. Sign in and see its sessions in {SETTINGS_PATHS.apps} &gt; Codex.</p>
       {!st && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.hint && <p className="hint">{st.hint}</p>}
       {st?.version && <p className="hint">Codex {st.version}{st.path ? ` · ${st.path}` : ''}{st.auth ? ` · signed in with ${st.auth === 'apiKey' ? 'an API key' : 'ChatGPT'}` : ''}</p>}

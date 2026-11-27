@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
@@ -112,7 +113,7 @@ async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {
-  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('meetings') ? c.json({ error: 'off', message: 'Meetings is off in Settings > Plugins' }, 404) : next()
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('meetings') ? c.json({ error: 'off', message: `Meetings is off. Turn it on in ${SETTINGS_PATHS.meetings}.` }, 404) : next()
   app.use('/api/meetings', guard)
   app.use('/api/meetings/*', guard)
   app.get('/api/meetings/upcoming', async (c) => c.json(await upcoming(ctx)))

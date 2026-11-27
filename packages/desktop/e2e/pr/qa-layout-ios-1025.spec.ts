@@ -38,7 +38,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
 
 test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Routines only when it has some', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced')
+  await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
   if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click()
   await page.reload()

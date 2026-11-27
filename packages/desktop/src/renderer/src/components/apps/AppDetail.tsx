@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS, SETTINGS_PAGE_LABELS } from '@boathouse/protocol'
 import type { AppRow, ToolPolicy } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText, type McpServerInfo } from '../../api'
@@ -95,7 +96,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
           <p className="hint desc">{row.description}</p>
           {row.engines?.map((e) => (
             <div key={e.slot} className="row gap wrap"><span className="hint">Engine: {e.label}</span>
-              {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">Change in Settings › Engines &amp; plugins</Button>}
+              {devMode && <Button type="button" onClick={() => navigate('settings:advanced/engines')} variant="ghost" size="sm">Change in {SETTINGS_PAGE_LABELS['advanced/engines']}</Button>}
             </div>
           ))}
         </div>
@@ -111,7 +112,7 @@ export function AppDetail({ row, onBack, onChanged, extra, autoConnect, reconnec
         </div>
       </div>
       {managed && (
-        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package under Settings > Connections > Plugins.` : 'Installed as a plugin package.'}</p>
+        <p className="hint desc">{row.source ? `From the package ${row.source.replace(/^pkg:/, '')}. Remove the package in ${SETTINGS_PATHS.builtIn}.` : 'Installed as a plugin package.'}</p>
       )}
       {!row.enabledGlobally && <p className="hint" role="status">Off for the whole app. Turn it on here before a Bot can use it.{' '}
         {(row.app || row.kind !== 'builtin') && <Button type="button" disabled={busy} onClick={() => act(() => api.setPluginEnabled(row.id, true))} size="sm">Turn on</Button>}</p>}

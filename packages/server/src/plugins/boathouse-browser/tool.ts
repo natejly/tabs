@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { isSensitiveSite, parsePreviewUrl, registrableDomain } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
@@ -205,7 +206,7 @@ const paused = (ctx: Ctx, id: string, act: string, input: Record<string, unknown
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
-  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return "The browser window is hidden (Settings › Tabs browser) and no Browser tab is open, so the owner cannot take over. Report that this step needs them."
+  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return `The browser window is hidden (${SETTINGS_PATHS.browser}) and no Browser tab is open, so the owner cannot take over. Report that this step needs them.`
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)

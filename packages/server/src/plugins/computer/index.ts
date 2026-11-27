@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import { denyNonOwner, isLoopback } from '../../auth.js'
 import { z } from 'zod'
@@ -44,7 +45,7 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
-const SETUP = 'Open Settings › General › Setup to set up Bot computers.'
+const SETUP = `Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`
 const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */

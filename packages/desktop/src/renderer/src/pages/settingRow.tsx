@@ -12,14 +12,15 @@ export function SettingRow({ label, desc, block, setting, children }: {
   children?: ReactNode | ((id: string) => ReactNode)
 }) {
   const id = useId()
+  const descId = `${id}-desc`
   const fn = typeof children === 'function'
   return (
     <div className={block ? 'set-row block' : 'set-row'} data-setting={setting}>
       <div className="set-row-copy">
         {fn ? <label className="set-row-label" htmlFor={id}>{label}</label> : <span className="set-row-label">{label}</span>}
-        {desc ? <span className="set-row-desc">{desc}</span> : null}
+        {desc ? <span className="set-row-desc" id={descId}>{desc}</span> : null}
       </div>
-      {children != null && <div className="set-row-control">{fn ? children(id) : children}</div>}
+      {children != null && <div className="set-row-control" {...(desc ? { role: 'group', 'aria-describedby': descId } : {})}>{fn ? children(id) : children}</div>}
     </div>
   )
 }

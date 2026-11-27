@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { SkillDetail as SkillDetailT } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../api'
@@ -48,7 +49,7 @@ export function SkillDetail({ name, onBack, onChanged }: { name: string; onBack(
             : <Button disabled={busy} onClick={remove} variant="danger">Remove</Button>}
         </div>
       </div>
-      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in Settings &gt; Apps.</p>}
+      {s?.source.startsWith('pkg:') && <p className="hint">From the package {s.source.slice(4)}. Remove the package in {SETTINGS_PATHS.builtIn}.</p>}
       {confirming && <p className="hint" role="status">Removes the skill and turns it off for every Bot.</p>}
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       {!s ? <SkeletonList rows={3} /> : (
