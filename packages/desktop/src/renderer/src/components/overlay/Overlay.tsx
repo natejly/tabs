@@ -2,7 +2,7 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { firstLine, newOthers, newQuestions, parseSse, questionText, rateLimiter, shareNote } from '../../lib/overlay/feed'
-import { Spinner } from '../../ui'
+import { Spinner, Button } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 
@@ -163,21 +163,21 @@ export function Overlay() {
     <div className="ov">
       <div className="ov-head">
         <span className="ov-title">{meeting?.title || 'Meetings'}</span>
-        <button className="btn sm ghost" aria-label={compact ? 'Expand' : 'Compact'} onClick={() => void toggleCompact()}><Icon name="chevron" size={14} /></button>
-        <button className="btn sm ghost" aria-label="Hide" onClick={() => void ow().hide()}><Icon name="x" size={14} /></button>
+        <Button aria-label={compact ? 'Expand' : 'Compact'} onClick={() => void toggleCompact()} variant="ghost" size="sm"><Icon name="chevron" size={14} /></Button>
+        <Button aria-label="Hide" onClick={() => void ow().hide()} variant="ghost" size="sm"><Icon name="x" size={14} /></Button>
       </div>
       {compact ? (
         <div className="ov-line">{newest ? (newest.answer ? firstLine(newest.answer) : newest.error ?? '...') : meeting ? 'Listening' : 'No meeting'}</div>
       ) : !meeting ? (
         <div className="ov-cards">
           <p className="hint">No meeting.</p>
-          <button className="btn sm" onClick={() => void ow().openMain()}>Open Boathouse</button>
+          <Button onClick={() => void ow().openMain()} size="sm">Open Tabs</Button>
         </div>
       ) : (
         <>
           <div className="ov-cards">
             {screenErr && (
-              <p className="error-text">{errText(screenErr.message)} {screenErr.denied && <button className="btn sm" onClick={() => void ow().openScreenSettings()}>Open Settings</button>}</p>
+              <p className="error-text">{errText(screenErr.message)} {screenErr.denied && <Button onClick={() => void ow().openScreenSettings()} size="sm">Open Settings</Button>}</p>
             )}
             {!newest && !screenErr && <p className="hint">Listening.</p>}
             {newest && <CardView c={newest} />}
@@ -190,8 +190,8 @@ export function Overlay() {
           </div>
           <div className="ov-ask">
             <input aria-label="Ask" placeholder="Ask anything" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) submit() }} />
-            <button className="btn sm" onClick={() => void ask({ kind: 'say' }, 'What should I say')}>What should I say</button>
-            <button className="btn sm" onClick={screen}>My screen</button>
+            <Button onClick={() => void ask({ kind: 'say' }, 'What should I say')} size="sm">What should I say</Button>
+            <Button onClick={screen} size="sm">My screen</Button>
           </div>
         </>
       )}

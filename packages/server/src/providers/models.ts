@@ -20,19 +20,38 @@ export const normModel = (m: string): string => {
 export const providerOf = (m: string): AnyProviderId => splitModel(m).provider
 
 /** USD per million tokens; `cr`/`cw` = cache read / write as a fraction of `in`. */
-export interface Price { in: number; out: number; cr: number; cw: number }
-const A = (i: number, o: number): Price => ({ in: i, out: o, cr: 0.1, cw: 1.25 })
-const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1 })
+export interface Price {
+  in: number; out: number; cr: number; cw: number
+  /** A prompt (input + cache tokens of one call) over `over` bills the whole call at this rate card instead. */
+  long?: { over: number; in: number; out: number }
+}
+const A = (i: number, o: number, cr = 0.1, long?: Price['long']): Price => ({ in: i, out: o, cr, cw: 1.25, ...(long ? { long } : {}) })
+/** Anthropic list prices, USD per 1M (2026-11-03). First match wins; an id matching none is unpriced, like unknown Fireworks ids. */
+const ANTHROPIC: [RegExp, Price][] = [
+  [/^claude-(fable|mythos)-5-2(?!\d)/i, A(8, 40, 0.025)],
+  [/^claude-(fable|mythos)-/i, A(10, 50)],
+  [/^claude-opus-5-5(?!\d)/i, A(4, 20, 0.05)],
+  [/opus/i, A(5, 25)],
+  [/^claude-sonnet-5-5(?!\d)/i, A(2, 10, 0.05)],
+  [/^claude-sonnet-5(?!-\d{1,2}(?!\d))/i, A(2, 10)],
+  [/sonnet/i, A(3, 15)],
+  [/^claude-haiku-5-5(?!\d)/i, A(0.1, 0.5, 0.1, { over: 100_000, in: 0.5, out: 2.5 })],
+  [/haiku/i, A(1, 5)],
+]
+// Cache writes 1.25x, reads 0.1x (0.05x on 6.1 Sol/Terra): OpenAI prompt-caching guide, read 2026-11-24.
+const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1.25 })
 /**
  * The OpenAI catalog (developers.openai.com pricing + models, 2026-10-21). Only these ids are offered; order = picker order.
  * ctx = context window in tokens (documented for astra / 6.1-sol / luna; gpt-6-sol and the 5.x rows keep the 5.x default).
  * ponytail: verify gpt-6-sol's and the 5.x windows, and PDF input (not documented, so `documents` stays false in openaiCaps).
  */
-interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number }
+interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number; cr?: number }
 const M1 = 1_050_000
 export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', hint: 'Most capable', in: 10, out: 50, latest: true, ctx: M1 },
-  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', hint: 'Balanced', in: 2, out: 10, latest: true, ctx: M1 },
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', in: 2, out: 10, latest: true, ctx: M1, cr: 0.05 },
+  // unverified: $1 / $5 per 1M from aggregators (2026-10-26 release); developers.openai.com pricing page is not fetchable as text. Vision and computer use: same openaiCaps as every row.
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'Balanced', in: 1, out: 5, latest: true, ctx: M1, cr: 0.05 },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', in: 2, out: 10, latest: true, ctx: M1 },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', hint: 'Cheapest', in: 0.1, out: 0.5, latest: true, ctx: M1 },
   { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false },
@@ -48,26 +67,24 @@ export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-5-mini', label: 'GPT-5 mini', in: 0.25, out: 2, latest: false },
   { id: 'gpt-5-nano', label: 'GPT-5 nano', in: 0.05, out: 0.4, latest: false },
 ]
-export const OPENAI_DEFAULT = 'openai:gpt-6.1-sol'
-/** The cheap model for background work (activity line, summaries, role refinement, fast spoken turns). */
-export const OPENAI_CHEAP = 'openai:gpt-6-luna'
+export const OPENAI_DEFAULT = 'openai:gpt-6.1-terra'
+/** The background model (activity line, summaries, role refinement, fast spoken turns): Terra too. */
+export const OPENAI_CHEAP = 'openai:gpt-6.1-terra'
 export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
-/** The small model of each provider. Never another provider's: that would reset the Bot's session.
- *  No `claude-cli` entry on purpose: triage, the steer ack and fast voice turns then skip it, which saves the owner's plan usage. */
-export const FAST: Record<string, string> = { anthropic: REVIEWER_MODEL, openai: OPENAI_CHEAP, fireworks: FIREWORKS_LOW }
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
-const TIERS: Record<ProviderId, { medium: string; low: string }> = {
-  anthropic: { medium: DEFAULT_MODEL, low: REVIEWER_MODEL },
+/** OpenCode has no fixed tiers: its model list is the owner's own, so a Bot on one stays on it (see tierModel). */
+const TIERS: Record<Exclude<ProviderId, 'opencode'>, { medium: string; low: string }> = {
+  anthropic: { medium: DEFAULT_MODEL, low: 'anthropic:claude-sonnet-5-5' },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
   local: { medium: 'local:default', low: 'local:default' },
-  'claude-cli': { medium: 'claude-cli:claude-sonnet-5-5', low: 'claude-cli:claude-haiku-5-5' },
+  'claude-cli': { medium: 'claude-cli:claude-opus-5-5', low: 'claude-cli:claude-sonnet-5-5' },
 }
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 /** A custom provider has no known tiers: its own models stay on themselves (no cheaper sibling to guess). */
-export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider][tier] : own)
+export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) && provider !== 'opencode' ? TIERS[provider][tier] : own)
 /** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
 const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
 /** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
@@ -91,15 +108,16 @@ export const FALLBACK_PRICE: Price = { in: 5, out: 25, cr: 0.5, cw: 5 }
 export function priceOf(model: string): Price | undefined {
   const base = tablePrice(model)
   const o = overrideOf(model)
-  const l = isBuiltin(splitModel(model).provider) ? undefined : listedModel(model) // custom endpoints may publish prices in their model list
+  const p = splitModel(model).provider
+  const l = isBuiltin(p) && p !== 'opencode' ? undefined : listedModel(model) // custom endpoints, and the OpenCode catalog, may publish prices in their model list
   const [i, out] = [o?.priceIn ?? l?.priceIn, o?.priceOut ?? l?.priceOut]
   if (i === undefined && out === undefined) return base
   return { in: i ?? base?.in ?? 0, out: out ?? base?.out ?? 0, cr: base?.cr ?? 1, cw: base?.cw ?? 1 }
 }
 const tablePrice = (model: string): Price | undefined => {
   const { provider, id } = splitModel(model)
-  if (provider === 'anthropic') return /opus/i.test(id) ? A(4, 20) : /haiku/i.test(id) ? A(0.1, 0.5) : A(2, 10)
-  if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out) : AUX[id] }
+  if (provider === 'anthropic') return ANTHROPIC.find(([re]) => re.test(id))?.[1]
+  if (provider === 'openai') { const m = openAiModel(id); return m ? O(m.in, m.out, m.cr) : AUX[id] }
   if (provider === 'fireworks') return FIREWORKS[fwShort(id)]
   return undefined
 }
@@ -130,13 +148,14 @@ export function describeModel(provider: ProviderId, id: string, contextWindow?: 
 }
 
 /**
- * Boot-time, idempotent: an OpenAI id that is no longer offered becomes gpt-6.1-sol; `cheap` slots (reviewer, activity line)
- * holding an old small-model id become gpt-6-luna. Other providers and still-listed ids pass through.
+ * Boot-time, idempotent: an unlisted OpenAI id from a generation whose catalog is complete (gpt-3/4/5, o-series, chatgpt) becomes the
+ * OpenAI default; `cheap` slots (reviewer, activity line) holding an old small-model id become the OpenAI background model.
+ * Newer unlisted ids (the ChatGPT plan serves models the catalog lacks) and other providers pass through.
  */
 const OLD_CHEAP = /^(gpt-5(\.\d)?-(nano|mini)|gpt-4\.1-(nano|mini)|gpt-4o-mini|o\d-mini)/
 export function migrateOpenAi(m: string, cheap = false): string {
   const { provider, id } = splitModel(m)
   if (provider !== 'openai') return m
   if (cheap && OLD_CHEAP.test(id)) return OPENAI_CHEAP
-  return openAiModel(id) ? m : OPENAI_DEFAULT
+  return openAiModel(id) || !/^(gpt-[345]|o\d|chatgpt)/.test(id) ? m : OPENAI_DEFAULT
 }

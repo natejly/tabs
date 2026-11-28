@@ -5,6 +5,8 @@ import { checkImage, imageSize } from './image.js'
 import { IMAGE_STUB } from './transcript.js'
 import { FakeClaude, makeCtx, text } from './testutil.js'
 import type { ClaudeClient } from './claude.js'
+import { PlanImageRejected, PlanStop, PLAN_STOPPED } from './plugins/chatgpt/pay.js'
+import { NO_OPENAI_KEY } from './providers/openai.js'
 
 const png = (w: number, h: number) => {
   const b = Buffer.alloc(33)
@@ -61,5 +63,37 @@ test('loop: an image 400 strips images from history, adds a notice and retries o
     assert.ok(!bodies.some((b) => b.kind === 'error'))
   } finally {
     cleanup()
+  }
+})
+
+test('loop: a plan image rejection strips the images and the retry succeeds', async () => {
+  const fake = new FakeClaude([[text('ok')]])
+  let thrown = false
+  const claude: ClaudeClient = { review: fake.review.bind(fake), async stream(req, h) { if (!thrown) { thrown = true; throw new PlanImageRejected() } return fake.stream(req, h) } }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'look', images: [{ mediaType: 'image/png', dataBase64: png(100, 100).toString('base64') }] })
+    await ctx.loop.idle(main.id)
+    const bodies = ctx.tx.page(main.id).map((e) => e.body)
+    assert.ok(bodies.some((b) => b.kind === 'assistant_text'))
+    assert.ok(!bodies.some((b) => b.kind === 'error'))
+  } finally { cleanup() }
+})
+
+test('loop: an owner-readable stop reaches the error entry with its own text, raw errors stay hidden', async () => {
+  for (const [err, message, code] of [
+    [new PlanStop(NO_OPENAI_KEY, 'config'), NO_OPENAI_KEY, 'config'],
+    [new PlanStop(PLAN_STOPPED), PLAN_STOPPED, 'plan_limit'],
+    [new Error('socket 10.0.0.1 exploded'), 'Something went wrong; try again', 'internal'],
+  ] as const) {
+    const { ctx, cleanup } = makeCtx({ review: async () => ({}), stream: async () => { throw err } } as ClaudeClient)
+    try {
+      const main = ctx.agents.ensureMain()
+      await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'hi' })
+      await ctx.loop.idle(main.id)
+      const e = ctx.tx.page(main.id).map((x) => x.body).find((b) => b.kind === 'error')
+      assert.deepEqual(e && { message: e.message, code: e.code }, { message, code })
+    } finally { cleanup() }
   }
 })

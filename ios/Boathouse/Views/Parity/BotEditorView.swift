@@ -2,7 +2,7 @@ import BoathouseKit
 import PhotosUI
 import SwiftUI
 
-/// Read-only Bot card. Changes go through chat with the Bot.
+/// Bot details and settings.
 struct BotEditorView: View {
     @Environment(AppState.self) private var state
     let id: String
@@ -12,6 +12,7 @@ struct BotEditorView: View {
     @State private var busy = false
     @State private var archetype = "generalist"
     @State private var photoItem: PhotosPickerItem?
+    @State private var confirmAct = false
 
     private var agent: Agent? { state.agent(id) }
     private var runningWorkers: [TaskItem] { workerTasks.filter { ($0.status == "running" || $0.canRetry) && $0.kind != "subagent" } }
@@ -36,9 +37,15 @@ struct BotEditorView: View {
                             }
                         }
                     }
-                    Section("Routines") {
-                        if agentRoutines.isEmpty { Text("No routines yet").font(.footnote).foregroundStyle(Theme.text3) }
-                        ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                    if !agentRoutines.isEmpty {
+                        Section("Routines") {
+                            ForEach(agentRoutines) { r in RoutineCard(routine: r) }
+                        }
+                    }
+                    Section("Permissions") {
+                        Picker("Permission level", selection: Binding(get: { PermissionSteps.chatStep(agent, global: state.autonomy) }, set: setPermission)) {
+                            ForEach(PermissionSteps.steps, id: \.id) { Text($0.label).tag($0.id) }
+                        }
                     }
                     lookSection(agent)
                 }
@@ -47,6 +54,9 @@ struct BotEditorView: View {
             }
         }
         .parityChrome(agent?.name ?? "Bot")
+        .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
+            Button("Turn on", role: .destructive) { applyPermission("act") }
+        } message: { Text(PermissionSteps.actConfirmationCopy) }
         .task(id: id) {
             async let t = state.api?.tasks(agentId: id)
             async let r = state.api?.routines(agentId: id)
@@ -66,7 +76,7 @@ struct BotEditorView: View {
     @ViewBuilder private func lookSection(_ agent: Agent) -> some View {
         if agent.isMain != true {
             Section("Look") {
-                HStack { Spacer(); BotAvatar(agent: preview(agent), size: 96); Spacer() }
+                HStack { Spacer(); BotCrewmate(agent: preview(agent), size: 96); Spacer() }
                 HStack {
                     Picker("Archetype", selection: $archetype) { ForEach(AvatarSpec.archetypes, id: \.id) { Text($0.label).tag($0.id) } }.pickerStyle(.menu)
                     Button("Apply") { Task { await applyArchetype() } }.buttonStyle(.bordered).disabled(busy)
@@ -118,6 +128,16 @@ struct BotEditorView: View {
     private func applyArchetype(_ id: String? = nil) async {
         busy = true; defer { busy = false }
         if let u = try? await state.api?.applyArchetype(self.id, id ?? archetype) { state.applyAgent(u); look = u.avatar ?? look }
+    }
+
+    private func setPermission(_ step: String) {
+        guard let agent else { return }
+        if PermissionSteps.needsActConfirmation(from: PermissionSteps.chatStep(agent, global: state.autonomy), to: step) { confirmAct = true; return }
+        applyPermission(step)
+    }
+
+    private func applyPermission(_ step: String) {
+        Task { await state.rowAction { _ = try await $0.updateAgent(id, PermissionSteps.patch(step)); return nil } }
     }
 
     /// The Bot as it will look with the unsaved picks.

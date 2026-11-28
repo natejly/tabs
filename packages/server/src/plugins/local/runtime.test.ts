@@ -1,15 +1,22 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import { test } from 'node:test'
-import { triage } from '../../decisions.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { setRuntimeForTest } from './index.js'
-import { classify8080, completionRows, detectRuntime, localQuickReady, pickRuntime, quickModelCached, resetQuickModelMemo, type RuntimeRow } from './runtime.js'
+import { localEmbedCold, setRuntimeForTest } from './index.js'
+import { setLlamaPath } from '../retrieval/llama.js'
+import { classify8080, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
+
+test('pickRuntime prefers llama for embeddings unless the owner picked another usable runtime', () => {
+  const rows = [row('ollama', { running: true }), row('llama', { installed: true })]
+  assert.equal(pickRuntime(rows, undefined, 'embeddings'), 'llama')
+  assert.equal(pickRuntime(rows, 'auto', 'embeddings'), 'llama')
+  assert.equal(pickRuntime(rows, 'ollama', 'embeddings'), 'ollama')
+  assert.equal(pickRuntime(rows, undefined, 'logprobs'), 'ollama')
+  assert.equal(pickRuntime(rows), 'ollama')
+  assert.equal(pickRuntime([row('ollama', { running: true }), row('llama')], undefined, 'embeddings'), 'ollama')
+})
 
 test('pickRuntime keeps the owner choice, else the first runtime that can do the job', () => {
   const rows = [row('ollama', { installed: true, running: true }), row('llama', { installed: true }), row('lmstudio')]
@@ -44,40 +51,23 @@ const rt = (logprobs?: LocalRuntime['logprobs']): LocalRuntime => ({
   ...(logprobs ? { logprobs } : {}),
 })
 
-test('quick check uses the active runtime and falls back when it cannot answer', async () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  ctx.settings.put({ quickChecks: { enabled: true, model: 'local:qwen3-1.7b' } })
-  try {
-    setRuntimeForTest(ctx, rt(async () => [{ token: 'yes', logprob: -0.01 }, { token: 'no', logprob: -4 }]))
-    const p = await triage(ctx, 'Is it fine?', 'hello')
-    assert.ok(p !== null && p > 0.9)
-    setRuntimeForTest(ctx, rt(async () => { throw new Error('runtime down') }))
-    assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)
-    setRuntimeForTest(ctx, rt())
-    assert.equal(await triage(ctx, 'Is it fine?', 'hello'), null)
-  } finally { setRuntimeForTest(ctx, undefined); cleanup() }
-})
-
-test('llama quick checks: build gate is a real build number, /completion rows parse in old and new shapes', async () => {
+test('llama quick checks: build gate is a real build number', () => {
   assert.equal(localQuickReady('11146'), true)
   assert.equal(localQuickReady(''), false)
-  const reply = (c: unknown) => (async () => new Response(JSON.stringify({ completion_probabilities: [c] }))) as typeof fetch
-  const old = await completionRows('http://x', 'p', 2, reply({ probs: [{ tok_str: 'yes', prob: 0.9 }] }))
-  const cur = await completionRows('http://x', 'p', 2, reply({ token: 'yes', logprob: -0.1, top_logprobs: [{ token: 'yes', logprob: -0.1 }, { token: 'no', logprob: -3 }] }))
-  assert.equal(old[0]!.token, 'yes')
-  assert.deepEqual(cur.map((r) => r.token), ['yes', 'no'])
 })
 
-test('quickModelCached looks in the llama.cpp cache dir only', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'llc-'))
-  const prev = process.env.LLAMA_CACHE
-  process.env.LLAMA_CACHE = dir
+test('embeddings ignore the dynamic slot default: unpicked + ollama running + llama installed -> llama', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setLlamaPath('/bin/true')
+  setCachedStatus('ollama', { installed: true, running: true })
   try {
-    assert.equal(quickModelCached('local:qwen3-1.7b'), false)
-    fs.writeFileSync(path.join(dir, 'ggml-org_Qwen3-1.7B-GGUF_Qwen3-1.7B-Q8_0.gguf'), '')
-    assert.equal(quickModelCached('local:qwen3-1.7b'), false) // memoized for 5 s
-    resetQuickModelMemo()
-    assert.equal(quickModelCached('local:qwen3-1.7b'), true)
-    assert.equal(quickModelCached('local:gemma-3-1b'), false)
-  } finally { if (prev === undefined) delete process.env.LLAMA_CACHE; else process.env.LLAMA_CACHE = prev; fs.rmSync(dir, { recursive: true, force: true }) }
+    assert.equal(ctx.slots.chosen('local-runtime'), 'ollama') // the dynamic default that used to pass for an owner pick
+    assert.equal(localEmbedCold(ctx), true) // llama picked, its embed server is not up
+    ctx.settings.put({ capabilities: { 'local-runtime': 'ollama' } }, 'owner')
+    assert.equal(localEmbedCold(ctx), false) // an explicit pick still wins
+  } finally {
+    setLlamaPath(undefined)
+    setCachedStatus('ollama', { installed: false, running: false })
+    cleanup()
+  }
 })

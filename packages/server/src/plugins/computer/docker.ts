@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import path from 'node:path'
 import type { BoxState } from '@boathouse/protocol'
@@ -139,8 +140,8 @@ function namedCli(bin: string, missing: string): DockerFn {
   })
 }
 
-export const dockerCli = namedCli('docker', 'Docker is not installed. Open Settings › General › Setup to set up Bot computers.')
-export const containerCli = namedCli('container', 'Apple containers are not installed. Open Settings › General › Setup to set up Bot computers.')
+export const dockerCli = namedCli('docker', `Docker is not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
+export const containerCli = namedCli('container', `Apple containers are not installed. Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`)
 
 /** H9: container hardening flags. The only host mounts are the folders plugins ask for (`boxMounts`: the Bot's files folder), and no env passthrough (no -e). */
 export const HARDENING_FLAGS = [
@@ -500,7 +501,7 @@ export function createDockerBox(image: string, o: { /** Stop a box nothing has u
     exec,
     spawn: spawnProc,
     readFile: async (a, p, ro) => {
-      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', deny(a, 'readFile', p)], undefined, ro?.signal)
+      const out = await mustRun(a, ['head', '-c', String(READ_MAX + 1), '--', normBox(deny(a, 'readFile', p))], undefined, ro?.signal)
       const buf = Buffer.from(out, 'utf8')
       return buf.length > READ_MAX ? `${buf.subarray(0, READ_MAX).toString('utf8')}\n[truncated: only the first ${READ_MAX / 1_048_576} MB of this file is shown]` : out
     },

@@ -29,12 +29,14 @@ export const WHOLE = [
 ]
 
 /** Known secret values and secret shapes hidden. Leaves paths and ids alone (transcript use). */
+/** `scheme://user:pass@host` of any scheme (https, postgres, redis, mongodb+srv, jdbc:mysql, ...). Same shape as the https-only rule it replaced (unbounded user and password, so a long username or a JWT password is covered); the scheme is bounded, so a hostile line costs little. Mirrored in clients/browser-extension/redact.js and ios BoathouseKit Redact.swift (redact.fixtures.json holds the shared cases). */
+export const URL_CREDS = /\b([a-z][a-z0-9+.-]{0,19}:\/\/)[^\s/:@]+:[^\s/@]+@/gi
 export function redactSecrets(text: string): string {
   let out = text
   for (const v of KNOWN) out = out.split(v).join(HIDDEN)
   for (const re of WHOLE) out = out.replace(re, HIDDEN)
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g, `$1${HIDDEN}`)
-  out = out.replace(/(https?:\/\/)[^\s/:@]+:[^\s/@]+@/g, `$1${HIDDEN}@`)
+  out = out.replace(URL_CREDS, `$1${HIDDEN}@`)
   out = out.replace(/([?&](?:key|k|token|access_token|api_key|apikey|sig|signature|code|client_secret)=)[^&\s"'#]{6,}/gi, `$1${HIDDEN}`)
   out = out.replace(/\b((?:aws_)?secret_access_key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{40}/gi, `$1${HIDDEN}`)
   return out.replace(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']?)(?!\d+(?:\s|$))[^\s"']{8,}/gi, `$1${HIDDEN}`)

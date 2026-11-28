@@ -24,8 +24,8 @@ public enum Visibility {
             if !m.text.isEmpty && NoReply.strip(m.text).isEmpty { return false } // NO_REPLY
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
-            return w.type != "claude-code.session" && isDecisionWidget(w.type) // any other widget is a tool line
-        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine:
+            return isDecisionWidget(w.type) // any other widget is a tool line
+        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine, .crewEvent:
             return true
         case .taskEvent(let t):
             return t.event == "failed" // only so a retryable failure can offer Retry
@@ -77,8 +77,8 @@ public enum Visibility {
     }
 
     private static let decisionWidgets: Set<String> = [
-        "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff", "computer.delivered",
-        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.pick_repo", "claude-code.questions", "meetings.card", "ambition.plan",
+        "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff", "computer.delivered", "files.delivered",
+        "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.allow_repo", "claude-code.questions", "claude-code.session", "meetings.card",
     ]
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {
@@ -87,7 +87,7 @@ public enum Visibility {
 
     /// Send failures and a chat that will not load: one plain sentence, except a stopped turn (`surfaceError`).
     public static func surfaceError(_ raw: String) -> String {
-        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong. Try again."
+        raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("stopped") ? raw : "Something went wrong."
     }
 
     private static let technicalPattern = #"\n|\bat \S+ \(|\.[cm]?[jt]sx?:\d+|\b\w*error\s*[:(]|\banthropic error|\b[a-z]+_error\b|\bE(?:NOENT|ACCES|PERM|EXIST|ISDIR|NOTDIR|PIPE|CONN\w*|TIMEDOUT|NOTFOUND|AI_AGAIN)\b|\bUND_ERR_\w*|fetch failed|^something went wrong; try again$|unexpected token|cannot read propert|is not a function|\bundefined\b|sqlite|\b(?:http|status(?: code)?)\s*:?\s*\d{3}\b"#
@@ -97,7 +97,7 @@ public enum Visibility {
         let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
         let clean = raw.replacingOccurrences(of: #"^(Lost connection[^(\n]*) \([^\n]*\)(;[^\n]*)?$"#, with: "$1$2", options: .regularExpression) // drop the raw cause
         let technical = clean.hasPrefix("{") || clean.hasPrefix("[") || clean.count > 160 || clean.range(of: technicalPattern, options: [.regularExpression, .caseInsensitive]) != nil
-        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong. Try again." }
+        if technical || clean.isEmpty { NSLog("Hidden error: %@", Redact.redact(raw)); return "Something went wrong." }
         return Redact.redact(clean)
     }
 }

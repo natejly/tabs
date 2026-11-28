@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -104,7 +105,7 @@ const execute: ToolDef = {
   describe,
   callsTools: true,
   when: (ctx) => ctx.settings.get().loop.codeMode,
-  whenNot: 'Code mode is turned off in Settings › Agent loop (Dev mode)',
+  whenNot: 'Code mode is turned off in ' + SETTINGS_PATHS.agentLoop,
   properties: {
     code: S('TypeScript/JavaScript body (runs inside an async function: use await, return a value). No imports.'),
     description: S('One line: what this code does'),
@@ -135,6 +136,7 @@ const code: PluginManifest = {
   hot: [NAME],
   outbound: [],
   defaultEnabled: true,
+  coreSection: 'Code', // listed under Core in Settings; keeps its own per-Bot switch
   // Runs on This Mac by default (any Bot, no computer needed). Elsewhere only a ready sandbox slot (a Bot's computer, chosen per Bot) can run it: no way to run, no execute. Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
   status: (ctx) => {
     if (hostAvailable()) return { state: 'ready' }

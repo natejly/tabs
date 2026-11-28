@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows: General, Permissions (the desktop Privacy & Approvals page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
+/// The Settings pages the phone shows: General, Permissions (the desktop Approvals & privacy page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
 /// `desktopPages` and `devPages` mirror lib/nav.ts; packages/desktop/src/test/nav.test.ts fails when they drift.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case general, autonomy, logins, plugins
@@ -13,11 +13,29 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
         switch self { case .general: return "General"; case .autonomy: return "Permissions"; case .logins: return "Logins"; case .plugins: return "Plugins" }
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
-    public static let desktopPages = ["general", "appearance", "bots", "memory", "connections", "notifications", "privacy"]
+    public static let desktopPages = ["general", "models", "safety", "connections", "shortcuts", "advanced"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
-    public static let devPages = ["advanced/context", "advanced/loop", "advanced/computer", "advanced/engines", "advanced/voice", "advanced/server", "advanced/logs"]
-    /// Pages that must never appear on the phone: the Dev pages and every desktop page except the two it mirrors (General, Privacy & Approvals as Permissions).
-    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "privacy" }
+    public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/server"]
+    /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the two it mirrors (General, Safety as Permissions).
+    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "safety" }
+}
+
+/// The phone's Settings list: the desktop's five everyday pages in `desktopPages` order (Advanced is never on the phone). Which of them has a phone screen of its own is the view's call. Bots and Memory are on the Bot now, not in Settings.
+public enum SettingsIA {
+    public struct Entry: Equatable, Sendable { public let id: String, title: String, symbol: String, tint: UInt32 }
+    public static let entries: [Entry] = [
+        Entry(id: "general", title: "General", symbol: "slider.horizontal.3", tint: 0x9B9BB0),
+        Entry(id: "models", title: "Models", symbol: "diamond.fill", tint: 0x8E8CF8),
+        Entry(id: "safety", title: "Safety", symbol: "shield.fill", tint: 0xF38DC2),
+        Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
+    ]
+    /// On the Mac these live on each Bot (its editor), not in Settings. The phone has no Bot screen for them yet, so its Settings list keeps pointing at the existing Bots and Memory screens.
+    public static let phoneBotEntries: [Entry] = [
+        Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
+        Entry(id: "memory", title: "Memory", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
+    ]
+    /// The five desktop pages, then the Bot screens the phone still lists here.
+    public static let groups: [[Entry]] = [entries, phoneBotEntries]
 }
 
 // MARK: - Bot editor (general + proactivity)
@@ -132,39 +150,6 @@ public func exchangeStatusLabel(_ x: BotExchange, targetName: String) -> String 
     case "blocked": return note("Blocked")
     case "muted": return note("Muted")
     default: return x.status.capitalized
-    }
-}
-
-// MARK: - Inbox
-
-public enum InboxModel {
-    /// Same split as lib/inbox.ts `splitSections`: Needs you, Results, Files.
-    public static func sections(_ items: [InboxItem], agentId: String? = nil, showArchived: Bool = false) -> [(title: String, items: [InboxItem])] {
-        let list = items.filter { (showArchived || !$0.archived) && (agentId == nil || $0.agentId == agentId) }
-        let needs: Set<String> = ["approval", "question", "held"]
-        let all: [(title: String, items: [InboxItem])] = [
-            (title: "Needs you", items: list.filter { needs.contains($0.kind) }),
-            (title: "Results", items: list.filter { $0.kind == "result" || $0.kind == "info" }),
-            (title: "Files", items: list.filter { $0.kind == "file" }),
-        ]
-        return all.filter { !$0.items.isEmpty }
-    }
-
-    public enum ActionRoute: Equatable { case open(URL), call, hidden }
-    /// How iOS handles a server action: https `url` opens externally (never other schemes), `navigate` is desktop-only, else call it.
-    public static func route(_ a: InboxAction) -> ActionRoute {
-        if a.ownerOnly == true { return .hidden }
-        if let u = a.url { if let url = URL(string: u), url.scheme?.lowercased() == "https", url.host != nil { return .open(url) }; return .hidden }
-        return a.navigate != nil ? .hidden : .call
-    }
-
-    /// `chat/<agentId>?entry=<entryId>`
-    public static func chatTarget(_ href: String?) -> (agentId: String, entryId: String?)? {
-        guard let h = href, h.hasPrefix("chat/") else { return nil }
-        let rest = h.dropFirst(5)
-        let parts = rest.components(separatedBy: "?entry=")
-        guard let id = parts.first, !id.isEmpty else { return nil }
-        return (id, parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil)
     }
 }
 
@@ -316,14 +301,33 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var id: String { approvalId }
 }
 
-/// Trusted-domains list and voice-ack choices (`settings.trustedDomains`, `settings.voiceAckMs`).
-public enum AutonomyModel {
-    /// Autonomy levels, labels and descriptions as on desktop Settings > Autonomy (`LEVELS`).
-    public static let levels: [(id: String, label: String, desc: String)] = [
-        ("high", "High autonomy", "Acts on anything reversible and tells you after, with Undo."),
-        ("balanced", "Balanced", "A reviewer model checks writes and sends."),
-        ("careful", "Ask me first", "Asks before every write."),
+/// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch`. Plan is a separate toggle.
+public enum PermissionSteps {
+    public static let steps: [(id: String, label: String, autonomy: String, desc: String)] = [
+        ("ask", "Ask first", "careful", "Asks before every write or send."),
+        ("review", "Review, then act", "balanced", "A reviewer checks writes and sends."),
+        ("act", "Act on its own", "high", "Runs without asking, except sending as you, payments, force pushes and saved secrets."),
     ]
+    public static func step(ofAutonomy l: String) -> String { steps.first { $0.autonomy == l }?.id ?? "act" }
+    public static func label(_ id: String) -> String { steps.first { $0.id == id }?.label ?? id }
+    /// Act when Skip is on, else the chat's override, else the global level (`autoMode` never defines the step).
+    public static func chatStep(_ a: Agent?, global: String) -> String {
+        if a?.skipPermissions == true { return "act" }
+        if let l = a?.autonomy { return step(ofAutonomy: l) }
+        return step(ofAutonomy: global)
+    }
+    public static func next(_ id: String) -> String { steps[((steps.firstIndex { $0.id == id } ?? 0) + 1) % steps.count].id }
+    public static let actConfirmationCopy = "The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask."
+    public static func needsActConfirmation(from: String, to: String) -> Bool { from != "act" && to == "act" }
+    /// Agent patch for a chat step: the override plus the flags it drives (act = Skip behaviour, review = the Auto classifier).
+    public static func patch(_ id: String) -> AgentPatch {
+        AgentPatch(skipPermissions: id == "act", autoMode: id == "review", autonomy: steps.first { $0.id == id }?.autonomy)
+    }
+}
+
+public enum AutonomyModel {
+    /// Autonomy levels, labels and descriptions as on desktop Settings > Privacy (the permission scale, least autonomous first).
+    public static let levels: [(id: String, label: String, desc: String)] = PermissionSteps.steps.map { (id: $0.autonomy, label: $0.label, desc: $0.desc) }
     /// The level to show: "custom" when the owner set the switches by hand (`autonomyOverride`), else the stored level.
     public static func shown(_ settings: JSONValue) -> String {
         guard case .object(let o) = settings else { return "high" }
@@ -338,11 +342,6 @@ public enum AutonomyModel {
         let d = domain.trimmingCharacters(in: .whitespacesAndNewlines)
         return d.isEmpty || list.contains(where: { $0.caseInsensitiveCompare(d) == .orderedSame }) ? list : list + [d]
     }
-    /// Voice acknowledgement delay choices in ms; 0 is off. The server default is 1200.
-    public static let voiceAckChoices: [(ms: Int, label: String)] = [(0, "Off"), (800, "Short (0.8 s)"), (1200, "Default (1.2 s)"), (2000, "Long (2 s)")]
-    public static let voiceAckDefault = 1200
-    /// Nearest choice, so an odd value set on the Mac still selects something.
-    public static func nearestAck(_ ms: Int) -> Int { voiceAckChoices.min { abs($0.ms - ms) < abs($1.ms - ms) }!.ms }
 }
 
 public enum Fmt {
@@ -368,9 +367,6 @@ extension BoathouseAPI {
         let r: R = try await call("GET", "/api/exchanges", query: ["crewId": crewId, "agentId": agentId, "limit": String(limit)])
         return r.exchanges
     }
-    public func inboxRead(_ id: String, read: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/read", body: ["read": read]) }
-    public func inboxArchive(_ id: String, archived: Bool) async throws { let _: Empty = try await call("POST", "/api/inbox/\(id)/archive", body: ["archived": archived]) }
-    public func inboxDelete(_ id: String) async throws { let _: Empty = try await call("DELETE", "/api/inbox/\(id)") }
     public func apps() async throws -> [AppRow] { try await call("GET", "/api/apps") }
     public func skills() async throws -> [SkillRow] { try await call("GET", "/api/skills") }
     public func managedPlugins() async throws -> [AppRow] { try await call("GET", "/api/plugins/manage") }
@@ -384,12 +380,9 @@ extension BoathouseAPI {
     }
 }
 
-/// Pending approvals as the one source for the Inbox badge, the "Needs your OK" row mark and the app icon badge.
+/// Pending approvals as the one source for the "needs your OK" pill, the row mark and the app icon badge.
 public enum ApprovalBadge {
-    /// Pending approvals plus unread, unarchived non-approval inbox items (an approval's own inbox row is already in `pending`).
-    public static func count(pending: [PendingApproval], items: [InboxItem]) -> Int {
-        pending.count + items.filter { !$0.read && !$0.archived && $0.kind != "approval" }.count
-    }
+    public static func count(pending: [PendingApproval]) -> Int { pending.count }
     /// Bots with a pending approval.
     public static func botIds(_ pending: [PendingApproval]) -> Set<String> { Set(pending.map(\.botId)) }
 }

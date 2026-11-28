@@ -4,7 +4,7 @@ import type { Target } from '../../tools/types.js'
 import { errMsg } from '../../util.js'
 import { refusal } from '../agents/exchange.js'
 import { capabilities } from './concierge.js'
-import { roleOf } from './floor.js'
+import { roleOf } from './room.js'
 import { mentionedIds } from './mentions.js'
 
 
@@ -19,7 +19,7 @@ const SCHEMA = {
   required: ['id', 'confidence'],
   additionalProperties: false,
 }
-const SYSTEM = `You are the front door of Boathouse. Decide whether the owner's message should be handed to one of their other Bots, or answered by the main assistant itself.
+const SYSTEM = `You are the front door of Tabs. Decide whether the owner's message should be handed to one of their other Bots, or answered by the main assistant itself.
 You get each Bot's id, name, role, what it can use and the start of its instructions. Pick one Bot only when the message is clearly that Bot's job and the main assistant would do worse. Otherwise reply with id "none".
 Answer "none" for greetings, thanks, small talk, general questions and anything the main assistant can do itself. When unsure, answer "none".
 Reply with JSON {id, confidence} only; confidence is 0 to 1.
@@ -67,7 +67,7 @@ export async function pickBot(ctx: Ctx, bots: Agent[], text: string, signal?: Ab
  * then it hands the request to that Bot's own chat with message_bot (a normal visible turn there, marked "Delegated by" with a link back to this message; same card, exchange, audit row and approvals) and returns the answer as a note
  * for the main Bot to relay. The Bot keeps working in its chat if the wait ends first (Stop, timeout). Only owner-typed turns in the main chat reach here (`notes` skips agent, routine, task and heartbeat turns; children never run it); voice and attachments are not routed.
  */
-export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
+export async function routeNote(ctx: Ctx, main: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; messageId?: string; readOnly?: boolean }, timeoutMs = ROUTE_TIMEOUT_MS): Promise<{ text: string } | undefined> {
   const { t, signal } = m
   if (!t || !signal || !main.isMain || t.tAgentId !== main.id || t.mSessionId !== t.tSessionId || m.voice || m.files) return undefined
   const t0 = Date.now()

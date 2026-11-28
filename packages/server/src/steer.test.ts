@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
 import type { Entry, EntryBody } from '@boathouse/protocol'
 import type { Block, Msg } from './claude.js'
 import { createApp } from './http.js'
@@ -20,8 +20,8 @@ const pendingApprovals = (ctx: Ctx, id: string) => bodies(ctx, id).filter((b) =>
 const CLOCK = /^\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M \w+\]$/
 const lastUserRaw = (req: { messages: Msg[] }) => req.messages.at(-1)!.content as Block[]
 // steered messages carry a clock block; tests below compare the rest
-const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && CLOCK.test((b as { text: string }).text)))
-const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}`
+const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text))))
+const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}\n\nIf it asks a question, answer it directly in your next message before continuing.`
 
 /** A claude whose first `n` calls wait on the returned release. */
 function slowClaude(script: ConstructorParameters<typeof FakeClaude>[0], holdCall = 0) {
@@ -183,7 +183,7 @@ test('steer: a busy turn takes the message after the running tool finishes, neve
     assert.equal(blocks[0].type, 'tool_result')
     assert.ok(!blocks[0].is_error && /ran: ls/.test(blocks[0].content!)) // the tool completed normally
     assert.deepEqual(blocks[1], { type: 'text', text: 'use /tmp instead' })
-    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && CLOCK.test((b as { text: string }).text))) // the steer is stamped
+    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text)))) // the steer is stamped
     const after = ctx.tx.get('s1')!.body
     assert.ok(after.kind === 'user_message' && !after.steering)
   } finally {
@@ -592,7 +592,7 @@ test('steer: steering neither adds nor clears taint', async () => {
 })
 
 test('skip permissions: a destructive Mac call runs with no card and is audited', async () => {
-  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm x' })], [text('done')]])
+  const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'rm -rf x' })], [text('done')]])
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   try {
@@ -669,14 +669,13 @@ test('steer: with only a worker card pending the message is not marked told (mai
   }
 })
 
-test('interrupt: stops running background workers, codex runs and isolated routine runs, and ends their parked cards', async () => {
+test('interrupt: stops running background workers and isolated routine runs, and ends their parked cards', async () => {
   const { claude, release } = slowClaude([[text('done')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const agent = ctx.agents.ensureMain()
     const other = ctx.agents.create({ name: 'Other' })
     const w = ctx.tasks.start(agent.id, 'subagent', 'work', undefined, { sessionId: agent.currentSessionId })
-    const cx = ctx.tasks.start(agent.id, 'cli', 'codex', undefined, { handle: 'codex:x' })
     const sh = ctx.tasks.start(agent.id, 'cli', 'shell', undefined, {})
     const ow = ctx.tasks.start(other.id, 'subagent', 'theirs', undefined, {})
     const worker: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: `sub:${w.task.id}` }
@@ -687,8 +686,6 @@ test('interrupt: stops running background workers, codex runs and isolated routi
     assert.equal(ctx.loop.interrupt(agent.id), true)
     release()
     assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
-    assert.equal(ctx.tasks.get(cx.task.id)!.status, 'cancelled')
-    assert.equal(cx.signal.aborted, true)
     assert.equal(ctx.tasks.get(sh.task.id)!.status, 'running') // shell jobs are not workers
     assert.equal(ctx.tasks.get(ow.task.id)!.status, 'running') // another Bot's worker
     assert.deepEqual(await pw, { ok: false, reason: 'Cancelled' })
@@ -699,17 +696,15 @@ test('interrupt: stops running background workers, codex runs and isolated routi
   }
 })
 
-test('deleting a Bot cancels its workers and codex runs', async () => {
+test('deleting a Bot cancels its workers', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     ctx.agents.ensureMain()
     const bot = ctx.agents.create({ name: 'Doomed' })
     const w = ctx.tasks.start(bot.id, 'subagent', 'work', undefined, {})
-    const cx = ctx.tasks.start(bot.id, 'cli', 'codex', undefined, { handle: 'codex:y' })
     const res = await createApp(ctx, 'tok').request(`/api/agents/${bot.id}`, { method: 'DELETE', headers: { authorization: 'Bearer tok' } })
     assert.equal(res.status, 200)
     assert.equal(w.signal.aborted, true)
-    assert.equal(cx.signal.aborted, true)
     assert.equal(ctx.tasks.get(w.task.id)!.status, 'cancelled')
   } finally {
     cleanup()
@@ -788,6 +783,44 @@ test('steer: Stop this reply during a tool round keeps the steered message queue
     assert.ok(JSON.stringify(lastUserRaw(claude.calls[1])).includes('also check b'))
     assert.ok(bodies(ctx, main.id).some((b) => b.kind === 'assistant_text' && b.text === 'answering s1'))
   } finally {
+    cleanup()
+  }
+})
+
+
+test('Stop that arrives before its send reaches the server: message kept, no turn, no reply; the next message runs normally', async () => {
+  const claude = new FakeClaude([[text('reply to second')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.interrupt(main.id, undefined, undefined, ['first']) // Stop names the in-flight send; no run exists yet
+    assert.deepEqual(await send(ctx, main.id, 'first', 'hello'), { dispatched: true, mode: 'queued' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 0)
+    assert.equal(ctx.tx.get('first')?.body.kind, 'user_message')
+    assert.equal(bodies(ctx, main.id).some((b) => b.kind === 'assistant_text'), false)
+    // keyed to the message id: the next message is not stopped
+    assert.deepEqual(await send(ctx, main.id, 'second', 'again'), { dispatched: true, mode: 'started' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a Stop naming a send that arrives after the TTL is forgotten: the late message runs normally', async () => {
+  const claude = new FakeClaude([[text('late reply')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  const real = Date.now()
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.interrupt(main.id, undefined, undefined, ['late'])
+    mock.method(Date, 'now', () => real + 61_000)
+    assert.deepEqual(await send(ctx, main.id, 'late', 'hello'), { dispatched: true, mode: 'started' })
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 1)
+  } finally {
+    mock.restoreAll()
     cleanup()
   }
 })

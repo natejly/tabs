@@ -1,7 +1,7 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
-import { Banner, Field, Modal } from '../../ui'
+import { Banner, Field, Modal, Button } from '../../ui'
 
 interface Review { tools: { name: string; description: string }[]; hash: string }
 
@@ -16,17 +16,17 @@ export function ConnectMcpDialog({ row, onClose, onDone }: { row: AppRow; onClos
   return (
     <Modal title={`Connect ${row.name}`} onClose={onClose} footer={
       <>
-        <button className="btn" onClick={onClose}>Cancel</button>
+        <Button onClick={onClose}>Cancel</Button>
         {review
-          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => run(async () => { await api.connectApp(row.id, { ...body, step: 'approve', hash: review.hash }); onDone() })}>Approve tools</button>
-          : <button className="btn primary" disabled={busy || (row.connectFirst?.auth === 'bearer' && !token.trim())} aria-busy={busy} onClick={() => run(async () => setReview((await api.connectApp(row.id, body)) as unknown as Review))}>Connect</button>}
+          ? <Button disabled={busy} loading={busy} onClick={() => run(async () => { await api.connectApp(row.id, { ...body, step: 'approve', hash: review.hash }); onDone() })} variant="primary">Approve tools</Button>
+          : <Button disabled={busy || (row.connectFirst?.auth === 'bearer' && !token.trim())} loading={busy} onClick={() => run(async () => setReview((await api.connectApp(row.id, body)) as unknown as Review))} variant="primary">Connect</Button>}
       </>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {row.connectFirst?.auth === 'bearer' && (
         <Field label="Bearer token">{(id) => <input id={id} className="input" type="password" autoComplete="off" value={token} disabled={!!review} onChange={(e) => setToken(e.target.value)} />}</Field>
       )}
-      {!review && <p className="hint desc">Boathouse will connect to the server and list its tools. Nothing is approved until you say so.</p>}
+      {!review && <p className="hint desc">Tabs will connect to the server and list its tools. Nothing is approved until you say so.</p>}
       {review && (
         <section aria-label="Tools">
           <p className="hint">This server offers {review.tools.length} tool{review.tools.length === 1 ? '' : 's'}. They are third-party code: read them, then approve. They are pinned, and you review any later change.</p>

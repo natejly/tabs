@@ -1,16 +1,13 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
-import http from 'node:http'
-import type { AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
-import { Server } from '@modelcontextprotocol/sdk/server/index.js'
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import type { Effort } from '@boathouse/protocol'
 import { ConfigError, safeProviderText, stallMs, type BetaMessage, type ClaudeClient, type Msg, type ReviewRequest, type StreamHandlers, type SystemBlock, type ToolParam, type TurnRequest } from '../../claude.js'
+import { contextWindow } from '../../context.js'
 import { log } from '../../log.js'
 import { ProviderError, safeJson, StreamStall } from '../../providers/wire.js'
 import type { Tokens } from '../../usage.js'
@@ -19,6 +16,7 @@ import { PAGE_KEEP } from '../../transcript.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import { assertSafeArgs } from '../claude-code/interactive.js'
 import { childEnv } from '../claude-code/term.js'
+import { errResult, park, startMcpHost, toMcp, type CallExtra, type CallParams, type McpHost, type McpResult } from './mcphost.js'
 
 // This file drives the owner's own `claude` CLI as a model. It must never run a Boathouse tool: a tool call from the CLI is only
 // parked until the agent loop (which owns the gate, taint, budget and audit) hands back a result for that exact tool_use id.
@@ -33,16 +31,16 @@ export interface CliDeps {
 
 const PREFIX = 'mcp__boathouse__'
 const PROMPT = 'boathouse_permission_filter'
-const SIGNED_OUT = 'Claude sign-in expired or missing. Run `claude auth login` in your terminal, then try again.'
+const SIGNED_OUT = 'Claude sign-in expired or missing. Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude, then try again.'
 const OFF = 'Turn on Claude plan in Settings → Models first.'
-/** Only chats the owner is sitting at. Everything else (routine, heartbeat, agent, voice, meetings, undefined) is refused. */
+/** Chats the owner is sitting at share one CLI process per session; everything else (routine, heartbeat, agent, voice...) gets its own so it never touches the owner's. */
 const ATTENDED = new Set<string>(['user', 'task', 'triage'])
+const keyOf = (req: { agentId?: string; sessionId?: string; source?: string }): string => `${req.agentId}\0${req.sessionId}${req.source && !ATTENDED.has(req.source) ? `\0${req.source}` : ''}`
 const MAX_LIVE = 4
 const MAX_POOL = 3
 const IDLE_MS = 10 * 60_000
 const OUTSTANDING_MS = 6 * 3_600_000
 const POOL_MS = 5 * 60_000
-const PROGRESS_MS = 25_000
 const REVIEW_MS = 120_000
 const RESULT_CAP = 8000
 /** The current turn's results and inputs are kept whole up to this (above the largest spill preset, 60k); SEED_CAP still bounds the whole write to stdin. */
@@ -86,9 +84,9 @@ export function cliEnv(): Record<string, string | undefined> {
 
 // ---------------------------------------------------------------- history helpers
 
-const sha = (s: string) => createHash('sha256').update(s).digest('hex')
-const blocksOf = (m: Msg): any[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as any[]))
-const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null')
+export const sha = (s: string) => createHash('sha256').update(s).digest('hex')
+export const blocksOf = (m: Msg): any[] => (typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content as any[]))
+export const canon = (v: unknown): string => (Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canon((v as Record<string, unknown>)[k])}`).join(',')}}` : JSON.stringify(v) ?? 'null')
 
 /** Fingerprint of a history: roles, text, tool_use id+name, tool_result ids. Result content, images and thinking are left out, so request-time pruning does not force a respawn. */
 export function fp(msgs: Msg[]): string {
@@ -106,9 +104,9 @@ export function fp(msgs: Msg[]): string {
 }
 
 /** The context tree tags every message it shows the model with `<m id="mN"/>`; that tag is not part of what was said. */
-const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
-const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
-const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
+export const isMark = (b: any): boolean => b.type === 'text' && /^<m id="[^"]*"\/>$/.test(b.text)
+export const resultText = (b: any): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x: any) => (x.type === 'text' ? x.text : x.type === 'image' ? '[image]' : '')).join('\n') : '')
+export const defang = (s: string): string => s.replace(/<(\/?)(prior_conversation|system-context)>/g, '‹$1$2›')
 
 /** Earlier conversation as one text block. Taint stays enforced by the loop's TurnState; this is only context for the model. */
 /** Continuation lines are indented, so no text (a tool result, a web page) can start a line that reads like `Owner:`. */
@@ -151,7 +149,7 @@ export function seedMedia(msgs: Msg[]): any[] {
   return keep.reverse().map(({ cache_control: _c, citations: _z, ...b }) => b)
 }
 
-function splitSystem(system: SystemBlock[]): { stable: string; volatile: string } {
+export function splitSystem(system: SystemBlock[]): { stable: string; volatile: string } {
   let last = -1
   system.forEach((b, i) => { if ((b as { cache_control?: unknown }).cache_control) last = i })
   const cut = last < 0 ? system.length : last + 1
@@ -160,17 +158,7 @@ function splitSystem(system: SystemBlock[]): { stable: string; volatile: string 
 }
 
 /** Tail content the CLI may be sent natively. */
-const native = (bs: any[]): any[] => bs.filter((b) => b.type === 'text' || b.type === 'image' || b.type === 'document').map(({ cache_control: _c, citations: _z, ...b }) => b)
-
-type McpPart = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
-interface McpResult { content: McpPart[]; isError?: boolean }
-const mcpParts = (c: unknown): McpPart[] => {
-  if (typeof c === 'string') return [{ type: 'text', text: c }]
-  if (!Array.isArray(c)) return []
-  return c.flatMap((b: any): McpPart[] => (b.type === 'text' ? [{ type: 'text', text: String(b.text ?? '') }] : b.type === 'image' && b.source?.type === 'base64' ? [{ type: 'image', data: b.source.data, mimeType: b.source.media_type }] : []))
-}
-const toMcp = (r: any, more: any[] = []): McpResult => ({ content: [...mcpParts(r.content), ...mcpParts(more)], ...(r.is_error ? { isError: true } : {}) })
-const errResult = (text: string): McpResult => ({ content: [{ type: 'text', text }], isError: true })
+export const native = (bs: any[]): any[] => bs.filter((b) => b.type === 'text' || b.type === 'image' || b.type === 'document').map(({ cache_control: _c, citations: _z, ...b }) => b)
 
 // ---------------------------------------------------------------- sessions
 
@@ -186,7 +174,7 @@ interface Session {
   /** Latest request's client tools (input_schema only); the MCP list reads this. */
   tools: ToolParam[]
   toolSig?: string
-  mcp?: { srv: Server; web: http.Server; port: number; token: string }
+  mcp?: McpHost
   emitted: Map<string, Emitted>
   results: Map<string, McpResult>
   parked: Map<string, (r: McpResult) => void>
@@ -210,7 +198,15 @@ interface Session {
   stallT?: ReturnType<typeof setTimeout>
   ttl?: ReturnType<typeof setTimeout>
   usedAt: number
+  /** Input tokens (fresh + cached) of the last request the CLI made, and of its first one: the growth since a respawn. */
+  lastIn?: number
+  baseIn?: number
+  /** Born from a compaction respawn: its first request sets `baseIn`. */
+  compacted?: boolean
 }
+
+/** The CLI keeps its own history that our pruning never reaches; past this share of the context window the next call respawns it from the server's pruned seed. */
+export const COMPACT_AT = 0.6
 
 const abortError = (): Error => Object.assign(new Error('The Claude CLI call was stopped'), { name: 'AbortError' })
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
@@ -219,7 +215,7 @@ const clientTools = (tools: ToolParam[]): ToolParam[] => tools.filter((t) => (t 
 const nameOf = (t: ToolParam): string => (t as { name: string }).name
 
 function limitText(i: any): string {
-  if (i?.isUsingOverage === true) return 'Your Claude plan is out and the CLI moved to paid extra usage, so Boathouse stopped. Nothing else was charged.'
+  if (i?.isUsingOverage === true) return 'Your Claude plan is out and the CLI moved to paid extra usage, so Tabs stopped. Nothing else was charged.'
   const t = Number(i?.resetsAt)
   const when = Number.isFinite(t) && t > 0 ? new Date(t < 1e12 ? t * 1000 : t).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : ''
   return `Claude plan limit reached${when ? `; it resets around ${when}` : ''}. Nothing else was charged.`
@@ -242,11 +238,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     s.dead = true
     clearTimeout(s.stallT)
     clearTimeout(s.ttl)
-    for (const done of [...s.parked.values()]) done(errResult('Boathouse stopped this call'))
-    const mcp = s.mcp
-    mcp?.web.close() // no new connections now; open ones get a moment to deliver the error results above
-    const c = setTimeout(() => { mcp?.web.closeAllConnections(); void mcp?.srv.close().catch(() => {}) }, 300)
-    c.unref()
+    for (const done of [...s.parked.values()]) done(errResult('Tabs stopped this call'))
+    s.mcp?.close() // open connections get a moment to deliver the error results above
     // sync: on shutdown the process can exit before the child's 'close' fires, which would leave the token in mcp.json behind
     try { fs.rmSync(s.dir, { recursive: true, force: true }) } catch { /* best effort */ }
     const proc = s.proc as ChildProcess | undefined
@@ -306,10 +299,10 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const ok = name.startsWith(PREFIX) && s.tools.some((t) => nameOf(t) === name.slice(PREFIX.length))
     const input = a?.input && typeof a.input === 'object' ? a.input : {}
     // Allow only means "this is one of Boathouse's tools"; the real decision is the loop's gate. No card is raised here and permissions are never widened.
-    return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Boathouse tools can be used here.' }) }] }
+    return { content: [{ type: 'text', text: JSON.stringify(ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: 'Only Tabs tools can be used here.' }) }] }
   }
 
-  async function call(s: Session, p: { name: string; arguments?: Record<string, unknown>; _meta?: Record<string, unknown> }, extra: { signal: AbortSignal; sendNotification(n: any): Promise<void> }): Promise<McpResult> {
+  async function call(s: Session, p: CallParams, extra: CallExtra): Promise<McpResult> {
     if (p.name === PROMPT) return prompt(s, p.arguments)
     const id = p._meta?.['claudecode/toolUseId']
     let e = typeof id === 'string' ? s.emitted.get(id) : undefined
@@ -317,49 +310,22 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     for (let n = 0; typeof id === 'string' && !e && n < 10; n++) { await sleep(50); e = s.emitted.get(id) }
     if (typeof id !== 'string' || !e || e.consumed || e.name !== p.name || e.input !== canon(p.arguments ?? {})) {
       log.warn('claude-plan', 'refused an MCP tool call', { tool: p.name })
-      return errResult('Not a tool call Boathouse issued.')
+      return errResult('Not a tool call Tabs issued.')
     }
     e.consumed = true
     const have = s.results.get(id)
     if (have) { s.results.delete(id); return have }
-    return new Promise<McpResult>((resolve) => {
-      const pt = p._meta?.progressToken
-      let n = 0
-      // keeps the HTTP call alive through a long approval card
-      const tick = pt === undefined ? undefined : setInterval(() => void extra.sendNotification({ method: 'notifications/progress', params: { progressToken: pt, progress: ++n } }).catch(() => {}), PROGRESS_MS)
-      tick?.unref()
-      const done = (r: McpResult) => { clearInterval(tick); extra.signal.removeEventListener('abort', onAbort); s.parked.delete(id); resolve(r) }
-      const onAbort = () => done(errResult('Call cancelled'))
-      extra.signal.addEventListener('abort', onAbort, { once: true })
-      s.parked.set(id, done)
-    })
+    return park(p, extra, (done) => { s.parked.set(id, done) }, () => s.parked.delete(id))
   }
 
   async function startMcp(s: Session): Promise<void> {
-    const token = randomBytes(32).toString('hex')
-    const want = createHash('sha256').update(token).digest()
-    const srv = new Server({ name: 'boathouse', version: '1.0.0' }, { capabilities: { tools: {} } })
-    srv.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: [
+    s.mcp = await startMcpHost({
+      list: () => [
         ...s.tools.map((t) => ({ name: nameOf(t), description: (t as { description?: string }).description ?? '', inputSchema: (t as { input_schema: any }).input_schema })),
-        { name: PROMPT, description: 'Permission filter for Boathouse tools.', inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } },
+        { name: PROMPT, description: 'Permission filter for Tabs tools.', inputSchema: { type: 'object' as const, properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } }, required: ['tool_name', 'input'] } },
       ],
-    }))
-    srv.setRequestHandler(CallToolRequestSchema, async (req, extra) => (await call(s, req.params as any, extra as any)) as any)
-    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() })
-    await srv.connect(transport)
-    let port = 0 // captured once: address() is null after close(), and a kept-alive connection can still deliver a request
-    const web = http.createServer((req, res) => {
-      const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')
-      const got = createHash('sha256').update(m?.[1] ?? '').digest()
-      if (req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end() // DNS rebinding
-      if (!m || !timingSafeEqual(got, want)) return void res.writeHead(401).end()
-      if (new URL(req.url ?? '/', 'http://x').pathname !== '/mcp') return void res.writeHead(404).end()
-      transport.handleRequest(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end() })
+      call: (p, extra) => call(s, p, extra),
     })
-    await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
-    port = (web.address() as AddressInfo).port
-    s.mcp = { srv, web, port, token }
   }
 
   // ---- stdout events
@@ -371,7 +337,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     if (ev.permissionMode !== 'default') return bad('the CLI is not in default permission mode')
     if (ev.apiKeySource !== 'none') return bad('the CLI would bill something other than your plan')
     const m = ev.mcp_servers
-    if (!Array.isArray(m) || m.length !== 1 || m[0]?.name !== 'boathouse' || m[0]?.status !== 'connected') return bad('the CLI did not connect only to Boathouse')
+    if (!Array.isArray(m) || m.length !== 1 || m[0]?.name !== 'boathouse' || m[0]?.status !== 'connected') return bad('the CLI did not connect only to Tabs')
     if (!empty(ev.slash_commands) || !empty(ev.skills)) return bad('the CLI has skills or commands enabled')
   }
 
@@ -384,7 +350,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const h = s.h
     switch (e?.type) {
       case 'message_start': {
-        if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Boathouse')) // e.g. it answered an unknown tool itself
+        if (!s.busy) return fail(s, new ProviderError('Claude plan', undefined, 'the Claude CLI went on without Tabs')) // e.g. it answered an unknown tool itself
         const u = e.message?.usage ?? {}
         s.msg = { id: typeof e.message?.id === 'string' ? e.message.id : undefined, blocks: new Map(), usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0 } }
         reportUsage(h, s.msg.usage)
@@ -451,6 +417,8 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
         }
         deps.onAuth(true)
         const u = m.usage
+        s.lastIn = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+        if (s.compacted) s.baseIn ??= s.lastIn
         settle(s, { message: { id: m.id ?? `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: s.reqModel, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0, server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } } } as unknown as BetaMessage })
         return
       }
@@ -583,7 +551,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     const model = req.model
     const { stable, volatile } = splitSystem(req.system)
     const rkey = `${model}\0${req.effort}\0${sha(stable)}`
-    const key = `${req.agentId}\0${req.sessionId}`
+    const key = keyOf(req)
 
     const stop = sticky.get(key)
     if (stop) { sticky.delete(key); throw stop }
@@ -615,6 +583,11 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       if (mode === 'turn') { await untilIdle(s, req.signal); if (s.dead) { mode = 'seed'; why = 'dead' } }
       if (mode === 'seed' && why === 'new') why = 'history'
     }
+    // Compact: any call boundary is safe, since a seed carries the pending tool results and the loop never re-runs a tool. A session already seeded big must grow 25% before it compacts again.
+    if (s && mode !== 'seed' && s.lastIn !== undefined && s.lastIn > COMPACT_AT * contextWindow(model) && s.lastIn > (s.baseIn ?? 0) * 1.25) {
+      log.info('claude-plan', 'compact', { tokens: s.lastIn, window: contextWindow(model), messages: msgs.length })
+      mode = 'seed'; why = 'compact'
+    }
     if (mode === 'seed') {
       toolsBefore = s?.tools.length
       if (s) drop(s)
@@ -629,6 +602,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       }
     }
     const live = s!
+    if (why === 'compact') live.compacted = true
     live.busy = true
     live.owned = !!req.signal
     live.h = h
@@ -677,14 +651,12 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     }
   }
 
-  const gate = (source: string | undefined): void => {
+  const gate = (): void => {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (!source || !ATTENDED.has(source)) throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
   }
 
   async function review(req: ReviewRequest): Promise<unknown> {
     if (!deps.enabled()) throw new ConfigError(OFF)
-    if (req.source === 'routine' || req.source === 'heartbeat') throw new ConfigError('The Claude plan backend only runs attended chats; pick an API-key model for background work.')
     req.paid = { billing: 'subscription' }
     const env = cliEnv()
     const w = work(req.system)
@@ -748,9 +720,9 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
   return {
     // toolChoice 'none' has no CLI flag; the loop's final-round note arrives in the tail and the model follows it.
     stream: async (req, h) => {
-      gate(req.source)
+      gate()
       req.paid = { billing: 'subscription' }
-      return lock(`${req.agentId}\0${req.sessionId}`, () => turn(req, h))
+      return lock(keyOf(req), () => turn(req, h))
     },
     review,
     prewarm,
@@ -762,7 +734,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       try { s.proc.stdin!.write(`${JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } })}\n`) } catch { s.interrupting = false; return false }
       return true
     },
-    runsUnattended: (_model, source) => deps.enabled() && ATTENDED.has(source), // must agree with gate()
+    runsUnattended: () => deps.enabled(), // must agree with gate()
     stopAll() {
       let n = 0
       for (const s of new Set([...sessions.values(), ...pool.values()])) {

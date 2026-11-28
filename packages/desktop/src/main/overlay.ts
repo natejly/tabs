@@ -3,7 +3,7 @@ import type { OverlaySettings, OverlayShortcutKey } from '@boathouse/protocol'
 import { join } from 'node:path'
 import { getOverlay } from './local-settings'
 import { keepBottomRight, OVERLAY_KEYS, overlayBounds, protectionFor } from './overlayLogic'
-import { createQuickShortcut } from './voice'
+import { createQuickShortcut } from './shortcuts'
 import { secureWindow, webPreferences } from './window'
 
 const EXPANDED = { width: 420, height: 440 }
@@ -39,7 +39,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
       webPreferences: webPreferences(),
     })
     w.setAlwaysOnTop(true, 'screen-saver')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) // without skip, Electron turns the whole app into a UIElement (no menu bar name, no Cmd+Tab)
     w.setContentProtection(protectionFor(getOverlay())) // opt-in only; default is visible to screen sharing
     secureWindow(w, '#/overlay')
     w.on('show', () => send('meetings:overlay:visible', true))
@@ -65,7 +65,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
   async function captureScreen() {
     const w = ensure()
     if (process.platform === 'darwin' && ['denied', 'restricted'].includes(systemPreferences.getMediaAccessStatus('screen')))
-      return { ok: false as const, reason: 'denied' as const, message: 'Screen Recording permission is needed to look at your screen. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then relaunch Boathouse.' }
+      return { ok: false as const, reason: 'denied' as const, message: 'Screen Recording permission is needed to look at your screen. Allow it in System Settings > Privacy & Security > Screen & System Audio Recording, then relaunch Tabs.' }
     const opacity = w.getOpacity()
     let thumb: Electron.NativeImage | undefined
     try {
@@ -77,7 +77,7 @@ export function createOverlay(deps: { getMain: () => BrowserWindow | null; showM
     } finally {
       if (!w.isDestroyed()) w.setOpacity(opacity)
     }
-    if (!thumb || thumb.isEmpty()) return { ok: false as const, reason: 'error' as const, message: 'Could not capture the screen. If you just granted Screen Recording, relaunch Boathouse.' }
+    if (!thumb || thumb.isEmpty()) return { ok: false as const, reason: 'error' as const, message: 'Could not capture the screen. If you just granted Screen Recording, relaunch Tabs.' }
     const img = thumb.getSize().width > 1568 ? thumb.resize({ width: 1568 }) : thumb
     return { ok: true as const, image: { mediaType: 'image/jpeg' as const, data: img.toJPEG(80).toString('base64') } }
   }

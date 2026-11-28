@@ -13,7 +13,7 @@ import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
 import { controlFor, NOTE_MAX } from './control.js'
 import { SCREEN } from './docker-display.js'
-import { browserFor } from './browser.js'
+import { boxBrowserFor as browserFor } from './browser.js'
 import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
@@ -127,6 +127,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
     const b = inputBody.parse(await c.req.json())
     const ctl = controlFor(ctx)
     if (!ctl.active(id)) throw new HttpError(409, 'Take control before typing or tapping')
+    ctl.touch(id)
     const d = sandboxFor(ctx, id).display
     if (!d || (await d.status(id)) !== 'ready') throw new HttpError(409, 'The screen is not on')
     // The phone must not inject keystrokes into a password field. The check is here, not only on the Bot's tool.
@@ -166,6 +167,7 @@ export function displayRoutes(app: Hono, ctx: Ctx): void {
         try {
           for (let i = 0; i < n; i++) {
             const s = await d.screenshot(id, { maxWidth: gap === FRAME_SLOW_MS ? 480 : 800 })
+            controlFor(ctx).touch(id)
             controller.enqueue(new Uint8Array(frameChunk(Buffer.from(s.jpegBase64, 'base64'))))
             if (i + 1 < n) await new Promise<void>((r) => { timer = setTimeout(r, gap) })
           }
@@ -213,18 +215,20 @@ export function displayUpgrades(ctx: Ctx) {
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       wss.handleUpgrade(req, socket, head, (ws) => {
         ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
-        void proxy(ctx, id, ws)
+        void proxy(ctx, id, ws, principal.kind === 'owner')
       })
     },
   }]
 }
 
-async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
+/** `canType`: raw keys and pointer events go through only for the owner. The HTTP input route checks for a focused password field; this stream cannot, so a device only watches. */
+async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Promise<void> {
   const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
   set.add(ws)
   ctx.audit.log('display_view', id, { agentId: id, open: true })
   const control = controlFor(ctx)
-  const filter = new RfbClientFilter(() => control.active(id))
+  const unpin = control.pin(id)
+  const filter = new RfbClientFilter(() => canType && control.active(id))
   const sb = sandboxFor(ctx, id)
   let stream: DisplayStream | undefined
   let idle: NodeJS.Timeout
@@ -241,6 +245,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket): Promise<void> {
   ws.once('close', () => {
     clearTimeout(idle)
     clearInterval(ping)
+    unpin()
     stream?.close()
     set.delete(ws)
     ctx.audit.log('display_view', id, { agentId: id, open: false })

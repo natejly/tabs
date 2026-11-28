@@ -1,8 +1,9 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
 import { formatSize, patchLineClass, reviewWarnings, summarizeDiff } from '../../lib/plugins'
-import { Banner, Modal, Switch } from '../../ui'
+import { Banner, Modal, Switch, Button } from '../../ui'
 import { AppIcon } from '../apps/AppIcon'
 
 function Hash({ value }: { value: string }) {
@@ -11,7 +12,7 @@ function Hash({ value }: { value: string }) {
   return (
     <div className="row gap wrap">
       <span className="mono pre-wrap grow" aria-label="SHA-256">{value}</span>
-      <button type="button" className="btn sm" onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
+      <Button type="button" onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
     </div>
   )
 }
@@ -49,8 +50,8 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
     <Modal
       size="lg" onClose={close} title={`${u && !upToDate ? 'Update' : 'Review'} ${p.name} ${p.version}`}
       footer={done !== null || upToDate
-        ? <button className="btn primary" onClick={close}>Done</button>
-        : <><button className="btn" onClick={close}>Cancel</button><button className="btn primary" disabled={busy} aria-busy={busy} onClick={install}>{u ? 'Update' : 'Install (off)'}</button></>}
+        ? <Button onClick={close} variant="primary">Done</Button>
+        : <><Button onClick={close}>Cancel</Button><Button disabled={busy} loading={busy} onClick={install} variant="primary">{u ? 'Update' : 'Install (off)'}</Button></>}
     >
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <div className="row gap">
@@ -66,8 +67,19 @@ export function ReviewDialog({ stage, onClose, onDone }: { stage: StageResponse;
       {done !== null && (
         <div className="card" role="status">
           <div className="row gap"><strong className="grow">Installed, currently {done ? 'on' : 'off'}.</strong><span className="hint">Turn on</span><Switch label={`Turn on ${p.name}`} checked={done} onChange={turn} /></div>
-          <span className="hint desc">Then choose which Bots use it in Settings &gt; Apps.</span>
+          <span className="hint desc">Then choose which Bots use it in {SETTINGS_PATHS.apps}.</span>
         </div>
+      )}
+      <div className="row gap wrap" aria-label="Signature">
+        <span className={`badge ${p.signature.state === 'signed' ? 'ok' : 'warn'}`}>{p.signature.state === 'signed' ? 'Signed by Tabs' : p.signature.state === 'invalid' ? 'Bad signature' : 'Unsigned'}</span>
+        {p.format === 'claude-code' && <span className="badge">Claude Code plugin</span>}
+        {p.signature.reason && <span className="hint">{p.signature.reason}</span>}
+      </div>
+      {p.skipped.length > 0 && (
+        <section className="stack gap" aria-label="Not loaded">
+          <h3 className="sec-title">Not loaded</h3>
+          <ul className="list">{p.skipped.map((s) => <li key={`${s.path}${s.reason}`}><div className="grow stack"><span className="mono pre-wrap">{s.path}</span><span className="hint">{s.reason}</span></div></li>)}</ul>
+        </section>
       )}
       {done === null && !upToDate && warnings.map((w) => <Banner key={w} kind="warn">{w}</Banner>)}
 

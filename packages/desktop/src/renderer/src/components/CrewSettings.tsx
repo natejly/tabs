@@ -2,14 +2,14 @@ import { MAX_CREW_INSTRUCTIONS, CREW_COLORS, type CrewColor } from '@boathouse/p
 import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Avatar, Combobox, Field, Modal } from '../ui'
+import { askConfirm, Avatar, Combobox, Field, Modal, Button } from '../ui'
 import { BotFiles } from './BotFiles'
 
 export const COLOR_LABEL: Record<CrewColor, string> = { blue: 'Blue', green: 'Green', amber: 'Amber', red: 'Red', violet: 'Violet', gray: 'Gray' }
 
 /** Crew settings: name, color, shared instructions, shared files, members. */
 export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
-  const { crews, setCrews, agents, refreshAgents } = useApp()
+  const { crews, setCrews, agents, refreshAgents, navigate, selectedId } = useApp()
   const crew = crews.crews.find((s) => s.id === id)
   const [name, setName] = useState(crew?.name ?? '')
   const [color, setColor] = useState<CrewColor>(crew?.color ?? 'blue')
@@ -29,19 +29,21 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
     setErr(null)
     try { await api.updateCrew(id, { name: name.trim(), color, instructions: text }); onClose() } catch (e2) { setErr(errText(e2)); setBusy(false) }
   }
+  // Ungroup: the crew's files move to the main Bot; every member and its chat stays as it was.
+  const remove = () => api.deleteCrew(id).then(() => { if (selectedId === id) navigate('chat'); return Promise.all([api.crews().then(setCrews), refreshAgents()]) }).then(onClose).catch((e2) => setErr(errText(e2)))
   const setMembers = (memberIds: string[]) => api.updateCrew(id, { memberIds })
     .then(() => Promise.all([api.crews().then(setCrews), refreshAgents()]))
     .catch((e2) => setErr(errText(e2)))
-
   return (
     <Modal title="Crew settings" size="lg" onClose={onClose} footer={
       <>
+        <Button type="button" onClick={() => void askConfirm({ title: `Delete ${crew.name}?`, confirmLabel: 'Delete crew', body: `This removes the crew, its chat and its routines. Its shared files move to the main Bot. The Bots in it stay, with their own chats. It can't be undone.`, danger: true }).then((ok) => { if (ok) void remove() })} variant="danger">Delete crew</Button>
         <span className="spacer" />
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="crew-settings" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>Save</button>
+        <Button type="button" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="crew-settings" disabled={busy || !name.trim()} loading={busy} variant="primary">Save</Button>
       </>
     }>
-      <form id="crew-settings" className="stack gap-4" onSubmit={save}>
+      <form id="crew-settings" className="stack gap-4 crew-settings-form" onSubmit={save}>
         <div className="row gap-3">
           <div className="grow"><Field label="Name">{(fid) => <input id={fid} required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}</Field></div>
           <Field label="Color">{(fid) => (
@@ -50,17 +52,6 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
             </select>
           )}</Field>
         </div>
-        <Field label="Instructions">{(fid) => (
-          <>
-            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
-              onChange={(e) => setText(e.target.value)} />
-            <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
-          </>
-        )}</Field>
-        <fieldset>
-          <legend>Files</legend>
-          <BotFiles section={crew} onOpen={onClose} />
-        </fieldset>
         <fieldset>
           <legend>Members</legend>
           {members.length === 0 ? <span className="hint">No Bots in this crew yet. Add one below.</span> : (
@@ -68,7 +59,7 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
               {members.map((a) => (
                 <li key={a.id} className="row gap">
                   <Avatar agent={a} size="sm" /><span className="truncate grow">{a.name}</span>
-                  <button type="button" className="btn sm ghost" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))}>Remove</button>
+                  <Button type="button" aria-label={`Remove ${a.name} from ${crew.name}`} onClick={() => void setMembers(crew.memberIds.filter((m) => m !== a.id))} variant="ghost" size="sm">Remove</Button>
                 </li>
               ))}
             </ul>
@@ -79,6 +70,17 @@ export function CrewSettings({ id, onClose }: { id: string; onClose(): void }) {
                 onChange={(l) => { const bid = byLabel.get(l); if (bid) void setMembers([...crew.memberIds, bid]) }} />
             )}</Field>
           )}
+        </fieldset>
+        <Field label="Instructions">{(fid) => (
+          <>
+            <textarea id={fid} rows={6} maxLength={MAX_CREW_INSTRUCTIONS} value={text} placeholder="A brief every Bot in this crew reads before it replies."
+              onChange={(e) => setText(e.target.value)} />
+            <span className="hint tnum crew-count" aria-live="polite">{text.length.toLocaleString()} / {MAX_CREW_INSTRUCTIONS.toLocaleString()}</span>
+          </>
+        )}</Field>
+        <fieldset>
+          <legend>Files</legend>
+          <BotFiles section={crew} onOpen={onClose} />
         </fieldset>
         {err && <div className="error-text" role="alert">{err}</div>}
       </form>

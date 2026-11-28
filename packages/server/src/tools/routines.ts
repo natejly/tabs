@@ -34,11 +34,12 @@ export const routineTools: ToolDef[] = [
   {
     name: 'routine_create',
     description:
-      'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done.',
+      'Create a routine. When it fires, the prompt is sent to you as a new message. Write the prompt as a complete instruction to your future self. Use cron (5-field) for recurring work, or trigger for a one-shot time, a webhook or an app event. Set until:true to keep watching until you report done. Call routine_list first so you do not create a duplicate; afterwards tell the owner when it next runs (the result gives the time).',
     properties: { name: S('Short name'), prompt: S('What to do each time (omit for a plain reminder)'), reminder: S('Plain reminder only: the exact message to send the owner when it fires, written now ("Time to look for jobs."). Nothing runs at fire time; no prompt needed.'), cron: S('Cron expression, e.g. "0 9 * * 1-5"'), trigger: TRIGGER, until: UNTIL, timezone: TZ },
     required: ['name'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => {
       const k = (i.trigger as { kind?: string } | undefined)?.kind ?? 'cron'
       return `Create routine "${i.name}" (${k === 'cron' ? (i.cron ?? (i.trigger as { cron?: string } | undefined)?.cron ?? 'cron') : `${k} trigger`})`
@@ -75,6 +76,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     present: presentRoutineUpdate,
     // ponytail: only pause/resume is cheap to reverse; other edits have no prior-state snapshot.
     undo: (i) => typeof i.paused === 'boolean' && Object.keys(i).every((k) => k === 'id' || k === 'paused') ? { label: i.paused ? 'Resume routine' : 'Pause routine', tool: 'routine_update', input: { id: i.id, paused: !i.paused } } : undefined,
@@ -108,6 +110,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     present: presentRoutineDelete,
     summary: (i) => `Delete routine ${i.id}`,
     undo: (i, output) => output === 'Deleted' && typeof i.id === 'string' ? { label: 'Restore routine', tool: 'routine_restore', input: { id: i.id } } : undefined,
@@ -127,6 +130,7 @@ export const routineTools: ToolDef[] = [
     required: ['id'],
     surface: 'automation_write',
     gateWhenTainted: true,
+    gateWhenChatTainted: true,
     summary: (i) => `Restore routine ${i.id}`,
     async run(i, c) {
       const id = str(i.id, 'id')
@@ -145,7 +149,7 @@ export const routineTools: ToolDef[] = [
     required: [],
     summary: () => 'List routines',
     async run(_i, c) {
-      const rs = c.ctx.scheduler.list(c.t.tAgentId)
+      const rs = c.ctx.scheduler.list(c.t.tAgentId).filter((r) => !r.internal)
       return rs.length
         ? rs.map((r) => `${r.id} | ${r.name} | ${label(r.trigger)}${r.until ? ' | watch' : ''} (${r.timezone}) | ${when(r)}`).join('\n')
         : 'No routines.'
@@ -164,6 +168,8 @@ export const routineReportTool: ToolDef = {
   summary: () => 'Report to the owner',
   async run(i, c) {
     if (!c.routine) throw new Error('routine_report only works inside a triggered routine run')
-    return c.ctx.triggers.report(c, { message: str(i.message, 'message').slice(0, 500), notify: i.notify === true, done: i.done === true })
+    // a routine fed by a plugin (the daily brief) writes a screenful, not a status line
+    const max = (c.ctx.scheduler.get(c.routine.id) as { feed?: string } | undefined)?.feed ? 2000 : 500
+    return c.ctx.triggers.report(c, { message: str(i.message, 'message').slice(0, max), notify: i.notify === true, done: i.done === true })
   },
 }

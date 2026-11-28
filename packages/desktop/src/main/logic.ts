@@ -3,7 +3,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { Transform } from 'node:stream'
 import { redact } from '@boathouse/protocol/redact'
 // Pure helpers (no electron imports) so they can be unit-tested.
-import type { Entry } from '@boathouse/protocol'
+import { CODE_NOTE_KINDS, type CodeNote, type Entry } from '@boathouse/protocol'
 import { shownError } from '../renderer/src/lib/visibility'
 
 export function statusLabel(s: { halted: boolean; pending: number }): string {
@@ -47,8 +47,6 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   const b = entry.body
   if (b.kind === 'approval' && b.status === 'pending')
     return { title: `${agentName} needs approval`, body: clip(b.intent ? `${b.title}: ${b.intent}` : b.presentation ? [b.presentation.title, b.presentation.summary ?? b.presentation.items?.[0]?.primary].filter(Boolean).join(': ') : `${b.title}: ${b.summary}`, 120), key: `${entry.entryId}:pending`, approvalId: b.approvalId }
-  if (b.kind === 'task_event' && b.event === 'failed')
-    return { title: `${agentName}: ${b.title} failed`, body: dev ? clip(b.result ?? b.title, 140) : "Didn't finish. Open the chat for details.", key: `${entry.entryId}:failed` }
   if (b.kind === 'task_event' && b.event === 'finished' && b.taskKind === 'subagent')
     return { title: `${agentName}: ${b.title} finished`, body: clip(b.result ?? 'Finished', 140), key: `${entry.entryId}:finished` }
   if (b.kind === 'assistant_text' && b.proactive?.source === 'task' && !b.held && !b.streaming)
@@ -60,18 +58,12 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
+export interface DeskNote { agentId: string; /** The thread (not a side turn) the entry is in; a click opens it, no session means the Main chat. */ sessionId?: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
 
 /** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
 export function handledKeys(entry: Entry): string[] {
   const b = entry.body
   return b.kind === 'approval' && b.status !== 'pending' ? [`${entry.entryId}:pending`] : []
-}
-
-/** Inbox ids are `<kind>:<entryId>` for entry-backed items (`result:`, `widget:`); read/archived/removed ones retire that entry's notifications. */
-export const inboxKeys = (id: string, known: Iterable<string>): string[] => {
-  const entryId = id.slice(id.indexOf(':') + 1)
-  return [...known].filter((k) => k.startsWith(`${entryId}:`))
 }
 
 /** Remembered keys survive restarts so an SSE replay never re-notifies. Bounded: oldest drop first. */
@@ -101,19 +93,30 @@ export function dropKeys<T extends { keys: Set<string> }>(groups: T[], dead: str
 const keysOf = (g: DeskNote[]): string[] => g.flatMap((x) => (x.key ? [x.key] : []))
 
 /** One notification per chat; several notes for the same Bot become a grouped one. Approvals are never grouped: each must be seen. `keys` are what the notification covers, so a handled item can close it. */
-export function groupNotes(notes: DeskNote[]): { agentId: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
+export function groupNotes(notes: DeskNote[]): { agentId: string; sessionId?: string; title: string; body: string; keys: string[]; approvalId?: string }[] {
   const groups = new Map<string, DeskNote[]>()
   for (const n of notes) if (!n.approvalId) groups.set(n.agentId, [...(groups.get(n.agentId) ?? []), n])
   return [
-    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
+    ...notes.filter((n) => n.approvalId).map((n) => ({ agentId: n.agentId, ...(n.sessionId ? { sessionId: n.sessionId } : {}), title: n.title, body: n.body, keys: keysOf([n]), approvalId: n.approvalId })),
     ...[...groups].map(([agentId, g]) => g.length === 1
-      ? { agentId, title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
-      : { agentId, title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
+      ? { agentId, ...(g[0]!.sessionId ? { sessionId: g[0]!.sessionId } : {}), title: g[0]!.title, body: g[0]!.body, keys: keysOf(g) }
+      : { agentId, ...(g.every((x) => x.sessionId === g[0]!.sessionId) && g[0]!.sessionId ? { sessionId: g[0]!.sessionId } : {}), title: `${g[0]!.agentName}: ${g.length} updates`, body: clip(g.map((x) => x.body).join('\n'), 180), keys: keysOf(g) }),
   ]
 }
 
-/** Where clicking a notification goes: the approval card itself, else the chat. */
-export const clickTarget = (n: { agentId: string; approvalId?: string }): string => (n.approvalId ? `inbox/approval:${n.approvalId}` : `chat:${n.agentId}`)
+/** A `codenote` frame, checked (it is shown on the lock screen): ids and kind must be the known shapes, the text one short line. Anything else is dropped. */
+export function validCodeNote(v: unknown): CodeNote | null {
+  const n = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  if (typeof n.sessionId !== 'string' || !n.sessionId || typeof n.agentId !== 'string' || !n.agentId || typeof n.text !== 'string' || !(CODE_NOTE_KINDS as readonly unknown[]).includes(n.kind)) return null
+  return { sessionId: n.sessionId, agentId: n.agentId, kind: n.kind as CodeNote['kind'], ...(typeof n.ask === 'string' ? { ask: n.ask as CodeNote['ask'] } : {}), ...(typeof n.approvalId === 'string' && n.approvalId.length <= 200 ? { approvalId: n.approvalId } : {}), title: typeof n.title === 'string' ? n.title : '', text: clip(redact(n.text.replace(/\s+/g, ' ').trim()), 140) }
+}
+/** A coding note becomes a system banner only when the owner is away and Settings › Notifications (`budget.ntfy`) has not switched banners off. */
+export const codeBanner = (enabled: boolean | undefined, how: 'native' | 'toast' | 'none'): boolean => enabled !== false && how === 'native'
+/** Clicking a coding note opens that session's tab (the renderer's `code:<bot>/<session>` target). */
+export const codeNoteTarget = (n: { agentId: string; sessionId: string }): string => `code:${n.agentId}/${n.sessionId}`
+
+/** Where clicking a notification goes: the chat that holds the card. */
+export const clickTarget = (n: { agentId: string }): string => `chat:${n.agentId}`
 
 /** Approvals notify unless the owner is already looking at that exact chat; everything else only while unfocused. */
 export function shouldNotify(o: { enabled?: boolean; approval: boolean; focused: boolean; visible: boolean; visibleChat: string | null; agentId: string }): boolean {
@@ -150,7 +153,7 @@ export function pidAlive(pid: number): boolean {
 
 /** Does a `ps -o command=` line look like our server? Dev: `node --import tsx src/main.ts`; packaged: an Electron utility (node service) helper running server.mjs. */
 export const isServerCommand = (cmd: string): boolean =>
-  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Boathouse/.test(cmd))
+  /(^|\s)src\/main\.ts\b/.test(cmd) || /server\.mjs|boathouse-server/.test(cmd) || (/utility-sub-type=node\.mojom\.NodeService/.test(cmd) && /Tabs|Boathouse/.test(cmd))
 
 /** Line-wise redacting Transform for child stdout/stderr -> log files. Partial lines wait for their newline; the rest flushes at end. */
 export function redactLines(): Transform {

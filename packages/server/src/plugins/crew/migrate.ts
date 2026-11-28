@@ -51,7 +51,7 @@ export function migrateCrews(ctx: Ctx): void {
       raw.del(a.id)
     } else if (a.sectionId !== undefined) {
       const { sectionId, ...rest } = a
-      raw.put({ ...rest, ...(a.homeCrewId ? {} : { homeCrewId: sectionId }) } as RawAgent)
+      raw.put(rest as RawAgent)
     }
   }
 
@@ -59,6 +59,21 @@ export function migrateCrews(ctx: Ctx): void {
   // Read from the table, not the file store: files may already live on disk (files' own migration reads either spelling, so the order of the two does not matter).
   const rows = ctx.store<BotFile>('files')
   for (const f of rows.list()) if ((f.ownerKind as string | undefined) === 'section') rows.put({ ...f, ownerKind: 'crew' })
+}
+
+/** Crews lose the floor-manager settings they once had (lead, style, rounds, participation). Idempotent: only a row that still carries one is rewritten. */
+export function dropFloorFields(ctx: Ctx): void {
+  for (const c of crews(ctx).list()) {
+    const { leadId, style, discussRounds, participation, ...rest } = c as Crew & Record<string, unknown>
+    if (leadId === undefined && style === undefined && discussRounds === undefined && participation === undefined) continue
+    crews(ctx).put(rest as Crew)
+  }
+  // A crew is only a room now: no Bot lives inside a crew's rail folder any more.
+  const bots = new Coll<Agent>(ctx.db, 'agents')
+  for (const a of bots.list()) {
+    const { homeCrewId, ...rest } = a as Agent & { homeCrewId?: string }
+    if (homeCrewId !== undefined) bots.put(rest as Agent)
+  }
 }
 
 /** Bots from before the Bench: last active = their newest message, else when they were made (so nothing starts out fresh by accident). */

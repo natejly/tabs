@@ -4,7 +4,7 @@ import type { Env } from './fixtures'
 const sizes = { small: { width: 900, height: 600 }, large: { width: 1600, height: 1000 } }
 const projects = (['small', 'large'] as const).flatMap((size) => (['light', 'dark'] as const).map((theme) => ({
   name: `${size}-${theme}`,
-  testIgnore: ['**/setup.spec.ts', '**/uireg.spec.ts', '**/smoke.spec.ts'],
+  testIgnore: ['**/uireg.spec.ts', '**/smoke.spec.ts'],
   use: { size: sizes[size], theme } satisfies Partial<Env>,
 })))
 /** The UI regression runs at the two sizes named in the brief, dark theme. The suite above already covers light and dark. */
@@ -26,5 +26,5 @@ export default defineConfig<Env>({
   timeout: 60_000,
   expect: { timeout: 7_000 },
   reporter: [['list']],
-  projects: [...projects, ...uireg, { name: 'smoke', testMatch: '**/smoke.spec.ts', use: { size: sizes.large, theme: 'dark' as const } satisfies Partial<Env> }, { name: 'setup', testMatch: '**/setup.spec.ts', timeout: 120_000 }],
+  projects: [...projects, ...uireg, { name: 'smoke', testMatch: '**/smoke.spec.ts', use: { size: sizes.large, theme: 'dark' as const } satisfies Partial<Env> }],
 })

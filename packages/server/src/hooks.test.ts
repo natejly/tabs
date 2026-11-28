@@ -228,8 +228,23 @@ test('retired profile plugin id is stripped from Bots once; rooms untouched', as
   const a = ctx.agents.ensureMain().id
   new Coll<import('@boathouse/protocol').Agent>(ctx.db, 'agents').put({ ...ctx.agents.get(a)!, plugins: ['core', 'memory', 'profile'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'ownerprofile', 'selfimprove', 'python'])
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'memory', 'files', 'code', 'ownerprofile', 'selfimprove', 'python'])
   cleanup()
+})
+
+// A test that fails before its cleanup() (or an app that skips shutdown) must not keep the process alive: cron jobs are unref'd like the tick.
+test('a booted ctx holds no ref\'d timer, so the process can exit without cleanup()', async () => {
+  const { ctx, cleanup } = mk()
+  try {
+    ctx.agents.ensureMain()
+    ctx.scheduler.create(ctx.agents.ensureMain().id, { name: 'cron', prompt: 'x', cron: '0 9 * * *' })
+    await recover(ctx)
+    assert.ok(ctx.scheduler.list().some((r) => r.trigger.kind === 'cron' && r.nextRunAt), 'a cron routine is armed')
+    // recover() starts short-lived probes that end by themselves; a cron job's 30 s timer would not.
+    const live = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout')
+    for (let i = 0; i < 100 && live().length; i++) await new Promise((r) => setTimeout(r, 100))
+    assert.deepEqual(live(), [])
+  } finally { cleanup() }
 })

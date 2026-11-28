@@ -85,8 +85,28 @@ test('E19: terminal input is refused while halted; resize stays', async () => {
   app.onError((e, c) => c.json({ error: e.message }, (e as { status?: number }).status as 409 ?? 500))
   const r = await post(app, '/api/coding/terminals/t1/input', { data: 'hi' })
   assert.equal(r.status, 409)
-  assert.match(await r.text(), /Boathouse is stopped/)
+  assert.match(await r.text(), /Tabs is stopped/)
   assert.equal((await post(app, '/api/coding/terminals/t1/resize', { cols: 44, rows: 30 })).status, 200)
   assert.deepEqual(sent, [])
   assert.deepEqual(sizes, ['44x30'])
+})
+
+test('co-input: owner terminal input is never held by who is sending to the session (no canWrite); a read-only view still refuses', async () => {
+  const ctx = { settings: { get: () => ({ halted: false }) } } as unknown as Ctx
+  const sent: string[] = []
+  termRegister(ctx, { id: 't9', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => true, write: (d) => sent.push(d) })
+  let ro = true
+  termRegister(ctx, { id: 't10', agentId: 'a1', cli: 'Claude Code', title: 'y', startedAt: 1, live: () => true, write: (d) => sent.push(`ro:${d}`), canWrite: () => !ro })
+  const app = new Hono()
+  app.use('*', async (c, next) => { (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind: 'owner' }); await next() })
+  app.onError((e, c) => c.json({ error: e.message }, (e as { status?: number }).status as 409 ?? 500))
+  termRoutes(app, ctx)
+  assert.equal((await post(app, '/api/coding/terminals/t9/input', { data: 'ls\r' })).status, 200)
+  assert.deepEqual(sent, ['ls\r'])
+  const r = await post(app, '/api/coding/terminals/t10/input', { data: 'x' })
+  assert.equal(r.status, 409)
+  assert.match(await r.text(), /read-only/)
+  ro = false
+  assert.equal((await post(app, '/api/coding/terminals/t10/input', { data: 'y' })).status, 200)
+  assert.deepEqual(sent, ['ls\r', 'ro:y'])
 })

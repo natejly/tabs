@@ -2,7 +2,7 @@ import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { Banner, Spinner } from '../ui'
+import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
@@ -26,13 +26,13 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const img = s.image
   const ready = rt.ok
   const off = s.enabled === false // Bot computers are off by default: one gray row, no runtime or image nagging
-  const rows: RowT[] = off ? [{ title: 'Bot computers (containers)', line: 'Off. Turn them on in Connections (Apps) to give a Bot its own Linux computer; the runtime and image are set up only then.', ok: false, action: { label: 'Open', run: async () => navigate('settings:connections') } }] : [
+  const rows: RowT[] = off ? [{ title: 'Bot computers', line: 'Off. Turn them on in Connections to give a Bot its own computer.', ok: false, action: { label: 'Open', run: async () => navigate('settings:connections') } }] : [
     { ...rt, ...(rtAct ? { action: { label: rtAct === 'start' ? 'Start' : s.install.label, run: act(rtAct) } } : {}) },
     img.state === 'building'
-      ? { title: 'Bot computer image', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
-      : img.state === 'ready' ? { title: 'Bot computer image', line: 'Ready', ok: true, action: { label: 'Rebuild', run: act('image') } }
-      : img.state === 'error' ? { title: 'Bot computer image', line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
-      : { title: 'Bot computer image', line: ready ? 'Not built yet' : 'Waiting for the container runtime', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
+      ? { title: 'Bot computer setup', line: 'Building… this takes a few minutes the first time', ok: false, busy: true, lines: img.lines, ...(img.step && img.steps ? { progress: { step: img.step, steps: img.steps } } : {}) }
+      : img.state === 'ready' ? { title: 'Bot computer setup', line: 'Ready', ok: true, action: { label: 'Rebuild', run: act('image') } }
+      : img.state === 'error' ? { title: 'Bot computer setup', line: errText(img.error ?? 'The build failed'), ok: false, bad: true, lines: img.lines, action: ready ? { label: 'Try again', run: act('image') } : undefined }
+      : { title: 'Bot computer setup', line: ready ? 'Not set up yet' : 'Waiting for the step above', ok: false, action: ready ? { label: 'Build', run: act('image') } : undefined },
   ]
   if (!compact) {
     // Pairing lives in one place, Connections > Devices; this row only reports it and links there.
@@ -61,7 +61,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
           <span className="item-title">{r.title}</span>
           <span className="hint">{r.busy && <Spinner label="Working" />} {r.line}</span>
         </div>
-        {r.action && <button className="btn sm" disabled={working || r.busy} aria-busy={working} onClick={() => void go()}>{r.action.label}</button>}
+        {r.action && <Button disabled={working || r.busy} loading={working} onClick={() => void go()} size="sm">{r.action.label}</Button>}
       </div>
       {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ width: `${Math.round((100 * r.progress.step) / r.progress.steps)}%` }} /></div>}
       {r.lines && r.lines.length > 0 && (

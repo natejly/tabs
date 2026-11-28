@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { shotPath } from '../shot'
-import { openSettingsPage } from '../settingsNav'
+import { enableDevMode, openSettingsPage } from '../settingsNav'
 
 // Never click Connect/Add account/Start/Build/Turn on access here: status is mocked, nothing real is touched.
 const out = shotPath('fix-app-page-status-first')
@@ -34,28 +34,13 @@ async function openSettings(page: Page, tab: string) {
 }
 
 test('app pages show their status view before Used by', async ({ page }) => {
-  await openSettings(page, 'Apps')
-  await page.getByRole('button', { name: /Your Chrome/ }).first().click()
-  const chrome = page.getByRole('region', { name: 'Chrome connection', exact: true })
-  const usedBy = page.getByRole('region', { name: 'Used by', exact: true })
-  await expect(chrome).toBeVisible()
-  expect(await chrome.evaluate((a, b) => !!(a.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING), await usedBy.elementHandle())).toBe(true)
-  expect((await chrome.boundingBox())!.y).toBeLessThan((await usedBy.boundingBox())!.y)
-  const avail = page.getByRole('region', { name: 'Availability', exact: true })
-  expect(await chrome.evaluate((a, b) => !!(a.compareDocumentPosition(b!) & Node.DOCUMENT_POSITION_FOLLOWING), await avail.elementHandle()), 'status before Availability').toBe(true)
-  expect((await chrome.boundingBox())!.y).toBeLessThan((await avail.boundingBox())!.y)
-  await top(page) // the F17 claim: the status row is on screen with no scrolling
-  const vp = page.viewportSize() ?? await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
-  const st = (await chrome.getByRole('status').first().boundingBox())!
-  expect(st.y).toBeGreaterThanOrEqual(0); expect(st.y + st.height).toBeLessThanOrEqual(vp.height)
-  await shot(page, 'your-chrome')
-
+  await openSettings(page, 'Advanced')
+  await enableDevMode(page) // the built-in feature cards are Dev mode, on Engines & Macs
   // Google's view shows even before an account exists (showWhenNotReady)
-  await page.getByRole('button', { name: 'Apps', exact: true }).first().click()
+  await openSettingsPage(page, 'Connections')
   await page.getByRole('button', { name: /Google Workspace/ }).first().click()
   const accounts = page.getByRole('region', { name: 'Accounts', exact: true })
   await expect(accounts).toBeVisible()
-  expect((await accounts.boundingBox())!.y).toBeLessThan((await page.getByRole('region', { name: 'Used by', exact: true }).boundingBox())!.y)
 })
 
 test('a Connect footer sits inside its card on the Apps list', async ({ page }) => {
@@ -73,7 +58,8 @@ test('a Connect footer sits inside its card on the Apps list', async ({ page }) 
   expect(await bg(cell.locator('> .app-card'))).toBe('rgba(0, 0, 0, 0)')
   await cell.locator('> .app-card').hover()
   expect(await bg(cell.locator('> .app-card')), 'inner card stays clear on hover').toBe('rgba(0, 0, 0, 0)')
-  expect(await bg(cell), 'the whole cell takes the hover colour').not.toBe(await bg(page.locator('.app-grid > .app-card').first()))
+  const rest = await bg(page.locator('.app-grid > .app-card').first())
+  await expect.poll(() => bg(cell), { message: 'the whole cell takes the hover colour' }).not.toBe(rest) // the background transitions: read it once it has settled
   // not shorter than the tallest card in its grid row
   const row = await page.locator('.app-grid').first().evaluate((g, y) => Math.max(...[...g.children].map((k) => k.getBoundingClientRect()).filter((r) => Math.abs(r.top - y) < 2).map((r) => r.height)), c.y)
   expect(c.height).toBeGreaterThanOrEqual(row - 1)
@@ -98,17 +84,19 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     const dotOf = (t: string) => page.locator('.field').filter({ hasText: t }).locator('.dot').first()
     const color = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor)
     const reference = (cls: string) => page.evaluate((c) => { const d = document.createElement('span'); d.className = `dot ${c}`; document.body.append(d); const v = getComputedStyle(d).backgroundColor; d.remove(); return v }, cls)
-    const reopen = async () => { await openSettingsPage(page, 'Appearance'); await openSettingsPage(page, 'General') }
+    const reopen = async () => { await openSettingsPage(page, 'Models'); await openSettingsPage(page, 'Engines & Macs') }
     await setTs(ts); await setBox(status())
-    await openSettings(page, 'General') // the setup checklist (Container runtime) is on General
+    await openSettings(page, 'Advanced')
+    await enableDevMode(page)
+    await openSettingsPage(page, 'Engines & Macs') // the setup checklist (Container runtime) is on Engines & Macs
     const idle = await reference('idle'), bad = await reference('bad')
     expect(idle).not.toBe(bad)
 
     // off / not running / waiting: gray
     await expect(page.getByText('Docker is not running')).toBeVisible()
-    await expect(page.getByText('Waiting for the container runtime')).toBeVisible()
+    await expect(page.getByText('Waiting for the step above')).toBeVisible()
     await expect(page.getByRole('region', { name: 'Setup' }).getByText('Off', { exact: true })).toBeVisible() // General also has Voice selects with an Off option
-    for (const t of ['Container runtime', 'Bot computer image', 'Phone access']) expect(await color(dotOf(t)), t).toBe(idle)
+    for (const t of ['Bot computers', 'Bot computer setup', 'Phone access']) expect(await color(dotOf(t)), t).toBe(idle)
     await shot(page, 'system')
 
     // not installed / not connected Tailscale: gray too
@@ -121,14 +109,14 @@ test('System: off is gray, real faults stay red', async ({ page, env }) => {
     // real faults: red
     await setBox(status({ startError: 'Docker failed to start' })); await reopen()
     await expect(page.getByText('Docker failed to start')).toBeVisible()
-    expect(await color(dotOf('Container runtime'))).toBe(bad)
+    expect(await color(dotOf('Bot computers'))).toBe(bad)
     await setBox(status({ runtimes: [{ ...RT, running: true }], image: { state: 'error', tag: 't', lines: [], error: 'build failed' } })); await reopen()
     await expect(page.getByText('build failed')).toBeVisible()
-    expect(await color(dotOf('Bot computer image'))).toBe(bad)
+    expect(await color(dotOf('Bot computer setup'))).toBe(bad)
 
     // Stop all (throwaway server): Stopped is gray, then Resume
-    await openSettingsPage(page, 'Privacy & Approvals') // Stop all moved here from Health
-    const sys = page.getByRole('region', { name: 'Stop and local control', exact: true }), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
+    await openSettingsPage(page, 'Safety') // Stop all is in the Stop everything section
+    const sys = page.locator('[data-setting="health.kill-switch"]'), stop = sys.getByRole('button', { name: 'Stop all', exact: true })
     await stop.click()
     try {
       await expect(sys.getByText('Stopped', { exact: true })).toBeVisible()

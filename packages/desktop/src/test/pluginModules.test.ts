@@ -5,7 +5,6 @@ import { test } from 'node:test'
 import { collectAppViews } from '../renderer/src/components/apps/viewsLib'
 import { pluginDesktops } from '../renderer/src/plugins/registry'
 import { renderers as coreNew } from '../renderer/src/plugins/core/widgets'
-import { renderers as botNew } from '../renderer/src/plugins/botintro/widgets'
 import { renderers as imNew } from '../renderer/src/plugins/imessage/widgets'
 import * as imMsgNew from '../renderer/src/plugins/imessage/messages'
 import * as devNew from '../renderer/src/plugins/devices/devices'
@@ -14,8 +13,8 @@ const R = path.join(import.meta.dirname, '../renderer/src')
 const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 const ids = (file: RegExp): string[] => fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true }).filter((d) => d.isDirectory() && fs.readdirSync(path.join(R, 'plugins', d.name)).some((f) => file.test(f))).map((d) => d.name).sort()
 
-const OLD_WIDGETS = ['ambition', 'botintro', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings', 'onboarding']
-const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'meetings', 'backup', 'briefings', 'chromectl']
+const OLD_WIDGETS = ['ambition', 'claude-code', 'computer', 'core', 'google', 'imessage', 'meetings']
+const OLD_APPS = ['vault', 'imessage', 'google', 'claude-code', 'codex-cli', 'cursor-engine', 'meetings', 'backup', 'briefings', 'boathouse-browser']
 
 test('every widget folder of the old registry has a plugins/<id>/widgets module', () => {
   const have = ids(/^widgets\.tsx?$/)
@@ -24,7 +23,7 @@ test('every widget folder of the old registry has a plugins/<id>/widgets module'
 
 test('old widget/lib shim files are gone and the plugin modules export values', () => {
   for (const f of ['widgets/core/index.tsx', 'widgets/botintro/index.tsx', 'widgets/imessage/index.ts', 'widgets/imessage/messages.tsx', 'lib/devices.ts']) assert.ok(!fs.existsSync(path.join(R, f)), f)
-  for (const r of [coreNew, botNew, imNew]) assert.ok(Object.keys(r).length > 0)
+  for (const r of [coreNew, imNew]) assert.ok(Object.keys(r).length > 0)
   for (const m of [devNew, imMsgNew]) assert.ok(Object.keys(m).length > 0)
 })
 
@@ -33,21 +32,20 @@ test('app views: app.tsx present for exactly the old keys, notReady flags match,
   const fake = Object.fromEntries(ids(/^app\.tsx$/).map((id) => [`../../plugins/${id}/app.tsx`, { appView: (() => null) as never, showWhenNotReady: /showWhenNotReady = true/.test(read(`plugins/${id}/app.tsx`)) || undefined }]))
   const { views, whenNotReady } = collectAppViews(fake)
   assert.deepEqual(Object.keys(views).sort(), [...OLD_APPS].sort())
-  assert.deepEqual([...whenNotReady].sort(), ['backup', 'google'])
+  assert.deepEqual([...whenNotReady].sort(), ['backup', 'codex-cli', 'cursor-engine', 'google'])
 })
 
 test('desktop descriptors keep their registration order', () => {
-  assert.deepEqual(pluginDesktops.map((d) => d.id), ['voice', 'meetings', 'notch', 'dictation', 'chromeimport', 'commands', 'coding', 'avatar'])
+  assert.deepEqual(pluginDesktops.map((d) => d.id), ['meetings', 'notch', 'chromeimport', 'coding', 'avatar', 'steerplan', 'library'])
 })
 
 test('surfaces exist for exactly the old panel/settings owners', () => {
-  assert.deepEqual(ids(/^surfaces\.tsx$/), ['avatar', 'chromeimport', 'claude-plan', 'coding', 'commands', 'dictation', 'meetings', 'notch', 'voice'])
+  assert.deepEqual(ids(/^surfaces\.tsx$/), ['acp-engine', 'avatar', 'chromeimport', 'claude-code', 'claude-plan', 'codex-cli', 'coding', 'cursor-engine', 'library', 'meetings', 'notch', 'opencode', 'steerplan', 'waiting'])
   const s = (id: string) => read(`plugins/${id}/surfaces.tsx`)
-  assert.match(s('voice'), /host:[\s\S]*widget:[\s\S]*voice: VoiceSection, more: VoiceMore, engines: VoiceAdvanced/)
   assert.match(s('meetings'), /panels.*host: MeetingHost/)
   assert.match(s('notch'), /panels.*host: NotchHost[\s\S]*notch: NotchSettings/)
   assert.match(s('coding'), /panels.*host: CodeDockHost/)
-  assert.match(s('chromeimport'), /logins: ChromeLogins/)
+  assert.match(s('chromeimport'), /browser: BrowserSettings/)
   assert.match(s('claude-plan'), /plan: ClaudePlan/)
 })
 

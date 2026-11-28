@@ -42,7 +42,7 @@ test('persona hints at the guide skill; GET /api/guide serves the guide behind a
   const a = ctx.agents.ensureMain()
   const sys = (await buildSystem(ctx, a, buildSnapshot(ctx, a))).map((b) => b.text).join('\n')
   assert.match(sys, /read the boathouse-guide skill/)
-  assert.match(sys, /boathouse-guide: How Boathouse works/)
+  assert.match(sys, /boathouse-guide: How Tabs works/)
   const app = createApp(ctx, 'tok')
   assert.equal((await app.request('/api/guide')).status, 401)
   const r = (await (await app.request('/api/guide', { headers: { authorization: 'Bearer tok' } })).json()) as { content: string }

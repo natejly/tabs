@@ -1,7 +1,7 @@
 import type { PickedPackage, StageResponse } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
-import { Banner, Field, Modal } from '../../ui'
+import { Banner, Field, Modal, Button } from '../../ui'
 
 /** Stage whatever the owner picked: a link, or a folder or zip from this computer (read here, so a remote server can stage it too). */
 export async function stagePicked(p: PickedPackage): Promise<StageResponse> {
@@ -19,15 +19,15 @@ export function InstallDialog({ onClose, onStaged }: { onClose(): void; onStaged
   }
   const hashOk = !hash || /^[0-9a-f]{64}$/i.test(hash.trim())
   return (
-    <Modal title="Install a plugin" onClose={onClose} footer={<button className="btn" onClick={onClose}>Close</button>}>
+    <Modal title="Install a plugin" onClose={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <p className="hint">Packages hold text only: skills, remote MCP server addresses and guide text. Nothing runs on your computer, and you read everything before it is installed.</p>
       <Field label="Link to a package (.zip, https only)">{(id) => <input id={id} className="input" placeholder="https://example.com/plugin.zip" value={url} onChange={(e) => setUrl(e.target.value)} />}</Field>
       <Field label="Expected SHA-256 (optional)" error={hashOk ? null : 'A SHA-256 is 64 hex characters'}>{(id) => <input id={id} className="input mono" value={hash} onChange={(e) => setHash(e.target.value)} />}</Field>
-      <div><button className="btn primary" disabled={busy || !url.trim() || !hashOk} aria-busy={busy} onClick={() => run(() => api.stagePackage({ url: url.trim(), ...(hash.trim() ? { expectedSha256: hash.trim().toLowerCase() } : {}) }))}>Download and review</button></div>
+      <div><Button disabled={busy || !url.trim() || !hashOk} loading={busy} onClick={() => run(() => api.stagePackage({ url: url.trim(), ...(hash.trim() ? { expectedSha256: hash.trim().toLowerCase() } : {}) }))} variant="primary">Download and review</Button></div>
       <hr />
       <p className="hint">Or pick a folder or a zip from this computer.</p>
-      <div><button className="btn" disabled={busy} onClick={() => run(async () => { const p = await window.desktop.pickPackage(); return p ? stagePicked(p) : null })}>Choose folder or zip…</button></div>
+      <div><Button disabled={busy} onClick={() => run(async () => { const p = await window.desktop.pickPackage(); return p ? stagePicked(p) : null })}>Choose folder or zip…</Button></div>
     </Modal>
   )
 }

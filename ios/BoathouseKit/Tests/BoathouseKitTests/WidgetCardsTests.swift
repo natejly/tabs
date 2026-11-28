@@ -7,13 +7,25 @@ final class WidgetCardsTests: XCTestCase {
     /// Every widget type the desktop renders gets a real card on the phone, never raw JSON.
     func testEveryDesktopTypeHasACard() {
         let types = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                     "computer.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.pick_repo"]
+                     "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "claude-code.allow_repo"]
         for t in types {
             let m = WidgetCards.model(type: t, data: j(#"{"title":"T","role":"r","subject":"S"}"#), state: "active", fallback: "")
             XCTAssertNotNil(m, t)
             XCTAssertFalse(m!.title.contains("{"), t)
             XCTAssertFalse(m!.lines.joined().contains("{\""), t)
         }
+    }
+
+    /// One card for both the new type and the old one in stored transcripts; a new version shows `v2`, and a long list is capped.
+    func testDeliveredCardAliasVersionAndCap() {
+        let files = (1...7).map { #"{"id":"f\#($0)","name":"n\#($0).pdf","size":2048,"kind":"pdf","version":\#($0 == 1 ? 2 : 1)}"# }.joined(separator: ",")
+        for t in ["files.delivered", "computer.delivered"] {
+            let m = WidgetCards.model(type: t, data: j(#"{"files":["# + files + #"],"note":"runs/x/"}"#), state: "active", fallback: "")!
+            XCTAssertEqual(m.title, "Delivered"); XCTAssertEqual(m.chip, "7 files")
+            XCTAssertEqual(m.rows.count, 5); XCTAssertEqual(m.rows[0].detail, "v2 · 2 KB"); XCTAssertEqual(m.rows[1].detail, "2 KB")
+            XCTAssertEqual(m.lines, ["runs/x/", "+2 more"]); XCTAssertTrue(m.actions.isEmpty)
+        }
+        XCTAssertTrue(Visibility.isDecisionWidget("files.delivered"))
     }
 
     func testEventRsvpSendsResponse() {
@@ -48,9 +60,10 @@ final class WidgetCardsTests: XCTestCase {
 
     func testDraftSendAndPickRepo() {
         XCTAssertEqual(WidgetCards.model(type: "google.draft", data: j(#"{"to":["a@b.c"],"subject":"S","body":"B"}"#), state: "active", fallback: "")!.actions.map(\.action), ["send", "discard"])
-        let p = WidgetCards.model(type: "claude-code.pick_repo", data: j(#"{"brief":{"prompt":"fix it\nmore"},"choices":[{"path":"/r","label":"repo"}]}"#), state: "active", fallback: "")!
+        let p = WidgetCards.model(type: "claude-code.allow_repo", data: j(#"{"brief":{"prompt":"fix it\nmore"},"question":"Let Bot work in ~/r?"}"#), state: "active", fallback: "")!
+        XCTAssertEqual(p.title, "Let Bot work in ~/r?")
         XCTAssertEqual(p.lines, ["fix it"])
-        XCTAssertEqual(p.actions.first?.input, ["path": .string("/r")])
+        XCTAssertEqual(p.actions.map(\.action), ["allow", "decline"])
     }
 
     func testUnknownUsesTitleOrFallbackText() {
@@ -64,7 +77,7 @@ final class WidgetCardsTests: XCTestCase {
         XCTAssertEqual(m.chip, "Not verified")
         XCTAssertEqual(m.lines, ["Goal: ship it", "Approach: read logs", "Borrowed from: SRE", "Check: run tests", "Why: Finished without a check.", "Checked by: a tool run"])
         XCTAssertNil(WidgetCards.model(type: "ambition.plan", data: j(#"{"altitude":"a"}"#), state: "active", fallback: "")!.chip)
-        XCTAssertTrue(Visibility.isDecisionWidget("ambition.plan"))
+        XCTAssertFalse(Visibility.isDecisionWidget("ambition.plan")) // Dev mode only
         XCTAssertTrue(Visibility.isDecisionWidget("computer.delivered"))
     }
 
@@ -109,29 +122,7 @@ final class WidgetCardsTests: XCTestCase {
     }
 }
 
-final class VoiceThreadTests: XCTestCase {
-    func testTurnLines() throws {
-        let lines = [#"{"t":"Let me "}"#, #"{"t":"check."}"#, "", #"{"done":true,"said":"Let me check.","handoff":true,"end":false}"#].compactMap(VoiceTurnLine.parse)
-        XCTAssertEqual(lines.count, 3)
-        XCTAssertEqual(try VoiceTurnResult.fold(lines), VoiceTurnResult(said: "Let me check.", handoff: true, end: false))
-        XCTAssertThrowsError(try VoiceTurnResult.fold([.error("nope")]))
-        XCTAssertEqual(try VoiceTurnResult.fold([.delta("a"), .delta("b"), .done(said: nil, handoff: false, end: true)]), VoiceTurnResult(said: "ab", handoff: false, end: true))
-    }
-
-    func testThreadCapsAtFourTurns() {
-        var lines: [TalkLine] = []
-        for i in 0..<6 { lines.append(TalkLine(id: 2 * i, who: .user, text: "u\(i)")); lines.append(TalkLine(id: 2 * i + 1, who: .bot, text: "b\(i)")) }
-        let v = VoiceThread.visible(lines)
-        XCTAssertEqual(v.first?.text, "u2")
-        XCTAssertEqual(v.count, 8)
-        XCTAssertEqual(VoiceThread.visible(Array(lines.prefix(3))).count, 3)
-    }
-
-    func testSummaryDecodes() throws {
-        let s = try JSONDecoder().decode(VoiceSummary.self, from: Data(#"{"type":"summary","agentId":"a","text":"Done."}"#.utf8))
-        XCTAssertEqual(s.text, "Done.")
-    }
-
+final class QuestionsWidgetTests: XCTestCase {
     func testClaudeCodeQuestionsParseLikeCoreQuestions() {
         let d = try! JSONDecoder().decode(JSONValue.self, from: Data(#"{"title":"Claude Code: DB","sessionId":"s1","questions":[{"id":"q1","question":"Which?","options":[{"id":"o1","label":"A"},{"id":"o2","label":"B"}],"multi":false}]}"#.utf8))
         XCTAssertEqual(QuestionsWidget.parse(type: "claude-code.questions", data: d)?.questions.first?.options.count, 2)

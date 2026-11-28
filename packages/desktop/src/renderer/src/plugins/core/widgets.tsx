@@ -1,6 +1,11 @@
+import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
 import { useState, type FC } from 'react'
+import { api } from '../../api'
+import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { emit } from '../../lib/bus'
+import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Button, Checkbox } from '../../ui'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
   const d = raw ?? {}
@@ -14,7 +19,7 @@ const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
 
 /** Closes the card without answering (no turn; the Bot is told on its next one). */
 const Dismiss = ({ act }: Pick<WidgetProps, 'act'>) => (
-  <button type="button" className="btn sm ghost wg-dismiss" onClick={() => void act('dismiss')}>Dismiss</button>
+  <Button type="button" onClick={() => void act('dismiss')} variant="ghost" size="sm" className="wg-dismiss">Dismiss</Button>
 )
 
 const Choice: FC<WidgetProps> = ({ data, state, act }) => {
@@ -32,9 +37,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
           {multi ? (
             <Actions>
               {options.map((o) => (
-                <label key={o.id} className="wg-check check">
-                  <input type="checkbox" checked={picked.includes(o.id)} onChange={(e) => setPicked((p) => (e.target.checked ? [...p, o.id] : p.filter((x) => x !== o.id)))} /> {String(o.label)}
-                </label>
+                <Checkbox key={o.id} className="wg-check" checked={picked.includes(o.id)} onChange={(v) => setPicked((p) => (v ? [...p, o.id] : p.filter((x) => x !== o.id)))} label={<>{String(o.label)}</>} />
               ))}
             </Actions>
           ) : (
@@ -90,7 +93,7 @@ const Plan: FC<WidgetProps> = ({ data, state, note, act }) => {
       <Head d={data} />
       {data?.summary ? <Row>{String(data.summary)}</Row> : null}
       <ol className="wg-plan-steps">{shown.map((x, i) => <li key={i}>{x}</li>)}</ol>
-      {steps.length > COLLAPSE && <Actions><button type="button" className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show ${steps.length - COLLAPSE} more`}</button></Actions>}
+      {steps.length > COLLAPSE && <Actions><Button type="button" onClick={() => setAll(!all)} variant="ghost" size="sm">{all ? 'Show fewer' : `Show ${steps.length - COLLAPSE} more`}</Button></Actions>}
       {sec('Files', str(data?.files))}
       {sec('Risks', str(data?.risks))}
       {sec('Assumptions', str(data?.assumptions))}
@@ -157,4 +160,54 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
   )
 }
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'core.choice': Choice, 'core.confirm': Confirm, 'core.plan': Plan, 'core.questions': Questions }
+/** What a plugin posts with `ctx.inbox.publish`: a message in the Bot's chat, with its inline actions while it still waits on the owner. */
+const Notice: FC<WidgetProps> = ({ data, state, act }) => {
+  const navigate = useAppOptional()?.navigate // the widget gallery and tests render it without an app
+  const actions: { id: string; label: string; style?: string; ownerOnly?: boolean; url?: string; navigate?: string }[] = Array.isArray(data?.actions) ? data.actions : []
+  const items: { text: string; hint?: string; label?: string; navigate?: string }[] = Array.isArray(data?.items) ? data.items : []
+  const run = (a: (typeof actions)[number]) => (a.url ? void window.desktop.openExternal(a.url) : a.navigate ? navigate?.(a.navigate) : void act(a.ownerOnly ? 'act-owner' : 'act', { action: a.id }))
+  return (
+    <Card>
+      <Head d={data} />
+      {items.length > 0 && (
+        <ul className="wg-items">
+          {items.map((it, i) => (
+            <li key={i} className="wg-item">
+              <div className="wg-item-txt"><span>{String(it.text)}</span>{it.hint ? <span className="hint">{String(it.hint)}</span> : null}</div>
+              {it.navigate ? <Button type="button" size="sm" onClick={() => navigate?.(it.navigate!)}>{String(it.label ?? 'Open')}</Button> : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!items.length && data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <span className="wg-meta-line">{String(data.summary)}</span>}</Row> : null}
+      {data?.fix?.code === NEEDS_UNATTENDED_MODEL && <Row><BackgroundModelFix lead="" bare retry={data.fix.routineId ? () => api.runRoutine(String(data.fix.routineId)) : undefined} /></Row>}
+      {/* A link out of the app (navigate or url) needs no server call, so it stays after the notice settles; calling actions only while it waits. */}
+      {(() => {
+        const shown = actions.filter((a) => state === 'active' || a.navigate || a.url)
+        return shown.length > 0 ? <Actions>{shown.map((a) => <ActionButton key={a.id} primary={a.style === 'primary'} label={String(a.label)} onClick={() => run(a)} />)}</Actions> : null
+      })()}
+    </Card>
+  )
+}
+
+;(Notice as { alwaysEnabled?: boolean }).alwaysEnabled = true // its links work after it settles; its calling actions are hidden then
+
+/** The one Connect card (a Bot needs an app that is not connected): name, what is missing, one button. Connected: no button. */
+export const ConnectCard: FC<WidgetProps> = ({ data, state, act }) => {
+  const navigate = useAppOptional()?.navigate
+  const name = String(data?.name ?? 'This app')
+  const connected = data?.connected === true
+  const go = async () => {
+    if (data?.enable && !(await act('enable'))) return // turns the app on for this Bot first
+    navigate?.(`connect:${String(data?.pluginId ?? '')}`)
+  }
+  return (
+    <Card>
+      <Row><strong className="wg-title">{connected ? `${name} is connected` : `Connect ${name}`}</strong></Row>
+      {!connected && <Row><Meta>{String(data?.hint || `${name} needs connecting before a Bot can use it.`)}</Meta></Row>}
+      {!connected && state === 'active' && <Actions><ActionButton primary label={data?.enable ? 'Turn on and connect' : 'Connect'} onClick={() => void go()} /></Actions>}
+    </Card>
+  )
+}
+
+export const renderers: Record<string, FC<WidgetProps>> = { 'core.connect': ConnectCard, 'core.choice': Choice, 'core.confirm': Confirm, 'core.plan': Plan, 'core.questions': Questions, 'core.notice': Notice }

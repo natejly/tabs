@@ -1,31 +1,28 @@
+import { toggleFull } from '../stage'
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 
-test('fullscreen: back arrow returns to file list; X navigates to library', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const fullview = page.locator('.fullview')
-  await fullview.waitFor()
-  // Back arrow (←) is visible
-  await expect(fullview.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  // Close (X) button is visible
-  await expect(fullview.getByRole('button', { name: 'Close', exact: true })).toBeVisible()
-  // Esc triggers back (overlay closes, still on files page)
+// A file opens in a Stage tab; the top bar's full screen makes it fill the window. The header has no back arrow, no Close and no Expand (the tab and the top bar own those).
+const full = async (page: import('@playwright/test').Page) => {
+  const pane = await openLibraryFile(page, 'Bot 01', 'notes.md')
+  await toggleFull(page)
+  // A narrow window already gives the Stage the whole window: Full is not a state there (no data-full).
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(await page.locator('.chat-stage[data-narrow]').count() ? 0 : 1)
+  return pane
+}
+
+test('fullscreen: no back arrow, Close or Expand in the header; Esc leaves full screen', async ({ page }) => {
+  const pane = await full(page)
+  const head = pane.locator('.viewer-head')
+  await expect(head.getByRole('button', { name: /^(Back|Close|Expand|Restore)$/ })).toHaveCount(0)
+  await expect(head.getByRole('button', { name: 'More', exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(fullview).toBeHidden()
-  await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(pane.locator('.viewer-head')).toBeVisible() // the viewer stays in its tab
 })
 
-test('fullscreen: back button click closes overlay and stays on files page', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const fullview = page.locator('.fullview')
-  await fullview.waitFor()
-  await fullview.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(fullview).toBeHidden()
-  // Still on the files tree page
-  await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
+test('fullscreen: the tab × closes the viewer', async ({ page }) => {
+  const pane = await full(page)
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(pane).toHaveCount(0)
 })

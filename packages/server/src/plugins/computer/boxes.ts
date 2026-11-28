@@ -1,4 +1,5 @@
 /** Settings > Computer: per-Bot computer list, prefs (memory limit, dock), snapshot/update/restore, cleanup, orphan volumes. */
+import { denyNonOwner } from '../../auth.js'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { BoxInfo } from '@boathouse/protocol'
@@ -7,7 +8,7 @@ import type { Sandbox } from '../../slots.js'
 import { errMsg, HttpError } from '../../util.js'
 import { closeViewers } from './display.js'
 
-export interface BoxPref { id: string; memoryGb?: number; dock?: boolean; snapshotAt?: number }
+export interface BoxPref { id: string; memoryGb?: number; dock?: boolean; snapshotAt?: number; /** Untrusted sources the box has been exposed to; cleared on reset (exposure.ts). */ exposed?: string[] }
 export const boxPrefs = (ctx: Ctx) => ctx.store<BoxPref>('computer_boxes')
 const Prefs = z.object({ memoryGb: z.union([z.literal(1), z.literal(2), z.literal(4), z.literal(8)]).optional(), dock: z.boolean().optional() })
 
@@ -51,14 +52,16 @@ export function boxRoutes(app: Hono, ctx: Ctx): void {
     }
     return c.json(rows)
   })
-  for (const k of ['update', 'snapshot', 'cleanup'] as const) app.post(`/api/agents/:id/box/${k}`, async (c) => c.json(await act(c.req.param('id'), k)))
-  app.post('/api/agents/:id/box/restore', async (c) => c.json(await act(c.req.param('id'), 'restore', z.object({ wipe: z.boolean().optional() }).parse(await c.req.json().catch(() => ({}))))))
+  for (const k of ['update', 'snapshot', 'cleanup'] as const) app.post(`/api/agents/:id/box/${k}`, async (c) => denyNonOwner(c) ?? c.json(await act(c.req.param('id'), k)))
+  app.post('/api/agents/:id/box/restore', async (c) => denyNonOwner(c) ?? c.json(await act(c.req.param('id'), 'restore', z.object({ wipe: z.boolean().optional() }).parse(await c.req.json().catch(() => ({}))))))
   app.post('/api/agents/:id/box/start', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const agent = bot(c.req.param('id')), box = ctx.slots.get('sandbox', { agent })
     try { await box.exec(agent.id, ':') } catch (e) { fail(e) }
     return c.json({ state: await box.state(agent.id) })
   })
   app.patch('/api/agents/:id/box/prefs', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const agent = bot(c.req.param('id')), p = Prefs.parse(await c.req.json().catch(() => null))
     boxPrefs(ctx).put({ ...(boxPrefs(ctx).get(agent.id) ?? { id: agent.id }), ...p })
     const box = ctx.slots.get('sandbox', { agent })
@@ -67,6 +70,7 @@ export function boxRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ memoryGb: boxPrefs(ctx).get(agent.id)?.memoryGb ?? 2, dock: boxPrefs(ctx).get(agent.id)?.dock !== false })
   })
   app.post('/api/computer/cleanup-orphans', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const box = ctx.slots.get('sandbox', {})
     if (!box.removeOrphans) throw new HttpError(409, 'This computer runtime cannot list volumes')
     let removed: string[]

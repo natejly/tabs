@@ -13,11 +13,13 @@ export function quoteOf(entries: Entry[], id: string | undefined, max = 120): st
   return t ? (t.length > max ? `${t.slice(0, max - 1)}…` : t) : undefined
 }
 
-/** Whether an assistant reply shows its quote line: only when it is out of order (a later owner message was answered first) or quotes a Bot message. */
+/** Whether an assistant reply shows its quote: only when it is out of order (a later owner message was answered first) or quotes a Bot message, only on the first reply to that target, and never when the owner's own reply bubble already quotes it. */
 export function showsQuote(entries: Entry[], entryId: string, replyTo: string | undefined): boolean {
   const ti = entries.findIndex((e) => e.entryId === replyTo)
   const at = entries.findIndex((e) => e.entryId === entryId)
   if (ti < 0 || at < 0) return false
+  if (entries.some((e) => e.body.kind === 'user_message' && e.body.replyTo === replyTo)) return false
+  if (entries.slice(0, at).some((e) => e.body.kind === 'assistant_text' && e.body.replyTo === replyTo)) return false
   if (entries[ti].body.kind === 'assistant_text') return true
   // A later owner message that got its own answer means this reply is out of order; steered text (later message unanswered) stays unquoted.
   return entries.slice(ti + 1, at).some((e) => e.body.kind === 'user_message' && e.body.initiator === 'user' && !e.body.from

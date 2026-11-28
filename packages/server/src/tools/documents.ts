@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { compileCanvas } from '../plugins/canvas/compile.js'
 import { canvases, SELF_REVIEW, writeVersion } from '../plugins/canvas/tools.js'
 import { createFile, files, freePath, writeFile } from '../plugins/files/tools.js'
@@ -64,7 +65,7 @@ export const documentTools: ToolDef[] = [
     properties: { id: S('Document id'), ...RANGE_PROPS },
     required: ['id'],
     when: (ctx, agent) => ctx.settings.contextFor(agent).contextIndex, // flag off: the tool list is unchanged
-    whenNot: 'the context index is turned off in Settings › Context (Dev mode)',
+    whenNot: 'the context index is turned off in ' + SETTINGS_PATHS.context,
     summary: (i) => `Read document ${i.id}`,
     async run(i, c) {
       const d = c.ctx.store<LibraryDocument>('documents').get(str(i.id, 'id'))

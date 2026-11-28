@@ -1,4 +1,4 @@
-import { CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
+import { CODE_ENGINES, CORE_PLUGIN, DEFAULT_PROACTIVITY, MODES, SURFACES } from '@boathouse/protocol'
 import type { Agent, AgentInput, AgentStatus, Proactivity } from '@boathouse/protocol'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
@@ -40,7 +40,6 @@ export class Agents {
   defaultPlugins: () => string[] = () => LEGACY_PLUGINS
   constructor(private db: DB, private hub: Hub, private tx: Transcript) {
     this.coll = new Coll<Agent>(db, 'agents')
-    for (const a of this.coll.list()) if (a.skipPermissions) { delete a.skipPermissions; this.coll.put(a) } // skip permissions resets to Normal on restart
   }
 
   list = (): Agent[] => this.coll.list()
@@ -49,8 +48,8 @@ export class Agents {
   ensureMain(): Agent {
     const main = this.list().find((a) => a.isMain)
     // Rebrand the stock names only. A name the owner chose stays.
-    if (!main) return this.create({ name: 'Boathouse' }, true)
-    return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'aboathouse' ? this.update(main.id, { name: 'Boathouse' }) : main
+    if (!main) return this.create({ name: 'Tabby' }, true)
+    return main.name === 'Grok' || main.name === 'Stroke' || main.name === 'aboathouse' ? this.update(main.id, { name: 'Tabby' }) : main
   }
 
   create(input: AgentInput, isMain = false): Agent {
@@ -74,11 +73,9 @@ export class Agents {
     agent.proactivity = cleanProactivity(input.proactivity ?? structuredClone(DEFAULT_PROACTIVITY))
     applyIdentity(agent, input)
     if (input.ambition) agent.ambition = input.ambition
-    if (input.browserAgent === 'openai-decisions' || input.browserAgent === 'openai-ultrafast' || input.browserAgent === 'model') agent.browserAgent = input.browserAgent
-    if (input.browserFallbackModel) agent.browserFallbackModel = input.browserFallbackModel
     if (input.codeRunsOn === 'box') agent.codeRunsOn = 'box'
+    if (input.codingEngine && (CODE_ENGINES as readonly string[]).includes(input.codingEngine)) agent.codingEngine = input.codingEngine
     if (input.agentBox) agent.agentBox = input.agentBox
-    if (input.homeCrewId) agent.homeCrewId = input.homeCrewId
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
@@ -96,7 +93,6 @@ export class Agents {
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
     if (patch.agentBox !== undefined) patch.agentBox ? (next.agentBox = patch.agentBox) : delete next.agentBox // null/'' = use Settings.agentBox
-    if (patch.homeCrewId !== undefined) patch.homeCrewId === null ? delete next.homeCrewId : (next.homeCrewId = patch.homeCrewId)
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived
     if (patch.pauseBotMessages !== undefined) patch.pauseBotMessages ? (next.pauseBotMessages = true) : delete next.pauseBotMessages
@@ -108,11 +104,13 @@ export class Agents {
     if (patch.proactivity !== undefined) next.proactivity = cleanProactivity(patch.proactivity)
     if (patch.ambition !== undefined) next.ambition = patch.ambition
     if (patch.planMode !== undefined) patch.planMode ? (next.planMode = true) : delete next.planMode
-    if (patch.browserAgent !== undefined) patch.browserAgent === 'openai-decisions' || patch.browserAgent === 'openai-ultrafast' || patch.browserAgent === 'model' ? (next.browserAgent = patch.browserAgent) : delete next.browserAgent
+    if (patch.codingEngine !== undefined) patch.codingEngine && (CODE_ENGINES as readonly string[]).includes(patch.codingEngine) ? (next.codingEngine = patch.codingEngine) : delete next.codingEngine // '' = the global default
     if (patch.codeRunsOn !== undefined) patch.codeRunsOn === 'box' ? (next.codeRunsOn = 'box') : delete next.codeRunsOn // 'mac' is the default and is never stored
-    if (patch.browserFallbackModel !== undefined) patch.browserFallbackModel ? (next.browserFallbackModel = patch.browserFallbackModel) : delete next.browserFallbackModel
     if (patch.autoMode !== undefined) next.autoMode = !!patch.autoMode // explicit false = the owner chose Normal; the migration and fresh() keep it
     if (patch.skipPermissions !== undefined) patch.skipPermissions ? (next.skipPermissions = true) : delete next.skipPermissions
+    // An old client flipping Skip/Auto alone keeps the chat level honest: Skip is 'high', anything else drops the override.
+    if (patch.autonomy !== undefined) { if (next.autoBase === undefined) next.autoBase = a.autoMode !== false; next.autonomy = patch.autonomy }
+    else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
     if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
@@ -171,16 +169,46 @@ export class Agents {
     this.hub.publish('agent', a)
   }
 
-  /** New session; the old transcript stays visible. */
+  /** Session rotation primitive (a new session id, old transcript kept). No route reaches it: a Bot has one chat, and Start fresh (plugins/botthreads) keeps the session. Tests use it to get a clean session. */
   fresh(id: string, notice = 'Started a fresh conversation'): Agent {
     const a = this.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
-    a.currentSessionId = uid()
-    delete a.planMode // plan mode never carries into a new chat
-    delete a.skipPermissions
-    a.autoMode = a.autoMode !== false // Auto is the default for every new chat; an explicit Normal stays
+    this.open(a, uid())
     this.coll.put(a)
     this.tx.add(a.id, a.currentSessionId, { kind: 'notice', text: notice })
+    this.hub.publish('agent', a)
+    return a
+  }
+
+  /** Per-chat modes never carry into another chat. */
+  private open(a: Agent, sessionId: string): void {
+    a.currentSessionId = sessionId
+    this.dropModes(a)
+  }
+  private dropModes(a: Agent): void {
+    delete a.planMode // plan mode never carries into a new chat
+    if (a.skipPermissions) return // Skip is the owner's setting: only an owner PATCH (audited) turns it off, never a restart, new chat or Start fresh
+    delete a.autonomy
+    a.autoMode = a.autoBase ?? a.autoMode !== false // a per-chat pick (Ask, Act, Skip) flips the flag as a side effect: the Bot's own value comes back; an explicit Normal stays
+    delete a.autoBase
+  }
+  /** Start fresh: the same per-chat modes reset as for a new chat, on the same session. */
+  resetModes(id: string): Agent {
+    const a = this.get(id)
+    if (!a) throw new HttpError(404, 'No such agent')
+    this.dropModes(a)
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+    return a
+  }
+
+  /** Open a chat this Bot already has (the transcript keeps it as it was). */
+  switchTo(id: string, sessionId: string): Agent {
+    const a = this.get(id)
+    if (!a) throw new HttpError(404, 'No such agent')
+    if (a.currentSessionId === sessionId) return a
+    this.open(a, sessionId)
+    this.coll.put(a)
     this.hub.publish('agent', a)
     return a
   }
@@ -209,7 +237,7 @@ export class Agents {
     kvSet(this.db, 'migrated:autoMode', '1')
   }
 
-  /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to gpt-6.1-sol; still-listed models are kept. */
+  /** Boot-time, idempotent: a Bot on an OpenAI model that is no longer offered moves to the OpenAI default; still-listed models are kept. */
   migrateModels(): void {
     for (const a of this.list()) {
       if (!a.model) continue

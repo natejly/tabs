@@ -6,13 +6,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { setImgWidth } from '../../lib/embeds'
 import { findMatches, replaceAt } from '../../lib/find'
 import { caretFor, splitBlocks } from '../../lib/mdBlocks'
+import { apply, type Shortcut } from '../../lib/mdShortcuts'
 import { Markdown } from '../../components/Markdown'
 import { ImgResizeCtx, type Embeds } from '../../components/MdEmbed'
-import { blockTheme, highlight, mdKeys } from './cm'
+import { blockTheme, highlight, mdKeys, runSel } from './cm'
 
 interface Act { from: number; to: number; caret: number }
 export interface LiveFind { q: string; idx: number; nav: number }
-export interface LiveApi { /** Replace the current rendered match in the markdown source (matched by its place within its block). */ replaceCurrent(r: string): void }
+export interface LiveApi { /** Apply a format to the selection: inside the block being edited, or on the rendered text selected in a block. */ format(n: Shortcut): void
+  /** Replace the current rendered match in the markdown source (matched by its place within its block). */ replaceCurrent(r: string): void }
 
 /** Is there no room above (up) or below (down) the caret in this editor, so the arrow should move to the neighbouring block? */
 function atEdge(v: EditorView, down: boolean): boolean {
@@ -77,7 +79,9 @@ const HighlightCtor = (globalThis as { Highlight?: new (...r: Range[]) => unknow
  * Live preview: the document renders fully; clicking a top-level block swaps just that block for an editor on its markdown.
  * The text lives in the parent (`text`), and every edit is spliced into it and reported through `onText`.
  */
-export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
+export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds, autoStart }: {
+  /** An empty note opens straight into its first block, caret in it (a just-created note). */
+  autoStart?: boolean
   text: string; onText(t: string): void; embeds?: Embeds
   find?: LiveFind; api?: MutableRefObject<LiveApi | null>; onCount?(n: number): void
   /** Esc in a block: the owner is done for now. */
@@ -108,6 +112,7 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
   }, [text, act])
 
   const start = (b: { from: number; to: number }, caret: number) => show({ from: b.from, to: b.to, caret })
+  useEffect(() => { if (autoStart && !text.trim()) start({ from: 0, to: 0 }, 0) }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on open
   const exit = () => {
     const a = actRef.current
     if (!a) return
@@ -186,6 +191,22 @@ export function LiveDoc({ text, onText, find, api, onCount, onEsc, embeds }: {
   useEffect(() => {
     if (!api) return
     api.current = {
+      format(n) {
+        const ed = root.current?.querySelector<HTMLElement>('.lp-block.editing .cm-editor')
+        const v = ed && EditorView.findFromDOM(ed)
+        const sel = window.getSelection()
+        if (v && sel?.anchorNode && ed.contains(sel.anchorNode)) { runSel(v, (s) => apply(n, s)); v.focus(); return }
+        // Rendered text: find it in its block's markdown and edit there; when the two do not line up (already bold, a link) leave it be.
+        const blk = (sel?.anchorNode instanceof Element ? sel.anchorNode : sel?.anchorNode?.parentElement)?.closest<HTMLElement>('.lp-block:not(.editing)')
+        const picked = sel?.toString()
+        if (!blk || !picked) return
+        const from = Number(blk.dataset.from), to = Number(blk.dataset.to)
+        const src = cur.current.slice(from, to), i = src.indexOf(picked)
+        if (i < 0) return
+        const r = apply(n, { text: src, from: i, to: i + picked.length })
+        sel?.removeAllRanges()
+        emit(cur.current.slice(0, from) + r.text + cur.current.slice(to))
+      },
       replaceCurrent(r) {
         const rs = ranges(), c = rs[Math.min(find?.idx ?? 0, rs.length - 1)]
         const blk = c?.startContainer.parentElement?.closest<HTMLElement>('.lp-block')

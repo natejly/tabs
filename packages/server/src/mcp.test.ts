@@ -133,7 +133,7 @@ test('tools: namespaced and sanitised, 1024-char descriptions, never hot, raw sc
   assert.deepEqual(m.hot, [])
   assert.ok(m.tools.every((t) => t.write === true && t.inputSchema && (t.inputSchema as { type: string }).type === 'object'))
   const a = s.ctx.agents.update(s.main.id, { plugins: ['core', `mcp:${id}`] })
-  s.ctx.settings.put({ loop: { toolSearch: 'native' } }) // Core's folded tools make the default (auto) mode scoped, which lists cold tools only via load_tools
+  s.ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner') // Core's folded tools make the default (auto) mode scoped, which lists cold tools only via load_tools
   const snap = buildSnapshot(s.ctx, a)
   const params = snap.params.filter((p) => (p as { name: string }).name.startsWith('mcp_')) as unknown as { defer_loading?: boolean; strict?: boolean; input_schema: { properties?: object } }[]
   assert.equal(params.length, 3)

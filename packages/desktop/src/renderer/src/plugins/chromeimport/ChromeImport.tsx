@@ -5,7 +5,7 @@ import { api } from '../../api'
 import { useApp } from '../../context'
 import { confirmForget, confirmRevoke, confirmSensitive, consumeRenew, EXPIRY_OPTIONS, grantLine, importLabel, KEYCHAIN, offered, ONLY_COOKIES, previewOf, profileLabel, reimportSites, resultLines, SENSITIVE_WARNING, SIGNIN_DONE, SIGNIN_LINK, signinHint, signinNeedsName, WARNING } from './lib'
 import { ErrorBanner } from '../../pages/common'
-import { askConfirm, Banner, Combobox, Field, Modal, useNow } from '../../ui'
+import { askConfirm, Banner, Combobox, Field, Modal, useNow, Button, Checkbox } from '../../ui'
 
 /** Computer tab: import logins from Chrome on this Mac, then revoke or re-import them. */
 export function ChromeImport({ agent }: { agent: Agent }) {
@@ -47,20 +47,20 @@ export function ChromeImport({ agent }: { agent: Agent }) {
                     <div className="hint">{grantLine(g, now)}</div>
                   </div>
                   <div className="row gap">
-                    <button className="btn sm ghost" disabled={busy} onClick={() => setSigning(g.site)}>{SIGNIN_LINK}</button>
-                    {g.status === 'expired' && <button className="btn sm" disabled={busy} onClick={() => renew(g.site)}>Renew</button>}
-                    <button className="btn sm danger" disabled={busy} onClick={() => void askConfirm({ title: 'Revoke login?', body: confirmRevoke(g.site), confirmLabel: 'Revoke', danger: true }).then((ok) => { if (ok) void act(() => api.chromeRevoke(g.id)) })}>Revoke</button>
+                    <Button disabled={busy} onClick={() => setSigning(g.site)} variant="ghost" size="sm">{SIGNIN_LINK}</Button>
+                    {g.status === 'expired' && <Button disabled={busy} onClick={() => renew(g.site)} size="sm">Renew</Button>}
+                    <Button disabled={busy} onClick={() => void askConfirm({ title: 'Revoke login?', body: confirmRevoke(g.site), confirmLabel: 'Revoke', danger: true }).then((ok) => { if (ok) void act(() => api.chromeRevoke(g.id)) })} variant="danger" size="sm">Revoke</Button>
                   </div>
                 </li>
               ))}
             </ul>
             <div className="row gap wrap">
-              <button className="btn sm" disabled={busy || !again.length} aria-busy={busy} onClick={reimport}>Re-import</button>
-              <button className="btn sm danger" disabled={busy} onClick={() => void askConfirm({ title: 'Forget sessions?', body: confirmForget(grants.length), confirmLabel: 'Forget', danger: true }).then((ok) => { if (ok) void act(() => api.chromeForget(agent.id)) })}>Forget imported sessions</button>
+              <Button disabled={busy || !again.length} loading={busy} onClick={reimport} size="sm">Re-import</Button>
+              <Button disabled={busy} onClick={() => void askConfirm({ title: 'Forget sessions?', body: confirmForget(grants.length), confirmLabel: 'Forget', danger: true }).then((ok) => { if (ok) void act(() => api.chromeForget(agent.id)) })} variant="danger" size="sm">Forget imported sessions</Button>
             </div>
           </>
         )}
-        <div><button className="btn sm" disabled={busy} onClick={() => { setPreset([]); setOpen(true) }}>Import from Chrome…</button></div>
+        <div><Button disabled={busy} onClick={() => { setPreset([]); setOpen(true) }} size="sm">Import from Chrome…</Button></div>
       </div>
       {open && <ImportDialog agentId={agent.id} preset={preset} granted={(grants ?? []).map((g) => g.site)} onSignin={(site) => { setOpen(false); setSigning(site) }} onClose={() => { setOpen(false); void reload() }} />}
     </section>
@@ -135,7 +135,7 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
                 <p className="hint">Banks, payments, password managers and other sign-in providers. Off by default.</p>
                 <ul className="plain">
                   {sensitiveOffered.map((o) => (
-                    <li key={o.site}><label><input type="checkbox" checked={chosen.includes(o.site)} onChange={(e) => setChosen((c) => (e.target.checked ? [...c, o.site] : c.filter((s) => s !== o.site)))} /> {o.site}</label></li>
+                    <li key={o.site}><Checkbox checked={chosen.includes(o.site)} onChange={(v) => setChosen((c) => (v ? [...c, o.site] : c.filter((s) => s !== o.site)))} label={<>{o.site}</>} /></li>
                   ))}
                 </ul>
               </details>
@@ -156,8 +156,8 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
                       )}
                     </div>
                     <div className="row gap">
-                      <button className="btn sm ghost" onClick={() => onSignin(r.site)}>{SIGNIN_LINK}</button>
-                      <button className="btn sm ghost" onClick={() => setChosen((c) => c.filter((s) => s !== r.site))}>Remove</button>
+                      <Button onClick={() => onSignin(r.site)} variant="ghost" size="sm">{SIGNIN_LINK}</Button>
+                      <Button onClick={() => setChosen((c) => c.filter((s) => s !== r.site))} variant="ghost" size="sm">Remove</Button>
                     </div>
                   </li>
                 ))}
@@ -169,7 +169,7 @@ function ImportDialog({ agentId, granted, preset, onSignin, onClose }: { agentId
               <select aria-label="How long" value={expiry} onChange={(e) => setExpiry(e.target.value as ChromeExpiry)}>
                 {EXPIRY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </select>
-              <button className="btn primary" disabled={running || !rows.length || unconfirmed} aria-busy={running} onClick={() => void go()}>{importLabel(rows.length, running)}</button>
+              <Button disabled={running || !rows.length || unconfirmed} loading={running} onClick={() => void go()} variant="primary">{importLabel(rows.length, running)}</Button>
             </div>
           </>
         )}
@@ -203,9 +203,9 @@ function SigninBar({ agentId, site, onClose }: { agentId: string; site: string; 
           {EXPIRY_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
         {started
-          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.chromeSigninDone(b), onClose)}>{SIGNIN_DONE}</button>
-          : <button className="btn primary" disabled={busy || (sensitive && typed.trim() !== site)} aria-busy={busy} onClick={() => void run(() => api.chromeSignin(b), () => { setStarted(true); emit('open-computer') })}>Open on the Bot&apos;s screen</button>}
-        <button className="btn sm ghost" disabled={busy} onClick={onClose}>Cancel</button>
+          ? <Button disabled={busy} loading={busy} onClick={() => void run(() => api.chromeSigninDone(b), onClose)} variant="primary">{SIGNIN_DONE}</Button>
+          : <Button disabled={busy || (sensitive && typed.trim() !== site)} loading={busy} onClick={() => void run(() => api.chromeSignin(b), () => { setStarted(true); emit('open-computer') })} variant="primary">Open on the Bot&apos;s screen</Button>}
+        <Button disabled={busy} onClick={onClose} variant="ghost" size="sm">Cancel</Button>
       </div>
     </div>
   )

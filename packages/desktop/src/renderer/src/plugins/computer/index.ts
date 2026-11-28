@@ -1,6 +1,6 @@
 import type { PluginModule } from '../registry'
 
 // Pure data: visibility.ts reaches this, so no React here. The cards live in widgets.tsx.
-// A delivered file is a card in chat (Open, Save as, Reveal), not a tool line, so it shows with Dev mode off.
-const computer: PluginModule = { id: 'computer', decisionWidgets: ['computer.delivered'] }
+// The delivered-files card moved to the files plugin (plugins/files); computer.delivered is its old type.
+const computer: PluginModule = { id: 'computer' }
 export default computer

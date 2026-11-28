@@ -19,26 +19,26 @@ export const confirmTouchId = (confirm: (reason: string) => Promise<boolean>): T
   prompt: async (reason) => { if (!(await confirm(reason))) throw new Error('Cancelled') },
 })
 
-export const UNAVAILABLE = 'Touch ID needed. Open Boathouse on your Mac'
+export const UNAVAILABLE = 'Touch ID needed. Open Tabs on your Mac'
 
 export interface TouchIdDeps {
   provider: TouchIdProvider
   /** The server is on this machine (a remote server cannot enroll or approve). */
-  local(): boolean
-  key: { get(): string | undefined; set(k: string): void }
+  local(): boolean | Promise<boolean>
+  key: { get(): string | undefined | Promise<string | undefined>; set(k: string): void | Promise<void> }
   post(path: string, body: object): Promise<{ ok: boolean; status: number; json: unknown }>
 }
 
 const errOf = (r: { json: unknown }, d: string) => String((r.json as { error?: string } | null)?.error ?? d)
 
 export function createTouchId(d: TouchIdDeps) {
-  const available = () => d.local() && d.provider.available()
+  const available = async (): Promise<boolean> => (await d.local()) && d.provider.available()
   let enrolled = false
   const proof = (nonce: string, key: string) => createHmac('sha256', Buffer.from(key, 'base64')).update(nonce).digest('hex')
   async function ready(reason: string): Promise<string> {
-    if (!available()) throw new Error(UNAVAILABLE)
-    let key = d.key.get()
-    if (!key) { key = randomBytes(32).toString('base64'); d.key.set(key) }
+    if (!(await available())) throw new Error(UNAVAILABLE)
+    let key = await d.key.get()
+    if (!key) { key = randomBytes(32).toString('base64'); await d.key.set(key) }
     if (!enrolled) {
       const r = await d.post('/api/vault/touchid/enroll', { key })
       if (!r.ok) throw new Error(errOf(r, 'Could not set up Touch ID'))

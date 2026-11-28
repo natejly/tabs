@@ -1,58 +1,63 @@
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
+import { BackgroundModelFix } from '../../components/BackgroundModelFix'
+import { ExtLink } from '../../components/ExtLink'
+import { providersChanged } from '../../components/ModelSelect'
+import { useApp } from '../../context'
 import { SettingRow } from '../../pages/settingRow'
-import { Switch } from '../../ui'
-
-const BADGE: Record<ClaudePlanStatus['state'], { text: string; cls: string }> = {
-  signed_in: { text: 'Signed in', cls: 'badge ok' },
-  signed_out: { text: 'Not signed in', cls: 'badge' },
-  expired: { text: 'Session expired', cls: 'badge bad' },
-  not_installed: { text: 'Not installed', cls: 'badge' },
-}
-const FIX: Partial<Record<ClaudePlanStatus['state'], string>> = {
-  signed_out: 'Run `claude auth login` in your terminal, then Check again.',
-  expired: 'Run `claude auth login` in your terminal, then Check again.',
-  not_installed: 'Install Claude Code, then Check again.',
-}
-const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
+import { Skeleton, Switch, Button } from '../../ui'
+import { ClaudeSignIn } from './ClaudeSignIn'
+import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, claudeState } from './state'
 
 /** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. */
 export function ClaudePlan() {
+  const { devMode } = useApp()
   const [st, setSt] = useState<ClaudePlanStatus | null>(null)
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<string | null>(null)
   const [hidden, setHidden] = useState(false) // the routes are owner-only: anyone else sees nothing, not an error
-  const run = useCallback(async (fn: () => Promise<ClaudePlanStatus>) => {
+  const run = useCallback(async (fn: () => Promise<ClaudePlanStatus>, changed = false) => {
     setBusy(true); setNote(null)
-    try { setSt(await fn()) } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
+    try { setSt(await fn()); if (changed) providersChanged() } catch (e) { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void run(api.claudePlan) }, [run])
+  const refresh = useCallback(() => void run(api.claudePlan, true), [run])
   if (hidden) return null
-  const ok = st?.state === 'signed_in'
-  const badge = st ? BADGE[st.state] : { text: 'Checking', cls: 'badge' }
-  const line = [st?.plan ? `${cap(st.plan)} plan` : '', st?.version ? `CLI ${st.version}` : ''].filter(Boolean).join(' · ')
+  const s = st ? claudeState(st) : null
   return (
-    <div className="card" role="group" aria-label="Claude plan (CLI)" data-setting="models.claude-plan">
+    <div className="card" role="group" aria-label="Claude plan" data-setting="models.claude-plan">
       <div className="row gap">
-        <strong className="grow">Claude plan (CLI)</strong>
-        <span className={badge.cls}>{badge.text}</span>
+        <strong className="grow">Claude plan</strong>
+        {s && <span className={`badge ${s.badge.cls}`.trim()}>{s.badge.text}</span>}
       </div>
-      {ok && line && <p className="hint">{line}</p>}
-      {st && FIX[st.state] && <p className="hint">{FIX[st.state]}</p>}
-      <p className="hint">Runs the claude CLI you signed in to. Tools still go through Boathouse approvals. Usage counts against your Claude plan, shared with Claude Code. Routines, heartbeats, voice and messages from other Bots are refused on this plan, so give those Bots an API-key model. A finished Claude Code session posts its report in the chat instead.</p>
-      <div className="row gap">
-        <button className="btn sm" disabled={busy} aria-busy={busy} onClick={() => void run(api.claudePlan)}>Check again</button>
-      </div>
-      {st && (ok || st.enabled) && (
-        <SettingRow label="Attended chats" desc="Chats you are sitting at can use your Claude plan.">
-          <Switch label="Use this plan for attended chats" checked={st.enabled} disabled={busy || (!ok && !st.enabled)} onChange={(v) => void run(() => api.setClaudePlan({ enabled: v }))} />
-        </SettingRow>
+      <p className="hint">Use your Claude subscription for chats, routines and background work.</p>
+      {!s && <Skeleton lines={1} />}
+      {s && s.steps.length > 0 && (
+        <ol className="hint" style={{ margin: 0, paddingLeft: 'var(--s-5)' }}>
+          {s.steps.includes('install') && <li><ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink></li>}
+        </ol>
       )}
-      {st?.enabled && (
-        <SettingRow label="Faster first reply" desc="Starts the CLI ahead of time. It sits idle until you send a message.">
-          <Switch label="Keep a process ready" checked={st.prewarm} disabled={busy} onChange={(v) => void run(() => api.setClaudePlan({ prewarm: v }))} />
-        </SettingRow>
+      {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
+      {s?.planLine && <p className="hint">{s.planLine}</p>}
+      {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
+      {s?.showLimits && <BackgroundModelFix lead="If your Claude plan runs out, routines and other background work fall back to your Background model." label="Background model for Claude plan Bots" />}
+      {s && (
+        <div className="row gap">
+          {s.steps.length > 0 && <Button disabled={busy} loading={busy} onClick={() => void run(api.claudePlan)} size="sm">Check again</Button>}
+          {s.action === 'enable' && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: true }), true)} variant="primary" size="sm">Use my Claude plan</Button>}
+          {(s.action === 'disable' || s.canTurnOff) && <Button disabled={busy} loading={busy} onClick={() => void run(() => api.setClaudePlan({ enabled: false }), true)} variant="ghost" size="sm">Turn off</Button>}
+        </div>
+      )}
+      {devMode && st && (
+        <>
+          {st.version && <p className="hint">Claude Code {st.version}</p>}
+          {st.enabled && (
+            <SettingRow label="Faster first reply" desc="Starts the CLI ahead of time. It sits idle until you send a message.">
+              <Switch label="Keep a process ready" checked={st.prewarm} disabled={busy} onChange={(v) => void run(() => api.setClaudePlan({ prewarm: v }))} />
+            </SettingRow>
+          )}
+        </>
       )}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>

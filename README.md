@@ -1,6 +1,8 @@
-# Boathouse
+# Tabs
 
-Boathouse is an agent server, a local-exec daemon, an Electron desktop app and a native iOS app. It uses Claude by default and can also run on a ChatGPT sign-in (plugin `chatgpt`) or an OpenAI key. Spec: `docs/SPEC.md`.
+Everything is a tab.
+
+Tabs is an agent server, a local-exec daemon, an Electron desktop app and a native iOS app. It uses Claude by default and can also run on a ChatGPT sign-in (plugin `chatgpt`) or an OpenAI key. Spec: `docs/SPEC.md`.
 
 Core is only the chat loop. Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in through manifest hooks. See `CLAUDE.md` and `docs/PLUGINS.md`.
 
@@ -13,16 +15,16 @@ Plugin ids are in parentheses.
 - Routines: recurring scheduled tasks (`routines`). Briefings: a morning digest and a pre-meeting card (`briefings`). Proactive nudges in the inbox (`proactive`).
 - Library: text, PDF, Word, Excel and image files a Bot knows about (`files`).
 - Memory with semantic search (`memory`, `retrieval`, `optmem`). Local embeddings use EmbeddingGemma 2 on a bundled llama-server; see `docs/local-fallbacks.md`.
-- Voice (`voice`, `meetings`): dictation (hold fn), hands-free talk, and meeting recording and notes. Transcription uses OpenAI when an OpenAI key is set, otherwise local whisper.cpp (`base.en`, downloaded on first use) and the macOS voice.
-- Coding: Claude Code sessions in your repos with approvals, a live terminal and a worker tree (`claude-code`). OpenAI Codex CLI and cursor-agent runs in git worktrees (`codex`, `cursor`, `coding`).
+- Meetings (`meetings`, with `transcription`): meeting recording and notes. Transcription uses OpenAI when an OpenAI key is set, otherwise local whisper.cpp (`base.en`, downloaded on first use). Dictation, talk mode, spoken replies and the wake phrase were archived: see `docs/archive/voice.md`.
+- Coding: Claude Code sessions in your repos with approvals, a live terminal and a worker tree (`claude-code`).
 - A Linux computer per Bot, on Docker or Apple containers, with a watchable screen (`computer`). Build the image with `pnpm box:build`.
-- Chrome: control of your own Chrome (`chromectl`) and login import (`chromeimport`).
+- Browser: Bots browse in their own tabs inside the app (`boathouse-browser`); Chrome login import (`chromeimport`) shares sign-ins per Bot and site.
 - Integrations: Google (Gmail, Calendar, Tasks, Drive, Docs, Sheets), iMessage, remote MCP servers by URL, and Mac local exec.
 - Vault and secrets in the Keychain, backups, device pairing, and autonomy levels with an approval gate. Settings has a "Dev mode" switch for power-user options.
 
 ## Run
 
-Needs Node 20 (the `better-sqlite3` native ABI must match) and pnpm 9 (`packageManager` is `pnpm@9.15.9`).
+Needs Node 22 (`.nvmrc` is 22.23.5; the `better-sqlite3` native ABI must match) and pnpm 9 (`packageManager` is `pnpm@9.15.9`).
 
 ```sh
 pnpm i
@@ -74,9 +76,9 @@ Work branches (`feat/...`, `fix/...`, `docs/...`) open PRs into `build`. `build`
 
 Host (the machine that runs the agents):
 
-1. Install Node 20, pnpm and Docker; clone this repo, run `pnpm i`, and create `.env` with `ANTHROPIC_API_KEY`.
+1. Install Node 22, pnpm and Docker; clone this repo, run `pnpm i`, and create `.env` with `ANTHROPIC_API_KEY`.
 2. Start the server under a process manager (launchd, systemd, pm2): `pnpm --filter @boathouse/server start`.
 3. Expose it on your tailnet: `tailscale serve --bg 4000` (gives `https://<host>.<tailnet>.ts.net`).
 4. Copy the owner token from `token` in the host's `~/.boathouse/server.json`.
 
-Client: Settings -> Server -> Remote, enter the URL and token, Test connection, Save, restart Boathouse. The desktop then spawns no local server; its daemon connects to the remote one. Choose Local to go back. The event stream passes the token as a `?token=` query, so over a network use the `tailscale serve` HTTPS URL, not plain http.
+Client: Settings -> Server -> Remote, enter the URL and token, Test connection, Save, restart Tabs. The desktop then spawns no local server; its daemon connects to the remote one. Choose Local to go back. The event stream passes the token as a `?token=` query, so over a network use the `tailscale serve` HTTPS URL, not plain http.

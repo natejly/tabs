@@ -1,13 +1,13 @@
 import Foundation
 
-/// Theme/accent as the server stores them (`system`, a theme id; `default` or an accent id) vs the phone's keys (`auto`).
+/// Theme/accent as the server stores them (`dark` or `light`; `default` or an accent id). Only those two themes exist; anything else falls back to dark.
 public enum ThemeSync {
-    public static let auto = "auto"
+    public static let fallback = "dark"
     public static func local(theme server: String?) -> String {
-        guard let s = server, s != "system" else { return auto }
-        return ThemeCatalog.theme(s) != nil ? s : auto
+        guard let s = server, ThemeCatalog.theme(s) != nil else { return fallback }
+        return s
     }
-    public static func server(theme local: String) -> String { ThemeCatalog.theme(local) != nil ? local : "system" }
+    public static func server(theme local: String) -> String { ThemeCatalog.theme(local) != nil ? local : fallback }
     public static func local(accent server: String?) -> String { server.flatMap { ThemeCatalog.accent($0) }?.id ?? "default" }
     /// Readable text on an accent: the theme's preferred fg, else the other one.
     public static func accentFg(on accent: UInt32, preferDark: Bool) -> UInt32 {

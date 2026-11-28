@@ -1,0 +1,454 @@
+import { spawn, type ChildProcess } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { redactSecrets } from '../../redact.js'
+import type { Browser, CdpClient } from '../../slots.js'
+import { openCdp } from '../computer/cdp.js'
+import type { DisplayStream } from '../computer/sandbox.js'
+import { findBrowser } from './binary.js'
+import { startGuardProxy } from './net.js'
+import { launchDesktop, relayOf } from './relay.js'
+
+export const ID = 'boathouse-browser'
+/** Agent ids become a folder name: only the shapes the app mints. */
+const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/
+export const MAX_ELEMENTS = 200
+export const NAV_TEXT = 0 // navigate and tab_new send no page text
+export const GET_TEXT = 6000
+
+const setting = <T>(ctx: Ctx, key: string, d: T): T => (ctx.settings.pluginSetting(ID, key) as T | undefined) ?? d
+export const backendAuto = (ctx: Ctx): boolean => setting<string>(ctx, 'backend', 'auto') !== 'headless'
+export const limits = (ctx: Ctx) => ({ idleMs: Number(setting(ctx, 'idleMinutes', '15')) * 60_000, max: Number(setting(ctx, 'maxBrowsers', '2')), visible: setting<string>(ctx, 'window', 'visible') !== 'hidden' })
+
+/** Where a Bot's profile lives: under the app data root, never the owner's Chrome profile. */
+export const profileDir = (ctx: Ctx, agentId: string): string => {
+  if (!SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
+  return join(ctx.cfg.dataRoot, ID, 'profiles', agentId)
+}
+
+export interface CdpEvent { method: string; params?: Record<string, unknown>; sessionId?: string }
+/** First launch only: no password manager, no autofill. The Bot's browser never saves or fills a password; the owner types it when they take over. */
+function seedPrefs(profile: string): void {
+  const f = join(profile, 'Default', 'Preferences')
+  if (existsSync(f)) return
+  mkdirSync(join(profile, 'Default'), { recursive: true, mode: 0o700 })
+  writeFileSync(f, JSON.stringify({ credentials_enable_service: false, credentials_enable_autosignin: false, profile: { password_manager_enabled: false }, autofill: { profile_enabled: false, credit_card_enabled: false } }), { mode: 0o600 })
+}
+
+export interface Launched { /** True when the browser is a tab in the owner's Tabs window (the relay), not a headless Chromium. */ desktop?: true; cdp: CdpClient; close(): void; onExit(cb: () => void): void; /** CDP events (screencast frames); the shared client drops them. Returns the unsubscribe. */ onEvent?(cb: (e: CdpEvent) => void): () => void }
+/** Test seam: the real one starts Chromium over a pipe (no TCP debug port). */
+export const launcher: { launch(o: { profile: string; visible: boolean; proxyPort: number }): Promise<Launched>; launchDesktop(ctx: Ctx, agentId: string): Launched } = {
+  launchDesktop: launchDesktop,
+  async launch({ profile, visible, proxyPort }) {
+    mkdirSync(profile, { recursive: true, mode: 0o700 })
+    seedPrefs(profile)
+    const args = ['--remote-debugging-pipe', `--user-data-dir=${profile}`, `--proxy-server=http://127.0.0.1:${proxyPort}`, '--proxy-bypass-list=<-loopback>',
+      '--use-mock-keychain', '--password-store=basic', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-sync', '--disable-features=Translate', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', ...(visible ? [] : ['--headless=new']), 'about:blank']
+    const child: ChildProcess = spawn(findBrowser(), args, { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+    await new Promise<void>((ok, no) => { child.once('spawn', ok); child.once('error', no) })
+    const to = child.stdio[3] as NodeJS.WritableStream, from = child.stdio[4] as NodeJS.ReadableStream
+    const pipe: DisplayStream = { send: (b) => void to.write(b), onData: (cb) => void from.on('data', cb), onClose: (cb) => void child.once('exit', cb), close: () => void child.kill('SIGTERM') }
+    to.on('error', () => {})
+    const cdp = await openCdp(pipe)
+    // A second reader of the same pipe: openCdp only resolves calls, so events (id-less frames) are parsed here.
+    const subs = new Set<(e: CdpEvent) => void>()
+    let buf = Buffer.alloc(0)
+    from.on('data', (b: Buffer) => {
+      if (!subs.size) { buf = Buffer.alloc(0); return }
+      buf = Buffer.concat([buf, b])
+      for (let i; (i = buf.indexOf(0)) >= 0; ) {
+        const raw = buf.subarray(0, i).toString()
+        buf = buf.subarray(i + 1)
+        try { const m = JSON.parse(raw) as CdpEvent & { id?: number }; if (m.id === undefined && m.method) for (const f of subs) f(m) } catch { /* not an event */ }
+      }
+    })
+    return { cdp, close: () => { cdp.close(); child.kill('SIGKILL') }, onExit: (cb) => void child.once('exit', cb), onEvent: (cb) => { subs.add(cb); return () => void subs.delete(cb) } }
+  },
+}
+
+export interface Snap { id: string; targetId: string; epoch: number; refs: Map<string, { backend: number; role: string; name: string }> }
+export interface Session {
+  agentId: string
+  l: Launched
+  cdp: CdpClient
+  lastUsed: number
+  busy: number
+  current?: string
+  sids: Map<string, string>
+  snap?: Snap
+  startedAt: number
+  /** When each tab was last acted on: the tab cap closes the least recently used one. */
+  touched?: Map<string, number>
+  /** Sites whose sign-in page already got a proactive login offer in this browser session (once each). */
+  offered?: Set<string>
+}
+export const touch = (s: Session, targetId?: string): void => { if (targetId) (s.touched ??= new Map()).set(targetId, Date.now()) }
+/** Own tabs a Bot may keep open at once. A new one past this closes the least recently used. */
+export const MAX_TABS = 6
+
+class Browsers {
+  sessions = new Map<string, Session>()
+  starting = new Map<string, Promise<Session>>()
+  proxy?: Promise<{ port: number; close(): void }>
+  listeners = new Map<string, Set<() => unknown>>()
+  /** Bots whose desktop tab was lost: their next browser is headless, and tool.ts says so. Consumed by the next start. */
+  headless = new Set<string>()
+
+  /** Starts the Bot's browser on first use. At the cap the least recently used idle browser is closed; if all are busy this refuses. */
+  async get(ctx: Ctx, agentId: string): Promise<Session> {
+    const have = this.sessions.get(agentId)
+    if (have) { have.lastUsed = Date.now(); return have }
+    const pending = this.starting.get(agentId)
+    if (pending) return pending
+    const p = this.start(ctx, agentId).finally(() => this.starting.delete(agentId))
+    this.starting.set(agentId, p)
+    return p
+  }
+
+  private async start(ctx: Ctx, agentId: string): Promise<Session> {
+    const lim = limits(ctx)
+    const profile = profileDir(ctx, agentId)
+    while (this.sessions.size + this.starting.size > lim.max) {
+      const idle = [...this.sessions.values()].filter((s) => !s.busy).sort((a, b) => a.lastUsed - b.lastUsed)[0]
+      if (!idle) throw new Error(`Already running ${lim.max} Bot browsers and all are busy. Try again shortly.`)
+      this.close(idle.agentId)
+    }
+    const forced = this.headless.delete(agentId)
+    let l: Launched
+    if (!forced && backendAuto(ctx) && relayOf(ctx).connected()) l = launcher.launchDesktop(ctx, agentId)
+    else {
+      this.proxy ??= startGuardProxy()
+      const proxy = await this.proxy
+      l = await launcher.launch({ profile, visible: lim.visible, proxyPort: proxy.port })
+    }
+    const s: Session = { agentId, l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
+    l.onExit(() => { if (this.sessions.get(agentId) === s) this.drop(agentId) })
+    this.sessions.set(agentId, s)
+    // Awaited: a pending revoke lands before the first tool call can navigate. The session is already registered, so the listener's cdp() reaches it.
+    await Promise.all([...(this.listeners.get(agentId) ?? [])].map(async (cb) => { try { await cb() } catch { /* listener */ } }))
+    return s
+  }
+
+  private drop(agentId: string): void {
+    this.sessions.delete(agentId)
+    if (!this.sessions.size && !this.starting.size) { const p = this.proxy; this.proxy = undefined; void p?.then((x) => x.close()).catch(() => {}) }
+  }
+
+  close(agentId: string): boolean {
+    const s = this.sessions.get(agentId)
+    if (!s) return false
+    this.drop(agentId)
+    try { s.l.close() } catch { /* already gone */ }
+    return true
+  }
+  closeAll(): number { let n = 0; for (const id of [...this.sessions.keys()]) if (this.close(id)) n++; return n }
+  /** Idle sweep: closes browsers unused for `idleMs`, except one the owner holds (`keep`). */
+  sweep(idleMs: number, keep: (id: string) => boolean): void {
+    for (const s of this.sessions.values()) if (!s.busy && !keep(s.agentId) && Date.now() - s.lastUsed > idleMs) this.close(s.agentId)
+  }
+}
+
+const per = new CtxWeakMap<Browsers>()
+export const browsersOf = (ctx: Ctx): Browsers => per.get(ctx) ?? per.set(ctx, new Browsers()).get(ctx)!
+
+/** The `browser` slot provider: same Browser shape as the box one. `cdp()` hands out the shared pipe; closing it only detaches. */
+export function hostBrowser(ctx: Ctx): Browser {
+  const b = browsersOf(ctx)
+  return {
+    hostBound: true,
+    async ensure(id) { try { await b.get(ctx, id); return 'ready' } catch { return 'unavailable' } },
+    async cdp(id) {
+      const s = b.sessions.get(id)
+      if (s) return { send: (m, p, sid) => s.cdp.send(m, p, sid), close() {} }
+      // No session, but the app's `persist:bot-<id>` jar is still there: reach it through the relay so a revoke needn't wait for the next browse.
+      // A headless profile on disk holds cookies the relay cannot reach: that Bot waits for its next start.
+      if (backendAuto(ctx) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return launcher.launchDesktop(ctx, id).cdp
+      return null
+    },
+    onStart(id, cb) { const set = b.listeners.get(id) ?? b.listeners.set(id, new Set()).get(id)!; set.add(cb); return () => void set.delete(cb) },
+  }
+}
+
+export const removeProfile = (ctx: Ctx, agentId: string): void => { try { rmSync(profileDir(ctx, agentId), { recursive: true, force: true }) } catch { /* best effort */ } }
+
+// ---- page operations over CDP ----
+const INTERACTIVE = new Set(['button', 'checkbox', 'combobox', 'link', 'listbox', 'menuitem', 'menuitemcheckbox', 'menuitemradio', 'option', 'radio', 'searchbox', 'slider', 'spinbutton', 'switch', 'tab', 'textbox', 'treeitem'])
+interface AxNode { ignored?: boolean; role?: { value?: string }; name?: { value?: string }; value?: { value?: unknown }; properties?: { name?: string; value?: { value?: unknown } }[]; backendDOMNodeId?: number }
+export interface El { ref: string; role: string; name: string; value?: string; disabled?: boolean; checked?: boolean; url?: string }
+
+export const sidOf = async (s: Session, targetId: string): Promise<string> => {
+  const have = s.sids.get(targetId)
+  if (have) return have
+  const r = await s.cdp.send('Target.attachToTarget', { targetId, flatten: true }) as { sessionId: string }
+  s.sids.set(targetId, r.sessionId)
+  return r.sessionId
+}
+export interface TargetInfo { targetId: string; type: string; title?: string; url?: string; /** The owner's own tab, handed to this Bot (desktop main sets it). */ owner?: boolean; /** A Preview tab: a loopback dev server the owner approved (desktop main sets it). */ preview?: boolean }
+export const pages = async (s: Session): Promise<TargetInfo[]> => ((await s.cdp.send('Target.getTargets')) as { targetInfos?: TargetInfo[] }).targetInfos?.filter((t) => t.type === 'page') ?? []
+const keepingStore = new AsyncLocalStorage<true>()
+/** Inside keepingCurrent: nothing may move the Bot's active tab (tool.ts's tab_new checks this too). */
+export const keeping = (): boolean => !!keepingStore.getStore()
+/** Run `f` so no tabOf inside it (prepare, run, snapshot) moves the Bot's active tab: a coding session's calls use the Bot's browser but not its current tab. */
+export const keepingCurrent = <T>(f: () => Promise<T>): Promise<T> => keepingStore.run(true, f)
+/** The tab acted on: the asked one, else the last one used, else the first. `keepCurrent` (or running inside keepingCurrent) leaves `s.current` alone. */
+export async function tabOf(s: Session, tabId?: string, o: { keepCurrent?: boolean } = {}): Promise<TargetInfo> {
+  const keep = o.keepCurrent || keeping()
+  const all = await pages(s)
+  const t = (tabId ? all.find((x) => x.targetId === tabId) : undefined) ?? all.find((x) => x.targetId === s.current) ?? all[0]
+  if (!t && !tabId) { // a tab opens when the Bot first needs one (in the owner's window, or the hidden browser), never an empty one up front
+    const r = await s.cdp.send('Target.createTarget', { url: 'about:blank' }) as { targetId: string }
+    if (!keep) s.current = r.targetId
+    return { targetId: r.targetId, type: 'page', url: 'about:blank', title: '' }
+  }
+  if (!t) throw new Error('The browser has no open tab. Use tab_new or navigate.')
+  if (tabId && t.targetId !== tabId) throw new Error('No such tab. Call tabs_list.')
+  if (!keep) s.current = t.targetId
+  return t
+}
+export const evalIn = async <T>(s: Session, targetId: string, expression: string): Promise<T> => {
+  const r = await s.cdp.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }, await sidOf(s, targetId)) as { result?: { value?: T }; exceptionDetails?: unknown }
+  if (r.exceptionDetails) throw new Error('The page did not answer')
+  return r.result?.value as T
+}
+
+export function elementsOf(nodes: AxNode[], query?: string): El[] {
+  const out: El[] = []
+  const q = query?.toLowerCase()
+  for (const n of nodes) {
+    const role = n.role?.value ?? ''
+    if (n.ignored || n.backendDOMNodeId === undefined || !INTERACTIVE.has(role)) continue
+    const prop = (k: string) => n.properties?.find((p) => p.name === k)?.value?.value
+    const name = redactSecrets(String(n.name?.value ?? '')).slice(0, 200)
+    const v = n.value?.value
+    const el: El = { ref: '', role, name, ...(typeof v === 'string' && v ? { value: redactSecrets(v).slice(0, 200) } : {}), ...(prop('disabled') === true ? { disabled: true } : {}), ...(prop('checked') === true || prop('checked') === 'true' ? { checked: true } : {}), ...(typeof prop('url') === 'string' ? { url: String(prop('url')).slice(0, 2048) } : {}) }
+    if (q && !`${role} ${name} ${el.value ?? ''}`.toLowerCase().includes(q)) continue
+    out.push(el)
+    ;(el as El & { backend?: number }).backend = n.backendDOMNodeId
+  }
+  return out
+}
+
+/** A fresh snapshot: numbered elements and the id the next click/type must quote. `query` filters instead (find). */
+export async function snapshot(s: Session, epoch: number, o: { tabId?: string; query?: string; offset?: number } = {}): Promise<{ text: string; id: string }> {
+  const t = await tabOf(s, o.tabId)
+  const sid = await sidOf(s, t.targetId)
+  await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
+  const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
+  const all = elementsOf(tree.nodes ?? [], o.query) as (El & { backend: number })[]
+  const from = o.offset ?? 0
+  const shown = all.slice(from, from + MAX_ELEMENTS)
+  const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const refs = new Map<string, { backend: number; role: string; name: string }>()
+  const lines = shown.map((e, i) => {
+    const ref = `e${from + i + 1}`
+    refs.set(ref, { backend: e.backend, role: e.role, name: e.name })
+    return [`[${ref}]`, e.role, JSON.stringify(e.name), ...(e.value ? [`value=${JSON.stringify(e.value)}`] : []), ...(e.checked ? ['checked'] : []), ...(e.disabled ? ['disabled'] : []), ...(e.url ? [e.url] : [])].join(' ')
+  })
+  s.snap = { id, targetId: t.targetId, epoch, refs }
+  const more = all.length > from + shown.length ? `\nshowing ${from + 1}-${from + shown.length} of ${all.length}; pass offset ${from + shown.length} for more` : ''
+  return { id, text: `${t.title ?? ''}\n${t.url ?? ''}\nsnapshotId: ${id}\n${lines.join('\n') || '(no interactive elements)'}${more}` }
+}
+
+/** Why a ref cannot be used, or the element. A stale id is refused so the Bot never clicks the wrong thing. */
+export function refOf(s: Session, epoch: number, snapshotId: unknown, ref?: string, tab?: string): { backend: number; role: string; name: string; targetId: string } {
+  const sn = s.snap
+  if (!sn) throw new Error('You have no snapshot of this page. Call read_page, then use its snapshotId and ref.')
+  if (typeof snapshotId !== 'string' || snapshotId !== sn.id || sn.epoch !== epoch) throw new Error('That snapshotId is stale (the page changed or the owner used the browser). Call read_page again and use the new snapshotId and ref.')
+  if (tab && sn.targetId !== tab) throw new Error('That snapshotId is from another tab. Call read_page on this tab and use its snapshotId and ref.') // else tab B's allowlist/hold verdict would gate an action on tab A
+  const el = ref ? sn.refs.get(ref) : undefined
+  if (!el) throw new Error(`No element ${ref ?? ''} in that snapshot. Call read_page again.`)
+  return { ...el, targetId: sn.targetId }
+}
+
+const FACTS = `function(){const el=this,a=(n)=>(el.getAttribute&&el.getAttribute(n))||'',t=String(el.type||'').toLowerCase(),f=el.form||(el.closest&&el.closest('form'));
+const own=[a('aria-label'),a('title'),/^(submit|button|image|reset)$/.test(t)?el.value:'',(el.innerText||el.textContent||'')].join(' ').trim().slice(0,200);
+return {text:own,type:t,isPassword:t==='password',composer:el.tagName==='TEXTAREA'||!!el.isContentEditable||a('role')==='textbox',inForm:!!f,sensitiveForm:!!(f&&f.querySelector('input[type=password],input[autocomplete^=cc-]'))}}`
+export interface Facts { text?: string; type?: string; isPassword?: boolean; composer?: boolean; inForm?: boolean; sensitiveForm?: boolean }
+
+export async function factsOf(s: Session, targetId: string, backend?: number): Promise<Facts> {
+  const sid = await sidOf(s, targetId)
+  const r = backend === undefined
+    ? await s.cdp.send('Runtime.evaluate', { expression: `(${FACTS}).call(document.activeElement||document.body)`, returnByValue: true }, sid) as { result?: { value?: Facts } }
+    : await (async () => {
+      const o = await s.cdp.send('DOM.resolveNode', { backendNodeId: backend }, sid) as { object?: { objectId?: string } }
+      if (!o.object?.objectId) throw new Error('That element is gone. Call read_page again.')
+      return await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: FACTS, returnByValue: true }, sid) as { result?: { value?: Facts } }
+    })()
+  return r.result?.value ?? {}
+}
+
+const quadCenter = (q: number[]): [number, number] => [(q[0]! + q[2]! + q[4]! + q[6]!) / 4, (q[1]! + q[3]! + q[5]! + q[7]!) / 4]
+/** Scrolls the element into view and returns the middle of its box. */
+async function centerOf(s: Session, sid: string, backend: number): Promise<[number, number]> {
+  await s.cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: backend }, sid).catch(() => undefined)
+  const r = await s.cdp.send('DOM.getContentQuads', { backendNodeId: backend }, sid) as { quads?: number[][] }
+  if (!r.quads?.[0]) throw new Error('That element is not visible. Scroll, then call read_page again.')
+  return quadCenter(r.quads[0])
+}
+export async function click(s: Session, targetId: string, backend: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x, y] = await centerOf(s, sid, backend)
+  for (const [type, extra] of [['mouseMoved', {}], ['mousePressed', { button: 'left', clickCount: 1 }], ['mouseReleased', { button: 'left', clickCount: 1 }]] as const) await s.cdp.send('Input.dispatchMouseEvent', { type, x, y, ...extra }, sid)
+}
+
+/** Moves the pointer onto the element (menus, tooltips and :hover styles react). A move is not owner input, so it needs no mark in main. */
+export async function hover(s: Session, targetId: string, backend: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x, y] = await centerOf(s, sid, backend)
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y }, sid)
+}
+
+/** Press on `from`, move in a few steps, release on `to`. Mouse events only: it drives sliders, sorting lists and canvases, not the browser's native drag-and-drop of draggable items. */
+export async function drag(s: Session, targetId: string, from: number, to: number): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const [x0, y0] = await centerOf(s, sid, from)
+  const [x1, y1] = await centerOf(s, sid, to)
+  const at = (type: string, x: number, y: number, buttons: number) => s.cdp.send('Input.dispatchMouseEvent', { type, x, y, buttons, ...(type === 'mouseMoved' ? {} : { button: 'left', clickCount: 1 }) }, sid)
+  await s.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: x0, y: y0 }, sid)
+  await at('mousePressed', x0, y0, 1)
+  for (let i = 1; i <= 5; i++) await at('mouseMoved', x0 + ((x1 - x0) * i) / 5, y0 + ((y1 - y0) * i) / 5, 1)
+  await at('mouseReleased', x1, y1, 0)
+}
+
+/** Runs `fn` with the element as `this` and `arg`, and returns its value. */
+async function callOn<T>(s: Session, sid: string, backend: number, fn: string, arg?: unknown): Promise<T> {
+  const o = await s.cdp.send('DOM.resolveNode', { backendNodeId: backend }, sid) as { object?: { objectId?: string } }
+  if (!o.object?.objectId) throw new Error('That element is gone. Call read_page again.')
+  const r = await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: fn, arguments: [{ value: arg }], returnByValue: true }, sid) as { result?: { value?: T }; exceptionDetails?: unknown }
+  if (r.exceptionDetails) throw new Error('The page did not answer')
+  return r.result?.value as T
+}
+const PICK = `function(w){if(this.tagName!=='SELECT')return {error:'That is not a native select. Click it open, then click the option.'};
+const o=[...this.options],t=(x)=>x.textContent.trim().toLowerCase(),v=String(w).trim().toLowerCase(),hit=o.find((x)=>x.value===w)||o.find((x)=>t(x)===v)||o.find((x)=>x.value.toLowerCase()===v);
+if(!hit)return {error:'No option "'+String(w).slice(0,60)+'". Options: '+o.slice(0,20).map((x)=>JSON.stringify(x.textContent.trim().slice(0,40))).join(', ')};
+if(hit.disabled)return {error:'That option is disabled.'};
+this.value=hit.value;this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));return {label:hit.textContent.trim().slice(0,80)}}`
+/** Chooses an option of a native select by value or label and fires input and change, as picking it would. No mouse input: it also works on a tab handed to a Bot. */
+export async function selectOption(s: Session, targetId: string, backend: number, want: string): Promise<string> {
+  const r = await callOn<{ label?: string; error?: string }>(s, await sidOf(s, targetId), backend, PICK, want)
+  if (r?.error) throw new Error(r.error)
+  return r?.label ?? want
+}
+
+/** Puts a staged file into an `<input type=file>` (the caller staged it and the owner approved). */
+export async function setFile(s: Session, targetId: string, backend: number, file: string): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  if (!(await callOn<boolean>(s, sid, backend, `function(){return this.tagName==='INPUT'&&this.type==='file'}`))) throw new Error('That element is not a file input. Read the page again and pick the file field.')
+  await s.cdp.send('DOM.setFileInputFiles', { files: [file], backendNodeId: backend }, sid)
+}
+
+/** Whether an interactive element matching `query` (role or name) is on the page now. */
+export async function hasElement(s: Session, targetId: string, query: string): Promise<boolean> {
+  const sid = await sidOf(s, targetId)
+  await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
+  const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }
+  return elementsOf(tree.nodes ?? [], query).length > 0
+}
+
+const PRESETS: Record<string, [number, number]> = { phone: [390, 844], tablet: [820, 1180], desktop: [1440, 900] }
+/** `fill`, a preset, or `WIDTHxHEIGHT` in CSS pixels (100 to 4000). */
+export function parseSize(text: string): 'fill' | [number, number] {
+  const t = text.trim().toLowerCase()
+  if (t === 'fill') return 'fill'
+  if (PRESETS[t]) return PRESETS[t]
+  const m = /^(\d{2,4})\s*[x×]\s*(\d{2,4})$/.exec(t)
+  if (!m || +m[1]! < 100 || +m[2]! < 100 || +m[1]! > 4000 || +m[2]! > 4000) throw new Error('Size must be fill, phone, tablet, desktop or WIDTHxHEIGHT (100 to 4000), like 800x600.')
+  return [+m[1]!, +m[2]!]
+}
+/** Emulates a viewport (CSS size only, not the user agent), or restores the tab's own with `fill`. */
+export async function resize(s: Session, targetId: string, size: 'fill' | [number, number]): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  if (size === 'fill') await s.cdp.send('Emulation.clearDeviceMetricsOverride', {}, sid)
+  else await s.cdp.send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 0, mobile: false }, sid)
+}
+/** light, dark, or system (the tab follows the app again). */
+export async function setAppearance(s: Session, targetId: string, mode: string): Promise<void> {
+  if (!['light', 'dark', 'system'].includes(mode)) throw new Error('Appearance must be light, dark or system.')
+  await s.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: mode === 'system' ? '' : mode }] }, await sidOf(s, targetId))
+}
+/** What desktop main knows without asking the page (so it works while an alert() blocks it): loading, and the JS dialog the tab is blocked on. The hidden browser reports neither a dialog nor loading. */
+export const pageState = async (s: Session, targetId: string): Promise<{ loading: boolean; dialog?: { type: string; message: string } }> =>
+  s.l.desktop ? await s.cdp.send('Boathouse.status', { targetId }) as { loading: boolean; dialog?: { type: string; message: string } } : { loading: (await evalIn<string>(s, targetId, 'document.readyState').catch(() => 'complete')) !== 'complete' }
+/** Viewport as the page sees it, in CSS pixels. */
+export async function viewport(s: Session, targetId: string): Promise<string> {
+  const m = await s.cdp.send('Page.getLayoutMetrics', {}, await sidOf(s, targetId)) as { cssVisualViewport?: { clientWidth?: number; clientHeight?: number } }
+  const v = m.cssVisualViewport
+  return v?.clientWidth && v.clientHeight ? `${Math.round(v.clientWidth)}x${Math.round(v.clientHeight)}` : 'unknown'
+}
+
+/** Replaces the field's text unless `append`. Returns nothing about the text. */
+export async function typeInto(s: Session, targetId: string, backend: number, text: string, append: boolean): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  await s.cdp.send('DOM.focus', { backendNodeId: backend }, sid)
+  if (!append) {
+    const o = await s.cdp.send('DOM.resolveNode', { backendNodeId: backend }, sid) as { object?: { objectId?: string } }
+    if (o.object?.objectId) await s.cdp.send('Runtime.callFunctionOn', { objectId: o.object.objectId, functionDeclaration: 'function(){if(this.select)this.select();else{const r=document.createRange();r.selectNodeContents(this);const g=getSelection();g.removeAllRanges();g.addRange(r)}}' }, sid)
+  }
+  await s.cdp.send('Input.insertText', { text }, sid)
+}
+
+const VK: Record<string, number> = { enter: 13, tab: 9, escape: 27, esc: 27, backspace: 8, delete: 46, space: 32, arrowleft: 37, arrowup: 38, arrowright: 39, arrowdown: 40, home: 36, end: 35, pageup: 33, pagedown: 34 }
+const KEYNAME: Record<string, string> = { enter: 'Enter', tab: 'Tab', escape: 'Escape', esc: 'Escape', backspace: 'Backspace', delete: 'Delete', space: ' ', arrowleft: 'ArrowLeft', arrowup: 'ArrowUp', arrowright: 'ArrowRight', arrowdown: 'ArrowDown', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown' }
+/** What shift types on a US layout for the keys that change. */
+const SHIFTED: Record<string, string> = { '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')', '-': '_', '=': '+', '[': '{', ']': '}', ';': ':', "'": '"', ',': '<', '.': '>', '/': '?', '`': '~', '\\': '|' }
+/** Edit chords the page does not run from a bare key event (Chromium runs them as commands). Never paste, copy or cut: paste reads the owner's system clipboard with no permission check, and copy and cut let a page-chosen text onto it. Desktop main refuses those commands too (protocol KEY_COMMANDS). */
+const EDIT: Record<string, string> = { a: 'selectAll', z: 'undo' }
+/** The CDP key event(s) for a combination such as "Enter", "shift+a" or "ctrl+a". Exported for tests. */
+export function keyEvent(combo: string): { key: string; code?: string; modifiers: number; windowsVirtualKeyCode: number; text?: string; commands?: string[] } {
+  const parts = combo.trim().split('+').map((p) => p.trim()).filter(Boolean)
+  const main = (parts.pop() ?? '').toLowerCase()
+  if (!main) throw new Error('"keys" must name a key such as Enter or ctrl+a')
+  const mods = parts.reduce((m, p) => m | ({ alt: 1, ctrl: 2, control: 2, meta: 4, cmd: 4, command: 4, shift: 8 }[p.toLowerCase()] ?? 0), 0)
+  const named = KEYNAME[main]
+  if (!named && main.length !== 1) throw new Error(`Unknown key "${main}". Use names like Enter, Tab, Escape, ArrowDown or ctrl+a.`)
+  const key = named ?? (mods & 8 ? SHIFTED[main] ?? main.toUpperCase() : main) // shift+a is "A", shift+1 is "!"
+  const code = !named && /^[a-z]$/.test(main) ? `Key${main.toUpperCase()}` : !named && /^\d$/.test(main) ? `Digit${main}` : undefined
+  const text = !(mods & 7) && (key.length === 1 || key === 'Enter') ? (key === 'Enter' ? '\r' : key) : undefined // alt, ctrl and meta make a shortcut, not a character
+  const edit = mods & 6 && EDIT[main] ? [mods & 8 && main === 'z' ? 'redo' : EDIT[main]!] : undefined
+  return { key, ...(code ? { code } : {}), modifiers: mods, windowsVirtualKeyCode: VK[main] ?? main.toUpperCase().charCodeAt(0), ...(text ? { text } : {}), ...(edit ? { commands: edit } : {}) }
+}
+export async function pressKey(s: Session, targetId: string, combo: string): Promise<void> {
+  const sid = await sidOf(s, targetId)
+  const { text, commands, ...e } = keyEvent(combo)
+  await s.cdp.send('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...e, ...(text ? { text } : {}), ...(commands ? { commands } : {}) }, sid)
+  await s.cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...e }, sid)
+}
+
+export async function scroll(s: Session, targetId: string, dir: string, amount: number): Promise<void> {
+  const [dx, dy] = dir === 'up' ? [0, -1] : dir === 'left' ? [-1, 0] : dir === 'right' ? [1, 0] : [0, 1]
+  await evalIn(s, targetId, `window.scrollBy(${dx} * innerWidth * ${amount}, ${dy} * innerHeight * ${amount * 0.9}), true`)
+}
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
+/** Navigate and wait (bounded) for the document to finish loading. Returns an error text when the load failed, e.g. a refused address. */
+export async function go(s: Session, targetId: string, url: string): Promise<string | undefined> {
+  const sid = await sidOf(s, targetId)
+  const r = await s.cdp.send('Page.navigate', { url }, sid) as { errorText?: string }
+  if (r.errorText) return r.errorText
+  for (let i = 0; i < 100; i++) { if ((await evalIn<string>(s, targetId, 'document.readyState').catch(() => '')) === 'complete') break; await wait(150) }
+  return undefined
+}
+
+export const pageText = (s: Session, targetId: string): Promise<string> => evalIn<string>(s, targetId, `(document.body&&document.body.innerText)||''`).catch(() => '')
+/** A bot-check or sign-in wall: handed to the owner, never solved. */
+export const wallOf = (s: Session, targetId: string): Promise<'captcha' | 'login' | null> => evalIn<'captcha' | 'login' | null>(s, targetId, `(()=>{const t=((document.body&&document.body.innerText)||'').slice(0,3000);
+if(document.querySelector('iframe[src*=recaptcha],iframe[src*=hcaptcha],iframe[src*="challenges.cloudflare"],#cf-challenge-running,.cf-turnstile,.g-recaptcha,.h-captcha')||/verify (that )?you are (a )?human|are you a robot|checking your browser before/i.test(t))return 'captcha';
+if(location.hostname==='accounts.google.com')return 'login';
+return document.querySelector('input[type=password]')?'login':null})()`).catch(() => null)
+/** JPEG, scaled to at most 1280 CSS px wide: a retina viewport is several times the pixels the model can use. */
+export const SHOT_MAX_W = 1280
+export const screenshot = async (s: Session, targetId: string): Promise<string> => {
+  const sid = await sidOf(s, targetId)
+  const m = (await s.cdp.send('Page.getLayoutMetrics', {}, sid).catch(() => undefined)) as { cssVisualViewport?: { clientWidth: number; clientHeight: number; pageX: number; pageY: number } } | undefined
+  const v = m?.cssVisualViewport
+  const clip = v && v.clientWidth > SHOT_MAX_W ? { x: v.pageX, y: v.pageY, width: v.clientWidth, height: v.clientHeight, scale: SHOT_MAX_W / v.clientWidth } : undefined
+  return ((await s.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60, ...(clip ? { clip } : {}) }, sid)) as { data: string }).data
+}
+export async function bringToFront(s: Session, targetId: string): Promise<void> {
+  if (s.l.desktop) { await s.cdp.send('Boathouse.reveal', { targetId }).catch(() => undefined); return } // only handoff and the owner's own Show reach here: the Bot's tab_switch never steals the owner's focus (see tool.ts)
+  await s.cdp.send('Target.activateTarget', { targetId }).catch(() => undefined)
+  await s.cdp.send('Page.bringToFront', {}, await sidOf(s, targetId)).catch(() => undefined)
+}

@@ -43,7 +43,7 @@ const run = async (persistence: 'low' | 'high', script: ConstructorParameters<ty
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude, box)
   try {
-    ctx.settings.put({ loop: { persistence } })
+    ctx.settings.put({ loop: { persistence } }, 'owner')
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'do it' })
     await ctx.loop.idle(main.id)
@@ -97,7 +97,7 @@ const turn = async (script: ConstructorParameters<typeof FakeClaude>[0], o: { pe
   const events: Ev[] = []
   ctx.trace.event = (d) => void events.push(d)
   try {
-    ctx.settings.put({ loop: { persistence: o.persistence ?? 'high', ...(o.maxRounds ? { maxRounds: o.maxRounds } : {}) } })
+    ctx.settings.put({ loop: { persistence: o.persistence ?? 'high', ...(o.maxRounds ? { maxRounds: o.maxRounds } : {}) } }, 'owner')
     const main = ctx.agents.ensureMain()
     if (o.deny) ctx.agents.update(main.id, { approvalModes: { box_shell: 'blocked' } })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'do it' })

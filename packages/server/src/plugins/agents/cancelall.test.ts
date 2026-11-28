@@ -12,6 +12,7 @@ test('CANCEL_ALL matches only whole-message cancel-everything commands', () => {
 import { FakeClaude, makeCtx, text, waitFor } from '../../testutil.js'
 import { stopAllWorkers } from '../../tools/task.js'
 import { Cast } from '../crew/testcast.js'
+import { roomIdle } from '../crew/driver.js'
 import { createCrew } from '../crew/store.js'
 
 /** A live main turn (first model call parked) with one running worker; `fire` sends the owner message mid-turn. */
@@ -114,6 +115,8 @@ test('crew chat: cancel all stops every member\'s workers', async () => {
     assert.deepEqual(ws.map((w) => w.aborted), [false, false, false]) // not the owner
     await ctx.loop.sendPrompt({ agentId: crew.id, messageId: 'k1', text: 'cancel all' })
     assert.deepEqual(ws.map((w) => w.aborted), [true, true, true])
+    ctx.loop.interruptAll()
+    await roomIdle(ctx, crew.id)
   } finally { ctx.loop.interruptAll(); cleanup() }
 })
 

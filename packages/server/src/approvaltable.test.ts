@@ -7,7 +7,7 @@ import { autoFloor } from './automode.js'
 import { irreversible } from './checkpoint.js'
 import { dangerHit, skipFloor } from './feel.js'
 import { BUILTIN } from './plugins/builtin.js'
-import { deckAutoAllow, gateDecision, isMacHostTool, isOutbound, onMacSurface, surfaceOf } from './toolpipeline.js'
+import { sandboxAutoAllow, gateDecision, isMacHostTool, isOutbound, onMacSurface, surfaceOf } from './toolpipeline.js'
 import { toolSurface, type ToolDef, type TurnState } from './tools/types.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -17,7 +17,7 @@ import { FakeClaude, makeCtx } from './testutil.js'
  * approvals (reading a tool's declared surface instead of host_ and box_ name prefixes, plugin risk floors) leaves the fixture untouched;
  * an intended change regenerates it with UPDATE_GOLDEN=1 and the diff is reviewed.
  *
- * Cell: `<mode> <policy-if-not-allow> <plan|decide|deck|gate|gate!>[+av] <S>` where +av = Auto vets a decide, S = what Skip does in
+ * Cell: `<mode> <policy-if-not-allow> <plan|decide|sandbox|gate|gate!>[+av] <S>` where +av = Auto vets a decide, S = what Skip does in
  * approvals.gate for that mode+floor (W waive, F floor card still asks, B blocked still asks). Auto mode is off in the cells.
  */
 const FILE = new URL('./approvaltable.golden.json', import.meta.url)
@@ -74,13 +74,13 @@ test('approval table golden: gate outcome per built-in tool', () => {
           facts.boxOnlyRefusal = (isMacHostTool(def, owner) || !!def.ownerMac) && true
           // loop.ts:1646 macChat name/surface part
           facts.macChatEligible = onMacSurface(ctx, owner, surfStr)
-          facts.deckAutoAllow = attempt(() => deckAutoAllow(def.name, owner, { outbound: out0, destructive: destructive === true, policy: polOf(out0), blocked: false, hit: false, hard: facts.irreversible === true }))
+          facts.sandboxAutoAllow = attempt(() => sandboxAutoAllow(def.name, owner, { outbound: out0, destructive: destructive === true, policy: polOf(out0), blocked: false, hit: false, hard: facts.irreversible === true }))
           facts.inlineSafeSurface = !!surfStr && INLINE_SURFACES.has(surfStr)
           const cells: string[] = []
           if (!surfStr) cells.push('nogate') // loop.ts:1587 `if (gateSurface)`: no surface, no gate (planned=false)
           else {
             for (const lvl of AUTONOMY_LEVELS) {
-              ctx.settings.put({ autonomy: lvl, autonomyOverride: false })
+              ctx.settings.put({ autonomy: lvl, autonomyOverride: false }, 'owner')
               const assistant = ctx.settings.get().assistant
               for (const taint of TAINTS) {
                 cells.push(attempt(() => {
@@ -101,15 +101,15 @@ test('approval table golden: gate outcome per built-in tool', () => {
                   // loop.ts:1599 gateDecision with planned=false
                   const gd = gateDecision({ decide: assistant.decide, hit: !!hit, outbound, tainted: !!tainted, destructive, hard, planned: false, blocked: mode2 === 'blocked', policy, floor: !!floor })
                   const av = gd.kind === 'decide' && autoVets(def, owner, input, !!def.write || !!surface)
-                  const deck = deckAutoAllow(def.name, owner, { outbound, destructive, policy, blocked: mode2 === 'blocked', hit: !!hit, hard })
-                  const kind = gd.kind === 'plan' ? 'plan' : deck ? 'deck' : gd.kind === 'decide' ? `decide${av ? '+av' : ''}` : gd.force ? 'gate!' : 'gate'
+                  const sandbox = sandboxAutoAllow(def.name, owner, { outbound, destructive, policy, blocked: mode2 === 'blocked', hit: !!hit, hard })
+                  const kind = gd.kind === 'plan' ? 'plan' : sandbox ? 'sandbox' : gd.kind === 'decide' ? `decide${av ? '+av' : ''}` : gd.force ? 'gate!' : 'gate'
                   // approvals.gate with skip (approvals.ts:358-364): waived unless the mode is blocked or a floor applies.
                   const skip = mode2 === 'blocked' ? 'B' : floor ? 'F' : 'W'
                   return `${ABBR[mode2]}${policy === 'allow' ? '' : ' ' + policy} ${kind} ${skip}`
                 }) as string)
               }
             }
-            ctx.settings.put({ autonomy: 'high', autonomyOverride: false })
+            ctx.settings.put({ autonomy: 'high', autonomyOverride: false }, 'owner')
           }
           return { ...facts, cells: cells.join('; ') }
         })()

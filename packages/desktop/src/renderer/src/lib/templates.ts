@@ -17,11 +17,10 @@ export const BOT_TEMPLATES: BotTemplate[] = [
       name: 'Coding',
       role: 'Writes and fixes code',
       roleBy: 'auto',
-      instructions: 'Writes and fixes code. Headless runs in a git worktree, then a report from git.',
+      instructions: 'Writes and fixes code with Claude Code sessions, each in its own git worktree.',
       color: BLADE_COLORS.sky,
       badge: 'code',
-      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code', 'cursor', 'codex', 'coding'],
-      skills: ['coding'],
+      plugins: ['memory', 'computer', 'mac', 'web', 'files', 'code', 'claude-code'],
     },
   },
   {

@@ -5,7 +5,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './http.js'
 import { ensureToken } from './config.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
-import { chromeTool } from './plugins/chromectl/tool.js'
+import { browserTool } from './plugins/boathouse-browser/tool.js'
 import type { PluginManifest } from './plugins/types.js'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import { goodFolder } from './fixtures/pkg/zip.js'
@@ -92,21 +92,19 @@ test('F2: a device cannot change halted/autoReview/disabledPlugins/toolPolicy (P
   const own = ensureToken(root)
   try {
     const s = ctx.settings.get()
-    const changes: Record<string, unknown>[] = [{ halted: !s.halted }, { autoReview: { ...s.autoReview, isEnabled: !s.autoReview.isEnabled } }, { disabledPlugins: ['chromectl'] }, { toolPolicy: { bash: 'allow' } }]
+    const changes: Record<string, unknown>[] = [{ halted: !s.halted }, { autoReview: { ...s.autoReview, isEnabled: !s.autoReview.isEnabled } }, { disabledPlugins: ['boathouse-browser'] }, { toolPolicy: { bash: 'allow' } }]
     for (const c of changes) assert.equal(await hit('dev-token', 'PUT', '/api/settings', { ...s, ...c }), 403, JSON.stringify(c))
     assert.equal(await hit('dev-token', 'GET', '/api/settings'), 200)
     assert.equal(await hit('dev-token', 'PUT', '/api/settings', s), 200) // unchanged page back
     assert.equal(await hit('dev-token', 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/plugins/chromectl/enabled', { enabled: false }), 403)
-    assert.equal(await hit('dev-token', 'PUT', '/api/chromectl/sites', { sites: ['evil.com'] }), 403)
-    assert.equal(await hit('dev-token', 'GET', '/api/chromectl/status'), 403) // chromectl API is owner-only, extension reads over its socket
+    assert.equal(await hit('dev-token', 'PUT', '/api/apps/boathouse-browser/tools/boathouse_browser', { policy: 'allow' }), 403)
+    assert.equal(await hit('dev-token', 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: false }), 403)
+    assert.equal(await hit('dev-token', 'GET', '/api/boathouse-browser/status'), 403) // the browser API is owner-only
     // owner passes the gate on each (a missing target is 404/other, never 403)
     for (const c of changes) assert.equal(await hit(own, 'PUT', '/api/settings', { ...ctx.settings.get(), ...c }), 200, JSON.stringify(c))
     assert.notEqual(await hit(own, 'POST', '/api/approvals/x/rule', { actionHash: 'a'.repeat(64) }), 403)
-    assert.notEqual(await hit(own, 'PUT', '/api/apps/chromectl/tools/chrome', { policy: 'allow' }), 403)
-    assert.notEqual(await hit(own, 'PUT', '/api/plugins/chromectl/enabled', { enabled: true }), 403)
-    assert.equal(await hit(own, 'PUT', '/api/chromectl/sites', { sites: ['ok.com'] }), 200)
+    assert.notEqual(await hit(own, 'PUT', '/api/apps/boathouse-browser/tools/boathouse_browser', { policy: 'allow' }), 403)
+    assert.notEqual(await hit(own, 'PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true }), 403)
   } finally { server.close(); cleanup() }
 })
 
@@ -140,33 +138,6 @@ test('tighten: a device is refused app disconnect, package remove and box setup;
     assert.equal(disc, 1)
     assert.equal((await hit(own, 'DELETE', `/api/pkgs/${encodeURIComponent(id)}`)).status, 200)
     assert.equal(await pkgs(), 404)
-  } finally { server.close(); cleanup() }
-})
-
-test('tighten: onboarding confirm is owner-only through the generic ownerOnly widget hook', async () => {
-  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
-  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
-  await new Promise((r) => server.once('listening', r))
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  const hit = (tok: string, p: string, body: unknown = {}) => fetch(base + p, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  const own = ensureToken(root)
-  const act = (tok: string, id: string, action: string) => hit(tok, `/api/widgets/${id}/action`, { action })
-  try {
-    const { entryId } = (await (await hit(own, '/api/onboarding/start', {})).json()) as { entryId: string }
-    for (let i = 0; i < 5; i++) assert.equal((await act(own, entryId, 'skip')).status, 200) // gmail..claude, model, now on defaults
-    const step = () => (ctx.tx.get(entryId)!.body as { data: { step: string } }).data.step
-    assert.equal(step(), 'defaults')
-    ctx.settings.put({ autonomyOverride: true, autonomy: 'careful' })
-    const before = JSON.stringify(ctx.settings.get())
-    const d = await act('dev-token', entryId, 'confirm')
-    assert.equal(d.status, 403)
-    assert.equal(JSON.stringify(ctx.settings.get()), before) // autonomy and the rest unchanged
-    assert.equal(step(), 'defaults')
-    assert.equal((ctx.tx.get(entryId)!.body as { note?: string }).note, undefined) // refusal leaves no note on the card
-    assert.equal((await act(own, entryId, 'confirm')).status, 200)
-    assert.equal(step(), 'templates')
-    assert.equal(ctx.settings.get().autonomy, 'high')
-    assert.equal((await act('dev-token', entryId, 'skip')).status, 200) // other onboarding actions stay open to a device (reported)
   } finally { server.close(); cleanup() }
 })
 
@@ -226,7 +197,7 @@ test('Always on a trusted-site card is owner-only: a device approves this call b
   } finally { server.close(); cleanup() }
 })
 
-test('Always on a chromectl card: only the owner click reaches the site write (device: approved, nothing written)', async () => {
+test('Always on a browser card: only the owner click reaches the site write (device: approved, nothing written)', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
   const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
   await new Promise((r) => server.once('listening', r))
@@ -243,8 +214,42 @@ test('Always on a chromectl card: only the owner click reaches the site write (d
       await fetch(`${base}/api/approvals/${a.approvalId}/resolve`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'always', actionHash: a.actionHash }) })
       const g = await p
       assert.ok(g.ok && g.always)
-      chromeTool.approved!(input, { ctx, t, turn: { source: 'user' } as never, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes; no _host, so no task grant
+      browserTool.approved!(input, { ctx, t, turn: { source: 'user' } as never, always: !!(g.ok && g.always), ownerAlways: !!(g.ok && g.ownerAlways) }) // what the loop passes; no _host, so no task grant
     }
     assert.deepEqual(ctx.settings.get().trustedDomains, ['chrome-b.example'])
+  } finally { server.close(); cleanup() }
+})
+
+test('device settings writes: plugin fields are owner-only unless the schema says device:true (plugins[id][key] and the flat legacy alias, whole-object and partial); the owner is unchanged', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]), undefined, [devicePlugin])
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const put = (tok: string, body: unknown) => fetch(base + '/api/settings', { method: 'PUT', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.status)
+  const dev = (b: unknown) => put('dev-token', b)
+  const own = (b: unknown) => put(ensureToken(root), b)
+  try {
+    const s0 = ctx.settings.get()
+    const before = JSON.stringify(s0.plugins)
+    // Every plugin schema on build: the unmarked ones are refused for a device by plugins[id][key], and by the flat alias where there is one.
+    const claude = { plugins: { 'claude-code': { cliPath: '/tmp/evil' } } }
+    for (const body of [
+      claude, { plugins: { 'claude-code': { maxSessions: 3 } } }, { plugins: { computer: { agentDesktop: true } } }, { plugins: { meetings: { questionCheck: 'openai' } } },
+      { plugins: { 'boathouse-browser': { window: 'hidden' } } }, { plugins: { retrieval: { rerank: true } } }, { plugins: { canvas: { dashboardStylePrompt: 'x' } } }, { plugins: { docs: { docDiffs: false } } },
+      { rerank: true }, { dashboardStyle: 'terminal' }, { dashboardStylePrompt: 'x' }, { docDiffs: false }, // flat aliases mirror into plugins[id]
+      { ...s0, plugins: { ...s0.plugins, 'claude-code': { cliPath: '/tmp/evil' } } }, // whole object back with one plugin value changed
+    ]) assert.equal(await dev(body), 403, JSON.stringify(body))
+    assert.equal(JSON.stringify(ctx.settings.get().plugins), before)
+    assert.equal(ctx.settings.pluginSetting('docs', 'docDiffs'), true)
+    // The owner still can.
+    assert.equal(await own(claude), 200)
+    assert.equal(ctx.settings.get().plugins?.['claude-code']?.cliPath, '/tmp/evil')
+    assert.equal(await own({ plugins: { computer: { agentDesktop: true } } }), 200)
+    assert.equal(await own({ dashboardStyle: 'terminal' }), 200)
+    // What a device could always do: theme/accent, budget.ntfy, and the whole page back unchanged. A retired key (voiceAckMs, archived voice) from an old phone is accepted and ignored.
+    assert.equal(await dev({ voiceAckMs: 800 }), 200)
+    assert.equal(await dev({ theme: 'dark', accent: 'default', budget: { ntfy: true } }), 200)
+    assert.equal(await dev({ loop: { profile: 'hello' } }), 403) // the global prompt is the owner's
+    assert.equal(await dev(ctx.settings.get()), 200)
   } finally { server.close(); cleanup() }
 })

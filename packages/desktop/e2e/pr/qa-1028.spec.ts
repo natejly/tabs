@@ -1,7 +1,10 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
+import { openLibraryFile } from '../library'
+import { openSettingsPage } from '../settingsNav'
 
+deleteBotsItCreates()
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 type Env = { url: string; token: string; fakeScript: string }
 const call = (env: Env, method: string, path: string, body?: unknown, extra: Record<string, string> = {}) =>
@@ -17,12 +20,7 @@ function script(file: string, extra: Record<string, { match: string; tool: strin
 }
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
-const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer (a Main chat is open already, #828)
 const focusIn = (page: Page, sel: string) => page.evaluate((s) => !!document.activeElement?.closest(s), sel)
 /** Blur whatever has focus, then focus the (empty) composer. */
 const focusComposer = async (page: Page) => { await composer(page).click(); await composer(page).fill('') }
@@ -49,13 +47,14 @@ test.describe('approval card', () => {
       await send(page, 'qa1028 safe write')
       const card = page.locator('.approval.pending')
       await expect(card).toBeVisible({ timeout: 20_000 })
+      await card.getByRole('button', { name: 'Details', exact: true }).click() // a pending card is compact: the intent and the raw action sit inside Details
       const intent = card.locator('.approval-intent'), raw = card.locator('pre.approval-detail, .pres') // tools with a presentation show it (not the bare pre) under the intent
       await expect(intent).toContainText(/\S/)
       await expect(raw).toContainText('qa1028.txt')
       expect((await intent.boundingBox())!.y).toBeLessThan((await raw.boundingBox())!.y)
       await expect(card.getByRole('button', { name: 'Allow for this chat' })).toBeVisible()
-      await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toBeVisible() // other hints can show too (the sealed rig has no Auto classifier: "Auto check unavailable")
-      await card.getByRole('button', { name: /^Deny/ }).click()
+      await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveAttribute('title', /Remembers/) // the scope sentence is the tooltip now, the footer stays three buttons (#1178)
+      await card.getByRole('button', { name: /^Not now/ }).click()
       await expect(card).toHaveCount(0)
       // box_shell never offers it today (its tool def carries `vault`, which loop.ts excludes from chat rules): see the report.
       for (const m of ['qa1028 risky rm', 'qa1028 risky push']) {
@@ -64,7 +63,7 @@ test.describe('approval card', () => {
         await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
         await expect(card.getByRole('button', { name: 'Allow for this chat' })).toHaveCount(0)
         await expect(card.locator('.approval-hint', { hasText: 'Remembers' })).toHaveCount(0)
-        await card.getByRole('button', { name: /^Deny/ }).click()
+        await card.getByRole('button', { name: /^Not now/ }).click()
         await expect(card).toHaveCount(0)
       }
     } finally { restore() }
@@ -78,6 +77,7 @@ test.describe('approval card', () => {
     await call(env, 'PATCH', `/api/agents/${bot}`, { plugins: [...new Set([...(made.plugins ?? []), 'computer'])] }) // a new Bot has no computer since #637; the scripted box_write_file needs it
     try {
       await askEverything(env)
+      await page.reload(); await page.locator('.rail').waitFor() // a Bot made over the API reaches the box only after a refresh
       await openBot(page, 'Chip Bot')
       await send(page, 'qa1028 chip write')
       const card = page.locator('.approval.pending')
@@ -85,7 +85,7 @@ test.describe('approval card', () => {
       await card.getByRole('button', { name: 'Allow for this chat' }).click()
       const chip = page.locator('.chat-rules .chip')
       await expect(chip).toHaveCount(1)
-      const done = page.locator('.assistant .md', { hasText: 'Done.' })
+      const done = page.locator('.assistant .md', { hasText: /^Done\.$/ }) // exact: hasText is case-insensitive and the failed-step reply says "not done."
       await expect(done).toHaveCount(1, { timeout: 20_000 })
       await send(page, 'qa1028 chip write')
       await expect(done).toHaveCount(2, { timeout: 20_000 }) // the repeat ran without asking
@@ -94,8 +94,8 @@ test.describe('approval card', () => {
       await expect(page.locator('.chat-rules .chip')).toHaveCount(0)
       await send(page, 'qa1028 chip write')
       await expect(card).toBeVisible({ timeout: 20_000 }) // revoked: asks again
-      await card.getByRole('button', { name: /^Deny/ }).click()
-    } finally { restore(); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}) }
+      await card.getByRole('button', { name: /^Not now/ }).click()
+    } finally { restore(); await page.reload().catch(() => {}); await openBot(page, 'Bot 01').catch(() => {}); await call(env, 'DELETE', `/api/agents/${bot}`).catch(() => {}); await page.reload().catch(() => {}) } // reload first: deleting the open Bot under a live page logs a 404
   })
 })
 
@@ -134,81 +134,28 @@ test('Option+Up/Down steps through messages from an empty composer only', async 
   void env
 })
 
-test('split tiles: Mod+Right moves the focused tile and no ring glow is drawn', async ({ page }) => {
-  await page.locator('.rail-tile[aria-label="Bot 01"]').click()
-  const area = page.locator('.chat-area')
-  await expect(area).toBeVisible()
-  const b = (await area.boundingBox())!
-  const src = await page.locator('.rail-tile[aria-label="Bot 02"]').elementHandle()
-  await page.evaluate(([el, x, y]) => {
-    const dt = new DataTransfer()
-    const fire = (t: Element, type: string) => t.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt, clientX: x as number, clientY: y as number }))
-    fire(el as Element, 'dragstart')
-    const over = document.elementFromPoint(x as number, y as number)!
-    fire(over, 'dragenter'); fire(over, 'dragover'); fire(over, 'drop'); fire(el as Element, 'dragend')
-  }, [src, b.x + b.width - 12, b.y + b.height / 2] as const)
-  await expect(page.locator('.tile')).toHaveCount(2)
-  const tiles = page.locator('.tile[data-bot]')
-  const first = tiles.first(), second = tiles.nth(1)
-  await first.getByRole('textbox', { name: 'Message' }).click()
-  await expect(first).toHaveClass(/\bfocused\b/)
-  await page.keyboard.press(`${MOD}+ArrowRight`)
-  await expect(second).toHaveClass(/\bfocused\b/)
-  await expect(first).not.toHaveClass(/\bfocused\b/)
-  expect(await second.evaluate((el) => getComputedStyle(el, '::after').content)).toBe('none')
-  expect(await second.locator('.chat-head').evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none') // the head underline, not a window glow
-  await second.getByRole('button', { name: /^Close / }).click()
-  await expect(page.locator('.tile')).toHaveCount(0)
-})
-
-test.describe('dictation (mocked audio)', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.evaluate(() => { (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio = true })
-    await openBot(page, 'Bot 03')
-    await composer(page).fill('keep me')
-  })
-  test.afterEach(async ({ page }) => {
-    await page.keyboard.press('Escape') // end any recording left behind
-    await page.evaluate(() => { delete (window as unknown as { __voiceMockAudio?: boolean }).__voiceMockAudio })
-  })
-  const bar = (page: Page) => page.locator('.ptt-bar[aria-label="Recording"]')
-
-  test('Mod+D shows the bar, Esc cancels and keeps the text', async ({ page }) => {
-    await composer(page).click()
-    await page.keyboard.press(`${MOD}+d`)
-    await expect(bar(page)).toContainText('Esc to cancel')
-    await page.keyboard.press('Escape')
-    await expect(bar(page)).toHaveCount(0)
-    await expect(composer(page)).toHaveValue('keep me')
-  })
-
-  test('the bar shows only in the recording Bot\'s composer, and Esc still ends it after focus left the composer', async ({ page }) => {
-    await composer(page).fill('')
-    await composer(page).click()
-    await page.keyboard.press(`${MOD}+d`)
-    await expect(bar(page)).toHaveCount(1)
-    await page.keyboard.press('ArrowLeft') // empty composer: focus moves to the rail while recording
-    await expect.poll(() => focusIn(page, '.rail')).toBe(true)
-    await expect(bar(page)).toHaveCount(1)
-    await page.keyboard.press('Escape') // window-level handler: the mic must not stay open
-    await expect(bar(page)).toHaveCount(0)
-  })
-})
 
 test.describe('bubble colors', () => {
-  test('owner bubble is tinted with a readable text color; bot reply text is the theme text', async ({ page }) => {
-    await openBot(page, 'Bot 04')
+  test('owner bubble text is readable on its fill; bot reply text reads on its paper', async ({ page, env }) => {
+    await call(env, 'POST', '/api/agents', { name: 'Bubble Bot' }) // the seed gives Bot 04 a unicode title
+    await page.reload(); await page.locator('.rail').waitFor()
+    await openBot(page, 'Bubble Bot')
     await send(page, 'tint check')
-    const bubble = page.locator('.bubble.user.tinted').last()
+    // The owner bubble is a neutral raised bubble now (no Bot tint): readable text on a visible fill.
+    const bubble = page.locator('.bubble.user').last()
     await expect(bubble).toBeVisible({ timeout: 20_000 })
     const { bg, fg } = await bubble.evaluate((el) => { const c = getComputedStyle(el); return { bg: c.backgroundColor, fg: c.color } })
-    expect(['rgb(255, 255, 255)', 'rgb(20, 22, 26)', 'rgb(0, 0, 0)']).toContain(fg)
     expect(bg).not.toBe('rgba(0, 0, 0, 0)')
+    const ratio = (a: string, b: string) => {
+      const lum = (c: string) => { const k = c.startsWith('color(') ? 255 : 1 /* color-mix results compute to color(srgb 0-1 ...) */; const [r, g, bl] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v * k).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * bl! }
+      return (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    }
+    expect(ratio(fg, bg), 'owner bubble text contrast on its own fill').toBeGreaterThan(7)
     const reply = page.locator('.assistant .md', { hasText: 'tint check' }).last()
     await expect(reply).toBeVisible({ timeout: 20_000 })
     // Replies sit on white paper in both themes (md white paper), so in dark the text is not --text: it must read against the paper it is on.
     const [fgL, bgL] = await reply.evaluate((el) => {
-      const lum = (c: string) => { const [r, g, b] = c.match(/[\d.]+/g)!.map(Number).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
+      const lum = (c: string) => { const k = c.startsWith('color(') ? 255 : 1; const [r, g, b] = c.match(/[\d.]+/g)!.slice(0, 3).map(Number).map((v) => v * k).map((v) => { const x = v! / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! }
       let bg = el as Element | null
       while (bg && /rgba\(.*, 0\)$|transparent/.test(getComputedStyle(bg).backgroundColor)) bg = bg.parentElement
       return [lum(getComputedStyle(el).color), lum(bg ? getComputedStyle(bg).backgroundColor : 'rgb(255, 255, 255)')]
@@ -221,36 +168,32 @@ test.describe('appearance', () => {
   test('accent swatch sets --accent and saves; switching theme sets data-theme-id', async ({ page, env }) => {
     const before = await call(env, 'GET', '/api/settings')
     try {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
-      await page.getByRole('tab', { name: 'Appearance', exact: true }).click()
+      await openSettingsPage(page, 'General') // Theme and Accent sit under Look and feel
       const accent = () => page.evaluate(() => document.documentElement.style.getPropertyValue('--accent'))
       const a0 = await accent()
       await page.getByRole('radio', { name: 'green', exact: true }).click()
       await expect.poll(accent).not.toBe(a0)
       await expect.poll(async () => (await call(env, 'GET', '/api/settings')).accent).toBe('green')
-      await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: /Nord/ }).click()
-      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.themeId)).toBe('nord')
+      await page.getByRole('radiogroup', { name: 'Theme' }).getByRole('radio', { name: before.theme === 'dark' ? 'Light' : 'Dark', exact: true }).click()
+      await expect.poll(() => page.evaluate(() => document.documentElement.dataset.themeId)).toBe(before.theme === 'dark' ? 'light' : 'dark')
     } finally { await call(env, 'PUT', '/api/settings', { ...(await call(env, 'GET', '/api/settings')), theme: before.theme, accent: before.accent }) }
   })
 })
 
-test('a new Bot has Your Chrome on by default; the extension pairing refuses a request with no Origin', async ({ env }) => {
+test('a new Bot has the Bot browser on by default; the Chrome extension routes are gone', async ({ env }) => {
   const bot = await call(env, 'POST', '/api/agents', { name: 'Chrome default' })
   const got = ((await call(env, 'GET', '/api/agents')) as { id: string; plugins?: string[] }[]).find((a) => a.id === bot.id)!
-  expect(got.plugins).toContain('chromectl')
+  expect(got.plugins).toContain('boathouse-browser')
+  expect(got.plugins).not.toContain('chromectl')
   const r = await fetch(`${env.url}/api/chromectl/pair`, { method: 'POST' })
-  expect([401, 403]).toContain(r.status)
+  expect([401, 404]).toContain(r.status)
 })
 
 test('embed resize: drag the grip left, then right, ends at start minus the net drag (not full width)', async ({ page, env }) => {
   const bot = ((await call(env, 'GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
   await call(env, 'POST', '/api/files', { agentId: bot, name: 'qa1028.html', text: '<p>embedded</p>' })
   await call(env, 'POST', '/api/files', { agentId: bot, name: 'qa1028.md', text: '![[qa1028.html]]' })
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name: 'qa1028.md', exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
+  await openLibraryFile(page, 'Bot 01', 'qa1028.md')
   const embed = page.locator('.resizable-embed').first()
   const grip = embed.getByRole('separator', { name: 'Resize canvas' })
   await expect(grip).toBeVisible()

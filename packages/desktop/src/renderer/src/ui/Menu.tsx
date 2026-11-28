@@ -1,0 +1,121 @@
+/*
+ * MIT-licensed parts (THIRD_PARTY_NOTICES.md); sources:
+ *   packages/core/src/DropdownMenu/DropdownMenu.tsx, DropdownMenuItem.tsx, DropdownMenuSubMenu.tsx, menuItemRoles.ts   roles (menu, menuitem, menuitemcheckbox), roving focus, Home/End, typeahead over item labels, submenu opens on Right and closes on Left or Escape
+ *   packages/core/src/ContextMenu/ContextMenu.tsx   the same list opened at a point
+ *   packages/core/src/hooks/useListFocus.ts, useTypeahead.ts   see focus.ts and typeahead.ts
+ * Changes: React 18, no touch bottom sheet or drill-in, submenus are nested Popovers (so Escape closes only the top layer), item model is a plain array, skin is ui/primitives.css.
+ * See THIRD_PARTY_NOTICES.md.
+ */
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type KeyboardEvent } from 'react'
+import { Icon, type IconName } from '../components/icons'
+import { useRovingFocus } from './hooks'
+import { Popover } from './Popover'
+import { useTypeahead } from './typeahead'
+import { cx } from './util'
+import type { Align, Side } from './position'
+
+/** One selectable menu row. `checked` makes it a checkbox item with a check mark; `danger` tints it red; `keepOpen` leaves the menu open after selecting. */
+export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; danger?: boolean; desc?: string; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
+/** A row that opens a submenu to its right. */
+export type MenuGroup = { label: string; icon?: IconName; disabled?: boolean; sub: MenuEntry[] }
+/** A menu entry: `'sep'` is a separator line. */
+export type MenuEntry = 'sep' | MenuLeaf | MenuGroup
+
+const ITEM = '[role^="menuitem"]:not(:disabled)'
+const hitsKeyboard = () => document.documentElement.dataset.input === 'key'
+
+function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: () => void; onLeft?: () => void }) {
+  const list = useRef<HTMLDivElement>(null)
+  const [sub, setSub] = useState<{ label: string; el: HTMLElement } | null>(null)
+  const rove = useRovingFocus(list, { selector: ITEM, orientation: 'vertical', wrap: true })
+  const els = () => Array.from(list.current?.querySelectorAll<HTMLElement>(ITEM) ?? [])
+  const ta = useTypeahead({ labels: () => els().map((e) => e.textContent), current: () => els().indexOf(document.activeElement as HTMLElement), onMatch: (i) => els()[i]?.focus() })
+  const openSub = useCallback((label: string, el: HTMLElement) => setSub({ label, el }), [])
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowRight' && (e.target as HTMLElement).getAttribute('aria-haspopup') === 'menu') { e.preventDefault(); e.stopPropagation(); openSub((e.target as HTMLElement).dataset.label ?? '', e.target as HTMLElement); return }
+    if (e.key === 'ArrowLeft' && onLeft) { e.preventDefault(); e.stopPropagation(); onLeft(); return }
+    if (e.key === 'Tab') { onClose(); return }
+    if (e.key.length === 1 && ta.onKeyDown(e.nativeEvent)) { e.preventDefault(); e.stopPropagation(); return }
+    rove(e)
+  }
+  return (
+    <div ref={list} className="ui-menu-list" onKeyDown={key}>
+      {items.map((it, i) => it === 'sep' ? <div key={`s${i}`} className="ui-menu-sep" role="separator" /> : 'sub' in it ? (
+        <div key={it.label}>
+          <button type="button" role="menuitem" className="ui-menu-item" aria-haspopup="menu" aria-expanded={sub?.label === it.label} disabled={it.disabled} data-label={it.label} tabIndex={-1}
+            onClick={(e) => openSub(it.label, e.currentTarget)}>
+            {it.icon && <Icon name={it.icon} size={16} />}<span className="ui-menu-label">{it.label}</span><span className="ui-menu-chev" aria-hidden="true"><Icon name="chevron" size={12} /></span>
+          </button>
+          {sub?.label === it.label && (
+            <Menu anchor={{ current: sub.el } as RefObject<HTMLElement>} side="right" offset={0} label={it.label} items={it.sub} onClose={onClose} onLeft={() => setSub(null)} onDismiss={() => setSub(null)} />
+          )}
+        </div>
+      ) : (
+        <button key={`${i}:${it.label}`} type="button" role={it.checked === undefined ? 'menuitem' : 'menuitemcheckbox'} aria-checked={it.checked === undefined ? undefined : it.checked} disabled={it.disabled} tabIndex={-1}
+          className={cx('ui-menu-item', it.danger && 'danger', it.desc && 'has-desc')} onClick={() => { it.onSelect(); if (!it.keepOpen) onClose() }}>
+          {it.icon && <Icon name={it.icon} size={16} />}
+          {it.desc ? <span className="ui-menu-label"><span className="ui-menu-title">{it.label}</span><span className="ui-menu-desc">{it.desc}</span></span> : <span className="ui-menu-label">{it.label}</span>}
+          {it.shortcut && <kbd className="ui-kbd">{it.shortcut}</kbd>}
+          {it.checked && <Icon name="check" size={14} />}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export type MenuProps = {
+  items: MenuEntry[]
+  onClose: () => void
+  /** Element to open against, or a point. */
+  anchor: RefObject<HTMLElement | null> | { x: number; y: number }
+  side?: Side
+  align?: Align
+  /** Accessible name. */
+  label?: string
+  offset?: number
+  /** Submenus: ArrowLeft closes this level. */
+  onLeft?: () => void
+  /** Closes only this level (a submenu on Escape or outside press); `onClose` closes the whole menu. Defaults to `onClose`. */
+  onDismiss?: () => void
+}
+/**
+ * Menu panel: mount to open. Up and Down move (wrapping), Home and End jump, typing a letter jumps to the next label that starts with it, Right opens a submenu and Left or Escape closes it,
+ * Enter or Space selects, Escape or an outside press closes, Tab closes, and focus returns to what had it. Opened by keyboard it focuses the first item; opened by pointer it focuses the panel.
+ * @example
+ * {open && <Menu anchor={btn} onClose={() => setOpen(false)} items={[{ label: 'Rename', icon: 'edit', shortcut: '⌘R', onSelect: rename }, 'sep', { label: 'Delete', danger: true, onSelect: del }]} />}
+ */
+export function Menu({ items, onClose, anchor, side = 'bottom', align = 'start', label, offset, onLeft, onDismiss }: MenuProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { if (hitsKeyboard()) ref.current?.querySelector<HTMLElement>(ITEM)?.focus() }, [])
+  return (
+    <Popover ref={ref} anchor={anchor} onClose={onDismiss ?? onClose} side={side} align={align} offset={offset} role="menu" label={label} trapFocus={false} focus="panel" className="ui-menu">
+      <MenuItems items={items} onClose={onClose} onLeft={onLeft} />
+    </Popover>
+  )
+}
+
+/**
+ * Right-click menu at a point: the same Menu opened at (x, y), kept inside the window.
+ * @example
+ * {pt && <ContextMenu x={pt.x} y={pt.y} onClose={() => setPt(null)} items={items} />}
+ */
+export function ContextMenu({ x, y, items, onClose, label }: { x: number; y: number; items: MenuEntry[]; onClose: () => void; label?: string }) {
+  return <Menu anchor={{ x, y }} items={items} onClose={onClose} label={label} side="bottom" align="start" />
+}
+
+/**
+ * A button that opens a Menu under it. Sets `aria-haspopup` and `aria-expanded`; ArrowDown on the button opens it with the first item focused.
+ * @example
+ * <MenuTrigger label="More" items={items}><Button variant="ghost" icon="plus" aria-label="More" /></MenuTrigger>
+ */
+export function MenuTrigger({ items, label, side, align, children }: { items: MenuEntry[]; label: string; side?: Side; align?: Align; children: (p: { ref: RefObject<HTMLButtonElement>; 'aria-haspopup': 'menu'; 'aria-expanded': boolean; 'aria-controls'?: string; onClick: () => void; onKeyDown: (e: KeyboardEvent) => void }) => ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLButtonElement>(null)
+  const id = useId()
+  return (
+    <>
+      {children({ ref, 'aria-haspopup': 'menu', 'aria-expanded': open, 'aria-controls': open ? id : undefined, onClick: () => setOpen((o) => !o), onKeyDown: (e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true) } } })}
+      {open && <Menu anchor={ref} items={items} label={label} side={side} align={align} onClose={() => setOpen(false)} />}
+    </>
+  )
+}

@@ -1,15 +1,16 @@
 import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { embedServer, LlamaEmbedder, LlamaServer, llamaInfo } from '../retrieval/llama.js'
+import { embedServer, LlamaEmbedder, llamaInfo } from '../retrieval/llama.js'
 import type { LocalRuntime } from '../../slots.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError } from '../../util.js'
 import { tierModel } from '../../providers/models.js'
 import type { PluginManifest } from '../types.js'
 import {
-  baseFor, cachedStatus, completionRows, chatAt, detectRuntime, embedAt, listAt, localQuickReady, logprobsAt,
-  pickRuntime, QUICK_GGUF, quickModelCached, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
+  baseFor, cachedStatus, chatAt, detectRuntime, embedAt, listAt, localQuickReady,
+  pickRuntime, RUNTIME_IDS, RUNTIME_LABEL, setCachedStatus, type RuntimeId, type RuntimeRow,
 } from './runtime.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
@@ -46,15 +47,6 @@ export function runtimeRows(ctx: Ctx): RuntimeRow[] {
   })
 }
 
-const quickServers = new Map<string, LlamaServer>()
-const quickServer = (model: string) => {
-  const gguf = QUICK_GGUF[model]
-  if (!gguf) return undefined
-  let s = quickServers.get(model)
-  if (!s) { s = new LlamaServer(() => ['-hf', gguf]); quickServers.set(model, s) }
-  return s
-}
-
 export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
   const base = () => baseFor(id, endpointOf(ctx))
   const key = () => localKey(ctx) || 'local'
@@ -66,21 +58,11 @@ export function makeRuntime(ctx: Ctx, id: RuntimeId): LocalRuntime {
     complete: (o) => chatAt(base(), { model: o.model, messages: [{ role: 'user', content: o.prompt }], signal: o.signal }, key()),
   }
   if (id === 'llama') {
-    rt.logprobs = async (o) => {
-      if (!localQuickReady(llamaInfo()?.version)) throw new Error('This llama.cpp build cannot score answers')
-      const server = quickServer(o.model)
-      if (!server) throw new Error('Unknown local model')
-      // a cold start (load, or the first -hf download) must not stall a latency-path check: start it, skip this one
-      if (server.state() !== 'ready') { void server.ensure().catch(() => {}); throw new Error('Local quick model is warming up') }
-      const { port } = await server.ensure()
-      return completionRows(`http://127.0.0.1:${port}`, o.prompt, o.n, fetch, o.signal)
-    }
     rt.embed = async (texts, o) => {
       const vecs = await new LlamaEmbedder().embed(texts, o?.kind ?? 'document', { signal: o?.signal })
       return vecs.map((v) => Array.from(v))
     }
   } else if (id !== 'mlx') {
-    rt.logprobs = (o) => logprobsAt(base(), o.model.replace(/^local:/, ''), o.prompt, o.n, key(), fetch, o.signal)
     rt.embed = (texts, o) => embedAt(base(), texts, { ...o, model: 'embeddinggemma' }, key(), fetch)
   } else {
     rt.embed = (texts, o) => embedAt(base(), texts, { ...o, model: 'embeddinggemma' }, key(), fetch)
@@ -95,23 +77,13 @@ export function setRuntimeForTest(ctx: Ctx, rt: LocalRuntime | null | undefined)
   else forced.set(ctx, rt)
 }
 
+/** Only the owner's own pick. `slots.chosen` falls back to a dynamic default (the first running runtime), which would pass for a pick and beat llama.cpp for embeddings. */
+const explicitPick = (ctx: Ctx): string | undefined => ctx.settings.get().capabilities['local-runtime']
+
 /** The runtime that should serve `need`. The owner's pick wins when it can; otherwise the first one that can. */
 export function runtimeFor(ctx: Ctx, need?: 'logprobs' | 'embeddings'): LocalRuntime | undefined {
   if (forced.has(ctx)) return forced.get(ctx) ?? undefined
-  const id = pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), need)
-  return id ? makeRuntime(ctx, id as RuntimeId) : undefined
-}
-
-/**
- * Runtime that scores quick checks for `model`. llama.cpp wins (it starts the quick GGUF itself); else the first other logprobs runtime.
- * `cachedOnly` (the no-key fallback) accepts only llama.cpp with the GGUF already downloaded, so nothing is fetched behind the owner's back.
- */
-export function quickRuntime(ctx: Ctx, model: string, cachedOnly = false): LocalRuntime | undefined {
-  if (forced.has(ctx)) return forced.get(ctx) ?? undefined
-  const rows = runtimeRows(ctx)
-  const llama = rows.find((r) => r.id === 'llama')!
-  if (llama.logprobs && (llama.installed || llama.running) && (!cachedOnly || quickModelCached(model))) return makeRuntime(ctx, 'llama')
-  const id = cachedOnly ? undefined : pickRuntime(rows.filter((r) => r.id !== 'llama'), ctx.slots.chosen('local-runtime'), 'logprobs')
+  const id = pickRuntime(runtimeRows(ctx), need === 'embeddings' ? explicitPick(ctx) : ctx.slots.chosen('local-runtime'), need)
   return id ? makeRuntime(ctx, id as RuntimeId) : undefined
 }
 
@@ -127,12 +99,12 @@ export function activeBase(ctx: Ctx): string {
 
 /** True when a local embed would have to wait, or no runtime can embed. */
 export function localEmbedCold(ctx: Ctx): boolean {
-  const id = pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), 'embeddings')
+  const id = pickRuntime(runtimeRows(ctx), explicitPick(ctx), 'embeddings')
   if (!id) return true
   return id === 'llama' && embedServer.state() !== 'ready'
 }
 export function warmLocalEmbed(ctx: Ctx): void {
-  if (pickRuntime(runtimeRows(ctx), ctx.slots.chosen('local-runtime'), 'embeddings') === 'llama') void embedServer.ensure().catch(() => {})
+  if (pickRuntime(runtimeRows(ctx), explicitPick(ctx), 'embeddings') === 'llama') void embedServer.ensure().catch(() => {})
 }
 
 export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
@@ -195,11 +167,10 @@ const local: PluginManifest = {
     app.get('/api/local-runtimes', async (c) => {
       const runtimes = await refreshRuntimes(ctx)
       const s = saved(ctx)
-      // lazy: decisions.ts imports this file (and, through chatgpt/session, providers/keys, which imports it too)
-      const { quickCheckEngine } = await import('../../decisions.js')
-      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, quickEngine: quickCheckEngine(ctx), ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
+      return c.json({ active: ctx.slots.chosen('local-runtime'), endpoint: s.url, ...(s.last4 ? { last4: s.last4 } : {}), runtimes: runtimes.map((r) => ({ ...r, label: RUNTIME_LABEL[r.id as RuntimeId] ?? r.id })) })
     })
     app.put('/api/local-endpoint', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const body = z.object({ url: z.string().trim().max(300), key: z.string().max(500).optional() }).parse(await c.req.json())
       if (body.url && !/^https?:\/\/\S+$/.test(body.url)) throw new HttpError(400, 'Enter an http address')
       saveEndpoint(ctx, body.url, body.key)

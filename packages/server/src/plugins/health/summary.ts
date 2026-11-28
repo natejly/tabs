@@ -1,21 +1,18 @@
-import type { CodeMergeJob, Task } from '@boathouse/protocol'
+import type { Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errorStats, eventCount, recentErrors, startedAt, type ErrorRecord } from '../../errors.js'
 import { redact } from '../../redact.js'
 import { accounts } from '../google/client.js'
-import { merges } from '../claude-code/store.js'
 
-/** A background job running this long is probably wedged; a merge normally takes minutes. */
+/** A background job running this long is probably wedged. */
 export const STUCK_TASK_MS = 6 * 3_600_000
-export const STUCK_MERGE_MS = 3_600_000
 
-export interface StuckJob { kind: 'task' | 'merge'; id: string; title: string; since: number }
+export interface StuckJob { kind: 'task'; id: string; title: string; since: number }
 
-/** Pure: which running tasks / merge jobs have been running past their threshold. */
-export function findStuck(now: number, tasks: Task[], jobs: CodeMergeJob[]): StuckJob[] {
+/** Pure: which running tasks have been running past the threshold. */
+export function findStuck(now: number, tasks: Task[]): StuckJob[] {
   return [
     ...tasks.filter((t) => t.status === 'running' && now - t.startedAt > STUCK_TASK_MS).map((t) => ({ kind: 'task' as const, id: t.id, title: redact(t.title).slice(0, 120), since: t.startedAt })),
-    ...jobs.filter((j) => j.state === 'running' && now - (j.startedAt ?? j.createdAt) > STUCK_MERGE_MS).map((j) => ({ kind: 'merge' as const, id: j.id, title: redact(`${j.mode} ${j.branch}`).slice(0, 120), since: j.startedAt ?? j.createdAt })),
   ]
 }
 
@@ -46,7 +43,7 @@ export function healthSummary(ctx: Ctx, now = Date.now()): HealthSummary {
     recent: recentErrors().slice(0, 50).map(({ stack: _s, ...r }) => ({ ...r, msg: redact(r.msg) })),
     bySurface: s.bySurface, byLevel: s.byLevel, crashes: s.crashes,
     failedWakes: s.bySurface.wake ?? 0, failedSends: s.bySurface.send ?? 0, failedPushes: s.bySurface.push ?? 0,
-    stuckJobs: findStuck(now, ctx.tasks.list(), merges(ctx).list()),
+    stuckJobs: findStuck(now, ctx.tasks.list()),
     reconnects: eventCount('reconnect'),
     googleInvalid: accounts(ctx).list().filter((a) => a.invalid).map((a) => a.email),
   }

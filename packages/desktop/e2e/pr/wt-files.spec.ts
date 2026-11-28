@@ -1,61 +1,45 @@
+import { openLibraryTab } from '../library'
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
+import { viewerMenu } from '../viewerMenu'
 import { openSettingsPage } from '../settingsNav'
 
-test('files: browse and recent share a search, and a file opens full screen', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  await expect(page.locator('h1.page-title', { hasText: 'Files' })).toHaveCount(0)
-  await expect(page.getByText('Mine · Bots')).toHaveCount(0)
-  await expect(page.getByText('Choose a file')).toHaveCount(0)
-  await expect(page.getByText('All kinds')).toHaveCount(0)
+test('files: the Library has one search that filters the grid, and a file opens full screen', async ({ page }) => {
+  await openLibraryTab(page, 'Bot 01')
+  const lp = page.getByRole('region', { name: 'Library files' })
+  await expect(lp.getByText('Mine · Bots')).toHaveCount(0)
+  await expect(lp.getByText('All kinds')).toHaveCount(0)
   await expect(page.getByText('Auto-save long replies')).toHaveCount(0)
-  const search = page.getByRole('searchbox', { name: 'Search titles and contents' })
-  const browse = page.getByRole('radio', { name: 'Browse' })
+  const search = lp.getByRole('searchbox', { name: 'Search library' })
   await expect(search).toBeVisible()
-  await expect(browse).toBeVisible()
-  const sb = await search.boundingBox()
-  const bb = await browse.boundingBox()
-  expect(sb && bb && sb.y < bb.y && sb.x < 400 && bb.x < 400).toBe(true)
+  const cards = lp.locator('.lib-card')
+  await search.fill('zzz-no-such-file')
+  await expect(lp.getByText('No matches')).toBeVisible()
+  await search.fill('')
+  await expect(cards.filter({ hasText: 'notes.md' }).first()).toBeVisible()
 
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const main = page.locator('.fullview')
-  await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
+  const main = await openLibraryFileFull(page, 'Bot 01', 'notes.md')
+  await expect(main.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // the tab has the ×
   await expect(main.getByRole('button', { name: 'Reload' })).toHaveCount(0)
   await expect(main.getByRole('button', { name: 'Copy', exact: true })).toHaveCount(0)
   await expect(main.locator('.badge', { hasText: /^File$/ })).toHaveCount(0)
-  await main.getByRole('button', { name: 'Side by side' }).click()
+  await viewerMenu(page, main, 'Side by side')
   const editor = main.getByLabel('Edit notes.md')
   await editor.click()
   await page.keyboard.type('SPLIT-LIVE')
   await expect(main.getByLabel('Preview')).toContainText('SPLIT-LIVE')
   await page.keyboard.press('Escape') // leaves the editor
   await expect(editor).toHaveCount(0)
-  await page.keyboard.press('Escape')
-  await expect(main).toHaveCount(0)
-  await expect(search).toBeVisible()
-
-  await page.getByRole('radio', { name: 'Recent' }).click()
-  await expect(search).toBeVisible()
-  await page.getByRole('button', { name: /notes\.md/ }).first().click()
-  await expect(main.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await expect(main.getByRole('button', { name: 'More for notes.md' })).toBeVisible()
+  await page.keyboard.press('Escape') // leaves full screen
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  const pane = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file is a workbench tab pane (the Bot panel hosts no viewer)
+  await expect(pane.getByRole('button', { name: 'More', exact: true })).toBeVisible()
 })
 
-test('settings models keeps long replies', async ({ page }) => {
+test('settings has no long-replies switch: saving long replies as files is always on', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Memory') // sits with the memory lists now
-  await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toBeVisible()
+  await openSettingsPage(page, 'General') // the switch lived under Files and backup on Advanced; removed (delete files in the Library instead)
+  await expect(page.getByRole('switch', { name: 'Dev mode' })).toBeVisible() // the page is up
+  await expect(page.getByRole('switch', { name: 'Save long replies as files' })).toHaveCount(0)
 })
 
-test('closing a file in the Bot panel returns to its files', async ({ page }) => {
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await pane.getByRole('button', { name: 'Back to Files', exact: true }).click()
-  await expect(pane.getByRole('tab', { name: 'Library' })).toHaveAttribute('aria-selected', 'true')
-  await expect(pane.getByRole('button', { name: 'notes.md', exact: true })).toBeVisible()
-  await expect(page.getByRole('complementary', { name: 'Tool running' })).toHaveCount(0)
-})

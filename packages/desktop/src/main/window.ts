@@ -1,12 +1,12 @@
-import { BrowserWindow, nativeTheme, session, shell } from 'electron'
+import { BrowserWindow, nativeTheme, session, shell, systemPreferences } from 'electron'
 import { join } from 'node:path'
 import { isOpenableExternally } from './external'
 import { parseCanvasUrl, parseFileUrl } from './canvas'
 import type { PermDetails } from './permissions'
 import { pageCsp } from './remote'
 import { remoteServer } from './server'
-import { darwinFrame } from './frame'
-import { mediaAllowed } from './voice'
+import { darwinFrame, vibrancyMaterial } from './frame'
+import { mediaAllowed } from './shortcuts'
 
 export function openExternalSafe(raw: string): boolean {
   if (!isOpenableExternally(raw)) return false
@@ -34,13 +34,14 @@ export function lockDownSession(): void {
 }
 
 /** Matches --bg in styles.css. */
-const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#0e0f11' : '#ffffff')
+const windowBg = () => (nativeTheme.shouldUseDarkColors ? '#101010' : '#ffffff')
 
 export const webPreferences = () => ({
   preload: join(__dirname, '../preload/index.cjs'),
   contextIsolation: true,
   nodeIntegration: false,
   sandbox: true,
+  webviewTag: true, // the Preview view; main/preview.ts rejects every attach that is not loopback and rewrites its preferences
   backgroundThrottling: false, // a hidden window must keep mic capture and call audio running
 })
 
@@ -80,22 +81,32 @@ export function secureWindow(win: BrowserWindow, hash = '', mic = true): void {
   else void win.loadFile(join(__dirname, '../renderer/index.html'), hash ? { hash: hash.replace(/^#/, '') } : undefined)
 }
 
+/** macOS sidebar vibrancy behind a transparent page; the renderer keeps .main solid. Off elsewhere and under Reduce Transparency (the page then paints opaque). */
+const wantVibrancy = (platform = process.platform) => platform === 'darwin' && !systemPreferences.accessibilityDisplayShouldReduceTransparency
+
 export function createWindow(): BrowserWindow {
+  const vibrant = wantVibrancy()
   const win = new BrowserWindow({
     width: 1280,
     height: 840,
     minWidth: 760,
     minHeight: 480,
-    backgroundColor: windowBg(),
+    backgroundColor: vibrant ? '#00000000' : windowBg(),
+    ...(vibrant && { vibrancy: vibrancyMaterial(nativeTheme.shouldUseDarkColors), visualEffectState: (process.env.BOATHOUSE_E2E_VIBRANCY_ACTIVE === '1' ? 'active' : 'followWindow') as 'active' | 'followWindow' }),
     show: false,
     icon: join(__dirname, '../../build/icon.png'),
     ...darwinFrame(process.platform),
-    webPreferences: webPreferences(),
+    webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
-  const sync = () => win.setBackgroundColor(windowBg())
+  if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
+  const sync = () => { win.setBackgroundColor(vibrant ? '#00000000' : windowBg()); if (vibrant) win.setVibrancy(vibrancyMaterial(nativeTheme.shouldUseDarkColors)) } // themeSource follows the app theme (ipc setTheme), so the material follows it too
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))
   win.once('ready-to-show', () => (process.env.BOATHOUSE_NO_FOCUS ? win.showInactive() : win.show()))
+  const fs = (on: boolean) => { if (!win.webContents.isDestroyed()) win.webContents.send('desktop:fullscreen', on) }
+  win.on('enter-full-screen', () => fs(true))
+  win.on('leave-full-screen', () => fs(false))
+  win.webContents.on('did-finish-load', () => { if (win.isFullScreen()) fs(true) }) // a reload keeps the window full screen
   secureWindow(win)
   return win
 }

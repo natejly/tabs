@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { rawFetch } from '../api'
 import { linkIconPlan } from '../lib/linkicons/known'
 
@@ -18,6 +18,18 @@ const decode = (src: string) => new Promise<string | null>((res) => {
   img.onerror = () => res(null)
   img.src = src
 })
+
+/**
+ * The owner opened this link or page: tell the server it may now fetch that site's icon. The server only fetches icons for sites the owner
+ * knows, so model-written links never cause a request on render. Fire and forget; the icon shows on the next mount.
+ */
+export function noteVisit(href?: string): void {
+  const plan = linkIconPlan(href)
+  if (plan?.kind !== 'fetch') return
+  const key = `domain:${plan.domain}`
+  if (iconCache.get(key) === null) iconCache.delete(key) // a miss recorded before the visit is stale now
+  void rawFetch('/api/favicon/visit', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: href }) }).catch(() => {})
+}
 
 function resolve(key: string, href?: string): Promise<string | null> {
   let p = inflight.get(key)
@@ -57,4 +69,10 @@ export function LinkIcon({ href }: { href?: string }) {
   const shown = useLinkIcon(href)
   if (!shown) return null
   return <img className="link-icon" src={shown} alt="" width={14} height={14} />
+}
+
+/** The site's mark when there is one, else `fallback` (the generic glyph). For chips and tool rows that already carry an icon. */
+export function SiteIcon({ href, fallback }: { href?: string; fallback: ReactNode }) {
+  const shown = useLinkIcon(href)
+  return shown ? <img className="link-icon" src={shown} alt="" width={14} height={14} /> : <>{fallback}</>
 }

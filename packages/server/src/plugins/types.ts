@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine, Task } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -33,6 +33,9 @@ export type ContextGroup = 'plugin' | 'memory' | 'files' | 'index'
 export type ContentBlock = Exclude<Msg['content'], string>[number]
 export type PluginStatus = { state: 'ready' } | { state: 'needs_connection'; hint?: string } | { state: 'needs_review' } | { state: 'error'; error: string }
 
+/** A run ended (see `runEvent`). */
+export interface RunEvent { event: 'Stop' | 'Interrupt' | 'SubagentStop'; agentId: string; sessionId: string; turnId: string }
+
 /**
  * P1. Built-ins are code (`plugins/<id>/index.ts` default export); `mcp:<id>` plugins are registered at runtime
  * with `ctx.plugins.register(manifest)` (or lazily through `ctx.plugins.addFactory('mcp', ...)`).
@@ -56,6 +59,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   suggestable?: boolean
   /** Always on for every Bot and the whole app; shown under the Core card instead of having its own switch. */
   partOfCore?: boolean
+  /** Which section of the Core card this plugin is listed under (Settings > Plugins, Bot capabilities). Set on `partOfCore` plugins (always on) and on plugins that keep their own per-Bot switch. A plugin with a section has no card of its own. */
+  coreSection?: string
   /** Still shown on the Plugins page (with its on/off switch) although `suggestable: false` keeps it out of the Bot's prompt. */
   listed?: boolean
   /** A runtime plugin that still needs its first connection (an MCP server a package declared): shown on Apps with a Connect button. */
@@ -72,6 +77,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * Coll tables this plugin owns (`ctx.store(name)`). Duplicates across plugins fail at startup.
    */
   collections?: string[]
+  /**
+   * Paired-device guard for a top-level settings namespace this plugin owns (key = the settings key, e.g. a spend-cap block): `(patch, stored) => true` when the patch LOOSENS it.
+   * A non-owner PUT /api/settings that loosens any registered namespace is refused (403); tightening is allowed. Runs for every registered plugin, enabled or not.
+   */
+  deviceLoosens?: Record<string, (patch: Record<string, unknown>, stored: Record<string, unknown>) => boolean>
   /** Plugin-owned settings, stored under settings.plugins[id]. Never safety keys (rejected at boot). */
   settings?: SettingsSchema
   /** Metadata only; nothing renders it yet (iOS generic card lands in Phase 1). */
@@ -80,6 +90,11 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   schema?: string[]
   /** Subagent children never get this plugin's tools (no recursion, no owner's Mac, no schedules). */
   childExcluded?: boolean
+  /**
+   * Calls other plugins make into this one through `ctx.plugins.call(id, name, ...args)`. Runs with THIS plugin's scoped ctx, so it may use capabilities
+   * (host_shell, ...) the caller lacks, and the caller never imports this plugin's modules. Args and results are plain data.
+   */
+  serve?(ctx: Ctx, name: string, ...args: unknown[]): unknown
   /** Mounted after the core routes, always behind owner auth (even outside /api). */
   routes?(app: Hono, ctx: Ctx): void
   /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
@@ -120,6 +135,10 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   injected?(ctx: Ctx, agent: Agent, has: (tool: string) => boolean, thread?: string): ManifestItem[] | Promise<ManifestItem[]>
   /** What one of this plugin's tool calls opened (a file, a search hit, a loaded tool), for the turn manifest. */
   opened?(ctx: Ctx, agent: Agent, tool: string, input: Record<string, unknown>, output: string): ManifestItem[]
+  /** A side chat this plugin runs for a Bot (a mission step): a send to it is allowed although it is not the Bot's one open chat. */
+  ownsSession?(ctx: Ctx, sessionId: string): boolean
+  /** Refuses a tool call before it is gated or run: return the reason (the model sees it as a tool error), undefined to let it through. Can only deny. Sync and cheap; errors are logged and treated as no refusal. */
+  denyTool?(ctx: Ctx, t: Target, def: ToolDef): string | undefined
   /** Adjusts the Bot for one chat before a turn (per-chat overrides). Return the same object for no change. */
   turnAgent?(ctx: Ctx, agent: Agent, sessionId: string): Agent
   /** Called with every model request a chat turn sends (the exact request view). Must not throw or mutate. */
@@ -140,6 +159,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
    * `sendPrompt` / `interrupt` for an id it `owns` go to the plugin; it runs Bot turns with `ctx.loop.runTurn`.
    */
   threads?: ThreadDriver
+  /**
+   * Show the owner a "connect this app" prompt for plugin `m` in chat `t`, and return the sentence the model should relay (undefined: nothing was shown).
+   * Core calls this through `ctx.plugins.showConnect` when a Bot meets an app that needs connecting; the plugin that owns the prompt decides whether to show one.
+   * `o.suggest`: the Bot is only suggesting `m` (not calling one of its tools).
+   */
+  connectPrompt?(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined
   /** A small status object for `/health` and the Dev mode summary, keyed by plugin id. Only loopback callers see it. Must be sync and never block; return undefined for nothing to report. Errors are skipped. */
   health?(ctx: Ctx): Record<string, unknown> | undefined
   /** Kill switch (Stop all): stop this plugin's own in-flight work without killing it; returns how many things it stopped. Called synchronously by Stop all; a throw is logged and never blocks it. A returned Promise is not awaited (Stop all stays immediate); its rejection is logged. */
@@ -187,12 +212,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   search?(ctx: Ctx, q: string): SearchHit[] | Promise<SearchHit[]>
   /** The owner has `ref` open beside this Bot's chat: a one-line note for the message (undefined = not this plugin's, or not the Bot's). */
   viewing?(ctx: Ctx, agent: Agent, ref: ViewingRef): string | undefined
+  /** Validates and returns the plugin's own fields of an incoming `viewing` ref (http parses only kind/id/version/url/title itself; `raw` carries the rest, untrusted). Throw `HttpError(400)` on bad input; return undefined for a ref that is not yours. Merged into the ref the loop sees. */
+  parseViewing?(raw: Record<string, unknown>): Partial<ViewingRef> | undefined
   /** Extra blocks for the owner's message head (beside <viewing> and <notice>), for owner-started turns (never agent, routine, task or heartbeat ones). `t`/`signal` are the turn's target and abort signal; a note may wait on work (the signal ends it). Errors are logged. */
   notes?(ctx: Ctx, agent: Agent, m: { text: string; t?: Target; signal?: AbortSignal; voice?: boolean; files?: boolean; /** The text was typed by the owner: not a Bot message or wrapped payload. */ owner?: boolean; /** The owner's message entry id. */ messageId?: string }, has: (tool: string) => boolean): Promise<{ text: string; items?: ManifestItem[] } | undefined>
   /** Plugins and skills that follow this plugin when a Bot turns it on or off (a package's MCP servers and skills). */
   bundle?(ctx: Ctx): { plugins?: string[]; skills?: string[] }
   /** A prompt names uploaded attachments: check they belong to the Bot and are unsent, mark them sent, return their refs. Throws HttpError(400). */
   claimAttachments?(ctx: Ctx, agentId: string, ids: string[], sessionId: string): AttachmentRef[]
+  /** The owner's inline pictures (pasted or dropped, base64) in a prompt: also store what can be stored as already-sent attachments and return their refs. The images stay inline in the message. Sync; must never throw. */
+  claimImages?(ctx: Ctx, agentId: string, images: ImageInput[], sessionId: string): AttachmentRef[]
   /**
    * Model-ready content for a turn's attachments. `native` goes to the model request for this turn only (it may hold blocks, like a
    * PDF `document`, that only some models read); `history` is what is stored and replayed. `caps.documents`: the model reads PDFs natively.
@@ -200,8 +229,19 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   attachments?(ctx: Ctx, refs: AttachmentRef[], caps: { documents: boolean; computer?: boolean }): Promise<{ native: ContentBlock[]; history: ContentBlock[] }>
   /** The owner replied in chat while a turn was running: close any card of yours the turn was waiting on (never approve). */
   onSteer?(ctx: Ctx, t: { agentId: string; sessionId: string; /** Start of the steered turn: leave older cards alone. */ since: number; /** The steering message (absent when the caller has none). */ messageId?: string; text?: string }): void
+  /** The owner pressed Stop on a running chat. Sync; errors are logged, never fatal. */
+  /**
+   * A background task (subagent, shell job, build) started, ended or stalled, in the Bot's current chat. Sync; errors are logged.
+   * On `finished`/`failed`/`stalled` a returned line rides on the message that wakes the Bot, so a plugin can tell the model what it changed because of it.
+   */
+  taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
+  onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
-  /** The owner created a Bot through the API (not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
+  /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
+  onRoutineRemove?(ctx: Ctx, routineId: string): void
+  /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
+  onOnboardingComplete?(ctx: Ctx): void | Promise<void>
+  /** The owner created a Bot (API or an accepted suggestion; not the main Bot, not an internal create). Not awaited by the request; errors are logged, never fatal. */
   onAgentCreate?(ctx: Ctx, agent: Agent, input: AgentInput): void | Promise<void>
   /** Host folders to mount read-write into this Bot's box (created if missing). Read when the box is made; a box made without one is replaced when idle. */
   boxMounts?(ctx: Ctx, agentId: string): { host: string; dest: string }[]
@@ -213,16 +253,25 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   disconnect?(ctx: Ctx): Promise<void>
   /** Shown in Apps (e.g. the signed-in address). */
   account?(ctx: Ctx): { label: string } | undefined
+  /** A run ended (fire-and-forget: never awaited by the loop, errors logged). Stop = a turn ended; Interrupt = it was aborted (Stop, stop-this-reply, halt); SubagentStop = a worker/subagent turn (`child`) ended. */
+  runEvent?(ctx: Ctx, e: RunEvent): void | Promise<void>
   /**
    * After a (non-quiet) conversation turn ends, with the turn's closing text and start time: look at what the turn left behind
    * (a card, a note). Runs before the Bot goes idle; errors are logged, never fatal.
    */
   turnEnd?(ctx: Ctx, t: Target, turn: TurnState, info: { finalText: string; startedAt: number; signal: AbortSignal; /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */ outcome?: Outcome; outcomeReasons?: string[] }): Promise<void>
+  /**
+   * A step boundary: a tool round of an owner-visible turn just finished (never mid-tool-call) and its results are about to go back to the model.
+   * The plugin may wait here (hold the run; end the wait when `signal` aborts, which is how Stop works) and may return `notes`: text that rides in the same
+   * user message as the tool results, so the model follows it from its next step. Runs before the owner's steered messages are read, so a message sent
+   * while held is included. Not called for subagents or quiet runs. Errors are logged, never fatal.
+   */
+  stepBoundary?(ctx: Ctx, t: Target, info: { round: number; signal: AbortSignal; /** When this turn started (ms). */ since: number }): Promise<{ notes?: string[] } | void>
   /** Sync, just before the turn's outcome is fixed: what only this plugin knows (open plan items, a passed check). Errors are logged and ignored. */
   outcomeHints?(ctx: Ctx, t: Target, turn: TurnState): OutcomeHints | undefined
   /**
-   * Agent inbox. A plugin posts what is waiting on the owner with `ctx.inbox.publish(...)` and removes it with
-   * `ctx.inbox.retract(id)` once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
+   * Notices. A plugin posts what is waiting on the owner (or just worth saying) with `ctx.inbox.publish(...)`: it lands as a card in the Bot's
+   * main chat. `ctx.inbox.retract(id)` closes it once it is not (a future `message_bot` cc-to-owner and the concierge's "waiting on you" items post the same way).
    * `act` runs an inline action button through the plugin's normal path (same policy and audit as the full card); throw HttpError to refuse.
    */
   inbox?: {
@@ -237,6 +286,12 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   start?(ctx: Ctx): () => unknown
   /** Called at the end of recover(), after the main Bot exists. */
   booted?(ctx: Ctx): void
+  /**
+   * Routines whose `feed` is this plugin's id get this text appended to their prompt (as data, not instructions) on every run, scheduled or Run now.
+   * The plugin gathers deterministically; the routine's own prompt, which the owner can edit, only says what to do with it.
+   * Return null when there is nothing to say: the run is skipped without a model call. A throw is a failed run.
+   */
+  routineFeed?(ctx: Ctx, routine: Routine, now: number): Promise<string | null>
   /** Boot resume (P6): true holds this Bot's interrupted turn or plan continuation (queued messages still restore); `ctx.loop.resumeHeld(agent.id)` runs it later. Errors count as no hold. */
   holdResume?(ctx: Ctx, agent: Agent, info: { source: Initiator; kind: 'turn' | 'plan' }): boolean
   /**
@@ -262,9 +317,13 @@ export interface TurnDone {
   from?: BotFrom
   /** Untrusted sources the turn had read: whatever it hands on (a reply, an invite) starts tainted. */
   sources?: string[]
+  /** What the chat read in earlier turns (the chat taint latch): a reply handed on from this chat is tainted by it too. */
+  chatSources?: string[]
   /** How a turn that ran tools ended (outcome.ts); absent for plain chat. */
   outcome?: Outcome
   outcomeReasons?: string[]
+  /** Names of the tool calls that finished OK this turn, in order; absent for plain chat. */
+  tools?: string[]
 }
 export interface ThreadDriver {
   /** Does this id name a thread this plugin runs? */

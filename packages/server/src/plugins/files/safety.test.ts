@@ -194,6 +194,8 @@ test('watch: a burst of many files is one pass, and reconcile writes nothing tha
     await sleep(100)
     for (let i = 0; i < 300; i++) fs.writeFileSync(path.join(dir, `f${i}.md`), `file ${i}`) // a checkout
     await until(() => files(ctx).meta(a).length === 300, 15_000)
+    // under load the burst's trailing debounced pass can land after the index is full: wait for quiet before counting
+    for (let last = -1; last !== passes;) { last = passes; await sleep(500) }
     const settled = passes
     assert.ok(settled <= 4, `a burst is a few passes, not ${settled}`)
     await sleep(800)

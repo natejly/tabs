@@ -1,10 +1,15 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openStagePanel } from '../stage'
 
 async function openContext(page: Page) {
-  await page.locator('.rail-bot').first().click()
-  await page.keyboard.press('ControlOrMeta+i')
-  await page.getByRole('tab', { name: 'Context', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Context tab is Dev mode only; the key updates the app's own dev state (setDevMode over IPC alone leaves the pane tabs unchanged)
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  const firstBot = page.locator('.rail-bot').first()
+  const botName = await firstBot.getAttribute('aria-label')
+  await firstBot.click()
+  if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
+  await openStagePanel(page, 'Context')
 }
 
 test('context tab: shows stacked bar and TOC table, not blank', async ({ page }) => {

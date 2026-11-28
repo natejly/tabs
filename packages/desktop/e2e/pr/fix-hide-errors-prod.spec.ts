@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
 const RAW = 'Model error (400): messages.0.content: invalid_request_error'
-const PLAIN = 'Something went wrong. Try again.'
+const PLAIN = 'Something went wrong.'
 
 test('a raw provider error is a friendly sentence with Dev mode off and raw with it on', async ({ page }) => {
   // Electron file:// fetches aren't intercepted by page.route, so stub fetch in the page (only while this test's flag is set).

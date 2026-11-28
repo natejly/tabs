@@ -1,10 +1,12 @@
-import type { Entry } from '@boathouse/protocol'
-import { app, Notification, type BrowserWindow } from 'electron'
+import { codeDelivery, type CodeNote, type Entry } from '@boathouse/protocol'
+import { app, Notification, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clickTarget, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
+import { clickTarget, codeBanner, codeNoteTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
+import { guardNote, type NoteInfo } from './noteFailLogic'
+import { notchFlash } from './notchPlugin'
 
 const file = () => path.join(app.getPath('userData'), 'notified.json')
 let seen: Set<string> | undefined
@@ -14,6 +16,11 @@ function seenSet(): Set<string> {
   return seen
 }
 const saveSeen = () => { try { fs.writeFileSync(file(), JSON.stringify([...seenSet()])) } catch { /* best effort */ } }
+
+/** Every native notification goes through here: unsigned macOS builds get `failed` instead of a banner, and the ping must still reach the owner. */
+export function nativeNote(opts: NotificationConstructorOptions, info: Partial<NoteInfo> = {}, onFail?: () => void): Notification {
+  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
+}
 
 const pending: (DeskNote & { key: string })[] = []
 let timer: NodeJS.Timeout | undefined
@@ -32,8 +39,8 @@ function flush(getWindow: () => BrowserWindow | null, open: (view: string) => vo
   for (const g of groupNotes(batch)) {
     if (!ok(getWindow(), !!g.approvalId, g.agentId)) continue
     const id = g.approvalId ?? `n${n++}`
-    const note = new Notification({ title: g.title, body: g.body })
-    const drop = () => void shown.delete(id)
+    const note = nativeNote({ title: g.title, body: g.body }, { approval: !!g.approvalId })
+    const drop = () => { if (shown.get(id)?.n === note) shown.delete(id) } // only its own entry: a coding note may have replaced it under the same key
     note.on('click', () => { drop(); if (g.approvalId) stopBounce(g.approvalId); open(clickTarget(g)) })
     note.on('close', drop)
     shown.set(id, { n: note, keys: new Set(g.keys), approval: !!g.approvalId })
@@ -71,8 +78,6 @@ function dismiss(dead: string[]): void {
 /** Every entry update (not only fresh ones): an approval answered anywhere (approved, denied, expired, stopped) closes its notification. */
 export const dismissHandled = (entry: Entry): void => dismiss(handledKeys(entry))
 
-/** An inbox item was read, archived or removed (any device). */
-export const dismissInbox = (id: string): void => dismiss(inboxKeys(id, [...[...shown.values()].flatMap((g) => [...g.keys]), ...pending.map((p) => p.key)]))
 
 /** The owner is looking at the app: everything informational is stale. Pending approvals keep theirs. */
 export function dismissAll(): void {
@@ -86,6 +91,21 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
   if (!note || seenSet().has(note.key) || !Notification.isSupported() || !ok(getWindow(), !!note.approvalId, entry.agentId)) return
   remember(seenSet(), note.key)
   saveSeen()
-  pending.push({ ...note, agentId: entry.agentId, agentName: agentName(entry.agentId) })
+  pending.push({ ...note, agentId: entry.agentId, sessionId: entry.sessionId.split('~')[0], agentName: agentName(entry.agentId) })
   timer ??= setTimeout(() => flush(getWindow, open), note.approvalId ? 0 : 1200)
+}
+
+/** A coding session needs the owner, finished, failed or was merged. A system banner only when the owner is away (window unfocused, hidden or minimized): focused in the app they get the renderer's toast, and looking at that session's tab nothing. Clicking opens the session's tab. */
+export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
+  const w = getWindow()
+  const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })
+  if (!codeBanner(state.notify, how) || !Notification.isSupported()) return
+  const id = note.approvalId ?? `code:${note.sessionId}` // an approval's own banner (keyed by its id) is replaced by this one: one banner, and it opens the tab
+  shown.get(id)?.n.close() // else one banner per session: a newer state replaces the older
+  const n = nativeNote({ title: agentName(note.agentId), body: note.text }, { approval: !!note.approvalId })
+  const drop = () => { if (shown.get(id)?.n === n) shown.delete(id) }
+  n.on('click', () => { drop(); if (note.approvalId) stopBounce(note.approvalId); open(codeNoteTarget(note)) })
+  n.on('close', drop)
+  shown.set(id, { n, keys: new Set(), approval: !!note.approvalId }) // an answered approval closes it (resolveApproval)
+  n.show()
 }

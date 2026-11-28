@@ -1,13 +1,14 @@
 import { stripNoReply, type Agent, type Entry } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
-import { quickChecksActive, triage } from './decisions.js'
+import { triage } from './decisions.js'
 import { Coll, kvGet, kvSet } from './db.js'
 import type { Loop } from './loop.js'
 import { jobBlocks } from './jobs.js'
 import { contextLine } from './prompt.js'
 import { errMsg } from './util.js'
 import { recordError } from './errors.js'
+import { afterFresh } from './transcript.js'
 import { presentationText } from './present.js'
 
 /** P3: idle-time proactivity is read-only. */
@@ -88,7 +89,7 @@ export function deliverDigest(ctx: Ctx, agent: Agent, now = new Date()): boolean
 
 const fence = (s: string, tag: string) => s.split(`</${tag}>`).join('')
 
-function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
+export function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
   const now = Date.now()
   const tasks = ctx.tasks.list(agent.id).filter((t) => t.status === 'running')
   const routines = ctx.scheduler.list(agent.id).filter((r) => !r.paused && r.nextRunAt && r.nextRunAt - now < 86_400_000)
@@ -96,8 +97,7 @@ function heartbeatPrompt(ctx: Ctx, agent: Agent): string {
     .list(agent.id)
     .filter((a) => a.status === 'pending')
     .map((a) => ctx.tx.get(a.entryId)?.body)
-  const lines = ctx.tx
-    .page(agent.id, undefined, 80)
+  const lines = afterFresh(ctx.tx.page(agent.id, undefined, 80))
     .filter((e: Entry) => (e.body.kind === 'user_message' && e.body.initiator === 'user') || (e.body.kind === 'assistant_text' && !e.body.held))
     .slice(-10)
     .map((e) => (e.body.kind === 'user_message' ? `[Owner]: ${e.body.text}` : e.body.kind === 'assistant_text' ? `[You]: ${e.body.text}` : '').slice(0, 400))
@@ -123,9 +123,9 @@ export async function runHeartbeat(ctx: Ctx, loop: Loop, agent: Agent, signal: A
   ctx.msgs.repair(sid)
   ctx.msgs.trim(sid, ctx.settings.contextFor(agent).heartbeatExchanges)
   const summary = heartbeatPrompt(ctx, agent)
-  if (proactivityOf(agent).heartbeat.decisionsGate && quickChecksActive(ctx)) {
+  if (proactivityOf(agent).heartbeat.decisionsGate) {
     // Fail open: an error or refusal falls through to the full turn.
-    const p = await triage(ctx, 'Is there something worth interrupting the owner about right now?', summary.slice(0, 4000), { signal, source: 'heartbeat' }).catch(() => null)
+    const p = await triage(ctx, 'Is there something worth interrupting the owner about right now?', summary.slice(0, 4000), { signal, source: 'heartbeat', agentId: agent.id }).catch(() => null)
     if (signal.aborted) return
     if (p !== null && p < GATE_MIN) {
       ctx.agents.setHeartbeat(agent.id, Date.now())

@@ -187,20 +187,6 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func displayShot(_ id: String) async throws -> Data {
         try await perform(request("GET", "/api/agents/\(id)/display/screenshot", timeout: 8))
     }
-    /// True when this finished sentence is the owner hanging up.
-    public func voiceEnding(_ text: String) async -> Bool {
-        struct Body: Encodable { var text: String }
-        struct Out: Decodable { var end: Bool? }
-        if let out: Out = try? await call("POST", "/api/voice/end-check", body: Body(text: text)), let end = out.end { return end }
-        return Self.strictBye(text)
-    }
-
-    /// Exact parting lines, used only when the Mac did not answer.
-    private static func strictBye(_ text: String) -> Bool {
-        let n = text.lowercased().replacingOccurrences(of: "[^a-z0-9' ]", with: " ", options: .regularExpression).replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        let exact: Set<String> = ["bye", "bye bye", "goodbye", "good bye", "hang up", "end the call", "end this call", "that's all", "thats all", "that's all bye", "thats all bye", "talk later", "talk to you later", "good night", "goodnight"]
-        return exact.contains(n)
-    }
     /// Kill switch. There is deliberately no resume call in the app.
     public func stopAll() async throws -> StopAllResponse { try await call("POST", "/api/stop-all") }
 
@@ -224,6 +210,9 @@ public final class BoathouseAPI: @unchecked Sendable {
 
     public func crews() async throws -> CrewsState { try await call("GET", "/api/crews") }
     public func createCrew(_ input: CrewCreate) async throws -> Crew { try await call("POST", "/api/crews", body: input) }
+    public func deleteCrew(_ id: String, files: Bool = false) async throws {
+        let _: Empty = try await call("DELETE", "/api/crews/\(id)" + (files ? "?files=delete" : ""))
+    }
     public func stopCrew(_ id: String) async throws -> InterruptResponse { try await call("POST", "/api/crews/\(id)/stop") }
     /// The whole Settings object. The app only reads `halted` from it; PUT sends back what it was given.
     public func settings() async throws -> JSONValue { try await call("GET", "/api/settings") }
@@ -262,7 +251,7 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func attachment(_ id: String) async throws -> StoredFile { try await call("GET", "/api/attachments/\(id)") }
     /// GET /api/files/:id -> BotFile (`text`, `blobId`, `kind`, `name`).
     public func file(_ id: String) async throws -> StoredFile { try await call("GET", "/api/files/\(id)") }
-    public func fileTree(agentId: String) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId]) }
+    public func fileTree(agentId: String, ownerKind: String? = nil) async throws -> FileTree { try await call("GET", "/api/files/tree", query: ["agentId": agentId, "ownerKind": ownerKind]) }
     /// GET /api/agents/:id/context -> token breakdown.
     public func contextWindow(agentId: String) async throws -> ContextResponse { try await call("GET", "/api/agents/\(agentId)/context") }
     /// GET /api/agents/:id/ctxpanel -> manifest + hasRequest.
@@ -280,51 +269,6 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func widgetAction(_ entryId: String, action: String, input: [String: String] = [:]) async throws {
         let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: WidgetActionBody(action: action, input: input.isEmpty ? nil : input))
     }
-    public func voiceInfo() async throws -> VoiceInfo { try await call("GET", "/api/voice") }
-    public func transcribe(_ audio: Data, mime: String = "audio/mp4") async throws -> String {
-        var r = try request("POST", "/api/voice/transcribe", timeout: 60)
-        r.httpBody = audio
-        r.setValue(mime, forHTTPHeaderField: "Content-Type")
-        return try decoder.decode(TranscribeResult.self, from: try await perform(r)).text
-    }
-    public func speak(text: String, voice: String, speed: Double? = nil) async throws -> Data {
-        try await perform(request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60))
-    }
-
-    /// WAV bytes as they arrive, so playback can start before OpenAI finishes the utterance.
-    public func speakAudio(text: String, voice: String, speed: Double?) -> AsyncThrowingStream<Data, Error> {
-        let req: URLRequest
-        do { req = try request("POST", "/api/voice/speak", body: encoder.encode(SpeakRequest(text: text, voice: voice, speed: speed)), timeout: 60) }
-        catch { return AsyncThrowingStream { $0.finish(throwing: error) } }
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    let (bytes, resp) = try await self.session.bytes(for: req)
-                    if let http = resp as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                        var d = Data()
-                        for try await b in bytes { d.append(b); if d.count > 4096 { break } }
-                        try Self.check(d, resp)
-                    }
-                    var buf = Data()
-                    for try await b in bytes {
-                        try Task.checkCancellation()
-                        buf.append(b)
-                        if buf.count >= 1024 {
-                            continuation.yield(buf)
-                            buf.removeAll(keepingCapacity: true)
-                        }
-                    }
-                    if !buf.isEmpty { continuation.yield(buf) }
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
     /// GET /api/documents/:id -> {title, format: markdown|html, content}.
     public func document(_ id: String) async throws -> DocumentDoc { try await call("GET", "/api/documents/\(id)") }
     /// GET /api/blobs/:id (the app fetches this itself, so the bearer header never rides a redirect).
@@ -332,11 +276,8 @@ public final class BoathouseAPI: @unchecked Sendable {
         try await perform(request("GET", "/api/blobs/\(id)", query: ["name": name], timeout: 120))
     }
 
-    // MARK: inbox, tasks, routines, library, apps, usage (generic enough for the parity views)
+    // MARK: tasks, routines, library, apps, usage (generic enough for the parity views)
 
-    public func inbox(includeArchived: Bool = false) async throws -> InboxList { try await call("GET", "/api/inbox", query: ["includeArchived": includeArchived ? "1" : nil]) }
-    public func inboxReadAll() async throws { let _: Empty = try await call("POST", "/api/inbox/read-all") }
-    public func inboxAction(_ id: String, action: String) async throws -> JSONValue { try await call("POST", "/api/inbox/\(id)/action", body: ["action": action]) }
     public func tasks(agentId: String? = nil) async throws -> [TaskItem] { try await call("GET", "/api/tasks", query: ["agentId": agentId]) }
     public func cancelTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/cancel") }
     public func retryTask(_ id: String) async throws { let _: Empty = try await call("POST", "/api/tasks/\(id)/retry") }
@@ -347,6 +288,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         try await call("GET", "/api/library", query: ["kind": kind, "author": author, "agentId": agentId, "q": q, "limit": String(limit)])
     }
     public func usage(days: Int = 7) async throws -> UsageResponse { try await call("GET", "/api/usage", query: ["days": String(days)]) }
+    public func usageRange(_ range: String = "7d") async throws -> UsageRangeResponse { try await call("GET", "/api/usage/range", query: ["range": range]) }
     public func audit(agentId: String? = nil, limit: Int = 200, before: String? = nil) async throws -> [AuditEvent] {
         try await call("GET", "/api/audit", query: ["agentId": agentId, "limit": String(limit), "before": before])
     }

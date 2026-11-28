@@ -8,14 +8,13 @@ import { trackStatus, trackTool, type RunTrack } from '../main/runs'
 import { createNotchProc, notchWindowIds } from '../main/notchProc'
 import { createPluginHost, panelsIn } from '../renderer/src/lib/pluginHost'
 import { notchDesktop } from '../renderer/src/plugins/notch'
-import { voiceDesktop } from '../renderer/src/plugins/voice'
 import {
-  decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf, voiceFrom,
+  decodeFrom, decodeTo, displayChoices, encodeFrom, encodeTo, notchPrefs, oneLine, pillOf,
   type FromHelper, type NotchCrewMember, type NotchState, type ToHelper,
 } from '../renderer/src/lib/notch'
 
 const member = (over: Partial<NotchCrewMember> = {}): NotchCrewMember => ({
-  id: 'b1', name: 'Ada', avatar: { color: '#6fa8dc', pattern: 'stripes' }, state: 'running', phrase: 'Reading the web',
+  id: 'b1', name: 'Ada', shape: 'pebble', color: '#5DB4F6', mood: 'working', state: 'running', phrase: 'Reading the web',
   startedAt: 1_700_000_000_000, endedAt: null, workers: 1, approvalId: null, approvals: 0, ...over,
 })
 const state = (over: Partial<NotchState> & { crew?: NotchCrewMember[] } = {}): ToHelper => ({
@@ -120,13 +119,11 @@ test('notch settings default off, hide in full screen, and a display id', () => 
   ])
 })
 
-test('enabling the notch does not remove the voice widget', () => {
+test('the notch is a shell host with a General settings row, and adds nothing to the chat slot', () => {
   const h = createPluginHost()
-  h.add(voiceDesktop)
   h.add(notchDesktop)
-  h.sync(['voice', 'notch'])
+  h.sync(['notch'])
   const on = h.snapshot()
-  assert.ok(panelsIn(on, 'chat').some((s) => s.pluginId === 'voice' && s.id === 'widget'))
   assert.equal(panelsIn(on, 'chat').some((s) => s.pluginId === 'notch'), false)
   assert.ok(panelsIn(on, 'shell').some((s) => s.pluginId === 'notch' && s.id === 'host'))
   assert.ok(on.settings.some((s) => s.pluginId === 'notch' && s.place === 'notch'))
@@ -224,7 +221,7 @@ test('crew members round-trip; bad members drop the whole message; unknown field
   assert.deepEqual(decodeTo(encodeTo(ok)!), ok)
   const bad: unknown[] = [
     [member({ id: 'a/b' })], [member({ name: '' })], [member({ name: 'x'.repeat(61) })], [member({ phrase: 'a\nb' })],
-    [member({ avatar: { color: 'red', pattern: 'solid' } })], [member({ avatar: { color: '#6fa8dc', pattern: 'plaid' } })],
+    [member({ color: 'red' })], [member({ shape: 'cube' as never })], [member({ mood: 'sleepy' as never })], [member({ color: undefined as never })],
     [member({ state: 'napping' as never })], [member({ workers: -1 })], [member({ workers: 1.5 })],
     [member({ state: 'needs', approvals: 0 })], [member({ approvalId: 'a/b', approvals: 1 })], [member({ approvalId: 'ap', approvals: 0 })],
     [member(), member()], Array.from({ length: 7 }, (_, i) => member({ id: `b${i}` })), 'crew', [null],
@@ -244,19 +241,6 @@ test('openBot, stopBot and open ids are validated; the notch never approves or d
   }
   for (const id of ['a/b', 'a\nb', '', 5]) assert.equal(decodeFrom(JSON.stringify({ v: 2, op: 'open', id })), null)
   for (const op of ['approve', 'deny']) assert.equal(decodeFrom(`{"v":2,"op":"${op}","id":"x"}`), null)
-})
-
-test('voice mode comes from the signals the app has', () => {
-  const panel = (phase: string, lines: { who: string; text: string }[] = []) => ({ phase, lines })
-  assert.deepEqual(voiceFrom(false, false, 0.9, panel('listening'), false, false), { mode: 'off' })
-  assert.deepEqual(voiceFrom(false, false, 0.4, panel('listening'), true, false), { mode: 'listening', level: 0.4 })
-  assert.deepEqual(voiceFrom(false, false, 0, panel('listening'), false, true), { mode: 'wake-armed' })
-  assert.deepEqual(voiceFrom(true, true, 0.44, panel('listening'), false, true), { mode: 'call', muted: true, level: 0.4 })
-  assert.deepEqual(voiceFrom(true, false, 2, panel('speaking', [{ who: 'user', text: 'hi' }]), false, false), { mode: 'speaking', muted: false, level: 1 })
-  const said = voiceFrom(true, false, 0, panel('thinking', [{ who: 'user', text: 'old' }, { who: 'assistant', text: 'x' }, { who: 'user', text: ` ${'w '.repeat(60)}` }]), false, false)
-  assert.equal(said.mode, 'call')
-  assert.ok(said.partial && said.partial.length === 80 && said.partial.endsWith('…'))
-  for (const v of [voiceFrom(true, false, 0.2, panel('thinking', [{ who: 'user', text: 'what is next' }]), false, false), voiceFrom(false, false, 0, panel('x'), false, false)]) assert.ok(encodeTo({ v: 2, op: 'state', voice: v, meeting: { recording: false, transcribing: false, startedAt: null }, crew: [] }))
 })
 
 test('a v1 helper or a v2 message it cannot read stays hidden: main drops v1 lines, v2 drops v1', () => {

@@ -1,0 +1,264 @@
+// Generates docs/ui/REFERENCE.md from ui.tsx (exports + JSDoc) and the CSS custom properties in styles.css.
+// `pnpm ui:ref` writes it; packages/desktop/src/test/uiReference.test.ts fails when the file is stale.
+// Components need a one-line JSDoc (the purpose); add `@example` for a real usage snippet.
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const UI = 'packages/desktop/src/renderer/src/ui.tsx'
+const CSS = 'packages/desktop/src/renderer/src/styles.css'
+const PRIM = 'packages/desktop/src/renderer/src/ui'
+export const OUT = join(root, 'docs/ui/REFERENCE.md')
+
+const matchClose = (s: string, open: number): number => {
+  const pairs: Record<string, string> = { '{': '}', '(': ')', '[': ']' }
+  let d = 0
+  for (let i = open; i < s.length; i++) {
+    if (pairs[s[i]]) d++
+    else if (Object.values(pairs).includes(s[i]) && !(s[i] === '>' )) if (--d === 0) return i
+  }
+  throw new Error('unbalanced')
+}
+
+/** Split on top-level `;` `,` and newlines, ignoring brackets, generics, arrows and /** comments (kept attached to the next item). */
+const splitTop = (s: string, seps: string): string[] => {
+  const out: string[] = []
+  let d = 0, cur = '', i = 0
+  while (i < s.length) {
+    if (s.startsWith('/*', i)) { const e = s.indexOf('*/', i) + 2; cur += s.slice(i, e); i = e; continue }
+    const c = s[i]
+    if ('{(['.includes(c) || (c === '<' && /[\w>]/.test(s[i - 1] ?? ''))) d++
+    else if ('})]'.includes(c) || (c === '>' && s[i - 1] !== '=' && d > 0)) d--
+    if (d === 0 && seps.includes(c)) { out.push(cur); cur = '' } else cur += c
+    i++
+  }
+  out.push(cur)
+  return out.map((x) => x.trim()).filter(Boolean)
+}
+
+const docText = (c: string) => c.trim().replace(/^\/\*\*|\*\/$/g, '').split('\n').map((l) => l.replace(/^\s*\*? ?/, '')).join('\n').trim()
+const esc = (s: string) => s.replace(/\|/g, '\\|').replace(/\s+/g, ' ')
+
+type Prop = { name: string; type: string; optional: boolean; doc: string }
+type Entry = { name: string; kind: 'component' | 'function' | 'type'; purpose: string; example?: string; props: Prop[]; params?: string; source?: string }
+
+function parseProps(typeBody: string): Prop[] {
+  const props: Prop[] = []
+  for (const item of splitTop(typeBody, ';\n')) {
+    const m = item.match(/^((?:\/\*\*[\s\S]*?\*\/\s*)*)([\w]+)(\?)?\s*:\s*([\s\S]+)$/)
+    if (m) props.push({ name: m[2], optional: !!m[3], type: m[4].trim().replace(/,$/, ''), doc: docText(m[1] || '') })
+  }
+  return props
+}
+
+
+/** Props of a forwardRef component: every `{ ... }` block in its props type, following named `type X = ...` aliases in the same file. */
+function propsFromType(typeText: string, src: string): Prop[] {
+  const seen = new Set<string>(), texts = [typeText]
+  for (let i = 0; i < texts.length; i++) for (const id of texts[i]!.match(/\b[A-Z]\w*/g) ?? []) {
+    if (seen.has(id)) continue
+    seen.add(id)
+    const m = src.match(new RegExp(`(?:^|\\n)(?:/\\*\\*[\\s\\S]*?\\*/\\s*)?(?:export )?type ${id}\\s*=([\\s\\S]*?)(?=\\n(?:/\\*\\*|export |type |const |function )|$)`))
+    if (m) texts.push(m[1]!)
+  }
+  const out = new Map<string, Prop>()
+  for (const t of texts) for (let i = 0; i < t.length; i++) if (t[i] === '{') {
+    const e = matchClose(t, i)
+    for (const p of parseProps(t.slice(i + 1, e))) if (!out.has(p.name)) out.set(p.name, p)
+    i = e
+  }
+  return [...out.values()]
+}
+
+export function parseUi(src: string, only?: Set<string>): Entry[] {
+  const entries: Entry[] = []
+  const re = /(\/\*\*(?:(?!\/\*\*)[\s\S])*?\*\/\s*)?^export (async )?(function|const|type) (\w+)/gm
+  for (const m of src.matchAll(re)) {
+    const [, jsdoc, , kw, name] = m
+    if (only && !only.has(name!)) continue
+    const start = m.index! + m[0].length
+    const end = src.indexOf('\nexport ', start)
+    const body = src.slice(start, end < 0 ? undefined : end)
+    const doc = jsdoc ? docText(jsdoc.trim()) : ''
+    const ex = doc.match(/@example\n?([\s\S]*)$/)
+    const purpose = doc.replace(/@example[\s\S]*$/, '').trim().replace(/\s+/g, ' ')
+    if (!purpose) throw new Error(`ui.tsx: export ${name} has no JSDoc purpose line; add one`)
+    if (kw === 'type') {
+      entries.push({ name, kind: 'type', purpose, props: [], source: `type ${name}${body}`.split('\n\n')[0].trim() })
+      continue
+    }
+    const fr = body.match(/^\s*=\s*forwardRef<[^,]+,\s*([\s\S]*?)>\(function/)
+    if (fr) {
+      const props = propsFromType(fr[1]!, src)
+      if (!ex) throw new Error(`ui: export ${name} has no @example; add one`)
+      entries.push({ name, kind: 'component', purpose, props, example: ex[1].trim() })
+      continue
+    }
+    const open = body.indexOf('(')
+    const aliasOnly = open < 0 || body.slice(0, open).includes('\n')
+    if (aliasOnly) { entries.push({ name, kind: 'function', purpose, props: [], params: `alias of ${body.replace(/^\s*=\s*/, '').trim().split('\n')[0]}`, example: ex?.[1].trim() }); continue }
+    const paramsStr = body.slice(open + 1, matchClose(body, open))
+    let props: Prop[] = []
+    let params: string | undefined
+    if (paramsStr.trimStart().startsWith('{')) {
+      const a = paramsStr.indexOf('{')
+      const aEnd = matchClose(paramsStr, a)
+      const b = paramsStr.indexOf('{', aEnd)
+      if (b > 0) props = parseProps(paramsStr.slice(b + 1, matchClose(paramsStr, b)))
+      else { const named = paramsStr.slice(aEnd + 1).match(/^\s*:\s*([A-Z]\w*)/); if (named) props = propsFromType(named[1]!, src) }
+    } else params = splitTop(paramsStr, ',').join(', ')
+    const component = /^[A-Z]/.test(name)
+    entries.push({ name, kind: component ? 'component' : 'function', purpose, props, params, example: ex?.[1].trim() })
+  }
+  return entries
+}
+
+const snippet = (e: Entry) => {
+  if (e.example) return e.example
+  const req = e.props.filter((p) => !p.optional).map((p) => `${p.name}={…}`).join(' ')
+  return e.kind === 'component' ? `<${e.name}${req ? ' ' + req : ''} />` : `${e.name}(${e.params ?? ''})`
+}
+
+function parseVars(css: string, selector: RegExp): Map<string, string> {
+  const m = selector.exec(css)
+  if (!m) throw new Error(`styles.css: block ${selector} not found`)
+  const body = css.slice(m.index + m[0].length, matchClose(css, m.index + m[0].length - 1)).replace(/\/\*[\s\S]*?\*\//g, '')
+  const vars = new Map<string, string>()
+  for (const d of body.split(';')) { const v = d.match(/^\s*(--[\w-]+)\s*:\s*([\s\S]+?)\s*$/); if (v) vars.set(v[1], v[2].replace(/\s+/g, ' ')) }
+  return vars
+}
+
+const px = (v: string | undefined) => (v && /^-?[\d.]+px$/.test(v) ? parseFloat(v) : NaN)
+
+function tokens(css: string): string {
+  const dark = parseVars(css, /^:root, \[data-theme='dark'\] \{/m)
+  const light = parseVars(css, /^:root:not\(\[data-theme='light'\]\) :is\([^\n]*\[data-theme='light'\] \{/m)
+  const names = (re: RegExp) => [...dark.keys()].filter((k) => re.test(k))
+  const row = (k: string) => `| \`${k}\` | \`${esc(dark.get(k)!)}\` |`
+  const table = (re: RegExp) => ['| Token | Value |', '|---|---|', ...names(re).map(row)].join('\n')
+  const surf = ['--glass-rail-bg', '--bg', '--surface', '--surface-2', '--surface-hover', '--border', '--border-strong', '--control-border', '--text', '--text-2', '--text-3', '--accent', '--accent-fg', '--ok', '--warn', '--bad', '--info', '--backdrop']
+  const surfaces = ['| Token | Dark | Light |', '|---|---|---|', ...surf.map((k) => `| \`${k}\` | \`${esc(dark.get(k) ?? '')}\` | \`${esc(light.get(k) ?? 'same')}\` |`)].join('\n')
+  const focus = names(/^--focus/)
+  const radii = names(/^--radius-/).filter((k) => !['--radius-full'].includes(k))
+  const offRadius = radii.filter((k) => ![4, 8, 12, 16].includes(px(dark.get(k)))).map((k) => `\`${k}\` (${dark.get(k)})`)
+  const offSpace = names(/^--s-\d/).filter((k) => ![2, 4, 8, 12, 16, 24, 32, 48].includes(px(dark.get(k)))).map((k) => `\`${k}\` (${dark.get(k)})`)
+  const fracFs = names(/^--fs-/).filter((k) => !Number.isInteger(px(dark.get(k)))).map((k) => `\`${k}\``)
+  return `## Design tokens
+
+Read from the CSS custom properties in \`styles.css\` (the \`:root\` dark block, light overrides where they differ). Use these, never literals. The target scale is the design review's (radius 4/8/12/16/full, spacing 2/4/8/12/16/24/32/48, type 11/12/13/15/17/22/28).
+
+### Radius
+${table(/^--(radius|r-)/)}
+
+Target use: 8 controls (\`--radius-sm\`), 12 cards (\`--radius-md\`), 16 panels, modals, menus, popovers, bubbles, composer (\`--radius-lg\`), full only for chips, toggles, avatars and status dots. Inner radius = outer radius minus the inset; insets are 4, 8 or 12.
+
+### Spacing
+${table(/^--s-\d/)}
+
+Use 2 (micro), 4, 8, 12, 16, 24, 32, 48. Off-scale steps still defined: ${offSpace.join(', ') || 'none'}; do not use them in new code.
+
+### Type
+${table(/^--(t-|fs-|lh-|font|mono)/)}
+
+Use the whole-pixel \`--t-*\` scale (caption 11/16, meta 12/16, UI 13/20, reading 15/22, h3 17/24, h2 22/28, h1 28/36). \`--fs-*\` are the old fractional steps (${fracFs.join(', ')}) kept for unmigrated surfaces. Weights 400, 500, 600.
+
+### Surfaces, text, status
+${surfaces}
+
+L0 to L2 are flat with a border; only L3 (menus, dialogs) has a shadow (\`--overlay-shadow\`). Hover, pressed and selected are alpha overlays. Never dim text with opacity; use \`--text-2\` or \`--text-3\`.
+
+### Focus
+${focus.length ? table(/^--focus/) : 'No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outline: 2px solid var(--info); outline-offset: 2px` (`-1px` on inputs) on `:focus-visible`.'}
+
+### Overlays and motion
+${table(/^--(overlay|backdrop|dur-1|ease$)/)}
+
+Motion is 120ms or less with no overshoot.
+
+### Off-scale radius tokens
+${offRadius.join(', ') || 'none'}. These exist for legacy surfaces; do not reach for them in new code.
+`
+}
+
+const rules = `## Rules
+
+- Controls (buttons, inputs, selects, segmented) use radius 8. No pill buttons or pill inputs.
+- Cards 12. Panels, panes, dialogs, menus, popovers, bubbles and the composer 16. Full radius only for chips, toggles, avatars, status dots.
+- Focus is a 2px solid outline with a 2px offset (-1px on inputs), keyboard focus only. No \`box-shadow\` rings, no Bot-colour glow, no \`outline: none\` without a \`:focus-visible\` replacement.
+- No gradients, glows or glass highlights on controls inside the panel. Cards and panels are flat with a 1px border; one shadow on menus and dialogs.
+- Menus and popovers: radius 16, padding 8, items radius 8 and 32px tall, full-bleed separators, one shadow. Use \`ContextMenu\`.
+- Dialogs: radius 16, padding 24, widths 400, 520 or 720, 32px buttons with radius 8, destructive action is a filled red button. Use \`Modal\` or \`askConfirm\`.
+- Labels and buttons are sentence case. No uppercase tracked eyebrows, no negative letter-spacing on small text.
+- Font weight 600 only on titles. Body and controls are 400 or 500. Never 700 or above in UI text.
+- Spacing and sizes come from the tokens above. No fractional pixel font sizes, no hex literals outside token definitions.
+- Known option sets (models, providers, Bots, crews, timezones) use \`Combobox\` or a select, never free text.
+- Icon-only buttons get \`aria-label\` and a \`Tip\`. Never the native \`title\` attribute.
+- A unit test (\`uiRatchet.test.ts\`) fails on a new raw \`<button>\`, a new hand-rolled \`mousedown\`/\`pointerdown\` outside-press listener, or a new CSS class ending in \`-pop\` or \`-menu\` outside \`ui/\`. Use \`Button\`, \`Menu\`, \`Popover\` or \`Dialog\`; when you migrate a file, lower its baseline with \`UPDATE_UI_RATCHET=1\`.
+`
+
+const dos = `## Do and don't
+
+From the 2026-11-17 UX and unslop audits (\`design-review-1115/audit-1117.md\`, \`unslop-1117.md\`).
+
+| Don't | Do |
+|---|---|
+| Add a new \`.foo-pop\` or \`.foo-menu\` popover with its own outside-click and Escape handlers (17 exist today) | \`ContextMenu\` |
+| Write a bespoke overlay and scrim (\`ql-scrim\`, \`cs-scrim\`, \`rail-pop-backdrop\`) | \`Modal\`, or \`askConfirm\` for yes/no |
+| Add another segmented or tab CSS variant (\`.stage-seg\`, \`.cg-seg\`, \`.sheet-tabs\`) | \`Segmented\` |
+| Use \`title="..."\` for a tooltip (55 buttons) | \`<Tip label="..."><button aria-label="...">\` |
+| Use \`window.confirm\` or \`alert\` | \`askConfirm({ title, danger })\` |
+| Write a raw \`<input>\` or \`<select>\` with a hand-made label | \`Field\`, with \`Combobox\` for fixed lists |
+| Put a Bot-colour \`box-shadow\` on \`:focus\` (composer, rail tile) | The shared 2px outline on \`:focus-visible\` |
+| Use pill radius (\`999px\`) on a button or input | Radius 8 (\`--radius-sm\`) |
+| Set uppercase, letter-spaced section labels (16 classes) | Sentence-case label at 12/500 in \`--text-2\` |
+| Declare \`font-weight: 600\` on body or control text (130 declarations) | 400 or 500; 600 on titles |
+| Use \`13.125px\`, \`13.5px\`, \`11.5px\` font sizes | \`--t-13\`, \`--t-12\`, \`--t-11\` |
+| Add \`glass-highlight\`, \`backdrop-filter\` or a resting shadow to a control or composer | A flat surface token and a 1px \`--border\` |
+| Dim text with \`opacity\` | \`--text-2\` or \`--text-3\` |
+| Add a new \`*pulse*\` keyframe or a glowing status dot | The existing status dot, no halo |
+| Hard-code colours or radii in \`style={{ }}\` | A CSS class using the tokens |
+| Show a raw error string or an empty box while loading | \`Banner kind="error"\`, \`Skeleton\`, \`EmptyState\` |
+`
+
+export function generate(): string {
+  const entries = parseUi(readFileSync(join(root, UI), 'utf8'))
+  const css = readFileSync(join(root, CSS), 'utf8')
+  const barrel = readFileSync(join(root, PRIM, 'index.ts'), 'utf8')
+  const exported = new Set([...barrel.matchAll(/export \{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',').map((x) => x.trim()).filter((x) => x && !x.startsWith('type '))))
+  const prim = readdirSync(join(root, PRIM)).filter((f) => /\.tsx?$/.test(f) && f !== 'index.ts').sort().flatMap((f) => parseUi(readFileSync(join(root, PRIM, f), 'utf8'), exported))
+  const render = (e: Entry) => {
+    const head = `### \`${e.name}\`${e.kind === 'type' ? ' (type)' : ''}\n\n${e.purpose}\n`
+    if (e.kind === 'type') return `${head}\n\`\`\`ts\n${e.source}\n\`\`\`\n`
+    const sig = !e.params ? '' : e.params.startsWith('alias of ') ? `\nAlias of \`${e.params.slice(9)}\`.\n` : `\nSignature: \`${e.name}(${e.params})\`\n`
+    const table = e.props.length
+      ? `\n| Prop | Type | Notes |\n|---|---|---|\n${e.props.map((p) => `| \`${p.name}${p.optional ? '?' : ''}\` | \`${esc(p.type)}\` | ${esc(p.doc)} |`).join('\n')}\n`
+      : ''
+    return `${head}${sig}${table}\n\`\`\`tsx\n${snippet(e)}\n\`\`\`\n`
+  }
+  const comps = entries.map(render)
+  for (const e of prim) if (!e.example) throw new Error(`ui/: export ${e.name} has no @example; add one`)
+  const primitives = prim.map(render)
+  return `# Tabs UI reference
+
+Generated by \`pnpm ui:ref\` from \`${UI}\` and \`${CSS}\`. Do not edit by hand: change the source (a JSDoc line, an \`@example\`, a token) and regenerate. A unit test fails when this file is stale.
+
+Before any UI change, read this. Reach for a component below before writing CSS. If the control you need is missing, extend \`ui.tsx\` rather than adding a one-off class.
+
+${rules}
+${tokens(css)}
+${dos}
+## Components (\`${UI}\`)
+
+${comps.join('\n')}
+## Primitives (\`${PRIM}/\`, notices: THIRD_PARTY_NOTICES.md)
+
+The design-review primitives. Prefer these for new UI; the legacy components above are migrating onto them. Import from \`ui/index\`.
+
+${primitives.join('\n')}`.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  writeFileSync(OUT, generate())
+  console.log(`wrote ${OUT}`)
+}

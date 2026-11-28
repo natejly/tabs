@@ -6,10 +6,10 @@ declare global { interface Window { desktop: { notch: { getSettings(): Promise<{
 test('the notch switch is plain mode, off by default, and the choice persists', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Appearance')
-  const row = page.locator('[data-setting="voice.notch"]')
+  const row = page.locator('[data-setting="general.notch"]')
   await expect(row).toBeVisible() // Dev mode is off in this run
-  await expect(row.getByText("Little rowers on the built-in display's notch show who is working, who needs you and who just finished.")).toBeVisible()
-  const sw = row.getByRole('switch', { name: 'Show Bots in the notch' })
+  await expect(row.getByText("A small pill at the top of your screen shows who is working and who needs you.")).toBeVisible()
+  const sw = row.getByRole('switch', { name: 'Show Bots in the menu bar' })
   await expect(sw).not.toBeChecked() // off by default
   expect((await page.evaluate(() => window.desktop.notch.getSettings())).on).toBe(false)
 
@@ -19,9 +19,9 @@ test('the notch switch is plain mode, off by default, and the choice persists', 
   await page.reload()
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'Appearance')
-  await expect(page.locator('[data-setting="voice.notch"]').getByRole('switch', { name: 'Show Bots in the notch' })).toBeChecked()
+  await expect(page.locator('[data-setting="general.notch"]').getByRole('switch', { name: 'Show Bots in the menu bar' })).toBeChecked()
 
-  await page.locator('[data-setting="voice.notch"]').getByRole('switch', { name: 'Show Bots in the notch' }).click() // leave it off
-  await expect(page.locator('[data-setting="voice.notch"]').getByRole('switch', { name: 'Show Bots in the notch' })).not.toBeChecked()
+  await page.locator('[data-setting="general.notch"]').getByRole('switch', { name: 'Show Bots in the menu bar' }).click() // leave it off
+  await expect(page.locator('[data-setting="general.notch"]').getByRole('switch', { name: 'Show Bots in the menu bar' })).not.toBeChecked()
   expect((await page.evaluate(() => window.desktop.notch.getSettings())).on).toBe(false)
 })

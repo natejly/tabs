@@ -1,16 +1,16 @@
 import { useEffect, useRef } from 'react'
-import { TERM_PAGE, takeChunk } from './termbuf'
+import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
-type Xterm = { dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean }; unicode: { activeVersion: string }; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number } } }
+type Xterm = { dispose(): void; reset(): void; write(data: string, cb?: () => void): void; scrollToLine(y: number): void; focus(): void; cols: number; rows: number; options: { disableStdin?: boolean; convertEol?: boolean; theme?: object }; unicode: { activeVersion: string }; hasSelection(): boolean; getSelection(): string; attachCustomKeyEventHandler(fn: (e: KeyboardEvent) => boolean): void; onData(fn: (d: string) => void): unknown; loadAddon(a: unknown): void; buffer: { active: { viewportY: number; baseY: number } } }
 
 /**
  * xterm over the session's pty: the websocket when `open` gives one, else the polled scrollback (`load`).
  * Read-only unless `onData` is given (then keystrokes go to it, or to the socket). `onResize` (when given) gets the fitted size.
  * Closing this view is the caller's job and does not stop the session.
  */
-export function TermView({ load, open, onData, onResize }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void }) {
+export function TermView({ load, open, onData, onResize, surface }: { load: (after: number) => Promise<TermPage>; open?: () => Promise<WebSocket>; onData?: (data: string) => void; onResize?: (cols: number, rows: number) => void; /** The coding tab's look (the terminal panel): the raised `--surface` for a background and an ANSI palette that reads on the theme, light or dark, following a theme switch. */ surface?: boolean }) {
   const host = useRef<HTMLDivElement>(null)
   const loadRef = useRef(load)
   loadRef.current = load
@@ -30,6 +30,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
     let ws: WebSocket | undefined
     let size = ''
     let ro: ResizeObserver | undefined
+    let mo: MutationObserver | undefined
     let debounce: ReturnType<typeof setTimeout> | undefined
     let timer: ReturnType<typeof setInterval> | undefined
     let raf = 0
@@ -60,7 +61,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
       if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'resize', cols, rows }))
       else sizeRef.current(cols, rows)
     }
-    const pull = async () => {
+    const pull = singleFlight(async () => {
       try {
         let guard = 0
         let page: TermPage
@@ -74,28 +75,48 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
         } while (page.text.length >= TERM_PAGE && ++guard < 8)
         if (!writing) pump()
       } catch { /* next tick */ }
-    }
+    })
     const poll = () => { void pull(); timer = setInterval(() => void pull(), 400) }
     void (async () => {
       const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-unicode11'), import('@xterm/xterm/css/xterm.css')])
       if (dead) return
       const css = getComputedStyle(document.documentElement)
       const pick = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
+      const dark = {
+        black: '#1e1e1e', red: '#f26d78', green: '#8fc77a', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d4d4d4',
+        brightBlack: '#6b7280', brightRed: '#ff8b94', brightGreen: '#a9de95', brightYellow: '#f5d68f', brightBlue: '#82c4ff', brightMagenta: '#da98ee', brightCyan: '#7bd0db', brightWhite: '#ffffff',
+      }
+      // Dark-on-light ANSI colours (GitHub light's) so `ls` blues and greens keep their contrast on a light surface.
+      const light = {
+        black: '#24292f', red: '#cf222e', green: '#116329', yellow: '#7d4e00', blue: '#0550ae', magenta: '#8250df', cyan: '#1b7c83', white: '#57606a',
+        brightBlack: '#6e7781', brightRed: '#a40e26', brightGreen: '#1a7f37', brightYellow: '#633c01', brightBlue: '#0969da', brightMagenta: '#8250df', brightCyan: '#3192aa', brightWhite: '#24292f',
+      }
+      const themeOf = () => {
+        const c = getComputedStyle(document.documentElement)
+        const get = (name: string, fallback: string) => c.getPropertyValue(name).trim() || fallback
+        const isLight = !!surface && document.documentElement.dataset.theme === 'light'
+        return {
+          background: get(surface ? '--surface' : '--bg', '#0e0f11'), foreground: get('--text', '#ececee'),
+          cursor: get('--text', '#ececee'), selectionBackground: isLight ? '#b6d4fe' : '#3a4a6b', ...(isLight ? light : dark),
+        }
+      }
+
       const t = new Terminal({
         disableStdin: !dataRef.current, cursorBlink: !!dataRef.current, scrollback: 5000, allowProposedApi: true,
         fontFamily: pick('--mono', 'ui-monospace, monospace'),
-        theme: {
-          background: pick('--bg', '#0e0f11'), foreground: pick('--text', '#ececee'),
-          cursor: pick('--text', '#ececee'), selectionBackground: '#3a4a6b',
-          black: '#1e1e1e', red: '#f26d78', green: '#8fc77a', yellow: '#e5c07b', blue: '#61afef', magenta: '#c678dd', cyan: '#56b6c2', white: '#d4d4d4',
-          brightBlack: '#6b7280', brightRed: '#ff8b94', brightGreen: '#a9de95', brightYellow: '#f5d68f', brightBlue: '#82c4ff', brightMagenta: '#da98ee', brightCyan: '#7bd0db', brightWhite: '#ffffff',
-        },
+        theme: themeOf(),
       })
+      if (surface) {
+        mo = new MutationObserver(() => { t.options.theme = themeOf() })
+        mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style', 'class'] })
+      }
       const fitter = new FitAddon()
       t.loadAddon(fitter)
       t.loadAddon(new Unicode11Addon())
       t.unicode.activeVersion = '11'
       t.attachCustomKeyEventHandler((e) => {
+        // ⌘J (Ctrl+J off the Mac) belongs to the coding tab's terminal toggle: let it bubble out of the terminal untouched.
+        if (e.type === 'keydown' && e.code === 'KeyJ' && !e.shiftKey && !e.altKey && (/Mac/.test(navigator.platform) ? e.metaKey : e.ctrlKey)) return false
         if (!e.metaKey || e.type !== 'keydown') return true
         if (e.key === 'c' && t.hasSelection()) { void navigator.clipboard.writeText(t.getSelection()).catch(() => {}); return false }
         return true
@@ -133,7 +154,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
       size = ''
       fit()
     })()
-    return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); ws?.close(); term?.dispose(); termRef.current = undefined }
+    return () => { dead = true; clearInterval(timer); clearTimeout(debounce); cancelAnimationFrame(raf); ro?.disconnect(); mo?.disconnect(); if (ws) { ws.onmessage = null; ws.onclose = null; ws.close() } term?.dispose(); termRef.current = undefined }
   }, [])
-  return <div ref={host} className="code-term" data-testid="code-term" role="log" aria-label="Session terminal" />
+  return <div ref={host} className={`code-term${surface ? ' surface' : ''}`} data-testid="code-term" role="log" aria-label="Session terminal" />
 }

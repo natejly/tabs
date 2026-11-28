@@ -5,7 +5,7 @@ import { useApp } from '../../context'
 import { botToolKind, exchangeStatus, plain, isMuted, resolveTarget, toolTarget, type StatusView, type Target } from '../../lib/exchanges'
 import { summarizeTools, type WithNested } from '../../lib/groupEntries'
 import { useExchange } from '../../lib/useExchange'
-import { Avatar, ContextMenu, Modal, Spinner } from '../../ui'
+import { Avatar, ContextMenu, Modal, Spinner, Button } from '../../ui'
 import { Icon } from '../icons'
 import { ToolGroup } from './ToolGroup'
 
@@ -50,10 +50,9 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
   const run = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
   return (
     <>
-      <button ref={btn} type="button" className="btn ghost icon sm" aria-label="Bot message options" aria-haspopup="menu"
-        onClick={() => { const r = btn.current!.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }) }}>
+      <Button ref={btn} type="button" aria-label="Bot message options" aria-haspopup="menu" onClick={() => { const r = btn.current!.getBoundingClientRect(); setAt({ x: r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon">
         <Icon name="moreH" size={14} />
-      </button>
+      </Button>
       {at && (
         <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={[
           { label: muted ? `Unmute ${names}` : `Mute ${names}`, icon: 'ban', onSelect: () => run(api.muteExchangePair(from, to, !muted).then((r) => setMutedPairs(r.muted))) },
@@ -66,9 +65,9 @@ function CardMenu({ sender, target, ex }: { sender?: Agent; target?: Target; ex?
 }
 
 function OpenChat({ target, slim, entryId }: { target?: Target; slim?: boolean; entryId?: string }) {
-  const { select, setFocusEntry } = useApp()
+  const { select, setFocusEntry, openHref } = useApp()
   if (!target) return null
-  return <button type="button" className="btn sm ghost" onClick={() => { select(target.id); if (entryId && target.kind === 'bot') setFocusEntry({ agentId: target.id, entryId }) }}>{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</button>
+  return <Button type="button" onClick={() => { if (entryId && target.kind === 'bot') openHref(`chat/${target.id}?entry=${entryId}`); else select(target.id) }} variant="ghost" size="sm">{slim ? `Open in ${target.name}` : target.kind === 'crew' ? 'Open crew' : 'Open chat'}</Button>
 }
 
 /** "→ Planner messaged Budget": text, live status, the reply threaded under it. The main Bot's routing gets the slim one-liner. */
@@ -168,7 +167,7 @@ function AskCard({ entry, tool, nested }: { entry: Entry; tool: Tool; nested: En
           {answer && <><div className="tool-sect">Answer</div><div className="botcard-answer pre-wrap">{plain(answer)}</div></>}
           {nested.length > 0 && <><div className="tool-sect">{tname}'s steps</div><ToolGroup entries={nested} summary={summarizeTools(nested)} /></>}
           <div className="botcard-foot">
-            <button type="button" className="btn sm" disabled={!ex} onClick={() => setSession(true)}>View private session (read-only)</button>
+            <Button type="button" disabled={!ex} onClick={() => setSession(true)} size="sm">View private session (read-only)</Button>
             <OpenChat target={target} />
           </div>
         </div>

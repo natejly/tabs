@@ -10,3 +10,9 @@ export function takeChunk(queue: string, reset: boolean): { chunk: string; rest:
   if (q.length > TERM_QUEUE) { q = q.slice(-TERM_QUEUE); r = true }
   return { chunk: q.slice(0, TERM_CHUNK), rest: q.slice(Math.min(TERM_CHUNK, q.length)), reset: r }
 }
+
+/** Runs `fn` unless the last call is still in flight: an overlapping poll would read the same offset twice and write the same output twice. */
+export function singleFlight(fn: () => Promise<void>): () => Promise<void> {
+  let busy = false
+  return async () => { if (busy) return; busy = true; try { await fn() } finally { busy = false } }
+}

@@ -16,8 +16,9 @@ test('badges and uptime format', () => {
   assert.deepEqual([5 * 60_000, 90 * 60_000, 50 * 3_600_000].map(formatUptime), ['5m', '1h 30m', '2d 2h'])
 })
 
-test('Raw health, Server and Logs are Dev mode pages; their old ids still resolve', () => {
-  for (const p of ['advanced/logs', 'advanced/server'] as const) assert.ok(ADVANCED_PAGES.includes(p) && !visibleSettingsPages(false).includes(p) && visibleSettingsPages(true).includes(p), p)
-  assert.equal(resolvePage('rawhealth'), 'advanced/logs')
-  assert.equal(resolvePage('health'), 'advanced/logs') // findings render on Logs
+test('Raw health, Server and Logs are one Dev mode page; the old `health` and `advanced/logs` ids still resolve', () => {
+  const p = 'advanced/server' as const
+  assert.ok(ADVANCED_PAGES.includes(p) && !visibleSettingsPages(false).includes(p) && visibleSettingsPages(true).includes(p), p)
+  assert.equal(resolvePage('health'), p) // findings render on Server & logs
+  assert.equal(resolvePage('advanced/logs'), p)
 })

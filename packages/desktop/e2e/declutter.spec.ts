@@ -3,6 +3,7 @@ import { test } from './fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { openStagePanel } from './stage'
 
 /** Screenshot + inventory sweep for the declutter work. Run with SHOTS=before|after. */
 const SHOTS = process.env.SHOTS ?? 'before'
@@ -57,13 +58,13 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
         m.chat = { header: await inventory(page, '.chat'), banners: await text(page, '.banner, .hint-bar, [role=status], .badge') }
       })
       await soft('right-pane', async () => {
-        await page.getByRole('button', { name: 'Show side panel' }).click(); await settle()
+        await openStagePanel(page, 'Details'); await settle()
         await shot('chat-rightpane')
         m.rightPane = await inventory(page, '.chat')
-        await page.getByRole('button', { name: 'Hide details' }).click()
+        if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
       })
       await soft('editor', async () => {
-        await page.getByRole('button', { name: 'More', exact: true }).click()
+        await page.getByRole('button', { name: 'Search', exact: true }).click()
         await page.getByRole('option', { name: 'New bot', exact: true }).click(); await settle()
         await shot('bot-editor')
         const dlg = page.locator('[role=dialog]').first()
@@ -74,7 +75,7 @@ test('declutter: screenshots + inventory of every screen and settings page', asy
       })
 
       // Top-level destinations
-      for (const [name, via] of [['inbox', 'Inbox'], ['library', 'Files']] as const) {
+      for (const [name, via] of [['library', 'Library']] as const) {
         await soft(name, async () => {
           const tile = page.getByRole('button', { name: via, exact: true })
           if (await tile.count()) await tile.click(); else await go(name)

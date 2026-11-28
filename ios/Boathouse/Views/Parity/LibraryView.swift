@@ -1,89 +1,182 @@
 import BoathouseKit
+import PhotosUI
 import SwiftUI
+import UniformTypeIdentifiers
 
+/// The Library (iOS-Library mockup): a chip per Bot with its Crewmate, category chips with counts (only the non-zero ones),
+/// a two-column masonry of server-rendered previews, and Upload into a chosen Bot's library.
 struct LibraryView: View {
     @Environment(AppState.self) private var state
     @State private var page: LibraryPage?
-    @State private var canvases: [BoathouseKit.LibraryItem] = []
-    @AppStorage("library.kind") private var kind = ""
-    @AppStorage("library.author") private var author = ""
     @AppStorage("library.agentId") private var agentId = ""
+    @State private var cat = "all"
     @State private var query = ""
-    @State private var limit = 100
+    @State private var limit = 200
     @State private var error: String?
+    // Upload
+    @State private var showPhotos = false
+    @State private var showImporter = false
+    @State private var askBot = false
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var uploading = false
 
-    // lib/library.ts KIND_OPTIONS and AUTHOR_OPTIONS.
-    private static let kinds = [("", "All kinds"), ("doc", "Docs"), ("canvas", "Canvases"), ("file", "Files"), ("code", "Code"), ("upload", "Uploads"), ("google", "Google")]
-    private static let authors = [("", "Anyone"), ("bot", "Made by the Bot"), ("owner", "Yours")]
+    private enum Cat: String, CaseIterable { case image, doc, code, canvas, file
+        var label: String { switch self { case .image: "Images"; case .doc: "Docs"; case .code: "Code"; case .canvas: "Canvases"; case .file: "Files" } }
+        var singular: String { switch self { case .image: "Image"; case .doc: "Doc"; case .code: "Code"; case .canvas: "Canvas"; case .file: "File" } }
+        var height: CGFloat { switch self { case .image: 140; case .doc: 112; case .code: 124; case .canvas: 120; case .file: 100 } }
+    }
+    private static func cat(_ i: BoathouseKit.LibraryItem) -> Cat {
+        if i.kind == "canvas" { return .canvas }
+        if i.kind == "doc" { return .doc }
+        if i.kind == "code" { return .code }
+        if i.mime?.hasPrefix("image/") == true || i.open?.fileKind == "image" { return .image }
+        return .file
+    }
+
+    private var bots: [Agent] { state.agents.filter { $0.kind == "bot" } }
+    private var items: [BoathouseKit.LibraryItem] { page?.items ?? [] }
+    private var counts: [Cat: Int] { items.reduce(into: [:]) { $0[Self.cat($1), default: 0] += 1 } }
+    private var shown: [BoathouseKit.LibraryItem] {
+        let c = Cat(rawValue: cat)
+        return c == nil ? items : items.filter { Self.cat($0) == c }
+    }
+    private var uploadTarget: String? { agentId.isEmpty ? (bots.count == 1 ? bots.first?.id : nil) : agentId }
 
     var body: some View {
-        List {
-            if !canvases.isEmpty {
-                Section("Canvases") {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHStack(alignment: .top, spacing: 12) { ForEach(canvases) { canvasCard($0) } }.padding(.vertical, 4)
-                    }.listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                chips(botChips).padding(.top, 4)
+                if counts.count > 0 { chips(catChips).padding(.top, 8) }
+                if page == nil || shown.isEmpty {
+                    LoadNote(error: error, empty: page == nil ? nil : "Nothing here", retry: { Task { await load() } }, loading: true).padding(.top, 24)
+                } else {
+                    masonry.padding(.horizontal, 20).padding(.top, 12)
+                    if let p = page, p.total > p.items.count {
+                        Button("Show more (\(p.total - p.items.count) left)") { limit += 200; Task { await load() } }.frame(maxWidth: .infinity).frame(minHeight: 44).padding(.top, 8)
+                    }
                 }
             }
-            Section {
-                Picker("Kind", selection: $kind) { ForEach(Self.kinds, id: \.0) { Text($0.1).tag($0.0) } }
-                Picker("Author", selection: $author) { ForEach(Self.authors, id: \.0) { Text($0.1).tag($0.0) } }
-                Picker("Bot", selection: $agentId) {
-                    Text("All Bots").tag("")
-                    ForEach(state.agents.filter { $0.kind == "bot" }) { Text($0.name).tag($0.id) }
-                }
+            .padding(.bottom, 40)
+        }
+        .background(Theme.page)
+        .navigationTitle("Library").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Text("\(shown.count) \(shown.count == 1 ? "file" : "files")").font(.footnote).foregroundStyle(Theme.text3)
             }
-            if page == nil || page?.items.isEmpty == true { LoadNote(error: error, empty: page == nil ? nil : "Nothing here", retry: { Task { await load() } }, loading: true).listRowBackground(Color.clear) }
-            ForEach(page?.items ?? []) { i in row(i) }
-            if let p = page, p.total > p.items.count {
-                Button("Show more (\(p.total - p.items.count) left)") { limit += 100; Task { await load() } }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button { start { showPhotos = true } } label: { Label("Photo library", systemImage: "photo") }
+                    Button { start { showImporter = true } } label: { Label("Files", systemImage: "doc") }
+                } label: { if uploading { ProgressView() } else { Label("Upload", systemImage: "plus") } }
+                .disabled(bots.isEmpty || uploading || !state.banner.canWrite)
+                .accessibilityLabel("Upload")
             }
         }
-        .parityChrome("Library")
         .searchable(text: $query, prompt: "Search titles and contents")
         .refreshable { await load() }
+        .photosPicker(isPresented: $showPhotos, selection: $picks, maxSelectionCount: 10, matching: .any(of: [.images, .videos]))
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: [.data], allowsMultipleSelection: true) { r in
+            guard case .success(let urls) = r else { return }
+            Task { await upload(urls.compactMap(Self.copyOut)) }
+        }
+        .onChange(of: picks) { _, p in if !p.isEmpty { Task { await uploadPicks(p) } } }
+        .confirmationDialog("Add to which Bot?", isPresented: $askBot, titleVisibility: .visible) {
+            ForEach(bots) { b in Button(b.name) { agentId = b.id; startAfterPick() } }
+        }
         .onAppear { if !agentId.isEmpty, state.agent(agentId) == nil { agentId = "" } }
-        .task(id: "\(kind)|\(author)|\(agentId)|\(query)") {
+        .task(id: "\(agentId)|\(query)") {
             try? await Task.sleep(nanoseconds: 250_000_000)
-            if !Task.isCancelled { limit = 100; await load() }
+            if !Task.isCancelled { limit = 200; await load() }
+        }
+        .onChange(of: agentId) { _, _ in cat = "all" }
+        .onChange(of: counts.keys.map(\.rawValue).sorted()) { _, k in if cat != "all", !k.contains(cat) { cat = "all" } }
+    }
+
+    // MARK: chips
+
+    private var botChips: [AnyView] {
+        [AnyView(chip(selected: agentId.isEmpty, tint: Theme.text3, a11y: "All Bots") { agentId = "" } label: {
+            HStack(spacing: 8) { BHIcon(name: "usersGroup", size: 16).foregroundStyle(Theme.text3); Text("All Bots") }
+        })] + bots.map { b in
+            AnyView(chip(selected: agentId == b.id, tint: Color(mateOf: b), a11y: b.name) { agentId = b.id } label: {
+                HStack(spacing: 6) { BotCrewmate(agent: b, size: 26, still: true); Text(b.name) }
+            })
         }
     }
 
-    private func canvasCard(_ i: BoathouseKit.LibraryItem) -> some View {
-        Button { open(i) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                FileThumb(fileId: i.open?.id ?? i.id, kind: AttachmentKind(kind: nil, name: i.title), thumbType: "canvas", version: i.open?.version, symbol: "rectangle.on.rectangle", size: 160, height: 120)
-                Text(i.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.text).lineLimit(1)
-                if let t = i.updatedAt { Text(Fmt.relative(ms: t)).font(.caption).foregroundStyle(Theme.text3) }
-            }.frame(width: 160, alignment: .leading)
-        }.buttonStyle(.plain)
-            .accessibilityElement(children: .combine)
+    private var catChips: [AnyView] {
+        [AnyView(catChip("all", "All", items.count))] + Cat.allCases.compactMap { c in counts[c].map { AnyView(catChip(c.rawValue, c.label, $0)) } }
     }
 
-    @ViewBuilder private func row(_ i: BoathouseKit.LibraryItem) -> some View {
-        if i.open?.type == "file", let o = i.open {
-            rowButton(i).fileActions(id: o.id, name: i.title, agentId: i.agentId) { Task { await load() } }
-        } else { rowButton(i) }
+    private func chips(_ views: [AnyView]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) { ForEach(Array(views.enumerated()), id: \.offset) { $1 } }.padding(.horizontal, 20)
+        }
     }
 
-    private func rowButton(_ i: BoathouseKit.LibraryItem) -> some View {
-        Button { open(i) } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    if let o = i.open, ["file", "canvas", "doc"].contains(o.type) {
-                        FileThumb(fileId: o.id, kind: AttachmentKind(kind: nil, name: i.title), thumbType: o.type, version: o.version, symbol: o.type == "canvas" ? "rectangle.on.rectangle" : o.type == "doc" ? "doc.text" : nil)
-                    } else {
-                        Image(systemName: i.kind == "canvas" ? "rectangle.on.rectangle" : i.kind == "google" ? "globe" : "doc").foregroundStyle(Theme.text3)
-                    }
-                    Text(i.title).font(.subheadline.weight(.medium)).lineLimit(2)
-                    Spacer()
-                    if let a = i.agentId { BotAvatar(agent: state.agent(a), size: 24) }
+    private func chip<L: View>(selected: Bool, tint: Color, a11y: String, action: @escaping () -> Void, @ViewBuilder label: () -> L) -> some View {
+        Button(action: action) {
+            label().font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text)
+                .padding(.horizontal, 14).frame(minHeight: 44)
+                .background(selected ? Theme.card : Color.clear, in: Capsule())
+                .overlay(Capsule().strokeBorder(selected ? tint : Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain).accessibilityLabel(a11y).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func catChip(_ id: String, _ label: String, _ n: Int) -> some View {
+        let on = cat == id
+        return Button { cat = id } label: {
+            HStack(spacing: 6) { Text(label); Text("\(n)").foregroundStyle(on ? Theme.card.opacity(0.7) : Theme.text3) }
+                .font(.system(size: 13, weight: .medium)).foregroundStyle(on ? Theme.page : Theme.text)
+                .padding(.horizontal, 12).frame(minHeight: 36)
+                .background(on ? Theme.text : Theme.card, in: Capsule())
+                .overlay(Capsule().strokeBorder(on ? Theme.text : Theme.border, lineWidth: 1))
+        }
+        .buttonStyle(.plain).accessibilityLabel("\(label), \(n)").accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: masonry
+
+    private var masonry: some View {
+        var a: [BoathouseKit.LibraryItem] = [], b: [BoathouseKit.LibraryItem] = []
+        var ha: CGFloat = 0, hb: CGFloat = 0
+        for i in shown {
+            let h = Self.cat(i).height + 60
+            if ha <= hb { a.append(i); ha += h } else { b.append(i); hb += h }
+        }
+        return HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 10) { ForEach(a) { tile($0) } }
+            VStack(spacing: 10) { ForEach(b) { tile($0) } }
+        }
+    }
+
+    private func tile(_ i: BoathouseKit.LibraryItem) -> some View {
+        let c = Self.cat(i)
+        let bot = i.agentId.flatMap { state.agent($0) }
+        let tile = Button { open(i) } label: {
+            VStack(alignment: .leading, spacing: 0) {
+                LibraryArt(item: i, symbol: c == .canvas ? "rectangle.on.rectangle" : c == .doc ? "doc.text" : c == .code ? "chevron.left.forwardslash.chevron.right" : c == .image ? "photo" : "doc")
+                    .frame(height: c.height).frame(maxWidth: .infinity).background(Theme.surface2).clipped()
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(i.title).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2).multilineTextAlignment(.leading)
+                    (Text(bot?.name ?? (i.author == "bot" ? "Bot" : "You")).foregroundColor(bot.map { Color(mateOf: $0) } ?? Theme.text2).fontWeight(.medium)
+                     + Text(" · \(c.singular)\(i.updatedAt.map { " · " + Fmt.relative(ms: $0) } ?? "")").foregroundColor(Theme.text3))
+                        .font(.system(size: 12)).lineLimit(1)
                 }
-                Text("\(Self.kinds.first { $0.0 == i.kind }?.1.dropLast() ?? "File")\(i.size.map { " · " + ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "") · \(i.author == "bot" ? "Made by the Bot" : "Yours")\(i.updatedAt.map { " · " + Fmt.relative(ms: $0) } ?? "")")
-                    .font(.caption).foregroundStyle(Theme.text3)
-                if let m = i.match { Text(m).font(.caption).foregroundStyle(Theme.text2).lineLimit(2) }
+                .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 12).frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.buttonStyle(.plain)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
+            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.border, lineWidth: 1))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(i.title), \(c.singular) by \(bot?.name ?? "you")")
+        return Group {
+            if i.open?.type == "file", let o = i.open { tile.fileActions(id: o.id, name: i.title, agentId: i.agentId) { Task { await load() } } } else { tile }
+        }
     }
 
     private func open(_ i: BoathouseKit.LibraryItem) {
@@ -102,10 +195,75 @@ struct LibraryView: View {
 
     private func load() async {
         guard let api = state.api else { return }
-        canvases = ((try? await api.library(kind: "canvas", author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: 24))?.items ?? []).sorted { ($0.updatedAt ?? 0) > ($1.updatedAt ?? 0) }
         do {
-            page = try await api.library(kind: kind.isEmpty ? nil : kind, author: author.isEmpty ? nil : author, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: limit)
+            page = try await api.library(kind: nil, author: nil, agentId: agentId.isEmpty ? nil : agentId, q: query.isEmpty ? nil : query, limit: limit)
             error = nil
         } catch { self.error = Visibility.errorText(error.localizedDescription); if page == nil { page = LibraryPage(items: [], total: 0) } }
+    }
+
+    // MARK: upload (POST /api/attachments with the target Bot; the Library lists it under that Bot)
+
+    @State private var after: (() -> Void)?
+
+    /// Upload needs a Bot: the selected one, the only one, or ask when "All Bots" is showing.
+    private func start(_ go: @escaping () -> Void) {
+        if uploadTarget != nil { go() } else { after = go; askBot = true }
+    }
+    private func startAfterPick() { let a = after; after = nil; a?() }
+
+    private static func copyOut(_ u: URL) -> URL? {
+        let ok = u.startAccessingSecurityScopedResource()
+        defer { if ok { u.stopAccessingSecurityScopedResource() } }
+        let dest = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + "-" + u.lastPathComponent)
+        return (try? FileManager.default.copyItem(at: u, to: dest)) == nil ? nil : dest
+    }
+
+    private func uploadPicks(_ items: [PhotosPickerItem]) async {
+        picks = []
+        var urls: [URL] = []
+        for it in items {
+            guard let data = try? await it.loadTransferable(type: Data.self) else { continue }
+            let ext = it.supportedContentTypes.first?.preferredFilenameExtension ?? "jpg"
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("photo-\(UUID().uuidString.prefix(6)).\(ext)")
+            if (try? data.write(to: url)) != nil { urls.append(url) }
+        }
+        await upload(urls)
+    }
+
+    private func upload(_ urls: [URL]) async {
+        guard let api = state.api, let target = uploadTarget, !urls.isEmpty else { return }
+        uploading = true; defer { uploading = false }
+        var ok = 0
+        for u in urls {
+            defer { try? FileManager.default.removeItem(at: u) }
+            let name = u.lastPathComponent
+            let mime = UTType(filenameExtension: u.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            do { _ = try await api.uploadAttachment(agentId: target, fileURL: u, name: name, mime: mime); ok += 1 }
+            catch { state.show(Visibility.surfaceError(error.localizedDescription)) }
+        }
+        if ok > 0 { state.show("Added \(ok) \(ok == 1 ? "file" : "files") to \(state.name(of: target))'s library."); await load() }
+    }
+}
+
+/// A tile's preview from the server thumbnail route (file, canvas or doc); the type icon when there is none.
+private struct LibraryArt: View {
+    @Environment(AppState.self) private var state
+    let item: BoathouseKit.LibraryItem
+    let symbol: String
+    @State private var image: UIImage?
+    @State private var loading = true
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else if loading, item.open != nil { ProgressView().controlSize(.small) }
+            else { Image(systemName: symbol).font(.system(size: 28)).foregroundStyle(Theme.text3) }
+        }
+        .task(id: "\(item.id)|\(item.open?.version ?? 0)") {
+            guard let o = item.open, ["file", "canvas", "doc"].contains(o.type) else { loading = false; return }
+            image = await ThumbnailCache.shared.image(thumb: o.type, id: o.id, version: o.version, api: state.api, side: 360)
+            loading = false
+        }
+        .accessibilityHidden(true)
     }
 }

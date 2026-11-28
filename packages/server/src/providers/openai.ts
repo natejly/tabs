@@ -8,7 +8,7 @@ import { describeModel, OPENAI_MODELS, splitModel } from './models.js'
 import { PLAN_POLICY } from '../util.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
-export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Providers'
+export const NO_OPENAI_KEY = 'No OpenAI API key: add one in Settings → Models'
 const BASE = 'https://api.openai.com/v1'
 const REVIEW_TIMEOUT_MS = 120_000
 
@@ -41,7 +41,7 @@ export function toResponsesRequest(req: TurnRequest, model: string): Record<stri
     ...(server.some((s) => s.name === 'web_search' && s.type.startsWith('web_search')) ? [{ type: 'web_search' }] : []),
   ]
   return {
-    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: 'boathouse',
+    model, instructions: sysText(req.system), input, store: false, prompt_cache_key: (req.sessionId ?? 'boathouse').slice(-64), // per conversation: one shared key piles every Bot into one cache bucket. Tail kept: thread ids run past 64 chars and end in the unique part
     ...(tools.length ? { tools } : {}),
     ...(req.toolChoice === 'none' && tools.length ? { tool_choice: 'none' } : {}),
     ...(capsOf(`openai:${model}`).reasoning ? { reasoning: { effort: req.effort } } : {}),
@@ -64,29 +64,18 @@ export function fromResponse(r: any): BetaMessage {
     }
   }
   const cached = r.usage?.input_tokens_details?.cached_tokens ?? 0
+  const write = r.usage?.input_tokens_details?.cache_write_tokens ?? 0 // GPT-5.6+; input_tokens includes both
   const stop_reason = refusal ? 'refusal' : r.incomplete_details?.reason === 'max_output_tokens' ? 'max_tokens' : content.some((b) => b.type === 'tool_use') ? 'tool_use' : 'end_turn'
   return {
     id: r.id ?? 'resp', type: 'message', role: 'assistant', model: r.model ?? '', content, stop_reason, stop_sequence: null,
-    usage: usageOf((r.usage?.input_tokens ?? 0) - cached, r.usage?.output_tokens ?? 0, cached, searches),
+    usage: usageOf(Math.max(0, (r.usage?.input_tokens ?? 0) - cached - write), r.usage?.output_tokens ?? 0, cached, searches, write),
   } as unknown as BetaMessage
 }
 
 type Blk = { type?: string; content?: Blk[] | string }
-const isImg = (b: Blk) => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(isImg))
-/** Only the newest turn (the owner's last message and the tool calls after it) decides who pays: an old image is not a reason to skip the plan. */
-const hasImages = (req: TurnRequest): boolean => {
-  for (let i = req.messages.length - 1; i >= 0; i--) {
-    const m = req.messages[i]!
-    const c = m.content as string | Blk[]
-    if (typeof c !== 'string' && c.some(isImg)) return true
-    if (m.role === 'user' && (typeof c === 'string' || c.some((b) => b.type !== 'tool_result'))) return false
-  }
-  return false
-}
-const OMITTED = { type: 'text', text: '[image omitted]' }
-const noImg = (b: Blk): Blk => b.type === 'image' ? OMITTED : b.type === 'tool_result' && Array.isArray(b.content) ? { ...b, content: b.content.map(noImg) } : b
-/** The plan only takes text: swap every image in the history for a placeholder. */
-const textOnly = (req: TurnRequest): TurnRequest => ({ ...req, messages: req.messages.map((m) => typeof m.content === 'string' ? m : { ...m, content: (m.content as Blk[]).map(noImg) }) as TurnRequest['messages'] })
+const isImg = (b: Blk): boolean => b.type === 'image' || (b.type === 'tool_result' && Array.isArray(b.content) && b.content.some(isImg))
+/** Any image anywhere in the request: only used to tell a plan 4xx on a picture from other 4xx. */
+const hasImages = (req: TurnRequest): boolean => req.messages.some((m) => typeof m.content !== 'string' && (m.content as Blk[]).some(isImg))
 
 export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetch; base?: string; plan?: () => PlanSource | undefined }): ClaudeClient {
   const f = o.fetch ?? fetch
@@ -103,12 +92,13 @@ export function createOpenAI(o: { key(): string | undefined; fetch?: typeof fetc
     async stream(req, h) {
       const modelId = splitModel(req.model).id
       const t0 = Date.now()
-      return fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(viaPlan ? textOnly(req) : req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
+      return fromResponse(await authed(req, async (token) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, { ...toResponsesRequest(req, modelId), stream: true }, req.signal, GUARDED), h, { model: req.model, source: req.source, t0 })))
     },
     async review(req: ReviewRequest) {
       const m = fromResponse(await authed(req, async (token, viaPlan) => readResponse(await postJson('OpenAI', f, `${base}/responses`, token, {
         model: splitModel(req.model).id, instructions: req.system, input: [{ role: 'user', content: [{ type: 'input_text', text: req.user }] }], store: false, stream: true,
         text: { format: { type: 'json_schema', name: 'review', schema: req.schema, strict: true } },
+        ...(capsOf(req.model).reasoning ? { reasoning: { effort: 'low' } } : {}), // yes/no helpers must not run at the model's default effort
       }, AbortSignal.any([AbortSignal.timeout(REVIEW_TIMEOUT_MS), ...(req.signal ? [req.signal] : [])]), viaPlan ? PLAN_POLICY : undefined))))
       req.onUsage?.(tokensFrom(m))
       const text = m.content.find((b) => b.type === 'text')
@@ -137,7 +127,7 @@ export async function readResponse(res: Response, h?: { start(k: 'text'): void; 
 
 const tokensFrom = (m: BetaMessage): Tokens => {
   const u = m.usage as any
-  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: 0, serverTools: 0 }
+  return { input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens, cacheWrite: u.cache_creation_input_tokens ?? 0, serverTools: 0 }
 }
 
 export async function listOpenAI(key: string, f: typeof fetch = fetch, base = BASE): Promise<ModelInfo[]> {

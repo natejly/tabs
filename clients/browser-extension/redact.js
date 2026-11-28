@@ -24,7 +24,7 @@ function redact(text) {
   let out = String(text ?? '');
   for (const re of WHOLE) out = out.replace(re, HIDDEN);
   out = out.replace(/(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}/g, `$1${HIDDEN}`);
-  out = out.replace(/(https?:\/\/)[^\s/:@]+:[^\s/@]+@/g, `$1${HIDDEN}@`);
+  out = out.replace(/\b([a-z][a-z0-9+.-]{0,19}:\/\/)[^\s/:@]+:[^\s/@]+@/gi, `$1${HIDDEN}@`);
   out = out.replace(/([?&](?:key|k|token|access_token|api_key|apikey|sig|signature|code|client_secret)=)[^&\s"'#]{6,}/gi, `$1${HIDDEN}`);
   out = out.replace(/\b((?:aws_)?secret_access_key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{40}/gi, `$1${HIDDEN}`);
   out = out.replace(/\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']?)(?!\d+(?:\s|$))[^\s"']{8,}/gi, `$1${HIDDEN}`);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
-import { deterministicIntent, intentEnv } from './approvals.js'
+import { deterministicIntent } from './approvals.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import type { Target } from './tools/types.js'
 
@@ -34,32 +34,27 @@ function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
   return { ...m, fake, agent, gate, body }
 }
 
-test('pending card gets the deterministic intent at once, caller intent wins, refinement updates it', async () => {
+test('the card line is code, never a model rewrite: deterministic intent at once, caller intent wins, no model call', async () => {
   const s = setup(() => ({ intent: 'List files to find the settings code' }))
   try {
     void s.gate()
     await waitFor(() => s.body()?.status === 'pending')
     assert.equal(s.body().intent, 'List files')
     assert.equal(s.ctx.approvals.pending()[0].intent, 'List files')
-    intentEnv.refine = true
-    try {
-      void s.gate()
-      await waitFor(() => s.ctx.approvals.pending().some((r) => r.intent === 'List files to find the settings code'))
-      assert.equal(s.fake.reviews.at(-1)!.source, 'approval-intent')
-    } finally { intentEnv.refine = false }
-    const n = s.fake.reviews.filter((r) => r.source === 'approval-intent').length
     void s.gate({ intent: 'Because I said so' })
     await waitFor(() => s.ctx.approvals.pending().some((r) => r.intent === 'Because I said so'))
-    assert.equal(s.fake.reviews.filter((r) => r.source === 'approval-intent').length, n) // caller intent: no refinement
+    await new Promise((r) => setTimeout(r, 50))
+    assert.equal(s.fake.reviews.filter((r) => r.source === 'approval-intent').length, 0) // no review call for the card line (the auto-review above is the gate's own check)
+    assert.ok(s.ctx.approvals.pending().every((r) => r.intent !== 'List files to find the settings code'))
   } finally { s.cleanup() }
 })
 
-test('auto-approved entry carries the reviewer intent', async () => {
+test('auto-approved entry carries the deterministic intent, not the reviewer\'s', async () => {
   const s = setup(() => ({ verdict: 'allow', reason: 'fine', intent: 'List files to find the settings code' }))
   try {
     const r = await s.gate()
     assert.equal(r.ok, true)
     const b = s.body()
-    assert.deepEqual([b.status, b.intent, b.reason], ['auto_approved', 'List files to find the settings code', 'fine'])
+    assert.deepEqual([b.status, b.intent, b.reason], ['auto_approved', 'List files', 'fine'])
   } finally { s.cleanup() }
 })

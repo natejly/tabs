@@ -36,7 +36,6 @@ test('migration: sections become crews with the same id, members, instructions a
     assert.ok(t.threadSessionId)
     assert.deepEqual(ctx.store<Crew>('crews').get('sec2')!.memberIds, [])
     assert.equal(ctx.store('sections').list().length, 0) // legacy rows consumed
-    assert.equal(ctx.agents.get(a.id)!.homeCrewId, 'sec1')
     assert.equal((ctx.agents.get(a.id) as unknown as Record<string, unknown>).sectionId, undefined)
     assert.equal(ctx.store<BotFile>('files').get('f1')!.agentId, 'sec1') // crew files keep working (compat read of 'section')
   } finally { cleanup() }

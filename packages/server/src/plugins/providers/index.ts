@@ -2,9 +2,11 @@ import { CUSTOM_ID_RE, DEFAULT_MODEL, PROVIDER_IDS, REVIEWER_MODEL, type CustomP
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { backgroundChoices } from '../../providers/background.js'
 import { capsInfo } from '../../providers/caps.js'
 import { listCustom } from '../../providers/custom.js'
 import { allProviders, connect, forgetModels, keyProblem, providerInfo, removeKey, resolveKey, storeKey } from '../../providers/keys.js'
+import { ProviderError } from '../../providers/wire.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 
@@ -19,14 +21,14 @@ const Edit = z.object({ name: z.string().trim().min(1).max(60), baseUrl: httpUrl
 const Test = z.object({ baseUrl: httpUrl, key: keyField.optional(), id: z.string().optional() })
 
 const providerOf = (ctx: Ctx, i: string): CustomProvider => ctx.settings.get().customProviders.find((p) => p.id === i) ?? (() => { throw new HttpError(404, 'No such provider') })()
-const save = (ctx: Ctx, list: CustomProvider[]) => ctx.settings.put({ customProviders: list })
+const save = (ctx: Ctx, list: CustomProvider[]) => ctx.settings.put({ customProviders: list }, 'owner')
 /** Bots and global settings that point at this provider's models. */
 function users(ctx: Ctx, i: string): { bots: string[]; settings: string[] } {
   const on = (m?: string) => !!m && m.startsWith(`${i}:`)
   const s = ctx.settings.get()
   return {
     bots: ctx.agents.list().filter((a) => on(a.model)).map((a) => a.name),
-    settings: ([['model', 'Default model'], ['reviewerModel', 'Reviewer model'], ['fallbackModel', 'Fallback model']] as const).filter(([k]) => on(s[k])).map(([, l]) => l),
+    settings: ([['model', 'Default model'], ['reviewerModel', 'Background model'], ['fallbackModel', 'Backup model']] as const).filter(([k]) => on(s[k])).map(([, l]) => l),
   }
 }
 
@@ -49,13 +51,16 @@ const providers: PluginManifest = {
   context: (ctx, agent) => `You are running on ${ctx.settings.modelFor(agent)} (set in Settings; may vary by Bot or turn). If asked your model, say this.`,
   routes: (app, ctx) => {
     app.get('/api/providers', async (c) => c.json(await allProviders(ctx)))
+    app.get('/api/providers/background-model', async (c) => c.json(await backgroundChoices(ctx)))
     app.get('/api/providers/caps', (c) => c.json(capsInfo(c.req.query('model') || ctx.settings.get().model)))
     app.put('/api/providers/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const p = id(c.req.param('id') ?? '')
       const { key } = z.object({ key: z.string().trim().min(8).max(500) }).parse(await c.req.json())
       return c.json(await connect(ctx, p, key))
     })
     app.delete('/api/providers/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no
       const p = id(c.req.param('id') ?? '')
       removeKey(ctx, p)
       forgetModels(ctx, p)
@@ -70,7 +75,11 @@ const providers: PluginManifest = {
       try {
         const models = await listCustom({ id: b.id ?? 'test', name: 'That endpoint', baseUrl: b.baseUrl }, key)
         return c.json({ ok: true, models: models.map((m) => ({ id: m.id.slice(m.id.indexOf(':') + 1), label: m.label })) })
-      } catch (e) { return c.json({ ok: false, error: keyProblem('custom', e, 'That endpoint') }) }
+      } catch (e) {
+        // No HTTP status means nothing answered: the address, not the internet, is the likelier problem (local servers too).
+        const down = !(e instanceof ProviderError && e.status)
+        return c.json({ ok: false, error: down ? "Couldn't reach that address. Check that it is correct and that the server is running." : keyProblem('custom', e, 'That endpoint') })
+      }
     })
     app.post('/api/providers/custom', async (c) => {
       const no = denyNonOwner(c); if (no) return no
@@ -116,7 +125,7 @@ const providers: PluginManifest = {
       for (const a of ctx.agents.list()) if (on(a.model)) ctx.agents.update(a.id, { model: '' })
       const s = ctx.settings.get()
       const overrides = Object.fromEntries(Object.entries(s.modelOverrides).filter(([m]) => !on(m)))
-      ctx.settings.put({ customProviders: s.customProviders.filter((p) => p.id !== cp.id), modelOverrides: overrides, ...(on(s.model) ? { model: DEFAULT_MODEL } : {}), ...(on(s.reviewerModel) ? { reviewerModel: REVIEWER_MODEL } : {}), ...(on(s.fallbackModel) ? { fallbackModel: '' } : {}) })
+      ctx.settings.put({ customProviders: s.customProviders.filter((p) => p.id !== cp.id), modelOverrides: overrides, ...(on(s.model) ? { model: DEFAULT_MODEL } : {}), ...(on(s.reviewerModel) ? { reviewerModel: REVIEWER_MODEL } : {}), ...(on(s.fallbackModel) ? { fallbackModel: '' } : {}) }, 'owner')
       removeKey(ctx, cp.id)
       forgetModels(ctx, cp.id)
       return c.json({ ok: true })

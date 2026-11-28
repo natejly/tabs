@@ -67,18 +67,6 @@ function phoneTopic(ctx: Ctx): string {
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 const PINGS_PER_HOUR = 20
-/**
- * A device row minted by a trusted local caller (the Chrome extension's loopback + Origin-checked pairing, no code).
- * One fixed id per kind, so re-pairing swaps the token hash in place: the old token stops working and no rows pile up.
- */
-export function mintLocalDevice(ctx: Ctx, id: string, label: string, platform: Platform, refuseIfRevoked = false): { deviceId: string; deviceToken: string; expiresAt: number } | undefined {
-  const old = rows(ctx).get(id)
-  if (refuseIfRevoked && old?.revokedAt) return undefined // a revoke must stick against silent re-pairing
-  const deviceToken = crypto.randomBytes(32).toString('hex')
-  const now = Date.now()
-  rows(ctx).put({ id, label, platform, tokenHash: sha(deviceToken), createdAt: old && !old.revokedAt ? old.createdAt : now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
-  return { deviceId: id, deviceToken, expiresAt: now + TOKEN_TTL_MS }
-}
 export const hasPhone = (ctx: Ctx) => rows(ctx).list().some((d) => d.platform === 'ios' && !d.revokedAt)
 
 /**
@@ -92,7 +80,7 @@ function watchPhone(ctx: Ctx): () => void {
     if (ch !== 'entry') return
     const e = p as Entry
     const reason = pingReason(e)
-    if (!reason || done.has(`${e.entryId}:${reason}`) || !hasPhone(ctx)) return
+    if (!reason || done.has(`${e.entryId}:${reason}`) || !hasPhone(ctx) || !ctx.settings.get().budget.ntfy) return
     if (reason !== 'approval') {
       const now = Date.now()
       recent = recent.filter((t) => now - t < 3_600_000)
@@ -101,7 +89,7 @@ function watchPhone(ctx: Ctx): () => void {
     }
     if (done.size > 2000) done.clear() // ponytail: forgets old keys wholesale; a re-sent old entry could ping twice, which is harmless
     done.add(`${e.entryId}:${reason}`)
-    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Boathouse', message: 'Check Boathouse', urgent: reason === 'approval', click: phoneClick(serveOrigin(ctx), e.agentId, e.entryId) })
+    post(DEFAULT_SERVER, phoneTopic(ctx), { title: 'Tabs', message: 'Check Tabs', urgent: reason === 'approval', click: phoneClick(serveOrigin(ctx), e.agentId, e.entryId) })
       .catch((err) => ctx.audit.log('phone_ping_failed', undefined, { error: err instanceof Error ? err.name : 'error' })) // never the topic
   })
 }
@@ -114,7 +102,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const agent = c.req.query('agent') ?? '', entry = c.req.query('entry')
     if (!ID.test(agent) || (entry !== undefined && !ID.test(entry))) return c.text('Bad link', 400)
     const url = `boathouse://chat/${agent}${entry ? `?entry=${entry}` : ''}`
-    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Boathouse</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Boathouse</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Boathouse on this phone first.</p>`)
+    return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Tabs</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Tabs</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Tabs on this phone first.</p>`)
   })
   app.post('/pair/complete', async (c) => {
     const login = c.req.header('tailscale-user-login')
@@ -124,11 +112,13 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     const b = completeBody.parse(await c.req.json())
-    const done = p.complete(b.code)
+    // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
+    const done = p.check(b.code)
     if (done === 'expired') return c.json({ error: 'That code expired. Show a new code on your Mac.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Show a new code on your Mac.', reason: 'wrong' }, 400)
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt))) return c.json({ error: 'That computer is already paired.' }, 409)
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt && Date.now() <= expiryOf(existing)))) return c.json({ error: 'That computer is already paired.' }, 409)
+    p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
@@ -211,7 +201,7 @@ function routes(app: Hono, ctx: Ctx): void {
     rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
-    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }) // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
+    if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === id) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
     closeSessions(ctx, id)
     ctx.audit.log('device_revoked', undefined, { deviceId: id, by: p?.kind === 'device' ? p.deviceId : 'owner' })
@@ -247,7 +237,7 @@ const devices: PluginManifest = {
       return undefined
     }
     if (now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch
-    return { kind: 'device', deviceId: d.id }
+    return { kind: 'device', deviceId: d.id, platform: d.platform }
   },
 }
 export default devices

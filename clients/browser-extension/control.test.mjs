@@ -675,3 +675,59 @@ test('pill: a tab the owner drags out of the group loses it; a reload re-adds it
   await q.chrome.tabs.fireUpdated(10, { status: 'complete' });
   assert.deepEqual([...q.on], []);
 });
+
+test('browsing: hello asks for it; a server frame is cleaned, stored for the panel and returned by status; web-supplied junk is dropped', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].browsing, true);
+  const saved = [];
+  b.chrome.storage.session.set = async (o) => { saved.push(o); };
+  const long = 'x'.repeat(500) + '\n<b>';
+  b.socks[0].onmessage({ data: JSON.stringify({ type: 'browsing', bots: { b1: { held: false, at: 5, steps: [{ id: 1, text: long, state: 'current' }, { id: 2, text: 'ok', state: '<img>' }, 'junk'] }, 'bad id!': { steps: [] }, b2: 'nope' } }) });
+  await tick();
+  assert.deepEqual(Object.keys(saved.at(-1).browsing), ['b1']);
+  const steps = saved.at(-1).browsing.b1.steps;
+  assert.equal(steps.length, 2);
+  assert.ok(steps[0].text.length <= 120 && !steps[0].text.includes('\n'));
+  assert.deepEqual(JSON.parse(JSON.stringify(steps.map((s) => s.state))), ['current', 'done']);
+  assert.deepEqual(JSON.parse(JSON.stringify(b.ev('browsing'))), JSON.parse(JSON.stringify(saved.at(-1).browsing)));
+});
+
+test('browsing: a frame is never taken for a reply or a command', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  const n = b.sent.length;
+  b.socks[0].onmessage({ data: JSON.stringify({ type: 'browsing', bots: {} }) });
+  await tick();
+  assert.equal(b.sent.length, n); // no error frame answering a "command"
+});
+
+test('control:takeover asks the server and mirrors the answer into the stored state', async () => {
+  const b = boot();
+  await tick();
+  open(b.socks[0]);
+  const saved = [];
+  b.chrome.storage.session.set = async (o) => { saved.push(o); };
+  const msg = b.sb.controlMessage({ type: 'control:takeover', agentId: 'b1', on: true });
+  await tick();
+  const req = b.sent.find(([, m]) => m.type === 'takeover:set')[1];
+  assert.deepEqual([req.agentId, req.on], ['b1', true]);
+  b.socks[0].onmessage({ data: JSON.stringify({ id: req.id, ok: true, result: { held: true } }) });
+  assert.equal((await msg).held, true);
+  assert.equal(saved.at(-1).browsing.b1.held, true);
+});
+
+test('debugger gone after hello: click and screenshot fail with the inactive message and tell the server granted:false once', async () => {
+  const b = boot({ perm: true, dbg: true, tabs: [{ id: 5, url: 'https://a.test/', status: 'complete' }] });
+  await tick();
+  open(b.socks[0]);
+  assert.equal(b.sent.find(([, m]) => m.type === 'hello')[1].granted, true);
+  delete b.chrome.debugger; // granted-but-inactive: the API vanishes from the worker
+  for (const cmd of ['click', 'screenshot']) {
+    await assert.rejects(b.ev(`run(${JSON.stringify(cmd)}, { tabId: 5, coordinate: [1, 1] })`), (e) => /not allowed yet/.test(e.message) && /reading pages still works/i.test(e.message));
+  }
+  const states = b.sent.filter(([, m]) => m.type === 'state' && m.granted === false);
+  assert.equal(states.length, 1); // only on the change, not per failure
+});

@@ -4,15 +4,20 @@ import { markdown } from '@codemirror/lang-markdown'
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { api, ApiError, errText } from '../../api'
+import { createPortal } from 'react-dom'
+import { api, ApiError, fileErrText } from '../../api'
 import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/editing'
 import { findMatches, replaceAll, step } from '../../lib/find'
 import { markdownNotes } from '../../lib/uploads'
 import { toLine, toPreview, type Anchor } from '../../lib/scrollSync'
-import { findExt, highlight, mdKeys, showFind, theme } from './cm'
+import { SelectionBar } from '../../components/viewer/SelectionBar'
+import { apply, type Shortcut } from '../../lib/mdShortcuts'
+import { findExt, highlight, mdKeys, runSel, showFind, theme } from './cm'
 import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
+import { docDir } from '../../lib/embeds'
 import { LiveDoc, type LiveApi } from './LiveDoc'
+import { Button } from '../../ui'
 
 export type DocView = 'live' | 'split' | 'source'
 
@@ -20,7 +25,13 @@ export type DocView = 'live' | 'split' | 'source'
  * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
  * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
+export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, autoStart }: {
+  /** A just-created empty note: the caret starts in it. */
+  autoStart?: boolean
+  /** The Bot "Ask about this" goes to. */
+  agentId?: string
+  /** The viewer header's slot: status and Done share its row. Without it they render in a bar above the editor. */
+  bar?: HTMLElement | null
   /** Latest server copy (the viewer refreshes it when the Bot writes). */
   file: BotFile
   title: string
@@ -34,6 +45,9 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
   const isMd = markdownNotes(file.kind, file.name)
   const [text, setText] = useState(file.text)
   const [status, setStatus] = useState<{ k: 'saved'; v: number } | { k: 'dirty' } | { k: 'saving' } | { k: 'error'; msg: string }>({ k: 'saved', v: file.version })
+  // The workbench tab shows its unsaved dot from this (components/tabKinds.tsx listens); an error also means text that is not on the server.
+  useEffect(() => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: status.k !== 'saved' } })) }, [status.k, file.id])
+  useEffect(() => () => { window.dispatchEvent(new CustomEvent('wb:dirty', { detail: { fileId: file.id, dirty: false } })) }, [file.id])
   const [theirs, setTheirs] = useState<BotFile | null>(null)
   const [find, setFind] = useState<{ q: string; rep: string; showRep: boolean; idx: number; nav: number } | null>(null)
   const [liveCount, setLiveCount] = useState(0)
@@ -69,8 +83,8 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
           try {
             const f2 = await api.file(fileRef.current.id)
             if (f2.version > base.current || f2.updatedAt !== rev.current) { setTheirs(f2); cb.current.onSeen(base.current); setStatus({ k: 'error', msg: 'Not saved yet' }) } // else: already resolved (Take theirs) while this save was in flight
-          } catch (e2) { setStatus({ k: 'error', msg: errText(e2) }) }
-        } else setStatus({ k: 'error', msg: errText(e) })
+          } catch (e2) { setStatus({ k: 'error', msg: fileErrText(e2) }) }
+        } else setStatus({ k: 'error', msg: fileErrText(e) })
         throw e // keeps the text pending for a retry, and blocks the commit
       }
     },
@@ -247,16 +261,17 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
     else if (e.code === 'KeyG' && find) { e.preventDefault(); stepFind(e.shiftKey ? -1 : 1) }
   }
 
+  const bits = <>
+    <span className={`hint tnum vh-status${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite" title={status.k === 'error' ? status.msg : undefined}>
+      {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
+    </span>
+  </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
+  // The selection toolbar formats through whichever editor holds the selection: the live page's blocks, or the source editor.
+  const format = isMd ? (n: Shortcut) => { if (live) liveApi.current?.format(n); else if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
   return (
     <div className="file-editor" ref={rootEl} tabIndex={-1} onKeyDown={onKeyDown} onBlur={onBlur}>
-      <div className="editor-bar row gap">
-        <span className="grow" />
-        <span className={`hint tnum${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite">
-          {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? `Saved · v${status.v}` : status.msg}
-        </span>
-        {!live && <button type="button" className="btn sm" onClick={() => void exit()}>Done</button>}
-      </div>
+      {bar ? createPortal(bits, bar) : <div className="editor-bar row gap"><span className="grow" />{bits}</div>}
       {find && (
         <FindBar q={find.q} onQ={(q) => setFind({ ...find, q, idx: 0, nav: find.nav + 1 })} rep={find.rep} onRep={(rep) => setFind({ ...find, rep })} showRep={find.showRep} onShowRep={(showRep) => setFind({ ...find, showRep })}
           count={count} idx={idx} onStep={stepFind} onClose={closeFind} onReplace={replaceOne} onReplaceAll={replaceEvery} input={findInput} />
@@ -265,8 +280,8 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
         <div className="editor-conflict" role="alert">
           <div className="row gap">
             <strong className="grow">Updated by agent. Review its version</strong>
-            <button type="button" className="btn sm" onClick={() => choose('mine')}>Keep mine</button>
-            <button type="button" className="btn sm primary" onClick={() => choose('theirs')}>Reload</button>
+            <Button type="button" onClick={() => choose('mine')} size="sm">Keep mine</Button>
+            <Button type="button" onClick={() => choose('theirs')} variant="primary" size="sm">Reload</Button>
           </div>
           <pre className="diff-pre editor-diff" aria-label="Their version compared with yours">
             {diff.map((l, i) => <span key={i} className={`diff d-${l.op}`}>{l.op === 'add' ? '+ ' : l.op === 'del' ? '- ' : '  '}{l.text}{'\n'}</span>)}
@@ -274,14 +289,15 @@ export function FileEditor({ file, title, view, onSaved, onExit, onSeen }: {
           <span className="hint">- is the Bot's version, + is yours.</span>
         </div>
       )}
+      <SelectionBar root={rootEl} agentId={agentId} format={format} />
       {live ? (
         <div className="lp-scroll">
-          <LiveDoc embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          <LiveDoc autoStart={autoStart} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
       ) : (
         <div className={`editor-panes${view === 'split' ? ' split' : ''}`}>
           <div className="editor-src" ref={host} />
-          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined } : undefined} /></div>}
+          {view === 'split' && <div className="editor-prev" aria-label="Preview" ref={prev} onScroll={onPrevScroll}><FileBody text={text} markdown={isMd} embeds={isMd ? { agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) } : undefined} /></div>}
         </div>
       )}
     </div>

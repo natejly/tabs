@@ -186,15 +186,17 @@ export class Skills {
   }
 
   /** Built-in skill pinned from a repo file: (re)installed when missing or different. Returns true when it wrote. */
-  ensureBuiltin(name: string, description: string, body: string): boolean {
+  ensureBuiltin(name: string, description: string, body: string, files: Record<string, string> = {}): boolean {
     const md = skillMd(name, description, body)
     const f = path.join(this.dir(name), 'SKILL.md')
-    if (this.get(name)?.source === 'builtin' && this.verified(name) && fs.readFileSync(f, 'utf8') === md) return false
+    const same = (rel: string, text: string) => { try { return fs.readFileSync(path.join(this.dir(name), rel), 'utf8') === text } catch { return false } }
+    if (this.get(name)?.source === 'builtin' && this.verified(name) && fs.readFileSync(f, 'utf8') === md && Object.entries(files).every(([r, t]) => same(r, t)) && this.get(name)!.files.length === Object.keys(files).length + 1) return false
     const tmp = fs.mkdtempSync(path.join(this.root, '.new-'))
     try {
       const folder = path.join(tmp, name)
       fs.mkdirSync(folder, { mode: 0o700 })
       fs.writeFileSync(path.join(folder, 'SKILL.md'), md, { mode: 0o600 })
+      for (const [rel, text] of Object.entries(files)) fs.writeFileSync(path.join(folder, rel), text, { mode: 0o600 }) // flat files only
       this.place(folder, name, 'builtin', true)
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true })

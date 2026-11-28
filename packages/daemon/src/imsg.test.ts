@@ -39,7 +39,7 @@ function mkHome(withContacts = true) {
   if (withContacts) buildAddressBook(join(home, 'Library', 'Application Support', 'AddressBook'))
   return home
 }
-const mk = (home: string, run?: Runner) => createImsg({ home, platform: 'darwin', hostApp: 'Boathouse', run: run ?? recorder().run })
+const mk = (home: string, run?: Runner) => createImsg({ home, platform: 'darwin', hostApp: 'Tabs', run: run ?? recorder().run })
 const data = async (im: ReturnType<typeof createImsg>, op: Parameters<ReturnType<typeof createImsg>['handle']>[0], args = {}) => {
   const r = await im.handle(op, args)
   assert.ok(r.ok, JSON.stringify(r))
@@ -157,7 +157,7 @@ test('status: reports each permission; automation only probed on check', needsSq
   const home = mkHome()
   const rec = recorder((bin) => (bin === '/usr/bin/osascript' ? ok('Messages') : undefined))
   const im = mk(home, rec.run)
-  assert.deepEqual(await data(im, 'status'), { fullDiskAccess: true, automation: 'unknown', contacts: true, hostApp: 'Boathouse' })
+  assert.deepEqual(await data(im, 'status'), { fullDiskAccess: true, automation: 'unknown', contacts: true, hostApp: 'Tabs' })
   assert.ok(!rec.calls.some((c) => c.bin === '/usr/bin/osascript'))
   assert.equal((await data(im, 'status', { check: true })).automation, true)
   const osa = rec.calls.filter((c) => c.bin === '/usr/bin/osascript')

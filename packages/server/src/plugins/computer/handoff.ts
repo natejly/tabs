@@ -37,7 +37,7 @@ export const handoffTool: ToolDef = {
     void (async () => {
       // Text-only for every reason: the screen can show anything and ntfy.sh is a third party (E25).
       await notify.send(c.ctx, id, {
-        title: 'Boathouse needs you',
+        title: 'Tabs needs you',
         message: message.slice(0, 180),
         urgent: reason === 'login' || reason === '2fa' || reason === 'payment',
         click: `boathouse://screen/${id}`,
@@ -46,8 +46,8 @@ export const handoffTool: ToolDef = {
     const result = await ctl.waitHandoff(id, c.signal)
     const noteChars = result.kind === 'handback' && result.note ? result.note.length : 0
     c.ctx.audit.log('display_handoff', id, { agentId: id, reason, outcome: result.kind, ...(noteChars ? { noteChars } : {}) })
+    c.ctx.tx.update(card, { state: 'done' }) // every outcome: an active card keeps the desktop widget polling screenshots
     if (result.kind === 'timeout') {
-      c.ctx.tx.update(card, { state: 'done' })
       return 'The owner did not answer in 30 minutes. Continue without them, or report that this step needs the owner.'
     }
     if (result.kind === 'cancel') return 'The owner cancelled. Continue without them, or ask again if you are still stuck.'

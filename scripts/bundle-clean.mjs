@@ -16,5 +16,5 @@ export function findJunk(dir, rel = '') {
   return out
 }
 
-// Deck runtime inputs (packages/server/src/deck): staged to Resources/deck, where the packaged server reads them (DECK_FILES in runtime.ts).
-export const DECK_FILES = ['requirements.lock.txt', 'package.json', 'package-lock.json', 'py']
+// Sandbox toolchain locks (packages/server/src/sandbox) -> Resources/sandbox (RUNTIME_FILES in runtime.ts); the deck plugin's vendored render/check scripts (plugins/genui/deck/py) -> Resources/deck/py (DECK_PY).
+export const SANDBOX_FILES = ['requirements.lock.txt', 'package.json', 'package-lock.json']

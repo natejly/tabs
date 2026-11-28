@@ -5,9 +5,12 @@ import { mergeEntries } from '../lib/entries'
 import { subagentThread, withResult, type ThreadLine } from '../lib/subagents'
 import { useEvents } from '../useEvents'
 import { Markdown } from './Markdown'
+import { Button } from '../ui'
+
+const STATUS: Record<Task['status'], string> = { running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Stopped' }
 
 /** Read-only, live transcript between the orchestrator and one subagent. */
-export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: string; task: Task; sessionId?: string; onBack(): void }) {
+export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: string; task: Task; sessionId?: string; /** Set where the thread replaces a list in place; a tab closes instead. */ onBack?(): void }) {
   const worker = task.worker ?? task.id
   const childSession = `sub:${worker}`
   const [child, setChild] = useState<Entry[]>([])
@@ -38,9 +41,9 @@ export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: 
   return (
     <section className="pane-section subagent-thread" aria-label={`Conversation: ${task.title}`}>
       <div className="row gap">
-        <button type="button" className="btn sm ghost" onClick={onBack}>Back</button>
+        {onBack && <Button type="button" onClick={onBack} variant="ghost" size="sm">Back</Button>}
         <h3 className="pane-title grow truncate">{task.title}</h3>
-        <span className={`badge ${task.status}`}>{task.status}</span>
+        <span className="cs-status"><span className={`cs-dot ${task.status === 'running' ? 'running' : task.status === 'failed' ? 'failed' : 'ended'}`} aria-hidden="true" /><span className="hint">{STATUS[task.status]}</span></span>
       </div>
       <div
         ref={box} className="subagent-log" role="log" aria-live="polite" aria-label="Helper conversation"

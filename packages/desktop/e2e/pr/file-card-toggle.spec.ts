@@ -1,22 +1,24 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
+import { openViewerMenu } from '../viewerMenu'
 
-test('fullscreen file card: view switch instead of Edit, History, no collapse or Fullscreen button', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const fullview = page.locator('.fullview')
-  await fullview.waitFor()
-  // No Edit button: markdown has the Live preview / Side by side view switch
+test('fullscreen file: one header with a View | Edit toggle, a Share menu, version chip, no collapse', async ({ page }) => {
+  const pane = await openLibraryFileFull(page, 'Bot 01', 'notes.md') // top-bar full screen (narrow windows are full already): a tab's viewer has no Expand
+  const fullview = pane
+  // View | Edit is a segmented toggle, not a menu or a button
+  await expect(fullview.getByRole('radio', { name: 'View' })).toBeChecked()
+  await expect(fullview.getByRole('radio', { name: 'Edit' })).not.toBeChecked()
   await expect(fullview.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
-  await expect(fullview.getByRole('button', { name: 'Live preview', exact: true })).toBeVisible()
-  await expect(fullview.getByRole('button', { name: 'Side by side', exact: true })).toBeVisible()
-  // History button still there
-  await expect(fullview.getByRole('button', { name: 'History', exact: true })).toBeVisible()
-  // Already fullscreen: no Fullscreen button, and the title does not collapse the body (collapse is for side-panel cards)
-  await expect(fullview.getByRole('button', { name: 'Fullscreen', exact: true })).toHaveCount(0)
+  // Side by side and the file actions share the one Share menu; history is the version chip
+  await openViewerMenu(fullview)
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Side by side', exact: true })).toBeVisible() // a checkable item
+  for (const m of ['Rename', 'Move to…']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toBeVisible()
+  for (const m of ['Live preview', 'History']) await expect(page.getByRole('menuitem', { name: m, exact: true })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  // A tab's header has no Expand or Restore, and no title (the tab has it)
+  await expect(fullview.getByRole('button', { name: /^(Expand|Restore)$/ })).toHaveCount(0)
   const body = page.locator('.viewer-body')
   await expect(body).toBeVisible()
-  await page.locator('.viewer-title').click()
+  await expect(fullview.getByRole('textbox', { name: 'File name' })).toHaveCount(0)
   await expect(body).toBeVisible()
 })

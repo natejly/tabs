@@ -1,27 +1,61 @@
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
-import type { CodeEvent, CodeSummary } from '@boathouse/protocol'
+import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSummary, Principal } from '@boathouse/protocol'
 import type { Hono } from 'hono'
+import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { enqueueSSE } from '../../events.js'
+import { subscribeEvents } from './eventstream.js'
 import { HttpError, errMsg } from '../../util.js'
+import { dropAll } from './attach.js'
+import { prune } from './checkpoint.js'
+import { ownWorktree } from './ship.js'
+import { scratchRootProblem } from './scratch.js'
 import { candidates } from './candidates.js'
-import { git, worktrees } from './git.js'
+import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
+import { claudeConfigDirs } from './profiles.js'
+import { dropFromIndex } from './search.js'
 import { addRepo, isRepo } from './repos.js'
-import { interrupt, resume, steer, stop } from './runner.js'
-import { config, events, merges, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { discard, refresh } from './finish.js'
+import { buildReport } from './report.js'
+import { addBot, removeBot } from './control.js'
+import { sessionPages } from './browsermcp.js'
+import { ownerSendWith } from './routes.attach.js'
+import { EFFORTS, switchModel } from './modelswitch.js'
+import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, steer, stop } from './runner.js'
+import { save } from './save.js'
+import { stoppedByOwner } from './botwake.js'
+import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
+/** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
+export function safeDir(p: string): string | undefined {
+  if (!path.isAbsolute(p) || p.includes('\0')) return 'Use an absolute folder'
+  let r: string
+  try { r = fs.realpathSync(p); if (!fs.statSync(r).isDirectory()) return 'That is not a folder' } catch { return 'That folder does not exist' }
+  const home = (() => { try { return fs.realpathSync(os.homedir()) } catch { return os.homedir() } })()
+  if (r === path.parse(r).root || r === home) return 'Pick a folder inside your home folder, not the top of it'
+  if (r.split(path.sep).includes('.git')) return 'Not inside a .git folder'
+  return undefined
+}
+const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
-  id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string().refine(isRepo, 'Not a git work tree'),
-  base: z.string().min(1).max(200), mergeInto: z.string().refine(isRepo, 'Merge target is not a git work tree').optional(), qa: z.string().max(1000).optional(),
+  id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
+  base: z.string().min(1).max(200), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), trusted: z.boolean().optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
   interactive: z.boolean().optional(),
+  scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
+  codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
+  branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
+  worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
   permissions: z.object({ mode: z.enum(['ask', 'auto', 'allowed']), allowedTools: z.array(z.string().trim().min(1).max(200)).max(50), skipPermissions: z.boolean(), /* E16: accepted for old clients, ignored */ agentDecides: z.boolean().optional() }).optional(),
 })
 
@@ -32,6 +66,9 @@ const Steer = z.object({
   text: z.string().max(4000).optional(), priority: z.enum(['now', 'next']).optional(), expectedTurnId: z.string().max(64).optional(),
   cols: z.number().int().min(2).max(500).optional(), rows: z.number().int().min(2).max(200).optional(),
 }).refine((b) => !!b.text?.trim() || (b.cols !== undefined && b.rows !== undefined), { message: 'Nothing to send' })
+const ModelBody = z.object({ model: z.string().trim().min(1).max(100).optional(), effort: z.enum(EFFORTS).optional() })
+const BotBody = z.object({ botId: z.string().min(1).max(100) })
+const Send = z.object({ text: z.string().max(50_000), steer: z.boolean().optional(), attachments: z.array(z.string().max(64)).max(6).optional(), files: z.array(z.string().max(500)).max(8).optional(), sessions: z.array(z.string().max(80)).max(3).optional() }).refine((b) => !!b.text.trim() || !!b.attachments?.length || !!b.files?.length || !!b.sessions?.length, { message: 'Nothing to send' })
 const Resume = z.object({ prompt: z.string().max(50_000).optional(), confirm: z.boolean().optional() })
 async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>, optional = false): Promise<T> {
   const p = schema.safeParse(await c.req.json().catch(() => (optional ? {} : null)))
@@ -42,27 +79,37 @@ async function body<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodTy
 export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/summary', (c) => {
     const all = sessions(ctx).list()
-    const jobs = merges(ctx).list()
     const out: CodeSummary = {
       active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
-      memoryPct: Math.round(mem.level()), mergeRunning: jobs.some((j) => j.state === 'running'), mergeReady: jobs.filter((j) => j.state === 'merged').length,
+      memoryPct: Math.round(mem.level()),
     }
     return c.json(out)
   })
   app.get('/api/claude-code/config', (c) => c.json(config(ctx)))
   app.put('/api/claude-code/config', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const p = Config.safeParse(await c.req.json().catch(() => null))
+    const p = await Config.safeParseAsync(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    const prev = new Map(config(ctx).repos.map((r) => [r.id, r]))
     for (const r of p.data.repos) {
-      if (r.mergeInto && (await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+      const was = prev.get(r.id)
+      // A stale path someone else left must not block saving other settings: only paths this save changes are checked.
+      if (was?.path !== r.path && !isRepo(r.path)) throw new HttpError(400, `repos.${r.id}.path: Not a git work tree`)
+      if (r.worktreeDir && was?.worktreeDir !== r.worktreeDir) { const m = safeDir(r.worktreeDir); if (m) throw new HttpError(400, `repos.${r.id}.worktreeDir: ${m}`) }
+      if (r.mergeInto && was?.mergeInto !== r.mergeInto) {
+        if (!isRepo(r.mergeInto)) throw new HttpError(400, `repos.${r.id}.mergeInto: Merge target is not a git work tree`)
+        if ((await commonDir(r.path).catch(() => 'a')) !== (await commonDir(r.mergeInto).catch(() => 'b'))) throw new HttpError(400, `repos.${r.id}.mergeInto: the merge target must be a checkout of the same repo`)
+      }
     }
+    if (p.data.scratchRoot && p.data.scratchRoot !== config(ctx).scratchRoot) { const m = scratchRootProblem(ctx.cfg.dataRoot, p.data.scratchRoot); if (m) throw new HttpError(400, `scratchRoot: ${m}`) }
+    if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
     saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
     return c.json(config(ctx))
   })
 
-  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path))))
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path), 8, claudeConfigDirs(ctx))))
   app.post('/api/claude-code/repos', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
     const { cfg, repo } = await addRepo(ctx, b.path, b.label)
     return c.json({ ...cfg, repoId: repo.id })
@@ -74,6 +121,14 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(await worktrees(r.path).catch((e) => { throw new HttpError(400, errMsg(e)) }))
   })
 
+  // The branches a task can start from (the Base select in Settings): the repo's origin branches, `origin/<name>`.
+  app.get('/api/claude-code/repos/:id/branches', async (c) => {
+    const r = repoOf(ctx, c.req.param('id'))
+    if (!r) throw new HttpError(404, 'No such repo')
+    const out = await git(r.path, ['branch', '--list', '-r', 'origin/*']).catch(() => '')
+    return c.json({ branches: out.split('\n').map((l) => l.trim()).filter((l) => l && !l.includes(' -> ')) })
+  })
+
   const get = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
@@ -81,7 +136,21 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
   app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
-  app.get('/api/claude-code/sessions/:id', (c) => c.json(pub(get(c.req.param('id')))))
+  app.get('/api/claude-code/sessions/:id', async (c) => {
+    const s = get(c.req.param('id'))
+    const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
+    const queued = owner ? queuedCount(ctx, s.id) : undefined // held by the server (queued behind the turn, or while it starts); not stored, not in the list
+    const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
+    return c.json({ ...pub(s), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
+  })
+  app.patch('/api/claude-code/sessions/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, z.object({ title: z.string().transform((t) => t.replace(/\s+/g, ' ').trim()).pipe(z.string().min(1).max(200)) }))
+    const s = liveRec(ctx, c.req.param('id')) ?? get(c.req.param('id')) // the live record is the one the runner keeps writing
+    s.title = b.title
+    save(ctx, s, true) // the chat card follows (syncCard)
+    return c.json({ title: s.title } satisfies CodeRenameRes)
+  })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Steer)
@@ -89,24 +158,105 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     await steer(ctx, c.req.param('id'), b.text ?? '', b.priority, b.cols !== undefined && b.rows !== undefined ? { cols: b.cols, rows: b.rows } : undefined, b.expectedTurnId)
     return c.json({ ok: true })
   })
+  // Co-input (docs/coding-orchestration.md section 3): the owner sends any time; the starting Bot sends through `code message` meanwhile.
+  const ownerOrPhone = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }): Response | undefined => ownerOrPhoneFor(ctx, c)
+  app.post('/api/claude-code/sessions/:id/send', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const b = await body(c, Send)
+    if (b.sessions?.length) { const owner = denyNonOwner(c); if (owner) return owner } // another session's record is the owner's to attach, not a paired phone's
+    const s = get(c.req.param('id'))
+    const r = await ownerSendWith(ctx, s, b)
+    return c.json({ ok: true, queued: r.queued } satisfies CodeOwnerSendRes)
+  })
+  // Mid-session model/effort switch (modelswitch.ts): the owner's own session, so owner only. `applied`: now (the SDK took it) or next-turn.
+  app.post('/api/claude-code/sessions/:id/model', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await body(c, ModelBody)
+    return c.json(await switchModel(ctx, get(c.req.param('id')), b))
+  })
+  // Participants: the owner (or a paired phone) hands the session to a Bot, or takes one out. No card: it is the owner's own session.
+  app.post('/api/claude-code/sessions/:id/bots', async (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    const b = await body(c, BotBody)
+    return c.json({ bots: addBot(ctx, get(c.req.param('id')), b.botId, 'owner') } satisfies CodeBotsRes)
+  })
+  app.delete('/api/claude-code/sessions/:id/bots/:botId', (c) => {
+    const no = ownerOrPhone(c); if (no) return no
+    return c.json({ bots: removeBot(ctx, get(c.req.param('id')), c.req.param('botId')) } satisfies CodeBotsRes)
+  })
+  // The pending approval of a waiting session, as its card shows it (the gate's own entry: detail up to 4,096 chars with a truncation marker, secrets redacted). The wait record's copy is shorter and unmarked.
+  app.get('/api/claude-code/sessions/:id/approval', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const w = get(c.req.param('id')).waiting
+    if (w?.kind !== 'approval' || !w.approvalId) return c.json(null) // nothing waiting (it was just answered): null, not an error the page would log
+    const b = ctx.gate.pendingCard(w.approvalId)
+    if (!b) return c.json(null)
+    return c.json(b)
+  })
+  // Stop the current turn, keep the session (queued messages go out next). Unconfirmed after 10 s: the step says "Not responding" and `stop` below is the force stop.
   app.post('/api/claude-code/sessions/:id/interrupt', async (c) => {
-    const b = await body(c, z.object({ expectedTurnId: z.string().max(64).optional() }), true)
-    get(c.req.param('id'))
-    await interrupt(ctx, c.req.param('id'), b.expectedTurnId)
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    if (s.live && (s.state === 'running' || s.state === 'waiting')) await interrupt(ctx, s.id)
     return c.json({ ok: true })
   })
-  app.post('/api/claude-code/sessions/:id/stop', async (c) => (get(c.req.param('id')), await stop(ctx, c.req.param('id')), c.json({ ok: true })))
+  app.post('/api/claude-code/sessions/:id/resume-now', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    resumeNow(ctx, get(c.req.param('id')).id)
+    return c.json({ ok: true })
+  })
+  // Owner-only: the phone's Stop button goes through the widget action route, not this one.
+  app.post('/api/claude-code/sessions/:id/stop', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    await stop(ctx, c.req.param('id'))
+    stoppedByOwner(ctx, c.req.param('id'))
+    return c.json({ ok: true })
+  })
   app.post('/api/claude-code/sessions/:id/resume', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
-    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm)
+    const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm, undefined, { from: 'owner' })
     return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
   })
-  app.delete('/api/claude-code/sessions/:id', (c) => {
+  app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await refresh(ctx, c.req.param('id'))))
+  })
+  app.post('/api/claude-code/sessions/:id/discard', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    get(c.req.param('id'))
+    return c.json(pub(await discard(ctx, c.req.param('id'))))
+  })
+  // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
+  app.get('/api/claude-code/sessions/:id/diff', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
+    const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
+    if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
+    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+  })
+  // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
+  app.get('/api/claude-code/worktrees/report', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+  })
+  app.delete('/api/claude-code/sessions/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
+    if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
+    const rp = repoOf(ctx, s.repoId)
+    if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
+    ctx.inbox.retract(`code:${s.id}`)
     sessions(ctx).del(s.id)
+    dropAll(ctx, s.id)
+    dropJobFiles(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    dropFromIndex(ctx, s.id)
     return c.json({ ok: true })
   })
   app.get('/api/claude-code/sessions/:id/term', (c) => {
@@ -125,7 +275,25 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const q = Number(c.req.query('after'))
     return c.json(termRead(ctx, s.id, Number.isFinite(q) && q > 0 ? Math.floor(q) : 0))
   })
+  // Live transcript: replay after `after`, then push. A `snapshot` frame means the gap is too big to replay; the client pages through GET /events.
+  app.get('/api/claude-code/sessions/:id/events/stream', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = get(c.req.param('id'))
+    const q = Number(c.req.query('after'))
+    const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0
+    return streamSSE(c, async (stream) => {
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
+      const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
+      stream.onAbort(off)
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
+      while (!stream.aborted) {
+        await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)
+        if (!stream.aborted) await send.after(() => stream.write('event: ping\ndata: {}\n\n'))
+      }
+    })
+  })
   app.get('/api/claude-code/sessions/:id/events', (c) => {
+    const no = denyNonOwner(c); if (no) return no // thinking text is new content: owner only, like the live stream
     const s = get(c.req.param('id'))
     const n = (v: string | undefined, d: number) => (v !== undefined && Number.isFinite(Number(v)) ? Math.floor(Number(v)) : d)
     return c.json(events(ctx, s.id, Math.max(n(c.req.query('after'), 0), 0), Math.min(Math.max(n(c.req.query('limit'), 200), 1), 1000)))

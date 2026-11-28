@@ -6,10 +6,11 @@ export type MemoryViewLine = MemoryLine & {
   contradicts?: string
 }
 
-/** UTC day, same cut the memory log uses. */
+/** Local calendar day (YYYY-MM-DD): a note written at 8 PM must not show tomorrow's date. */
 export function memoryDay(ms: number): string {
   if (!Number.isFinite(ms)) return ''
-  return new Date(ms).toISOString().slice(0, 10)
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export function memoryMeta(row: MemoryViewLine): string {
@@ -152,3 +153,11 @@ function oneNode(n: unknown): SummaryNode | null {
   if (lo === undefined || hi === undefined || text === undefined || !Number.isInteger(lo) || !Number.isInteger(hi) || hi <= lo) return null
   return { lo, hi, text }
 }
+
+/** The most one memory holds: the server counts bytes, so a long accented or emoji note can hit it before 280 characters. */
+export const MEMORY_MAX = 280
+export const memoryBytes = (s: string): number => new TextEncoder().encode(s).length
+/** Bytes over the limit (0 when it fits). */
+export const memoryOver = (s: string): number => Math.max(0, memoryBytes(s.trim()) - MEMORY_MAX)
+/** The Add form after a note went in: empty, and "Share with every Bot" unticked, so the next note is never shared by accident. */
+export const afterMemoryAdd = (): { text: string; shared: boolean } => ({ text: '', shared: false })

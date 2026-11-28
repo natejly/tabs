@@ -75,7 +75,7 @@ test('without client credentials the app asks for them instead of connecting', a
   const s = mk()
   const row = (await s.rows()).find((r) => r.id === 'google')!
   assert.equal(row.state, 'needs_connection')
-  assert.match(row.hint!, /Add a Google OAuth client \(ID and secret\) in Apps/)
+  assert.match(row.hint!, /Add a Google OAuth client \(ID and secret\) in Settings > Connections > Google Workspace, or put GOOGLE_CLIENT_ID/)
   const r = await s.post('/api/apps/google/connect', { step: 'start', redirectUri: 'http://127.0.0.1:1/callback' })
   assert.equal(r.status, 400)
   s.cleanup()
@@ -209,10 +209,8 @@ test('invalid_grant notifies once per account (inbox row), a repeat adds nothing
     const row = s.ctx.inbox.get(id)!
     assert.equal(row.pluginId, 'google')
     assert.match(row.summary, /me@example\.com/)
-    s.ctx.inbox.markRead(id, true)
     await assert.rejects(s.run('tasks_list', {}), /sign in again/i) // already invalid: no refresh, no second notice
     assert.equal(s.ctx.inbox.list().filter((i) => i.id === id).length, 1)
-    assert.equal(s.ctx.inbox.get(id)!.read, true)
     assert.equal(s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'notice' && /sign in again/i.test(e.body.text)).length, 1)
     const a = accounts(s.ctx).list()[0]!
     saveAccount(s.ctx, { sub: a.sub, email: a.email, refresh: 'new-refresh' })
@@ -440,7 +438,7 @@ test('disconnect cancels held sends', async () => {
 test('calendar: times are read in the owner time zone; create with attendees sends updates; update/delete never email', async () => {
   const s = mk()
   await signIn(s)
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = (r) => {
     if (r.method === 'GET' && r.url.pathname.endsWith('/events'))
       return { json: { items: [{ id: 'e1', summary: 'Standup', start: { dateTime: '2026-10-21T09:00:00-04:00' }, end: { dateTime: '2026-10-21T09:15:00-04:00' }, attendees: [{ email: 'a@x.com', responseStatus: 'accepted' }], etag: 'junk' }] } }

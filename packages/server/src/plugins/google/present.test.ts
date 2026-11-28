@@ -23,7 +23,7 @@ beforeEach(() => {
   ctx = m.ctx
   cleanup = m.cleanup
   accounts(ctx).put({ id: 'main', email: 'me@x.com', color: '#000', refresh: sealRefresh(ctx, 'r'), connectedAt: 1 })
-  ctx.settings.put({ timezone: 'America/New_York' } as never)
+  ctx.settings.put({ timezone: 'America/New_York' } as never, 'owner')
   net.fetch = async (input) => {
     const u = new URL(String(input))
     if (u.host === 'oauth2.googleapis.com') return json({ access_token: 'a', expires_in: 3600 })
@@ -86,10 +86,10 @@ test('lookup timeout falls back', async () => {
   assert.equal(p.title, "Details unavailable for 1 email?")
 })
 
-test('gmail_send shows To, Subject and first body line', async () => {
-  const p = await present('gmail_send', { to: 'a@x.com, b@x.com', subject: 'Hi', body: '\nFirst line\nsecond' })
+test('gmail_send shows To, Subject and the first body lines', async () => {
+  const p = await present('gmail_send', { to: 'a@x.com, b@x.com', subject: 'Hi', body: '\nFirst line\n\nsecond' })
   assert.equal(p.title, 'Send email to a@x.com, b@x.com?')
-  assert.deepEqual(p.fields, [{ label: 'To', value: 'a@x.com, b@x.com' }, { label: 'Subject', value: 'Hi' }, { label: 'Body', value: 'First line' }])
+  assert.deepEqual(p.fields, [{ label: 'To', value: 'a@x.com, b@x.com' }, { label: 'Subject', value: 'Hi' }, { label: 'Body', value: 'First line\nsecond' }])
   assert.match((await present('gmail_draft', { to: 'a@x.com', subject: 'Hi', body: 'x' })).title, /^Save draft/)
 })
 

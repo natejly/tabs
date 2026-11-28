@@ -1,11 +1,10 @@
-import type { Agent, Settings } from '@boathouse/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
 import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
 import { Avatar } from '../ui'
-import { vd } from '../plugins/voice/voiceApi'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()
@@ -27,29 +26,25 @@ export function QuickEntry() {
     api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => (cur && a.some((x) => x.id === cur) ? cur : a[0]?.id)) }).catch(() => setDown(true))
   }, [])
   useEffect(() => {
-    // Follows the app's look (theme, accent, font); until Settings loads, prefers-color-scheme (main points it at the app theme).
-    const dark = window.matchMedia('(prefers-color-scheme: dark)')
-    let look: Settings | null = null
-    const theme = () => { if (look) applyLook(look, dark.matches) } // no look yet: main's cached one (prepaint) stays
-    const sync = () => { api.settings().then((l) => { look = l; theme() }).catch(() => {}) }
-    theme(); dark.addEventListener('change', theme)
+    // Follows the app's look (theme, accent, font); until Settings loads, main's cached look.
+    const sync = () => { api.settings().then((l) => applyLook(l)).catch(() => {}) } // no look yet: main's cached one (prepaint) stays
     load(); sync()
     // The text survives a blur-hide only as a draft, and only for 60 s; it is never sent without Enter.
     const focus = () => { load(); sync(); setNote(null); setText(draft.restore()); area.current?.focus() }
     const blur = () => draft.save(textRef.current)
     window.addEventListener('focus', focus)
     window.addEventListener('blur', blur)
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void vd().quickEntry.hide() }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) void window.desktop.shortcuts.quickEntry.hide() }
     window.addEventListener('keydown', esc)
     area.current?.focus()
-    return () => { dark.removeEventListener('change', theme); window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
+    return () => { window.removeEventListener('focus', focus); window.removeEventListener('blur', blur); window.removeEventListener('keydown', esc) }
   }, [load])
 
   // Window height follows the content (the row grows with the text; the note sits under it).
   useEffect(() => {
     const el = frame.current
     if (!el) return
-    const ro = new ResizeObserver(() => { void vd().quickEntry.resize(el.getBoundingClientRect().height) })
+    const ro = new ResizeObserver(() => { void window.desktop.shortcuts.quickEntry.resize(el.getBoundingClientRect().height) })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -65,8 +60,8 @@ export function QuickEntry() {
     try {
       await api.sendPrompt(bot.id, t)
       pick(bot.id); setText(''); draft.clear()
-      if (openMain) await vd().quickEntry.openMain(bot.id)
-      await vd().quickEntry.hide()
+      if (openMain) await window.desktop.shortcuts.quickEntry.openMain(bot.id)
+      await window.desktop.shortcuts.quickEntry.hide()
     } catch (e) { setNote(errText(e)) }
   }
   const key = (e: React.KeyboardEvent) => {
@@ -94,7 +89,7 @@ export function QuickEntry() {
             disabled={down} onChange={(e) => setText(e.target.value)} onKeyDown={key} />
           <span className="quick-keys" aria-hidden><kbd className="kbd">↵</kbd><kbd className="kbd">esc</kbd></span>
         </div>
-        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Boathouse server. Is the app running?" : note}</div>}
+        {(down || note) && <div className={`hint quick-note${down ? ' error-text' : ''}`} role="status">{down ? "Can't reach the Tabs server. Is the app running?" : note}</div>}
       </div>
     </div>
   )

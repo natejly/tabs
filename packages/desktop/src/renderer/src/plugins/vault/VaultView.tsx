@@ -1,10 +1,11 @@
 import type { AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
+import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { askBadge, fieldsBody, KIND_FIELDS, KIND_LABELS, logLine, parseSites, showFor, type LogRow, type SecretBody, type SecretKind, type SecretRow, type VaultTool } from './lib'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner, EmptyState, Field, Modal, Switch } from '../../ui'
+import { Banner, EmptyState, Field, Modal, Switch, Button, Checkbox } from '../../ui'
 import { Icon } from '../../components/icons'
 
 const KINDS = Object.keys(KIND_LABELS) as SecretKind[]
@@ -47,7 +48,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
         try { await api.updateSecret(secret.id, body) } catch (e) {
           // Loosening a Touch ID secret needs a fresh proof: prompt, then retry once with it.
           if (!(e instanceof ApiError && e.status === 403 && /Touch ID/.test(e.message)) || !window.desktop.touchid) throw e
-          await api.updateSecret(secret.id, { ...body, ...(await window.desktop.touchid.authorize(secret.id, `Boathouse: lower the protection on ${secret.name}`)) })
+          await api.updateSecret(secret.id, { ...body, ...(await window.desktop.touchid.authorize(secret.id, `Tabs: lower the protection on ${secret.name}`)) })
         }
       }
       onSaved()
@@ -59,7 +60,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
 
   return (
     <Modal title={secret ? `Edit ${secret.name}` : 'Add secret'} onClose={onClose} footer={
-      <><button className="btn" onClick={onClose}>Cancel</button><button className="btn primary" disabled={busy || !valid} aria-busy={busy} onClick={() => void save()}>Save</button></>
+      <><Button onClick={onClose}>Cancel</Button><Button disabled={busy || !valid} loading={busy} onClick={() => void save()} variant="primary">Save</Button></>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       <Field label="Name" error={name && !SLUG.test(name) ? 'Use a-z, 0-9, - or _ (up to 40)' : undefined}>
@@ -77,7 +78,7 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
           <Field label="1Password reference">
             {(id) => <input id={id} className="input mono" value={ref} placeholder="op://Private/GitHub/password" autoComplete="off" spellCheck={false} onChange={(e) => setRef(e.target.value.trim())} />}
           </Field>
-          <p className="hint">{opOk === false ? 'The 1Password CLI (op) is not installed or not signed in. Install it and turn on its desktop app integration.' : 'Read with the op command each time it is used. Boathouse never stores the value.'}</p>
+          <p className="hint">{opOk === false ? 'The 1Password CLI (op) is not installed or not signed in. Install it and turn on its desktop app integration.' : 'Read with the op command each time it is used. Tabs never stores the value.'}</p>
         </>
       ) : defs && replace ? (
         <fieldset className="stack">
@@ -87,23 +88,23 @@ function SecretDialog({ secret, tools, onClose, onSaved }: { secret?: SecretRow;
               {(id) => <input id={id} className="input mono" type={d.secret && !shown ? 'password' : 'text'} value={fieldVals[d.key] ?? ''} autoComplete="off" spellCheck={false} onChange={(e) => setFieldVals((v) => ({ ...v, [d.key]: e.target.value }))} />}
             </Field>
           ))}
-          {defs.some((d) => d.secret) && <button type="button" className="btn sm" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>}
+          {defs.some((d) => d.secret) && <Button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown} size="sm">{shown ? 'Hide' : 'Show'}</Button>}
         </fieldset>
       ) : (
         <Field label="Value">
           {(id) => replace ? (
             <div className="row gap">
               <input id={id} className="input grow mono" type={shown ? 'text' : 'password'} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
-              <button type="button" className="btn" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</button>
+              <Button type="button" onClick={() => setShown((v) => !v)} aria-pressed={shown}>{shown ? 'Hide' : 'Show'}</Button>
             </div>
           ) : (
-            <div className="row gap"><span id={id} className="hint grow">Unchanged {secret?.hint}{secret?.fields ? ` (${secret.fields.join(', ')})` : ''}</span><button type="button" className="btn" onClick={() => setReplace(true)}>Replace</button></div>
+            <div className="row gap"><span id={id} className="hint grow">Unchanged {secret?.hint}{secret?.fields ? ` (${secret.fields.join(', ')})` : ''}</span><Button type="button" onClick={() => setReplace(true)}>Replace</Button></div>
           )}
         </Field>
       )}
       <fieldset className="stack vault-tools"><legend className="hint">Allowed tools</legend>
         {tools.map((t) => (
-          <label key={t.name} className="check"><input type="checkbox" checked={picked.has(t.name)} onChange={() => toggle(t.name)} /><span className="mono">{t.name}</span>{!t.site && <span className="hint">no site check</span>}</label>
+          <Checkbox key={t.name} checked={picked.has(t.name)} onChange={() => toggle(t.name)} label={<><span className="mono">{t.name}</span>{!t.site && <span className="hint">no site check</span>}</>} />
         ))}
         {!tools.length && <span className="hint">No tool can take secrets yet.</span>}
         <span className="hint">None selected means no tool can use it yet.</span>
@@ -132,7 +133,7 @@ function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canRe
     try { await api.deleteSecret(s.id); onDeleted() } catch (e) { onError(e) }
   }
   const reveal = async () => {
-    try { cancel.current = showFor(setValue, await window.desktop.touchid!.reveal(s.id, `Boathouse: show ${s.name}`)) } catch (e) { onError(e) }
+    try { cancel.current = showFor(setValue, await window.desktop.touchid!.reveal(s.id, `Tabs: show ${s.name}`)) } catch (e) { onError(e) }
   }
   return (
     <li className="vault-row">
@@ -153,11 +154,11 @@ function Row({ s, canReveal, onEdit, onDeleted, onError }: { s: SecretRow; canRe
         {confirm && <span className="hint" role="status">Tasks that use {`{{vault:${s.name}}}`} will fail.</span>}
       </div>
       <div className="row gap">
-        {canReveal && <button className="btn ghost sm" aria-label={`Reveal ${s.name}`} onClick={() => void reveal()}><Icon name="fingerprint" size={14} /></button>}
-        <button className="btn sm" onClick={onEdit}>Edit</button>
+        {canReveal && <Button aria-label={`Reveal ${s.name}`} onClick={() => void reveal()} variant="ghost" size="sm"><Icon name="fingerprint" size={14} /></Button>}
+        <Button onClick={onEdit} size="sm">Edit</Button>
         {confirm
-          ? <><button className="btn danger primary sm" onClick={() => void del()}>Delete {s.name}</button><button className="btn sm" onClick={() => setConfirm(false)}>Keep</button></>
-          : <button className="btn danger sm" onClick={() => void del()}>Delete</button>}
+          ? <><Button onClick={() => void del()} variant="danger" size="sm">Delete {s.name}</Button><Button onClick={() => setConfirm(false)} size="sm">Keep</Button></>
+          : <Button onClick={() => void del()} variant="danger" size="sm">Delete</Button>}
       </div>
     </li>
   )
@@ -183,6 +184,7 @@ function AccessLog() {
 }
 
 export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
+  const { devMode } = useApp()
   const [rows, setRows] = useState<SecretRow[] | null>(null)
   const [tools, setTools] = useState<VaultTool[]>([])
   const [err, setErr] = useState<unknown>(null)
@@ -195,14 +197,14 @@ export function VaultView({ setting }: { plugin: AppRow; setting?: string }) {
   useEffect(load, [load])
   useEffect(() => { window.desktop.touchid?.available().then(setTouch).catch(() => setTouch(false)) }, [])
   return (
-    <Sec title="Secrets" setting={setting} actions={<button className="btn primary" onClick={() => setDlg('new')}><Icon name="plus" size={14} /> Add secret</button>}>
+    <Sec title="Secrets" setting={setting} actions={<Button onClick={() => setDlg('new')} variant="primary"><Icon name="plus" size={14} /> Add secret</Button>}>
       <p className="hint">The Bot can use these without ever seeing them. Turn Vault on for a Bot under "Used by".</p>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
       {rows && rows.length === 0 && <EmptyState title="No secrets yet" />}
       {rows && rows.length > 0 && (
         <ul className="list">{rows.map((s) => <Row key={s.id} s={s} canReveal={touch} onEdit={() => setDlg(s)} onDeleted={load} onError={setErr} />)}</ul>
       )}
-      <AccessLog />
+      {devMode && <AccessLog />}
       {dlg && <SecretDialog secret={dlg === 'new' ? undefined : dlg} tools={tools} onClose={() => setDlg(null)} onSaved={() => { setDlg(null); load() }} />}
     </Sec>
   )

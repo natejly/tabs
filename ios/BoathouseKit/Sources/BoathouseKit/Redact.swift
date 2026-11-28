@@ -30,7 +30,7 @@ public enum Redact {
     // (pattern, template) applied in order after `whole`.
     private static let rules: [(NSRegularExpression, String)] = [
         (re(#"(Bearer\s+)[A-Za-z0-9._~+/=-]{20,}"#), "$1\(hidden)"),
-        (re(#"(https?://)[^\s/:@]+:[^\s/@]+@"#), "$1\(hidden)@"),
+        (re(#"\b([a-z][a-z0-9+.-]{0,19}://)[^\s/:@]+:[^\s/@]+@"#, ci: true), "$1\(hidden)@"),
         (re(#"([?&](?:key|k|token|access_token|api_key|apikey|sig|signature|code|client_secret)=)[^&\s"'#]{6,}"#, ci: true), "$1\(hidden)"),
         (re(#"\b((?:aws_)?secret_access_key["']?\s*[:=]\s*["']?)[A-Za-z0-9/+=]{40}"#, ci: true), "$1\(hidden)"),
         (re(#"\b((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret)["']?\s*[:=]\s*["']?)(?!\d+(?:\s|$))[^\s"']{8,}"#, ci: true), "$1\(hidden)"),

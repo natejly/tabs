@@ -19,14 +19,10 @@ final class ParityTests: XCTestCase {
         let st = try JSONDecoder().decode(CrewsState.self, from: Data(contentsOf: url))
         XCTAssertEqual(st.crews.first?.memberIds, ["a-1", "a-2"])
         XCTAssertEqual(st.crews.first?.color, "green")
-        XCTAssertEqual(st.layout.members["crew-1"], ["a-1", "a-2"])
         XCTAssertEqual(st.layout.pins, ["a-1"])
     }
 
-    func testInboxTaskRoutineLibraryDecode() throws {
-        let inbox = try dec(InboxList.self, #"{"items":[{"id":"i1","agentId":"a1","kind":"approval","title":"Run ls","summary":"s","createdAt":1,"actionable":true,"read":false,"archived":false,"href":"chat/a1?entry=e9","actions":[{"id":"allow","label":"Allow","style":"primary"}]},{"id":"i2","agentId":"a1","crewId":"c1","kind":"result","title":"Done","summary":"s","createdAt":2,"actionable":false,"read":true,"archived":false}],"unread":1}"#)
-        XCTAssertEqual(inbox.items[0].actions?.first?.label, "Allow")
-        XCTAssertEqual(inbox.unread, 1)
+    func testTaskRoutineLibraryDecode() throws {
         let task = try dec(TaskItem.self, #"{"id":"t","agentId":"a1","kind":"shell","title":"make","status":"running","startedAt":5}"#)
         XCTAssertEqual(task.status, "running")
         let r = try dec(Routine.self, #"{"id":"r","agentId":"a1","name":"Morning","cron":"30 9 * * 1-5","timezone":"UTC","state":"active","trigger":{"kind":"cron","cron":"30 9 * * 1-5"},"nextRunAt":9,"lastResult":{"at":1,"outcome":"quiet"}}"#)
@@ -42,28 +38,43 @@ final class ParityTests: XCTestCase {
 
     // MARK: lists and pages
 
-    func testInboxSectionsAndArchiveFilter() throws {
-        let inbox = try dec(InboxList.self, #"{"items":[{"id":"1","agentId":"a","kind":"approval","title":"t","summary":"s","createdAt":1,"actionable":true,"read":false,"archived":false},{"id":"2","agentId":"a","kind":"file","title":"t","summary":"s","createdAt":1,"actionable":false,"read":false,"archived":true}],"unread":1}"#)
-        XCTAssertEqual(InboxModel.sections(inbox.items).map(\.title), ["Needs you"])
-        XCTAssertEqual(InboxModel.sections(inbox.items, showArchived: true).map(\.title), ["Needs you", "Files"])
-        XCTAssertEqual(InboxModel.chatTarget("chat/a1?entry=e9")?.entryId, "e9")
-        XCTAssertNil(InboxModel.chatTarget("nope"))
-    }
-
     func testSettingsPagesHaveNoDevPage() {
         let shown = Set(SettingsPage.allCases.map(\.rawValue))
         XCTAssertEqual(shown, ["general", "autonomy", "logins", "plugins"])
         XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
-        for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory"] { XCTAssertFalse(shown.contains(p), p) }
+        for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory", "advanced"] { XCTAssertFalse(shown.contains(p), p) }
+    }
+
+    func testSettingsIAFollowsDesktopPages() {
+        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" && $0 != "shortcuts" }) // Shortcuts is Mac-only
+        XCTAssertEqual(SettingsIA.groups.map(\.count), [4, 2])
+        XCTAssertEqual(SettingsIA.phoneBotEntries.map(\.id), ["bots", "memory"])
+    }
+
+    func testUsageRangeDecodes() throws {
+        let j = #"{"range":"7d","from":"a","to":"b","total":4.82,"prevTotal":3,"calls":10,"prevCalls":2,"buckets":[],"bots":[{"id":"k","usd":1.3,"calls":4,"topModel":"x"}],"models":[],"features":[],"routes":[],"unpriced":false}"#
+        let r = try JSONDecoder().decode(UsageRangeResponse.self, from: Data(j.utf8))
+        XCTAssertEqual(r.total, 4.82); XCTAssertEqual(r.bots.first?.id, "k")
     }
 
     func testAutonomyModel() throws {
         XCTAssertEqual(AutonomyModel.adding(" github.com ", to: ["a.com"]), ["a.com", "github.com"])
         XCTAssertEqual(AutonomyModel.adding("A.com", to: ["a.com"]), ["a.com"])
         XCTAssertEqual(AutonomyModel.adding("  ", to: []), [])
-        XCTAssertEqual(AutonomyModel.nearestAck(1500), 1200)
-        XCTAssertEqual(AutonomyModel.nearestAck(0), 0)
-        XCTAssertEqual(AutonomyModel.levels.map(\.id), ["high", "balanced", "careful"])
+        XCTAssertEqual(AutonomyModel.levels.map(\.id), ["careful", "balanced", "high"])
+        XCTAssertEqual(AutonomyModel.levels.map(\.label), ["Ask first", "Review, then act", "Act on its own"])
+        XCTAssertEqual(PermissionSteps.next("act"), "ask")
+        XCTAssertEqual(PermissionSteps.patch("review").autonomy, "balanced")
+        XCTAssertEqual(PermissionSteps.patch("act").skipPermissions, true)
+        let legacy = try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","autoMode":true}"#)
+        XCTAssertEqual(PermissionSteps.chatStep(legacy, global: "careful"), "ask")
+        XCTAssertEqual(PermissionSteps.chatStep(try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","skipPermissions":true,"autoMode":true}"#), global: "careful"), "act")
+        XCTAssertEqual(PermissionSteps.chatStep(try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","autonomy":"careful","autoMode":true}"#), global: "high"), "ask")
+        XCTAssertEqual(PermissionSteps.chatStep(nil, global: "balanced"), "review")
+        XCTAssertTrue(PermissionSteps.needsActConfirmation(from: "ask", to: "act"))
+        XCTAssertTrue(PermissionSteps.needsActConfirmation(from: "review", to: "act"))
+        XCTAssertFalse(PermissionSteps.needsActConfirmation(from: "act", to: "act"))
+        XCTAssertFalse(PermissionSteps.needsActConfirmation(from: "act", to: "review"))
         XCTAssertEqual(AutonomyModel.levelPatch("careful"), ["autonomy": .string("careful"), "autonomyOverride": .bool(false)])
         XCTAssertEqual(AutonomyModel.shown(.object(["autonomy": .string("balanced"), "autonomyOverride": .bool(false)])), "balanced")
         XCTAssertEqual(AutonomyModel.shown(.object(["autonomy": .string("balanced"), "autonomyOverride": .bool(true)])), "custom")
@@ -124,13 +135,12 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(try obj(CrewPatch(memberIds: ["a", "b"])), ["memberIds": ["a", "b"]])
     }
 
-    func testRoutinePauseBodyAndInboxActionRoute() throws {
+    func testRoutinePauseBody() throws {
         let api = BoathouseAPI(baseURL: URL(string: "https://mac.ts.net")!, token: "t")
         let body = try JSONEncoder().encode(["paused": true])
         let r = try api.request("PATCH", "/api/routines/r1", body: body)
         XCTAssertEqual(String(data: r.httpBody!, encoding: .utf8), #"{"paused":true}"#)
         XCTAssertEqual(RoutineText.humanCron("*/15 * * * *"), "Every 15 minutes")
-        XCTAssertEqual(InboxModel.route(try dec(InboxAction.self, #"{"id":"r","label":"Resume","ownerOnly":true}"#)), .hidden)
     }
 
     func testAuditSummary() throws {

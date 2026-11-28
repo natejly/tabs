@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { SegmentedControl } from '../../ui'
 import { dayLabel, openUrl } from '../../widgets/kit'
 import { clockLabel, conflicts, dayEvents, freeSegments, layout, moveBy, resizeEnd, STEP, wall, windowFor, type DayEv, type GEvent, type Span } from './calgrid'
+import { Tip } from '../../ui'
 
 const PX = 0.55 // pixels per minute: 33 px an hour, so a working day fits a card
 const MIN_H = 14
@@ -19,13 +21,9 @@ const span = (s: number, e: number) => `${clockLabel(s)} to ${clockLabel(e)}`
 const weekday = (date: string) => new Date(`${date}T12:00`).toLocaleDateString([], { weekday: 'short' })
 const dom = (date: string) => new Date(`${date}T12:00`).getDate()
 
-/** Small segmented control (Day / Week). */
+/** Small segmented control (Day / Week): a SegmentedControl keeping the old `{ id, label, title }` options. */
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { id: T; label: string; title?: string }[]; onChange(v: T): void; label: string }) {
-  return (
-    <div className="cg-seg" role="group" aria-label={label}>
-      {options.map((o) => <button key={o.id} type="button" className={value === o.id ? 'on' : ''} aria-pressed={value === o.id} title={o.title} onClick={() => onChange(o.id)}>{o.label}</button>)}
-    </div>
-  )
+  return <SegmentedControl label={label} value={value} onChange={onChange} options={options.map((o) => ({ value: o.id, label: o.label }))} />
 }
 
 export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId, onPickDay, extra }: {
@@ -121,11 +119,11 @@ export function CalGrid({ tz, days, events, label, proposed, onMove, highlightId
                   )
                 }
                 return (
-                  <button key={`${it.id}-${i}`} type="button" role="listitem" className={`cg-ev${c.hits.has(it.id) ? ' hit' : ''}${it.id === highlightId ? ' hi' : ''}`} style={st}
+                  <Tip key={`${it.id}-${i}`} label={`${it.title} ${clockLabel(it.startMin)}-${clockLabel(it.endMin)}${sub}`}><button type="button" role="listitem" className={`cg-ev${c.hits.has(it.id) ? ' hit' : ''}${it.id === highlightId ? ' hi' : ''}`} style={st}
                     aria-label={`${it.title}, ${span(it.startMin, it.endMin)}, ${dayLabel(c.date)}${src?.calendar ? `, ${src.calendar} calendar` : ''}${sub}${c.hits.has(it.id) ? ', overlaps the new event' : ''}`}
-                    title={`${it.title} ${clockLabel(it.startMin)}-${clockLabel(it.endMin)}${sub}`} onClick={() => openUrl(it.url)}>
+                     onClick={() => openUrl(it.url)}>
                     <span className="cg-t">{it.title}</span>
-                  </button>
+                  </button></Tip>
                 )
               })}
             </div>

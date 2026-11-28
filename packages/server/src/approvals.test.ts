@@ -3,8 +3,10 @@ import { test } from 'node:test'
 import { SURFACES, SURFACE_TITLES } from '@boathouse/protocol'
 import type { Entry, Initiator } from '@boathouse/protocol'
 import { Coll } from './db.js'
+import { rememberSecret } from './redact.js'
+import { createApp } from './http.js'
+import { Agents } from './agents.js'
 import { autoReview, decide } from './approvals.js'
-import { coreInbox } from './plugins/core/inbox.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 import { HttpError, uid } from './util.js'
 import core from './plugins/core/index.js'
@@ -178,10 +180,10 @@ test('H5: reviewer allow on a host surface becomes ask', async () => {
   assert.equal(decide('host_read', 'auto-review', { verdict: 'block', reason: 'x' }).outcome, 'deny')
   const s = setup(() => ({ verdict: 'allow', reason: 'ok' }))
   try {
-    s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } })
+    s.ctx.settings.put({ approvalModes: { host_shell: 'auto-review' } }, 'owner')
     void s.gate('host_shell')
     await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
-    assert.equal(s.fake.reviews.length, 1)
+    assert.equal(s.fake.reviews.length, 0) // a host surface never reaches a model: the owner is asked directly
   } finally {
     s.cleanup()
   }
@@ -203,7 +205,7 @@ test('H4: unattended approval expires; owner turns do not; make-rule creates an 
     assert.deepEqual(s.ctx.settings.get().autoReview.allowInstructions, ['Allow box_shell with command="ls"'])
 
     // owner turn: still waiting after the ttl; make-rule on a pending one denies it
-    s.ctx.settings.put({ autoReview: { allowInstructions: [] } })
+    s.ctx.settings.put({ autoReview: { allowInstructions: [] } }, 'owner')
     const p = s.gate('box_shell', new AbortController().signal, 'user')
     await waitFor(() => s.approvalEntries().length === 2)
     await new Promise((r) => setTimeout(r, 100))
@@ -430,9 +432,9 @@ test('skipFloor: only vault, force-push/reset, sends and payments', () => {
   assert.equal(skipFloor('host_shell', { command: 'stripe charges create' }), 'payment')
   for (const c of ['rm -rf ~/x', 'git push origin main', 'curl https://x', 'ls']) assert.equal(skipFloor('host_shell', { command: c }), undefined, c)
   assert.equal(skipFloor('web_fetch', { url: 'https://x' }), undefined)
-  assert.equal(skipFloor('chrome', { _sensitive: 'payment' }), 'payment')
-  assert.equal(skipFloor('chrome', { _sensitive: 'send' }), 'send')
-  assert.equal(skipFloor('chrome', { _sensitive: 'login' }), undefined)
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'payment' }), 'payment')
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'send' }), 'send')
+  assert.equal(skipFloor('boathouse_browser', { _sensitive: 'login' }), undefined)
   assert.equal(skipFloor('stripe_charge', {}), 'payment')
   assert.equal(skipFloor('buy_item', {}), 'payment')
 })
@@ -443,7 +445,7 @@ test('skip permissions: floors still ask (send, payment, force push, hard reset,
     s.ctx.agents.update(s.agent.id, { skipPermissions: true })
     const ctrl = new AbortController()
     const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
-      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['chrome', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
+      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['boathouse_browser', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
       ['vault_use', {}, { strict: true, secret: true }], ['x', {}, { strict: true, secret: true }], ['x', {}, { strength: 'touchid', verify: () => true }],
     ]
     const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal))
@@ -483,16 +485,66 @@ test('skip permissions: deletes, danger-list, Ask, tainted and strict calls run 
   }
 })
 
-test('a new chat clears skipPermissions', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+test('skipPermissions only changes when the owner changes it: restart, new chat, Start fresh, switch chat and every other update keep it', () => {
+  const m = makeCtx(new FakeClaude([]))
   try {
+    const { ctx } = m
     const a = ctx.agents.ensureMain()
     ctx.agents.update(a.id, { skipPermissions: true })
-    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
-    ctx.agents.fresh(a.id)
-    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+    const on = () => ctx.agents.get(a.id)!.skipPermissions
+    ctx.agents.fresh(a.id); assert.equal(on(), true, 'new chat')
+    ctx.agents.resetModes(a.id); assert.equal(on(), true, 'Start fresh')
+    ctx.agents.switchTo(a.id, 'other-session'); assert.equal(on(), true, 'switch chat')
+    for (const patch of [{ instructions: 'x' }, { name: 'N' }, { plugins: ctx.agents.get(a.id)!.plugins }, { approvalModes: { box_shell: 'needs-approval', computer: 'needs-approval' } }, { allowTools: [] }, { autoMode: true }, { model: '' }, { proactivity: ctx.agents.get(a.id)!.proactivity }, { markedUnread: true }] as Parameters<typeof ctx.agents.update>[1][]) {
+      ctx.agents.update(a.id, patch)
+      assert.equal(on(), true, JSON.stringify(Object.keys(patch)))
+    }
+    assert.equal(new Agents(ctx.db, ctx.hub, ctx.tx).get(a.id)!.skipPermissions, true, 'restart (a new Agents over the same db)')
+    ctx.agents.update(a.id, { skipPermissions: false })
+    assert.equal(on(), undefined, 'the owner turning it off still works')
   } finally {
-    cleanup()
+    m.cleanup()
+  }
+})
+
+test('PATCH /api/agents keeps skipPermissions for patches that omit it and audits the one that changes it', async () => {
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const { ctx } = m
+    const a = ctx.agents.ensureMain()
+    ctx.agents.update(a.id, { skipPermissions: true })
+    const app = createApp(ctx, 'tok')
+    const patch = (body: unknown) => app.request(`/api/agents/${a.id}`, { method: 'PATCH', headers: { authorization: 'Bearer tok', 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    assert.equal((await patch({ instructions: 'y' })).status, 200)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, true)
+    assert.equal(ctx.audit.list({ kinds: ['agent_mode_change'] }).length, 0)
+    assert.equal((await patch({ skipPermissions: false })).status, 200)
+    assert.equal(ctx.agents.get(a.id)!.skipPermissions, undefined)
+    const rows = ctx.audit.list({ kinds: ['agent_mode_change'] }).filter((e) => (e.data as { field?: string }).field === 'skipPermissions')
+    assert.deepEqual(rows.map((e) => [(e.data as { from?: unknown }).from, (e.data as { to?: unknown }).to]), [[true, null]])
+  } finally {
+    m.cleanup()
+  }
+})
+
+test('skip permissions waive a takeover (normal site), a taint-forced call on a woken (task) turn, and a per-surface needs-approval mode; blocked stays blocked', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { box_shell: 'needs-approval', computer: 'needs-approval', browser: 'needs-approval', outbound: 'needs-approval' } })
+    const take = { action: 'take_owner_tab', tabId: 'o8', _site: 'yale.instructure.com', _sensitive: 'takeover', _granted: false }
+    for (const [name, input, o] of [
+      ['boathouse_browser', take, { surface: 'browser' }],
+      ['web_fetch', { url: 'https://example.com' }, { surface: 'outbound', source: 'task', taint: false, force: true }], // taint_forced_approval's shape on a wake turn
+      ['box_shell', { command: 'ls' }, { surface: 'box_shell' }],
+      ['computer', { action: 'click' }, { surface: 'computer' }],
+    ] as [string, Record<string, unknown>, Record<string, unknown>][]) assert.deepEqual(await callGate(s, name, input, o), { ok: true, authorizedBy: 'standing' }, name)
+    assert.equal(skipRows(s).length, 4)
+    s.ctx.agents.update(s.agent.id, { approvalModes: { browser: 'blocked' } })
+    const ctrl = new AbortController()
+    assert.equal((await callGate(s, 'boathouse_browser', take, { surface: 'browser' }, ctrl.signal)).ok, false)
+    assert.equal(skipRows(s).length, 4, 'a blocked surface is a deny, not a card Skip waives')
+  } finally {
+    s.cleanup()
   }
 })
 
@@ -511,7 +563,6 @@ test('always approve in this chat: remembers the pattern for this chat only; for
   try {
     const first = await ask('git status')
     assert.equal(body().chatScope, 'box_shell: git status*')
-    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${first.id}`)?.actions?.at(-1)?.id, 'always-chat')
     ctx.approvals.resolve(first.id, 'always-chat')
     assert.equal((await first.p).ok, true)
     const n = s.approvalEntries().length
@@ -562,22 +613,6 @@ test('always-chat also approves identical parallel pending cards; deleting the B
     ctx.approvals.resolve(ctx.approvals.pending()[0]!.approvalId, 'deny'); await other
     await core.onAgentDelete!(ctx, agent.id)
     assert.equal(ctx.approvals.chatRulesFor(agent.id).length, 0)
-  } finally {
-    s.cleanup()
-  }
-})
-
-test('inbox action always-chat works on an inline-safe card', async () => {
-  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
-  const { ctx, agent } = s
-  const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  try {
-    const p = ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'box_shell', toolUseId: 'tu', toolEntryId: 'te', input: { command: 'ls' }, summary: 'ls', detail: 'ls', signal: new AbortController().signal, chatRule: true })
-    await waitFor(() => s.approvalEntries().length === 1)
-    const item = ctx.inbox.list().find((i) => i.kind === 'approval')!
-    await coreInbox.act!(ctx, item, { id: 'always-chat', label: '' })
-    assert.equal((await p).ok, true)
-    assert.equal(ctx.approvals.chatRulesFor(agent.id)[0]?.pattern, 'ls')
   } finally {
     s.cleanup()
   }
@@ -647,7 +682,7 @@ test('finish() is atomic: a failing card update rolls back the record, and the w
 test('gate: Skip with an always-allow surface and a floor still raises a card, never ok', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never)
+    ctx.settings.put({ autonomyOverride: false, autonomy: 'high' } as never, 'owner')
     const agent = ctx.agents.update(ctx.agents.ensureMain().id, { skipPermissions: true, autoMode: false } as never)
     const t = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
     const cases = [
@@ -714,4 +749,28 @@ test('coalesce: repeat cards in one run fold into one entry; each call keeps its
   const nr = call('chrome/google.com', 'y', 'r2'); await waitFor(() => approvalEntries().length === 3)
   ctx.approvals.resolve(pendingId(), 'deny'); ctx.approvals.denyAll?.('t')
   await Promise.all([other, nr])
+})
+
+test('an answered card with no turn behind it (a delegated coding session\'s) leaves the Bot idle, not working', async () => {
+  const s = setup(() => { throw new Error('reviewer down') })
+  try {
+    const p = s.gate()
+    await waitFor(() => s.approvalEntries().some((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
+    assert.equal(s.ctx.agents.get(s.agent.id)!.status, 'waiting')
+    const pending = s.approvalEntries()[0].body
+    s.ctx.approvals.resolve(pending.kind === 'approval' ? pending.approvalId : '', 'allow-once')
+    await p
+    assert.equal(s.ctx.agents.get(s.agent.id)!.status, 'idle')
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('auto-review sends the reviewer a redacted input', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'x' }))
+  try {
+    rememberSecret('arsecret_abcdefghijklmnop')
+    await autoReview(s.ctx, { surface: 'box_shell', toolName: 'box_shell', input: { command: 'curl -H arsecret_abcdefghijklmnop x' }, ownerMessages: [], botInstructions: '' })
+    assert.ok(!s.fake.reviews[0]!.user.includes('arsecret_abcdefghijklmnop'))
+  } finally { s.cleanup() }
 })

@@ -46,11 +46,13 @@ export async function weekly(ctx: Ctx, now = new Date()): Promise<boolean> {
   const key = day(due.getTime())
   if (due.getTime() <= Number(kvGet(ctx.db, 'insight.installedAt') ?? 0) || kvGet(ctx.db, 'insight.lastReport') === key) return false
   const input = reportInput(ctx, due.getTime(), 7)
-  const { main, entryId, file } = saveReport(ctx, buildReport(input), due.getTime(), true)
-  kvSet(ctx.db, 'insight.lastReport', key)
   const n = input.turns.filter((t) => t.endedAt >= due.getTime() - 7 * 86_400_000 && t.endedAt < due.getTime()).length
+  kvSet(ctx.db, 'insight.lastReport', key)
+  if (!n) return false // a week with no turns has nothing to report
+  const { main, entryId, file } = saveReport(ctx, buildReport(input), due.getTime(), true)
+  // the file card is the card; `carded` stops a second notice card for the same report
   ctx.inbox.publish({
-    id: `insight:report:${key}`, pluginId: 'insight', agentId: main.id, kind: 'result', title: 'Weekly friction report',
+    id: `insight:report:${key}`, pluginId: 'insight', agentId: main.id, kind: 'result', carded: true, title: 'Weekly friction report',
     summary: `${n} working turn${n === 1 ? '' : 's'} last week. Saved as ${file.name}.`, actionable: false, href: `chat/${main.id}?entry=${entryId}`,
   })
   prune(ctx, now.getTime())
@@ -172,7 +174,7 @@ const insight: PluginManifest = {
       const j = jobs.get(c.req.param('id'))
       if (!j) throw new HttpError(404, 'No such job')
       if (ctx.agents.get(j.botId)?.kind !== 'bot') throw new HttpError(404, 'The Bot for this job no longer exists')
-      if (ctx.settings.get().halted) throw new HttpError(409, 'Boathouse is stopped. Resume in Settings.')
+      if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
       const messageId = uid(), now = Date.now()
       runs.put({ id: messageId, jobId: j.id, turnId: messageId, botId: j.botId, startedAt: now }) // the turnDone hook finds it by message id
       try { await ctx.loop.sendPrompt({ agentId: j.botId, messageId, text: j.prompt, initiator: 'user', queue: true }) } catch (e) { runs.del(messageId); throw e }

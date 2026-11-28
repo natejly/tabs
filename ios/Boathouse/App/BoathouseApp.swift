@@ -5,7 +5,7 @@ import SwiftUI
 struct BoathouseApp: App {
     @State private var state = AppState()
     @Environment(\.scenePhase) private var scenePhase
-    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.auto
+    @AppStorage(Appearance.themeKey) private var themeRaw = ThemeSync.fallback
 
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
@@ -36,15 +36,17 @@ struct BoathouseApp: App {
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
+                    if args.contains("-uiPreviewSettings") { state.path = [.settings] }
+                    if args.contains("-uiPreviewLibrary") { state.path = [.library] }
+                    if args.contains("-uiPreviewApproval") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
-                    if args.contains("-screen-preview") || args.contains("-talk-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") {
+                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewApproval") {
                         state.phase = .ready
                         state.locked = false
                         state.showPairing = false
                     }
                     if args.contains("-screen-preview") { state.screen = ScreenRoute(id: "preview") }
                     if args.contains("-terminal-preview") { state.terminals = ScreenRoute(id: "preview") }
-                    if args.contains("-talk-preview") { state.talk = TalkRoute(id: "preview") }
                     #endif
                 }
                 .onChange(of: scenePhase) { _, phase in
@@ -54,8 +56,7 @@ struct BoathouseApp: App {
                         if state.locked { Task { if await Lock.authenticate() { state.locked = false } } }
                     case .background:
                         state.background()
-                        if state.lockEnabled && state.phase == .ready { state.locked = true; state.talk = nil }
-                        state.dropPendingTalk()
+                        if state.lockEnabled && state.phase == .ready { state.locked = true }
                     default: break
                     }
                 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText, type Grid } from '../../api'
 import { cellAddress, rowsHeight, visibleRows } from '../../lib/sheet'
-import { Skeleton } from '../../ui'
+import { Skeleton, Tabs } from '../../ui'
 
 const ROW_H = 24
 const NUM = /^-?[\d,]*\.?\d+%?$/
@@ -80,11 +80,7 @@ export default function SheetView({ gridPath, sheets }: { gridPath: string; shee
         </div>
       </div>
       {grid.sheets.length > 1 && (
-        <div className="sheet-tabs" role="tablist" aria-label="Sheets">
-          {grid.sheets.map((s) => (
-            <button key={s} role="tab" aria-selected={s === sheet} className={s === sheet ? 'on' : ''} onClick={() => setSheet(s)}>{s}</button>
-          ))}
-        </div>
+        <Tabs className="sheet-tabs" label="Sheets" value={sheet ?? grid.sheets[0] ?? ""} onChange={setSheet} tabs={grid.sheets.map((s) => ({ value: s, label: s }))} />
       )}
     </div>
   )

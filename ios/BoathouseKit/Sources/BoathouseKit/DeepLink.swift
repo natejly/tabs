@@ -3,8 +3,8 @@ import Foundation
 public enum DeepLink: Equatable, Sendable {
     case chat(agentId: String, entryId: String?)
     case screen(agentId: String)
-    case talk(agentId: String?)
-    case inbox(String)
+    /// An old `boathouse://inbox/...` push link: the Inbox is gone, so it opens the main Bot's chat.
+    case mainChat
     case pair(url: URL, code: String)
 
     /// `boathouse://chat/<agentId>?entry=<id>`, `boathouse://pair?url=<https url>&code=<code>`, and the https `/open?agent=&entry=` fallback.
@@ -25,13 +25,8 @@ public enum DeepLink: Equatable, Sendable {
             let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
             guard !id.isEmpty else { return nil }
             return .screen(agentId: id)
-        case "talk":
-            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
-            return .talk(agentId: id.isEmpty ? nil : id)
         case "inbox":
-            let id = comps.path.split(separator: "/").first.map(String.init) ?? ""
-            guard !id.isEmpty else { return nil }
-            return .inbox(id)
+            return .mainChat
         case "pair":
             guard let raw = q["url"], let u = URL(string: raw), u.scheme == "https" || u.scheme == "http", let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)
@@ -40,6 +35,6 @@ public enum DeepLink: Equatable, Sendable {
         }
     }
 
-    /// An inbox `href` like `chat/<agentId>?entry=<entryId>`.
+    /// A notice or card `href` like `chat/<agentId>?entry=<entryId>`.
     public static func parse(href: String) -> DeepLink? { URL(string: "boathouse://" + href).flatMap(parse) }
 }

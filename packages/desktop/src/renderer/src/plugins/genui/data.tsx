@@ -1,3 +1,4 @@
+import { Button } from '../../ui'
 import { useEffect, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
 import { MermaidBlock } from '../../components/MermaidBlock'
@@ -138,7 +139,7 @@ export function Code({ p }: CP) {
     <div className="codeblock">
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
-        <button type="button" className="btn ghost sm" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</button>
+        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</Button>
       </div>
       <pre tabIndex={0}><code>{code}</code></pre>
     </div>

@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { openSettingsPage } from '../settingsNav'
@@ -23,10 +23,7 @@ test.afterEach(async ({ page, env }) => { // the page is shared by the worker
 })
 
 const bot = () => `Bot ${String(5 + (nextBot++ % 20)).padStart(2, '0')}`
-async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
-}
+const openBot = (page: Page, name: string) => openBotChat(page, name) // the Bot's own row: Enter takes the first hit, and chat text other specs left can outrank it (also waits for that Bot's own composer)
 async function ask(page: Page, text: string, name = bot()) {
   await openBot(page, name)
   const box = page.getByRole('textbox', { name: 'Message' })
@@ -44,23 +41,21 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
 
-  await test.step('a. mini Bot is the Ava character, ~24px, hidden from AT', async () => {
+  await test.step('a. mini Bot is the Crewmate character, ~28px, hidden from AT', async () => {
     // poll: a Bot's first-open setup turn can show the row before ours (layout still settling)
-    await expect.poll(async () => { const b = await mini.boundingBox(); return !!b && b.width > 20 && b.width < 30 && b.height > 20 && b.height < 30 }).toBe(true)
-    await expect(mini.locator('.ava svg')).toHaveCount(1)
+    await expect.poll(async () => { const b = await mini.boundingBox(); return !!b && b.width > 25 && b.width < 32 && b.height > 25 && b.height < 32 }).toBe(true)
+    await expect(mini.locator('.crewmate')).toHaveCount(1)
     await expect(mini.locator('img, [class*="app-icon"]')).toHaveCount(0)
     await expect(mini).toHaveAttribute('aria-hidden', 'true')
   })
 
   const line = page.locator('.typing-row .activity-line.shimmer')
-  await test.step('b. shimmer animation runs and the band moves', async () => {
-    const info = await line.evaluate((el) => ({ anims: el.getAnimations().map((a) => ({ n: (a as CSSAnimation).animationName, s: a.playState })), fill: getComputedStyle(el).webkitTextFillColor, img: getComputedStyle(el).backgroundImage }))
-    expect(info.anims).toContainEqual({ n: 'shimmer-text', s: 'running' })
+  await test.step('b. the status text has the one subtle shimmer: a neutral band, no hue', async () => {
+    const info = await line.evaluate((el) => ({ anims: el.getAnimations().map((a) => (a as CSSAnimation).animationName).filter((n) => n === 'shimmer-text'), fill: getComputedStyle(el).webkitTextFillColor, img: getComputedStyle(el).backgroundImage }))
+    expect(info.anims).toEqual(['shimmer-text'])
     expect(info.img).toContain('linear-gradient')
+    expect(info.img).not.toContain('--bot')
     expect(info.fill).toBe('rgba(0, 0, 0, 0)')
-    const pos = async () => line.evaluate((el) => getComputedStyle(el).backgroundPositionX)
-    const a = await pos()
-    await expect.poll(pos, { message: 'background-position moves', timeout: 3000, intervals: [150] }).not.toBe(a) // polled: a relabel remounts the line at its start position
     const w = await line.evaluate((el) => ({ own: el.getBoundingClientRect().width, parent: el.parentElement!.getBoundingClientRect().width }))
     expect(w.own, 'the line hugs its text').toBeLessThan(260)
   })
@@ -71,13 +66,12 @@ test('working row: mini Bot, running shimmer, plain phrase, compositor-only, gon
     await expect(page.locator('.typing-row [role="status"]')).toHaveCount(1) // the live region stays one stable element
   })
 
-  await test.step('d. only transform/opacity on HTML elements move inside the mini Bot', async () => {
+  await test.step('d. the Crewmate draws from the shared ticker: no Web Animations on its SVG parts, and any that exist are transform/opacity on HTML elements', async () => {
     const r = await mini.evaluate((el) => el.getAnimations({ subtree: true }).map((a) => {
       const e = a.effect as KeyframeEffect
       const props = new Set(e.getKeyframes().flatMap((k) => Object.keys(k)).filter((k) => !['offset', 'easing', 'composite', 'computedOffset'].includes(k)))
       return { html: e.target instanceof HTMLElement, svg: e.target instanceof SVGElement, props: [...props] }
     }))
-    expect(r.length).toBeGreaterThan(0)
     for (const x of r) { expect(x.svg).toBe(false); expect(x.html).toBe(true); expect(x.props.every((p) => ['transform', 'opacity', 'scale', 'translate', 'rotate'].includes(p)), x.props.join()).toBe(true) }
   })
   await shot(page, 'working')
@@ -90,9 +84,9 @@ test('dev mode: the tool card reads plain too', async ({ page }) => {
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(true) })
   await page.reload(); await page.locator('.rail').waitFor()
   await ask(page, 'chat activity hold')
-  const label = page.locator('.tool-row .tool-label').first()
-  await expect(label).toHaveText('Read your calendar', { timeout: 20_000 })
-  await expect(page.locator('.tool-row').first().locator('.tool-head')).not.toContainText('calendar_list')
+  const card = page.locator('.tool-row').last() // the Bot may hold older tool cards from other specs: this turn's is the newest
+  await expect(card.locator('.tool-label')).toHaveText('Read your calendar', { timeout: 20_000 })
+  await expect(card.locator('.tool-head')).not.toContainText('calendar_list')
 })
 
 test('e. reduced motion: nothing runs in the row, text is plain, the pose stays', async ({ page }) => {
@@ -101,36 +95,34 @@ test('e. reduced motion: nothing runs in the row, text is plain, the pose stays'
   const mini = page.locator('.typing-row .ava-mini')
   await expect(mini).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
-  await page.waitForTimeout(500)
-  const running = await row(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName))
-  expect(running).toEqual([])
+  await expect.poll(() => row(page).evaluate((el) => el.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').map((a) => (a as CSSAnimation).animationName)), { message: 'no animation runs under reduced motion' }).toEqual([])
   const st = await page.locator('.typing-row .activity-line.shimmer').evaluate((el) => ({ img: getComputedStyle(el).backgroundImage, fill: getComputedStyle(el).webkitTextFillColor }))
   expect(st.img).toBe('none'); expect(st.fill).not.toBe('rgba(0, 0, 0, 0)')
-  await expect(mini.locator('.ava svg')).toBeVisible()
-  expect((await mini.locator('.ava svg').boundingBox())!.width).toBeGreaterThan(20)
+  await expect(mini.locator('.crewmate')).toBeVisible()
+  expect((await mini.locator('.crewmate').boundingBox())!.width).toBeGreaterThan(20)
   await shot(page, 'reduced')
 })
 
-test('f. Settings > Appearance > Animated avatar off: no mini Bot, the text stays; back on restores it', async ({ page }) => {
-  const toggle = async () => {
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Appearance')
-    await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
-  }
-  await toggle()
+test('f. avatar pref off (no Settings row any more, the per-device key stays): no mini Bot, the text stays; back on restores it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General')
+  await expect(page.locator('.set-row', { hasText: 'Animated avatar' })).toHaveCount(0) // removed from Settings: avatars are animated by default
+  await prefOff(page)
+  await page.reload(); await page.locator('.rail').waitFor()
   const name = bot()
   await ask(page, 'chat activity hold', name)
   await ourTurn(page)
   await expect(page.locator('.typing-row .activity-line')).toContainText('Reading your calendar')
   await expect(page.locator('.ava-mini')).toHaveCount(0)
   await expect(row(page)).toHaveCount(0, { timeout: 30_000 })
-  await toggle()
+  await page.evaluate(() => localStorage.removeItem('boathouse.avatarPresence'))
+  await page.reload(); await page.locator('.rail').waitFor()
   await ask(page, 'chat activity hold', bot())
   await expect(page.locator('.typing-row .ava-mini')).toBeVisible({ timeout: 20_000 })
   await ourTurn(page)
 })
 
-test('g. the child-work status link keeps its shimmer (it once lost the gradient to a background shorthand)', async ({ page }) => {
+test('g. the child-work status link keeps the shimmer gradient and no button fill (it once lost the gradient to a background shorthand)', async ({ page }) => {
   await openBot(page, bot())
   const r = await page.evaluate(() => {
     const b = document.createElement('button'); b.className = 'activity-line shimmer status-link'; b.textContent = 'x'

@@ -40,37 +40,37 @@ test('autonomyPatch: high decides and allows everything; balanced auto-reviews w
 test('settings: the level derives decide/auto-review/modes; whole-object PUT-back keeps override off; a level change re-derives', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const g = ctx.settings.put({ autonomyOverride: false }) // makeCtx hand-sets decide=false for the other tests
+    const g = ctx.settings.put({ autonomyOverride: false }, 'owner') // makeCtx hand-sets decide=false for the other tests
     assert.equal(g.autonomy, 'high')
     assert.equal(g.autonomyOverride, false)
     assert.ok(SURFACES.every((s) => g.approvalModes[s] === 'always-allow'))
-    assert.equal(ctx.settings.put({ ...g }).autonomyOverride, false)
-    const c = ctx.settings.put({ ...g, autonomy: 'careful' })
+    assert.equal(ctx.settings.put({ ...g }, 'owner').autonomyOverride, false)
+    const c = ctx.settings.put({ ...g, autonomy: 'careful' }, 'owner')
     assert.equal(c.assistant.decide, false)
     assert.equal(c.autoReview.isEnabled, false)
     assert.equal(c.approvalModes.host_read, 'needs-approval')
     assert.equal(c.autonomyOverride, false)
     assert.deepEqual(c.assistant.danger, [...DANGER_IDS]) // the danger list survives
-    const h = ctx.settings.put({ autonomy: 'high' })
+    const h = ctx.settings.put({ autonomy: 'high' }, 'owner')
     assert.equal(h.assistant.decide, true)
     assert.equal(h.autoReview.isEnabled, true)
-    assert.throws(() => ctx.settings.put({ autonomy: 'wild' }), /autonomy/)
+    assert.throws(() => ctx.settings.put({ autonomy: 'wild' }, 'owner'), /autonomy/)
   } finally { cleanup() }
 })
 
 test('settings: an explicit differing value turns the override on and is honored; override off re-derives', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ autonomyOverride: false })
-    const o = ctx.settings.put({ assistant: { decide: false } })
+    ctx.settings.put({ autonomyOverride: false }, 'owner')
+    const o = ctx.settings.put({ assistant: { decide: false } }, 'owner')
     assert.equal(o.autonomyOverride, true)
     assert.equal(o.assistant.decide, false)
-    assert.equal(ctx.settings.put({ approvalModes: { outbound: 'needs-approval' } }).approvalModes.outbound, 'needs-approval')
-    assert.equal(ctx.settings.put({ ...ctx.settings.get() }).assistant.decide, false) // PUT-back keeps the hand-set value
-    const off = ctx.settings.put({ autonomyOverride: false })
+    assert.equal(ctx.settings.put({ approvalModes: { outbound: 'needs-approval' } }, 'owner').approvalModes.outbound, 'needs-approval')
+    assert.equal(ctx.settings.put({ ...ctx.settings.get() }, 'owner').assistant.decide, false) // PUT-back keeps the hand-set value
+    const off = ctx.settings.put({ autonomyOverride: false }, 'owner')
     assert.equal(off.assistant.decide, true)
     assert.equal(off.approvalModes.outbound, 'always-allow')
-    assert.equal(ctx.settings.put({ autoReview: { isEnabled: false } }).autonomyOverride, true)
+    assert.equal(ctx.settings.put({ autoReview: { isEnabled: false } }, 'owner').autonomyOverride, true)
   } finally { cleanup() }
 })
 
@@ -97,6 +97,22 @@ test('settings migration: matching stays derived; stale defaults rise to high; c
     const f = run({ autonomy: 'high', approvalModes: DEFAULT_APPROVAL_MODES }) // stored high + untouched defaults: derived, not frozen
     assert.equal(f.autonomyOverride, false)
     assert.equal(f.autonomy, 'high')
+  } finally { cleanup() }
+})
+
+test('settings migration: every missing, null or unknown legacy autonomy value becomes the default scale step', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const run = (autonomy: unknown) => {
+    kvSet(ctx.db, 'settings', JSON.stringify({ autonomy }))
+    ctx.db.prepare("DELETE FROM settings WHERE key='settings_autonomy_source_migrated'").run()
+    return new SettingsStore(ctx.db).get()
+  }
+  try {
+    for (const autonomy of [undefined, null, 'unknown', false, 1, {}]) {
+      const got = run(autonomy)
+      assert.equal(got.autonomy, 'high')
+      assert.equal(got.autonomyOverride, false)
+    }
   } finally { cleanup() }
 })
 
@@ -219,13 +235,13 @@ test('replay: ask_owner cards from the audit window', () => {
 test('override off: the level forces exactly decide/auto-review/modes (the UI disables those); danger list and rules stay editable', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const g = ctx.settings.put({ autonomyOverride: false })
+    const g = ctx.settings.put({ autonomyOverride: false }, 'owner')
     // what autonomyPatch derives is what Settings > Autonomy greys out: assistant.decide, autoReview.isEnabled, approvalModes
     assert.deepEqual(Object.keys(autonomyPatch('high')).sort(), ['approvalModes', 'assistant', 'autoReview', 'autonomy'])
     assert.deepEqual(Object.keys(autonomyPatch('high').assistant), ['decide'])
     assert.deepEqual(Object.keys(autonomyPatch('high').autoReview), ['isEnabled'])
     const danger = g.assistant.danger.slice(1)
-    const e = ctx.settings.put({ assistant: { ...g.assistant, danger }, autoReview: { ...g.autoReview, allowInstructions: ['a'], blockInstructions: ['b'] } })
+    const e = ctx.settings.put({ assistant: { ...g.assistant, danger }, autoReview: { ...g.autoReview, allowInstructions: ['a'], blockInstructions: ['b'] } }, 'owner')
     assert.equal(e.autonomyOverride, false)
     assert.deepEqual(e.assistant.danger, danger)
     assert.deepEqual([e.autoReview.allowInstructions, e.autoReview.blockInstructions], [['a'], ['b']])
@@ -264,3 +280,18 @@ test('skipFloor: everyday words are no floor; payments are found past 4000 chars
 })
 
 // ---- E1: destructive calls card at High (decide on, Skip off); Skip waives; read-only runs ----
+
+test('settings migration: Bot replies are bubbles again; stored off/auto restore once, then off sticks', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const run = (raw: object) => { kvSet(ctx.db, 'settings', JSON.stringify(raw)); ctx.db.prepare("DELETE FROM settings WHERE key IN ('settings_bubbles_prose_migrated','settings_bubbles_restored_migrated')").run(); new SettingsStore(ctx.db); return JSON.parse(kvGet(ctx.db, 'settings')!) }
+  try {
+    assert.equal(run({ messageBubbles: 'auto' }).messageBubbles, 'on') // old default: prose step, then restored
+    assert.equal(run({ messageBubbles: 'off' }).messageBubbles, 'on') // #737's flip left no marker
+    assert.equal(run({ messageBubbles: 'on' }).messageBubbles, 'on')
+    assert.equal(run({ model: 'x' }).messageBubbles, undefined) // never set: the default applies
+    assert.equal(ctx.settings.get().messageBubbles, 'on')
+    kvSet(ctx.db, 'settings', JSON.stringify({ messageBubbles: 'off' })) // chosen after the restore: stays
+    new SettingsStore(ctx.db)
+    assert.equal(JSON.parse(kvGet(ctx.db, 'settings')!).messageBubbles, 'off')
+  } finally { cleanup() }
+})

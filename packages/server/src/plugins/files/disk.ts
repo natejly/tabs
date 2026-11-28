@@ -312,7 +312,7 @@ export class FileStore {
   /** A file changing owner (a section's files moving to a Bot): content and history go along, the old copy goes. Returns the new entry. */
   private relocate(from: Owner, to: Owner, e: Entry): Entry {
     let rel = e.path
-    if (to.fold.has(foldKey(rel))) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
+    while (to.fold.has(foldKey(rel))) rel = rel.replace(/(\.[^./]+)?$/, ' (moved)$1')
     const src = e.blobId ? undefined : this.fastAbs(from, e.path)
     if (src) {
       const dest = resolveIn(to.files, rel, true).abs
@@ -339,6 +339,23 @@ export class FileStore {
     const f = this.get(id)
     if (!f) throw new Error('No such file')
     return this.put({ ...f, path: cleanRel(to), name: baseName(cleanRel(to)) })
+  }
+  /** Remove a folder's empty folders, deepest first, once its files are gone (Trash). Never follows a link; a folder that still holds anything stays. */
+  pruneFolder(ref: OwnerRef, rel: string): void {
+    const o = this.peek(ref)
+    if (!o) return
+    const top = resolveIn(o.files, `${cleanRel(rel)}/x`, false).abs
+    const walk = (dir: string, depth: number) => {
+      let ds: fs.Dirent[] = []
+      try { ds = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+      if (depth < 9) for (const d of ds) if (d.isDirectory() && !d.isSymbolicLink()) walk(path.join(dir, d.name), depth + 1)
+      try { fs.rmdirSync(dir) } catch { /* not empty */ }
+    }
+    const dir = path.dirname(top)
+    if (!fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return // its last file already took it along
+    assertUnder(o.files, dir)
+    walk(dir, 0)
+    rmEmptyDirs(o.files, path.dirname(dir))
   }
   makeFolder(ref: OwnerRef, rel: string): string {
     const o = this.owner(ref)
@@ -639,8 +656,11 @@ export class FileStore {
   adopted?: (ref: OwnerRef, changes: Change[]) => void
   /** A tainted turn just ended: for the next `ms`, files that appear without a running turn are attributed to it (a process it left in the box). */
   noteTaint(ref: OwnerRef, source: string, ms = TAINT_WINDOW_MS): void { const o = this.peek(ref); if (o) o.tainted = { source, until: Date.now() + ms } }
+  /** A source a plugin vouches the Bot's folder is exposed to beyond the turn window (the box's own disk can hold untrusted bytes for as long as it lives): files that appear with no turn to blame carry it. */
+  ambient?: (ref: OwnerRef) => string | undefined
   /** Reconcile every owner (boot, and the safety net if watching is unavailable). */
-  reconcileAll(by: By = {}): Change[] { return this.all().flatMap((o) => this.reconcile(o.ref, by)) }
+  reconcileAll(by: By = {}): Change[] { return this.all().flatMap((o) => this.reconcile(o.ref, by.source ? by : this.viaAmbient(o.ref, by))) }
+  private viaAmbient(ref: OwnerRef, by: By): By { const source = this.ambient?.(ref); return source ? { author: 'bot', source } : by }
 
   // ---- watching ----
   private watching?: (o: Owner) => void
@@ -664,7 +684,7 @@ export class FileStore {
         if (busy(this.ctx, ow) && now - ow.since < maxHold) return arm(ow)
         const unattributed = busy(this.ctx, ow)
         ow.since = 0
-        const by: By = unattributed ? { author: 'bot', source: UNKNOWN_SOURCE } : ow.tainted && now < ow.tainted.until ? { author: 'bot', source: ow.tainted.source } : {}
+        const by: By = unattributed ? { author: 'bot', source: UNKNOWN_SOURCE } : ow.tainted && now < ow.tainted.until ? { author: 'bot', source: ow.tainted.source } : this.viaAmbient(ow.ref, {})
         try { this.reconcile(ow.ref, by) } catch (e) { log.warn('files', '[files] watch reconcile failed:', { extra: (e as Error).message }) }
       }, held ? 1000 : Math.max(0, Math.min(debounce, ow.since + maxWait - now)))
       ow.timer.unref()

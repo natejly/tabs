@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ProviderInfo } from '@boathouse/protocol'
-import { QUICK_CHECK_MODELS } from '@boathouse/protocol'
-import { groupModels, groupQuick } from '../renderer/src/components/ModelSelect'
+import { groupModels, modelName, modelOptions } from '../renderer/src/components/ModelSelect'
+import { pickerState } from '../renderer/src/components/ModelPicker'
 import { shownError } from '../renderer/src/lib/visibility'
 
 const row = (id: string, pays?: 'plan' | 'key' | 'local', price?: string) => ({ id, label: id.split(':')[1]!, ...(pays ? { pays } : {}), ...(price ? { price } : {}) })
@@ -23,24 +23,29 @@ test('one picker, three groups, a model on both lists once under the plan', () =
   assert.deepEqual(groups[2]!.options.map((o) => o.tag), ['On this Mac'])
   assert.equal(groupModels([provider('local', false, [row('local:qwen', 'local')])]).length, 0)
 })
-
-test('quick checks use the same groups and do not repeat a plan model under the key', () => {
-  const groups = groupQuick(QUICK_CHECK_MODELS, new Set(['openai:gpt-6-luna']), false)
-  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'API key (pay per use)', 'On this Mac (free)'])
-  assert.deepEqual(groups[0]!.options.map((o) => o.id), ['openai:gpt-6-luna'])
-  assert.deepEqual(groups[1]!.options.map((o) => o.id), ['decisions:gpt-6-luna'])
-  assert.equal(groups[2]!.options.every((o) => o.disabled && o.reason === 'Not running'), true)
+test('plan-limit errors keep their wording', () => {
   const stopped = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
   assert.equal(shownError(stopped, false), stopped)
   assert.equal(shownError('Using your API key, ChatGPT plan limit reached', false), 'Using your API key, ChatGPT plan limit reached')
 })
 
-test('models a key would unlock are a last group of disabled rows with the reason; usable groups are unchanged', () => {
+test('locked models never appear in groupModels, and the picker state reports empty / not connected', () => {
   const locked = (id: string, why: string) => ({ ...row(id), unavailable: why })
-  const groups = groupModels([
-    { ...provider('openai', false, [row('openai:gpt-5', 'plan')]), unavailable: [locked('openai:gpt-5', 'Needs an OpenAI API key'), locked('openai:gpt-6', 'Needs an OpenAI API key')] },
-    { ...provider('anthropic', false, []), unavailable: [locked('anthropic:claude-sonnet', 'Needs an Anthropic API key')] },
-  ])
-  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'Needs an API key'])
-  assert.deepEqual(groups[1]!.options.map((o) => [o.id, o.disabled, o.reason]), [['openai:gpt-6', true, 'Needs an OpenAI API key'], ['anthropic:claude-sonnet', true, 'Needs an Anthropic API key']])
+  const list: ProviderInfo[] = [
+    { ...provider('openai', false, []), unavailable: [locked('openai:gpt-6', 'Needs an OpenAI API key')] },
+    { ...provider('claude-cli', false, []), unavailable: [locked('claude-cli:sonnet', 'Not signed in')] },
+  ]
+  const groups = groupModels(list)
+  assert.deepEqual(groups, [])
+  const st = pickerState('openai:gpt-6', [{ id: '', label: 'Use default' }], groups, (id) => (id === 'openai:gpt-6' ? 'GPT 6' : undefined))
+  assert.deepEqual(st, { known: false, empty: true, currentLabel: 'GPT 6 (not connected)' })
+  assert.equal(pickerState('x:y', [], groups).currentLabel, 'x:y (not connected)')
+  const ok = groupModels([provider('anthropic', true, [row('anthropic:claude-sonnet', 'key')])])
+  assert.deepEqual(pickerState('anthropic:claude-sonnet', [], ok), { known: true, empty: false, currentLabel: undefined })
+  assert.equal(pickerState('v', [{ id: 'v', label: 'V' }]).empty, false) // no groups: not a model picker
+})
+
+test('a plan-only OpenAI provider still lists its plan models', () => {
+  const ids = modelOptions([provider('openai', false, [row('openai:gpt-5', 'plan')])]).map((o) => o.id)
+  assert.deepEqual(ids, ['openai:gpt-5'])
 })

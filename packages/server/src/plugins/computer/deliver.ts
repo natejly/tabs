@@ -3,9 +3,9 @@ import { boxPath, COPY_CALL_MAX, PrivatePathError } from './docker.js'
 import { zipBuilder } from '../../uploads/zip.js'
 import type { TurnState, ToolDef } from '../../tools/types.js'
 import { S, str } from '../../tools/types.js'
-import { adoptDelivered, storeDelivered } from '../files/deliver.js'
+import { adoptDelivered, deliveredFile, postDelivered, storeDelivered } from '../files/deliver.js'
 import { BOX_FILES } from '../files/paths.js'
-import type { DeliveredData } from './widgets.js'
+import type { DeliveredData } from '../files/widgets.js'
 
 export const MAX_PATHS = 50, MAX_FOLDER_FILES = 2000, LOOSE_FOLDER_FILES = 10
 
@@ -100,7 +100,7 @@ export const deliverTool: ToolDef = {
     const keep = async (name: string, data: Buffer, from: string[]) => {
       try {
         const row = await storeDelivered(ctx, t.agent.id, name, data, { source })
-        stored.push({ id: row.id, name: row.name, size: data.length, kind: row.kind, version: row.version })
+        stored.push(deliveredFile(row, data.length))
         const seen = done.get(c.turn) ?? new Set<string>()
         from.forEach((p) => seen.add(p))
         done.set(c.turn, seen)
@@ -112,7 +112,7 @@ export const deliverTool: ToolDef = {
     const adopt = async (p: string) => {
       try {
         const row = await adoptDelivered(ctx, t.agent.id, p.slice(BOX_FILES.length + 1), { source })
-        stored.push({ id: row.id, name: row.name, size: row.size ?? 0, kind: row.kind, version: row.version })
+        stored.push(deliveredFile(row, row.size ?? 0))
         const seen = done.get(c.turn) ?? new Set<string>()
         seen.add(p)
         done.set(c.turn, seen)
@@ -150,7 +150,7 @@ export const deliverTool: ToolDef = {
     if (!stored.length) throw new Error(`Could not deliver: ${problems.join('; ')}`)
     ctx.audit.log('deliver', t.agent.id, { files: stored.map((f) => ({ name: f.name, size: f.size })), ...(source ? { source } : {}) })
     const note = typeof i.note === 'string' ? i.note.slice(0, 500) : undefined
-    c.widget('computer.delivered', { files: stored, ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) }, `Delivered: ${stored.map((f) => f.name).join(', ')}`)
+    postDelivered(c, stored, { ...(zip ? { zipped: true } : {}), ...(note ? { note } : {}) })
     return [`Delivered to the owner: ${stored.map((f) => `${f.name} (${kb(f.size)})`).join(', ')}. They are in your Bot files.`, ...problems.map((p) => `Not delivered: ${p}`)].join('\n')
   },
 }

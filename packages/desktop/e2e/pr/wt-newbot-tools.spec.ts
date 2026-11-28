@@ -6,7 +6,7 @@ const out = shotPath('settings3-qa', 'after')
 
 /** t324: a new Bot's recommended tools are pre-checked for review, and the reviewed set is what it gets. */
 test('new bot: recommended tools are pre-checked and can be changed before Create', async ({ page, env }) => {
-  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
   await page.getByRole('option', { name: 'New bot', exact: true }).click()
   const dlg = page.getByRole('dialog')
   await dlg.locator('textarea').fill('Keep my inbox tidy and manage my calendar')

@@ -22,7 +22,7 @@ test('snapshot golden: params and system blocks per model provider', async () =>
   try {
     const out: Record<string, unknown> = {}
     for (const [name, model] of Object.entries(MODELS)) {
-      ctx.settings.put({ model })
+      ctx.settings.put({ model }, 'owner')
       const agent = ctx.agents.update(ctx.agents.ensureMain().id, { name: 'Golden', emoji: '🤖', instructions: 'Be golden.', plugins: LEGACY_PLUGINS })
       const snap = buildSnapshot(ctx, agent, { provider: providerOf(model) })
       out[name] = { params: snap.params, system: (await buildSystem(ctx, agent, snap)).map((b) => b.text) }

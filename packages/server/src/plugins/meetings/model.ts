@@ -1,11 +1,10 @@
 import type { Ctx } from '../../ctx.js'
 import { NO_DASHES } from '../../prompt.js'
-import { notesModel } from './prefs.js'
 
 const SCHEMA = { type: 'object', properties: { markdown: { type: 'string' } }, required: ['markdown'], additionalProperties: false }
 
 /** One structured model call returning markdown. */
-export async function askMarkdown(ctx: Ctx, agentId: string, system: string, user: string, model = notesModel(ctx)): Promise<string> {
+export async function askMarkdown(ctx: Ctx, agentId: string, system: string, user: string, model = ctx.settings.lowModel(ctx.agents.get(agentId))): Promise<string> {
   let r: { markdown?: unknown }
   try {
     r = (await ctx.claude.review({ model, system: `${system}\n\n${NO_DASHES}`, user, schema: SCHEMA, agentId, source: 'meetings' })) as { markdown?: unknown }

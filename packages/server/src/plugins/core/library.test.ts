@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { BotFile, LibraryItem, LibraryPage } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
+import { mergeLibrary } from '../../library.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { targetOf } from '../../toolpipeline.js'
 import { storeDelivered } from '../files/deliver.js'
@@ -50,6 +51,39 @@ test('library hook: items from files, docs, canvases and Google merge newest fir
     assert.equal(page.items.length, 2); assert.equal(page.total, all.length)
     assert.ok(!('text' in page.items[0]!))
     assert.equal((await s.app.request('/api/library', { headers: {} })).status, 401)
+  } finally { s.cleanup() }
+})
+test('library: per-category counts follow the Bot and search scope; category filters the page, not the counts', async () => {
+  const s = setup()
+  try {
+    const a = s.main.id
+    createFile(s.ctx, a, 'plan.md', '# Plan\nbuy oranges', 'owner')
+    createFile(s.ctx, a, 'oranges.csv', 'a,b', 'owner')
+    await storeDelivered(s.ctx, a, 'tool.py', Buffer.from('print(1)'))
+    await storeDelivered(s.ctx, a, 'chart.png', Buffer.from('\x89PNG\r\n\x1a\nxxxx'))
+    s.ctx.store('documents').put({ id: 'd1', title: 'Quarterly report', format: 'markdown', content: 'revenue', createdAt: 1, updatedAt: 5 })
+    const all = await s.lib()
+    assert.deepEqual(all.counts, { all: 5, images: 1, documents: 2, code: 1, spreadsheets: 1, media: 0, other: 0 })
+    const docs = await s.lib('?category=documents')
+    assert.deepEqual(docs.items.map((i) => i.title).sort(), ['Quarterly report', 'plan.md'])
+    assert.equal(docs.total, 2); assert.equal(docs.counts!.all, 5) // chips keep their counts while one is selected
+    assert.equal((await s.lib('?category=nope')).total, 5) // unknown category = no filter
+    const q = await s.lib('?q=oranges')
+    assert.deepEqual(q.counts, { all: 2, images: 0, documents: 1, code: 0, spreadsheets: 1, media: 0, other: 0 })
+    assert.equal((await s.lib(`?agentId=${a}`)).counts!.all, 4) // the doc has no Bot
+    assert.equal((await s.lib('?agentId=nobody')).total, 0)
+  } finally { s.cleanup() }
+})
+test('library: items whose Bot was deleted are counted and filterable with deleted=1', () => {
+  const s = setup()
+  try {
+    createFile(s.ctx, s.main.id, 'live.md', 'x', 'owner')
+    s.ctx.store('canvases').put({ id: 'c9', agentId: 'ghost', title: 'Orphan', version: 1, html: '<p>x</p>', createdAt: 1, updatedAt: 6 })
+    const page = mergeLibrary(s.ctx, { deleted: true })
+    assert.deepEqual(page.items.map((i) => i.title), ['Orphan'])
+    assert.equal(page.deleted, 1)
+    assert.equal(mergeLibrary(s.ctx, {}).deleted, 1)
+    assert.equal(mergeLibrary(s.ctx, { agentId: s.main.id }).deleted, 1) // the group's count ignores the Bot filter
   } finally { s.cleanup() }
 })
 test('library: a legacy file row (no author) is inferred; a sourced file never exposes its text to search', async () => {

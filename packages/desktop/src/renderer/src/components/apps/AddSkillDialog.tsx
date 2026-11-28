@@ -1,7 +1,7 @@
 import type { SkillCandidate } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
-import { Banner, Field, Modal, Segmented, Spinner } from '../../ui'
+import { Banner, Field, Modal, Segmented, Spinner, Button, Checkbox } from '../../ui'
 
 /** Two ways in: a folder (native picker on desktop) or skills already in Claude Code. Nothing is enabled for any Bot on install. */
 export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onInstalled(): void }) {
@@ -26,26 +26,23 @@ export function AddSkillDialog({ onClose, onInstalled }: { onClose(): void; onIn
   return (
     <Modal title="Add skill" onClose={onClose} footer={
       <>
-        <button className="btn" onClick={onClose}>Cancel</button>
+        <Button onClick={onClose}>Cancel</Button>
         {tab === 'folder'
-          ? <button className="btn primary" disabled={busy || !path.trim()} aria-busy={busy} onClick={() => run(() => api.installSkill(path.trim()))}>Install</button>
-          : <button className="btn primary" disabled={busy || !picked.size} aria-busy={busy} onClick={() => run(() => api.importClaudeSkills([...picked]))}>Install {picked.size || ''}</button>}
+          ? <Button disabled={busy || !path.trim()} loading={busy} onClick={() => run(() => api.installSkill(path.trim()))} variant="primary">Install</Button>
+          : <Button disabled={busy || !picked.size} loading={busy} onClick={() => run(() => api.importClaudeSkills([...picked]))} variant="primary">Install {picked.size || ''}</Button>}
       </>
     }>
       <Segmented label="Source" value={tab} onChange={setTab} options={[{ value: 'folder', label: 'From folder' }, { value: 'claude', label: 'From Claude Code' }]} />
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
       {tab === 'folder' ? (
         <Field label="Skill folder (contains SKILL.md)">
-          {(id) => <div className="row gap"><input id={id} className="input grow" placeholder="/Users/you/skills/my-skill" value={path} onChange={(e) => setPath(e.target.value)} /><button className="btn" onClick={() => void pick()}>Choose…</button></div>}
+          {(id) => <div className="row gap"><input id={id} className="input grow" placeholder="/Users/you/skills/my-skill" value={path} onChange={(e) => setPath(e.target.value)} /><Button onClick={() => void pick()}>Choose…</Button></div>}
         </Field>
       ) : cands === null ? <Spinner label="Looking…" /> : cands.length === 0 ? <p className="hint">No skills found in ~/.claude/skills.</p> : (
         <ul className="list">
           {cands.map((c) => (
             <li key={c.name}>
-              <label className="check grow">
-                <input type="checkbox" checked={picked.has(c.name)} disabled={!c.valid || c.installed} onChange={() => toggle(c.name)} />
-                <span className="stack"><span>{c.name}{c.installed && <span className="hint"> · installed</span>}</span><span className="hint app-desc">{c.valid ? c.description : c.reason}</span></span>
-              </label>
+              <Checkbox disabled={!c.valid || c.installed} className="grow" checked={picked.has(c.name)} onChange={() => toggle(c.name)} label={<><span className="stack"><span>{c.name}{c.installed && <span className="hint"> · installed</span>}</span><span className="hint app-desc">{c.valid ? c.description : c.reason}</span></span></>} />
             </li>
           ))}
         </ul>

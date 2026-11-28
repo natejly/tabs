@@ -2,13 +2,15 @@ import type { UpcomingMeeting } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
+import { stageDispatch, stageGet } from '../../lib/stage'
+import { tabKey } from '../../lib/panel'
 import { emit, on as bus_on } from '../../lib/bus'
 import { isMock } from '../../lib/mock'
 import { MOCK_MEETING, MOCK_SEGMENTS } from './lib/mock'
 import { prefs } from './lib/prefs'
 import { recorder, setOverlayVisible } from './lib/recorder'
 import { bannerText, pollUpcoming, POLL_MS } from './lib/upcoming'
-import { Banner } from '../../ui'
+import { Banner, Button } from '../../ui'
 import { useRecorder } from './hooks'
 import { StartMeetingDialog } from './StartMeetingDialog'
 
@@ -16,15 +18,15 @@ const dismissed = new Set<string>() // for this app session; dismissing starts n
 
 /** Mounted once in the shell: gives the recorder its pane hooks, polls the calendar suggestion, shows the Start dialog. */
 export function MeetingHost() {
-  const { openBeside, panelDispatch, agents } = useApp()
+  const { openBeside, agents } = useApp()
   const r = useRecorder()
   const [pick, setPick] = useState<UpcomingMeeting | null>(null)
   const idle = r.phase === 'idle'
 
   useEffect(() => recorder.attach({
     openBeside,
-    closeTab: (key) => { for (const a of agents) panelDispatch(a.id, { t: 'close', id: key }) },
-  }), [openBeside, panelDispatch, agents])
+    closeTab: (key) => { for (const i of stageGet().items) if (i.item && tabKey(i.item) === key) stageDispatch({ t: 'close', id: i.id }) },
+  }), [openBeside])
 
   // The assist overlay's visibility drives the recorder's fast chunking.
   useEffect(() => {
@@ -54,6 +56,11 @@ export function MeetingHost() {
     return () => { live = false; clearInterval(t) }
   }, [idle])
 
+  // e2e only (the fixture sets this marker): lets a spec start a meeting without the dialog's device pickers.
+  useEffect(() => {
+    try { if (localStorage.getItem('__e2e_test')) (window as unknown as { __recorder?: unknown }).__recorder = recorder } catch { /* no storage */ }
+  }, [])
+
   // #mock only: canned states for screenshots.
   useEffect(() => {
     if (!isMock()) return
@@ -74,7 +81,7 @@ export function MeetingHost() {
       {pick && idle && !r.dialog && (
         <Banner onDismiss={() => { dismissed.add(pick.id); setPick(null) }}>
           {bannerText(pick, Date.now())}{' '}
-          <button className="btn sm primary" onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }}>Take notes</button>
+          <Button onClick={() => { dismissed.add(pick.id); setPick(null); recorder.openDialog({ title: pick.title, calendarEventId: pick.id, attendees: pick.attendees }) }} variant="primary" size="sm">Take notes</Button>
         </Banner>
       )}
       {r.dialog && <StartMeetingDialog init={r.dialog} />}

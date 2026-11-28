@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, cpSync, existsSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DECK_FILES, findJunk, keepFile } from './bundle-clean.mjs'
+import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
 
 const mk = () => {
   const d = mkdtempSync(join(tmpdir(), 'bc-'))
@@ -31,11 +31,12 @@ test('findJunk finds pycache/pyc; empty after a filtered copy', () => {
   } finally { rmSync(d, { recursive: true }); rmSync(out, { recursive: true }) }
 })
 
-test('package.mjs stages every deck runtime file, and each exists in the source tree', () => {
-  const src = join(import.meta.dirname, '../packages/server/src/deck')
-  for (const f of DECK_FILES) assert.ok(existsSync(join(src, f)), f)
-  assert.ok(['render.py', 'grid.py', 'check.py'].every((f) => existsSync(join(src, 'py', f))))
+test('package.mjs stages every sandbox runtime file and the deck scripts, and each exists in the source tree', () => {
+  const src = join(import.meta.dirname, '../packages/server/src')
+  for (const f of SANDBOX_FILES) assert.ok(existsSync(join(src, 'sandbox', f)), f)
+  assert.ok(['render.py', 'grid.py', 'check.py'].every((f) => existsSync(join(src, 'plugins/genui/deck/py', f))))
   const pkg = readFileSync(join(import.meta.dirname, 'package.mjs'), 'utf8')
-  assert.match(pkg, /for \(const f of DECK_FILES\) cpSync\(resolve\(root, 'packages\/server\/src\/deck', f\), `\$\{stage\}\/deck\/\$\{f\}`/)
+  assert.match(pkg, /for \(const f of SANDBOX_FILES\) cpSync\(resolve\(root, 'packages\/server\/src\/sandbox', f\), `\$\{stage\}\/sandbox\/\$\{f\}`/)
+  assert.match(pkg, /cpSync\(resolve\(root, 'packages\/server\/src\/plugins\/deck\/py'\), `\$\{stage\}\/deck\/py`/)
   assert.ok(keepFile('/x/py/render.py'), 'filter keeps the vendored scripts')
 })

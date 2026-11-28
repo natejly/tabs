@@ -10,7 +10,7 @@ Tiles use two springs. Durations are the time to arrive, the same way Apple desc
 | `--dur-hover` | `160ms` | Hover lift and the close button's color. |
 | `--dur-2` | `200ms` | Drag-preview position. Short so it keeps up with the pointer. |
 | `--dur-1` | `120ms` | Preview fade. |
-| `--lift` | `-2px` | Tile and minimized-chip hover. |
+| `--lift` | `-2px` | Tile hover. |
 
 Layout changes go through `withMotion` (`packages/desktop/src/renderer/src/lib/motion.ts`). That calls the View Transitions API, which is the platform version of a Framer Motion `layout` / `layoutId` animation: the tile's `view-transition-name` is stable, so the same tile springs when it moves, grows, shrinks, or becomes a chip. The rest of the window is not cross-faded. The drag ghost is `.tile-drop-preview` (dashed accent, half of the hovered edge). The tile under the pointer gets `.drop-target`.
 

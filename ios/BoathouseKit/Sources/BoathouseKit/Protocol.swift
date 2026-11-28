@@ -260,11 +260,13 @@ public struct WidgetBody: Codable, Equatable, Hashable, Sendable {
     public var card: JSONValue?
 }
 public struct ErrorBody: Codable, Equatable, Hashable, Sendable { public var message: String; public var code: String? }
-public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String }
+/// `fresh`: the Start fresh divider. The Bot's context begins after it; history above stays.
+public struct NoticeBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var fresh: Bool? }
 public struct EventLineOpen: Codable, Equatable, Hashable, Sendable { public var kind: String; public var id: String? }
 public struct EventLineBody: Codable, Equatable, Hashable, Sendable { public var text: String; public var open: EventLineOpen?; public var items: [String]? }
 public struct DigestBody: Codable, Equatable, Hashable, Sendable { public var items: [DigestItem] }
 public struct PlanBody: Codable, Equatable, Hashable, Sendable { public var todos: [PlanItem] }
+public struct CrewEventBody: Codable, Equatable, Hashable, Sendable { public var type: String; public var botId: String; public var text: String }
 public struct SuggestionBody: Codable, Equatable, Hashable, Sendable {
     public var suggestionId: String
     public var suggestionKind: String?
@@ -295,6 +297,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
     case notice(NoticeBody)
     case digest(DigestBody)
     case plan(PlanBody)
+    case crewEvent(CrewEventBody)
     case suggestion(SuggestionBody)
     /// A kind this build does not know, or a known kind whose fields did not decode. Never an error.
     case unknown(kind: String)
@@ -320,6 +323,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .notice: return "notice"
         case .digest: return "digest"
         case .plan: return "plan"
+        case .crewEvent: return "crew_event"
         case .suggestion: return "suggestion"
         case .unknown(let k): return k
         }
@@ -346,6 +350,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
             case "notice": self = .notice(try NoticeBody(from: decoder))
             case "digest": self = .digest(try DigestBody(from: decoder))
             case "plan": self = .plan(try PlanBody(from: decoder))
+            case "crew_event": self = .crewEvent(try CrewEventBody(from: decoder))
             case "suggestion": self = .suggestion(try SuggestionBody(from: decoder))
             default: self = .unknown(kind: kind)
             }
@@ -375,6 +380,7 @@ public enum EntryBody: Codable, Equatable, Hashable, Sendable {
         case .notice(let b): try b.encode(to: encoder)
         case .digest(let b): try b.encode(to: encoder)
         case .plan(let b): try b.encode(to: encoder)
+        case .crewEvent(let b): try b.encode(to: encoder)
         case .suggestion(let b): try b.encode(to: encoder)
         case .unknown: break
         }
@@ -442,13 +448,13 @@ public enum AgentStatus: String, Codable, Equatable, Hashable, Sendable {
         let raw = (try? decoder.singleValueContainer().decode(String.self)) ?? "idle"
         self = AgentStatus(rawValue: raw) ?? .idle
     }
-    /// The rowing call shown in the header (lib/bean.ts `CALLS`).
+    /// The status word shown in the header (lib/bean.ts `CALLS`).
     public var call: String {
         switch self {
-        case .idle: return "Easy oar"
-        case .thinking: return "Coming forward"
-        case .working: return "Drive"
-        case .waiting: return "Hold water"
+        case .idle: return "Ready"
+        case .thinking: return "Thinking"
+        case .working: return "Working"
+        case .waiting: return "Needs you"
         }
     }
 }
@@ -492,7 +498,6 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var proactivity: Proactivity?
     public var plugins: [String]?
     public var skills: [String]?
-    public var homeCrewId: String?
     public var lastActiveAt: Double?
     public var archived: Bool?
     public var pauseBotMessages: Bool?
@@ -513,13 +518,15 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var skipPermissions: Bool?
     /// Auto mode: a classifier allows, asks or denies each gated call; floors (sends, payments, force-push, secrets, deletes) always ask.
     public var autoMode: Bool?
+    /// This chat's permission step as an autonomy level ("careful" / "balanced" / "high"); overrides the global level for this chat. Cleared by a new chat.
+    public var autonomy: String?
     /// Tools the Bot may use without asking (set by "Always allow" on an approval card).
     public var allowTools: [String]?
 
     private enum CodingKeys: String, CodingKey {
-        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode
+        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode, autonomy
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
-        case homeCrewId, lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
+        case lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -536,7 +543,6 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         proactivity = try? c.decodeIfPresent(Proactivity.self, forKey: .proactivity)
         plugins = try c.decodeIfPresent([String].self, forKey: .plugins)
         skills = try c.decodeIfPresent([String].self, forKey: .skills)
-        homeCrewId = try c.decodeIfPresent(String.self, forKey: .homeCrewId)
         lastActiveAt = try c.decodeIfPresent(Double.self, forKey: .lastActiveAt)
         archived = try c.decodeIfPresent(Bool.self, forKey: .archived)
         pauseBotMessages = try c.decodeIfPresent(Bool.self, forKey: .pauseBotMessages)
@@ -552,6 +558,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         planMode = try? c.decodeIfPresent(Bool.self, forKey: .planMode)
         skipPermissions = try? c.decodeIfPresent(Bool.self, forKey: .skipPermissions)
         autoMode = try? c.decodeIfPresent(Bool.self, forKey: .autoMode)
+        autonomy = try? c.decodeIfPresent(String.self, forKey: .autonomy)
         allowTools = try? c.decodeIfPresent([String].self, forKey: .allowTools)
     }
 }
@@ -575,9 +582,10 @@ public struct AgentPatch: Codable, Equatable, Sendable {
     public var planMode: Bool?
     public var skipPermissions: Bool?
     public var autoMode: Bool?
+    public var autonomy: String?
     public var allowTools: [String]?
-    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, autoMode: Bool? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
-        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions; self.autoMode = autoMode
+    public init(allowTools: [String]? = nil, planMode: Bool? = nil, skipPermissions: Bool? = nil, autoMode: Bool? = nil, autonomy: String? = nil, name: String? = nil, emoji: String? = nil, color: String? = nil, instructions: String? = nil, proactivity: Proactivity? = nil, hidden: Bool? = nil, markedUnread: Bool? = nil, archived: Bool? = nil, pauseBotMessages: Bool? = nil, role: String? = nil, roleBy: String? = nil, blade: String? = nil, avatar: AvatarSpec? = nil, avatarBy: String? = nil) {
+        self.allowTools = allowTools; self.blade = blade; self.avatar = avatar; self.avatarBy = avatarBy; self.planMode = planMode; self.skipPermissions = skipPermissions; self.autoMode = autoMode; self.autonomy = autonomy
         self.name = name; self.emoji = emoji; self.color = color; self.instructions = instructions; self.proactivity = proactivity
         self.hidden = hidden; self.markedUnread = markedUnread; self.archived = archived; self.pauseBotMessages = pauseBotMessages; self.role = role; self.roleBy = roleBy
     }
@@ -614,22 +622,40 @@ extension CrewLayout {
         if on { l.pins.append(id) }
         return l
     }
+
+    /// Reorder crews without changing the interleaved Bot order.
+    public func movingCrew(from offsets: IndexSet, to destination: Int, crewIds: [String]) -> CrewLayout {
+        let ids = Set(crewIds)
+        var crewOrder = order.filter(ids.contains)
+        let moved = offsets.compactMap { crewOrder.indices.contains($0) ? crewOrder[$0] : nil }
+        crewOrder.removeAll { moved.contains($0) }
+        let target = min(max(0, destination - offsets.filter { $0 < destination }.count), crewOrder.count)
+        crewOrder.insert(contentsOf: moved, at: target)
+        var next = crewOrder.makeIterator()
+        var layout = self
+        layout.order = order.map { ids.contains($0) ? next.next()! : $0 }
+        return layout
+    }
+}
+
+extension Crew {
+    public func orderedMembers(selected: Set<String>) -> [String] {
+        memberIds.filter(selected.contains) + selected.subtracting(memberIds).sorted()
+    }
 }
 
 public struct CrewLayout: Codable, Equatable, Hashable, Sendable {
     public var order: [String]
     public var pins: [String]
-    public var members: [String: [String]]
-    public init(order: [String] = [], pins: [String] = [], members: [String: [String]] = [:]) {
-        self.order = order; self.pins = pins; self.members = members
+    public init(order: [String] = [], pins: [String] = []) {
+        self.order = order; self.pins = pins
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([String].self, forKey: .order) ?? []
         pins = try c.decodeIfPresent([String].self, forKey: .pins) ?? []
-        members = try c.decodeIfPresent([String: [String]].self, forKey: .members) ?? [:]
     }
-    private enum CodingKeys: String, CodingKey { case order, pins, members }
+    private enum CodingKeys: String, CodingKey { case order, pins }
 }
 
 public struct CrewsState: Codable, Equatable, Sendable {
@@ -665,35 +691,7 @@ public struct BotExchange: Codable, Equatable, Hashable, Sendable, Identifiable 
     public var note: String?
 }
 
-// MARK: - Inbox, tasks, routines, library, usage (parity views decode these)
-
-public struct InboxAction: Codable, Equatable, Hashable, Sendable {
-    public var id: String; public var label: String; public var style: String?; public var input: [String: String]?
-    /// Home device only: the server refuses a paired device's click, so iOS hides it.
-    public var ownerOnly: Bool?
-    /// https link the client opens outside the app instead of calling the action.
-    public var url: String?
-    /// In-app `connect:` link (desktop-only); iOS hides the action.
-    public var navigate: String?
-}
-public struct InboxItem: Codable, Equatable, Hashable, Sendable, Identifiable {
-    public var id: String
-    public var pluginId: String?
-    public var agentId: String
-    public var crewId: String?
-    public var kind: String
-    public var title: String
-    public var summary: String
-    public var createdAt: Double
-    public var actionable: Bool
-    public var href: String?
-    public var actions: [InboxAction]?
-    public var read: Bool
-    public var archived: Bool
-}
-public struct InboxList: Codable, Equatable, Sendable { public var items: [InboxItem]; public var unread: Int }
-/// SSE `inbox` channel payload.
-public struct InboxEvent: Codable, Sendable { public var type: String; public var item: InboxItem?; public var id: String? }
+// MARK: - Tasks, routines, library, usage (parity views decode these)
 
 public struct TaskItem: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var id: String
@@ -761,6 +759,16 @@ public struct UsageResponse: Codable, Equatable, Sendable {
     public struct Today: Codable, Equatable, Sendable { public var total: Double; public var perBot: [String: Double] }
     public struct Budget: Codable, Equatable, Sendable { public var dailyUsdPerBot: Double; public var dailyUsdTotal: Double }
     public var rows: [UsageRow]; public var today: Today; public var budget: Budget
+}
+/// `GET /api/usage/range?range=today|7d|30d|month` (the fields the phone reads; `byBot` spend and the rest are ignored).
+public struct UsageRangeResponse: Codable, Equatable, Sendable {
+    public struct Bot: Codable, Equatable, Sendable { public var id: String; public var usd: Double; public var calls: Int }
+    public var range: String
+    public var total: Double
+    public var prevTotal: Double
+    public var calls: Int
+    public var bots: [Bot]
+    public var unpriced: Bool?
 }
 public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
     public var id: String; public var ts: Double; public var kind: String; public var agentId: String?; public var data: JSONValue?

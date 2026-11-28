@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { kindIcon, thumbMode } from '../lib/thumb'
+import { docCard, kindIcon, thumbMode } from '../lib/thumb'
 import { Icon } from './icons'
 
 const cache = new Map<string, string | null>() // object URL per type:id:version; null = the server has none
@@ -46,4 +46,24 @@ export function FileThumb({ preview, title, kind, id, type = 'file', version, la
       <small className="file-thumb-tag">{tag(type, kind, title)}</small>
     </span>
   )
+}
+
+const TEXTY = /\.(md|markdown|txt|csv|tsv|json|ya?ml|log|xml|html?|css|jsx?|tsx?|py|sh)$/i
+const excerptOf = (t: string) => t.split('\n').slice(0, 8).join('\n').slice(0, 400)
+
+/** The picture on a sent message's doc card: the server's page picture for images, PDFs and Office files; the first lines of text for md, csv, txt and code; nothing (the card drops to a chip row) when there is no preview to show. */
+export function AttachmentThumb({ id, name, kind }: { id: string; name: string; kind?: string }) {
+  const texty = TEXTY.test(name) || (!!kind && ['md', 'txt', 'csv', 'json', 'text'].includes(kind))
+  const [text, setText] = useState<string | undefined>(undefined)
+  useEffect(() => {
+    if (!texty) return
+    let dead = false
+    api.attachment(id).then((d) => { if (!dead) setText(excerptOf((d.text ?? '').trim())) }, () => { if (!dead) setText('') })
+    return () => { dead = true }
+  }, [id, texty])
+  if (texty) {
+    if (text === undefined) return <span className="file-thumb large" aria-hidden="true"><span className="skeleton file-thumb-wait" /></span>
+    return text ? <span className="file-thumb large doc-excerpt" aria-hidden="true"><code className={/\.(md|txt|markdown)$/i.test(name) ? 'prose' : ''}>{text}</code></span> : null
+  }
+  return docCard('attachment', name, kind).thumb ? <FileThumb large type="attachment" id={id} kind={kind} title={name} /> : null
 }

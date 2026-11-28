@@ -1,21 +1,18 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { useApp } from '../../context'
-import { asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
+import { afterMemoryAdd, memoryBytes, memoryOver, MEMORY_MAX, asViewLine, filterSummary, lineMatches, memoriesFromBody, memoryMeta, rangeLabel, summaryTree, treeFromBody, visibleConflicts, type MemoryViewLine, type SummaryBranch, type SummaryNode } from '../../lib/memoryView'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { rowShown } from '../../pages/settingRow'
 import { LocalFallbackHint, SearchModelStatus } from '../../components/LocalFallbacks'
-import { askConfirm, Field } from '../../ui'
+import { Field, Button, Checkbox } from '../../ui'
+import { deleteMemoryUndoable } from '../../lib/trashActions'
 
 /** Corrections are memories the Bot wrote when you corrected it. */
 const CORRECTION = 'Correction: '
 
-/** What each Bot remembers, and the notes shared by every Bot. */
-export function MemoryPage() {
-  const { agents, selected, devMode } = useApp()
-  const bots = agents.filter((a) => a.kind === 'bot')
-  const [id, setId] = useState('')
-  const botId = id || (selected?.kind === 'bot' ? selected.id : bots[0]?.id) || ''
+/** What one Bot remembers (the Bot editor's Memory tab), and the notes shared by every Bot. */
+export function MemoryPage({ botId }: { botId: string }) {
   const [q, setQ] = useState('')
   const [show, setShow] = useState<'all' | 'corrections'>('all')
   const [own, setOwn] = useState<MemoryViewLine[] | null>(null)
@@ -34,44 +31,91 @@ export function MemoryPage() {
   }, [botId])
   useEffect(() => { setOwn(null); setOwnTree(undefined); setSharedTree(undefined); setEdit(null); load() }, [load])
   const save = async () => {
-    if (!edit?.text.trim()) return
+    if (!edit?.text.trim() || memoryOver(edit.text)) return
     try { await api.updateMemory(edit.id, edit.text.trim()); setEdit(null); load() } catch (e) { setErr(e) }
   }
   const del = async (rowId: string) => {
-    if (!await askConfirm({ title: 'Delete memory?', body: 'Delete this memory?', confirmLabel: 'Delete', danger: true })) return
-    try { await api.deleteMemory(rowId); load() } catch (e) { setErr(e) }
+    const row = [...(own ?? []), ...shared].find((r) => r.id === rowId)
+    if (!row) return
+    try { await deleteMemoryUndoable(row, load) } catch (e) { setErr(e) }
   }
   const rows = [...(own ?? []), ...shared]
   const corr = show === 'corrections'
   return (
-    <Sec title="Memory">
+    <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      {bots.length === 0 ? <p className="hint">No Bots.</p> : (
+      {(
         <>
-          <Field setting="memory.bot" label="Bot">{(fid) => (
-            <select id={fid} value={botId} onChange={(e) => setId(e.target.value)}>
-              {bots.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-            </select>
-          )}</Field>
           <Field setting="memory.corrections" label="Show">{(fid) => (
             <>
               <select id={fid} value={show} onChange={(e) => setShow(e.target.value as 'all' | 'corrections')}>
                 <option value="all">All memories</option>
                 <option value="corrections">Corrections only</option>
               </select>
-              <span className="hint">Corrections are what this Bot picked up from you in chat. It applies them next time.</span>
+              {show === 'corrections' && <span className="hint">What this Bot picked up from you in chat. It applies them next time.</span>}
             </>
           )}</Field>
+          <AddMemory botId={botId} onAdded={load} onError={setErr} />
           <input data-setting="memory.search" className="input" type="search" placeholder="Search memories" aria-label="Search memories" value={q} onChange={(e) => setQ(e.target.value)} />
           <MemoryList setting="memory.this-bot" title={corr ? 'Corrections' : 'This Bot'} rows={corr && own ? own.filter((r) => r.text.startsWith(CORRECTION)) : own} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />
-          {!corr && <MemoryList setting="memory.shared" title="Shared" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
-          {!corr && own && <Conflicts setting="memory.conflicts" rows={rows} q={q} />}
-          {!corr && ownTree !== undefined && sharedTree !== undefined && <Summaries setting="memory.summaries" own={ownTree} shared={sharedTree} q={q} />}
+          {!corr && <MemoryList setting="memory.shared" title="Shared with every Bot" rows={shared} q={q} edit={edit} setEdit={setEdit} save={save} del={del} />}
         </>
       )}
       <LocalFallbackHint feature="search" />
-      {rowShown('memory.search-model', devMode) && <SearchModelStatus setting="memory.search-model" />}
+    </>
+  )
+}
+
+/** Dev mode, Agent tuning: conversation summaries (of the selected or main Bot) and the search model. */
+export function MemoryTuning() {
+  const { agents, selected } = useApp()
+  const bots = agents.filter((a) => a.kind === 'bot')
+  const botId = (selected?.kind === 'bot' ? selected.id : bots.find((b) => b.isMain)?.id ?? bots[0]?.id) ?? ''
+  const [own, setOwn] = useState<SummaryNode[] | null | undefined>(undefined)
+  const [shared, setShared] = useState<SummaryNode[] | null | undefined>(undefined)
+  useEffect(() => {
+    if (!botId) return
+    Promise.all([api.memoryBody(botId), api.memoryBody(undefined, 'owner')]).then(([o, s]) => { setOwn(treeFromBody(o)); setShared(treeFromBody(s)) }).catch(() => {})
+  }, [botId])
+  return (
+    <Sec title="Memory">
+      {own !== undefined && shared !== undefined && <Summaries setting="memory.summaries" own={own} shared={shared} q="" />}
+      <SearchModelStatus setting="memory.search-model" />
     </Sec>
+  )
+}
+
+/** An owner-written note for this Bot (or every Bot): same route as the Bot's own memory_note, one line. */
+function AddMemory({ botId, onAdded, onError }: { botId: string; onAdded(): void; onError(e: unknown): void }) {
+  const [text, setText] = useState('')
+  const [shared, setShared] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const add = async () => {
+    const t = text.trim()
+    if (!t || busy) return
+    setBusy(true)
+    try { await api.remember(botId, t, shared); const f = afterMemoryAdd(); setText(f.text); setShared(f.shared); onAdded() } catch (e) { onError(e) } finally { setBusy(false) }
+  }
+  return (
+    <form className="stack gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
+      <div className="row gap">
+        <input className="input grow" aria-label="Add a memory" placeholder="Add a memory" maxLength={MEMORY_MAX} value={text} onChange={(e) => setText(e.target.value)} />
+        <Button type="submit" size="sm" disabled={!text.trim()} loading={busy}>Add</Button>
+      </div>
+      <Checkbox checked={shared} onChange={setShared} label="Share with every Bot" />
+    </form>
+  )
+}
+
+/** Long notes show three lines with a Show more toggle so they never run under the date and buttons. */
+function MemoryText({ text }: { text: string }) {
+  const [open, setOpen] = useState(false)
+  const long = text.length > 120
+  return (
+    <span className="grow memory-text">
+      <span className={long && !open ? 'memory-clamp' : undefined}>{text}</span>
+      {long && <Button type="button" variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Show less' : 'Show more'}</Button>}
+    </span>
   )
 }
 
@@ -95,19 +139,24 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
         {shown.map((row) => {
           const meta = memoryMeta(row)
           return (
-            <li key={row.id} id={`memory-${row.id}`} className="row gap">
+            <li key={row.id} id={`memory-${row.id}`} className="row gap memory-row">
               {edit?.id === row.id ? (
                 <>
-                  <input className="input grow" aria-label="Memory" value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
-                  <button type="button" className="btn sm" onClick={() => void save()}>Save</button>
-                  <button type="button" className="btn sm ghost" onClick={() => setEdit(null)}>Cancel</button>
+                  <div className="stack grow memory-edit">
+                    <input className="input" aria-label={`Edit memory: ${row.text.slice(0, 40)}`} maxLength={MEMORY_MAX} aria-invalid={memoryOver(edit.text) > 0 || undefined} aria-describedby={`memory-count-${row.id}`} value={edit.text} onChange={(e) => setEdit({ id: row.id, text: e.target.value })} />
+                    <span id={`memory-count-${row.id}`} className={memoryOver(edit.text) ? 'error-text' : 'hint tnum'} role={memoryOver(edit.text) ? 'alert' : undefined}>
+                      {memoryOver(edit.text) ? `${memoryOver(edit.text)} too many. A memory holds ${MEMORY_MAX} characters or fewer, so shorten it to save.` : `${memoryBytes(edit.text.trim())} / ${MEMORY_MAX}`}
+                    </span>
+                  </div>
+                  <Button type="button" onClick={() => void save()} disabled={!edit.text.trim() || memoryOver(edit.text) > 0} size="sm">Save</Button>
+                  <Button type="button" onClick={() => setEdit(null)} variant="ghost" size="sm">Cancel</Button>
                 </>
               ) : (
                 <>
-                  <span className="grow">{row.text}</span>
+                  <MemoryText text={row.text} />
                   {meta && <span className="hint">{meta}</span>}
-                  <button type="button" className="btn sm" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })}>Edit</button>
-                  <button type="button" className="btn sm ghost" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)}>Delete</button>
+                  <Button type="button" aria-label={`Edit ${row.text}`} onClick={() => setEdit({ id: row.id, text: row.text })} size="sm">Edit</Button>
+                  <Button type="button" aria-label={`Delete ${row.text}`} onClick={() => void del(row.id)} variant="ghost" size="sm">Delete</Button>
                 </>
               )}
             </li>
@@ -118,39 +167,13 @@ function MemoryList({ setting, title, rows, q, edit, setEdit, save, del }: {
   )
 }
 
-/** Both sides, and the question. No keep control until a run publishes one. */
-function Conflicts({ setting, rows, q }: { setting: string; rows: MemoryViewLine[]; q: string }) {
-  const all = visibleConflicts(rows, '')
-  const shown = visibleConflicts(rows, q)
-  return (
-    <section className="stack gap" aria-label="Conflicts" data-setting={setting}>
-      <span className="item-title">Conflicts</span>
-      {all.length === 0 && <span className="hint">Nothing yet.</span>}
-      {all.length > 0 && shown.length === 0 && <span className="hint">No match</span>}
-      <ul className="plain">
-        {shown.map((c) => (
-          <li key={`${c.kind}:${c.line.id}:${c.otherId}`} className="stack">
-            <span className="hint">{c.kind === 'superseded' ? 'Superseded' : 'Contradiction'}</span>
-            <span>{c.line.text}</span>
-            <span>{c.other?.text ?? c.otherId}</span>
-            {c.other && <span className="hint">Keep which?</span>}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
 function Summaries({ setting, own, shared, q }: { setting: string; own: SummaryNode[] | null; shared: SummaryNode[] | null; q: string }) {
+  if (own === null && shared === null) return null // not available yet: no row
   return (
     <section className="stack gap" aria-label="Summaries" data-setting={setting}>
       <span className="item-title">Summaries</span>
-      {own === null && shared === null ? <span className="hint">Not available yet</span> : (
-        <>
-          <SummaryList title="This Bot" nodes={own} q={q} />
-          <SummaryList title="Shared" nodes={shared} q={q} />
-        </>
-      )}
+      <SummaryList title="This Bot" nodes={own} q={q} />
+      <SummaryList title="Shared" nodes={shared} q={q} />
     </section>
   )
 }

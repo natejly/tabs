@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { scrubEnv } from '../main/env'
-import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, inboxKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
+import { badgeLabel, bestEffort, clickTarget, daemonBackoffMs, dropKeys, groupNotes, handledKeys, notificationFor, parseApprovals, parseSeen, parseSse, redactToken, remember, SEEN_MAX, shouldNotify, statusLabel } from '../main/logic'
 
 test('scrubEnv drops secrets, keeps the rest', () => {
   const out = scrubEnv({ PATH: '/bin', HOME: '/h', XAI_API_KEY: 'k', GITHUB_TOKEN: 't', db_password: 'p', BOATHOUSE_UC_CREDENTIAL: 'c', SSH_AUTH_SOCK: 's', X: undefined })
@@ -42,10 +42,7 @@ test('notificationFor', () => {
   assert.equal(notificationFor(entry({ kind: 'error', message: 'boom' }), 'Bob'), null)
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 'Fix', event: 'finished', result: 'done' }), 'Bob')?.title, 'Bob: Fix finished')
   assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'finished' }), 'Bob'), null)
-  assert.ok(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed' }), 'Bob'))
-  const failed = entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT /Users/me/x' })
-  assert.ok(!/ENOENT/.test(notificationFor(failed, 'Bob')!.body))
-  assert.ok(/ENOENT/.test(notificationFor(failed, 'Bob', true)!.body))
+  assert.equal(notificationFor(entry({ kind: 'task_event', taskId: 't', taskKind: 'shell', title: 'ls', event: 'failed', result: 'ENOENT' }), 'Bob'), null) // a failed step is not a notification
   const g = notificationFor(entry({ kind: 'notice', text: 'Google needs you to sign in again for a@x.co ([Reconnect](boathouse://connect/google), or Apps → Google Workspace).' }), 'Bob')!
   assert.deepEqual([g.title, g.key, /\]|boathouse:/.test(g.body)], ['Google needs you to sign in again', 'e1:google', false])
   assert.equal(notificationFor(entry({ kind: 'notice', text: 'Something else' }), 'Bob'), null)
@@ -146,9 +143,7 @@ test('handledKeys: an answered approval retires its pending notification; a pend
   assert.deepEqual(handledKeys(entry({ kind: 'error', message: 'x' })), [])
 })
 
-test('inboxKeys matches by entry id; dropKeys closes only emptied groups', () => {
-  assert.deepEqual(inboxKeys('result:e9', ['e9:text', 'e8:text', 'e9:error']), ['e9:text', 'e9:error'])
-  assert.deepEqual(inboxKeys('approval:zzz', ['e9:text']), [])
+test('dropKeys closes only emptied groups', () => {
   const a = { keys: new Set(['k1']) }, b = { keys: new Set(['k2', 'k3']) }
   assert.deepEqual(dropKeys([a, b], ['k1', 'k2']), [a])
   assert.deepEqual([...b.keys], ['k3'])
@@ -176,7 +171,7 @@ test('approval notifications reach the owner', () => {
   const ap = { kind: 'approval', approvalId: 'x1', toolUseId: 't', surface: 'host_shell', title: 'Run', summary: 'ls', detail: '', status: 'pending' } as const
   const n = notificationFor(entry(ap), 'Bob')!
   assert.equal(n.approvalId, 'x1')
-  assert.equal(clickTarget({ agentId: 'a', approvalId: n.approvalId }), 'inbox/approval:x1')
+  assert.equal(clickTarget({ agentId: 'a' }), 'chat:a') // a notification opens the chat that holds the card
   assert.equal(clickTarget({ agentId: 'a' }), 'chat:a')
   const note = (approvalId?: string) => ({ agentId: 'a', agentName: 'Bob', title: 't', body: 'b', approvalId })
   const g = groupNotes([note('p1'), note('p2'), note(), note()])
@@ -227,4 +222,19 @@ test('pipeToLog: a failing log neither throws nor stalls the child', async () =>
   child.emit('exit')
   child.stdout.end()
   rmSync(dir, { recursive: true, force: true })
+})
+
+test('tray state: needs > working > done > idle; halted is idle; short runs leave no done glyph', async () => {
+  const { trayState, doneAfter, trayImageName } = await import('../main/trayState')
+  const b = { halted: false, approvals: 0, working: 0, doneUntil: 0, now: 100 }
+  assert.equal(trayState(b), 'idle')
+  assert.equal(trayState({ ...b, working: 1 }), 'working')
+  assert.equal(trayState({ ...b, working: 1, approvals: 2 }), 'needs')
+  assert.equal(trayState({ ...b, doneUntil: 200 }), 'done')
+  assert.equal(trayState({ ...b, doneUntil: 50 }), 'idle')
+  assert.equal(trayState({ ...b, approvals: 1, halted: true }), 'idle')
+  assert.equal(doneAfter(0, 5_000, 0), 0)
+  assert.equal(doneAfter(0, 30_000, 0), 150_000)
+  assert.equal(trayImageName('needs'), 'trayNeedsTemplate.png')
+  assert.equal(badgeLabel(2, false), '2')
 })

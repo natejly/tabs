@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PluginInfo, Routine } from '@boathouse/protocol'
-import { statusLine, buildCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
+import { routineBlocker, PROMPT_MAX, statusLine, buildCron, parseCron, humanCron, lastText, maskUrl, nextText, pluginEvents, triggerChip, triggerLabels, webhookUrl } from '../renderer/src/lib/routines'
 
 const NOW = Date.parse('2026-10-22T12:00:00Z')
 const base: Routine = {
@@ -58,4 +58,23 @@ test('status line reads naturally for every state', () => {
   assert.equal(statusLine(r({ state: 'paused', lastRunAt: NOW - 60_000, lastResult: { at: NOW - 60_000, outcome: 'quiet' } }), NOW).startsWith('Paused · Last '), true)
   assert.equal(statusLine(r({ needs: 'Needs Google' }), NOW), 'Needs Google · Never run')
   assert.equal(statusLine(r({ state: 'done', lastResult: { at: NOW, outcome: 'reported', text: 'x' } }), NOW).startsWith('Done · Last '), true)
+})
+
+test('parseCron inverts buildCron for every picker shape and refuses the rest', () => {
+  for (const [freq, time, dow] of [['daily', '08:00', '1'], ['weekdays', '06:45', '1'], ['weekly', '17:30', '4'], ['hourly', '00:15', '1']] as const) {
+    assert.deepEqual(parseCron(buildCron(freq, time, dow)), { freq, time, dow })
+  }
+  for (const c of ['*/5 * * * *', '5 4 1 * *', '0 9 * * 1,3', '0 9-17 * * *', 'x']) assert.equal(parseCron(c), null, c)
+})
+
+test('Save says why it is disabled, in plain words', () => {
+  const ok = { name: 'Brief', text: 'Do it', reminderMode: false, hasBot: true }
+  assert.equal(routineBlocker(ok), null)
+  assert.match(routineBlocker({ ...ok, name: ' ' })!, /name/)
+  assert.match(routineBlocker({ ...ok, text: '' })!, /what the Bot should do/)
+  assert.match(routineBlocker({ ...ok, text: '', reminderMode: true })!, /reminder message/)
+  assert.match(routineBlocker({ ...ok, text: 'x'.repeat(PROMPT_MAX + 3) })!, /3 characters over the 20,000 limit/)
+  assert.equal(routineBlocker({ ...ok, text: 'x'.repeat(PROMPT_MAX) }), null)
+  assert.match(routineBlocker({ ...ok, onceAt: 5, now: 10 })!, /future/)
+  assert.equal(routineBlocker({ ...ok, onceAt: 20, now: 10 }), null)
 })

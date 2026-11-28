@@ -1,3 +1,4 @@
+import { afterFresh } from '../../transcript.js'
 import type { AmbitionPlanData } from '@boathouse/protocol'
 import { looksVerified } from '../../gateapi.js'
 import { S, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
@@ -25,7 +26,7 @@ const cardState = (d: AmbitionPlanData) => (d.verdict === 'fail' ? ('failed' as 
 
 /** Tool calls of this turn (finished ones), newest page of the chat. */
 function calls(ctx: Ctx, agentId: string, sessionId: string, since: number) {
-  return ctx.tx.page(agentId, undefined, 200, sessionId).flatMap((e) => (e.createdAt >= since && e.body.kind === 'tool_call' && e.body.name !== 'ambition_plan' ? [e.body] : []))
+  return afterFresh(ctx.tx.page(agentId, undefined, 200, sessionId)).flatMap((e) => (e.createdAt >= since && e.body.kind === 'tool_call' && e.body.name !== 'ambition_plan' ? [e.body] : []))
 }
 
 /** Did the turn run a real check that backs a verdict from `judge`? */
@@ -61,7 +62,7 @@ const planTool: ToolDef = {
     if (i.verdict === 'pass' || i.verdict === 'fail') {
       d.verdict = i.verdict
       delete d.reason
-      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; d.reason = 'No test, tool run or verifier worker ran for this task.'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
+      if (i.verdict === 'pass' && !checked(c.ctx, c, since, d.judge)) { d.verdict = 'unverified'; if (d.judge !== 'owner') delete d.judge; d.reason = 'No test, tool run or verifier worker ran for this task.'; note = ' No real check ran this turn, so it shows as unverified. Run a test or tool, or a verifier worker, then close again.' }
     }
     const fallback = line(d)
     if (prev && c.ctx.tx.update(prev.entryId, { data: d, fallback, state: cardState(d) } as never)) cards.set(c.turn, { ...prev, data: d })
@@ -76,7 +77,7 @@ const planTool: ToolDef = {
 /** Start of the task this answers: the owner message of the turn, else the newest one in the chat, else the turn start. */
 const ctxSince = (c: ToolCtx): number =>
   (c.turn.messageId ? c.ctx.tx.get(c.turn.messageId)?.createdAt : undefined) ??
-  c.ctx.tx.page(c.t.tAgentId, undefined, 200, c.t.tSessionId).reduce<number | undefined>((m, e) => (e.body.kind === 'user_message' && e.createdAt > (m ?? 0) ? e.createdAt : m), undefined) ??
+  afterFresh(c.ctx.tx.page(c.t.tAgentId, undefined, 200, c.t.tSessionId)).reduce<number | undefined>((m, e) => (e.body.kind === 'user_message' && e.createdAt > (m ?? 0) ? e.createdAt : m), undefined) ??
   c.turn.startedAt ?? Date.now()
 
 const parsePlan = (v: unknown): AmbitionPlanData => {
@@ -117,6 +118,7 @@ const ambition: PluginManifest = {
     if (!card || card.data.verdict) return
     if (!calls(ctx, t.tAgentId, t.tSessionId, card.since).length) return
     const data: AmbitionPlanData = { ...card.data, verdict: 'unverified', reason: 'Finished without a check.' }
+    if (data.judge !== 'owner') delete data.judge // no check ran, so nothing was "checked by" anything
     ctx.tx.update(card.entryId, { data, fallback: line(data), state: 'done' } as never)
     cards.set(turn, { ...card, data })
   },

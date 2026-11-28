@@ -2,6 +2,7 @@ import type { BindStatus } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { TAILSCALE_DOWNLOAD } from './cards'
+import { Button } from '../../ui'
 
 const link = (
   <a href={TAILSCALE_DOWNLOAD} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(TAILSCALE_DOWNLOAD).catch(() => {}) }}>{TAILSCALE_DOWNLOAD}</a>
@@ -87,9 +88,9 @@ export function PhoneAccess({ kind, onSkip, onNext, setting }: { kind: 'step' | 
   const canLeave = kind !== 'row' && ready && showResult
   const canSkip = kind !== 'row' && ready && !showResult && (!installed || !ip)
 
-  const button = canListen ? <button className="btn" disabled={busy} aria-busy={busy} onClick={() => void listen()}>Listen on {ip}</button>
-    : canSkip ? <button className="btn" disabled={busy} onClick={() => void leave(onSkip)}>Skip</button>
-    : canLeave ? <button className="btn" disabled={busy} onClick={() => void leave(onNext ?? onSkip)}>Next</button>
+  const button = canListen ? <Button disabled={busy} loading={busy} onClick={() => void listen()}>Listen on {ip}</Button>
+    : canSkip ? <Button disabled={busy} onClick={() => void leave(onSkip)}>Skip</Button>
+    : canLeave ? <Button disabled={busy} onClick={() => void leave(onNext ?? onSkip)}>Next</Button>
     : null
   if (kind === 'row') {
     return (

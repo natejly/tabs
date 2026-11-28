@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { GenUi } from '../renderer/src/plugins/genui/GenUi'
 import { bag, cleanData, coerceBind, sendPayload, seedState } from '../renderer/src/plugins/genui/logic'
-import { panelInit, panelReducer as r } from '../renderer/src/lib/panel'
+import { itemFor, stageInit, stageReducer } from '../renderer/src/lib/stage'
 
 const html = (spec: string, o: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(GenUi, { spec, ...o }))
 
@@ -53,13 +53,14 @@ test('cleanData defuses element-shaped data and drops __proto__', () => {
   assert.ok(!Object.hasOwn(c, '__proto__'))
 })
 
-test('panel reducer accepts ui tabs, updates and deletes them', () => {
-  let s = r(panelInit, { t: 'open', item: { type: 'ui', id: 'u1', title: 'T', version: 1 } })
-  assert.equal(s.active, 'ui:u1')
-  s = r(s, { t: 'updated', id: 'u1', version: 3 })
-  assert.equal(s.tabs[0]!.version, 3)
-  s = r(s, { t: 'deleted', id: 'u1' })
-  assert.equal(s.tabs.length, 0)
+test('a ui card opens on the Stage as a viewer item and patches in place', () => {
+  const item = { type: 'ui' as const, id: 'u1', title: 'T', version: 1 }
+  let s = stageReducer(stageInit, { t: 'open', item: itemFor(item, 'b') })
+  assert.equal(s.current, 'viewer:ui:u1')
+  s = stageReducer(s, { t: 'patch', id: 'viewer:ui:u1', patch: { item: { ...item, version: 3 } } })
+  assert.equal(s.items[0]!.item!.version, 3)
+  s = stageReducer(s, { t: 'close', id: 'viewer:ui:u1' })
+  assert.equal(s.items.length, 0)
 })
 
 test('GenUi renders layout, text and inputs; text is escaped', () => {
@@ -69,7 +70,7 @@ root = Card("Budget <b>x</b>", [Heading("Hi", 1), Text("<script>alert(1)</script
   assert.match(out, /&lt;script&gt;/)
   assert.doesNotMatch(out, /<script|<b>/)
   assert.match(out, /value="3"/)
-  assert.match(out, /btn primary/)
+  assert.match(out, /ui-btn primary/)
 })
 
 test('streaming: partial spec draws skeletons for unresolved refs', () => {

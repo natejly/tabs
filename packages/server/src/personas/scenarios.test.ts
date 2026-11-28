@@ -3,9 +3,7 @@ import { test } from 'node:test'
 import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
 import { routineIntent } from '../feel.js'
-import { blockDelegatedCli } from '../plugins/coding/gate.js'
 import { canvasTools, CANVAS_GUIDE } from '../plugins/canvas/tools.js'
-import cursor from '../plugins/cursor/index.js'
 import { fileTools } from '../plugins/files/tools.js'
 import google from '../plugins/google/index.js'
 import { sendCmd } from '../plugins/mac/tools.js'
@@ -13,29 +11,6 @@ import { documentTools, fileName } from '../tools/documents.js'
 import { isBlockedIp, webSearchTool } from '../plugins/web/tools.js'
 
 const named = (list: { name: string }[], name: string) => list.some((t) => t.name === name)
-
-test('everyday: Got it finishes setup from the first card', async () => {
-  const m = makeCtx(new FakeClaude([]))
-  const app = createApp(m.ctx, 'tok')
-  const h = { authorization: 'Bearer tok', 'content-type': 'application/json' }
-  try {
-    const start = await app.request('/api/onboarding/start', { method: 'POST', headers: h, body: '{}' })
-    assert.equal(start.status, 200)
-    const card = await start.json() as { done: boolean; entryId: string; step: string }
-    assert.equal(card.done, false)
-    assert.equal(card.step, 'gmail')
-    const act = await app.request(`/api/widgets/${card.entryId}/action`, {
-      method: 'POST', headers: h, body: JSON.stringify({ action: 'finish' }),
-    })
-    const body = await act.json() as { entry: { body: { state: string; note?: string } } }
-    assert.equal(act.status, 200)
-    assert.equal(body.entry.body.state, 'done')
-    assert.equal(body.entry.body.note, 'Setup complete')
-    const after = await (await app.request('/api/onboarding', { headers: h })).json() as { done: boolean; show: boolean }
-    assert.equal(after.done, true)
-    assert.equal(after.show, false)
-  } finally { m.cleanup() }
-})
 
 test('productivity: a reminder from chat is stored on that Bot', () => {
   const now = Date.now()
@@ -65,10 +40,7 @@ test('productivity: mail and calendar tools keep send and create behind a review
   assert.ok(google.outbound.includes('calendar_create'))
 })
 
-test('coder: cursor-agent stays out of the shell, and a terminal send types the line', () => {
-  assert.throws(() => blockDelegatedCli('cursor-agent -p hi', true), /worktree/)
-  assert.doesNotThrow(() => blockDelegatedCli('ls', true))
-  assert.ok(cursor.tools.some((t) => t.name === 'cursor_run'))
+test('coder: a terminal send types the line', () => {
   const cmd = sendCmd('dev', 'ls', undefined, true)
   assert.match(cmd, /send-keys/)
   assert.match(cmd, /ls/)

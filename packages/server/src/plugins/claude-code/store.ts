@@ -3,27 +3,29 @@ import { z } from 'zod'
 import { kvGet, kvSet } from '../../db.js'
 import { log } from '../../log.js';
 import { redactSecrets } from '../../redact.js'
-import { DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
+import { CODE_NOTIFY_LABELS, CODE_NOTIFY_MODES, DEFAULT_CODE_NOTIFY, DEFAULT_CODE_PERMISSIONS } from '@boathouse/protocol'
 import { codeEventText, termAppend, termIsPty } from './term.js'
 import type { SettingsSchema } from '@boathouse/protocol'
 import type { CodeCardData, CodeConfig, CodeEvent, CodeMergeJob, CodePermissions, CodeRepo, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 
 /** The stored record: a CodeSession plus private bookkeeping that never leaves the server. */
-export type Rec = CodeSession & { cardId?: string; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; pendingNotes?: string[]; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number }
-/** Every session event, for claude_code_wait: (sessionId, event). */
+export type Rec = CodeSession & { /** Rewind (rewind.ts): the session's latest own assistant message uuid, what each settled turn ended on, and the uuid the next start resumes at (cleared by it). */ lastAsst?: string; rewindPts?: { turn: number; seq: number; uuid?: string }[]; resumeAt?: string; /** The private HOME an engine gave this session's shell (Cursor): the policy resolves `~` and $HOME to it and treats it as owner data. */ privateHome?: string; /** Thinking effort the owner asked for in words (intent.ts); Claude Code only. */ effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'; cardId?: string; /** Adopted from a native CLI session: the first resume forks it (a new session id), so the owner's original history is never appended to and a still-running original is never raced. Cleared once the fork reports its id. */ forkOnResume?: true; /** The native session this was adopted from; it stays "adopted" after the fork changes `sdkSessionId`. */ importedFrom?: { engine: string; id: string }; stderrTail?: string; parent?: { agentId: string; name?: string; sessionId?: string }; lastBrief?: string; turnId?: string; /** "Always allow for this session" keys (prompts.allowKeys). */ allow?: string[]; /** The server's brief contract (ship.ts) was appended to the first turn. */ contractSent?: boolean; /** One-shot grants (callKey) from approved post-restart resume cards; the retried identical call consumes one. */ once?: string[]; /** Bot-answered cards (entry ids) that stop being overridable when the session ends. */ decidedCards?: string[]; /** Started or steered from a tainted turn (untrusted content read): prompts never auto-allow its Bash and its report keeps the parent tainted. */ tainted?: boolean; /** The untrusted sources the creating/steering turns had read (old records: none); their output keeps carrying them. */ taintSources?: string[]; /** When the current turn began (watchdog cap). */ turnAt?: number; /** The pty's pid, so a restart can reap an orphan. */ pid?: number; /** Where the session was launched (the SDK cwd for resume; rec.cwd moves with EnterWorktree). Missing = cwd. */ launchCwd?: string; /** The worktree path Tabs itself created for this session (runner.create). Ownership checks trust this, never the path's shape. */ madeWt?: string; /** Participant Bots (protocol codeBotsOf): who may act on it. Missing = the starting Bot. `agentId` stays the home: its chat gets the card and notices, and its approval modes govern the session (handing a session to a Bot never changes them). */ bots?: string[]; /** When the owner last sent this session input (message, steer or pty keystroke): a Bot's stop inside 10 minutes of it needs a card (control.ts ownerActive). */ ownerInputAt?: number; /** A delegated child's result was handed to its parent for this run (delegate.ts); cleared when it runs again, so a resumed child can wake again. */ taskWoke?: true }
+/** Every session event: (sessionId, event). Read by the recovery plugin. */
 export const codeBus = new EventEmitter().setMaxListeners(0)
 export const sessions = (ctx: Ctx) => ctx.store<Rec>('claude_code_sessions')
 export const merges = (ctx: Ctx) => ctx.store<CodeMergeJob>('claude_code_merges')
 const configs = (ctx: Ctx) => ctx.store<CodeConfig & { id: string }>('claude_code_config')
 /** Missing origin on an old record is 'agent'. 'user' is only an explicit hand-open. */
 export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin === 'user' ? 'user' : 'agent')
-/** lastText is kept to 16 KB for the Bot (claude_code_status); the UI keeps its 2 KB. */
-export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}) })
+/** lastText is kept to 16 KB for the Bot (code_status); the UI keeps its 2 KB. */
+/** The brief as the owner typed it: file contents that rode along (`<attachment>` and `<file>` fences) never leave the server, and it is cut short. */
+export const briefOf = (b: string): string => b.replace(/<\s*(attachment|file)\b[\s\S]*?(?:<\s*\/\s*\1\s*>|$)/gi, '').replace(/\([^)]{1,80} attached these\.[^)]*\)/gi, '').trim().slice(0, 1000)
+export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, taskWoke: _w, ...s }: Rec & { handedTo?: unknown }): CodeSession => ({ ...s, ...(s.lastBrief ? { lastBrief: briefOf(s.lastBrief) } : {}), origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
-export const MAX_SESSIONS = 3
+export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
 export const SCALAR = {
   maxBudgetUsd: z.number().positive().max(1000),
@@ -45,6 +47,8 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
+  { key: 'notify', kind: 'select', label: 'Notifications', desc: 'Tell me when a coding session needs me, finishes, fails or its pull request is merged.', options: CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] })), default: DEFAULT_CODE_NOTIFY },
+  { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 
 const SYNCED = 'claude_code.config_synced'
@@ -57,9 +61,22 @@ const valid = (raw: unknown): Record<string, unknown> => {
   }
   return out
 }
+/** One-time: a stored 'ask' was the old default (every PUT stored the effective permissions, chosen or not), so it becomes the new default 'auto' once. The marker keeps a later owner choice of Ask from being overwritten at the next boot. */
+export function migrateAutoPermissions(ctx: Ctx): void {
+  const MARK = 'claude_code.permissions_auto_v1'
+  if (kvGet(ctx.db, MARK)) return
+  kvSet(ctx.db, MARK, '1')
+  const rec = configs(ctx).get('main')
+  if (rec?.permissions?.mode !== 'ask') return
+  configs(ctx).put({ ...rec, permissions: { ...rec.permissions, mode: 'auto' } })
+  kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main'))) // the copy in settings.plugins does not hold permissions: nothing to re-mirror
+}
+/** Marks a config row saved since structured became the default: only then is its `interactive` an owner choice. */
+const INTERACTIVE_V = 2
 export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } => {
-  const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
-  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
+  const { id: _id, interactiveV, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string; interactiveV?: number }
+  if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
+  return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
 const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
@@ -72,8 +89,8 @@ const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
   return m
 }
 export const saveConfig = (ctx: Ctx, c: CodeConfig): void => {
-  configs(ctx).put({ ...c, id: 'main' }) // the collection stays authoritative for rollback builds
-  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } })
+  configs(ctx).put({ ...c, id: 'main', interactiveV: INTERACTIVE_V } as CodeConfig & { id: string }) // the collection stays authoritative for rollback builds
+  ctx.settings.put({ plugins: { 'claude-code': mirror(ctx, c) } }, 'owner')
   kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
 }
 /** Boot: the collection differs from the last copy (first run, or an older build wrote it after a rollback) -> copy its valid keys into settings.plugins['claude-code']. Idempotent; never deletes the collection record. */
@@ -83,28 +100,45 @@ export function syncCodeConfig(ctx: Ctx): void {
   const raw = JSON.stringify(rec)
   if (raw === kvGet(ctx.db, SYNCED)) return
   const m = mirror(ctx, rec)
-  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } })
+  if (Object.keys(m).length) ctx.settings.put({ plugins: { 'claude-code': m } }, 'owner')
   kvSet(ctx.db, SYNCED, raw)
 }
+/** Settings > Coding: let sessions load the owner's user-level Claude Code setup (default off). */
+export const useGlobalSetup = (ctx: Ctx): boolean => ctx.settings.pluginSetting('claude-code', 'globalSetup') === true
+/** What the owner reads for a session's repo: its label, or "Scratch folder" for a scratch session (no project, no branch worth showing). */
+export const repoLabel = (ctx: Ctx, s: { repoId: string; scratch?: true }): string => (s.scratch ? 'Scratch folder' : repoOf(ctx, s.repoId)?.label ?? s.repoId)
 export const repoOf = (ctx: Ctx, idOrLabel: string): CodeRepo | undefined => config(ctx).repos.find((r) => r.id === idOrLabel || r.label === idOrLabel)
 
 /** Test seam: the clock. */
 export const env = { now: () => Date.now() }
 
 export const cardData = (s: Rec, repoLabel: string): CodeCardData => ({
-  sessionId: s.id, title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
-  ...(s.step ? { step: s.step } : {}),
+  sessionId: s.id, ...(s.continuedOn ? { continued: true as const } : {}), title: s.title, repo: repoLabel, ...(s.branch ? { branch: s.branch } : {}), state: s.state, live: s.live,
+  ...(s.step ? { step: s.step } : {}), ...(s.profile ? { profile: s.profile.name } : {}),
   files: s.files.slice(0, 30), filesCount: s.files.length, costUsd: s.costUsd, turns: s.turns, startedAt: s.startedAt ?? s.createdAt,
-  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), ...(s.merge ? { merge: s.merge } : {}),
+  ...(s.endedAt ? { endedAt: s.endedAt } : {}), ...(s.waiting ? { waiting: s.waiting } : {}), // answerable from the chat card whoever holds it, until the Stage tab can answer it
+  ...(s.phase ? { phase: s.phase } : {}), ...(s.editsAuto ? { editsAuto: true as const } : {}), ...(s.error ? { error: s.error.slice(0, 300) } : {}), ...(s.discardedAt ? { discarded: true } : {}), ...resultCard(s.result),
 })
-export const fallback = (s: Rec): string =>
-  `Coding "${s.title}" · ${s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}`.slice(0, 600)
+/** The result facts a card shows; the worker's message is an excerpt (the notice and status carry all of it). */
+const resultCard = (r: Rec['result']): Partial<CodeCardData> => !r ? {} : {
+  ...(r.base ? { base: r.base } : {}), ...(r.reviewOn ? { reviewOn: r.reviewOn } : {}),
+  ...(r.commitsAhead !== undefined ? { commitsAhead: r.commitsAhead } : {}), ...(r.filesChanged !== undefined ? { filesChanged: r.filesChanged, insertions: r.insertions ?? 0, deletions: r.deletions ?? 0 } : {}),
+  ...(r.dirty !== undefined ? { dirty: r.dirty } : {}), ...(r.pushed !== undefined ? { pushed: r.pushed } : {}),
+  ...(r.mergedLocally ? { mergedLocally: true } : {}), ...(r.pr ? { pr: r.pr } : {}), ...(r.prNote ? { prNote: r.prNote } : {}), ...(r.message ? { message: r.message.slice(0, 1500) } : {}),
+}
+/** The plain-text twin of the card: the aria label, and what a model or a text-only client sees. Repo, branch and the worker's summary are in it so a past task can be found by them. */
+export const fallback = (s: Rec, repo?: string): string => {
+  const where = [repo, s.branch].filter(Boolean).join(' · ')
+  const said = s.result?.message ? ` · ${s.result.message.replace(/\s+/g, ' ').slice(0, 200)}` : ''
+  return `Coding "${s.title}"${where ? ` · ${where}` : ''} · ${s.phase ?? s.state} · ${s.step ?? '-'} · ${s.files.length} files · ${s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : `$${s.costUsd.toFixed(2)}`}${said}`.slice(0, 600)
+}
 
 /** Post the card on first sync, update it in place afterwards. Never throws: a missing card must not break a session. */
 export function syncCard(ctx: Ctx, s: Rec): void {
   try {
+    const repo = repoLabel(ctx, s)
     const body = {
-      data: cardData(s, repoOf(ctx, s.repoId)?.label ?? s.repoId), fallback: fallback(s),
+      data: cardData(s, repo), fallback: fallback(s, repo),
       state: s.state === 'failed' ? ('failed' as const) : s.state === 'queued' || s.live ? ('active' as const) : ('done' as const),
     }
     if (s.cardId && ctx.tx.update(s.cardId, body)) return
@@ -123,14 +157,16 @@ const KEEP = 5000
 
 export function addEvent(ctx: Ctx, sessionId: string, ev: EventBody): CodeEvent {
   const seq = ((ctx.db.prepare('SELECT MAX(seq) m FROM claude_code_events WHERE session_id=?').get(sessionId) as { m: number | null }).m ?? 0) + 1
-  const full = { ...ev, seq, at: env.now() } as CodeEvent
-  const json = redactSecrets(ctx.vault?.scrubAll?.(JSON.stringify(full)) ?? JSON.stringify(full)) // token shapes too, not only vault values: output can cat a .env
+  // token shapes too, not only vault values: output can cat a .env. Per string value, never the serialized row: a greedy match (`entity:\S+`) would eat the closing quote and corrupt the JSON.
+  const scrub = (v: unknown): unknown => typeof v === 'string' ? redactSecrets(ctx.vault?.scrubAll?.(v) ?? v) : Array.isArray(v) ? v.map(scrub) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, scrub(x)])) : v
+  const full = scrub({ ...ev, seq, at: env.now() }) as CodeEvent
+  const json = JSON.stringify(full)
   ctx.db.prepare('INSERT INTO claude_code_events(session_id,seq,data) VALUES(?,?,?)').run(sessionId, seq, json)
   if (seq > KEEP) ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=? AND seq<=?').run(sessionId, seq - KEEP)
-  const safe = JSON.parse(json) as CodeEvent
-  if (!termIsPty(ctx, sessionId)) termAppend(ctx, sessionId, codeEventText(safe))
-  codeBus.emit('event', sessionId, safe)
-  return safe
+  if (!termIsPty(ctx, sessionId)) termAppend(ctx, sessionId, codeEventText(full))
+  codeBus.emit('event', sessionId, full)
+  return full
 }
+/** A row an older build corrupted (redaction cut its JSON) is skipped: one bad row must not blank the whole session. */
 export const events = (ctx: Ctx, sessionId: string, after = 0, limit = 200): CodeEvent[] =>
-  (ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?').all(sessionId, after, limit) as { data: string }[]).map((r) => JSON.parse(r.data))
+  (ctx.db.prepare('SELECT data FROM claude_code_events WHERE session_id=? AND seq>? ORDER BY seq LIMIT ?').all(sessionId, after, limit) as { data: string }[]).flatMap((r) => { try { return [JSON.parse(r.data) as CodeEvent] } catch { return [] } })

@@ -20,9 +20,9 @@ test('invalid hex -> null', () => {
   assert.deepEqual(bubblePair('#12'), [null, null])
 })
 
-test('EntryView tints the owner bubble only', () => {
+test('EntryView no longer tints the owner bubble (neutral raised bubble, per the fidelity audit)', () => {
   const src = readFileSync(new URL('../renderer/src/components/entries/EntryView.tsx', import.meta.url), 'utf8')
-  assert.ok(src.includes('--ub-bg-l'))
+  assert.ok(!src.includes('--ub-bg-l'))
   const a = src.slice(src.indexOf("case 'assistant_text'"))
   assert.ok(!/--ink-|--ub-/.test(a.slice(0, a.indexOf("case '", 10) > 0 ? a.indexOf("case '", 10) : undefined)))
 })

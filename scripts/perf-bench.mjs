@@ -25,7 +25,7 @@ const bundlePath = process.env.PERF_SERVER_BUNDLE ?? join(serverDir, 'dist/perf-
 if (bundled && !process.env.PERF_SERVER_BUNDLE) {
   const { build } = createRequire(join(root, 'package.json'))('esbuild')
   const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" }
-  await build({ bundle: true, platform: 'node', target: 'node20', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'], entryPoints: [join(serverDir, 'src/main.ts')], outfile: bundlePath })
+  await build({ bundle: true, platform: 'node', target: 'node22', format: 'esm', banner, logLevel: 'warning', external: ['better-sqlite3', 'node-pty'], entryPoints: [join(serverDir, 'src/main.ts')], outfile: bundlePath })
 }
 const BOTS = 12
 const ENTRIES = 300
@@ -39,7 +39,7 @@ process.on('exit', () => { cleanup(); rmSync(join(serverDir, 'dist/perf-bench'),
 process.on('SIGINT', () => process.exit(130))
 
 const env = (dataRoot) => ({
-  ...process.env, PORT: String(PORT), BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_FAKE_PROVIDER: '1', BOATHOUSE_VOICE_MOCK: '1',
+  ...process.env, PORT: String(PORT), BOATHOUSE_DATA_ROOT: dataRoot, BOATHOUSE_FAKE_PROVIDER: '1',
   BOATHOUSE_NO_DAEMON: '1', ANTHROPIC_API_KEY: 'sk-ant-fake', OPENAI_API_KEY: 'sk-fake',
 })
 

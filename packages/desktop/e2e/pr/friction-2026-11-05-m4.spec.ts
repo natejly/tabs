@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test } from '../fixtures'
+import { boxOf, expect, test, openBotChat } from '../fixtures'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -11,10 +11,7 @@ const call = (env: Env, method: string, path: string, body?: unknown) =>
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const send = async (page: Page, text: string) => { await composer(page).fill(text); await composer(page).press('Enter') }
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
+  await openBotChat(page, name) // waits for this Bot's own composer (a Main chat is open already, #828)
 }
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
 
@@ -42,7 +39,8 @@ const reply = (page: Page, text: string) => expect(page.locator('.assistant .md'
 
 test.describe('a reply taller than the room opens at its first line', () => {
   let restore: (() => void) | undefined
-  test.beforeEach(async ({ env }) => {
+  test.beforeEach(async ({ env, page }) => { // `page` first: its fixture resets the window to the project size, which would undo the resize below
+    void page
     const before = readFileSync(env.fakeScript, 'utf8')
     writeFileSync(env.fakeScript, JSON.stringify({
       'm4-long': entry('m4-long', LONG), 'm4-short': entry('m4-short', 'Two lines.\n\nDone here.'), 'm4-held': entry('m4-held', LONG, 3000),

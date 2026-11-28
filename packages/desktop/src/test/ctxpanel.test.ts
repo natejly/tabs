@@ -42,7 +42,7 @@ test('targetOf: files and canvases open beside, memory goes to Details, searches
   assert.deepEqual(targetOf(it('canvas')), { t: 'beside', item: { type: 'canvas', id: '1', title: 'L' } })
   assert.equal(targetOf(it('file'))!.t, 'beside')
   assert.deepEqual(targetOf(it('memory')), { t: 'tab', tab: 'Details' })
-  assert.deepEqual(targetOf(it('tool')), { t: 'go', to: 'settings:apps' })
+  assert.deepEqual(targetOf(it('tool')), { t: 'go', to: 'settings:connections' })
   assert.equal(targetOf(it('search')), null)
 })
 test('groupManifest: injected first, empty groups dropped', () => {

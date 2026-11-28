@@ -19,16 +19,19 @@ test('pop-out is offered for documents, canvases, files, attachments and ui only
 
 test('doc card actions row carries a plain Pop out button', () => {
   const html = renderToStaticMarkup(createElement(DocCard, { name: 'Plan', label: 'Doc', icon: 'file', thumb: null, onOpen() {}, actions: createElement(PopOutButton, { item }) }))
-  assert.match(html, /<button type="button" class="btn sm ghost">Pop out<\/button>/)
+  assert.match(html, /<button type="button" class="ui-btn ghost sm"><span class="ui-btn-label">Pop out<\/span><\/button>/)
 })
 
-test('every surface wires Pop out: cards, library menu and tiles, side panel, library and files fullscreen bars', () => {
+test('every surface wires Pop out: cards, library menu and tiles, and every viewer through the one shell header', () => {
   const r = (p: string) => src(`renderer/src/${p}`)
-  for (const f of ['components/entries/EntryView.tsx', 'plugins/canvas/CanvasCard.tsx', 'components/RightPane.tsx', 'pages/Library.tsx', 'pages/FilesBrowse.tsx', 'components/BotFiles.tsx']) assert.match(r(f), /<PopOutButton /, f)
+  assert.match(r('plugins/canvas/CanvasCard.tsx'), /<PopOutButton /)
+  assert.match(r('components/entries/EntryView.tsx'), /<FileMenu [^>]*\n?[^]*hide=\{history \? \[\] : \['open'\]\}/) // file cards: Pop out lives in the ⋯ menu
+  assert.match(r('components/viewer/ViewerHeader.tsx'), /aria-label="Pop out"/)
+  for (const f of ['plugins/docs/DocCanvasView.tsx', 'plugins/docs/FileViewer.tsx', 'plugins/genui/UiView.tsx']) assert.match(r(f), /<ViewerHeader /, f)
   assert.match(r('components/FileMenu.tsx'), /label: 'Pop out'/) // Library, Files and Bot Files tiles get it from the right-click / ⋯ menu
 })
 
-test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', () => {
+test('popOut: desktop bridge opens a window; without it the caller falls back to fullscreen in place', async () => {
   const calls: unknown[] = []
   const g = globalThis as unknown as { window?: unknown }
   g.window = { desktop: { popOut: async (i: unknown) => { calls.push(i) } } }
@@ -39,7 +42,12 @@ test('popOut: desktop bridge opens a window; without it the caller falls back to
     g.window = {}
     assert.equal(popOut(item), false)
   } finally { delete g.window }
-  assert.match(src('renderer/src/components/PopOutButton.tsx'), /FullView[\s\S]*<Viewer item=\{item\} fullscreen/)
+  // a rejected pop-out (main said no) falls back to fullscreen in place instead of doing nothing
+  let failed = 0
+  g.window = { desktop: { popOut: async () => { throw new Error('Invalid item') } } }
+  const quiet = console.error; console.error = () => {}
+  try { assert.equal(popOut(item, () => failed++), true); await new Promise((r) => setTimeout(r, 5)); assert.equal(failed, 1) } finally { console.error = quiet; delete g.window }
+  assert.match(src('renderer/src/components/PopOutButton.tsx'), /FullView[\s\S]*<Viewer item=\{item\} noPopOut/)
 })
 
 test('item validation: type allowlist, short safe ids, bounded strings', () => {
@@ -128,7 +136,7 @@ test('re-dock: closes the pop-out, then the main window is shown and told to ope
   assert.match(idx, /wc\.send\('desktop:dock', item\)/)
   assert.match(src('preload/index.ts'), /onDock: \(cb\) => sub\('desktop:dock'/)
   assert.match(src('renderer/src/context.tsx'), /window\.desktop\.onDock\?\.\(\(item\) => besideRef\.current\(item\)\)/)
-  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/button>/)
+  assert.match(src('renderer/src/components/PopOut.tsx'), />Dock<\/Button>/)
 })
 
 test('pop-out channel set covers every desktop method the viewer tree calls and no privileged ones', async () => {

@@ -4,11 +4,14 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { baseOf, buildTree, dirOf, dropFolder, FILE_MIME, join, packDrag, pathOf, unpackDrag, visible, type TreeNode } from '../lib/filetree'
 import { getTree, putTree, treeKey } from '../lib/treeCache'
-import { ACCEPT, checkUpload, displayName, SUPPORTED } from '../lib/uploads'
+import { LIBRARY_ACCEPT, libraryUploadError } from '@boathouse/protocol'
+import { displayName } from '../lib/uploads'
+import { showError } from '../lib/toast'
+import { trashFile, trashFolder } from '../lib/trashActions'
 import type { PanelItem } from '../lib/panel'
-import { EmptyState, Skeleton, Tip } from '../ui'
+import { ContextMenu, EmptyState, Modal, Skeleton, Tip, Button } from '../ui'
 import { FileMenu } from './FileMenu'
-import { PopOutButton } from './PopOutButton'
+import { TrashList } from './TrashList'
 import { FileThumb } from './FileThumb'
 import { kindIcon } from '../lib/thumb'
 import { Icon } from './icons'
@@ -17,13 +20,12 @@ import { Viewer } from './Viewer'
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-const DAY = 86_400_000
 /** Small trees start with every folder open. */
 const autoOpen = (t: { files: unknown[]; folders: string[] }) => new Set(t.files.length <= 40 ? t.folders : [])
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
-export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen, onOpenChange }: { /** Restored expanded folders, and a change callback (the pane remembers them). */ initialOpen?: string[]; onOpenChange?(o: string[]): void; agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
+export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen, onOpenChange, hideTrash }: { /** The host has its own Trash view (the Library tab). */ hideTrash?: boolean; /** Restored expanded folders, and a change callback (the pane remembers them). */ initialOpen?: string[]; onOpenChange?(o: string[]): void; agent?: Agent; section?: Crew; onOpen?(): void; viewOnly?: boolean; /** View-only: hand the opened file to the parent, which shows it full-pane. */ onView?(item: PanelItem): void }) {
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
@@ -38,8 +40,8 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const [naming, setNaming] = useState<string | null>(null) // new folder name being typed
   const [trash, setTrash] = useState<TrashItem[] | null>(null)
   const [showTrash, setShowTrash] = useState(false)
-  const [confirmEmpty, setConfirmEmpty] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [dirMenu, setDirMenu] = useState<{ x: number; y: number; n: Extract<TreeNode<FileRow>, { type: 'folder' }> } | null>(null)
+  const [askDir, setAskDir] = useState<{ path: string; name: string; count: number } | null>(null)
   const [viewing, setViewing] = useState<PanelItem | null>(null)
   const pick = useRef<HTMLInputElement>(null)
   const load = useCallback(() => {
@@ -48,10 +50,9 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
       setFiles(t.files)
       setFolders(t.folders)
       setOpen((o) => o ?? autoOpen(t))
-    }).catch((e) => { setToast(errText(e)); setFiles((f) => f ?? []) })
+    }).catch((e) => { showError(errText(e)); setFiles((f) => f ?? []) })
     void api.trash(owner.id, ownerKind).then(setTrash).catch(() => setTrash([]))
   }, [owner.id, ownerKind, tkey])
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 5000); return () => clearTimeout(t) }, [toast])
   useEffect(() => { const c = getTree(tkey); setFiles(c?.files ?? null); setFolders(c?.folders ?? []); setOpen(initOpen.current ? new Set(initOpen.current) : c ? autoOpen(c) : null); initOpen.current = undefined; void load() }, [load, tkey])
   useEffect(() => subscribeCanvas(() => void load()), [subscribeCanvas, load])
   useEffect(() => { if (open) onOpenChange?.([...open]) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -59,16 +60,16 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const rows = useMemo(() => visible(tree, open ?? new Set()), [tree, open])
   if (viewOnly && viewing) return (
     <div className="pane-file">
-      <Viewer item={viewing} actions={<PopOutButton item={viewing} />} onClose={() => setViewing(null)} fullscreen />
+      <Viewer item={viewing} onClose={() => setViewing(null)} />
     </div>
   )
 
-  const fail = (e: unknown) => setToast(errText(e))
+  const fail = (e: unknown) => showError(errText(e))
   const upload = async (list: FileList | File[], folder = '') => {
     for (const f of Array.from(list)) {
-      const v = checkUpload(f)
-      if (!v.ok) { setToast(`${displayName(f.name)}: ${v.error}`); continue }
-      try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { setToast(`${displayName(f.name)}: ${errText(e)}`) }
+      const why = libraryUploadError(f.name, f.size)
+      if (why) { showError(`${displayName(f.name)}: ${why}`); continue }
+      try { await api.uploadFile(owner.id, f, ownerKind, folder || undefined) } catch (e) { showError(`${displayName(f.name)}: ${errText(e)}`) }
     }
     void load()
   }
@@ -97,8 +98,16 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const reveal = async (id?: string) => {
     try { await window.desktop.revealPath(await place(id)) } catch (e) { fail(e) }
   }
-  const trashFolder = async (p: string) => {
-    try { const r = await api.deleteFolder(owner.id, p, ownerKind); setToast(`${r.removed} file${r.removed === 1 ? '' : 's'} moved to Trash.`); void load() } catch (e) { fail(e) }
+  const trashDir = async (p: string) => { try { await trashFolder({ agentId: owner.id, ownerKind }, p); void load() } catch (e) { fail(e) } }
+  /** A folder with files in it asks once, with the count; an empty one just goes. */
+  const wantTrashDir = (n: { path: string; name: string; count: number }) => (n.count > 0 ? setAskDir(n) : void trashDir(n.path))
+  /** Delete / Backspace on a focused row: focus moves to the neighbour first, so the keyboard keeps its place. */
+  const onDel = (e: React.KeyboardEvent<HTMLElement>, go: () => void) => {
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return
+    e.preventDefault()
+    const li = e.currentTarget.closest('li')
+    ;(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>('.ftree-main')?.focus()
+    go()
   }
   const makeFolder = async () => {
     const name = (naming ?? '').trim()
@@ -108,7 +117,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   }
   const restore = async (t: TrashItem) => { try { await api.restoreTrash(owner.id, t.tid, ownerKind); void load() } catch (e) { fail(e) } }
   const forever = async (t?: TrashItem) => {
-    try { await api.emptyTrash(owner.id, t?.tid, ownerKind); setConfirmEmpty(false); void load() } catch (e) { fail(e) }
+    try { await api.emptyTrash(owner.id, t?.tid, ownerKind); void load() } catch (e) { fail(e) }
   }
 
   const fileRow = (n: Extract<TreeNode<FileRow>, { type: 'file' }>, depth: number) => {
@@ -118,8 +127,9 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
         <div className={`ftree-row${over === `file:${f.id}` ? ' drop-over' : ''}`} draggable={!viewOnly}
           onDragStart={(e) => { e.dataTransfer.setData(FILE_MIME, packDrag({ id: f.id, agentId: owner.id, ownerKind })); e.dataTransfer.effectAllowed = 'copyMove' }}
           onDragOver={(e) => dragOver(e, `file:${f.id}`)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'file', path: n.path })}>
-          <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} onDeleted={() => setToast(`${displayName(f.name)} moved to Trash. Restore it there for 30 days.`)} hide={viewOnly ? ['open'] : []}>
+          <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} hide={viewOnly ? ['open'] : []}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
+            onKeyDown={(e) => onDel(e, () => void trashFile({ id: f.id, agentId: owner.id, ownerKind }).then(load).catch(fail))}
             onClick={() => {
               const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
               if (viewOnly) { if (onView) onView(item); else setViewing(item) }
@@ -140,70 +150,51 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
     const isOpen = !!open?.has(n.path)
     return (
       <li key={`d:${n.path}`} className="ftree-item">
-        <div className={`ftree-row${over === n.path ? ' drop-over' : ''}`}
+        <div className={`ftree-row${over === n.path ? ' drop-over' : ''}`} onContextMenu={(e) => { e.preventDefault(); setDirMenu({ x: e.clientX, y: e.clientY, n }) }}
           onDragOver={(e) => dragOver(e, n.path)} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e, { type: 'folder', path: n.path })}>
-          <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} aria-expanded={isOpen} onClick={() => toggle(n.path)}>
+          <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }} aria-expanded={isOpen} onClick={() => toggle(n.path)} onKeyDown={(e) => onDel(e, () => wantTrashDir(n))}>
             <span className={`ftree-chev${isOpen ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={11} /></span>
             <Icon name="folder" size={13} />
             <span className="truncate item-title grow">{n.name}</span>
             <span className="hint tnum">{n.count}</span>
           </button>
-          {!viewOnly && <Tip label="Move the folder's files to Trash"><button type="button" className="btn ghost sm icon ftree-actions" aria-label={`Move ${n.name} to Trash`} onClick={() => void trashFolder(n.path)}><Icon name="trash" size={12} /></button></Tip>}
+          <Tip label="More"><Button type="button" aria-label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDirMenu({ x: r.left, y: r.bottom + 4, n }) }} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="moreH" size={14} /></Button></Tip>
         </div>
       </li>
     )
   }
 
-  const trashView = (
-    <div className="stack gap">
-      <div className="row gap">
-        <span className="hint grow">Deleted files stay here for 30 days.</span>
-        {!!trash?.length && <button type="button" className={`btn sm${confirmEmpty ? ' danger' : ''}`} onClick={() => (confirmEmpty ? void forever() : (setConfirmEmpty(true), setTimeout(() => setConfirmEmpty(false), 4000)))}>{confirmEmpty ? 'Confirm: delete forever' : 'Empty Trash'}</button>}
-      </div>
-      {!trash?.length ? <EmptyState title="The Trash is empty." /> : (
-        <ul className="list compact">
-          {trash.map((t) => {
-            const left = Math.max(0, Math.ceil((t.expiresAt - Date.now()) / DAY))
-            return (
-              <li key={t.tid} className="item-col">
-                <span className="truncate item-title row gap"><Icon name={kindIcon(t.kind)} size={13} />{t.path}</span>
-                <span className="row gap">
-                  <span className="hint grow tnum">{kb(t.size)} · removed in {left} day{left === 1 ? '' : 's'}</span>
-                  <button type="button" className="btn sm" onClick={() => void restore(t)}>Restore</button>
-                  <button type="button" className="btn sm danger" onClick={() => void forever(t)}>Delete forever</button>
-                </span>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </div>
-  )
+  const trashView = <TrashList items={trash} onRestore={(t) => void restore(t)} onForever={(t) => void forever(t)} />
 
   return (
     <div className={`stack gap${over === '' ? ' drop-over' : ''}`}
       onDragOver={(e) => dragOver(e, '')} onDragLeave={() => setOver(null)} onDrop={(e) => drop(e)}>
       {!viewOnly && <span className="hint">Always available to {forWhom}.</span>}
-      {!viewOnly && <div className="row gap ftree-bar">
-        {canReveal() && !showTrash && <Tip label="Show the folder in Finder"><button type="button" className="btn sm" onClick={() => void reveal()}>Reveal in Finder</button></Tip>}
-        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => setNaming('')}>New folder</button>}
-        {!viewOnly && !showTrash && <button type="button" className="btn sm" onClick={() => pick.current?.click()}>Upload</button>}
-        <span className="grow" />
-        <button type="button" className="btn sm" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)}>{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</button>
-        <input ref={pick} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
-      </div>}
-      {toast && <div className="toast-region" role="alert"><div className="toast">{toast}</div></div>}
+      <div className="row gap ftree-bar">
+        {!viewOnly && canReveal() && !showTrash && <Tip label="Show the folder in Finder"><Button type="button" onClick={() => void reveal()} size="sm">Reveal in Finder</Button></Tip>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => setNaming('')} size="sm">New folder</Button>}
+        {!viewOnly && !showTrash && <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>}
+        {!hideTrash && <Button type="button" aria-pressed={showTrash} onClick={() => setShowTrash(!showTrash)} size="sm">{showTrash ? 'Files' : `Trash${trash?.length ? ` (${trash.length})` : ''}`}</Button>}
+        <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} onChange={(e) => { if (e.target.files) void upload(e.target.files); e.target.value = '' }} />
+      </div>
+      {dirMenu && <ContextMenu x={dirMenu.x} y={dirMenu.y} items={[{ label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => wantTrashDir(dirMenu.n) }]} onClose={() => setDirMenu(null)} />}
+      {askDir && (
+        <Modal size="sm" title={`Move '${askDir.name}' and its ${askDir.count} item${askDir.count === 1 ? '' : 's'} to Trash?`} onClose={() => setAskDir(null)} footer={<>
+          <Button type="button" onClick={() => setAskDir(null)}>Cancel</Button>
+          <Button type="button" variant="danger" onClick={() => { const d = askDir; setAskDir(null); void trashDir(d.path) }}>Move to Trash</Button>
+        </>}><p>They stay in Trash for 30 days.</p></Modal>
+      )}
       {showTrash ? trashView : (
         <>
           {naming !== null && (
             <form className="row gap" onSubmit={(e) => { e.preventDefault(); void makeFolder() }}>
               <input className="input grow" autoFocus aria-label="New folder name" placeholder="Folder name (a/b makes nested folders)" value={naming} onChange={(e) => setNaming(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setNaming(null) }} />
-              <button type="submit" className="btn sm primary">Create</button>
-              <button type="button" className="btn sm ghost" onClick={() => setNaming(null)}>Cancel</button>
+              <Button type="submit" variant="primary" size="sm">Create</Button>
+              <Button type="button" onClick={() => setNaming(null)} variant="ghost" size="sm">Cancel</Button>
             </form>
           )}
           {files === null ? <Skeleton lines={2} /> : files.length === 0 && folders.length === 0 ? (
-            viewOnly ? <p className="hint">No files yet</p> : <EmptyState title={`No files. Upload or drop ${SUPPORTED.toLowerCase()}.`} />
+            viewOnly ? <p className="hint">No files yet. Drop one here or press Upload.</p> : <EmptyState title="No files yet" desc="Upload or drop a file here." />
           ) : (
             <ul className="ftree" role="tree">
               {rows.map(({ node, depth }) => (node.type === 'folder' ? folderRow(node, depth) : fileRow(node, depth)))}

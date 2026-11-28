@@ -22,7 +22,7 @@ export function groupSettingsApps(rows: AppRow[], query = ''): { accounts: AppRo
   return { accounts: hit.filter((r) => r.kind === 'account' || (r.app && r.kind !== 'mcp')), mcp: hit.filter((r) => r.kind === 'mcp') }
 }
 
-/** Settings > Apps page: apps (accounts, Claude Code, Cursor, MCP servers) and plugins (built in + packages). Without Dev mode, packages that are off stay hidden; built-in plugins always show. */
+/** Settings > Apps page: apps (accounts, Claude Code, MCP servers) and plugins (built in + packages). Without Dev mode, packages that are off stay hidden; built-in plugins always show. */
 export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppRow[]; plugins: AppRow[] } {
   const a = groupSettingsApps(rows, query), p = groupPlugins(rows, query)
   return { apps: [...a.accounts, ...a.mcp], plugins: [...p.builtin, ...p.packages.filter((r) => dev || r.enabledGlobally)] }
@@ -30,9 +30,10 @@ export function groupPage(rows: AppRow[], query = '', dev = false): { apps: AppR
 
 /** The Apps page Plugins group: folded plugins have no card of their own, so a search that matches one shows the Core card instead. `groupPage` stays untouched because the More menu still lists Memory. */
 export function pluginCards(rows: AppRow[], plugins: AppRow[], query = ''): AppRow[] {
-  const keep = plugins.filter((r) => !r.partOfCore)
+  const inCore = (r: AppRow) => r.partOfCore || r.coreSection // always-on or with a per-Bot switch: either way it is listed inside Core
+  const keep = plugins.filter((r) => !inCore(r))
   const core = rows.find((r) => r.includes)
-  return core && !keep.includes(core) && query.trim() && rows.some((r) => r.partOfCore && match(r, query)) ? [core, ...keep] : keep
+  return core && !keep.includes(core) && query.trim() && rows.some((r) => inCore(r) && match(r, query)) ? [core, ...keep] : keep
 }
 
 const MORE_ACTIONS = [{ id: 'new-bot', label: 'New bot' }, { id: 'new-crew', label: 'New crew' }, { id: 'routines', label: 'Routines' }, { id: 'new-routine', label: 'New routine' }] as const

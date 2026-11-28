@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, STEP_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry } from '../renderer/src/lib/visibility'
+import { decisionWidget, dedupeEventLines, errorView, failedSteps, PLAIN_ERROR, STEP_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -26,8 +26,8 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   ]
   for (const b of hidden) { assert.equal(visibleEntry(e(b), false), false, b.kind); assert.equal(visibleEntry(e(b), true), true, b.kind) }
   const plan = e({ kind: 'plan', todos: [{ content: 'Ship', status: 'pending' }] })
-  assert.equal(visibleEntry(plan, false), false)
-  assert.equal(visibleEntry(plan, true), false)
+  assert.equal(visibleEntry(plan, false), true) // the plan card is a one-line record in the transcript
+  assert.equal(visibleEntry(plan, true), true)
   const todo = e({ kind: 'tool_call', toolUseId: 't', name: 'todo_write', input: {}, status: 'done', startedAt: 1 })
   assert.equal(visibleEntry(todo, true), false)
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)
@@ -39,18 +39,15 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(visibleEntry(mail, true), true)
   assert.equal(isReadTool('web_search'), true)
   assert.equal(isReadTool('box_shell'), false)
-  assert.equal(decisionWidget('botintro.summary'), true)
-  assert.equal(decisionWidget('onboarding.setup'), true)
   assert.equal(decisionWidget('google.draft'), true)
   assert.equal(decisionWidget('google.email'), false)
   assert.equal(decisionWidget('shop.purchase'), true)
-  assert.equal(decisionWidget('claude-code.pick_repo'), true)
+  assert.equal(decisionWidget('claude-code.allow_repo'), true)
   assert.equal(decisionWidget('claude-code.questions'), true)
-  assert.equal(decisionWidget('claude-code.session'), true) // the card carries Stop and Open
   assert.equal(decisionWidget('computer.handoff'), true)
   const session = e({ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', data: {}, fallback: 'Coding', state: 'active' })
-  assert.equal(visibleEntry(session, false), true) // Stop and Open live on the card
-  assert.equal(visibleEntry(session, true), true)
+  assert.equal(visibleEntry(session, false), false) // a delegated session is never a chat card
+  assert.equal(visibleEntry(session, true), false)
   const partial = e({ kind: 'assistant_text', text: 'Hel', streaming: true })
   assert.equal(visibleEntry(partial, false), false)
   assert.equal(visibleEntry(partial, true), true)
@@ -71,7 +68,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
 
 test('errors are plain in simple mode, raw in Dev mode', () => {
   const raw = '{"type":"error","error":{"message":"overloaded"}}'
-  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong. Try again.')
+  assert.equal(errorView({ kind: 'error', message: raw }, false).text, 'Something went wrong.')
   assert.equal(errorView({ kind: 'error', message: raw }, false).retry, true)
   assert.equal(errorView({ kind: 'error', message: raw }, false).detail, undefined)
   assert.equal(errorView({ kind: 'error', message: raw, code: 'x' }, true).detail, `${raw}\n(x)`)
@@ -129,7 +126,7 @@ test('NO_REPLY never shows: hidden entry, stripped text', async () => {
   assert.equal(replyText({ text: 'Done. NO_REPLY' }), 'Done.')
 })
 
-const PLAIN = 'Something went wrong. Try again.'
+const PLAIN = 'Something went wrong.'
 const view = (message: string, code?: string) => errorView({ kind: 'error', message, ...(code ? { code } : {}) }, false)
 
 test('raw model, runtime and OS errors never reach simple mode', () => {
@@ -250,20 +247,16 @@ test('errorView: the bare "Something went wrong; try again" is generic, so retry
 
 test('failedSteps: labels use the failed form, unknown tools are worded, args stay safe', () => {
   const label = (name: string, input: unknown = {}) => { const a = A(); return fs([U(), T(name, 'error', 'x', input), a]).get(a.entryId)![0]!.label }
-  assert.equal(label('chrome'), "Couldn't finish using the browser")
+  assert.equal(label('boathouse_browser'), "Couldn't finish using the browser")
   assert.equal(label('file_read', { path: 'a.md' }), "Couldn't finish reading a file")
   assert.equal(label('some_new_tool'), "Couldn't finish: Some new tool")
   assert.ok(!label('web_fetch', { url: 'https://x.io/p?token=1' }).includes('token'))
 })
 
-test('failedSteps: the real chrome messages fit the footer unchanged', () => {
-  for (const m of [
-    'Chrome isn\'t connected. To fix it, install the Boathouse extension (Apps > Your Chrome), open its side panel and turn on "Let Boathouse use Chrome".',
-    'Chrome isn\'t connected right now. To fix it, open Chrome and its Boathouse side panel so the extension reconnects.',
-    'Chrome needs permission to click, type and take screenshots. To fix it, turn on "Let Boathouse use Chrome" in its side panel. Reading pages still works.',
-  ]) { const a = A(); assert.equal(fs([U(), T('chrome', 'error', m), a]).get(a.entryId)![0]!.reason, m) }
+test('failedSteps: a browser error reason fits the footer unchanged', () => {
+  const m = 'The owner is using the browser right now. Stop and wait; call read_page before you act again.'
+  const a = A(); assert.equal(fs([U(), T('boathouse_browser', 'error', m), a]).get(a.entryId)![0]!.reason, m)
 })
-
 test('a send while the server is down says so, instead of "Something went wrong"', async () => {
   const { OFFLINE_ERROR, isNetworkError } = await import('../renderer/src/lib/visibility')
   const { surfaceError } = await import('../renderer/src/lib/chatSend')
@@ -273,4 +266,26 @@ test('a send while the server is down says so, instead of "Something went wrong"
   assert.match(OFFLINE_ERROR, /can't reach its server/)
   assert.equal(surfaceError(OFFLINE_ERROR, false), OFFLINE_ERROR)
   assert.equal(surfaceError('{"error":"x"}', false), PLAIN_ERROR)
+})
+test('a file save that cannot reach the server uses file wording; the chat wording is unchanged', async () => {
+  const { OFFLINE_ERROR, FILE_OFFLINE_ERROR } = await import('../renderer/src/lib/visibility')
+  assert.match(FILE_OFFLINE_ERROR, /^Couldn't save/)
+  assert.doesNotMatch(FILE_OFFLINE_ERROR, /message/i)
+  assert.match(OFFLINE_ERROR, /Your message is kept/)
+})
+
+
+test('session-start notices: 3+ consecutive collapse (old and new wording), fewer or interrupted ones stay lines', () => {
+  const n = (text: string, i: number) => ({ entry: e({ kind: 'notice', text }, i) })
+  assert.equal(sessionNoticeTitle('Started coding session "Fix it"'), '"Fix it"')
+  assert.equal(sessionNoticeTitle('Shared "Fix it" with this Bot.'), '"Fix it"')
+  assert.equal(sessionNoticeTitle('New conversation'), null)
+  const three = [n('Started coding session "A"', 1), n('Shared "B" with this Bot.', 2), n('Started coding session "C"', 3)]
+  const r = sessionNoticeRuns(three)
+  assert.equal(r.get('e1')?.length, 3)
+  assert.equal(r.get('e2'), null)
+  assert.equal(r.get('e3'), null)
+  assert.equal(sessionNoticeRuns(three.slice(0, 2)).size, 0)
+  const msg = { entry: e({ kind: 'assistant_text', text: 'hi', streaming: false }, 9) }
+  assert.equal(sessionNoticeRuns([three[0]!, three[1]!, msg, three[2]!]).size, 0)
 })

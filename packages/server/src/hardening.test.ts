@@ -18,7 +18,7 @@ class MeteredClaude implements ClaudeClient {
   }
   async review(r: ReviewRequest) {
     this.calls++
-    r.onUsage?.({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }) // haiku: $0.10
+    r.onUsage?.({ input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }) // haiku, 1M prompt (long card): $0.50
     return { verdict: 'allow', reason: '' }
   }
   async prewarm(req: TurnRequest) {
@@ -33,9 +33,9 @@ const h = { handlers: { start() {}, delta() {} } }
 
 test('H1: pricing table', () => {
   const t = { input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000, cacheWrite: 1_000_000, serverTools: 0 }
-  assert.equal(estimateUsd('claude-sonnet-5-5', t), 2 + 10 + 0.2 + 2.5)
-  assert.equal(estimateUsd('claude-opus-5-5', t), 4 + 20 + 0.4 + 5)
-  assert.equal(estimateUsd('claude-haiku-5-5', t), 0.1 + 0.5 + 0.01 + 0.125)
+  assert.equal(estimateUsd('claude-sonnet-5-5', t), 2 + 10 + 0.1 + 2.5)
+  assert.equal(estimateUsd('claude-opus-5-5', t), 4 + 20 + 0.2 + 5)
+  assert.equal(estimateUsd('claude-haiku-5-5', t), 0.5 + 2.5 + 0.05 + 0.625) // prompt over 100K: the long-prompt card
 })
 
 test('H1: caps refuse before the call, usage is recorded, routines stay active, other Bots unaffected', async () => {
@@ -45,13 +45,13 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     const a = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'B' })
     const routine = ctx.scheduler.create(a.id, { name: 'r', prompt: 'p', cron: '0 9 * * *' })
-    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 5, dailyUsdTotal: 20 } }, 'owner')
 
     await ctx.claude.stream(sonnet(a.id), h.handlers)
     await ctx.claude.stream(sonnet(a.id, 'routine'), h.handlers) // $6 spent by A, still allowed (check is before the call)
     assert.equal(inner.calls, 2)
     await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), {
-      message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings → Usage or wait until tomorrow.',
+      message: 'Daily spend limit reached ($6.00 of $5.00). Raise it in Settings > Models > Spending or wait until tomorrow.',
     })
     assert.equal(inner.calls, 2) // refused before reaching the model
     assert.equal(ctx.scheduler.get(routine.id)!.paused, false) // A12: a refusal pauses no routine
@@ -73,10 +73,10 @@ test('H1: caps refuse before the call, usage is recorded, routines stay active, 
     await ctx.claude.review({ model: 'claude-haiku-5-5', system: '', user: '', schema: {}, agentId: b.id })
     await ctx.claude.prewarm!(sonnet(b.id, 'prewarm'))
     const brows = ctx.usage.report(1).rows.filter((r) => r.agentId === b.id)
-    assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.1) < 1e-9))
+    assert.ok(brows.some((r) => r.source === 'reviewer' && Math.abs(r.usd - 0.5) < 1e-9))
     assert.ok(brows.some((r) => r.source === 'prewarm' && Math.abs(r.usd - 2.5) < 1e-9)) // cache write 1.25x
     await assert.rejects(ctx.claude.review({ model: 'claude-haiku-5-5', system: '', user: '', schema: {}, agentId: a.id }), /Daily spend limit/)
-    ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
     await assert.rejects(ctx.claude.prewarm!(sonnet(b.id, 'prewarm')), /\$\d+\.\d\d of \$1\.00/)
   } finally {
     cleanup()
@@ -90,7 +90,7 @@ test('H1: the day rolls over by settings.timezone', async () => {
     const t0 = Date.parse('2026-03-10T23:30:00Z')
     const t1 = Date.parse('2026-03-11T00:30:00Z')
     assert.equal(dayOf(t0, 'UTC'), '2026-03-10')
-    ctx.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'UTC' })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'UTC' }, 'owner')
     ctx.usage.now = () => t0
     await ctx.claude.stream(sonnet(a.id), h.handlers)
     await assert.rejects(ctx.claude.stream(sonnet(a.id), h.handlers), /Daily spend limit/)
@@ -102,7 +102,7 @@ test('H1: the day rolls over by settings.timezone', async () => {
     const { ctx: c2, cleanup: clean2 } = makeCtx(new MeteredClaude())
     try {
       const a2 = c2.agents.ensureMain()
-      c2.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'Pacific/Auckland' })
+      c2.settings.put({ budget: { dailyUsdPerBot: 1 }, timezone: 'Pacific/Auckland' }, 'owner')
       c2.usage.now = () => t0
       await c2.claude.stream(sonnet(a2.id), h.handlers)
       c2.usage.now = () => t1
@@ -143,7 +143,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
 
     const sp = await call('POST', '/api/sendPrompt', { agentId: main.id, messageId: 'm1', text: 'hi' })
     assert.equal(sp.status, 409)
-    assert.equal(((await sp.json()) as { error: string }).error, 'Boathouse is stopped. Resume in Settings.')
+    assert.equal(((await sp.json()) as { error: string }).error, 'Tabs is stopped. Resume in Settings.')
     await assert.rejects(ctx.claude.stream(sonnet(main.id), h.handlers), /stopped/)
     assert.equal(inner.calls, 0)
     await assert.rejects(ctx.bridge.request({ type: 'read', requestId: 'r', path: '/x', authorizedBy: 'approval' }, { timeoutMs: 100 }), /stopped/)
@@ -173,7 +173,7 @@ test('H7 + H6 + H11: kill switch over HTTP, audit rows without secrets, credenti
     const kinds = new Set(events.map((e) => e.kind))
     for (const k of ['kill_switch', 'credential_mint', 'auth_failure', 'settings_change', 'approval_requested', 'approval_decided']) assert.ok(kinds.has(k), k)
     assert.deepEqual(events.find((e) => e.kind === 'settings_change')!.data, { changes: { theme: { from: 'dark', to: 'light' } } })
-    assert.equal((await call('PUT', '/api/settings', { theme: 'system', halted: false })).status, 200) // whole-object round trip
+    assert.equal((await call('PUT', '/api/settings', { theme: 'dark', halted: false })).status, 200) // whole-object round trip
     ctx.audit.log('test', undefined, { apiKey: 'sk-ant-SECRET', nested: { credential: 'CRED-SECRET' } })
     const dump = JSON.stringify(ctx.audit.list({ limit: 1000 })) + fs.readFileSync(path.join(root, 'audit.jsonl'), 'utf8')
     for (const secret of [token, cred1, cred2, 'sk-ant-SECRET', 'CRED-SECRET', 'wrong-token-VALUE']) assert.ok(!dump.includes(secret), secret)

@@ -19,9 +19,11 @@ export interface Checkpoint {
   source: Initiator
   /** Set only when the owner approved the plan card (Build). A model's own todo_write never waives a gate. */
   approvedBy?: 'owner'
+  /** The owner pressed Stop on this run: the plan stays for a resume, but nothing nudges the Bot to finish it. */
+  stopped?: true
   todos: DagStep[]
   /** Successful irreversible (outbound/destructive) calls already performed. A matching call returns the stored result; reversible calls always re-run. */
-  effects: { key: string; result: string }[]
+  effects: { key: string; result: string; /** The step that was running when it happened. */ step?: string }[]
 }
 
 const keyOf = (agentId: string) => `plan:${agentId}`
@@ -57,7 +59,7 @@ export function nextStep(todos: DagStep[]): DagStep | undefined {
 
 /** Open steps of this session's plan, only while one of them can run now (a plan stuck on a failed dependency is the owner's to untangle). */
 export function openSteps(cp: Checkpoint | undefined, sessionId: string): DagStep[] {
-  return cp && cp.sessionId === sessionId && nextStep(cp.todos) ? cp.todos.filter(open) : []
+  return cp && !cp.stopped && cp.sessionId === sessionId && nextStep(cp.todos) ? cp.todos.filter(open) : []
 }
 
 /** Steps that wait on each other and nothing is ready. */
@@ -112,7 +114,7 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
   try {
     const c = JSON.parse(raw) as Checkpoint
     if (!c || c.sessionId === undefined || !Array.isArray(c.todos)) return undefined
-    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
+    return { sessionId: c.sessionId, source: c.source, ...(c.approvedBy === 'owner' ? { approvedBy: 'owner' as const } : {}), ...(c.stopped ? { stopped: true as const } : {}), todos: c.todos, effects: Array.isArray(c.effects) ? c.effects : [] }
   } catch {
     return undefined
   }
@@ -121,10 +123,56 @@ export function loadCheckpoint(db: DB, agentId: string): Checkpoint | undefined 
 /** Drops the checkpoint once nothing is left to run, so a later identical call is free to run again. */
 export function saveCheckpoint(db: DB, agentId: string, cp: Checkpoint): void {
   kvSet(db, keyOf(agentId), nextStep(cp.todos) ? JSON.stringify(cp) : '')
+  if (cp.effects.some((e) => e.step)) {
+    // The open plan is dropped when a run ends; what it already sent stays on a ledger so the owner is asked before a failed step repeats it.
+    const old = loadLedger(db, agentId)
+    const keep = old.sessionId === cp.sessionId ? old.effects.filter((e) => !cp.effects.some((n) => n.key === e.key)) : []
+    kvSet(db, ledgerKey(agentId), JSON.stringify({ sessionId: cp.sessionId, effects: [...keep, ...cp.effects.filter((e) => e.step)].slice(-50) }))
+  }
+}
+
+const ledgerKey = (agentId: string) => `planfx:${agentId}`
+function loadLedger(db: DB, agentId: string): { sessionId: string; effects: Checkpoint['effects'] } {
+  try {
+    const l = JSON.parse(kvGet(db, ledgerKey(agentId)) || '{}') as { sessionId?: string; effects?: Checkpoint['effects'] }
+    return { sessionId: l.sessionId ?? '', effects: Array.isArray(l.effects) ? l.effects : [] }
+  } catch { return { sessionId: '', effects: [] } }
+}
+
+/** Irreversible calls already made while `stepId` ran, in the open plan or on the ledger of the last one. */
+export function effectsOf(db: DB, agentId: string, sessionId: string, stepId: string): Checkpoint['effects'] {
+  const cp = loadCheckpoint(db, agentId)
+  const l = loadLedger(db, agentId)
+  const all = [...(l.sessionId === sessionId ? l.effects : []), ...(cp && cp.sessionId === sessionId ? cp.effects : [])]
+  return all.filter((e, i) => e.step === stepId && all.findIndex((x) => x.key === e.key) === i)
+}
+
+/** The owner said run it again: forget what `stepId` did, so a matching call is not answered from the record. */
+export function forgetEffects(db: DB, agentId: string, sessionId: string, stepId: string): void {
+  const l = loadLedger(db, agentId)
+  if (l.sessionId === sessionId) kvSet(db, ledgerKey(agentId), JSON.stringify({ ...l, effects: l.effects.filter((e) => e.step !== stepId) }))
+  const cp = loadCheckpoint(db, agentId)
+  if (cp && cp.sessionId === sessionId) kvSet(db, keyOf(agentId), JSON.stringify({ ...cp, effects: cp.effects.filter((e) => e.step !== stepId) }))
+}
+
+/** What a checkpoint rebuilt from the card starts with: the ledger's effects. */
+export const ledgerEffects = (db: DB, agentId: string, sessionId: string): Checkpoint['effects'] => { const l = loadLedger(db, agentId); return l.sessionId === sessionId ? l.effects : [] }
+
+/** Owner Stop (or a resume, `stopped` false) on this chat's open plan. */
+export function setStopped(db: DB, agentId: string, sessionId: string, stopped: boolean): void {
+  const cp = loadCheckpoint(db, agentId)
+  if (!cp || cp.sessionId !== sessionId || !!cp.stopped === stopped) return
+  const { stopped: _, ...rest } = cp
+  kvSet(db, keyOf(agentId), JSON.stringify(stopped ? { ...rest, stopped: true } : rest))
 }
 
 export function clearCheckpoint(db: DB, agentId: string): void {
   kvSet(db, keyOf(agentId), '')
+}
+
+/** Start fresh: what the last plan already sent must not follow the owner into a new topic. (A finished run keeps it: clearCheckpoint leaves the ledger.) */
+export function clearLedger(db: DB, agentId: string): void {
+  db.prepare('DELETE FROM settings WHERE key=?').run(ledgerKey(agentId))
 }
 
 export function toPlanItems(todos: DagStep[]): PlanItem[] {
@@ -133,7 +181,7 @@ export function toPlanItems(todos: DagStep[]): PlanItem[] {
 
 export function rememberEffect(cp: Checkpoint, key: string, result: string, stepId?: string, keep = true): Checkpoint {
   const short = result.slice(0, 500)
-  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000) }] : cp.effects
+  const effects = keep ? [...cp.effects.filter((e) => e.key !== key), { key, result: result.slice(0, 2000), ...(stepId ? { step: stepId } : {}) }] : cp.effects
   const todos = cp.todos.map((t) => (t.id === stepId ? { ...t, result: short } : t))
   return { ...cp, effects, todos }
 }

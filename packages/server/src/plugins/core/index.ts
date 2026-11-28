@@ -6,10 +6,13 @@ import { suggestTools } from '../../tools/suggest.js'
 import { coreIndex, ctxTools, forgetSummaries, indexBlock, sweepSummaries } from './ctxindex.js'
 import { CORE_GUIDE, guideText, migrateGuide } from './guide.js'
 import { migrateFold } from './fold.js'
+import { migrateSections } from './sections.js'
 import { migrateOfficeSkills } from './office-skills.js'
+import { migrateAppSkill } from './appskill.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
-import { coreInbox, watchWidgets } from './inbox.js'
+import { connectCards, connectWidgets, offerConnect, refreshConnectCards } from './connect.js'
+import { noticeCards, noticeWidgets } from './notice.js'
 import { injected, opened } from '../manifest.js'
 import { collect } from './ctxindex.js'
 import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
@@ -17,7 +20,8 @@ import { LOCAL_SEARCH_NAME } from '../../toolsearch.js'
 const TOOL_LINE = /^- ([\w.-]+):/gm
 const HIT_LINE = /^\[([^\]]+)\] (\w+) · (.*?)(?: · ~|$)/gm
 import { askOwner, closeOnTypedReply, coreWidgets, skipCards, submitPlan, widgetRoutes } from './widgets.js'
-import { reactTools } from './react.js'
+import { dropEmojiEcho, reactTools } from './react.js'
+import { skillRoutes } from './skillroutes.js'
 
 const PLAN_NOTE = `[Plan mode is on. You are read-only until the owner taps Build: only read tools, ask_owner and submit_plan work, anything else is refused.
 1. Explore first with the read-only tools. Never ask what you can find out yourself.
@@ -36,9 +40,11 @@ const core: PluginManifest = {
   tools: [...conversationTools, ...planTools, ...outputTools, ...skillTools, ...suggestTools, askOwner, submitPlan, ...reactTools, ...ctxTools],
   hot: ['todo_write', 'output_read', 'skill', 'ask_owner', 'submit_plan', 'react', 'reply_to', 'ctx_search'],
   outbound: [],
+  connectPrompt: offerConnect,
+  turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
   defaultEnabled: true,
   guide: CORE_GUIDE,
-  migrate: (ctx) => { migrateGuide(ctx); migrateOfficeSkills(ctx); migrateFold(ctx) },
+  migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
   // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
@@ -58,22 +64,23 @@ const core: PluginManifest = {
   onAgentDelete: (ctx, id) => {
     void forgetSummaries(ctx, id)
     ctx.approvals.chatRules.forget(id)
-    for (const i of ctx.inbox.list({ agentId: id, includeArchived: true })) ctx.inbox.retract(i.id)
   },
-  inbox: coreInbox,
+  cards: { ...noticeCards, ...connectCards },
   start: (ctx) => {
     sweepSummaries(ctx)
     const t = setInterval(() => sweepSummaries(ctx), 3_600_000)
     t.unref()
-    const off = watchWidgets(ctx)
-    return () => (clearInterval(t), off())
+    const c = setInterval(() => { try { refreshConnectCards(ctx) } catch { /* the next tick tries again */ } }, 5_000) // a Connect card turns to "connected" once its app is ready
+    c.unref()
+    return () => { clearInterval(t); clearInterval(c) }
   },
   routes: (app, ctx) => {
     widgetRoutes(app, ctx)
     libraryRoutes(app, ctx)
-    app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Boathouse guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
+    skillRoutes(app, ctx)
+    app.get('/api/guide', (c) => c.json({ id: 'guide', title: 'Tabs guide', format: 'markdown', content: guideText(), createdAt: 0, updatedAt: 0 }))
   },
-  widgets: coreWidgets,
+  widgets: { ...coreWidgets, ...noticeWidgets, ...connectWidgets }, // not coreWidgets alone: a typed reply closes those, a notice stays until the owner acts
   onSteer: skipCards,
   turnRoute: closeOnTypedReply,
 }

@@ -107,7 +107,7 @@ test('catalog: nothing is fetched when unconfigured; cached for an hour; Refresh
   const calls = fake({ 'https://raw.githubusercontent.com/acme/plugins/main/boathouse-catalog.json': ok(cat([entry()]), 'text/plain') })
   assert.equal(await loadCatalog(ctx), null)
   assert.deepEqual(calls, [])
-  ctx.settings.put({ pluginCatalog: 'acme/plugins' })
+  ctx.settings.put({ pluginCatalog: 'acme/plugins' }, 'owner')
   assert.equal((await loadCatalog(ctx))!.entries.length, 1)
   now += 3_599_000
   await loadCatalog(ctx)

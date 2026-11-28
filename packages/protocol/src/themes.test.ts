@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contrast } from './botid.js'
-import { ACCENTS, BAD_FG, THEMES, controlBorder, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
+import { ACCENTS, BAD_FG, THEMES, controlBorder, migrateTheme, THEME_IDS, THEME_TOKENS, themeById } from './themes.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
 const atLeast = (what: string, a: string, b: string, min: number): void => assert.ok(contrast(a, b) >= min, `${what}: ${a} on ${b} = ${contrast(a, b).toFixed(2)} < ${min}`)
 
 test('every theme has every token as a hex and a unique id', () => {
   assert.equal(new Set(THEME_IDS).size, THEMES.length)
-  for (const id of ['dark', 'light', 'cream', 'midnight', 'solarized-light', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'catppuccin-latte', 'high-contrast']) assert.ok(THEME_IDS.includes(id), id)
+  assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'], 'Light, Dark and Midnight are the themes')
   for (const th of THEMES) for (const k of THEME_TOKENS) assert.match(th.t[k], HEX, `${th.id}.${k}`)
   assert.equal(themeById('nope').id, 'dark')
 })
@@ -52,3 +52,61 @@ test('every accent swatch works on every theme of its base', () => {
   }
 })
 
+
+const hue = (h: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  const mx = Math.max(r, g, b), d = mx - Math.min(r, g, b)
+  if (!d) return 0
+  const x = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return (x * 60 + 360) % 360
+}
+const apart = (a: string, b: string): number => { const d = Math.abs(hue(a) - hue(b)); return Math.min(d, 360 - d) }
+
+test('every preset is coherent: layered surfaces, quiet-but-visible borders, distinguishable status hues', () => {
+  for (const { id, t } of THEMES) {
+    // ground -> raised -> overlay read as layers (WCAG ratio steps; ~3-6% luminance)
+    atLeast(`${id} bg/surface step`, t.surface, t.bg, 1.05)
+    atLeast(`${id} surface/surface2 step`, t.surface2, t.surface, 1.02)
+    // hairlines show on the panel and on cards; strong borders clearly
+    atLeast(`${id} border/bg`, t.border, t.bg, 1.15)
+    atLeast(`${id} border/surface`, t.border, t.surface, 1.08)
+    atLeast(`${id} borderStrong/bg`, t.borderStrong, t.bg, 1.5)
+    // text and muted text on the panel and on raised cards
+    for (const b of ['bg', 'surface'] as const) for (const k of ['text', 'text2', 'text3'] as const) atLeast(`${id} ${k}/${b}`, t[k], t[b], 4.5)
+    // ok / warn / bad differ in hue, not only lightness
+    for (const [x, y] of [['ok', 'warn'], ['ok', 'bad'], ['warn', 'bad']] as const) assert.ok(apart(t[x], t[y]) >= 25, `${id} ${x}/${y} hue ${apart(t[x], t[y]).toFixed(0)}deg`)
+  }
+})
+
+test('the default presets: Codex-style neutral graphite dark, warm light', () => {
+  const d = themeById('dark').t, l = themeById('light').t
+  assert.deepEqual([d.bg, d.surface, d.border, d.text, d.text3], ['#171717', '#1e1e1e', '#2a2a2a', '#ececec', '#a8a8a8'])
+  assert.deepEqual([l.bg, l.surface, l.border, l.text, l.text3], ['#ffffff', '#f0eee9', '#e4e2dc', '#1a1a22', '#5c5c6e'])
+})
+
+test('migrateTheme: dark-based -> dark, light-based -> light, system -> the OS, unknown -> dark', () => {
+  for (const id of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(migrateTheme(id, false), 'dark', id)
+  for (const id of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(migrateTheme(id, true), 'light', id)
+  assert.equal(migrateTheme('midnight', true), 'midnight', 'Midnight is a live theme again')
+  assert.equal(migrateTheme('system', true), 'dark')
+  assert.equal(migrateTheme('system', false), 'light')
+  for (const v of [undefined, null, 'neon', 7]) assert.equal(migrateTheme(v, false), 'dark')
+})
+
+test('dark surfaces are neutral graphite: no channel spread above 2', () => {
+  const d = themeById('dark').t
+  for (const k of ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'text', 'text2', 'text3'] as const) {
+    const ch = [1, 3, 5].map((i) => parseInt(d[k].slice(i, i + 2), 16))
+    assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${d[k]} is tinted`)
+  }
+})
+
+test('midnight: dark base, near-black neutral surfaces, body text >= 7:1 and muted >= 4.5:1', () => {
+  const m = themeById('midnight')
+  assert.equal(m.base, 'dark')
+  for (const k of ['bg', 'surface', 'surface2', 'surfaceHover', 'border', 'borderStrong', 'text', 'text2', 'text3'] as const) {
+    const ch = [1, 3, 5].map((i) => parseInt(m.t[k].slice(i, i + 2), 16))
+    assert.ok(Math.max(...ch) - Math.min(...ch) <= 2, `${k} ${m.t[k]} is tinted`)
+  }
+  for (const b of SURFACES) { atLeast(`text/${b}`, m.t.text, m.t[b], 7); atLeast(`text3/${b}`, m.t.text3, m.t[b], 4.5) }
+})

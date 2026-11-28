@@ -1,6 +1,6 @@
 import { test, expect } from '../fixtures'
 
-test('⌘K searches files and memory in grouped sections; arrow + Enter opens in place', async ({ page, env }) => {
+test('⌘N searches files and memory (Search chip); arrow + Enter opens in place', async ({ page, env }) => {
   const headers = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const agents = await (await fetch(`${env.url}/api/agents`, { headers })).json() as { id: string; name: string; kind: string }[]
   const bot = agents.find((a) => a.name === 'Bot 01' && a.kind === 'bot')!
@@ -11,8 +11,8 @@ test('⌘K searches files and memory in grouped sections; arrow + Enter opens in
   await page.keyboard.press('ControlOrMeta+k')
   const pal = page.locator('.palette')
   await pal.locator('input').fill('quokka')
-  await expect(pal.locator('.palette-label', { hasText: 'Files' })).toBeVisible()
-  await expect(pal.locator('.palette-label', { hasText: 'Memory' })).toBeVisible()
+  await pal.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(pal.getByRole('option', { name: /quokka-plan/ })).toBeVisible()
   await expect(pal.getByRole('option', { name: /Quokka smoothie/ })).toBeVisible()
 
   await page.keyboard.press('ArrowDown')

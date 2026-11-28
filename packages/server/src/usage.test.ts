@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
 import { test } from 'node:test'
 import { DEFAULT_SETTINGS } from '@boathouse/protocol'
-import { Usage } from './usage.js'
+import { Usage, estimateUsd } from './usage.js'
 
 const t = (input: number, output = 0) => ({ input, output, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
 const make = () => {
@@ -76,4 +76,10 @@ test('#609: a row recorded at $0 before its model had a price stays unpriced; a 
   const r = u.report(7)
   assert.equal(r.rows.find((x) => x.day === '2026-10-27')!.priced, true)
   assert.equal(r.breakdown!.day.find((x) => x.key === '2026-10-27')!.priced, true)
+})
+
+test('an OpenAI cache write is billed at 1.25x input, a read at the model cr', () => {
+  const z = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+  assert.equal(estimateUsd('openai:gpt-6.1-terra', { ...z, cacheWrite: 1e6 }), 1.25)
+  assert.equal(estimateUsd('openai:gpt-6.1-terra', { ...z, cacheRead: 1e6 }), 0.05)
 })

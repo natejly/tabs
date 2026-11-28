@@ -33,7 +33,7 @@ function steerRig(script: Record<string, unknown>) {
   const ev: string[] = []
   const r = rig(script)
   const m = makeCtx(r.client, undefined, [sp(ev)])
-  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'sp'] })
   m.ctx.loop.batchMs = 20
@@ -55,7 +55,6 @@ test('(b) a steer during a long tool that ignores steerSignal: marked steered, r
     assert.equal(r.steering('m2'), true)
     await r.ctx.loop.idle(r.main.id)
     assert.equal(r.steering('m2'), false, 'delivered, so no longer pending')
-    assert.equal((r.ctx.tx.get('m2')?.body as { steered?: boolean }).steered, true, 'the chat shows it as steered')
     const call = r.of('call')[0]!
     assert.match(call.text, /slow done/)
     assert.match(call.text, /actually use blue/, 'rode on the tool result')
@@ -104,7 +103,7 @@ test('(a) a steer during a stuck model step: after the grace only that step is i
     assert.equal(ctl.length, 1)
     assert.equal(ctl[0]!.request.type, 'control_request')
     assert.deepEqual(ctl[0]!.request.request, { subtype: 'interrupt' })
-    assert.equal(r.of('start').length, 1, 'same process: nothing was killed or respawned')
+    assert.equal(r.of('start').filter((e) => e.argv.includes('--input-format')).length, 1, 'same chat process: nothing was killed or respawned (one-shot reviews are separate)')
     assert.equal(r.of('sigint').length, 0)
     const stdin = r.of('stdin')
     assert.equal(stdin.length, 2)

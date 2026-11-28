@@ -4,21 +4,22 @@ Boathouse is a personal agent app. You (the owner) chat with Bots; each Bot has 
 
 ## Concepts
 
-- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for New chat, Edit and Copy ID.
+- **Bot**: an agent with a name, emoji, instructions, a model (optional), memory, files and plugins. Create one with the plus tile in the left rail ("New bot"). Right-click a Bot tile for Start fresh, Edit and Copy ID.
 - **The Boathouse agent**: the first tile in the rail. It is your main Bot and the default place to chat.
+- **Old threads**: before each Bot had one chat, you could keep several threads per Bot. Those stay as read-only history: find one in the chat menu under Past threads or by typing its name in Cmd+N. It opens with the banner "Old thread · read only" and no message box.
 - **Crew**: a group of Bots shown in the rail like an iPhone folder, with one shared thread, a shared brief and shared files ("New crew" in the rail). A crew is not a Bot: it has no persona or model of its own. See Crews below.
 - **@mentions**: type `@` in any chat to tag a Bot, a crew, or (inside a crew) everyone. See Crews below.
-- **Plugins**: bundles of tools a Bot can use (Core, Memory, Web, Docs, Canvas, Files, Routines, Subagents, Bot's computer, Your Mac, plus optional Google Workspace, MCP servers, Code mode, Voice and Providers). Each Bot has its own set; Settings > Plugins shows them.
+- **Plugins**: bundles of tools a Bot can use (plus optional Google Workspace, MCP servers, Voice and Providers). **Core** is one card in Settings > Plugins with sections: Basics (Memory, Web, Docs, Canvas, Files, Routines, Subagents, always on), Generative UI (interactive cards and PowerPoint decks, always on), Code (Code mode, Python and the private sandbox; the sandbox is always available), Computers (the Bot's computer and Your Mac) and Self-improvement. Code mode, Python, the Bot's computer, Your Mac and Self-improvement keep a per-Bot switch inside their section, with the same defaults as before; Your Mac stays opt-in.
 - **Skills**: instruction folders a Bot can load on demand (see Apps).
 - **Dev mode**: the power-user switch (Settings > General). Off by default; see below.
 - Coming soon: more apps. They are not built yet.
 
 ## Bot identity
 
-Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘K.
+Every Bot has a look, a role line and (usually) a badge, so Bots are easy to tell apart in the rail, in chat and in ⌘N.
 
-- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's pebble and on its oar blades in the rower scene. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
-- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘K, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse. ⌘K also finds Bots by role words (names rank first).
+- **Look**: a blade color plus a pattern (solid, stripes, hoops, chevron, quarters, spots, cross, diagonal, checks), painted on the Bot's character. New Bots get the look least like your existing ones, so two Bots rarely share both. Change it in the Bot editor (General: Color swatches, Pattern grid with a live preview).
+- **Role line**: a short description (up to 32 characters) shown under the name in the chat header, in ⌘N, and in the rail tooltip. It is written for you from the Bot's instructions and tools. Type your own in the editor's Role field and it stays yours; press Regenerate to hand it back to Boathouse.
 - **Badge**: a small icon in the corner of the avatar (mail, calendar, money, research, computer, code, files, iMessage, meetings), picked from what the Bot does. Choose Auto, None or a specific one in the editor. The main Boathouse Bot has none.
 - **New Bot flow**: New bot first asks "What is this Bot for?". Continue suggests a name, role and look and fills in the instructions from your description; "Skip, I'll fill it in" goes straight to the form. If an existing Bot already covers the job you are asked to use it instead, add this job to it (you see exactly what will be appended), or create anyway.
 - Dev mode does not change any of this.
@@ -33,16 +34,16 @@ Type in the composer and press Enter to send (Shift+Enter adds a new line). Past
 - If the Bot is waiting on an approval card, a question card (confirm or choice), or a vault request, replying skips it. The card shows "Skipped. You replied in chat" and the Bot is told you did not approve and what you said instead. Typing "yes" never approves anything; to approve, use the card, or ask the Bot to propose the action again and approve the new card. Touch ID and vault approvals are skipped the same way and are never approved by chat.
 - Routines, heartbeats and other background work never steer a turn; they wait their turn as before. Your message still takes priority over a running routine.
 - Use the Stop button to cancel a turn. It stays on screen the whole time a reply is generating, including while you type. Steering only adds your message.
-- If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong. Try again." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
+- If a send fails, Retry sends that same message again, once. Text you have typed since stays in the box. The banner says "Something went wrong." The same sentence is used when a chat will not load. Dev mode shows the server's own words.
 
 ## Slash commands
 
 Type `/` in the composer to see them. Use `/help` to list them.
 
-- `/clear` (alias `/new`): start a new chat.
+- `/fresh` (aliases `/clear`, `/new`): start fresh. A Bot has one chat, like a person you message. Start fresh drops a thin divider ("New topic") into it; from there the Bot starts with a clean slate (its memory and instructions still apply) and the history stays above, visible and scrollable. It is also in the chat menu (the three dots at the top right). Start fresh waits while the Bot is replying or an approval is waiting. For parallel work, ask or make another Bot.
 - `/stop`: stop the Bot's current work.
-- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles Normal, Plan, Skip permissions. `/skip` turns on Skip permissions after a confirm; the cycle does not ask.
-- `/auto`: turn Auto on or off for this chat. Auto lets a quick classifier approve routine actions and ask you about the rest; sends, payments, force-push, secret use and Mac deletes always ask.
+- `/plan [text]`: plan first. The Bot explores and asks questions, then proposes a plan for you to approve before it changes anything. Plan is its own toggle: the Plan button under the message box, or ⌘⇧P (Ctrl+Shift+P off the Mac).
+- `/ask`, `/review`, `/act`: set this chat's permission step. **Ask first**: the Bot asks before every write or send. **Auto (review, then act)**: a reviewer checks writes and sends. **Act on its own**: runs without asking after a confirm, except sending as you, payments, force pushes / hard resets and saved secrets (`/auto` and `/skip` still work as aliases of `/review` and `/act`). Shift+Tab in the composer (or ⌘⇧M, Ctrl+Shift+M off the Mac) cycles the three steps; the chip shows the chat's step, or your Settings > Approvals & privacy level when the chat has none of its own.
 - `/remember <text>`: save a memory for this Bot without a model turn.
 - `/remember-all <text>`: save a fact about you to the shared memory so every Bot knows it, without a model turn.
 - `/memory`: open Settings → Memory (what each Bot remembers, and the shared notes).
@@ -60,7 +61,7 @@ Type `/` in the composer to see them. Use `/help` to list them.
 
 ## Voice
 
-Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription (and, in Talk mode, for the natural voices): add one in Settings > Providers (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
+Voice turns on with the Voice plugin (on by default). It needs an OpenAI key for transcription (and, in Talk mode, for the natural voices): add one in Settings > Models (or Settings > Voice). The microphone is used only when you ask for it, and macOS asks for permission the first time.
 
 - **Quick entry**: a global shortcut (default Option+Space, change it in Settings > Voice) opens a small floating box from any app. Type your message and it goes to your Bot.
 - **Voice**: Settings > Voice has dropdowns for the engine and voice used in Talk mode (your Mac's built-in voices, or OpenAI voices when a key is set), with a Play sample button.
@@ -115,7 +116,7 @@ Open Apps in the left rail.
 
 - **Google Workspace**: Gmail, Calendar, Tasks, Drive, Docs and Sheets. You can connect more than one Google account (for example work and personal): use "Add account" on the Google page, and sign in again with the same account to refresh it. Each account has a color and an optional label ("Work") so you can tell them apart; an account that needs signing in again shows "Needs sign-in" with a Reconnect button that opens Google's sign-in for that account. Under "Per Bot" you choose which accounts each Bot may use and which one is its default. When a Bot has several accounts and no default, its send and invite tools need the account named, and searches, agendas and task lists can cover "all" of its accounts at once. Sending mail goes through an outbox you approve: approvals and the outgoing queue show which account the email is From, and each account has its own hold length (Off, 10, 30 or 90 seconds) for how long a sent email waits so you can undo it. Calendar questions look at every calendar you have switched on in Google (not just the main one); the Bot can narrow it to some by name, and for a write (a new event) the account it is written to is shown on the approval. Remove takes one account out (it revokes Boathouse's access and deletes that account's queued emails, drafts and Gmail watch position); "Remove all accounts" signs out of every account.
 - **Messages**: read and send texts on your Mac (see Messages below). Off until you turn it on for a Bot.
-- **MCP servers**: add a remote MCP server by URL ("Add server"). Its tools can be set to Allow, Ask or Block.
+- **MCP servers**: add a remote MCP server by URL ("Add a custom app" on the Connections page). Its tools can be set to Allow, Ask or Block.
 - **Skills**: "Add skill" installs a skill from a folder, or imports from your Claude skills folder. Skills are pinned by a hash; if a skill's files change, it is disabled until you review and accept the change. Bots can also propose a skill, which you accept or decline.
 - This guide ships as the built-in skill `boathouse-guide`, enabled for every Bot.
 
@@ -133,7 +134,7 @@ Apps > Messages lets a Bot read your texts ("what did Sam say?") and send one ("
 
 ## Tool policies and approvals
 
-Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Approvals & review (Dev mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a reviewer model that judges each action against your allow and block rules. Local execution on your Mac is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
+Each tool can be set to **Allow**, **Ask** or **Block** (Apps > the app). Beyond that, actions are grouped by surface (your Mac shell, reading and writing your Mac's files, the Bot's computer shell, automations, subagents, outbound messages, writes) and each surface has a mode in Settings > Privacy & Approvals (Dev mode): Auto-review, Always allow, Needs approval or Blocked. Auto-review has a second model that judges each action against your allow and block rules. "Commands on this Mac" is Ask every time, Always allow or Never. If something is denied, a Bot explains and asks instead of working around it. Content a Bot reads from the web or files is treated as data, never as orders.
 
 ### What an approval card shows
 
@@ -148,7 +149,7 @@ Plugin authors: give a tool an optional `present(ctx, input, { agent })` that re
 
 ## Routines and heartbeat
 
-- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from the switcher (Cmd+K).
+- **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from Cmd+N (type >).
 - **Heartbeat**: in Edit Bot, a Bot can check in on its own at an interval (minimum 30 minutes), with optional **Active hours** and an optional **Daily digest** at a set time. Heartbeats are read-only: the Bot can look things up but not take action. If there is nothing to tell you it stays silent.
 - **Tasks**: a Bot can hand a job to a background subagent; progress shows in the Details tab. To work with another Bot, see Bots working together below.
 
@@ -193,8 +194,11 @@ The agent box is the device where Bots run their tools. By default it is the hom
 
 Use Cmd on Mac, Ctrl elsewhere.
 
-- Cmd+K: switcher (jump to a Bot).
-- Cmd+N: new conversation.
+- Cmd+N: open anything (a Bot, an old thread, file, canvas or local page), create things (type new), search, and run commands (type > first).
+- Cmd+T: new tab, a blank page to pick a Bot, browser, file, canvas or local page.
+- Cmd+W: close the open tab (a file with unsaved changes asks first). A Bot's chat is not a tab: Cmd+W does nothing on it unless the window is split, where it closes the focused tile. Cmd+W closes the topmost of these first: an open menu, popover or dialog; Quick Look or an expanded viewer; in split screen, the focused tile (same as Cmd+Opt+X); only then the tab. In a pop-out window Cmd+W closes that window.
+- Cmd+Shift+W: close the window (Cmd+W no longer does).
+- Cmd+\ : hide or show the sidebar (also View > Toggle Sidebar and the Toggle sidebar command in Cmd+N, after >). While it is hidden, a button beside the window controls brings it back and shows an amber dot when a Bot needs you. Remembered per window. Cmd+B steps the sidebar through full, icons only and hidden, then back to full.
 - Cmd+, : Settings.
 - Cmd+. : stop the current run.
 - Option+Space: quick entry from any app (change it in Settings > Voice).
@@ -293,7 +297,7 @@ Vault keeps secrets (API keys, passwords, cards) that a Bot can use without ever
 
 ## Code mode
 
-Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. It is off by default: turn on "Code mode" on Apps for the Bots you want (it needs the Bot's computer).
+Code mode lets a Bot write a short TypeScript program that calls its tools, instead of making many separate tool calls. Find its per-Bot switch in the Code section of the Core card (Settings > Plugins); it runs on your Mac or in the Bot's computer.
 
 - **What it is for.** Jobs with three or more dependent steps, doing the same thing for many items at once, or filtering a big result so only the answer comes back. A single tool call is still made directly.
 - **How it runs.** The program runs in Deno inside the Bot's own computer with no permissions at all: no internet, no files, no environment variables, no imports. The only thing it can do is call the Bot's tools as `tools.name({...})`, plus `tools.list()` and `tools.search("words")` to find them. Deno is downloaded once into the Bot's computer, a pinned version whose SHA-256 is checked.
@@ -326,7 +330,7 @@ Good to know:
 
 ## Generated apps
 
-The Bot can draw a small interactive screen in the chat: a form, calculator, table, chart or dashboard. Inputs work right away and keep working offline once drawn. It is off by default: turn on "Generative UI" in Apps.
+The Bot can draw a small interactive screen in the chat: a form, calculator, table, chart or dashboard. Inputs work right away and keep working offline once drawn. It is always on, as part of Core (Generative UI section).
 
 - **Versus cards and canvases**: cards are fixed shapes a plugin author wrote (like the email card). Canvases are free HTML with script, heavier, for games and custom code. A generated app is in between: the Bot describes the screen in a short text spec, and Boathouse draws it with its own safe parts.
 - **Two ways it talks to the Bot**: live local state (typing in a field updates a total or a chart on the spot, nothing is sent) and the one button action. The button sends your choices to the Bot as a message that says it comes from that app (the app's text is never passed off as your own words), which starts a normal turn. A screen can never call a tool or send anything by itself.
@@ -356,7 +360,7 @@ Routines can wake on more than a clock, and a Bot only speaks up when it matters
 - If the Bot says it will check back, or act once something lands, that promise becomes a scheduled follow-up.
 - Check-ins only arrive for a real change, a decision, or a blocker.
 - After it finishes something you are likely to ask for again, it offers one next step and waits for a yes.
-- A morning digest lands in the Inbox around the daily digest time: overnight runs, what's waiting on you, and what's scheduled today. A quiet morning posts nothing.
+- The **Daily brief** is a routine pre-loaded on your main Bot (08:00 by default). It lists today's calendar, upcoming deadlines, email that needs you, what's waiting on you in the app, and reminders, and leaves out any section with nothing in it. It is an ordinary routine: run it now, pause it, delete it, or ask the Bot to change its time or instructions. It is created once; deleting or pausing it is never undone.
 
 **Reminders**: "remind me to X at T" makes a plain reminder. The Bot writes the reminder text when it creates the routine, and at the time it just sends that text as a normal message (small "Reminder" tag and time) and the same text to your phone, titled with the Bot's name. No model run happens, and quiet hours never delay it. Older routines that only remind are converted automatically.
 
@@ -415,7 +419,8 @@ Each Bot has its own Linux computer (a Docker container). Files it makes there a
 - **New-files card**: when a turn ends and the Bot made documents or media (pdf, docx, xlsx, csv, md, png, jpg, svg, html, zip, pptx) but did not deliver them, a quiet card offers them: **Deliver all**, **Pick…** or **Dismiss**. Other new files (scripts, data) are offered only when the Bot's closing message sounds like a hand-over. Dotfiles, caches, node_modules, .git and files over 100 MB are ignored. It is one `find` run in the computer after the turn; there is no background watcher.
 - **Where they live**: delivered files are Bot files (the Files list shows a Delivered badge and date) and appear in the Library as Made by the Bot. A file the Bot already saved under `/home/box/files` is in the Bot's folder, so delivering it just marks it delivered where it is; nothing is copied or stored twice (PDF, DOCX, XLSX and images also keep a copy for the viewers). Anything from elsewhere in the computer is copied into the folder as before. In Dev mode, Settings > Computers shows each Bot's computer.
 - Code mode (when installed) can call `deliver` like any other tool.
-- **PowerPoint decks**: every Bot can make and edit .pptx decks with the deck tools (deck_build, deck_check, deck_render, deck_view; the pptx, pptx-edit and pptx-research-talk skills), in a private no-network sandbox, no computer needed. Every slide is rendered to an image and a checker lints the layout (overflow, overlap, small or low-contrast text, stretched pictures, empty placeholders); the Bot looks at the renders and fixes problems before delivering. The finished deck is delivered as a plain file (no preview), so open it in PowerPoint or Keynote.
+- **PowerPoint decks**: every Bot can make and edit .pptx decks (part of Core's Generative UI section; decks are no longer a separate plugin) with the deck tools (deck_build, deck_check, deck_render, deck_view; the pptx, pptx-edit and pptx-research-talk skills), in a private no-network sandbox, no computer needed. Every slide is rendered to an image and a checker lints the layout (overflow, overlap, small or low-contrast text, stretched pictures, empty placeholders); the Bot looks at the renders and fixes problems before delivering. The finished deck is delivered as a plain file (no preview), so open it in PowerPoint or Keynote.
+- **Python on your files**: every Bot has `python_run`, which runs a Python script in the same private no-network sandbox, no computer needed. It can read the Bot's files and attachments (pass them as `inputs`; they appear in the hidden `.in/` folder), has Pillow, numpy, pandas, matplotlib, pypdf, reportlab, openpyxl, python-docx and the standard library (zip, tar, csv), and cannot install packages or start other programs (a script runs as one process: no subprocess, multiprocessing or shared memory). Whatever it writes lands in the Bot's files under `runs/<job>/`, and the same job name keeps working in the same folder. It needs Python 3.10 or newer on the Mac for the data and plotting libraries; on 3.9 the Office libraries still work.
 - **Word and Excel files**: a Bot with a computer can make .docx and .xlsx files (the docx and xlsx skills, off until the owner adds them to a Bot): python-docx or openpyxl builds the file, LibreOffice renders it, the Bot looks at the pages and fixes problems, then delivers it. The computer image must include the Word and Excel tools; rebuild it (`pnpm box:build` or in the app) if it was built before this existed.
 - **Undo for file writes on the owner's computer**: host_write_file saves the old version first (up to 50 MB a file; 200 files, 500 MB, 7 days kept). The result carries an Undo id; host_undo_write restores it, but only if nobody changed the file since.
 
@@ -465,7 +470,7 @@ A Bot's computer has its own browser, and it is signed in to nothing. In Dev mod
 The Boathouse mark has a few signature moves, all plain SVG with CSS transform and opacity (no extra libraries):
 
 - **Launch.** While the app connects to its server, the mark rows in (catch, drive, finish, recovery, about 1.2 seconds) and settles. If connecting takes longer it fades and rows in again, gently. When the app is ready the splash cross-fades into it.
-- **Hover.** In the rail the mark is still; hover it and it takes one small oar dip.
+- **Hover.** In the rail the mark is still; hover it and it takes one small dip.
 - **On water.** Empty states (no Bots, a new chat with Boathouse, an empty Library) and the welcome tour show the mark gliding on slow water with a lazy ripple.
 - **Status.** Thinking, working and waiting keep their own moves.
 
@@ -473,23 +478,25 @@ With "reduce motion" turned on in your system, every one of these is a still fra
 
 ## Crews
 
-A crew is a folder in the rail that holds Bots, gives all of them the same brief and files, and has one thread they all take part in.
+A crew is a group-chat room: you and several Bots in one chat, with a shared brief and shared files. A crew is only a room. Its members keep their own rail entries, 1:1 chats, threads and settings, exactly as before.
 
-- **Make one**: click the plus tile "New crew" and give it a name in the small box that appears, or drag a Bot onto another Bot (name it in the same box), or right-click a Bot, Move to, New crew. A crew never creates a Bot. Add members in Crew settings (the gear in the crew view).
-- **Open it**: the folder tile shows up to four member faces (and +N for more). Click it to open the crew view: the name, a row of member avatars (click one for your own chat with that Bot), the gear for instructions, files and members, a Stop button while the Bots are working, and the Thread and Activity tabs.
-- **A Bot can be in several crews.** It shows inside one folder on the rail (the one you dragged it into); take it out of the folder with Move to, Remove from crew, or take it out of the crew in Crew settings.
-- **Right-click a crew**: Rename, Color, Crew settings, New Bot here, Ungroup, Delete crew. Delete asks twice and says how many crew files go with it. Ungroup keeps the crew files: they move to the main Bot, and a toast says so.
-- **Reorder**: drag tiles, or focus one and press Alt+Up or Alt+Down. Drop onto the pinned area at the top to pin; drag a pinned tile down to unpin.
-- **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the crew thread and in its own chat with you, as their own block, so editing it does not disturb the Bot's own instructions.
+- **Make one**: click the plus tile "New crew" and give it a name, or drag a Bot onto another Bot, or right-click a Bot, Crews, New crew. Dragging a Bot onto a crew (or right-click, Crews) adds it to the crew; it stays on the rail. A crew never creates a Bot.
+- **The room**: it looks like a Bot chat. The header shows the crew name, the member faces and "N Bots"; click it for the crew's settings (name, color, brief, files, members, Delete crew). Each Bot message carries that Bot's face and name. There is no thread picker, mode switch or options row.
+- **Who speaks**: when anything is posted, every Bot gets a turn, one after another, and either replies or stays quiet. A Bot speaks if it is @mentioned, the question is in its area or it has something new; it stays quiet if the point is covered, it is not its job or it would only agree. An @mention always gets a reply, and `@everyone` makes every Bot answer. Bots can @mention each other, and can build on or push back on each other.
+- **It stops on its own**: each Bot sends at most 3 messages per message of yours, 8 Bot messages in all, and when a round passes with nobody having anything new the room goes quiet. Say "stop", "everyone stop" or "quiet" and everything halts at once; the Stop button does the same.
+- **What Bots know**: each Bot brings its own memory from your 1:1 chats. Tell a Bot to keep something out of the room and it does. A Bot that needs to tell you something privately sends it to its own chat with you.
+- **Right-click a crew**: Rename, Color, Crew settings, Ungroup, Delete crew. Delete asks twice and says how many crew files go with it. Ungroup keeps the crew files: they move to the main Bot, and a toast says so.
+- **A Bot can be in several crews.**
+- **Safety**: only your own message carries your authority. A crewmate's message is labelled with that Bot's name and is a colleague's request; anything a Bot read from the web or email taints the rest of the room's turns, and approvals still come to you.
+- **Shared brief**: in Crew settings, the instructions (up to 8,000 characters) are added to the context of every member, in the room and in its own chat with you, as their own block.
 - **Shared files**: files in Crew settings are visible to every member. Bots read and edit them like their own, and can create one with file_create scope "crew". Taking a Bot out of the crew removes them from its context; nothing is copied.
-- **How the thread runs**: there are no fixed turns. After each message a Bot speaks next only if it was tagged, or if a small fast model judges that it has something new to add; when nobody does, the conversation simply ends. A Bot that is picked can pass and say nothing. Up to two Bots think at once and their messages appear one after another as they finish. "Planner is thinking..." shows under the thread.
-- **Brakes**: at most 16 Bot messages per message of yours and 6 per Bot, a cost cap (default $1.00, set in Dev mode > Crew), and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the thread says "Crew paused. Say continue to keep going."
+- **Brakes**: a cost cap (default $1.00, set in Dev mode > Crew) and 5 minutes. A new message from you, or Stop, halts everything in flight. When a brake trips the room says "Crew paused. Say continue to keep going."
 - **Old group chats and sections**: they became crews with the same members, brief, files and conversation.
 
 ## @mentions
 
 - **Tag from the composer**: type `@` in any chat and pick from the list of Bots and crews (it filters as you type; inside a crew thread `@everyone` is there too). The tag is stored as a chip and shows highlighted in the message.
-- **In a crew thread**: a tagged Bot gets the floor next, in the order you tagged them. `@everyone` gives every member the floor once. A Bot can tag a crewmate in its own message with `@Name` to hand the floor over (inside the brakes).
+- **In a crew room**: a tagged Bot goes first and must reply, in the order you tagged them. `@everyone` makes every member reply. A Bot can tag a crewmate in its own message with `@Name` to pull it in (inside the caps).
 - **In a one-to-one chat with a Bot**: `@Budget` invites Budget to chime in once. It reads the recent messages, replies right there with its own face, and does not stay; your Bot sees what it said on its next turn. A Bot can invite a colleague the same way, but only one invite per message of yours.
 
 ## Bots working together
@@ -505,13 +512,13 @@ The Boathouse agent answers you itself or routes to the Bot or crew that fits be
 
 ## The rail: Pinned, Crews, Recent, Bench
 
-The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+K results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
+The rail looks after itself, in this order: Pinned, Crews (folder tiles), Recent, and the Bench. The Bench is one collapsed row for Bots you have not used in 30 days (and archived Bots). Open it to see them, each with Archive, Merge into... and Bring back. A Bot comes back off the Bench the moment you use it. Archive keeps all of the Bot's data, hides it from the rail and from the default Cmd+N results, and stops its routines (it lists them first and asks you to confirm; Bring back resumes them). Merge into... moves a Bot's files, routines, memories and crew seats into another Bot and archives it; its chat history stays. Which rail groups are collapsed is saved on this device.
 
 ## Rail tips
 
-- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in the switcher (Cmd+K); open it and its menu says Show in sidebar.
+- **Right-click a Bot**: Pin or Unpin, Move to (a crew, New crew, Remove from crew), New chat, Edit, Mark as unread, Copy ID, Archive, Hide from sidebar. A hidden Bot is still in Cmd+N when you type its name; open it and its menu says Show in sidebar.
 
-The header no longer has New chat and Edit buttons: use the right-click menu, Cmd+N for a new chat, or Edit in Cmd+K.
+The header no longer has New chat and Edit buttons: use the right-click menu, New thread with the Bot in Cmd+N (type new), or the Edit command in Cmd+N (type >).
 
 ## Editing a file with the Bot
 

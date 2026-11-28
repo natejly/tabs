@@ -5,10 +5,10 @@ import { on, requestPane } from '../../lib/bus'
 import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CONTROL, screenView, stepControl, viewOnly, type Conn, type ControlEvent } from './screen'
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../../lib/screenLink'
 import { ErrorBanner } from '../../pages/common'
-import { askConfirm, Skeleton } from '../../ui'
+import { askConfirm, Skeleton, Button, Tip } from '../../ui'
 
 /** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
-export function ScreenCard({ agent }: { agent: Agent }) {
+export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: the tab says what it is, and the button says Take over. */ tab?: boolean }) {
   const id = agent.id
   const [d, setD] = useState<DisplayResponse | null>(null)
   const [conn, setConn] = useState<Conn>('idle')
@@ -123,16 +123,16 @@ export function ScreenCard({ agent }: { agent: Agent }) {
     <section className={`pane-section screen-card${pop ? ' popped' : ''}`}>
       <ErrorBanner error={err} onRetry={() => { setErr(null); void refresh() }} onDismiss={() => setErr(null)} />
       <div className="row gap">
-        <h3 className="pane-title grow">Screen</h3>
+        <span className="grow" /> {/* the Computer pane's one heading ("Bot's computer") is above */}
         <span className={`badge ${v.badge.tone}`}>{v.badge.text}</span>
       </div>
       <div className="row gap wrap">
-        <button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} title="Mouse and keyboard go to the Bot's screen. It will pause while you do." onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : 'Take control'}</button>
+        <Tip label="Mouse and keyboard go to the Bot's screen. It will pause while you do."><button className={ctl.on ? 'btn sm' : 'btn sm primary'} disabled={!v.live} aria-pressed={ctl.on} onClick={() => void apply(ctl.on ? 'off' : 'ask')}>{ctl.on ? 'Hand back' : tab ? 'Take over' : 'Take control'}</button></Tip>
         {ctl.on && <input className="input grow" aria-label="Note for the Bot" placeholder="Note for the Bot (optional)" maxLength={500} value={note} onChange={(e) => { noteRef.current = e.target.value; setNote(e.target.value) }} />}
         {!ctl.on && <span className="grow" />}
-        <button className="btn sm ghost" aria-pressed={fit} onClick={() => setFit((x) => !x)}>{fit ? 'Fit' : '100%'}</button>
-        <button className="btn sm ghost" aria-pressed={pop} onClick={() => setPop((x) => !x)}>{pop ? 'Close' : 'Pop out'}</button>
-        <button className="btn sm ghost" aria-pressed={full} onClick={toggleFull}>{full ? 'Exit full screen' : 'Full screen'}</button>
+        <Button aria-pressed={fit} onClick={() => setFit((x) => !x)} variant="ghost" size="sm">{fit ? 'Fit' : '100%'}</Button>
+        <Button aria-pressed={pop} onClick={() => setPop((x) => !x)} variant="ghost" size="sm">{pop ? 'Close' : 'Pop out'}</Button>
+        <Button aria-pressed={full} onClick={toggleFull} variant="ghost" size="sm">{full ? 'Exit full screen' : 'Full screen'}</Button>
       </div>
       {bar.text && <div className={`screen-control-bar ${bar.tone}`} role="status">{bar.text}</div>}
       <div ref={frame} className={`screen-frame${ctl.on ? ' control' : ''}${v.live ? '' : ' idle'}`}>
@@ -141,11 +141,11 @@ export function ScreenCard({ agent }: { agent: Agent }) {
         {snap && <img className="screen-snap" alt="" src={snap} />}
         {!v.live && d && (
           <div className="screen-placeholder">
-            {waking !== null ? <span>{`Waking… ${waking}s`}</span> : v.canWake ? <button className="btn" onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</button> : <span>{v.placeholder}</span>}
-            {d.display === 'unavailable' && d.state !== 'unavailable' && <button className="btn sm" onClick={() => copy('pnpm box:build')}>Copy build command</button>}
+            {waking !== null ? <span>{`Waking… ${waking}s`}</span> : v.canWake ? <Button onClick={() => void (conn === 'failed' ? retryScreen(id) : wake())}>{v.placeholder}</Button> : <span>{v.placeholder}</span>}
+            {d.display === 'unavailable' && d.state !== 'unavailable' && <Button onClick={() => copy('pnpm box:build')} size="sm">Copy build command</Button>}
           </div>
         )}
-        {full && <button type="button" className="btn sm screen-exit" aria-label="Exit full screen" onClick={toggleFull}>Exit full screen</button>}
+        {full && <Button type="button" aria-label="Exit full screen" onClick={toggleFull} size="sm" className="screen-exit">Exit full screen</Button>}
         {working && <span className="screen-chip working">Bot is working</span>}
       </div>
       {err !== null && err !== undefined && <span className="hint">{errText(err)}</span>}

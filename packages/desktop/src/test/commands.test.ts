@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { SKIP_COPY, COMMANDS, composerMode, modePatch, nextComposerMode, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
+import { COMMANDS, findCommand, meetingCommand, matchCommands, modelChoices, parseCommand, pickModel } from '../renderer/src/lib/commands'
 
 test('parseCommand: name, args, case, non-commands', () => {
   assert.deepEqual(parseCommand('/clear'), { name: 'clear', args: '' })
@@ -44,7 +44,7 @@ test('/meeting decisions', () => {
   assert.deepEqual(meetingCommand('stop', idle), { kind: 'hint', text: 'No meeting is recording' })
   assert.deepEqual(meetingCommand('', { ...idle, recording: true }), { kind: 'show' })
   assert.deepEqual(meetingCommand('Standup', { ...idle, recording: true }), { kind: 'show' })
-  assert.deepEqual(meetingCommand('', { recording: false, transcriberReady: false }), { kind: 'hint', text: 'Set up transcription in Settings (Voice)' })
+  assert.deepEqual(meetingCommand('', { recording: false, transcriberReady: false }), { kind: 'hint', text: 'Set up transcription on the Meetings page' })
   assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: false, hint: 'Custom' }), { kind: 'hint', text: 'Custom' })
   assert.deepEqual(meetingCommand('x', { recording: false, transcriberReady: null }), { kind: 'start', title: 'x' })
 })
@@ -64,27 +64,7 @@ test('/plan passes the remaining text, trimmed, and never reaches the model alon
   assert.deepEqual(got, ['', 'add dark mode'])
 })
 
-test('composer mode: precedence plan > skip > auto > normal, cycle keeps Normal reachable, patch is exclusive', () => {
-  assert.equal(composerMode(undefined), 'normal')
-  assert.equal(composerMode({ autoMode: true }), 'auto')
-  assert.equal(composerMode({ planMode: true }), 'plan')
-  assert.equal(composerMode({ skipPermissions: true }), 'skip')
-  assert.equal(composerMode({ skipPermissions: true, autoMode: true }), 'skip')
-  assert.equal(composerMode({ planMode: true, skipPermissions: true, autoMode: true }), 'plan')
-  assert.deepEqual((['auto', 'plan', 'skip', 'normal'] as const).map(nextComposerMode), ['plan', 'skip', 'normal', 'auto'])
-  assert.deepEqual(modePatch('auto'), { planMode: false, skipPermissions: false, autoMode: true })
-  assert.deepEqual(modePatch('plan'), { planMode: true, skipPermissions: false, autoMode: false })
-  assert.deepEqual(modePatch('skip'), { planMode: false, skipPermissions: true, autoMode: false })
-  assert.deepEqual(modePatch('normal'), { planMode: false, skipPermissions: false, autoMode: false })
+test('permission levels are configured in Settings, not as composer commands', () => {
+  for (const name of ['ask', 'review', 'act', 'auto', 'skip']) assert.equal(findCommand(name, false), undefined)
 })
 
-test('/auto is a listed command and calls env.auto', () => {
-  assert.ok(matchCommands('au', false).some((c) => c.name === 'auto'))
-  let n = 0
-  void findCommand('auto', false)!.run('', { auto: () => { n++ } } as never)
-  assert.equal(n, 1)
-})
-
-test('P14: the Skip dialog names the four floors and says routines still ask', () => {
-  for (const floor of ['sending as you', 'payments', 'force pushes / hard resets', 'saved secrets', 'Routines and background runs still ask']) assert.ok(SKIP_COPY.includes(floor), floor)
-})

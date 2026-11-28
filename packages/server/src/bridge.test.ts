@@ -85,7 +85,7 @@ test('bridge: fake daemon completes a host_shell call end to end through the age
 
     // No machine yet -> `mac` is unavailable: its tools are not offered, so the call is refused
     const main = ctx.agents.ensureMain()
-    ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } })
+    ctx.settings.put({ approvalModes: { host_shell: 'always-allow' } }, 'owner')
     const noMachine = new FakeClaude([[toolUse('h0', 'host_shell', { command: 'x' })], [text('ok')]])
     ctx.claude = noMachine
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'pre', text: 'try' })
@@ -172,8 +172,23 @@ test('a tool of an enabled app that needs reconnecting says so instead of "not e
     await ctx.loop.idle(main.id)
     const b = ctx.tx.toolCall('g1')!.body as { status: string; output?: string }
     assert.equal(b.status, 'error')
-    assert.match(b.output ?? '', /unavailable right now: Mailx needs connecting: Both accounts need reconnecting\. .*boathouse:\/\/connect\/mcp:mailx.*do not say it was disabled/)
+    assert.equal(b.output, 'mail_search is unavailable right now: Mailx needs connecting. It is still enabled for you, so do not say it was disabled. The owner has been shown a Connect card for Mailx in the chat. Say one short line pointing at it; do not paste links or setup steps. This is not a permission denial.') // the card carries the hint; no link
   } finally {
     cleanup()
   }
+})
+
+test('the credential and machines routes refuse a missing or wrong owner token', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const server = serve({ fetch: createApp(ctx, ensureToken(root)).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const body = JSON.stringify({ machineId: 'm-x', label: 'x' })
+  try {
+    for (const headers of [{}, { authorization: 'Bearer nope' }] as Record<string, string>[]) {
+      assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body })).status, 401)
+      assert.equal((await fetch(base + '/api/machines', { headers })).status, 401)
+    }
+    assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ensureToken(root)}` }, body })).status, 200)
+  } finally { server.close(); cleanup() }
 })

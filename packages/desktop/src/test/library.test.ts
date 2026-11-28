@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canvasSection, libraryRows } from '../renderer/src/lib/library'
+import { emptyFolders, folderNameError, FOLDER_NAME_MAX, libraryRows, untitledNote } from '../renderer/src/lib/library'
 
 const doc = (id: string, title: string, createdAt: number) => ({ id, title, format: 'markdown', updatedAt: createdAt }) as never
 const cv = (id: string, title: string, updatedAt: number, agentId = 'a1') => ({ id, title, updatedAt, agentId, version: 1, createdAt: 0 }) as never
@@ -32,7 +32,7 @@ test('files merge in as kind "file", filterable by Bot', () => {
   assert.deepEqual(libraryRows(docs, cvs, { kind: 'all', q: 'BRIEF' }, fls).map((r) => r.id), ['f1'])
 })
 
-import { deletable, panelItemOf } from '../renderer/src/lib/library'
+import { badgeOf, baseName, deletable, panelItemOf, sourceLine } from '../renderer/src/lib/library'
 const item = (o: object) => ({ id: 'x', pluginId: 'files', kind: 'file', title: 'a.md', createdAt: 0, updatedAt: 0, author: 'bot', ...o }) as never
 test('library items: side-panel items open in the panel and can be deleted; Google files open outside and cannot', () => {
   const f = item({ agentId: 'a1', open: { type: 'file', id: 'f1', version: 3, fileKind: 'pdf' } })
@@ -44,10 +44,48 @@ test('library items: side-panel items open in the panel and can be deleted; Goog
 })
 
 const it = (id: string, type: 'canvas' | 'doc' | 'file', updatedAt: number) => ({ id, pluginId: 'p', kind: type, title: id, createdAt: 0, updatedAt, author: 'bot', open: { type, id, version: 2 } }) as never
-test('canvasSection keeps only canvases, newest first', () => {
-  assert.deepEqual(canvasSection([it('a', 'canvas', 1), it('d', 'doc', 9), it('b', 'canvas', 5), it('f', 'file', 7)]).map((i) => i.id), ['b', 'a'])
-})
 test('a canvas card opens like a row: panelItemOf maps it to the canvas viewer item', () => {
-  const [c] = canvasSection([it('a', 'canvas', 1)])
-  assert.deepEqual(panelItemOf(c), { type: 'canvas', id: 'a', title: 'a', version: 2, kind: undefined })
+  assert.deepEqual(panelItemOf(it('a', 'canvas', 1)), { type: 'canvas', id: 'a', title: 'a', version: 2, kind: undefined })
+})
+test('badgeOf: extension badge with a per-type tint; extensionless items badge by kind', () => {
+  assert.deepEqual(badgeOf({ kind: 'file', title: 'notes/release-notes-v4.md' }), { label: 'MD', tint: 'blue' })
+  assert.deepEqual(badgeOf({ kind: 'file', title: 'a.xlsx' }), { label: 'XLSX', tint: 'green' })
+  assert.deepEqual(badgeOf({ kind: 'file', title: 'a.weird' }), { label: 'WEIR', tint: 'gray' })
+  assert.equal(badgeOf({ kind: 'canvas', title: 'Dash' }).label, 'APP')
+  assert.equal(badgeOf({ kind: 'google', title: 'Budget', mime: 'application/vnd.google-apps.spreadsheet' }).label, 'SHEET')
+})
+test('sourceLine: Bot and folder, Google account, kind fallbacks', () => {
+  assert.equal(sourceLine({ kind: 'file', title: 'plans/q4/a.md', author: 'bot' }, 'Atlas'), 'Atlas · plans/q4')
+  assert.equal(sourceLine({ kind: 'file', title: 'a.md', author: 'bot' }, 'Atlas'), 'Atlas')
+  assert.equal(sourceLine({ kind: 'upload', title: 'a.pdf', author: 'owner' }), 'Uploaded')
+  assert.equal(sourceLine({ kind: 'doc', title: 'R', author: 'bot' }), 'Doc')
+  assert.equal(sourceLine({ kind: 'google', title: 'S', author: 'bot', external: { url: 'https://x', provider: 'google', account: 'me@x.com' } }), 'Google · me@x.com')
+  assert.equal(baseName('a/b/c.md'), 'c.md')
+})
+
+test('New note takes the first free "Untitled note" name, case-insensitively', () => {
+  assert.equal(untitledNote([]), 'Untitled note.md')
+  assert.equal(untitledNote(['untitled note.md']), 'Untitled note 2.md')
+  assert.equal(untitledNote(['Untitled note.md', 'Untitled note 2.md']), 'Untitled note 3.md')
+  assert.equal(untitledNote(['docs/Untitled note.md'], 'docs'), 'docs/Untitled note 2.md')
+})
+test('only folders with no file and no sub-folder count as empty', () => {
+  assert.deepEqual(emptyFolders(['a', 'a/b', 'c', 'ab', 'd'], ['a/b/x.md', 'ab/y.md']), ['c', 'd'])
+  assert.deepEqual(emptyFolders(['A'], ['a/x.md']), [])
+  assert.deepEqual(emptyFolders([], ['x.md']), [])
+})
+
+test('folder names: a/b nests, each part checked; no empty, dot, leading slash or backslash; 100 characters per part', () => {
+  assert.equal(folderNameError('Projects'), null)
+  assert.equal(folderNameError('   '), null)
+  assert.equal(folderNameError('a/b'), null)
+  assert.equal(folderNameError('a..b/c'), null)
+  assert.match(folderNameError('/a')!, /start with a slash/)
+  assert.match(folderNameError('a//b')!, /empty/)
+  assert.match(folderNameError('a/')!, /empty/)
+  assert.match(folderNameError('a/./b')!, /"\." or "\.\."/)
+  assert.match(folderNameError('..')!, /"\." or "\.\."/)
+  assert.match(folderNameError('a\\b')!, /backslash/)
+  assert.equal(folderNameError(`${'x'.repeat(FOLDER_NAME_MAX)}/${'y'.repeat(FOLDER_NAME_MAX)}`), null)
+  assert.match(folderNameError(`a/${'x'.repeat(FOLDER_NAME_MAX + 1)}`)!, /100 characters/)
 })

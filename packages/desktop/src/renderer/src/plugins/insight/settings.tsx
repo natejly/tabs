@@ -5,6 +5,7 @@ import type { SettingsBlock } from '../../pages/common'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
 import { insightApi, type InsightJob } from './api'
+import { Button } from '../../ui'
 
 const when = (t?: number) => (t ? new Date(t).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never run')
 
@@ -27,29 +28,27 @@ function JobRow({ job, reload, fail }: { job: InsightJob; reload(): void; fail(e
   return (
     <SettingRow label={job.name} desc={`${job.botName} · ${when(job.lastRunAt)} · ${recent}${job.note ? ` · ${job.note}` : ''}`}>
       <div className="row gap-1">
-        <button className="btn sm" disabled={busy} onClick={() => act(insightApi.runJob(job.id).then(() => { select(job.botId); navigate('chat') }))}>Run</button>
-        <button className="btn sm ghost" disabled={busy} onClick={() => setRenaming(job.name)}>Rename</button>
-        <button className="btn sm ghost danger" disabled={busy} onClick={() => (armed ? act(insightApi.deleteJob(job.id)) : (setArmed(true), setTimeout(() => setArmed(false), 4000)))}>{armed ? 'Confirm delete' : 'Delete'}</button>
+        <Button disabled={busy} onClick={() => act(insightApi.runJob(job.id).then(() => { select(job.botId); navigate('chat') }))} size="sm">Run</Button>
+        <Button disabled={busy} onClick={() => setRenaming(job.name)} variant="ghost" size="sm">Rename</Button>
+        <Button disabled={busy} onClick={() => (armed ? act(insightApi.deleteJob(job.id)) : (setArmed(true), setTimeout(() => setArmed(false), 4000)))} variant="danger" size="sm">{armed ? 'Confirm delete' : 'Delete'}</Button>
       </div>
     </SettingRow>
   )
 }
 
 /** Saved jobs: prompts the owner kept from finished replies, with how many of the last ten runs finished. */
-function Jobs() {
+export function Jobs({ botId }: { botId?: string } = {}) {
   const [jobs, setJobs] = useState<InsightJob[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const reload = useCallback(() => { insightApi.jobs().then((j) => { setJobs(j); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
   useEffect(reload, [reload])
   return (
     <Sec title="Saved jobs" setting="insight.jobs">
-      {jobs?.length === 0 && <p className="hint">Type /job save followed by a name in a chat to keep your last message as a job.</p>}
-      {jobs?.map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
+      <p className="hint">A saved job is a message you can run again. In a chat, type /job save and a name.</p>
+      {jobs?.filter((j) => !botId || j.botId === botId).map((j) => <JobRow key={j.id} job={j} reload={reload} fail={(e) => setErr(errText(e))} />)}
       {err && <p className="error-text" role="alert">{err}</p>}
     </Sec>
   )
 }
 
-export const settingsPages: Record<string, SettingsBlock> = {
-  insight: { page: 'bots', Page: () => <Jobs /> },
-}
+export const settingsPages: Record<string, SettingsBlock> = {}

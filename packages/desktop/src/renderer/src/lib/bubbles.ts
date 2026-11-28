@@ -1,8 +1,8 @@
 import type { RenderItem } from './groupEntries'
 
-/** Resolve the "Message bubbles" setting; an old settings file without it counts as auto. */
+/** Resolve the "Message bubbles" setting; a settings file without it counts as on (Bot replies are text bubbles; off is prose). */
 export const bubblesOn = (setting: 'auto' | 'on' | 'off' | undefined, devMode: boolean) =>
-  setting === 'on' || ((setting ?? 'auto') === 'auto' && !devMode)
+  setting === undefined || setting === 'on' || (setting === 'auto' && !devMode)
 
 export type Side = 'user' | 'agent' | null
 
@@ -46,5 +46,16 @@ export function senderRuns(items: RenderItem[]): { sender: string | null; first:
     const sender = senderOf(it)
     if (!sender) return { sender: null, first: false, last: false }
     return { sender, first: near(i, -1) !== sender, last: near(i, 1) !== sender }
+  })
+}
+
+/** Prose layout: per item, is it the first Bot message after the owner's last one (the 24px character sits beside it)? */
+export function turnStarts(items: RenderItem[]): boolean[] {
+  let open = false
+  return items.map((it) => {
+    const side = sideOf(it)
+    if (side === 'user') { open = false; return false }
+    if (side === 'agent' && !open) { open = true; return true }
+    return false
   })
 }

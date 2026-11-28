@@ -2,6 +2,7 @@
 // Why: pillScript runs in web pages and calls runtime.sendMessage, so a page-side context can reach onMessage; only {type:'stop'} may come from there.
 const BH_PLAIN = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const BH_STR = (v, n) => typeof v === 'string' && v.length <= n;
+const BH_ID = (v) => typeof v === 'string' && /^[\w-]{1,64}$/.test(v);
 const BH_NO_FIELDS = new Set(['test', 'stop', 'control:status', 'control:pair', 'control:pair-panel', 'control:enable', 'control:disable']);
 
 /** Returns an error string when this message must not run, else null. extId/extBase: runtime.id and runtime.getURL(''). */
@@ -14,7 +15,8 @@ function bhCheckMessage(msg, sender, extId, extBase) {
     case 'control:stop': return typeof msg.on === 'boolean' ? null : 'bad message';
     // note cap matches the server capture schema (plugins/capture/index.ts)
     case 'control:offer': case 'control:unoffer': return Number.isInteger(msg.tabId) && msg.tabId >= 0 ? null : 'bad message';
-    case 'send': return (msg.mode === 'page' || msg.mode === 'selection') && (msg.note === undefined || BH_STR(msg.note, 5000)) ? null : 'bad message';
+    case 'send': return (msg.mode === 'page' || msg.mode === 'selection') && (msg.note === undefined || BH_STR(msg.note, 5000)) && (msg.agentId === undefined || BH_ID(msg.agentId)) ? null : 'bad message';
+    case 'control:takeover': return BH_ID(msg.agentId) && typeof msg.on === 'boolean' ? null : 'bad message';
     case 'approve': return BH_STR(msg.id, 64) && typeof msg.ok === 'boolean' && (msg.allowSite === undefined || typeof msg.allowSite === 'boolean') ? null : 'bad message';
     default: return BH_NO_FIELDS.has(msg.type) ? null : 'unknown message';
   }
@@ -50,4 +52,33 @@ function bhCheckCmd(cmd, args) {
   if (typeof cmd !== 'string' || !Object.hasOwn(BH_ARGS, cmd)) return 'unknown command';
   if (args !== undefined && args !== null && !BH_PLAIN(args)) return 'bad arguments';
   return BH_ARGS[cmd](args ?? {}) ? null : 'bad arguments';
+}
+
+/**
+ * The server's `browsing` frame as the panel may store it: only known Bot ids, at most 8 short one-line steps each, a closed set of states.
+ * Step text can carry a page-derived word (a host, a button label), so it is bounded here and drawn with textContent only.
+ */
+function bhCleanBrowsing(bots) {
+  const out = {};
+  if (!BH_PLAIN(bots)) return out;
+  for (const id of Object.keys(bots).slice(0, 50)) {
+    const b = bots[id];
+    if (!BH_ID(id) || !BH_PLAIN(b)) continue;
+    const steps = (Array.isArray(b.steps) ? b.steps : []).slice(-8).filter(BH_PLAIN).map((s) => ({
+      id: String(s.id ?? '').slice(0, 40),
+      text: String(s.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 120),
+      state: s.state === 'current' || s.state === 'error' ? s.state : 'done',
+    }));
+    out[id] = { held: b.held === true, at: Number.isFinite(b.at) ? b.at : 0, steps };
+  }
+  return out;
+}
+
+/** The handoff page's query (from Open in Chrome in the desktop app): a Bot id and an http(s) page. null when either is off. */
+function bhParseHandoff(search) {
+  const q = new URLSearchParams(search);
+  const bot = q.get('bot'), url = q.get('url');
+  if (!BH_ID(bot) || !BH_STR(url, 2048)) return null;
+  try { if (!['http:', 'https:'].includes(new URL(url).protocol)) return null; } catch { return null; }
+  return { bot, url };
 }

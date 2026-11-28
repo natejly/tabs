@@ -11,7 +11,7 @@ const KINDS: ContextKind[] = ['system', 'tools', 'memory', 'files', 'chat', 'res
 test('contextReport: kinds, free = window - used, summary tiles, sources from before the last compaction', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ loop: { ctxtree: true } })
+    ctx.settings.put({ loop: { ctxtree: true } }, 'owner')
     const a = ctx.agents.ensureMain()
     const sid = a.currentSessionId
     ctx.msgs.append(sid, { role: 'user', content: 'x'.repeat(NUDGE_AT * 4) })

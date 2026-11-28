@@ -1,4 +1,5 @@
 import { errText } from '../api'
+import { humanCron } from './routines'
 import type { AppRow, EntryBody, SuggestionPayload } from '@boathouse/protocol'
 
 export const groupApps = (rows: AppRow[]) => ({
@@ -12,12 +13,12 @@ export function pillOf(r: AppRow): { label: string; tone: Tone } {
   if (!r.enabledGlobally) return { label: 'Off', tone: '' }
   if (r.state === 'error') return { label: 'Error', tone: 'bad' }
   if (r.state === 'needs_review') return { label: 'Review changes', tone: 'warn' }
-  if (r.state === 'needs_connection') return { label: 'Connect', tone: 'warn' }
-  return r.usedBy.length || r.alwaysOn ? { label: '', tone: 'ok' } : { label: 'Off', tone: '' }
+  if (r.state === 'needs_connection') return { label: 'Needs setup', tone: 'warn' }
+  return r.usedBy.length || r.alwaysOn ? { label: 'On', tone: 'ok' } : { label: 'Off', tone: '' }
 }
 
 /** Whether a new Bot gets this app; null for always-on rows (they have no choice to show). */
-export const defaultBadge = (r: AppRow): 'Default on' | 'Off by default' | null => (r.alwaysOn || r.defaultOn === undefined ? null : r.defaultOn ? 'Default on' : 'Off by default')
+export const defaultBadge = (r: AppRow): 'On for new Bots' | 'Off for new Bots' | null => (r.alwaysOn || r.defaultOn === undefined ? null : r.defaultOn ? 'On for new Bots' : 'Off for new Bots')
 
 /** https is required except for localhost; null = fine. */
 export function mcpUrlError(raw: string): string | null {
@@ -44,7 +45,7 @@ export function suggestionText(p: SuggestionPayload): string {
   switch (p.kind) {
     case 'skill': return p.body
     case 'agent': return p.instructions
-    case 'routine': return `${p.prompt}\n\nSchedule: ${p.cron}`
+    case 'routine': return `${p.prompt}\n\nSchedule: ${humanCron(p.cron) ?? p.cron}`
     case 'crew':
     case 'group_chat': return p.memberIds.join(', ')
     case 'integration': return ''

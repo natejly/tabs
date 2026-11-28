@@ -26,6 +26,11 @@ enum Theme {
     }
 
     static let bg = dyn(\.bg)
+    /// Home and Chat (iOS redesign mockups): the page sits behind cards. Dark #101010 under #1E1E1E; Light #F6F5F2 under #FFFFFF. 
+    static let page = Color(UIColor { let t = tokens($0); return hex(t.id == "dark" ? 0x101010 : 0xF6F5F2) })
+    static let card = Color(UIColor { let t = tokens($0); return hex(t.id == "light" ? 0xFFFFFF : t.surface) })
+    /// Text on a Bot-colored fill (the mockups' #0B0B10).
+    static let onMate = Color(UIColor(red: 0x0B / 255, green: 0x0B / 255, blue: 0x10 / 255, alpha: 1))
     static let surface = dyn(\.surface)
     static let surface2 = dyn(\.surface2)
     static let surfaceHover = dyn(\.surfaceHover)
@@ -55,18 +60,18 @@ enum Theme {
 
 /// Per-device appearance in UserDefaults (synced with the server's theme/accent settings), read by the dynamic colors above.
 enum Appearance {
-    /// "auto" or a ThemeCatalog id.
+    /// A ThemeCatalog id: "dark" or "light".
     static let themeKey = "appearance.theme", accentKey = "appearance.accent"
-    static var theme: String { ThemeCatalog.theme(UserDefaults.standard.string(forKey: themeKey) ?? "") != nil ? UserDefaults.standard.string(forKey: themeKey)! : ThemeSync.auto }
+    static var theme: String { ThemeCatalog.theme(UserDefaults.standard.string(forKey: themeKey) ?? "") != nil ? UserDefaults.standard.string(forKey: themeKey)! : ThemeSync.fallback }
     /// "default" or a ThemeCatalog accent id.
     static var accent: String { ThemeSync.local(accent: UserDefaults.standard.string(forKey: accentKey)) }
-    /// The ids the pickers list: Auto first.
-    static let themeIds = [ThemeSync.auto] + ThemeCatalog.themes.map(\.id)
+    /// The ids the pickers list.
+    static let themeIds = ThemeCatalog.themes.map(\.id)
     static let accentIds = ["default"] + ThemeCatalog.accents.map(\.id)
 
     static func scheme(_ raw: String) -> ColorScheme? { ThemeCatalog.theme(raw).map { $0.dark ? .dark : .light } }
-    static func label(_ id: String) -> String { ThemeCatalog.theme(id)?.label ?? "Auto" }
-    /// The tokens for a trait: the chosen theme, or light/dark when Auto.
+    static func label(_ id: String) -> String { ThemeCatalog.theme(id)?.label ?? "Dark" }
+    /// The tokens for a trait: the chosen theme (the trait only matters before a theme is stored).
     static func resolved(dark: Bool) -> ThemeTokens {
         ThemeCatalog.theme(theme) ?? ThemeCatalog.theme(dark ? "dark" : "light")!
     }
@@ -113,5 +118,39 @@ struct AccentButtonStyle: ButtonStyle {
             .background(filled ? tone : Color.clear, in: Capsule())
             .overlay(Capsule().strokeBorder(filled ? Color.clear : Theme.borderStrong, lineWidth: 0.5))
             .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+
+/// Liquid Glass for floating chrome only (controls, composer, bars). Content stays on Theme.bg.
+/// iOS 26: system glass. Older: ultraThinMaterial. Reduce Transparency: opaque surface. Increase Contrast: hairline stroke.
+private struct GlassSurface<S: InsettableShape>: ViewModifier {
+    let shape: S
+    let interactive: Bool
+    let tint: Color?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let stroke = shape.strokeBorder(contrast == .increased || reduceTransparency ? Theme.borderStrong : Color.clear, lineWidth: 1)
+        if reduceTransparency {
+            content.background(tint ?? Theme.surface2, in: shape).overlay(stroke)
+        } else if #available(iOS 26, *) {
+            content.glassEffect(glass, in: shape).overlay(stroke)
+        } else {
+            content.background(tint?.opacity(0.9) ?? Color.clear, in: shape).background(.ultraThinMaterial, in: shape).overlay(stroke)
+        }
+    }
+
+    @available(iOS 26, *) private var glass: Glass {
+        var g = Glass.regular
+        if let tint { g = g.tint(tint) }
+        return interactive ? g.interactive() : g
+    }
+}
+
+extension View {
+    func glassSurface<S: InsettableShape>(_ shape: S, interactive: Bool = false, tint: Color? = nil) -> some View {
+        modifier(GlassSurface(shape: shape, interactive: interactive, tint: tint))
     }
 }

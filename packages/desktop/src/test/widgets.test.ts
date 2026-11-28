@@ -5,14 +5,13 @@ import { test } from 'node:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { isWidgetUrl } from '@boathouse/protocol'
-import { renderers as botintro, saveInput } from '../renderer/src/plugins/botintro/widgets'
 import { renderers as core } from '../renderer/src/plugins/core/widgets'
 import { renderers as google } from '../renderer/src/plugins/google/widgets'
 import { renderers as imessage } from '../renderer/src/plugins/imessage/widgets'
 import { confirmStep, CONFIRM_MS, createActor, type WidgetProps } from '../renderer/src/widgets/kit'
 import { WidgetFrame } from '../renderer/src/widgets/WidgetFrame'
 
-const all = { ...botintro, ...core, ...google, ...imessage }
+const all = { ...core, ...google, ...imessage }
 const calls: string[] = []
 const act = async (a: string) => (calls.push(a), true)
 const html = (type: string, data: unknown, state: WidgetProps['state'] = 'active') =>
@@ -25,8 +24,6 @@ const email = (o: object = {}) => ({ id: 'a', threadId: 't', from: { name: 'Sam'
 const thr = (o: object = {}) => ({ id: 'c1', title: 'Sam', handles: ['+15550100'], isGroup: false, lastAt: Date.now(), unread: 1, last: 'see you at 5', ...o })
 const msg = (i: number, o: object = {}) => ({ id: i, thread: 'c1', fromMe: i % 2 === 0, sender: 'Sam', at: Date.UTC(2026, 9, 20 + (i >> 2), 14, i), text: `m${i}`, attachments: 0, ...o })
 const fixtures: Record<string, unknown[]> = {
-  'botintro.offer': [{ title: 'Set me up?' }, { title: long, body: long }, { title: evil + rtl, body: rtl }],
-  'botintro.summary': [{ role: 'r', tasks: '', scope: '' }, { role: long, tasks: long, scope: evil + rtl, checkInMinutes: 90 }],
   'imessage.threads': [{ threads: [] }, { threads: [thr(), thr({ title: long, last: long, unread: 0 }), thr({ title: evil + rtl, last: '<img src=x onerror=alert(1)>', handles: [] })], stale: true }, { threads: Array.from({ length: 200 }, (_, i) => thr({ id: `t${i}` })) }, { threads: [null, 5, 'x', { lastAt: 'bad' }] }],
   'imessage.thread': [
     { thread: thr(), messages: [] },
@@ -37,6 +34,8 @@ const fixtures: Record<string, unknown[]> = {
   'core.plan': [{ title: 'P', summary: 's', steps: ['a', 'b'] }, { title: long, summary: long, steps: Array.from({ length: 30 }, () => long), files: [evil], risks: [rtl], assumptions: [], path: 'plans/x.md' }, {}],
   'core.questions': [{ title: 'Q', questions: [{ id: 'q1', header: 'H', question: 'Which?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], multi: false }] }, { title: evil, questions: [{ id: 'q', question: long, options: [], multi: true }] }, {}],
   'core.confirm': [{ title: 'Go?', label: 'Do it' }, { title: rtl, label: evil }],
+  'core.connect': [{ pluginId: 'google', name: 'Google', hint: 'Sign in.' }, { pluginId: 'x', name: long, hint: long, enable: true }, { pluginId: evil, name: evil + rtl, connected: true }],
+  'core.notice': [{ title: 'Heads up', summary: 'Something happened', actions: [{ id: 'a', label: 'Open', style: 'primary' }] }, { title: evil + rtl, summary: long, actions: Array.from({ length: 10 }, (_, i) => ({ id: `a${i}`, label: i ? long : evil })) }],
   'google.email': [email(), email({ subject: long, snippet: long, from: { email: long } }), email({ subject: evil, snippet: rtl, url: 'javascript:alert(1)' }), email({ snippet: '' })],
   'google.thread': [{ threadId: 't', subject: 'S', count: 3, messages: [{ id: 'm', from: { email: 'a@b.c' }, date: 1, snippet: 'hey' }] }, { threadId: 't', subject: evil, count: 0, messages: [] }],
   'google.draft': [{ draftId: 'd', to: ['a@b.c'], subject: 'S', body: 'hello' }, { draftId: 'd', to: [long], subject: evil, body: long }],
@@ -177,7 +176,7 @@ test('agenda: day grid has an all-day strip, labelled events with times, a free-
   const out = html('google.agenda', { date: '2026-10-21', tz: NY, events: day })
   assert.match(out, /aria-label="Standup, 10 AM to 10:30 AM, Wednesday, Oct 21, Work calendar"/)
   assert.match(out, /cg-allday/); assert.match(out, /Holiday/); assert.match(out, /cg-free/)
-  assert.match(out, /aria-pressed="true">Day/); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
+  assert.match(out, /aria-checked="true"[^>]*>Day</); assert.match(out, />Week</); assert.match(out, /Show 24 h/)
   assert.match(out, /data-slot="account"/)
   assert.match(out, /--c:#fa573c/)
 })
@@ -186,7 +185,7 @@ test('agenda: a week card gets seven columns and day buttons', () => {
   const out = html('google.agenda', { date: '2026-10-19', tz: NY, view: 'week', days, events: day })
   assert.equal(out.match(/class="cg-col"/g)?.length, 7)
   assert.equal(out.match(/class="cg-day"/g)?.length, 7)
-  assert.match(out, /aria-pressed="true">Week/)
+  assert.match(out, /aria-checked="true"[^>]*>Week</)
 })
 test('agenda: bad zone, bad dates and no events never throw', () => {
   for (const d of [{ date: 'x', events: [] }, { date: '2026-10-21', tz: 'Mars/Base', events: [ge('z', 'x', 'nope', 'nope')] }]) assert.doesNotThrow(() => html('google.agenda', d))
@@ -199,7 +198,7 @@ test('review: proposed event is dashed and badged New, the overlap is named, the
   const out = review()
   assert.match(out, /cg-ev new bad/); assert.match(out, />New</)
   assert.match(out, /Overlaps Standup 10 AM – 10:30 AM/)
-  assert.match(out, /<select[^>]*>.*Me.*Work/s); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
+  assert.match(out, /role="combobox"[^>]*aria-label="Calendar"/); assert.match(out, /role="combobox"[^>]*aria-label="Length"/); assert.match(out, /Google Meet link/); assert.match(out, /aria-label="Remove a@b.co"/)
   assert.match(out, /movable event/)
   assert.match(out, /value="2026-10-21T10:15"/)
 })
@@ -239,21 +238,4 @@ test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, col
 test('imessage threads: one row per thread with snippet and unread dot', () => {
   const out = html('imessage.threads', { threads: [thr(), thr({ id: 'c2', title: 'Ann', unread: 0 })] })
   assert.match(out, /Sam/); assert.match(out, /see you at 5/); assert.equal(out.match(/unread-dot/g)?.length, 1)
-})
-
-test('botintro: offer and summary register; summary shows editable fields only while active', () => {
-  assert.ok(botintro['botintro.offer'] && botintro['botintro.summary'])
-  const offer = html('botintro.offer', { title: 'Set me up?', body: 'A few questions' })
-  assert.match(offer, /Ask me/); assert.match(offer, /No thanks/)
-  assert.doesNotMatch(html('botintro.offer', { title: 'x' }, 'done'), /<button/)
-  const d = { role: 'Chief of staff', tasks: 'Triage mail', scope: 'No spending', checkInMinutes: 120 }
-  const out = html('botintro.summary', d)
-  assert.match(out, /maxLength="32"/i); assert.match(out, /<textarea/); assert.match(out, /Every 2 hours/); assert.match(out, /Don&#x27;t save/)
-  assert.match(html('botintro.summary', { ...d, checkInMinutes: 0 }), /No scheduled check-ins/)
-  const ro = html('botintro.summary', d, 'done')
-  assert.doesNotMatch(ro, /<textarea|<input|<button/); assert.match(ro, /Triage mail/)
-})
-
-test('botintro: save sends the edited values', () => {
-  assert.deepEqual(saveInput(' Editor ', 'a\nb', 'c'), { role: 'Editor', tasks: 'a\nb', scope: 'c' })
 })

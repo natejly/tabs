@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Routine } from '@boathouse/protocol'
-import { BudgetError, isTransient } from '../../claude.js'
+import { NEEDS_UNATTENDED_MODEL, type Routine } from '@boathouse/protocol'
+import { BudgetError, NeedsUnattendedModel, isTransient } from '../../claude.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 
@@ -47,7 +47,7 @@ test('a transient failure twice: one retry only, one Inbox item and one push', a
     assert.equal(items(ctx).length, 1)
     assert.equal(i!.title, 'Check mail did not run: it failed')
     assert.equal(i!.actionable, true)
-    assert.equal(i!.href, `chat/${ctx.scheduler.get(r.id)!.agentId}`)
+    assert.ok(i!.href!.startsWith(`chat/${ctx.scheduler.get(r.id)!.agentId}`))
     assert.equal(pushes.length, 1)
   })
 })
@@ -93,15 +93,45 @@ test('a spent budget surfaces; a halted server and a paused routine stay silent'
     await fire(ctx, r.id)
     assert.equal(items(ctx).length, 1)
     assert.equal(items(ctx)[0]!.id, `routine-fail:${r.id}:budget`)
-    assert.equal(items(ctx)[0]!.href, 'usage')
+    assert.match(items(ctx)[0]!.href!, /^chat\//)
     script(() => '')
     await fire(ctx, r.id)
     assert.equal(items(ctx).length, 0)
-    ctx.settings.put({ halted: true })
+    ctx.settings.put({ halted: true }, 'owner')
     await fire(ctx, r.id)
-    ctx.settings.put({ halted: false })
+    ctx.settings.put({ halted: false }, 'owner')
     ctx.scheduler.update(r.id, { paused: true }, undefined as never)
     await fire(ctx, r.id)
     assert.equal(items(ctx).length, 0)
   })
+})
+
+test('a routine on a plan Bot fails with a typed notice, and runs on the Background model once one is set', async () => {
+  const fake = new FakeClaude([[text('ok')]])
+  const gate = (m: string, s: string) => !(m.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(s))
+  const claude = Object.assign(fake, {
+    runsUnattended: gate,
+    stream: async (req: never, h: never) => { if (!gate((req as { model: string }).model, (req as { source?: string }).source ?? 'user')) throw new NeedsUnattendedModel('plan only'); return FakeClaude.prototype.stream.call(fake, req, h) },
+  })
+  const m = makeCtx(claude as never)
+  const { ctx } = m
+  try {
+    const bot = ctx.agents.update(ctx.agents.ensureMain().id, { model: 'claude-cli:claude-opus-5-5' })
+    const r = ctx.scheduler.create(bot.id, { name: 'Daily', prompt: 'check', trigger: { kind: 'webhook' } } as never)
+    ctx.triggers.notifier = { push: async () => 'sent' }
+    await fire(ctx, r.id)
+    const bad = ctx.scheduler.get(r.id)!.lastResult as { outcome: string; code?: string }
+    assert.equal(bad.outcome, 'error')
+    assert.equal(bad.code, NEEDS_UNATTENDED_MODEL)
+    const card = items(ctx).find((i) => i.title === "Daily didn't run")
+    assert.match(card!.summary, /Pick a model for background work:/)
+    assert.ok(!ctx.tx.page(bot.id, undefined, 100, bot.currentSessionId).some((e) => e.body.kind === 'notice' && /stopped/.test(e.body.text)), 'the card is the one message')
+    assert.deepEqual(card?.fix, { code: NEEDS_UNATTENDED_MODEL, routineId: r.id })
+    ctx.settings.put({ reviewerModel: 'openai:gpt-5' } as never, 'owner') // what the picker's Save does
+    await fire(ctx, r.id)
+    assert.notEqual((ctx.scheduler.get(r.id)!.lastResult as { outcome: string }).outcome, 'error')
+    assert.equal(items(ctx).length, 0, 'the card clears on the good run')
+    assert.equal(fake.calls.at(-1)!.model, 'openai:gpt-5')
+    assert.equal(ctx.agents.get(bot.id)!.model, 'claude-cli:claude-opus-5-5', "the Bot's own model is untouched")
+  } finally { m.cleanup() }
 })

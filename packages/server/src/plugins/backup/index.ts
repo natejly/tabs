@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner } from '../../auth.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -75,7 +76,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
     const db = path.join(tmp, 'server.db')
     await ctx.db.backup(db)
     const bases = TARGETS.map((t) => baseOf(c, t)).filter((b): b is string => !!b)
-    const files = listFiles(ctx.cfg.dataRoot, [tmp, ...bases.map((b) => path.resolve(b))])
+    const files = listFiles(ctx.cfg.dataRoot, [tmp, path.join(ctx.cfg.dataRoot, 'engine-profiles') /* CLI sign-ins stay out of backups */, ...bases.map((b) => path.resolve(b))])
     for (const t of TARGETS) {
       const base = baseOf(c, t)
       if (!base) continue
@@ -150,6 +151,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps/backup', (c) => c.json(view(ctx)))
 
   app.put('/api/apps/backup', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = z.object({
       enabled: z.boolean().optional(), mode: z.enum(['keychain', 'passphrase']).optional(),
       intervalHours: z.union([z.literal(6), z.literal(12), z.literal(24), z.literal(168)]).optional(),
@@ -193,6 +195,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/run', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.parse(await json(c))
     if (!config(ctx).enabled) throw new HttpError(400, 'Turn on backups first')
     if (b.passphrase) rememberSecret(b.passphrase)
@@ -200,6 +203,7 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/verify', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.extend({ target: targetId.optional(), snapshot: snapId.optional(), repo: repoName }).parse(await json(c))
     // No target: the newest snapshot of the first configured target that can be opened (local first).
     const cfg = config(ctx)
@@ -225,8 +229,9 @@ function routes(app: Hono, ctx: Ctx): void {
   })
 
   app.post('/api/apps/backup/restore', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const b = body.extend({ target: targetId, snapshot: snapId, dest: z.string().max(1000).optional(), repo: repoName }).parse(await json(c))
-    const dest = path.resolve(b.dest ?? path.join(deps.home, `Boathouse Restore ${new Date().toISOString().slice(0, 10)}`))
+    const dest = path.resolve(b.dest ?? path.join(deps.home, `Tabs Restore ${new Date().toISOString().slice(0, 10)}`))
     const root = path.resolve(ctx.cfg.dataRoot)
     if (b.dest && !path.isAbsolute(b.dest)) throw new HttpError(400, 'The restore folder must be an absolute path')
     if (dest === root || dest.startsWith(root + path.sep)) throw new HttpError(400, 'Restore into a new folder, not the live data folder')
@@ -243,7 +248,7 @@ function routes(app: Hono, ctx: Ctx): void {
 
 const manifest: PluginManifest = {
   id: 'backup', name: 'Backups', icon: 'archive', version: '1.0.0',
-  description: 'Encrypted, versioned backups of your Boathouse data',
+  description: 'Encrypted, versioned backups of your Tabs data',
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   // No `suggestable: false`: that would hide it from Settings > Apps. With no tools the Bot is never offered it anyway.
   collections: ['backup_config'],

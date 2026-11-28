@@ -20,17 +20,17 @@ const run = (fn: (s: ReturnType<typeof setup>) => Promise<void>) => async () => 
 
 test('concierge: the main Bot gets a directory of role lines and capabilities; others do not; Off removes it', run(async (s) => {
   const text = (await s.sys())
-  assert.match(text, /front door of Boathouse/)
+  assert.match(text, /front door of Tabs/)
   assert.match(text, new RegExp(`- Budget \\[${s.budget.id}\\]: Tracks spending and invoices\\. · Bot computers \\(containers\\)`))
   assert.match(text, /- Mail \[[^\]]+\]: Triages email\./)
   assert.match(text, /replyTo: "chat"/)
   assert.doesNotMatch((await buildSystem(s.ctx, s.budget, buildSnapshot(s.ctx, s.budget))).map((b) => b.text).join('\n'), /front door/)
-  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.ctx.settings.put({ crew: { concierge: 'off' } }, 'owner')
   assert.doesNotMatch((await s.sys()), /front door/)
-  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } }, 'owner')
   assert.match((await s.sys()), /offer to route it/)
   createCrew(s.ctx, { name: 'Money', memberIds: [s.budget.id] })
-  s.ctx.settings.put({ crew: { concierge: 'auto' } })
+  s.ctx.settings.put({ crew: { concierge: 'auto' } }, 'owner')
   assert.match((await s.sys()), /- Crew Money \[[^\]]+\]: Budget/)
 }))
 
@@ -52,7 +52,7 @@ test('concierge: routing with replyTo chat shows the reply as the routed Bot\'s 
 }))
 
 test('concierge Suggest only: a route becomes an approval card, and declining stops it', run(async (s) => {
-  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } }, 'owner')
   s.cast.say(s.main.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'groceries total?', replyTo: 'chat' } } }, { text: 'I will do it myself.' })
   await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 's1', text: 'groceries?' })
   await waitFor(() => s.log(s.main.id).some((e) => e.body.kind === 'approval'))
@@ -66,7 +66,7 @@ test('concierge Suggest only: a route becomes an approval card, and declining st
 }))
 
 test('concierge: another Bot is never gated by the setting', run(async (s) => {
-  s.ctx.settings.put({ crew: { concierge: 'suggest' } })
+  s.ctx.settings.put({ crew: { concierge: 'suggest' } }, 'owner')
   s.cast.say(s.mail.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'FYI invoice arrived' } } }, { text: 'sent' }).say(s.budget.id, { text: 'thanks' })
   await s.ctx.loop.sendPrompt({ agentId: s.mail.id, messageId: 'm1', text: 'tell budget' })
   await s.ctx.loop.idle(s.mail.id)
@@ -76,7 +76,7 @@ test('concierge: another Bot is never gated by the setting', run(async (s) => {
 }))
 
 test('concierge Off: the main Bot\'s own routing (message_bot and ask_bot) is refused unless the owner asks for that Bot; other Bots are unaffected', run(async (s) => {
-  s.ctx.settings.put({ crew: { concierge: 'off' } })
+  s.ctx.settings.put({ crew: { concierge: 'off' } }, 'owner')
   const out = (id: string, name: string) => (s.log(id).find((e) => e.body.kind === 'tool_call' && e.body.name === name)?.body as { output?: string } | undefined)?.output ?? ''
   s.cast
     .say(s.main.id, { tool: { name: 'message_bot', input: { to: 'Budget', text: 'groceries?', replyTo: 'chat' } } }, { tool: { name: 'ask_bot', input: { bot: 'Budget', question: 'groceries?' } } }, { text: 'Doing it myself.' })

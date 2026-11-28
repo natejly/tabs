@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { redact, redactDeep } from './redact.js'
 import type { Ctx } from './ctx.js'
+import { unattendedAgent } from './providers/background.js'
 
 /** Plug a service in later (`setErrorReporter`). The default does nothing. */
 export interface ErrorReporter {
@@ -196,7 +197,7 @@ export function wakeFailed(ctx: Ctx, agentId: string, what: string, e: unknown):
 /** Can this Bot's model take a turn nobody at the keyboard started? Crews, unknown ids and clients that don't say count as yes. */
 export const wakeRuns = (ctx: Ctx, agentId: string, source = 'agent'): boolean => {
   const a = ctx.agents?.get(agentId)
-  return a?.kind !== 'bot' || ctx.claude?.runsUnattended?.(ctx.settings.modelFor(a), source) !== false
+  return !a || a.kind !== 'bot' || ctx.claude?.runsUnattended?.(ctx.settings.modelFor(unattendedAgent(ctx, a, source)), source) !== false
 }
 
 /**

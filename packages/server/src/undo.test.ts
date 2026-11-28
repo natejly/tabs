@@ -15,7 +15,7 @@ const callEntry = (ctx: ReturnType<typeof makeCtx>['ctx'], agentId: string, name
 async function createRoutine() {
   const claude = new FakeClaude([[toolUse('r1', 'routine_create', { name: 'Morning', cron: '0 9 * * *', prompt: 'hi' })], [text('Done.')]])
   const m = makeCtx(claude, undefined, [routines])
-  m.ctx.settings.put({ approvalModes: { automation_write: 'always-allow' } })
+  m.ctx.settings.put({ approvalModes: { automation_write: 'always-allow' } }, 'owner')
   const main = m.ctx.agents.ensureMain()
   await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'remind me' })
   await m.ctx.loop.idle(main.id)

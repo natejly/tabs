@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { AppleSttEvent, CommandPrefs, DesktopApi, DictationPrefs, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+
+const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
 
 const sub = <T>(ch: string, fn: (v: T) => void) => {
   const l = (_e: unknown, v: T) => fn(v)
@@ -9,7 +11,7 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 }
 
 const api: DesktopApi = {
-  environment: { platform: process.platform, isDesktop: true },
+  environment: { platform: process.platform, isDesktop: true, vibrancy: process.argv.includes(VIBRANCY_ARG) },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
@@ -17,6 +19,7 @@ const api: DesktopApi = {
   getDevMode: () => ipcRenderer.invoke('desktop:getDevMode'),
   setDevMode: (v) => ipcRenderer.invoke('desktop:setDevMode', v),
   setVisibleChat: (id) => ipcRenderer.invoke('desktop:setVisibleChat', id),
+  setViewingCode: (ids) => ipcRenderer.invoke('desktop:setViewingCode', ids),
   getRemoteServer: () => ipcRenderer.invoke('desktop:getRemoteServer'),
   setRemoteServer: (s) => ipcRenderer.invoke('desktop:setRemoteServer', s),
   testRemoteServer: (s) => ipcRenderer.invoke('desktop:testRemoteServer', s),
@@ -28,13 +31,81 @@ const api: DesktopApi = {
   pairWithHome: (s) => ipcRenderer.invoke('desktop:pairWithHome', s),
   machineId: () => ipcRenderer.invoke('desktop:machineId'),
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
+  openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
+  frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
+  web: {
+    onOpen: (cb) => sub('web:open', cb),
+    onDownload: (cb) => sub('web:download', cb),
+    onKey: (cb) => sub('web:key', cb),
+    onFavicon: (cb) => sub('web:favicon', cb),
+    favicon: (url, probe) => ipcRenderer.invoke('desktop:webFavicon', url, probe),
+    share: (agentId, url) => ipcRenderer.invoke('desktop:webShare', agentId, url),
+    take: (agentId, url) => ipcRenderer.invoke('desktop:webTake', agentId, url),
+    googleSignedIn: () => ipcRenderer.invoke('desktop:webGoogleSignedIn'),
+    pageText: (guestId) => ipcRenderer.invoke('desktop:webPageText', guestId),
+    pick: (guestId, x, y, commit) => ipcRenderer.invoke('desktop:webPick', guestId, x, y, commit),
+    pickWheel: (guestId, x, y, dx, dy) => void ipcRenderer.invoke('desktop:webPickWheel', guestId, x, y, dx, dy),
+    onPermission: (cb) => sub('web:permission', cb),
+    onPermissionEnd: (cb) => sub('web:permission-end', cb),
+    onPointerLock: (cb) => sub('web:pointer-lock', cb),
+    permissionAnswer: (reqId, allow) => ipcRenderer.invoke('web:permission-answer', reqId, allow),
+    sitePermissions: {
+      get: () => ipcRenderer.invoke('web:sitePermissions:get'),
+      set: (origin, kind, value) => ipcRenderer.invoke('web:sitePermissions:set', origin, kind, value),
+      forget: (origin) => ipcRenderer.invoke('web:sitePermissions:forget', origin),
+    },
+  },
+  downloads: {
+    list: () => ipcRenderer.invoke('downloads:list'),
+    onChange: (cb) => sub('downloads:changed', cb),
+    cancel: (id) => ipcRenderer.invoke('downloads:cancel', id),
+    remove: (id) => ipcRenderer.invoke('downloads:remove', id),
+    clear: () => ipcRenderer.invoke('downloads:clear'),
+    retry: (id) => ipcRenderer.invoke('downloads:retry', id),
+    open: (id) => ipcRenderer.invoke('downloads:open', id),
+    reveal: (id) => ipcRenderer.invoke('downloads:reveal', id),
+    folder: () => ipcRenderer.invoke('downloads:folder'),
+    view: (id) => ipcRenderer.invoke('downloads:view', id),
+  },
+  botweb: {
+    onOpen: (cb) => sub('botweb:open', cb),
+    onClose: (cb) => sub('botweb:close', cb),
+    onReveal: (cb) => sub('botweb:reveal', cb),
+    onAct: (cb) => sub('botweb:act', cb),
+    onRelayClosed: (cb) => sub('botweb:relay-closed', cb),
+    onOwnerInput: (cb) => sub('botweb:owner-input', cb),
+    ready: (key, guestId) => ipcRenderer.invoke('desktop:botwebReady', key, guestId),
+    closed: (key) => ipcRenderer.invoke('desktop:botwebClosed', key),
+    handTab: (agentId, guestId) => ipcRenderer.invoke('desktop:botwebHandTab', agentId, guestId),
+    takeBackTab: (guestId) => ipcRenderer.invoke('desktop:botwebTakeBackTab', guestId),
+    handedTabs: () => ipcRenderer.invoke('desktop:botwebHandedTabs'),
+    ownerTab: (guestId, botId) => ipcRenderer.invoke('desktop:botwebOwnerTab', guestId, botId),
+    onHanded: (cb) => sub('botweb:handed', cb),
+    onOpenOwner: (cb) => sub('botweb:open-owner', cb),
+  },
+  chromeOwner: {
+    profiles: () => ipcRenderer.invoke('chromeOwner:profiles'),
+    run: (profile, want) => ipcRenderer.invoke('chromeOwner:run', profile, want),
+    onProgress: (cb) => sub('chromeOwner:progress', cb),
+    status: () => ipcRenderer.invoke('chromeOwner:status'),
+    removeAll: () => ipcRenderer.invoke('chromeOwner:removeAll'),
+    passwords: { list: () => ipcRenderer.invoke('chromeOwner:pwList'), remove: (id) => ipcRenderer.invoke('chromeOwner:pwRemove', id), removeAll: () => ipcRenderer.invoke('chromeOwner:pwRemoveAll') },
+    autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id) },
+    loginForm: (g) => ipcRenderer.invoke('chromeOwner:loginForm', g),
+    runSite: (g, profile) => ipcRenderer.invoke('chromeOwner:runSite', g, profile),
+    sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
+    favorites: () => ipcRenderer.invoke('chromeOwner:favorites'),
+    home: () => ipcRenderer.invoke('chromeOwner:home'),
+    suggest: (t) => ipcRenderer.invoke('chromeOwner:suggest', t),
+    clearHistory: () => ipcRenderer.invoke('chromeOwner:clearHistory'),
+  },
   openWidgetUrl: (url) => ipcRenderer.invoke('desktop:openWidgetUrl', url),
   saveDelivered: (key, name, data) => ipcRenderer.invoke('desktop:saveDelivered', key, name, data),
-  exportDoc: (name, format, payload) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload),
+  exportDoc: (name, format, payload, assets) => ipcRenderer.invoke('desktop:exportDoc', name, format, payload, assets),
   canvasPage: (js) => ipcRenderer.invoke('desktop:canvasPage', js),
   revealDelivered: (key, name, data) => ipcRenderer.invoke('desktop:revealDelivered', key, name, data),
   revealPath: (file) => ipcRenderer.invoke('desktop:revealPath', file),
-  showExtensionFolder: () => ipcRenderer.invoke('desktop:showExtensionFolder'),
+  openInEditor: (file, editor) => ipcRenderer.invoke('desktop:openInEditor', file, editor),
   perms: { status: () => ipcRenderer.invoke('perms:status'), ask: (k) => ipcRenderer.invoke('perms:ask', k) },
   openPrivacyPane: (pane) => ipcRenderer.invoke('desktop:openPrivacyPane', pane),
   pickFolder: () => ipcRenderer.invoke('desktop:pickFolder'),
@@ -78,11 +149,6 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
-  dictation: {
-    getSettings: () => ipcRenderer.invoke('dictation:getSettings'),
-    setSettings: (patch: Partial<DictationPrefs>) => ipcRenderer.invoke('dictation:setSettings', patch),
-    openAccessibility: () => ipcRenderer.invoke('dictation:openAccessibility'),
-  },
   notch: {
     getSettings: () => ipcRenderer.invoke('notch:getSettings'),
     setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),
@@ -91,32 +157,9 @@ const api: DesktopApi = {
     reply: (text: string) => ipcRenderer.invoke('notch:reply', text),
     onCommand: (cb: (c: NotchCommand) => void) => sub('notch:cmd', (c: NotchCommand) => { if (c && typeof c === 'object' && typeof c.op === 'string') cb(c) }),
   },
-  commands: {
-    getSettings: () => ipcRenderer.invoke('commands:getSettings'),
-    setSettings: (patch: Partial<CommandPrefs>) => ipcRenderer.invoke('commands:setSettings', patch),
-    status: () => ipcRenderer.invoke('commands:status'),
-    openAccessibility: () => ipcRenderer.invoke('commands:openAccessibility'),
-    callActive: (active: boolean) => ipcRenderer.invoke('commands:callActive', active),
-  },
-  voice: {
-    getSettings: () => ipcRenderer.invoke('voice:getSettings'),
-    setSettings: (patch) => ipcRenderer.invoke('voice:setSettings', patch),
-    micStatus: () => ipcRenderer.invoke('voice:micStatus'),
-    askMic: () => ipcRenderer.invoke('voice:askMic'),
-    openMicSettings: () => ipcRenderer.invoke('voice:openMicSettings'),
-    say: (text) => ipcRenderer.invoke('voice:say', text),
-    sayAudio: (text) => ipcRenderer.invoke('voice:sayAudio', text),
-    stopSaying: () => ipcRenderer.invoke('voice:stopSaying'),
-    listVoices: () => ipcRenderer.invoke('voice:listVoices'),
-    appleSttOpen: () => ipcRenderer.invoke('voice:appleSttOpen'),
-    appleSttSend: (kind, payload) => ipcRenderer.send('voice:appleSttSend', kind, payload),
-    appleSttClose: () => ipcRenderer.invoke('voice:appleSttClose'),
-    onAppleStt: (cb) => sub('voice:appleStt', (e: AppleSttEvent) => { if (e && typeof e === 'object' && typeof e.t === 'string') cb(e) }),
-    onPtt: (cb) => sub('voice:ptt', (p: unknown) => cb(p === 'up' ? 'up' : p === 'cancel' ? 'cancel' : 'down')),
-    pttMode: () => ipcRenderer.invoke('voice:pttMode'),
-    openInputSettings: () => ipcRenderer.invoke('voice:openInputSettings'),
-    onWake: (cb) => sub('voice:wake', () => cb()),
-    onWakeState: (cb) => sub('voice:wake-state', (s: { armed: boolean; reason?: string }) => cb(s)),
+  shortcuts: {
+    getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
+    setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),
     quickEntry: {
       hide: () => ipcRenderer.invoke('quick:hide'),
       resize: (h) => ipcRenderer.invoke('quick:resize', h),
@@ -129,6 +172,7 @@ const api: DesktopApi = {
   onNavigate: (cb) => {
     ipcRenderer.on('desktop:navigate', (_e, view) => { if (typeof view === 'string') cb(view) })
   },
+  onFullScreen: (cb) => sub('desktop:fullscreen', (on: unknown) => cb(on === true)),
   onWindowHidden: (cb) => {
     const h = () => cb()
     ipcRenderer.on('desktop:windowHidden', h)

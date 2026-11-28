@@ -234,7 +234,7 @@ export const askOwner: ToolDef = {
   name: 'ask_owner',
   readOnly: true, // it only posts a card for the owner
   awaitsOwner: (out) => out.startsWith(ASKED),
-  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. The answer arrives as their next message; end your turn after asking.',
+  description: 'Ask the owner as a tap card: questions (1-3 decisions in one card), options (2-6 choices, free-text "Other" unless other is false), or confirm (yes/no). Only before money, permanent deletion or secrets, or when you can\'t tell what they want and the answer changes what you do; never for a reversible change (archive, label, draft, file, note, routine, task): do it and say so. Never to confirm a message the owner asked you to send: the send tool shows its own approval card. The answer arrives as their next message; end your turn after asking. Each question must make sense on its own, since the owner may see only the card; put your recommended option first.',
   properties: {
     title: S('The question, short'),
     body: S('Optional detail'),
@@ -255,6 +255,8 @@ export const askOwner: ToolDef = {
     const base = { title: str(i.title, 'title'), ...(typeof i.body === 'string' && i.body ? { body: i.body } : {}) }
     const opts = Array.isArray(i.options) ? (i.options as { id: string; label: string }[]) : undefined
     const label = (i.confirm as { label?: string } | undefined)?.label || 'Yes'
+    // A routine's isolated run has no owner view: say so as an error the model can act on, not a hint to "ask in plain text" into the void.
+    if (c.turn.quiet) throw new Error('Nobody is here to answer, so no question was posted. Decide with your best judgement, proceed, and state what you assumed in your report.')
     const posted = Array.isArray(i.questions)
       ? c.widget('core.questions', { title: base.title, questions: i.questions }, `${base.title}. Reply with your answers.`)
       : opts

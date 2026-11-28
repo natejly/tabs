@@ -20,21 +20,22 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
   if (o.plan) script.push([toolUse('p', 'todo_write', { todos: [{ content: 'step one', status: 'in_progress' }] })])
   for (const [i, [pn, pi]] of (o.pre ?? []).entries()) script.push([toolUse('pre' + i, pn, pi)])
   script.push([toolUse('x', name, input)])
-  const { ctx, cleanup } = makeCtx(new FakeClaude([...script, [text('done')], [text('done')]] as never), new FakeBox(), o.plugins)
-  // Auto's classifier talks to OpenAI: with `key` a mock answers (and counts), without it the key is gone so the check is unavailable.
+  const claude = new FakeClaude([...script, [text('done')], [text('done')]] as never)
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), o.plugins)
+  // Auto's classifier is one review on the Background model: with `key` the fake answers (and counts), without it the key is gone so the check is unavailable.
   const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY
   let classified = 0
   if (o.key) {
     process.env.OPENAI_API_KEY = 'sk-test-auto'
     const v = o.autoVerdict ?? 'allow'
-    globalThis.fetch = (async () => { classified++; return new Response(JSON.stringify({ answers: [{ type: 'choice', name: 'verdict', choice: v, confidence: 0.97, probabilities: [{ value: v, probability: 0.97 }] }, { type: 'choice', name: 'reason', choice: 'read_only', confidence: 0.9, probabilities: [{ value: 'read_only', probability: 0.9 }] }] })) }) as typeof fetch
+    claude.reviewer = (r) => (r.source === 'auto-mode' ? (classified++, { verdict: v, reason: 'read_only', confidence: 0.97 }) : {})
   } else delete process.env.OPENAI_API_KEY
   clearAutoCache()
   try {
     if (o.mac) addMac(ctx)
     const main = ctx.agents.ensureMain()
     if (o.plugins) ctx.agents.update(main.id, { plugins: [...ctx.plugins.idsFor(main), ...(o.plugins as { id: string }[]).map((p) => p.id)] } as never)
-    ctx.settings.put({ autonomyOverride: false, autonomy: 'high', quickChecks: { enabled: false }, ...(o.settings ?? {}) } as never)
+    ctx.settings.put({ autonomyOverride: false, autonomy: 'high', ...(o.settings ?? {}) } as never, 'owner')
     ctx.agents.update(main.id, { autoMode: o.auto ?? true, ...(o.key ? { model: DEFAULT_MODEL } : {}), ...(o.skip ? { skipPermissions: true } : {}) } as never)
     if (o.allowMac) ctx.approvals.allowMac(main.currentSessionId)
     // The owner pressing Build on the plan card: the only thing that opens a plan for gating.
@@ -53,7 +54,7 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
     const go = !!call && call.kind === 'tool_call' && (call.status === 'done' || call.status === 'error' || call.status === 'running')
     ctx.loop.interrupt(main.id) // a host_* call waits on a Mac that never answers: stop the run before cleanup closes the db under it
     await Promise.race([idle, new Promise((r) => setTimeout(r, 1500))])
-    return { ran, go, pending: pending.length, classified, notices: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
+    return { ran, go, pending: pending.length, classified, notices: cards().filter((c) => /Auto check couldn't run/.test((c.body as { note?: string }).note ?? '')).length, inbox: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
   } finally { await new Promise((r) => setTimeout(r, 200)); globalThis.fetch = prevFetch; if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey; cleanup() }
 }
 export const plug = (tools: Record<string, unknown>[], untrusted: string[] = [], outbound: string[] = []) => ({ id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: tools.map((t) => t.name), outbound, untrusted, defaultEnabled: true, tools: tools.map((t) => ({ description: 'd', required: [], properties: {}, summary: () => 's', ...t })) }) as never

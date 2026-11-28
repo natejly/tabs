@@ -40,20 +40,6 @@ test('A13: a send while the server is down says so and keeps the draft', async (
   } finally { await page.evaluate(() => { window.fetch = (window as any).__realFetch }) }
 })
 
-test('A15.1: Voice row keeps "Play sample" inside its card', async ({ page }, info) => {
-  await openSettingsPage(page, 'General')
-  const row = page.locator('[data-setting="voice.voice"]')
-  await row.scrollIntoViewIfNeeded()
-  // A long voice name (OpenAI or a Mac voice with its locale) is what pushed the button out of the card.
-  await row.locator('select').evaluate((el: HTMLSelectElement) => { const o = new Option('Samantha Extra Long Voice Name With Locale (en-US)', 'x'); el.add(o); el.value = 'x' })
-  const btn = row.getByRole('button', { name: 'Play sample' })
-  await expect(btn).toBeVisible()
-  await shot(page, 'a15-1-voice-row', info.project.name)
-  const [b, r] = [await boxOf(btn), await boxOf(row)]
-  expect(b.x + b.width, 'Play sample inside the row').toBeLessThanOrEqual(r.x + r.width + 1)
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
-})
-
 test('A15.2: typed reply card has one Send and a labelled close button', async ({ page, env }, info) => {
   const before = readFileSync(env.fakeScript, 'utf8') // the fake provider reads the script per turn (journeys.spec does the same)
   writeFileSync(env.fakeScript, JSON.stringify({ polish: { match: 'polish quiz', tool: 'ask_owner', input: { title: 'Which tools may I use?', multi: true, options: [{ id: 'g', label: 'Gmail' }, { id: 'c', label: 'Calendar' }] } }, ...JSON.parse(before) }))
@@ -73,22 +59,6 @@ test('A15.2: typed reply card has one Send and a labelled close button', async (
   await shot(page, 'a15-2-typed-card', info.project.name)
   await close.click()
   } finally { writeFileSync(env.fakeScript, before) }
-})
-
-test('A15.3: first-run wizard model step puts focus on a control @quarantine', async ({ page }, info) => {
-  const status = { show: false, done: true, detected: { models: false, google: false, phone: false, bot: false }, wizardStep: 'welcome', wizardSkipped: [], templates: [] }
-  await stubApi(page, /^\/api\/onboarding(\/progress|\/reset|\/complete)?$/, () => ({ json: status }))
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await openSettingsPage(page, 'General')
-  await page.getByRole('button', { name: 'Set up again' }).click()
-  const dlg = page.locator('[role="dialog"]')
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: /^(Continue|Save and continue)$/ }).click()
-  await expect(dlg.getByText(/needs a model/)).toBeVisible()
-  await shot(page, 'a15-3-wizard-models', info.project.name)
-  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('[role="dialog"]') && document.activeElement !== document.body), { message: 'focus is on a control inside the wizard' }).toBe(true)
-  await dlg.getByRole('button', { name: 'Skip setup' }).click()
 })
 
 test('A15.4: a tall draft keeps the controls on the bottom row', async ({ page }, info) => {

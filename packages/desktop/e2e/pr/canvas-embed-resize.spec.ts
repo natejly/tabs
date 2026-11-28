@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 
 // Inline html embeds (markdown ![[x.html]] in a library note) are rounded, resizable by a corner grip, and the size persists.
 test('embed resize grip: drag, keyboard, double-click reset', async ({ page, env }) => {
@@ -10,11 +11,7 @@ test('embed resize grip: drag, keyboard, double-click reset', async ({ page, env
   const bot = ((await (await fetch(env.url + '/api/agents', { headers: { authorization: `Bearer ${env.token}` } })).json()) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
   await call('POST', '/api/files', { agentId: bot, name: 'emb.html', text: '<p>embedded</p>' })
   await call('POST', '/api/files', { agentId: bot, name: 'host.md', text: '![[emb.html]]' })
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name: 'host.md', exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
+  await openLibraryFile(page, 'Bot 01', 'host.md')
   const embed = page.locator('.resizable-embed').first()
   const grip = embed.getByRole('separator', { name: 'Resize canvas' })
   await expect(grip).toBeVisible()

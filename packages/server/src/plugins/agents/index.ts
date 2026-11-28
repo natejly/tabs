@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
+import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
@@ -29,18 +30,40 @@ const agents: PluginManifest = {
     if (!bots.length && !crews.length) return
     return [
       'Other Bots (id in brackets). ask_bot {bot, question} waits for a private answer; message_bot {to, text, replyTo?} posts into their chat without waiting:',
-      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}`),
+      // Say up front which Bots can't be woken, so the Bot doesn't try ask_bot and fail mid-answer.
+      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
       ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
     ].join('\n')
   },
   turnDone: (ctx, e) => {
     if (!e.from) return
     const me = ctx.agents.get(e.agentId)
-    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, e.sources)
+    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, [...new Set([...(e.sources ?? []), ...(e.chatSources ?? [])])])
   },
-  migrate: (ctx) => { migrateIdentity(ctx); pruneExchanges(ctx) },
+  // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
+  migrate: (ctx) => {
+    migrateIdentity(ctx); pruneExchanges(ctx)
+    const gone = new Set(['cursor', 'codex', 'coding'])
+    const mine = ctx.skills.get('coding')?.source
+    if (mine === 'builtin') ctx.skills.remove('coding')
+    const dropSkill = mine === 'builtin' || mine === undefined
+    for (const a of ctx.agents.list()) {
+      const plugins = a.plugins?.some((p) => gone.has(p)) ? a.plugins.filter((p) => !gone.has(p)) : undefined
+      const skills = dropSkill && a.skills?.includes('coding') ? a.skills.filter((k) => k !== 'coding') : undefined
+      if (plugins || skills) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}) })
+    }
+  },
   routes: (app, ctx) => {
     botidRoutes(app, ctx)
+    // Background tasks (the `task` tool's workers).
+    app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
+    app.get('/api/tasks/:id/log', (c) => {
+      const t = ctx.tasks.get(c.req.param('id'))
+      if (!t) throw new HttpError(404, 'No such task')
+      return c.json({ tail: ctx.tasks.tail(t.id) })
+    })
+    app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+    app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
     app.get('/api/exchanges', (c) => {
       const bot = c.req.query('agentId') || undefined
       const crew = c.req.query('crewId') || undefined

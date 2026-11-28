@@ -1,0 +1,41 @@
+import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
+import { rawFetch, rawOk, req } from '../../../api'
+
+const B = '/api/claude-code/sessions'
+
+/** The coding tab's routes. `send` is the owner's message route (codeSession.ts): always available, the starting Bot may be sending too. */
+export const tabApi = {
+  events: (id: string, after: number) => req<CodeEvent[]>('GET', `${B}/${encodeURIComponent(id)}/events?after=${after}&limit=500`),
+  /** Live transcript (SSE): replay after `after`, then push. `liveEvents.ts` reads it. */
+  eventStream: async (id: string, after: number, signal: AbortSignal) => rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/events/stream?after=${after}`, { headers: { accept: 'text/event-stream' }, signal })),
+  /** The waiting session's approval as the gate holds it (full detail with its truncation marker). null once it is answered or when nothing waits. */
+  approval: (id: string) => req<Extract<EntryBody, { kind: 'approval' }> | null>('GET', `${B}/${encodeURIComponent(id)}/approval`),
+  /** Owner only. Engines that are installed, on and signed in, with their own models. */
+  engines: () => req<CodeEnginesRes>('GET', '/api/claude-code/engines'),
+  /** End this session and start a new one in the same worktree on another engine. */
+  continueOn: (id: string, engine: CodeEngineId, model?: string, prompt?: string, profile?: string) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/continue`, { engine, ...(model ? { model } : {}), ...(profile && profile !== 'default' ? { profile } : {}), ...(prompt ? { prompt } : {}) }),
+  /** A new worktree from the session's HEAD, or from the end of checkpoint `turn`. The original keeps running. */
+  fork: (id: string, turn?: number) => req<CodeHandoffRes>('POST', `${B}/${encodeURIComponent(id)}/fork`, turn ? { turn } : {}),
+  addBot: (id: string, botId: string) => req<CodeBotsRes>('POST', `${B}/${encodeURIComponent(id)}/bots`, { botId }),
+  removeBot: (id: string, botId: string) => req<CodeBotsRes>('DELETE', `${B}/${encodeURIComponent(id)}/bots/${encodeURIComponent(botId)}`),
+  /** Owner-only answers. A Claude plan settles the waiting ask; any other plan sends a message to the session. */
+  plan: (id: string, b: CodePlanAnswerReq) => req<CodePlanAnswerRes>('POST', `${B}/${encodeURIComponent(id)}/plan`, b),
+  question: (id: string) => req<CodeQuestionCard | null>('GET', `${B}/${encodeURIComponent(id)}/question`),
+  answerQuestion: (id: string, b: CodeQuestionAnswerReq) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/question`, b),
+  /** Owner only: switch the session's model and/or effort. `now` = the engine took it at once, `next-turn` = from the next turn. A 409 says the engine cannot. */
+  setModel: (id: string, b: { model?: string; effort?: string }) => req<{ applied: 'now' | 'next-turn'; model?: string; effort?: string }>('POST', `${B}/${encodeURIComponent(id)}/model`, b),
+  /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
+  setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
+  send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}) }),
+  /** The file's own bytes, typed by what they are on the server. */
+  upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
+  /** The start page's files, staged under a stage id before the session exists (the start request names it). */
+  stageUpload: async (stage: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`/api/claude-code/start-attachments?stage=${encodeURIComponent(stage)}&name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
+  stageRemove: (stage: string, aid: string) => req<{ ok: true }>('DELETE', `/api/claude-code/start-attachments/${encodeURIComponent(aid)}?stage=${encodeURIComponent(stage)}`),
+  unattach: (id: string, aid: string) => req<{ ok: true }>('DELETE', `${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`),
+  /** Blob for a thumbnail. */
+  attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
+  files: (id: string, q: string) => req<CodeMentionsRes>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
+  goal: (id: string, text: string | null) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text }),
+
+}

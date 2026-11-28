@@ -1,9 +1,9 @@
 import { localFallbacks, type LocalFallback } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { api, voiceInfo, errText } from '../api'
+import { api, errText } from '../api'
 import { useAppOptional } from '../context'
 import { emit } from '../lib/bus'
-import { Banner } from '../ui'
+import { Banner, Button } from '../ui'
 import { NO_KEY_NOTE } from './onboarding/cards'
 
 const DISMISSED = 'boathouse.localFallbacksDismissed'
@@ -13,24 +13,20 @@ const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '
 export function useLocalFallbacks(): LocalFallback[] {
   const [list, setList] = useState<LocalFallback[]>([])
   const settings = useAppOptional()?.settings
-  const quickModel = settings?.quickChecks?.enabled === false ? undefined : settings?.quickChecks?.model
   const backgroundModel = settings?.reviewerModel
   useEffect(() => {
     let live = true
     const load = () => {
-      Promise.all([voiceInfo(), api.retrievalStatus().catch(() => null), api.providers().catch(() => []), api.chatgpt().catch(() => null), api.localRuntimes().catch(() => null)])
-        .then(([v, r, provs, gpt, rt]) => {
+      Promise.all([api.retrievalStatus().catch(() => null), api.providers().catch(() => []), api.chatgpt().catch(() => null), api.localRuntimes().catch(() => null)])
+        .then(([r, provs, gpt, rt]) => {
           if (!live) return
           const keyed = (id: string) => provs.some((p) => p.id === id && p.connected)
           setList(localFallbacks({
-            openaiKey: v.transcriber.openaiReady,
+            openaiKey: keyed('openai'),
             anthropicKey: keyed('anthropic'),
             fireworksKey: keyed('fireworks'),
             chatgptPlan: gpt?.status === 'connected' && gpt.sharing,
             localRuntime: !!rt?.runtimes.some((x) => x.running),
-            quickLocal: rt?.quickEngine === 'local',
-            speech: true,
-            ...(quickModel ? { quickModel } : {}),
             ...(backgroundModel ? { backgroundModel } : {}),
             ...(r?.provider ? { retrieval: r.provider } : {}),
           }))
@@ -40,7 +36,7 @@ export function useLocalFallbacks(): LocalFallback[] {
     load()
     window.addEventListener('focus', load)
     return () => { live = false; window.removeEventListener('focus', load) }
-  }, [quickModel, backgroundModel])
+  }, [backgroundModel])
   return list
 }
 
@@ -53,7 +49,7 @@ export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature
   return (
     <p className="hint row gap wrap" role="status">
       <span>{f.note}</span>
-      <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
+      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
     </p>
   )
 }
@@ -67,7 +63,7 @@ export function LocalFallbackBanner() {
   return (
     <Banner onDismiss={dismiss}>
       {NO_KEY_NOTE}{' '}
-      <button type="button" className="btn sm" onClick={openModels}>Add API key</button>
+      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
     </Banner>
   )
 }

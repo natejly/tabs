@@ -77,6 +77,23 @@ test('a worker that read untrusted content taints the parent turn (foreground) a
   } finally { cleanup() }
 })
 
+test('a task started on turn 2 of a chat that read untrusted content starts its child tainted (chat sources, never empty)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const agent = ctx.agents.ensureMain()
+    const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: () => string[] }
+    const seen: Array<string[] | undefined> = []
+    loop.runConversation = async (o: { inheritSources?: string[] }) => (seen.push(o.inheritSources), 'child done')
+    loop.takeSources = () => []
+    const mk = (chat: string[]) => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, chatPrior: true, chat: new Set(chat), sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+    const task = taskTools.find((t) => t.name === 'task')!
+    await task.run({ description: 'a', prompt: 'p', background: false }, mk(['gmail']))
+    await task.run({ description: 'b', prompt: 'p', background: false }, mk([]))
+    assert.deepEqual(seen[0], ['gmail'])
+    assert.ok(seen[1]?.length, 'a non-empty list, or the child counts as clean')
+  } finally { cleanup() }
+})
+
 // ---- config-error jobs are failed + retryable, never auto-retried ----
 function retryRig(ctx: ReturnType<typeof makeCtx>['ctx'], o: { calls?: boolean; blockAll?: boolean } = {}) {
   const agent = ctx.agents.ensureMain()
@@ -212,7 +229,7 @@ import { guardTiming } from '../claude.js'
 function fgTask(claude: FakeClaude, settings?: Record<string, unknown>) {
   const { ctx, cleanup } = makeCtx(claude)
   const agent = ctx.agents.ensureMain()
-  if (settings) ctx.settings.put(settings as never)
+  if (settings) ctx.settings.put(settings as never, 'owner')
   const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal } as unknown as ToolCtx
   const run = () => taskTools.find((t) => t.name === 'task')!.run({ description: 'dig', prompt: 'do it', background: false }, c)
   return { ctx, agent, run, cleanup }
@@ -291,13 +308,13 @@ test('task worker model: low tier on the Bot provider by default; an explicit ru
     const c = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
     const task = taskTools.find((t) => t.name === 'task')!
     await task.run({ description: 'a', prompt: 'p', background: false }, c())
-    assert.equal(models.at(-1), 'openai:gpt-6-luna')
+    assert.equal(models.at(-1), 'openai:gpt-6.1-terra') // OpenAI low tier is Terra (3c9fd040)
     await taskTools.find((t) => t.name === 'run_in_background')!.run({ title: 'a', instructions: 'p', job: 'code' }, c())
     await waitFor(() => models.length === 2)
     assert.equal(models.at(-1), 'openai:gpt-6.1-sol') // explicit job tier wins
     agent = ctx.agents.update(agent.id, { model: 'claude-cli:claude-sonnet-5-5' })
     await task.run({ description: 'a', prompt: 'p', background: false }, c())
-    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // no FAST entry: keeps the Bot's model
+    assert.equal(models.at(-1), 'claude-cli:claude-sonnet-5-5') // the Background model: Sonnet through the plan
   } finally { cleanup() }
 })
 
@@ -321,4 +338,91 @@ test('foreground task and ask_bot are exempt from the loop tool deadline; spawn_
   assert.equal(nd('task'), true)
   assert.equal(nd('ask_bot'), true)
   assert.equal(nd('spawn_subagent'), undefined)
+})
+
+// ---- optional model for a worker ----
+
+import { routeJob } from '../routing.js'
+
+const withModels = (ctx: ReturnType<typeof makeCtx>['ctx']) =>
+  ctx.settings.put({ customProviders: [{ id: 'stub-lab', name: 'Stub', baseUrl: 'http://127.0.0.1:9/v1', keyRef: 'custom:stub-lab', models: ['alpha', 'beta'] }] }, 'owner')
+
+function modelRig() {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  withModels(ctx)
+  const agent = ctx.agents.ensureMain()
+  const seen: Array<string | undefined> = []
+  const loop = ctx.loop as unknown as { runConversation: unknown; takeSources: unknown; sendPrompt: unknown }
+  loop.sendPrompt = async () => ({}) // the finish wake is not under test
+  loop.runConversation = async (r: { model?: string; child?: boolean }) => { if (r.child) seen.push(r.model); return 'ok' } // finish wakes are not worker runs
+  loop.takeSources = () => []
+  const mk = () => ({ ctx, t: { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, source: 'user', isChild: false, signal: new AbortController().signal }) as unknown as ToolCtx
+  return { ctx, cleanup, agent, seen, mk, task: taskTools.find((t) => t.name === 'task')!, bg: taskTools.find((t) => t.name === 'run_in_background')! }
+}
+
+test('routeJob: explicit model > job tier; no model = unchanged', () => {
+  const o = { job: 'research' as const, validated: true, botModel: 'anthropic:big', low: 'anthropic:small' }
+  assert.deepEqual(routeJob({ ...o, model: 'stub-lab:alpha' }), [{ tier: 'medium', model: 'stub-lab:alpha' }])
+  assert.deepEqual(routeJob(o).map((a) => a.tier), ['low', 'medium'])
+})
+
+test('task model: valid id is used, stored on the task and the Bot setting is untouched', async () => {
+  const r = modelRig()
+  try {
+    const before = r.agent.model
+    await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'stub-lab:alpha' }, r.mk())
+    assert.deepEqual(r.seen, ['stub-lab:alpha'])
+    assert.equal(r.ctx.tasks.list(r.agent.id).at(-1)!.model, 'stub-lab:alpha')
+    assert.equal(r.ctx.agents.get(r.agent.id)!.model, before)
+    await r.task.run({ description: 'b', prompt: 'p', background: false }, r.mk())
+    assert.notEqual(r.seen[1], 'stub-lab:alpha') // omitted: today's default
+  } finally { r.cleanup() }
+})
+
+test('task model: unknown or not-usable ids are a clear error before any task exists', async () => {
+  const r = modelRig()
+  try {
+    const n = r.ctx.tasks.list(r.agent.id).length
+    for (const model of ['nope-9', 'openai:gpt-6.1-sol']) { // second: a real id, but openai has no key here
+      await assert.rejects(r.task.run({ description: 'a', prompt: 'p', background: false, model }, r.mk()), /not an enabled model\. Use one of: .*stub-lab:alpha/)
+    }
+    assert.equal(r.ctx.tasks.list(r.agent.id).length, n)
+    assert.equal(r.seen.length, 0)
+  } finally { r.cleanup() }
+})
+
+test('task model: a follow-up keeps the worker model, and may change it', async () => {
+  const r = modelRig()
+  try {
+    await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'stub-lab:alpha' }, r.mk())
+    const w = r.ctx.tasks.list(r.agent.id).at(-1)!.worker!
+    await r.task.run({ description: 'a', prompt: 'more', worker: w, background: false }, r.mk())
+    await r.task.run({ description: 'a', prompt: 'again', worker: w, background: false, model: 'stub-lab:beta' }, r.mk())
+    await r.task.run({ description: 'a', prompt: 'last', worker: w, background: false }, r.mk())
+    assert.deepEqual(r.seen, ['stub-lab:alpha', 'stub-lab:alpha', 'stub-lab:beta', 'stub-lab:beta'])
+  } finally { r.cleanup() }
+})
+
+test('run_in_background model overrides the job tier; validated jobs make one attempt', async () => {
+  const r = modelRig()
+  try {
+    await r.bg.run({ title: 't', instructions: 'i', job: 'research', model: 'stub-lab:beta', check: { contains: ['zzz'] } }, r.mk())
+    await waitFor(() => r.seen.length > 0 && r.ctx.tasks.list(r.agent.id).at(-1)!.status !== 'running')
+    assert.deepEqual(r.seen, ['stub-lab:beta']) // check fails, but no stronger-tier retry replaces the owner's pick
+    await r.bg.run({ title: 't2', instructions: 'i', job: 'research' }, r.mk())
+    await waitFor(() => r.seen.length > 1)
+    assert.notEqual(r.seen[1], 'stub-lab:beta')
+    await assert.rejects(r.bg.run({ title: 't3', instructions: 'i', model: 'nope-9' }, r.mk()), /not an enabled model/)
+  } finally { r.cleanup() }
+})
+
+test('task via agent: model applies to the run only, never to the other Bot', async () => {
+  const r = modelRig()
+  try {
+    const other = r.ctx.agents.list().find((a) => a.kind === 'bot' && a.id !== r.agent.id) ?? r.ctx.agents.create({ name: 'Other', instructions: 'x' } as never)
+    const before = other.model
+    await r.task.run({ description: 'a', prompt: 'p', background: false, agent: other.id, model: 'stub-lab:alpha' }, r.mk()).catch((e) => { if (!/refus|paused|front|ask_bot/i.test(String(e))) throw e })
+    if (r.seen.length) assert.equal(r.seen[0], 'stub-lab:alpha')
+    assert.equal(r.ctx.agents.get(other.id)!.model, before)
+  } finally { r.cleanup() }
 })

@@ -31,18 +31,22 @@ export function gateDecision(f: { decide: boolean; hit: boolean; outbound: boole
   return { kind: 'gate', force: f.tainted || f.policy === 'ask' || f.destructive || f.outbound || (f.planned && f.hard) || (f.decide && f.hit) || !!f.floor }
 }
 
-/** The deck plugin's sandboxed tools: exact names, and only when the built-in `deck` plugin owns the call (a same-named tool from another plugin is not covered). */
-export const DECK_AUTO = new Set(['deck_build', 'deck_render', 'deck_check', 'deck_view'])
-export const deckAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
-  ownerPlugin === 'deck' && DECK_AUTO.has(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
+/** Tools that run only in the no-network sandbox and write only under versioned files: by built-in plugin id, then exact tool name (a same-named tool from another plugin is not covered). */
+export const SANDBOX_AUTO: Record<string, readonly string[]> = { genui: ['deck_build', 'deck_render', 'deck_check', 'deck_view'], python: ['python_run'] }
+export const sandboxAutoAllow = (tool: string, ownerPlugin: string | undefined, f: { outbound: boolean; destructive: boolean; policy: string; blocked: boolean; hit?: boolean; hard?: boolean }): boolean =>
+  !!ownerPlugin && Object.hasOwn(SANDBOX_AUTO, ownerPlugin) && SANDBOX_AUTO[ownerPlugin]!.includes(tool) && !f.blocked && !f.hit && !f.hard && !f.outbound && !f.destructive && f.policy !== 'ask' && f.policy !== 'block'
 
 /** The surface a tool_call card shows: its own, outbound, or writes. */
 export const surfaceOf = (def: ToolDef | undefined, outbound: boolean, policy: string, input: Record<string, unknown> = {}): Surface | undefined =>
   toolSurface(def, input) ?? (outbound ? OUTBOUND_SURFACE : def?.write || policy === 'ask' ? WRITES_SURFACE : undefined)
 
 /** The running card every tool call starts with. */
-export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string =>
-  ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: redactValue(call.input), status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
+export const openCall = (ctx: Ctx, t: Pick<Target, 'tAgentId' | 'tSessionId' | 'author' | 'via'>, call: { toolUseId: string; name: string; surface?: Surface; input: unknown }): string => {
+  // A call approved after a restart reuses the card it was waiting on (reading `reusableEntry` is a map lookup, empty in normal operation).
+  const old = ctx.approvals.reusableEntry(call.toolUseId)
+  if (old) { ctx.tx.update(old, { status: 'running', startedAt: Date.now(), input: redactValue(call.input), ...(call.surface ? { surface: call.surface } : {}) }); return old }
+  return ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: call.toolUseId, name: call.name, ...(call.surface ? { surface: call.surface } : {}), input: redactValue(call.input), status: 'running', startedAt: Date.now(), ...(t.via ? { via: t.via } : {}) }, t.author).entryId
+}
 
 /** What the audit log keeps of a tool input: the input itself, with each `redact`ed field swapped for its length (`textChars`). Never drops anything else. */
 export function auditView(redact: readonly string[] | undefined, input: Record<string, unknown>): Record<string, unknown> {
@@ -196,7 +200,7 @@ export const taskGrantLimits = (f: { tainted: boolean; hit: boolean; floor: bool
 export function taskGrantOk(ctx: Ctx, o: { t: Target; owner: string; names: string[]; surface: Surface; input: Record<string, unknown>; source?: Initiator; tainted: boolean }): boolean {
   const agent = ctx.agents.get(o.t.agent.id) ?? o.t.agent
   const mode = ctx.settings.modeFor(agent, o.surface), danger = ctx.settings.get().assistant.danger
-  if (agent.autoMode || mode === 'auto-review') return false
+  if (ctx.settings.autoFor(agent) || mode === 'auto-review') return false
   return o.names.every((n) => taskGrantLimits({ tainted: o.tainted, hit: !!dangerHit(n, o.input, danger), floor: !!(skipFloor(n, o.input) ?? pluginFloor(ctx, o.owner, n)), policy: ctx.plugins.policy(o.owner, n), blocked: mode === 'blocked', vault: false, source: o.source }))
 }
 

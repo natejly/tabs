@@ -32,7 +32,7 @@ test('provider bucket: an openai cap refuses openai, anthropic still runs', asyn
   const { ctx, cleanup } = makeCtx(inner)
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 100, perProvider: { openai: 3 }, ntfy: false } })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 100, perProvider: { openai: 3 }, ntfy: false } }, 'owner')
     await ctx.claude.stream(req(a.id, SOL), h.handlers)
     await ctx.claude.stream(req(a.id, SOL), h.handlers) // $4 of $3: check is before the call
     assert.equal(ctx.usage.spentToday().perProvider.openai, 4)
@@ -48,7 +48,7 @@ test('feature bucket: claude-code spend lands in its feature and a cap refuses i
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdTotal: 100, perFeature: { 'claude-code': 3 }, ntfy: false } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 100, perFeature: { 'claude-code': 3 }, ntfy: false } }, 'owner')
     spend(ctx, 4, SONNET, 'claude-code')
     assert.equal(ctx.usage.spentToday().perFeature['claude-code'], 4)
     assert.equal(ctx.usage.check(a.id, { source: 'user', model: SONNET }), undefined)
@@ -62,7 +62,7 @@ test('hardStop off: check never refuses but alerts still reach 100', () => {
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     ctx.usage.onRecord = undefined // alerts() polled by hand
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, hardStop: false } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 10, hardStop: false } }, 'owner')
     spend(ctx, 12)
     assert.equal(ctx.usage.check(ctx.agents.ensureMain().id, { source: 'user', model: SONNET }), undefined)
     assert.deepEqual(ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct), [100])
@@ -73,7 +73,7 @@ test('alerts: 50 / 80 / 100 fire once each, the highest crossed per call', () =>
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     ctx.usage.onRecord = undefined // alerts() polled by hand
-    ctx.settings.put({ budget: { dailyUsdTotal: 10 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 10 } }, 'owner')
     const pcts = () => ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct)
     spend(ctx, 4); assert.deepEqual(pcts(), [])
     spend(ctx, 1); assert.deepEqual(pcts(), [50])
@@ -88,7 +88,7 @@ test('wireBudgetAlerts: audit + inbox + one ntfy push; none when ntfy is off', a
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     saveConfig(ctx, { topic: 'budget-test-topic' })
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000 } }, 'owner')
     spend(ctx, 5)
     await flush()
     assert.ok(ctx.audit.list().some((e) => e.kind === 'budget_alert' && e.data.key === 'total' && e.data.pct === 50))
@@ -98,7 +98,7 @@ test('wireBudgetAlerts: audit + inbox + one ntfy push; none when ntfy is off', a
     assert.ok(calls[0]!.url.endsWith('/budget-test-topic'))
     assert.match(String(calls[0]!.init.body), /50%/)
 
-    ctx.settings.put({ budget: { ntfy: false } })
+    ctx.settings.put({ budget: { ntfy: false } }, 'owner')
     spend(ctx, 3) // 80%
     await flush()
     assert.equal(calls.length, 1)
@@ -112,10 +112,10 @@ test('a cap of 0 means off for total and per-bot', () => {
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     const { agentId, opts } = sw(ctx)
-    ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0 } }, 'owner')
     ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
     assert.equal(ctx.usage.check(agentId, opts), undefined)
-    ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
     assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
   } finally { cleanup() }
 })
@@ -126,7 +126,7 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
     const { agentId, opts } = sw(ctx)
     spend(ctx, 10) // anonymous spend: total, provider and feature all over
     ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // $10 for the Bot
-    const caps = (b: object) => ctx.settings.put({ budget: b })
+    const caps = (b: object) => ctx.settings.put({ budget: b }, 'owner')
     caps({ dailyUsdTotal: 5, dailyUsdPerBot: 5, perProvider: { anthropic: 5 }, perFeature: { chat: 5 } })
     assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
     caps({ dailyUsdTotal: 0 })
@@ -140,11 +140,11 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
     const c2 = makeCtx(inner)
     try {
       const a = c2.ctx.agents.ensureMain()
-      c2.ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0, perFeature: { routines: 1 } } })
+      c2.ctx.settings.put({ budget: { dailyUsdTotal: 0, dailyUsdPerBot: 0, perFeature: { routines: 1 } } }, 'owner')
       spend(c2.ctx, 2, SONNET, 'routine')
       await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /routines spend limit/)
       assert.equal(c2.ctx.usage.isPaused(a.id), false)
-      c2.ctx.settings.put({ budget: { dailyUsdTotal: 1 } })
+      c2.ctx.settings.put({ budget: { dailyUsdTotal: 1 } }, 'owner')
       await assert.rejects(c2.ctx.claude.stream(req(a.id, SONNET, 'routine'), h.handlers), /Daily spend limit/)
       assert.equal(c2.ctx.usage.isPaused(a.id), true)
     } finally { c2.cleanup() }
@@ -157,7 +157,7 @@ test('a budget refusal pauses no routine; the next day runs and a reminder is ne
     const a = ctx.agents.ensureMain()
     const cron = ctx.scheduler.create(a.id, { name: 'Morning brief', prompt: 'brief me', cron: '0 9 * * *' })
     const rem = ctx.scheduler.create(a.id, { name: 'Reminder: pills', prompt: 'Reminder', reminder: 'Take pills', cron: '0 21 * * *' })
-    ctx.settings.put({ budget: { dailyUsdTotal: 1, ntfy: false } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1, ntfy: false } }, 'owner')
     spend(ctx, 2)
     await assert.rejects(ctx.claude.stream(req(a.id, SONNET), h.handlers), /Daily spend limit/)
     assert.equal(ctx.scheduler.get(cron.id)!.state, 'active')
@@ -169,7 +169,7 @@ test('a budget refusal pauses no routine; the next day runs and a reminder is ne
     assert.equal(ctx.scheduler.get(rem.id)!.lastResult?.text, 'Take pills')
     // next day
     ctx.usage.clearPauses()
-    ctx.settings.put({ budget: { dailyUsdTotal: 1000, ntfy: false } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 1000, ntfy: false } }, 'owner')
     await ctx.triggers.fireRoutine(cron.id)
     assert.equal(ctx.scheduler.get(cron.id)!.runs, 1)
   } finally { cleanup() }
@@ -177,26 +177,22 @@ test('a budget refusal pauses no routine; the next day runs and a reminder is ne
 
 test('featureOf source map', async () => {
   const { featureOf } = await import('@boathouse/protocol')
-  const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-router': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
+  const want: Record<string, string> = { user: 'chat', routine: 'routines', task: 'tasks', heartbeat: 'heartbeat', agent: 'agents', 'crew-floor': 'agents', 'crew-novelty': 'agents', 'claude-code': 'claude-code', whatever: 'background' }
   for (const [s, f] of Object.entries(want)) assert.equal(featureOf(s), f, s)
 })
 
-test('an archived 50% item resurfaces unread when 100% is crossed', async () => {
+test('crossing 100% posts a fresh budget notice with the new percentage', async () => {
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
-    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000, ntfy: false } })
-    const find = () => ctx.inbox.list({ includeArchived: true }).find((i) => i.id.startsWith('budget:total:'))!
+    ctx.settings.put({ budget: { dailyUsdTotal: 10, dailyUsdPerBot: 1000, ntfy: false } }, 'owner')
+    const find = () => ctx.inbox.list().filter((i) => i.id.startsWith('budget:total:'))
     spend(ctx, 5)
     await flush()
-    ctx.inbox.markRead(find().id, true)
-    ctx.inbox.archive(find().id, true)
-    assert.equal(ctx.inbox.list().some((i) => i.id.startsWith('budget:total:')), false)
+    assert.match(find()[0]!.summary, /50%/)
     spend(ctx, 6)
     await flush()
-    const it = find()
-    assert.match(it.summary, /100%/)
-    assert.equal(it.archived, false)
-    assert.equal(it.read, false)
+    assert.equal(find().length, 1)
+    assert.match(find()[0]!.summary, /100%/)
   } finally { cleanup() }
 })
 
@@ -204,10 +200,10 @@ test('raising a cap mid-day lets alerts fire again', () => {
   const { ctx, cleanup } = makeCtx(new Metered())
   try {
     ctx.usage.onRecord = undefined
-    ctx.settings.put({ budget: { dailyUsdTotal: 10 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 10 } }, 'owner')
     const pcts = () => ctx.usage.alerts().filter((x) => x.key === 'total').map((x) => x.pct)
     spend(ctx, 10); assert.deepEqual(pcts(), [100])
-    ctx.settings.put({ budget: { dailyUsdTotal: 20 } })
+    ctx.settings.put({ budget: { dailyUsdTotal: 20 } }, 'owner')
     assert.deepEqual(pcts(), [50])
   } finally { cleanup() }
 })
@@ -217,7 +213,7 @@ test('A7: a heartbeat is skipped while a cap is reached', async () => {
   const { ctx, cleanup } = makeCtx(inner)
   try {
     const a = ctx.agents.ensureMain()
-    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 3, ntfy: false } })
+    ctx.settings.put({ budget: { dailyUsdPerBot: 100, dailyUsdTotal: 3, ntfy: false } }, 'owner')
     spend(ctx, 4)
     await ctx.loop.heartbeat(a.id)
     assert.equal(inner.calls, 0)

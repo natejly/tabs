@@ -1,5 +1,7 @@
 # Boathouse browser extension
 
+> **Stale:** the `chromectl` server plugin was removed from `build`. `/api/chromectl/*` (pair, sites, status, pdf, mcp), the `/ext/chrome` socket, Apps > Your Chrome and `~/Boathouse-extension` no longer exist and now 404; Bots browse in the app's own browser (`plugins/boathouse-browser/`). The extension source is slated for deletion. See `docs/internal-browser-only.md`. The sections below describe the removed behaviour.
+
 Three things in one Manifest V3 extension: a **chat side panel**, Capture and Chrome control. Capture (send a page, selection or link to Boathouse) is described in `../README.md`. This file covers the side panel and **Chrome control**: a Bot acts in a dedicated "Boathouse" tab group in your own signed-in Chrome. Chrome only; Safari gets Capture but not control.
 
 ## Side panel (chat in Chrome)
@@ -15,6 +17,8 @@ The permission highlight (amber rail and ring) is only used by permission cards.
 **Shortcut.** Suggested `Command+I` on Mac, `Ctrl+I` elsewhere (command `open-side-panel`). Chrome only applies a suggested key that nothing else owns, and Cmd+I is also "italic" in many web apps, so check `chrome://extensions/shortcuts` and change it there. A safer pick that rarely collides is `Cmd+Shift+Y` / `Ctrl+Shift+Y`.
 
 **Auth, no token pasting.** On first open the panel pairs by itself: the service worker `POST`s `/api/chromectl/pair` (`?panel=1` for an install that already has a control token), the same loopback + `chrome-extension://<known ID>` Origin check as below. The server answers with a **device token** and creates one row, "Chrome side panel", in Settings > Devices. It is stored in `chrome.storage.local` as `deviceToken` and sent as a Bearer token. Pairing again replaces that row's token (no pile-up), and revoking the row there makes the panel re-pair on its next open. A device acts as the owner for chat-level controls (it cannot manage devices or change host-level config). A Boathouse on another machine (Tailscale or a custom URL) gets no auto-pairing: the panel says so and points to options; there, use the Boathouse app for chat. Extension pages with `host_permissions` for the server are exempt from CORS, so the server's CORS list is unchanged (checked live against Chromium, including `EventSource`).
+
+**Open in Chrome (handoff).** The app's page menu opens `chrome-extension://<ID>/handoff.html?bot=<id>&url=<page>` in Chrome when the extension is paired (plain page otherwise; macOS only, via `open -a "Google Chrome"`). Chrome only opens a side panel from a click, so that page has one button: it stores `panelBot`, opens the panel and goes on to the page (http/https only, validated by `bhParseHandoff`). Not web-accessible, so no web page can open it.
 
 ## Install and connect (Boathouse on this Mac)
 

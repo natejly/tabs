@@ -1,4 +1,4 @@
-import { DEFAULT_BUDGET, DEFAULT_VOICE_SETTINGS, featureOf, type InboxItem, type InboxList, type SseChannelMap, type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageResponse, UsageRow, VoiceSettings } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, featureOf,  type AttachmentRef, AuditEvent, BotFile, ImsgMsg, ImsgPerson, ImsgRecipient, ImsgThread, DesktopApi, UsageRange, UsageRangeResponse, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { ImsgPermissions } from './imessage'
 
 /** Dev-only sample data, active when the URL hash is `#mock` (for screenshotting populated layouts). */
@@ -103,7 +103,7 @@ const bot = (id: string, name: string, role: string, color: string, blade: Blade
   id, name, role, roleBy: 'auto', color, blade, emoji: '', instructions: '', model: '', kind: 'bot', isMain: false, status, currentSessionId: id, createdAt: 0, ...extra,
 })
 export const mockBots = (): Agent[] => [
-  bot('b-main', 'Boathouse', 'Your main Bot', C.sky, 'solid', { isMain: true }),
+  bot('b-main', 'Tabby', 'Your main Bot', C.sky, 'solid', { isMain: true }),
   bot('b-mailer', 'Mailer', 'Mail & calendar', C.teal, 'solid', { badge: 'mail' as BadgeId }),
   bot('b-scout', 'Scout', 'Web research', C.teal, 'chevron', { badge: 'research' as BadgeId }, 'working'),
   bot('b-ledger', 'Ledger', 'Invoices & budgets', C.butter, 'hoops', { badge: 'money' as BadgeId }),
@@ -117,7 +117,7 @@ export const mockBots = (): Agent[] => [
 // ---- iMessage fixtures (#mock-imessage-*): widgets and the Messages detail without a server or a Mac ----
 
 export const mockImsgOk = () => window.location.hash.includes('-ok')
-export const mockImsgPermissions = (): ImsgPermissions => ({ available: true, status: { fullDiskAccess: mockImsgOk(), automation: mockImsgOk() ? true : 'unknown', contacts: mockImsgOk(), hostApp: 'Boathouse' } })
+export const mockImsgPermissions = (): ImsgPermissions => ({ available: true, status: { fullDiskAccess: mockImsgOk(), automation: mockImsgOk() ? true : 'unknown', contacts: mockImsgOk(), hostApp: 'Tabs' } })
 export const mockImsgRecipients: ImsgRecipient[] = [
   { id: 'r1', handle: '+15550100', label: 'Sam Rivera', withoutAsking: false, addedAt: 0 },
   { id: 'r2', handle: 'ann@example.com', label: 'Ann Lee', withoutAsking: true, addedAt: 0 },
@@ -137,58 +137,17 @@ export const mockImsgMessages: ImsgMsg[] = [
   { id: 5, thread: 'c1', fromMe: false, sender: 'Sam Rivera', at: t0 - 5 * 60_000, text: 'Running 10 min late, start without me', attachments: 0 },
   { id: 6, thread: 'c1', fromMe: true, sender: 'Me', at: t0 - 4 * 60_000, text: 'No problem', attachments: 0 },
 ]
-/** Stand-in for window.desktop.voice when running in a plain browser (#mock / vite dev). */
-export const mockVoice: DesktopApi['voice'] = (() => {
-  let s: VoiceSettings = { ...DEFAULT_VOICE_SETTINGS }
+/** Sample Usage page report for `#mock`: a few Bots over the period, shaped like the server's range report. */
+export function mockUsageRange(ids: string[], range: UsageRange): UsageRangeResponse {
+  const n = range === 'today' ? 24 : range === '7d' ? 7 : range === '30d' ? 30 : 12
+  const buckets = Array.from({ length: n }, (_, i) => ({ key: range === 'today' ? `2026-11-12T${String(i).padStart(2, '0')}` : `2026-11-${String(Math.max(1, 13 - n + i)).padStart(2, '0')}`, byBot: Object.fromEntries(ids.slice(0, 4).map((id, b) => [id, 0.2 + ((i * 7 + b * 3) % 5) * 0.3])) as Record<string, number>, usd: 0 }))
+  for (const b of buckets) b.usd = Object.values(b.byBot).reduce((s, v) => s + v, 0)
+  const total = buckets.reduce((s, b) => s + b.usd, 0)
   return {
-    getSettings: async () => s,
-    setSettings: async (patch) => { s = { ...s, ...patch }; return { ok: true, settings: s } },
-    micStatus: async () => 'granted',
-    askMic: async () => true,
-    openMicSettings: async () => {},
-    say: async () => {},
-    stopSaying: async () => {},
-    listVoices: async () => [{ name: 'Samantha', lang: 'en_US' }, { name: 'Daniel', lang: 'en_GB' }],
-    quickEntry: { hide: async () => {}, openMain: async () => {}, resize: async () => {} },
-  }
-})()
-
-// ---- inbox fixtures (#mock): local list + mutations, no server ----
-
-let inboxItems: InboxItem[] | null = null
-let inboxSink: ((m: SseChannelMap['inbox']) => void) | null = null
-/** The app context registers here so mock mutations reach the list the way SSE would. */
-export const mockInboxSink = (f: typeof inboxSink): void => { inboxSink = f }
-
-export function mockInboxList(ids: string[]): InboxList {
-  const now = Date.now()
-  const at = (i: number) => ids[i % Math.max(1, ids.length)] ?? 'mock'
-  const mk = (n: number, mins: number, a: number, o: Partial<InboxItem> & Pick<InboxItem, 'kind' | 'title' | 'summary'>): InboxItem => ({
-    id: `mock-${n}`, pluginId: 'mock', agentId: at(a), createdAt: now - mins * 60_000, actionable: ['approval', 'question', 'held'].includes(o.kind),
-    href: `chat/${at(a)}?entry=mock-entry-${n}`, read: false, archived: false, ...o,
-  })
-  inboxItems ??= [
-    mk(1, 2, 0, { kind: 'approval', crewId: 'Research crew', title: 'Read ~/Documents/notes.md', summary: 'Wants to read a file outside its folder (low risk).', actions: [{ id: 'approve', label: 'Approve', style: 'primary' }, { id: 'deny', label: 'Deny' }] }),
-    mk(2, 6, 1, { kind: 'approval', crewId: 'Launch crew', title: 'Run a shell command on your Mac', summary: 'rm -rf build && pnpm install' }),
-    mk(3, 11, 2, { kind: 'approval', title: 'Use "Bank login" from the vault', summary: 'Needs Touch ID to sign in to mybank.example.' }),
-    mk(4, 15, 0, { kind: 'question', crewId: 'Research crew', title: 'Which format for the report?', summary: 'Pick one and I will carry on.', actions: [{ id: 'choose', label: 'Slides', input: { value: 'slides' } }, { id: 'choose', label: 'Document', input: { value: 'doc' } }, { id: 'choose', label: 'Spreadsheet', input: { value: 'sheet' } }] }),
-    mk(5, 22, 1, { kind: 'question', crewId: 'Launch crew', title: 'Archive the old draft?', summary: 'The draft is two weeks old and replaced by v3.', actions: [{ id: 'yes', label: 'Yes, archive', style: 'primary' }, { id: 'no', label: 'No' }] }),
-    mk(6, 4, 2, { kind: 'held', title: 'Email to Dana is held', summary: 'Sending "Contract follow-up" to dana@example.com in 2 minutes.', actions: [{ id: 'cancel', label: 'Cancel send', style: 'danger' }] }),
-    mk(7, 38, 0, { kind: 'result', crewId: 'Research crew', title: 'Morning digest', summary: '12 new items across your feeds, 3 worth a look.' }),
-    mk(8, 190, 1, { kind: 'result', crewId: 'Launch crew', title: 'Weekly backup check', summary: 'All 4 backups finished without errors.', read: true }),
-    mk(9, 55, 2, { kind: 'file', title: 'quarterly-summary.pdf', summary: 'Delivered to your Library.' }),
-    mk(10, 300, 0, { kind: 'info', title: 'Calendar synced', summary: 'Added 3 events from the shared team calendar.', read: true }),
-  ]
-  return { items: inboxItems, unread: inboxItems.filter((i) => !i.read && !i.archived).length }
-}
-
-/** Patch one item (or every item when `id` is null); a null patch removes the row. */
-export function mockInboxPatch(id: string | null, patch: Partial<InboxItem> | null): void {
-  if (!inboxItems) return
-  for (const i of [...inboxItems]) {
-    if (id && i.id !== id) continue
-    if (!patch) inboxItems = inboxItems.filter((x) => x.id !== i.id)
-    else Object.assign(i, patch)
-    inboxSink?.(patch ? { type: 'upsert', item: { ...i } } : { type: 'remove', id: i.id })
+    range, from: buckets[0]!.key.slice(0, 10), to: buckets.at(-1)!.key.slice(0, 10), prevFrom: '', prevTo: '', total, prevTotal: total * 0.85, calls: Math.round(total * 68), prevCalls: 0, buckets,
+    bots: ids.slice(0, 4).map((id) => ({ id, usd: buckets.reduce((s, b) => s + (b.byBot[id] ?? 0), 0), calls: 40, topModel: 'anthropic:claude-sonnet-5-5' })),
+    models: [{ model: 'anthropic:claude-sonnet-5-5', usd: total * 0.8, calls: 200, mainUsd: total * 0.7, backgroundUsd: total * 0.1, mainCalls: 150, backgroundCalls: 50 }, { model: 'openai:gpt-5-mini', usd: 0, calls: 40, mainUsd: 0, backgroundUsd: 0, mainCalls: 40, backgroundCalls: 0 }],
+    features: [{ key: 'chat', usd: total * 0.5, calls: 120 }, { key: 'routines', usd: total * 0.3, calls: 60 }, { key: 'memory', usd: total * 0.2, calls: 60 }],
+    routes: [{ route: 'anthropic_key', usd: total, calls: 200, included: false }, { route: 'chatgpt_plan', usd: 0, calls: 40, included: true }], unpriced: false,
   }
 }

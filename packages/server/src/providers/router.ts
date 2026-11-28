@@ -6,7 +6,7 @@ import { isBuiltin, splitModel } from './models.js'
 import { createOpenAI } from './openai.js'
 
 /** Picks the client by the model's `provider:` prefix. `key` is read per call so a changed key applies immediately. */
-export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: () => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, custom?: (id: string) => { name: string; baseUrl: string } | undefined): ClaudeClient {
+export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: typeof fetch, localBase?: () => string, plan?: () => PlanSource | undefined, cli?: () => ClaudeClient | undefined, custom?: (id: string) => { name: string; baseUrl: string } | undefined, plugin?: (provider: string) => ClaudeClient | undefined): ClaudeClient {
   let anth: { key?: string; client: ClaudeClient } | undefined
   const anthropic = (): ClaudeClient => {
     const k = key('anthropic')
@@ -31,8 +31,8 @@ export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: 
       if (!custom?.(provider)) throw unset(provider)
       return { client: customClient(provider), provider, id }
     }
-    const client = provider === 'openai' ? openai : provider === 'fireworks' ? fireworks : provider === 'local' ? local : provider === 'claude-cli' ? cli?.() : anthropic()
-    if (!client) throw new ConfigError('Turn on Claude plan in Settings → Models first.')
+    const client = provider === 'openai' ? openai : provider === 'fireworks' ? fireworks : provider === 'local' ? local : provider === 'claude-cli' ? cli?.() : provider === 'opencode' ? plugin?.(provider) : anthropic()
+    if (!client) throw new ConfigError(provider === 'opencode' ? 'Turn on OpenCode models in Settings → Models first.' : 'Turn on Claude plan in Settings → Models first.')
     return { client, provider, id }
   }
   return {
@@ -44,10 +44,11 @@ export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: 
       const { client, provider, id } = pick(req.model)
       return client.review(provider === 'anthropic' ? { ...req, model: id } : req)
     },
-    /** No client for claude-cli means pick() would throw, so it cannot run. */
+    /** No client for a CLI-driven provider means pick() would throw, so it cannot run. */
     runsUnattended(model, source) {
-      if (splitModel(model).provider !== 'claude-cli') return true
-      const c = cli?.()
+      const p = splitModel(model).provider
+      if (p !== 'claude-cli' && p !== 'opencode') return true
+      const c = p === 'claude-cli' ? cli?.() : plugin?.(p)
       return !!c && c.runsUnattended?.(model, source) !== false
     },
     /** Only a client that runs a long-lived process (the Claude plan backend) has a step to interrupt. */

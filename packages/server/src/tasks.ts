@@ -1,13 +1,14 @@
-import { postInstead, wakeFailed } from './errors.js'
+import { wakeFailed } from './errors.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { execFileSync, type ChildProcess } from 'node:child_process'
+import { type ChildProcess } from 'node:child_process'
 import type { Task, TaskKind, TaskStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { clearCheckin } from './feel.js'
 import { commitsSince, jobWake, killPid, logBytes, parseBoxProbe, pidAlive, readExit, readTail, boxProbeScript } from './jobs.js'
-import { uid } from './util.js'
+import { log } from './log.js'
+import { errMsg, uid } from './util.js'
 
 export interface JobBind {
   sessionId?: string
@@ -22,11 +23,10 @@ export interface JobBind {
   homeAgentId?: string
   /** Poll this pid. Off for in-process work and for a pid that is not on this machine. */
   watchPid?: boolean
-}
-
-/** ps identity check so a recycled pid is never killed (same idea as the claude-code runner). */
-export const recoverEnv = {
-  isCoder: (pid: number): boolean => { try { return /codex|cursor/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
+  /** See Task.quietEnd. */
+  quietEnd?: boolean
+  /** Subagent: the model the run uses. */
+  model?: string
 }
 
 /** Async work the agent started. Exit comes from the child process or a pid check, never a name search. */
@@ -47,9 +47,14 @@ export class Tasks {
 
   list = (agentId?: string): Task[] => this.coll.list(agentId)
   get = (id: string): Task | undefined => this.coll.get(id)
+  /** Untrusted sources the job's output may carry (kept until its finish wake goes out). */
+  sourcesOf = (id: string): string[] => this.taint.get(id) ?? []
 
-  start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind): { task: Task; signal: AbortSignal } {
-    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now(), ...bind }
+  /** `sources`: untrusted sources the job's output may carry; its finish wake starts tainted with them (a box command can print a tagged file). */
+  start(agentId: string, kind: TaskKind, title: string, worker?: string, bind?: JobBind & { sources?: string[] }): { task: Task; signal: AbortSignal } {
+    const { sources, ...row } = bind ?? {}
+    const task: Task = { id: uid(), agentId, kind, title, status: 'running', startedAt: Date.now(), ...row }
+    if (sources?.length) this.taint.set(task.id, sources)
     if (kind === 'subagent') {
       task.worker = worker ?? task.id
       task.handle ??= `sub:${task.worker}`
@@ -148,7 +153,7 @@ export class Tasks {
     this.coll.put(task)
     this.ctx.hub.publish('task', task)
     const { tool, input, sources } = task.retry
-    const text = `[Boathouse] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
+    const text = `[Tabs] The owner tapped Retry on the failed job "${task.title}". Call ${tool} again with exactly this input and do nothing else:\n${JSON.stringify(input)}`
     void this.ctx.loop.sendPrompt({ agentId: task.agentId, messageId: uid(), text, initiator: 'task', why: `Owner tapped Retry on "${task.title}"`, hidden: true, plain: true, ...(sources?.length ? { inheritSources: sources } : {}) }).catch((e) => wakeFailed(this.ctx, task.agentId, `Retry of "${task.title}"`, e))
     return true
   }
@@ -160,15 +165,10 @@ export class Tasks {
   recover(): void {
     for (const t of this.coll.list()) {
       if (t.status !== 'running') continue
-      if (/^(codex|cursor):/.test(t.handle ?? '')) { // the run's sink and queue died with the old server: no reattach, so stop the orphan and close the task
-        if (t.pid && t.where !== 'box' && pidAlive(t.pid) && recoverEnv.isCoder(t.pid)) killPid(t.pid)
-        this.finish(t.id, 'failed', 'server restarted', false) // a notice, never a wake: boot must not start a model turn, and the worker's log tail is untrusted
-        try { postInstead(this.ctx, t.agentId, `The ${t.handle!.split(':')[0]} job "${t.title}" was interrupted by a server restart. Ask the Bot to run it again.`, 'A coding job was interrupted by a server restart; the owner was told in this chat.') } catch { /* agents or transcript not ready: the task stays failed */ }
-        continue
-      }
       if (t.watchPid && t.pid && t.where === 'box') continue
       if (t.watchPid && t.pid && pidAlive(t.pid)) continue
       if (t.watchPid && t.pid) this.close(t, 'failed', readExit(t.logPath), 'process was gone after restart')
+      else if (t.idleAt && !t.waitingAt) this.finish(t.id, 'done', 'Ended by a restart between turns; nothing was running', !t.handle?.startsWith('claude-code:')) // idle between turns: nothing in flight to fail
       else this.finish(t.id, 'failed', 'server restarted', !t.handle?.startsWith('claude-code:')) // a Claude Code session already got its restart notice (recoverSessions); a wake here would start a model turn at boot
     }
   }
@@ -250,16 +250,16 @@ export class Tasks {
     this.ctrls.delete(task.id)
     clearCheckin(this.ctx, task.id)
     this.ctx.hub.publish('task', task)
-    this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
-    if (notify && status !== 'cancelled') this.send(task, text, result)
+    const note = this.event(task, status === 'done' ? 'finished' : status === 'failed' ? 'failed' : 'cancelled')
+    if (notify && status !== 'cancelled') this.send(task, note ? `${text}\n${note}` : text, result)
   }
 
   private wake(task: Task, status: 'stalled'): void {
     const logTail = task.where === 'box' ? (this.tails.get(task.id) ?? '') : readTail(task.logPath)
     const commits = task.cwd ? commitsSince(task.cwd, task.startedAt) : []
     const text = jobWake({ kind: task.kind, title: task.title, status, worker: task.worker, exitCode: task.exitCode, logTail, commits })
-    this.event(task, 'stalled')
-    this.send(task, text)
+    const note = this.event(task, 'stalled')
+    this.send(task, note ? `${text}\n${note}` : text)
   }
 
   private send(task: Task, text: string, result?: string): void {
@@ -305,12 +305,18 @@ export class Tasks {
     await box.exec(agent.id, `kill -TERM ${t.pid} 2>/dev/null || true`, { timeoutSec: 10 })
   }
 
-  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): void {
+  /** Writes the task's card line, then lets plugins react (`taskEvent`); their lines come back to ride on the wake message. */
+  private event(task: Task, event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'): string | undefined {
     const a = this.ctx.agents.get(task.agentId)
-    if (!a) return
-    this.ctx.tx.add(a.id, a.currentSessionId, {
+    if (!a) return undefined
+    if (!(task.quietEnd && event !== 'started')) this.ctx.tx.add(a.id, a.currentSessionId, {
       kind: 'task_event', taskId: task.id, taskKind: task.kind, title: task.title, event,
       ...(task.result !== undefined && event !== 'started' ? { result: task.result.slice(0, 4000) } : {}),
     })
+    const notes: string[] = []
+    for (const m of this.ctx.plugins.activeFor(a)) {
+      try { const n = m.taskEvent?.(this.ctx, { event, task }); if (n) notes.push(n) } catch (e) { log.error('plugin', `[plugin ${m.id}] taskEvent failed: ${errMsg(e)}`) }
+    }
+    return notes.join('\n') || undefined
   }
 }

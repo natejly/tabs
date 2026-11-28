@@ -1,20 +1,19 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
-import os from 'node:os'
-import path from 'node:path'
 import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, BROWSER_AGENTS, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SURFACES } from '@boathouse/protocol'
-import type { Agent, AmbitionLevel, CredentialResponse, Entry, InboxList, Machine, Mode, Surface } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
-import { denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
+import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
+import type { PluginManifest } from './plugins/types.js'
 import type { Ctx } from './ctx.js'
 import { searchAll } from './search.js'
 import { contextOverride } from './settings.js'
@@ -29,10 +28,31 @@ import { isWildcardTool, unknownTools } from './snapshot.js'
 import { undoCall } from './toolpipeline.js'
 
 export const ALLOWED_ORIGINS = new Set(['http://localhost:5173', 'http://127.0.0.1:5173', 'file://']) // no 'null': sandboxed iframes send it; the packaged file:// renderer sends no Origin at all
-const HALTED_MESSAGE = 'Boathouse is stopped. Resume in Settings.'
+const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
+/** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
+const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
+/** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
+const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
+const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
+/** A device may tighten spend limits, never loosen them. A cap of 0 means none, so it counts as infinite; a missing key in a per-provider/feature record is no cap. */
+const eff = (v: unknown): number => (typeof v === 'number' && v > 0 ? v : Infinity)
+function loosensSpend(raw: Record<string, unknown>, before: Record<string, unknown>, plugins: readonly PluginManifest[]): boolean {
+  const rb = raw.budget as Record<string, unknown> | undefined, bb = (before.budget ?? {}) as Record<string, unknown>
+  if (rb && typeof rb === 'object') {
+    for (const k of ['dailyUsdPerBot', 'dailyUsdTotal']) if (rb[k] !== undefined && eff(rb[k]) > eff(bb[k])) return true
+    if (rb.hardStop === false && bb.hardStop !== false) return true
+    for (const k of ['perProvider', 'perFeature']) {
+      const n = rb[k] as Record<string, unknown> | undefined, o = (bb[k] ?? {}) as Record<string, unknown>
+      if (n && typeof n === 'object') for (const key of new Set([...Object.keys(o), ...Object.keys(n)])) if (eff(n[key]) > eff(o[key])) return true
+    }
+  }
+  // plugins guard their own settings namespaces (a paired device may only tighten them)
+  for (const p of plugins) for (const [key, loosens] of Object.entries(p.deviceLoosens ?? {})) { const n = raw[key]; if (n && typeof n === 'object' && loosens(n as Record<string, unknown>, (before[key] ?? {}) as Record<string, unknown>)) return true }
+  return false
+}
 const agentPatch = z.object({
   name: z.string().min(1).max(100),
   emoji: z.string().max(16),
@@ -43,7 +63,6 @@ const agentPatch = z.object({
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
-  homeCrewId: z.string().min(1).max(64).nullable(),
   hidden: z.boolean(),
   markedUnread: z.boolean(),
   archived: z.boolean(),
@@ -57,10 +76,10 @@ const agentPatch = z.object({
   badge: z.enum(BADGE_CHOICES),
   ambition: z.enum(AMBITION_LEVELS as [AmbitionLevel, ...AmbitionLevel[]]),
   planMode: z.boolean(),
-  browserAgent: z.enum(BROWSER_AGENTS),
   codeRunsOn: z.enum(CODE_RUNS_ON),
-  browserFallbackModel: z.string().regex(/^(openai:[\w.-]{1,100})?$/),
+  codingEngine: z.enum(['', ...CODE_ENGINES]),
   skipPermissions: z.boolean(),
+  autonomy: z.enum(AUTONOMY_LEVELS),
   autoMode: z.boolean(),
   allowTools: z.array(z.string().max(200)).max(500),
   // New look fields are validated by cleanAvatar (unknown values default, a bad photo is dropped) after the classic parts are enum-checked.
@@ -68,6 +87,7 @@ const agentPatch = z.object({
     glyph: z.enum(AVATAR_GLYPHS), hat: z.enum(AVATAR_HATS), eyewear: z.enum(AVATAR_EYEWEAR), accessory: z.enum(AVATAR_ACCESSORIES), colors: z.object({ accent: z.enum(Object.keys(AVATAR_ACCENTS) as [keyof typeof AVATAR_ACCENTS]) }),
     shape: z.enum(AVATAR_SHAPES).optional(), expression: z.enum(AVATAR_EXPRESSIONS).optional(), blush: z.boolean().optional(), outfit: z.enum(AVATAR_OUTFITS).optional(), prop: z.enum(AVATAR_PROPS).optional(), badge: z.enum(AVATAR_BADGES).optional(), background: z.enum(AVATAR_BACKGROUNDS).optional(),
     archetype: z.string().max(24).optional(), photo: z.unknown().optional(),
+    mate: z.unknown().optional(), // Crewmate look: shape and color are checked by cleanAvatar (unknown parts default)
   }).transform((a) => cleanAvatar(a)!),
   avatarBy: z.enum(['auto', 'owner']),
   avatarFrom: z.string().max(2000),
@@ -77,20 +97,19 @@ const agentPatch = z.object({
     digestTime: hhmm.nullable(),
   }),
 })
-const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
-const installBody = z.object({ path: z.string().min(1).max(4096).transform(home), replace: z.boolean().optional() })
-const importBody = z.object({ names: z.array(z.string().max(64)).max(200).optional(), replace: z.boolean().optional() })
+/** The ref http knows (kind/id/version/url/title) plus whatever each plugin's `parseViewing` validates; other keys are dropped. */
+const viewingOf = (ctx: Ctx, { kind, id, version, url, title, ...raw }: ViewingRef & Record<string, unknown>): ViewingRef =>
+  ctx.plugins.list().reduce<ViewingRef>((ref, p) => ({ ...ref, ...p.parseViewing?.(raw) }), { kind, id, ...(version !== undefined ? { version } : {}), ...(url !== undefined ? { url } : {}), ...(title !== undefined ? { title } : {}) })
 const sendPrompt = z.object({
   agentId: z.string(),
   messageId: z.string().min(1),
   text: z.string(),
   images: z.array(z.object({ mediaType: z.string(), dataBase64: z.string() })).max(10).optional(),
-  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).optional(),
+  viewing: z.object({ kind: z.string().max(20), id: z.string().max(100), version: z.number().int().min(0).optional(), url: z.string().max(2000).optional(), title: z.string().max(300).optional() }).passthrough().optional(), // a plugin's own fields are validated by its `parseViewing` hook
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
   replyTo: z.string().min(1).optional(),
-  voice: z.object({ model: z.enum(['auto', 'same', 'fast']), heard: z.string().max(2000).optional() }).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
 /** `principal` rides on the Hono context; createApp stays a plain `Hono` so plugins' sub-apps compose. */
@@ -176,11 +195,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
         if (ch === 'activity' && !wantsActivity) return
+        if (ch === 'inbox') return // server-internal now (tells the phone push it is stale); there is no Inbox to sync
         send(ch, p)
       })
       stream.onAbort(off)
       stream.onAbort(trackSession(ctx, pc(c).get('principal'), () => stream.abort())) // revoke ends it now; the heartbeat recheck below is the backstop
-      for (const e of ctx.tx.since(since, agentId)) send('entry', e)
+      const replay = ctx.tx.replay(since, agentId)
+      if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
+      for (const e of replay.entries) send('entry', e)
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
         if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
@@ -194,27 +216,30 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.get('/api/agents/previews', (c) => c.json(ctx.tx.lastTexts()))
   app.get('/api/agents/failed', (c) => c.json(ctx.tx.lastFailed()))
   app.post('/api/agents', async (c) => {
-    const input = agentPatch.partial().parse(await c.req.json())
+    const raw = await c.req.json()
+    if (touchesOwnerFields(raw)) { const no = denyNonOwner(c); if (no) return no } // creating a Bot with Skip or grants is raising autonomy too
+    const input = agentPatch.partial().parse(raw)
     checkAllowTools(ctx, ctx.agents.list().find((x) => x.isMain), input.allowTools, [])
     const a = ctx.agents.create(input)
-    for (const p of ctx.plugins.list()) void Promise.resolve().then(() => p.onAgentCreate?.(ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+    ctx.plugins.agentCreated(a, input)
     return c.json(a, 201)
   })
   app.patch('/api/agents/:id', async (c) => {
     const raw = await c.req.json()
-    // E22: a paired device reads autonomy but never raises it.
-    if (raw && typeof raw === 'object' && ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride'].some((k) => k in raw)) { const no = denyNonOwner(c); if (no) return no }
+    if (touchesOwnerFields(raw, ctx.agents.get(c.req.param('id')))) { const no = denyNonOwner(c); if (no) return no }
     const patch = agentPatch.partial().parse(raw)
     const cur = ctx.agents.get(c.req.param('id'))
+    if (pc(c).get('principal').kind !== 'owner' && patch.proactivity && gateOf(cur?.proactivity)) patch.proactivity.heartbeat.decisionsGate = true // iOS echoes `proactivity` without the field; keep the owner's gate
     checkAllowTools(ctx, cur, patch.allowTools, cur?.allowTools ?? [])
     const out = ctx.agents.update(c.req.param('id'), patch)
     // Who flipped Skip/Auto/grants: a paired phone and the Mac look the same in the state, so record the principal (P10).
-    for (const k of ['skipPermissions', 'autoMode', 'allowTools', 'approvalModes'] as const) {
+    for (const k of ['skipPermissions', 'autonomy', 'autoMode', 'planMode', 'allowTools', 'approvalModes'] as const) {
       if (patch[k] !== undefined && JSON.stringify(cur?.[k] ?? null) !== JSON.stringify(out[k] ?? null)) ctx.audit.log('agent_mode_change', out.id, { field: k, from: cur?.[k] ?? null, to: out[k] ?? null, principal: pc(c).get('principal').kind })
     }
     return c.json(out)
   })
   app.delete('/api/agents/:id', async (c) => {
+    const no = denyNonApp(c); if (no) return no // irreversible: wipes the Bot and its data
     const id = c.req.param('id')
     const a = ctx.agents.get(id)
     if (!a) throw new HttpError(404, 'No such agent')
@@ -227,7 +252,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     ctx.agents.remove(id)
     return c.json({ ok: true })
   })
-  app.post('/api/agents/:id/fresh', (c) => c.json(ctx.agents.fresh(c.req.param('id'))))
   app.get('/api/agents/:id/transcript', (c) => {
     const id = c.req.param('id')
     if (!ctx.agents.get(id) && !ctx.plugins.threadDriver(id)) throw new HttpError(404, 'No such agent')
@@ -248,7 +272,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
 
   // ---- runs ----
   app.post('/api/sendPrompt', async (c) => {
-    const body = sendPrompt.parse(await c.req.json())
+    const { viewing: rawViewing, ...rest } = sendPrompt.parse(await c.req.json())
+    const body = { ...rest, ...(rawViewing ? { viewing: viewingOf(ctx, rawViewing) } : {}) }
     if (ctx.settings.get().halted) throw new HttpError(409, HALTED_MESSAGE) // H7
     return c.json(await ctx.loop.sendPrompt(body))
   })
@@ -288,7 +313,6 @@ export function createApp(ctx: Ctx, token: string): Hono {
     void Promise.resolve(loop.prewarm?.(id)).catch(() => {}) // debounced inside the loop; never blocks the UI
     return c.json({ ok: true })
   })
-  app.get('/api/usage', (c) => c.json(ctx.usage.report(Math.min(Math.max(Number(c.req.query('days')) || 7, 1), 90))))
   app.get('/api/loop-log', (c) => c.json({ lines: ctx.trace.tail(Math.min(Math.max(Number(c.req.query('n')) || 200, 1), 2000)).map((l) => redact(l)) }))
   app.get('/api/errors', (c) => c.json({ errors: recentErrors() }))
   app.post('/api/errors', async (c) => {
@@ -331,14 +355,14 @@ export function createApp(ctx: Ctx, token: string): Hono {
       try {
         const store = ctx.slots.get('memory', { agent: ctx.agents.get(bot) })
         const have = await store.list({ agentId: bot, scope: 'bot' })
-        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: 'owner' })
+        if (!have.some((l) => l.text === line)) await store.note(bot, line, { scope: 'bot', source: pc(c).get('principal').kind === 'owner' ? 'owner' : 'device' })
       } catch (err) { if (!(err instanceof SlotError)) log.error('feedback', '[feedback] memory skipped', { extra: errMsg(err) }) }
     }
     return c.json({ entry: updated })
   })
   app.post('/api/interrupt', async (c) => {
-    const { agentId, messageId } = z.object({ agentId: z.string(), messageId: z.string().optional() }).parse(await c.req.json())
-    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId) })
+    const { agentId, messageId, sessionId, pending } = z.object({ agentId: z.string(), messageId: z.string().optional(), sessionId: z.string().optional(), pending: z.array(z.string()).max(50).optional() }).parse(await c.req.json())
+    return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId, sessionId, pending) })
   })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
@@ -359,18 +383,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ ok: true })
   })
 
-  // ---- tasks / routines / memories / library ----
-  app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
-  app.get('/api/tasks/:id/log', (c) => {
-    const t = ctx.tasks.get(c.req.param('id'))
-    if (!t) throw new HttpError(404, 'No such task')
-    return c.json({ tail: ctx.tasks.tail(t.id) })
-  })
-  app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
-  app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
-
-
-  // ---- plugins (P3) / skills (K) / suggestions (S) ----
+  // ---- plugins (P3) ----
   app.get('/api/plugins', (c) => {
     const id = c.req.query('agentId')
     const agent = id ? ctx.agents.get(id) : ctx.agents.list().find((a) => a.isMain)
@@ -381,62 +394,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   appRoutes(app, ctx)
   slotRoutes(app, ctx)
 
-  app.get('/api/skills', (c) => (ctx.skills.list().forEach((s) => ctx.skills.verified(s.name)), c.json(ctx.skills.list()))) // re-checks pins so a changed folder shows as such
-  app.post('/api/skills/install', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
-    const b = installBody.parse(await c.req.json())
-    if (!path.isAbsolute(b.path)) throw new HttpError(400, 'Install failed because the path must be absolute.')
-    const s = ctx.skills.installFromPath(b.path, 'folder', b.replace)
-    ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'folder', hash: s.hash })
-    return c.json(s, 201)
-  })
-  const importClaude = async (names: string[] | undefined, replace?: boolean) => {
-    if (!names) return { candidates: ctx.skills.claudeCandidates() }
-    const r = ctx.skills.importClaude(names, replace)
-    for (const s of r.installed) ctx.audit.log('skill_installed', undefined, { name: s.name, source: 'claude', hash: s.hash })
-    return r
-  }
-  app.get('/api/skills/import-claude', async (c) => c.json(await importClaude(undefined)))
-  app.post('/api/skills/import-claude', async (c) => {
-    const b = importBody.parse(await c.req.json().catch(() => ({})))
-    return c.json(await importClaude(b.names, b.replace))
-  })
-  app.get('/api/skills/:name', (c) => (ctx.skills.verified(c.req.param('name')), c.json(ctx.skills.detail(c.req.param('name')))))
-  app.post('/api/skills/:name/accept-changes', (c) => {
-    const s = ctx.skills.acceptChanges(c.req.param('name'))
-    ctx.audit.log('skill_repinned', undefined, { name: s.name, hash: s.hash })
-    return c.json(s)
-  })
-  app.delete('/api/skills/:name', (c) => {
-    const name = c.req.param('name')
-    const src = ctx.skills.get(name)?.source
-    if (src?.includes(':')) throw new HttpError(400, `This skill belongs to ${src}. Remove that package in Settings > Plugins instead.`)
-    ctx.skills.remove(name)
-    for (const a of ctx.agents.list()) if (a.skills?.includes(name)) ctx.agents.update(a.id, { skills: a.skills.filter((n) => n !== name) })
-    return c.json({ ok: true })
-  })
-
-  // ---- inbox: everything waiting on the owner ----
-  app.get('/api/inbox', (c) =>
-    c.json({ items: ctx.inbox.list({ agentId: c.req.query('agentId') || undefined, crewId: c.req.query('crewId') || undefined, includeArchived: c.req.query('includeArchived') === '1' }), unread: ctx.inbox.unread() } satisfies InboxList),
-  )
-  app.post('/api/inbox/read-all', (c) => (ctx.inbox.markAllRead(), c.json({ ok: true })))
-  app.post('/api/inbox/:id/read', async (c) => c.json(ctx.inbox.markRead(c.req.param('id'), z.object({ read: z.boolean() }).parse(await c.req.json()).read)))
-  app.post('/api/inbox/:id/archive', async (c) => c.json(ctx.inbox.archive(c.req.param('id'), z.object({ archived: z.boolean() }).parse(await c.req.json()).archived)))
-  app.delete('/api/inbox/:id', (c) => (ctx.inbox.del(c.req.param('id')), c.json({ ok: true })))
-  app.post('/api/inbox/:id/action', async (c) => {
-    const ran = await ctx.inbox.act(c.req.param('id'), z.object({ action: z.string().min(1).max(100) }).parse(await c.req.json()).action, { owner: pc(c).get('principal')?.kind === 'owner' })
-    return c.json({ ok: true, already: !ran })
-  })
-
-  app.get('/api/suggestions', (c) => {
-    const status = c.req.query('status')
-    return c.json(ctx.suggestions.list(c.req.query('agentId') || undefined, status === 'open' || status === 'accepted' || status === 'dismissed' ? status : undefined))
-  })
-  app.post('/api/suggestions/:id/accept', async (c) => c.json(await ctx.suggestions.accept(c.req.param('id'))))
-  app.post('/api/suggestions/:id/dismiss', (c) => c.json(ctx.suggestions.dismiss(c.req.param('id'))))
-
-  // ---- settings / machines / bridge credential ----
+  // ---- settings ----
   app.get('/api/settings', (c) => c.json(ctx.settings.get()))
   app.put('/api/settings', async (c) => {
     const before = ctx.settings.get() as unknown as Record<string, unknown>
@@ -447,24 +405,17 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
-      if (top || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
+      const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
+      if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)
     }
-    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw)
+    const next = ctx.settings.put(raw && typeof raw === 'object' ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== 'capabilities')) : raw, pc(c).get('principal').kind === 'owner' ? 'owner' : 'device')
     const changes: Record<string, { from: unknown; to: unknown }> = {}
     for (const [k, to] of Object.entries(next)) if (JSON.stringify(before[k]) !== JSON.stringify(to)) changes[k] = { from: before[k], to }
     if (Object.keys(changes).length) ctx.audit.log('settings_change', undefined, { changes })
     return c.json(next)
   })
-  app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
-  /** A paired computer mints only its own daemon credential; the owner may mint any. */
-  app.post('/api/uc/credential', async (c) => {
-    const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
-    const who = pc(c).get('principal')
-    if (who.kind !== 'owner' && b.machineId !== who.deviceId) return c.json({ error: 'A device can only mint its own credential' }, 403)
-    return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label) } satisfies CredentialResponse)
-  })
-
   // Plugin routes: mounted last, and every path they claim gets the auth check (even outside /api).
   const seen = new Map<string, string>()
   const sub = new Hono()

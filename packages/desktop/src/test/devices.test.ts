@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, pairGate, pairLink } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, deviceKindLabel, pairGate, pairLink, portOf } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -45,7 +45,11 @@ test('phone pairing copy does not assume Tailscale or a terminal', () => {
   }
   assert.equal(pairGate({ installed: true, connected: true, funnel: false }, plain).action, 'serve')
   assert.equal(pairGate({ installed: true, connected: true, funnel: false, serveUrl: 'https://mac.example' }, plain).action, 'code')
-  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...plain, dev: true }).command, 'tailscale serve --bg 4000')
+  const dev = { ...plain, dev: true }
+  assert.equal(pairGate({ installed: true, connected: true, funnel: false }, { ...dev, port: '5123' }).command, 'tailscale serve --bg 5123')
+  assert.doesNotMatch(pairGate({ installed: true, connected: true, funnel: false }, dev).command ?? '', /4000/)
+  assert.equal(portOf('http://127.0.0.1:5123'), '5123')
+  assert.equal(portOf('nonsense'), '')
 })
 
 test('parsePairLink', () => {
@@ -71,6 +75,7 @@ import { isServerCommand } from '../main/logic'
 test('isServerCommand', () => {
   assert.equal(isServerCommand('node --import tsx src/main.ts'), true)
   assert.equal(isServerCommand('/App/Boathouse Helper.app/Contents/MacOS/Boathouse Helper --type=utility --utility-sub-type=node.mojom.NodeService --service-sandbox-type=none'), true)
+  assert.equal(isServerCommand('/App/Tabs Helper.app/Contents/MacOS/Tabs Helper --type=utility --utility-sub-type=node.mojom.NodeService --service-sandbox-type=none'), true)
   assert.equal(isServerCommand('/Applications/Slack.app/Contents/Frameworks/Slack Helper.app/Contents/MacOS/Slack Helper --type=utility --utility-sub-type=node.mojom.NodeService'), false)
   assert.equal(isServerCommand('/usr/sbin/cfprefsd agent'), false)
   assert.equal(isServerCommand(''), false)

@@ -3,6 +3,7 @@ import { api } from '../../api'
 import type { CP } from './GenUi'
 import { genuiLink } from '@boathouse/protocol'
 import { isFileId, isImageType, safeLink, show } from './logic'
+import { Button, Tip } from '../../ui'
 
 /** Opens a UI link in the system browser through the same preload bridge widgets use. Returns false when the URL is not allowed. */
 export function openSafe(url: unknown): boolean {
@@ -29,8 +30,8 @@ export function useOpen(ctx: CP['ctx']): { ask(url: unknown): boolean; confirm: 
   const confirm = pending && (
     <span className="gu-confirm" role="group" aria-label="Confirm link">
       <span>Open <strong>{pending.host}</strong>?</span>
-      <button type="button" className="btn sm primary" autoFocus onClick={() => { openSafe(pending.href); setPending(null) }}>Open</button>
-      <button type="button" className="btn sm ghost" onClick={() => setPending(null)}>Cancel</button>
+      <Button type="button" autoFocus onClick={() => { openSafe(pending.href); setPending(null) }} variant="primary" size="sm">Open</Button>
+      <Button type="button" onClick={() => setPending(null)} variant="ghost" size="sm">Cancel</Button>
     </span>
   )
   return { ask, confirm }
@@ -41,7 +42,7 @@ export function Link({ p, ctx }: CP) {
   if (!l) return <span className="gu-text">{label}{p.url ? ` (${show(p.url)})` : ''}</span>
   return (
     <span className="gu-linkwrap">
-      <button type="button" className="gu-link" title={l.href} disabled={ctx.streaming} onClick={() => o.ask(l.href)}>{label}</button> <span className="gu-host">{l.host}</span>
+      <Tip label={l.href}><button type="button" className="gu-link" disabled={ctx.streaming} onClick={() => o.ask(l.href)}>{label}</button></Tip> <span className="gu-host">{l.host}</span>
       {o.confirm}
     </span>
   )

@@ -1,6 +1,8 @@
+import { toggleFull } from '../stage'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openLibraryFile } from '../library'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
 
@@ -105,7 +107,7 @@ test('chat bubble: heading scale, equal top and bottom gaps, h4-h6 muted and rea
   } finally { restore() }
 })
 
-test('file viewer (Files page) and side panel use the same heading scale', async ({ page, env, theme, size }, testInfo) => {
+test('file viewer (expanded) and side panel use the same heading scale', async ({ page, env, theme, size }, testInfo) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
   const name = `m3-${theme}.md`
@@ -113,31 +115,21 @@ test('file viewer (Files page) and side panel use the same heading scale', async
   await fetch(`${env.url}/api/files`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: bots.find((x) => x.name === 'Bot 01')!.id, name, text }) })
   try {
     await resize(env, page, 1280, 840)
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    const tree = page.getByRole('navigation', { name: 'All files' })
-    const f = tree.getByRole('button', { name, exact: true })
-    if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-    await f.click()
-    const full = page.locator('.fullview')
-    await full.waitFor()
-    await expect(full.locator('.viewer-doc .md h6')).toBeVisible()
-    const g = await headFacts(full.locator('.viewer-doc'))
-    checkScale(g, 'Files page', undefined, false)
-    // headings start the doc: no top gap on the first child
-    expect(await full.locator('.viewer-doc .md > :first-child').first().evaluate((e) => getComputedStyle(e).marginTop), 'Files page: first heading margin-top').toBe('0px')
-    await shot(testInfo, page, 'viewer-files-page')
-    await page.keyboard.press('Escape')
-
-    await openBot(page, 'Bot 01')
-    const pane = page.getByRole('complementary', { name: 'Bot panel' })
-    if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
-    const back = pane.getByRole('button', { name: 'Back to Files' })
-    await back.or(pane.getByRole('tab', { name: 'Library' })).first().waitFor()
-    if (!(await back.isVisible())) { await pane.getByRole('tab', { name: 'Library' }).click(); await pane.getByText(name, { exact: true }).first().click() }
+    const pane = await openLibraryFile(page, 'Bot 01', name) // beside the Bot's chat: the side panel
     await expect(pane.locator('.viewer-doc .md h6')).toBeVisible()
     checkScale(await headFacts(pane.locator('.viewer-doc')), 'side panel', undefined, false)
     await shot(testInfo, pane, 'side-panel')
-    await page.getByRole('button', { name: 'Hide side panel' }).click().catch(() => {})
+    await toggleFull(page) // expanded over the window: the same scale // top-bar full screen: a tab's viewer has no Expand
+    const full = pane
+    await expect(full.locator('.viewer-doc .md h6')).toBeVisible()
+    const g = await headFacts(full.locator('.viewer-doc'))
+    checkScale(g, 'expanded', undefined, false)
+    // headings start the doc: no top gap on the first child
+    expect(await full.locator('.viewer-doc .md > :first-child').first().evaluate((e) => getComputedStyle(e).marginTop), 'expanded: first heading margin-top').toBe('0px')
+    await shot(testInfo, page, 'viewer-expanded')
+    await page.keyboard.press('Escape')
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
   } finally { await resize(env, page, size.width, size.height).catch(() => {}) }
 })
 

@@ -2,46 +2,24 @@ import { expect, test } from '../fixtures'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { openSettingsPage } from '../settingsNav'
 
-const MOODS = ['idle', 'listening', 'thinking', 'speaking', 'working', 'error', 'celebrating', 'surprised', 'sad', 'sleeping', 'approval']
 // AVATAR_SHOTS=<dir> also saves screenshots for review.
 const shot = async (loc: { screenshot(o: { path: string }): Promise<unknown> }, dir: string | undefined, name: string) => { if (dir) { mkdirSync(dir, { recursive: true }); await loc.screenshot({ path: `${dir}/${name}.png` }) } }
 
-async function gallery(page: import('@playwright/test').Page) {
-  await page.evaluate(() => { location.hash = '#rowers' })
-  await page.reload()
-  await expect(page.locator('.ava-gallery .ava').first()).toBeVisible()
-}
 test.afterEach(async ({ page, env, size }) => { // the page is shared by the worker
   await env.app.evaluate(({ BrowserWindow }, [w, h]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(w!, h!) }, [size.width, size.height])
   await page.emulateMedia({ reducedMotion: null })
-  await page.evaluate(() => { location.hash = '' })
+  await page.evaluate(() => { location.hash = ''; try { localStorage.removeItem('boathouse.avatarPresence') } catch { /* */ } })
   await page.reload()
 })
+// The Settings switch is gone (avatars are animated by default); the per-device key it wrote is still honoured, so the still-frame path is driven through it.
+const setPref = async (page: import('@playwright/test').Page, on: boolean) => {
+  await page.evaluate((v) => localStorage.setItem('boathouse.avatarPresence', v), on ? '1' : '0')
+  await page.reload(); await page.locator('.rail').waitFor()
+}
 
-test('gallery renders all 11 moods with a label and a face', async ({ page }, info) => {
-  await gallery(page)
-  const els = page.locator('.ava-gallery .ava[data-mood]')
-  expect(await els.count()).toBe(MOODS.length + 2) // + the hat and photo variants
-  expect(await els.evaluateAll((a) => a.map((e) => e.getAttribute('data-mood')))).toEqual(expect.arrayContaining(MOODS))
-  for (const m of MOODS) await expect(page.locator(`.ava-gallery .ava[data-mood="${m}"]`).first()).toHaveAttribute('aria-label', /: .+/)
-  await shot(page.locator('.ava-gallery'), process.env.AVATAR_SHOTS, `gallery-${info.project.name}`)
-})
+const railAva = (page: import('@playwright/test').Page, name: string) => page.locator(`.rail .ava-rail .crewmate[aria-label^="${name}:"]`)
 
-test('reduced motion: nothing under .ava is animating, and every mood still shows its marks', async ({ page }, info) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await gallery(page)
-  const running = await page.evaluate(() => [...document.querySelectorAll('.ava')].flatMap((e) => e.getAnimations({ subtree: true })).filter((a) => a.playState === 'running').length)
-  expect(running).toBe(0)
-  for (const m of ['sleeping', 'celebrating']) { // elements that start hidden in their keyframes
-    const op = await page.locator(`.ava-gallery .ava[data-mood="${m}"] .zz, .ava-gallery .ava[data-mood="${m}"] .conf`).first().evaluate((e) => getComputedStyle(e).opacity)
-    expect(op).toBe('1')
-  }
-  await shot(page.locator('.ava-gallery'), process.env.AVATAR_SHOTS, `gallery-reduced-${info.project.name}`)
-})
-
-const railAva = (page: import('@playwright/test').Page, name: string) => page.locator(`.rail .ava-rail .ava[aria-label^="${name}:"]`)
-
-test('sidebar: the Settings switch swaps the 3D rail avatars for flat ones and back; the chat has no corner avatar', async ({ page }, info) => {
+test('sidebar: the per-device pref (no Settings switch) swaps the animated rail Crewmates for still ones and back; the chat has no corner avatar', async ({ page }, info) => {
   const open = async () => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('Bot 01'); await page.keyboard.press('Enter') }
   await open()
   await expect(page.locator('.chat')).toBeVisible()
@@ -52,31 +30,20 @@ test('sidebar: the Settings switch swaps the 3D rail avatars for flat ones and b
   await shot(page, process.env.AVATAR_SHOTS, `chat-${info.project.name}`)
 
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Appearance')
-  const sw = page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch')
-  await expect(sw).toBeChecked() // default on
-  await sw.click()
-  await expect(sw).not.toBeChecked()
+  await openSettingsPage(page, 'General')
+  await expect(page.locator('.set-row', { hasText: 'Animated avatar' })).toHaveCount(0) // no switch: animated by default
+  await setPref(page, false)
   await expect(page.locator('.rail .ava-rail')).toHaveCount(0)
-  await expect(page.locator('.rail .rail-bot .pb, .rail .rail-row .pb').first()).toBeVisible()
+  await expect(page.locator('.rail .rail-bot .crewmate, .rail .rail-row .crewmate').first()).toBeVisible() // still: the same Crewmate, one frame
 
-  await sw.click()
-  await expect(ava).toBeVisible()
-})
-
-test('photo avatar: no face is drawn, but the approval mark and ring still render', async ({ page }) => {
-  await gallery(page)
-  const ph = page.locator('.ava-gallery .ava').last()
-  await expect(ph.locator('image')).toHaveCount(1)
-  await expect(ph.locator('.fc, .eyes')).toHaveCount(0)
-  await expect(ph.locator('.flag')).toHaveCount(1)
-  await expect(ph.locator('.ring')).toHaveCount(1)
+  await setPref(page, true)
+  await expect(railAva(page, 'Bot 01')).toBeVisible()
 })
 
 const open = async (page: import('@playwright/test').Page, name: string) => { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter'); await expect(page.locator('.composer')).toBeVisible() }
 const resize = async (env: { app: import('@playwright/test').ElectronApplication }, w: number, h: number) => { await env.app.evaluate(({ BrowserWindow }, [a, b]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(a!, b!) }, [w, h]) }
 
-test('live: a pending approval shows the approval mood, the switch never touches the card, and the mood leaves approval after Deny', async ({ page, env }) => {
+test('live: a pending approval shows the approval mood, the pref never touches the card, and the mood leaves approval after Not now', async ({ page, env }) => {
   await resize(env, 1280, 800)
   await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1280)
   const before = readFileSync(env.fakeScript, 'utf8')
@@ -88,25 +55,20 @@ test('live: a pending approval shows the approval mood, the switch never touches
     const card = page.locator('.approval.pending')
     await expect(card).toBeVisible({ timeout: 20_000 })
     const ava = railAva(page, 'Bot 11')
-    await expect(ava).toHaveAttribute('data-mood', 'approval')
-    await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/)
+    await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/, { timeout: 20_000 }) // the status event trails the approval card on a busy machine
 
     // switch off while pending: the avatar goes, the card stays and is still pending
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Appearance')
-    await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
+    await setPref(page, false)
     await open(page, 'Bot 11')
     await expect(card).toBeVisible()
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeEnabled()
     await expect(ava).toHaveCount(0)
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Appearance')
-    await page.locator('.set-row', { hasText: 'Animated avatar' }).getByRole('switch').click()
+    await setPref(page, true)
     await open(page, 'Bot 11')
-    await expect(ava).toHaveAttribute('data-mood', 'approval')
+    await expect(ava).toHaveAttribute('aria-label', /waiting for your approval/)
 
-    await card.getByRole('button', { name: /^Deny/ }).click()
+    await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)
-    await expect(ava).not.toHaveAttribute('data-mood', 'approval') // the fake model may answer at once, so sad is not asserted; mood.ts tests cover it
+    await expect(ava).not.toHaveAttribute('aria-label', /waiting for your approval/) // the fake model may answer at once, so sad is not asserted; mood.ts tests cover it
   } finally { writeFileSync(env.fakeScript, before) }
 })

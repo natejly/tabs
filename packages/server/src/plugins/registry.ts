@@ -1,9 +1,11 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { CORE_PLUGIN } from '@boathouse/protocol'
-import type { Agent, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
+import type { Agent, AgentInput, AppKind, ConnectVia, PluginInfo, PluginState, Skill, ToolPolicy } from '@boathouse/protocol'
 import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest, type PluginStatus, type WidgetAction, type WidgetType } from './types.js'
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
+import type { Target } from '../tools/types.js'
 import { checkProvisions, SLOTS } from '../slots.js'
 import { log } from '../log.js'
 import { errMsg } from '../util.js'
@@ -15,7 +17,7 @@ const tableOf = (ddl: string) => /create\s+table\s+(?:if\s+not\s+exists\s+)?["`\
 
 /**
  * Safety declarations every manifest must meet, at boot and again on runtime `register`.
- * Function-valued surfaces can't be read statically, so the host_* capability check only sees string surfaces (cursor/codex/mac all use strings).
+ * Function-valued surfaces can't be read statically, so the host_* capability check only sees string surfaces (mac uses strings).
  */
 export function checkSafety(m: PluginManifest): void {
   for (const t of m.tools) {
@@ -59,6 +61,7 @@ export const providerOnly = (m: PluginManifest): boolean => !!m.provides?.length
 export const isHidden = (m: PluginManifest): boolean => !!m.hidden || m.suggestable === false || providerOnly(m)
 
 const SEEN_KEY = 'plugins.installedSeen'
+const WAS_READY_KEY = 'plugins.wasReady'
 /** Apps the owner installs or connects (accounts, MCP servers, packages), as opposed to built-in features. */
 const installable = (m: PluginManifest): boolean => !isHidden(m) && (!!m.connection || m.id.startsWith('pkg:'))
 
@@ -185,6 +188,12 @@ export class Plugins {
     this.factories.set(prefix, fn)
   }
 
+  /** Ask plugin `id` to run its `serve` hook; runs under its own scoped ctx (see `PluginManifest.serve`). */
+  async call<T = unknown>(id: string, name: string, ...args: unknown[]): Promise<T> {
+    const m = this.map.get(id)
+    if (!m?.serve) throw new Error(`plugin ${id} serves nothing`)
+    return (await this.view(m).serve!(this.ctx, name, ...args)) as T
+  }
   get(id: string): PluginManifest | undefined {
     const known = this.map.get(id)
     if (known) return this.view(known)
@@ -196,9 +205,19 @@ export class Plugins {
   list(): PluginManifest[] {
     return [...this.map.values()].map((m) => this.view(m))
   }
+  /** Fire `onAgentCreate` for a Bot the owner asked for (API or an accepted suggestion). Fire-and-forget; errors are logged. */
+  agentCreated(a: Agent, input: AgentInput): void {
+    for (const p of this.list()) void Promise.resolve().then(() => p.onAgentCreate?.(this.ctx, a, input)).catch((e) => log.error('plugin', `[plugin ${p.id}] onAgentCreate failed: ${errMsg(e)}`))
+  }
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))
+  }
+
+  /** Ask the plugins that offer a connect prompt to show one for `m` (see `connectPrompt`); the first that shows one wins. */
+  showConnect(t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined {
+    for (const p of this.list()) { const s = p.connectPrompt?.(this.ctx, t, m, o); if (s) return s }
+    return undefined
   }
 
   /** Settings › Connections: the owner turned this plugin off for the whole app. */
@@ -218,7 +237,7 @@ export class Plugins {
 
   /** Readiness of the plugin itself, independent of any Bot. */
   status(m: PluginManifest): PluginStatus {
-    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? 'Turned off. Turn it on from the Apps page.' : 'Turned off in Settings › Connections.' }
+    if (this.isOff(m.id)) return { state: 'needs_connection', hint: m.app || m.connection ? `Turned off. Turn it on from ${SETTINGS_PATHS.apps}.` : `Turned off in ${SETTINGS_PATHS.builtIn}.` }
     let st: PluginStatus
     try {
       st = this.view(m).status?.(this.ctx) ?? { state: 'ready' }
@@ -234,7 +253,7 @@ export class Plugins {
       const msg = (s.state === 'error' ? s.error : s.state === 'needs_connection' ? (s.hint ?? 'needs setup') : 'needs review').replace(/[.\s]+$/, '')
       const prov = s.provider ? ` (${this.ctx.slots.providers(slot).find((x) => x.p.id === s.provider)?.p.label ?? s.provider})` : ''
       if (SLOTS[slot].side === 'agent' && s.state === 'needs_connection' && !s.provider) return s // nothing paired: the slot's own hint says what to do; no provider to choose
-      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in Settings › Connections.` }
+      return { state: 'needs_connection', hint: `${SLOTS[slot].label}${prov} is not ready: ${msg}. Choose or fix a provider in ${SETTINGS_PATHS.engines}.` }
     }
     return st
   }
@@ -246,7 +265,7 @@ export class Plugins {
     if (own) return own
     if (m.connection) return { kind: m.connection.provider === 'mcp' ? 'mcp' : 'oauth' }
     const ownReady = (() => { try { return (m.status?.(this.ctx) ?? { state: 'ready' }).state === 'ready' } catch { return false } })()
-    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:plugins' } : { kind: 'open', target: 'app' }
+    return ownReady && !this.isOff(m.id) && m.consumes?.length ? { kind: 'open', target: 'settings:connections' } : { kind: 'open', target: 'app' }
   }
 
   /** Agent-facing text for a plugin that needs connecting, with the deep link the owner can click. */
@@ -328,17 +347,33 @@ export class Plugins {
   /** P3: names for the prompt's one-line "not connected" index: plugins with tools that this Bot has not enabled. */
   notEnabled(agent: Agent): string[] {
     const on = new Set(this.idsFor(agent))
-    return this.list().filter((m) => !on.has(m.id) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
+    const fresh = new Set(this.connectable(agent).filter((x) => !x.expected).map((x) => x.m.id)) // on by default, never connected: available, not broken
+    return this.list().filter((m) => (!on.has(m.id) || fresh.has(m.id)) && m.suggestable !== false && !providerOnly(m) && !this.isOff(m.id) && (m.tools.length || m.serverTools?.length || m.suggestable === true)).map((m) => `${m.name} (${m.id})`)
   }
 
-  /** Connect notes (with deep links) for plugins this Bot has enabled whose tools are missing until the owner connects them. */
-  needsConnect(agent: Agent): string[] {
+  /**
+   * "Available, not broken": a default-on app the owner never connected. It counts as "enabled but not connected" only when the owner chose it
+   * (not a default) or it was seen ready once (a lapse). Readiness is stamped here, on every prompt build, in `plugins.wasReady`.
+   */
+  private expected(m: PluginManifest, ready: boolean): boolean {
+    const raw = kvGet(this.ctx.db, WAS_READY_KEY)
+    const was = new Set<string>(raw ? (JSON.parse(raw) as string[]) : [])
+    if (ready && !was.has(m.id)) { was.add(m.id); kvSet(this.ctx.db, WAS_READY_KEY, JSON.stringify([...was])) }
+    return was.has(m.id) || !m.defaultEnabled
+  }
+  private connectable(agent: Agent): { m: PluginManifest; st: PluginStatus; expected: boolean }[] {
     return this.idsFor(agent).flatMap((id) => {
       const m = this.get(id)
       if (!m || id === CORE_PLUGIN || this.isOff(id) || (isHidden(m) && !(Array.isArray(m.tools) && m.tools.length))) return [] // a hidden plugin with tools (voice) is still missing them
       const st = this.status(m)
-      return st.state === 'needs_connection' ? [this.connectNote(m, st.hint)] : []
+      const expected = this.expected(m, st.state === 'ready')
+      return st.state === 'needs_connection' ? [{ m, st, expected }] : []
     })
+  }
+
+  /** Plugins this Bot has enabled whose tools are missing until the owner connects them, and that the owner chose or had connected. */
+  needsConnect(agent: Agent): string[] {
+    return this.connectable(agent).filter((x) => x.expected).map(({ m, st }) => `${m.name} (${m.id})${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}`)
   }
 
   /**

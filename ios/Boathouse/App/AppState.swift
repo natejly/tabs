@@ -14,7 +14,6 @@ struct PendingFile: Identifiable, Equatable {
 }
 
 struct ScreenRoute: Identifiable, Equatable { var id: String }
-struct TalkRoute: Identifiable, Equatable { var id: String }
 
 @MainActor
 @Observable
@@ -33,11 +32,11 @@ final class AppState {
     var entries: [String: [Entry]] = [:]
     var activity: [String: String] = [:]
     var halted = false
-    var inboxUnread = 0
-    /// GET /api/approvals: the source for the Inbox badge, the Bot-row mark and the app icon badge.
+    /// Global autonomy level ("careful" / "balanced" / "high"); a chat without its own step shows this one.
+    var autonomy = "high"
+    /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
     var pendingList: [PendingApproval] = []
-    private var inboxItems: [InboxItem] = []
-    var inboxBadge: Int { ApprovalBadge.count(pending: pendingList, items: inboxItems) }
+    var approvalBadge: Int { ApprovalBadge.count(pending: pendingList) }
     var approvalBotIds: Set<String> { ApprovalBadge.botIds(pendingList) }
     /// Latest `canvas` push (a file, doc or canvas got a new version); open viewers watch it.
     var canvasPush = CanvasPush()
@@ -47,36 +46,30 @@ final class AppState {
     var banner: ConnectionBanner = .none
     var outbox: [OutboxItem] = []
     var toast: String?
-    var locked = false { didSet { if oldValue && !locked { openPendingTalk() } } }
+    var locked = false
     var path: [NavDestination] = []
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
     var showNewBot = false
     /// Top-level selection from the sidebar or a shortcut: replaces the detail in split, pushes on the phone.
     func open(_ d: NavDestination) { if split { path = [d] } else { path.append(d) } }
-    /// Bot ids in sidebar order (main, pinned, crew members, recent), for ⌘1–9 and ⌘[ ⌘].
+    /// Bot ids in sidebar order (main, pinned, recent), for ⌘1–9 and ⌘[ ⌘].
     var orderedBotIds: [String] {
         let r = Rail.model(agents: agents, crewsState: crews, unread: [], nowMs: Date().timeIntervalSince1970 * 1000)
         var seen = Set<String>()
         let main = agents.first(where: { $0.isMain == true }).map(\.id)
-        return (Array(main.map { [$0] } ?? []) + r.pinned + r.crews.flatMap(\.homeMembers) + r.recent).filter { seen.insert($0).inserted }
+        return (Array(main.map { [$0] } ?? []) + r.pinned + r.recent).filter { seen.insert($0).inserted }
     }
     /// The Bot whose screen is open. A handoff push sets this.
     var screen: ScreenRoute?
-    /// The coding-terminal panel (Claude Code / Cursor sessions on the Mac) for this Bot.
+    /// The coding-terminal panel (Claude Code sessions on the Mac) for this Bot.
     var terminals: ScreenRoute?
-    /// Hands-free talk with this Bot. A Siri Shortcut or `boathouse://talk` sets it.
-    var talk: TalkRoute?
-    /// The newest `voice` summary (finished main-chat work) for an open call. `n` bumps so a repeat still fires.
-    var voiceNote: (n: Int, agentId: String, text: String)?
     /// Open the screen already holding control (the handoff card's Take control).
     var takeScreen = false
     /// Set by a deep link; the chat scrolls to this entry once it is on screen.
     var focusEntry: String?
     /// Cellular uses the smaller, slower screen stream.
     var cellular = false
-    private var pendingTalk = false
-    private var pendingTalkAgent: String?
     var loadingOlder = Set<String>()
 
     var lockEnabled: Bool {
@@ -108,12 +101,6 @@ final class AppState {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
         cache = Cache(directory: base.appendingPathComponent("cache"))
         outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
-        NotificationCenter.default.addObserver(forName: .boathouseTalk, object: nil, queue: .main) { [weak self] note in
-            let id = note.userInfo?["agentId"] as? String
-            MainActor.assumeIsolated { TalkIntent.pending = false }
-            Task { @MainActor in self?.beginTalk(agentId: id) }
-        }
-        if TalkIntent.pending { TalkIntent.pending = false; pendingTalk = true }  // cold launch from the Action button
         saved = Keychain.load()
         if let c = saved.activeCreds {
             creds = c
@@ -126,6 +113,7 @@ final class AppState {
     // MARK: lifecycle
 
     func launch() {
+        Notify.install(self)
         monitor.pathUpdateHandler = { [weak self] p in
             Task { @MainActor in
                 guard let self else { return }
@@ -160,7 +148,7 @@ final class AppState {
                 catch { noteFailure(error) }
             }
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox(); openPendingTalk() }
+            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox() }
         }
         startHealthLoop()
     }
@@ -355,9 +343,8 @@ final class AppState {
         case .screen(let id):
             open(agentId: id)
             screen = ScreenRoute(id: id)
-        case .talk(let id):
-            beginTalk(agentId: id)
-        case .inbox(let id): Task { await openInbox(id) }
+        case .mainChat:
+            if let main = agents.first(where: { $0.isMain == true }) ?? agents.first { open(agentId: main.id) }
         case .pair(let u, let code):
             pendingPair = (u, code)
             showPairing = true
@@ -368,33 +355,8 @@ final class AppState {
 
     func open(agentId: String, entry: String? = nil) {
         focusEntry = entry
+        unreadAgents.remove(agentId)
         path = [.chat(agentId)]
-    }
-
-    /// Siri, the Action button and `boathouse://talk` land here. Waits for the Face ID unlock and for the Bot list; never opens the mic while locked.
-    func beginTalk(agentId: String? = nil) {
-        if let agentId { pendingTalkAgent = agentId }
-        guard !locked else { pendingTalk = true; return }
-        guard let id = pendingTalkAgent ?? agentId ?? agents.callTarget?.id else { pendingTalk = true; return }
-        pendingTalk = false; pendingTalkAgent = nil
-        open(agentId: id)
-        talk = TalkRoute(id: id)
-    }
-
-    private func openPendingTalk() {
-        guard pendingTalk else { return }
-        beginTalk()
-    }
-
-    /// A stale request must not fire on a later open.
-    func dropPendingTalk() { pendingTalk = false; pendingTalkAgent = nil }
-
-    /// `boathouse://inbox/<id>`: open the chat the row points at when it has one.
-    func openInbox(_ id: String) async {
-        path = [.inbox]
-        guard let item = try? await api?.inbox(includeArchived: true).items.first(where: { $0.id == id }),
-              let href = item.href, case .chat(let agent, let entry) = DeepLink.parse(href: href) else { return }
-        open(agentId: agent, entry: entry)
     }
 
     // MARK: data
@@ -409,9 +371,10 @@ final class AppState {
             self.agents = agents; self.crews = crews
             for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
+            autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             cache.saveAgents(agents); cache.saveCrews(crews)
-            if let inbox = try? await api.inbox() { applyInbox(inbox) }
+            Task { await refreshApprovals() }
             if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
         } catch APIError.unauthorized { unauthorized = true }
@@ -419,23 +382,16 @@ final class AppState {
         recomputeBanner()
     }
 
-    private func applyInbox(_ l: InboxList) {
-        inboxUnread = l.unread
-        inboxItems = l.items
-        Task { await refreshApprovals() }
-        unreadAgents = Set(l.items.filter { !$0.read && !$0.archived }.map(\.agentId))
-    }
-
-    /// Re-read the pending approvals (also after the inbox changes, so resolving clears the count) and mirror the count on the app icon.
+    /// Re-read the pending approvals (also when an approval card changes, so resolving clears the count) and mirror the count on the app icon.
     func refreshApprovals() async {
         guard let api, let p = try? await api.pendingApprovals() else { return }
         pendingList = p
-        let n = inboxBadge
+        let n = approvalBadge
         let c = UNUserNotificationCenter.current()
-        // No other notification prompt exists; ask for .badge once, at the first pending approval.
+        // One prompt: badge, banners and sound (needs-you notifications), asked once, at the first pending approval.
         if n > 0, !UserDefaults.standard.bool(forKey: "badge-asked") {
             UserDefaults.standard.set(true, forKey: "badge-asked")
-            _ = try? await c.requestAuthorization(options: [.badge])
+            _ = try? await c.requestAuthorization(options: [.badge, .alert, .sound])
         }
         try? await c.setBadgeCount(n)
     }
@@ -487,7 +443,7 @@ final class AppState {
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
-        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), voice(VoiceSummary), inbox, canvas(CanvasPush), settings(JSONValue)
+        case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), canvas(CanvasPush), settings(JSONValue)
 
         init?(_ e: SSEEvent) {
             let d = Data(e.data.utf8), dec = JSONDecoder()
@@ -497,8 +453,6 @@ final class AppState {
             case "activity": guard let v = try? dec.decode(LiveSync.Activity.self, from: d) else { return nil }; self = .activity(v)
             case "crews": guard let v = try? dec.decode(CrewsState.self, from: d) else { return nil }; self = .crews(v)
             case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
-            case "voice": guard let v = try? dec.decode(VoiceSummary.self, from: d) else { return nil }; self = .voice(v)
-            case "inbox": self = .inbox
             case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
             case "settings": guard let v = try? dec.decode(JSONValue.self, from: d) else { return nil }; self = .settings(v)
             default: return nil
@@ -535,6 +489,14 @@ final class AppState {
         for en in batch {
             var preview: String?
             switch en.body {
+            case .approval(let a):
+                Task { await refreshApprovals() }
+                if a.status == .pending { Notify.approvalNeeded(a, botId: en.agentId, botName: name(of: en.agentId)) }
+            case .taskEvent(let t) where t.event == "finished": Notify.finished(t, botId: en.agentId, botName: name(of: en.agentId))
+            case .routineReport(let r) where r.done == true && r.name.localizedCaseInsensitiveContains("brief"): Notify.dailyBrief(r, botId: en.agentId, botName: name(of: en.agentId))
+            case .widget(let w) where w.type == "core.notice" && w.state == "active":
+                // A notice card (held send, reconnect, routine failure...) is a new message in that Bot's chat: unread until it is opened.
+                if path.last != .chat(en.agentId) { unreadAgents.insert(en.agentId) }
             case .userMessage(let m) where !m.text.isEmpty: preview = String(m.text.prefix(400))
             case .assistantText(let m) where !(m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).isEmpty && m.held != true:
                 preview = String((m.streaming == true ? NoReply.holdback(m.text) : NoReply.strip(m.text)).prefix(400))
@@ -563,14 +525,10 @@ final class AppState {
             } else { activity[frame.agentId] = step.text }
         case .crews(let c): crews = c; cache.saveCrews(c)
         case .crewfloor(let f): crewFloors[f.crewId] = f
-        case .voice(let v):
-            if v.type == "summary", !v.text.isEmpty { voiceNote = ((voiceNote?.n ?? 0) + 1, v.agentId, v.text) }
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
-        case .inbox:
-            Task { if let l = try? await api?.inbox() { applyInbox(l) } }
         case .settings(let s):
             halted = s["halted"]?.boolValue ?? false
-            Appearance.apply(server: s) // theme/accent changed on the Mac or in the extension
+            Appearance.apply(server: s) // theme/accent changed on the Mac
         }
     }
 
@@ -662,6 +620,17 @@ final class AppState {
         catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
         catch { show(Visibility.surfaceError(error.localizedDescription)) }
+    }
+
+    /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
+    func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
+        guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
+        do { try await api.resolveApproval(p.approvalId, r, actionHash: h); Haptics.nudge(); await refreshApprovals(); return true }
+        catch APIError.notFound { show("Already answered."); await refreshApprovals() }
+        catch APIError.server(409, _) { show("This card is out of date. Open the chat to see what will run."); await refreshApprovals() }
+        catch APIError.server(410, _) { show("This request expired; the action did not run."); await refreshApprovals() }
+        catch { show(Visibility.surfaceError(error.localizedDescription)) }
+        return false
     }
 
     func makeRule(_ a: ApprovalBody, agentId: String) async {

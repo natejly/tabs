@@ -15,7 +15,26 @@ const log = (o) => out && fs.appendFileSync(out, `${JSON.stringify(o)}\n`)
 const emit = (o) => process.stdout.write(`${JSON.stringify(o)}\n`)
 const arg = (n) => args[args.indexOf(n) + 1]
 
+if (args[0] === 'auth' && args[1] === 'login') {
+  // login: { url?, needsCode?, code?, exit?, signIn? }; signIn flips auth.loggedIn in the script file (the status check reads it) before a clean exit
+  const l = script.login ?? {}
+  log({ ev: 'login', argv: args, envKeys: Object.keys(process.env), configDir: process.env.CLAUDE_CONFIG_DIR })
+  const finish = () => {
+    if (l.signIn !== false && (l.exit ?? 0) === 0) {
+      fs.writeFileSync(process.env.FAKECLI_SCRIPT, JSON.stringify({ ...script, auth: { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' } }))
+    }
+    process.exit(l.exit ?? 0)
+  }
+  process.stdout.write(`Opening browser to authorize...\n${l.pre ? `See ${l.pre} for help.\n` : ''}If your browser didn't open automatically, copy this URL manually:\n${l.url ?? 'https://claude.ai/oauth/authorize?x=1'}\n`)
+  if (l.needsCode) {
+    process.stdout.write('Paste code here if prompted > ')
+    readline.createInterface({ input: process.stdin }).once('line', (line) => { log({ ev: 'login-code', code: line }); if (line === l.code) finish(); else process.exit(1) })
+  } else if (!l.hang) setTimeout(finish, l.delayMs ?? 50)
+  if (l.ignoreTerm) process.on('SIGTERM', () => {})
+  await new Promise(() => {}) // the timers above end the process
+}
 if (args[0] === 'auth') {
+  log({ ev: 'status', argv: args, configDir: process.env.CLAUDE_CONFIG_DIR })
   const a = script.auth ?? { loggedIn: false, authMethod: 'none' }
   process.stdout.write(JSON.stringify(a))
   process.exit(a.loggedIn ? 0 : 1)
@@ -29,7 +48,7 @@ if (args.includes('--output-format') && arg('--output-format') === 'json') {
   let prompt = ''
   process.stdin.on('data', (d) => (prompt += d))
   process.stdin.on('end', () => {
-    log({ ev: 'review', prompt, hasMcp: args.includes('--mcp-config') })
+    log({ ev: 'review', pid: process.pid, prompt, hasMcp: args.includes('--mcp-config') })
     const r = script.review ?? {}
     if (r.ignoreTerm) process.on('SIGTERM', () => {})
     if (r.hang || r.ignoreTerm) { log({ ev: 'review-hang' }); setInterval(() => {}, 1000); return }

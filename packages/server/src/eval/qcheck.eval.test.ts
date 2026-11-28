@@ -1,16 +1,17 @@
 /**
- * Question-check eval: regex alone vs regex + local veto vs the full 'local' mode vs regex + OpenAI veto, on ~80 hand-written, transcript-like lines.
+ * Question-check eval: regex alone vs regex + local veto vs the full 'local' mode vs regex + Background-model veto, on ~80 hand-written, transcript-like lines.
  * Opt in (needs a llama-server that runs EmbeddingGemma 2, see rag.ts for BOATHOUSE_LLAMA_SERVER):
  *   BOATHOUSE_EVAL_QCHECK=1 npx tsx --test src/eval/qcheck.eval.test.ts
- * The OpenAI row runs only when a key resolves (OPENAI_API_KEY in the env, or in the repo parent .env). The set is small and hand-written: thresholds tuned on it are a guess.
+ * The Background-model row runs only when a key resolves (ANTHROPIC_API_KEY in the env, or in the repo parent .env). The set is small and hand-written: thresholds tuned on it are a guess.
  */
 import { looksLikeQuestion } from '@boathouse/protocol'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { hasOpenAIKey, predicate } from '../decisions.js'
+import { createClaude } from '../claude.js'
+import { predicate } from '../decisions.js'
 import { CATCH, VETO, classify } from '../plugins/meetings/qcheck.js'
 import { embedServer, llamaPath } from '../plugins/retrieval/llama.js'
-import { FakeClaude, makeCtx } from '../testutil.js'
+import { makeCtx } from '../testutil.js'
 
 // [is a question to the listener, line, previous line (the overlay sends it along)]
 type L = [boolean, string, string?]
@@ -60,10 +61,10 @@ const pct = (s: number[], q: number) => [...s].sort((a, b) => a - b)[Math.min(s.
 const row = (name: string, r: ReturnType<typeof prf>) => `${name.padEnd(34)} P ${r.P.toFixed(2)}  R ${r.R.toFixed(2)}  F1 ${r.F1.toFixed(2)}  (tp ${r.tp} fp ${r.fp} fn ${r.fn})`
 
 function parentKey(): void {
-  if (process.env.OPENAI_API_KEY) return
+  if (process.env.ANTHROPIC_API_KEY) return
   try {
-    const m = /^OPENAI_API_KEY=(.+)$/m.exec(readFileSync(new URL('../../../../../../../../.env', import.meta.url), 'utf8')) // never printed
-    if (m) process.env.OPENAI_API_KEY = m[1]!.trim().replace(/^["']|["']$/g, '')
+    const m = /^ANTHROPIC_API_KEY=(.+)$/m.exec(readFileSync(new URL('../../../../../../../../.env', import.meta.url), 'utf8')) // never printed
+    if (m) process.env.ANTHROPIC_API_KEY = m[1]!.trim().replace(/^["']|["']$/g, '')
   } catch { /* no key: skip the OpenAI row */ }
 }
 
@@ -89,9 +90,9 @@ test('question check eval: regex vs local vs openai', { skip: !process.env.BOATH
   out.push('', 'full-local misses (score, label, line):', ...bad.map(({ l, i }) => `  ${scores[i]!.toFixed(3)} ${l[0] ? 'Q' : 'N'} ${text(l)}`))
 
   parentKey()
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const { ctx, cleanup } = makeCtx(createClaude(process.env.ANTHROPIC_API_KEY))
   try {
-    if (!hasOpenAIKey(ctx)) out.push('', 'openai: no key resolved, skipped')
+    if (!process.env.ANTHROPIC_API_KEY) out.push('', 'background model: no key resolved, skipped')
     else {
       const ask = 'Is this a question or request addressed to the listener that they may need to answer now? Rhetorical questions and statements are not.'
       const p: (number | null)[] = SET.map(() => null), lat: number[] = []

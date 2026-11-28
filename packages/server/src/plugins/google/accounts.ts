@@ -1,6 +1,8 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { open } from '../../secrets.js'
+import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import { type Account, accounts, choice, creds, forget, GONE, HOLD_CHOICES, type HoldSeconds, net, needsGrant, OFFERED, PALETTE, type Perms, permsOf, SERVICES, type Level, type Service, relogin, removeClient, REVOKE_URL, storeClient } from './client.js'
 import { calendars, calPrefs, dropCalendars } from './calendar.js'
@@ -26,7 +28,7 @@ const list = (rows: Account[]) => rows.map(choice).join(', ')
 function usable(ctx: Ctx, agentId: string): { rows: Account[]; ok: Account[] } {
   const rows = allowedFor(ctx, agentId)
   const ok = rows.filter((a) => !a.invalid)
-  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? 'The owner has not allowed this Bot to use any Google account (Apps → Google Workspace).' : 'Google is not connected.')
+  if (!ok.length) throw new Error(rows.length ? rows.map(relogin).join(' ') : accounts(ctx).list().length ? 'The owner has not allowed this Bot to use any Google account (${SETTINGS_PATHS.google}).' : 'Google is not connected.')
   return { rows, ok }
 }
 
@@ -118,6 +120,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/apps/google/client', (c) => c.json(clientInfo()))
   app.put('/api/apps/google/client', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // the OAuth client is the owner's
     const b = obj(await c.req.json().catch(() => null))
     const clientId = typeof b.clientId === 'string' ? b.clientId.trim() : ''
     const secret = typeof b.clientSecret === 'string' ? b.clientSecret.trim() : ''
@@ -127,7 +130,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     ctx.audit.log('google_client_set', undefined, { clientId })
     return c.json(clientInfo())
   })
-  app.delete('/api/apps/google/client', (c) => (removeClient(ctx), c.json(clientInfo())))
+  app.delete('/api/apps/google/client', (c) => denyNonOwner(c) ?? (removeClient(ctx), c.json(clientInfo())))
   app.get('/api/apps/google/accounts', (c) => c.json(accounts(ctx).list().map(dto)))
   app.patch('/api/apps/google/accounts/:id', async (c) => {
     one(c.req.param('id'))
@@ -143,6 +146,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
       if (typeof b.color !== 'string' || !PALETTE.includes(b.color)) throw new HttpError(400, `color must be one of: ${PALETTE.join(', ')}`)
       color = b.color
     }
+    if (b.holdSeconds !== undefined || b.perms !== undefined) { const no = denyNonOwner(c); if (no) return no } // E22: a device never raises autonomy
     let holdSeconds = a.holdSeconds
     if (b.holdSeconds !== undefined) {
       if (!HOLD_CHOICES.includes(b.holdSeconds as HoldSeconds)) throw new HttpError(400, `holdSeconds must be one of: ${HOLD_CHOICES.join(', ')}`)
@@ -159,6 +163,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   })
   /** Which Bots may use this account: rewrites every Bot's `allowed` list (null = all stays null when listed; unlisted null becomes "all but this one"). */
   app.put('/api/apps/google/accounts/:id/bots', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // widening which Bots use an account raises autonomy
     const a = one(c.req.param('id'))
     const b = obj(await c.req.json().catch(() => null))
     if (!Array.isArray(b.bots) || !b.bots.every((x) => typeof x === 'string' && ctx.agents.get(x))) throw new HttpError(400, 'bots must be a list of Bot ids')
@@ -173,6 +178,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
     return c.json({ bots: ctx.agents.list().filter((g) => allowedFor(ctx, g.id).some((x) => x.id === a.id)).map((g) => g.id) })
   })
   app.delete('/api/apps/google/accounts/:id', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     await removeAccount(ctx, one(c.req.param('id')))
     return c.json({ ok: true })
   })
@@ -200,6 +206,7 @@ export function accountRoutes(app: Hono, ctx: Ctx): void {
   }
   app.get('/api/apps/google/bots/:agentId', (c) => c.json(bot(c.req.param('agentId'))))
   app.put('/api/apps/google/bots/:agentId', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // same: which accounts a Bot may use
     const agentId = c.req.param('agentId')
     bot(agentId)
     const b = obj(await c.req.json().catch(() => null))

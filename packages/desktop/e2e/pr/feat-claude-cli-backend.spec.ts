@@ -33,56 +33,73 @@ async function openModels(page: Page, dev: boolean) {
   await openSettingsPage(page, 'Models')
 }
 
-test('Claude plan card shows without Dev mode; API-key cards are still there', async ({ page }) => {
+test('Claude plan card shows without Dev mode; API-key rows are still there', async ({ page }) => {
   await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: false, prewarm: false })
   await openModels(page, false)
-  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText('Signed in', { exact: true })).toBeVisible()
-  await expect(card.getByText('Max plan · CLI 2.1.0')).toBeVisible()
-  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
+  const card = page.getByRole('group', { name: 'Claude plan' })
+  await expect(card.getByText('Not connected', { exact: true })).toBeVisible() // signed in but not switched on
+  await expect(card.getByRole('button', { name: 'Use my Claude plan' })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'OpenAI', exact: true })).toBeVisible()
   await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
 })
 
 test('a non-owner (status 403) sees no card and no error text', async ({ page }) => {
   await stub(page, { state: 'signed_in', enabled: false, prewarm: false }, 403)
   await openModels(page, false)
-  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Claude plan (CLI)' })).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'OpenAI', exact: true })).toBeVisible()
+  await expect(page.getByRole('group', { name: 'Claude plan' })).toHaveCount(0)
   await expect(page.getByText('Owner only')).toHaveCount(0)
 })
 
-test('signed in on a Max plan: badge, plan line, switches send PUT, API-key cards stay', async ({ page }) => {
+test('signed in: Use my Claude plan sends PUT, then Connected with the plan and Turn off; Dev mode adds prewarm', async ({ page }) => {
   await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: false, prewarm: false })
   await openModels(page, true)
-  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText('Signed in', { exact: true })).toBeVisible()
-  await expect(card.getByText('Max plan · CLI 2.1.0')).toBeVisible()
-  await expect(card.getByText('Tools still go through Boathouse approvals', { exact: false })).toBeVisible()
+  const card = page.getByRole('group', { name: 'Claude plan' })
+  await expect(card.getByRole('listitem')).toHaveCount(0)
+  await expect(card.getByText("Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits.")).toBeVisible()
   await expect(card.getByRole('switch', { name: 'Keep a process ready' })).toHaveCount(0) // only once enabled
-  await card.getByRole('switch', { name: 'Use this plan for attended chats' }).click()
+  await card.getByRole('button', { name: 'Use my Claude plan' }).click()
   await expect.poll(() => puts(page)).toEqual([{ enabled: true }])
+  await expect(card.getByText('Connected', { exact: true })).toBeVisible()
+  await expect(card.getByText('Max plan')).toBeVisible()
+  await expect(card.getByText('Claude Code 2.1.0')).toBeVisible()
   await card.getByRole('switch', { name: 'Keep a process ready' }).click()
   await expect.poll(() => puts(page)).toEqual([{ enabled: true }, { prewarm: true }])
-  await expect(page.getByRole('group', { name: 'Anthropic' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'OpenAI (API key)' })).toBeVisible()
-  await expect(page.getByRole('group', { name: 'Claude plan (CLI)' }).getByLabel(/API key/i)).toHaveCount(0)
+  await card.getByRole('button', { name: 'Turn off' }).click()
+  await expect.poll(() => puts(page)).toEqual([{ enabled: true }, { prewarm: true }, { enabled: false }])
+  await expect(card.getByText('Not connected', { exact: true })).toBeVisible()
+  await expect(card.getByLabel(/API key/i)).toHaveCount(0)
 })
 
-test('expired session shows the fix and no switch to turn it on', async ({ page }) => {
-  await stub(page, { state: 'expired', plan: 'pro', enabled: false, prewarm: false })
-  await openModels(page, true)
-  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText('Session expired')).toBeVisible()
-  await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
-  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
-  await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
-})
-
-test('expired session without Dev mode still shows the fix and no switch', async ({ page }) => {
-  await stub(page, { state: 'expired', plan: 'pro', enabled: false, prewarm: false })
+test('without Dev mode there is no CLI version and no prewarm switch', async ({ page }) => {
+  await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: true, prewarm: false })
   await openModels(page, false)
-  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText('Session expired')).toBeVisible()
-  await expect(card.getByText('Run `claude auth login` in your terminal, then Check again.')).toBeVisible()
-  await expect(card.getByRole('switch', { name: 'Use this plan for attended chats' })).toHaveCount(0)
+  const card = page.getByRole('group', { name: 'Claude plan' })
+  await expect(card.getByText('Connected', { exact: true })).toBeVisible()
+  await expect(card.getByText('Max plan')).toBeVisible()
+  await expect(card.getByText('2.1.0')).toHaveCount(0)
+  await expect(card.getByRole('switch')).toHaveCount(0)
+})
+
+for (const dev of [true, false]) {
+  test(`expired sign-in shows the sign-in step and no way to turn it on (Dev mode ${dev})`, async ({ page }) => {
+    await stub(page, { state: 'expired', plan: 'pro', enabled: false, prewarm: false })
+    await openModels(page, dev)
+    const card = page.getByRole('group', { name: 'Claude plan' })
+    await expect(card.getByText('Sign-in expired')).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Sign in with Claude' })).toBeVisible() // the CLI's own login runs from the app now (the Terminal-and-Copy step is only the fallback after a failure)
+    await expect(card.getByRole('button', { name: 'Use my Claude plan' })).toHaveCount(0)
+    await expect(card.getByRole('link', { name: 'Install Claude Code' })).toHaveCount(0)
+    await expect(card.getByRole('button', { name: 'Check again' })).toBeVisible()
+  })
+}
+
+test('not installed lists the install step; sign-in follows once it is installed', async ({ page }) => {
+  await stub(page, { state: 'not_installed', enabled: false, prewarm: false })
+  await openModels(page, false)
+  const card = page.getByRole('group', { name: 'Claude plan' })
+  await expect(card.getByText('Not connected', { exact: true })).toBeVisible()
+  await expect(card.getByRole('listitem')).toHaveCount(1)
+  await expect(card.getByRole('link', { name: 'Install Claude Code' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Sign in with Claude' })).toHaveCount(0)
 })

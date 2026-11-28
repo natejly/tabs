@@ -83,7 +83,7 @@ struct ScreenView: View {
             ZStack(alignment: .topTrailing) {
                 Color.black.ignoresSafeArea()
                 if let image { ZoomablePicture(image: image, onGesture: gesture) }
-                Button { full = false } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).background(.ultraThinMaterial, in: Circle()) }
+                Button { full = false } label: { Image(systemName: "arrow.down.right.and.arrow.up.left").padding(12).glassSurface(Circle(), interactive: true) }
                     .accessibilityLabel("Exit full screen").padding(16)
             }
         }

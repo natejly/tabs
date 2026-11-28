@@ -53,7 +53,9 @@ test('request: drop list applied, items translated, strict off, web_search nativ
   const s = JSON.stringify(r)
   for (const bad of ['thinking', 'server_tool_use', 'tool_search', 'defer_loading', 'cache_control', 'compaction', 'web_fetch', '"signature"']) assert.ok(!s.includes(bad), bad)
   assert.equal(r.store, false)
-  assert.equal(r.prompt_cache_key, 'boathouse')
+  assert.equal(r.prompt_cache_key, 'boathouse') // no sessionId: shared fallback
+  assert.equal((toResponsesRequest(req({ sessionId: 'sess-1' }), 'gpt-5') as any).prompt_cache_key, 'sess-1') // per conversation
+  assert.equal((toResponsesRequest(req({ sessionId: 'a'.repeat(20) + 'b'.repeat(64) }), 'gpt-5') as any).prompt_cache_key, 'b'.repeat(64)) // long thread ids keep their unique tail
 })
 
 test('request: non-reasoning model has no reasoning; tool_choice none', () => {
@@ -72,6 +74,15 @@ const completed = {
   ],
   usage: { input_tokens: 1000, output_tokens: 50, input_tokens_details: { cached_tokens: 400 } },
 }
+
+test('response: cache writes are split out of input, never below 0; absent on older models', () => {
+  const u = (d: object, n = 12000) => (fromResponse({ output: [], usage: { input_tokens: n, output_tokens: 5, input_tokens_details: d } }) as any).usage
+  const w = u({ cached_tokens: 4000, cache_write_tokens: 7000, cache_write_tokens_details: { ttl_30m_tokens: 3000, ttl_12h_tokens: 4000 } })
+  assert.deepEqual([w.input_tokens, w.cache_read_input_tokens, w.cache_creation_input_tokens], [1000, 4000, 7000])
+  assert.equal(u({ cached_tokens: 4000, cache_write_tokens: 9000 }).input_tokens, 0)
+  const o = u({ cached_tokens: 4000 })
+  assert.deepEqual([o.input_tokens, o.cache_read_input_tokens, o.cache_creation_input_tokens], [8000, 4000, 0])
+})
 
 test('response: blocks, usage with cached split, stop reason', () => {
   const m = fromResponse(completed) as any
@@ -132,7 +143,7 @@ test('stream: plan-paid completed with empty output takes items from output_item
 test('errors: http error carries the provider message; missing key throws', async () => {
   const f = (async () => new Response(JSON.stringify({ error: { message: 'Incorrect API key' } }), { status: 401 })) as unknown as typeof fetch
   await assert.rejects(createOpenAI({ key: () => 'bad', fetch: f }).stream(req(), { start() {}, delta() {} }), (e: any) => e.status === 401 && /Incorrect API key/.test(e.message))
-  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /This request includes an image/)
+  await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/) // no plan, no key: the same readable message for images as for text
   await assert.rejects(createOpenAI({ key: () => undefined }).stream(req({ messages: [{ role: 'user', content: 'hi' }] as TurnRequest['messages'] }), { start() {}, delta() {} }), /No OpenAI API key/)
 })
 
@@ -187,4 +198,15 @@ test('review passes a timeout signal to fetch', async () => {
   const f = (async (_u: string, init: any) => { signal = init.signal; return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch
   await createOpenAI({ key: () => 'k', fetch: f }).review({ model: 'openai:gpt-5-mini', system: 's', user: 'u', schema: {} })
   assert.ok(signal instanceof AbortSignal && !signal.aborted)
+})
+
+test('review: pins low reasoning effort on reasoning models only', async () => {
+  const bodies: any[] = []
+  const f = (async (_u: string, init: any) => { bodies.push(JSON.parse(init.body)); return new Response(ev('response.output_item.done', { item: { type: 'message', content: [{ type: 'output_text', text: '{}' }] } }) + ev('response.completed', { response: { output: [] } })) }) as unknown as typeof fetch
+  const c = createOpenAI({ key: () => 'k', fetch: f })
+  await c.review({ model: 'openai:gpt-5', system: 's', user: 'u', schema: {} })
+  await c.review({ model: 'openai:gpt-4.1', system: 's', user: 'u', schema: {} })
+  assert.deepEqual(bodies[0].reasoning, { effort: 'low' })
+  assert.equal(bodies[1].reasoning, undefined)
+  assert.equal(bodies[0].max_output_tokens, undefined)
 })

@@ -1,0 +1,193 @@
+// Row anatomy (icon cell, one muted line, hover-only time, expandable body), the shimmer on the live row and the subagent card follow
+// The work log (notices: THIRD_PARTY_NOTICES.md), drawn with Boathouse's tokens and icons.
+import { pendingSummary } from './labels'
+import { useState, type ReactNode } from 'react'
+import { Icon, type IconName } from '../../../components/icons'
+import { Button, useNow } from '../../../ui'
+import { capped, visible } from './clean'
+import { PlainMarkdown } from './PlainMarkdown'
+import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
+import './timeline.css'
+
+const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
+const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
+
+/** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
+function Line({ icon, failed, label, shine, trailing, at, tip }: { icon: IconName; failed?: boolean; label: ReactNode; shine?: boolean; trailing?: ReactNode; at?: number; tip?: string }) {
+  return (
+    <>
+      <span className={`tl-ico${failed ? ' bad' : ''}`}><Icon name={icon} size={14} /></span>
+      <span className={`tl-label${shine ? ' tl-shine' : ''}`} title={tip}>{label}</span>
+      {trailing}
+      {at ? <span className="tl-time tnum">{time(at)}</span> : null}
+      {failed && <span className="tl-x" aria-label="failed"><Icon name="x" size={10} /></span>}
+    </>
+  )
+}
+const Chev = ({ open }: { open: boolean }) => <span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
+
+const kv = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v, null, 1))
+
+function Diff({ w }: { w: Work }) {
+  return (
+    <div className="tl-diff" role="group" aria-label="Change">
+      {w.diff!.map((l, i) => <div key={i} className={`tl-dl ${l.kind}`}><span className="tl-dm">{l.kind === 'add' ? '+' : l.kind === 'del' ? '-' : ''}</span><span>{visible(l.text) || ' '}</span></div>)}
+    </div>
+  )
+}
+
+/** The expanded body of one entry. */
+function Body({ w }: { w: Work }) {
+  const out = w.output?.trim()
+  const output = out ? <>{w.cut !== undefined && <div className="tl-cut" data-testid="tl-cut">{w.cut > 0 ? `\u2026 ${w.cut.toLocaleString('en-US')} earlier ${w.cut === 1 ? 'line' : 'lines'} hidden. ` : '\u2026 Output cut. '}Tabs keeps only the end of a command's output; the rest is not stored.</div>}<pre className="tl-out" tabIndex={0}>{visible(capped(out, 8000))}</pre></> : null
+  if (w.tone === 'thought') return <div className="tl-body tl-md"><PlainMarkdown text={visible(capped(w.text ?? '', 8000))} /></div>
+  if (w.tone === 'command') {
+    return (
+      <div className="tl-body">
+        <pre className="tl-mono tl-cmd" tabIndex={0}><span className="tl-prompt">$ </span>{visible(w.command ?? '')}</pre>
+        {output}
+        {w.status === 'error' && <div className="tl-exit">{w.exit !== undefined ? `Exit code ${w.exit}` : 'Failed'}</div>}
+      </div>
+    )
+  }
+  if (w.tone === 'edit') {
+    return (
+      <div className="tl-body">
+        <div className="tl-filehead"><span className="tl-mono tl-path">{visible(w.file ?? '')}</span>{w.add !== undefined && <span className="tl-add tnum">+{w.add}</span>}{w.del !== undefined && <span className="tl-del tnum">-{w.del}</span>}</div>
+        {w.diff && w.status !== 'error' ? <Diff w={w} /> : null}
+        {w.status === 'error' ? output : null}
+      </div>
+    )
+  }
+  if (w.tone === 'read') return <div className="tl-body">{w.paths?.map((p) => <div key={p} className="tl-mono tl-path">{visible(p)}</div>)}{output && w.status === 'error' ? output : null}</div>
+  const entries = Object.entries(w.input ?? {})
+  return (
+    <div className="tl-body">
+      {entries.length > 0 && <dl className="tl-kv">{entries.slice(0, 12).map(([k, v]) => <div key={k}><dt>{visible(k)}</dt><dd className="tl-mono">{visible(capped(kv(v), 1500))}</dd></div>)}</dl>}
+      {output}
+    </div>
+  )
+}
+
+const expandable = (w: Work): boolean =>
+  w.tone === 'thought' ? !!w.text : w.tone === 'command' ? !!w.command : w.tone === 'edit' ? !!w.file : w.tone === 'read' ? !!w.paths?.length || (w.status === 'error' && !!w.output) : !!(w.output?.trim() || (w.input && Object.keys(w.input).length))
+
+/** One entry: a single collapsed line that opens to its body, in a group or alone. */
+export function WorkRow({ w, shine }: { w: Work; shine?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const can = expandable(w)
+  const failed = w.status === 'error'
+  const label = w.tone === 'thought' ? (open ? (w.status === 'running' ? 'Thinking' : 'Thought') : w.label) : visible(w.label)
+  const counts = w.tone === 'edit' && w.add !== undefined ? <span className="tl-counts tnum"><span className="tl-add">+{w.add}</span> <span className="tl-del">-{w.del}</span></span> : null
+  const tip = [w.file ?? w.paths?.[0], ...(w.audit ?? [])].filter(Boolean).map((x) => visible(x!)).join('\n') || undefined // the whole path (a long name is cut in the middle) and the auto-approval audit
+  return (
+    <div className={`tl-entry ${w.status}`}>
+      {can
+        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} tip={tip} /><Chev open={open} /></Button>
+        : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} shine={shine} label={label} trailing={counts} at={w.at} tip={tip} /></div>}
+      {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
+      {open && can && <Body w={w} />}
+    </div>
+  )
+}
+
+/** "Ran 3 commands and read 5 files": the whole run behind one line; no chevron on the header. */
+export function GroupRow({ label, works, failed, tone }: { label: string; works: Work[]; failed: boolean; tone: Tone }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="tl-group">
+      <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)} aria-label={failed ? `${label}, tool call failed` : label}>
+        <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} at={works.at(-1)?.at} />
+      </Button>
+      {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+    </div>
+  )
+}
+
+/** While a turn runs: only the latest entry, shimmering; click for the run so far. A thought in progress shows above it. */
+export function LiveRow({ latest, works, thought }: { latest: Work; works: Work[]; thought?: string }) {
+  const [open, setOpen] = useState(false)
+  const label = latest.tone === 'thought' ? 'Thinking' : latest.label
+  return (
+    <div className="tl-group tl-live" data-testid="tl-live">
+      {thought && <div className="tl-thought-preview truncate">{thought.replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim()}</div>}
+      <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <Line icon={ICON[latest.tone]} shine label={visible(label)} />
+        <Chev open={open} />
+      </Button>
+      {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+    </div>
+  )
+}
+
+/** "Worked for 22s": a settled turn's work and chatter behind one line. */
+export function FoldRow({ label, children }: { label: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="tl-fold">
+      <Button variant="ghost" className="tl-foldbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}><span>{label}</span><span className={`tl-chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span></Button>
+      {open && <div className="tl-foldbody">{children}</div>}
+    </div>
+  )
+}
+
+const STATUS: Record<Work['status'], string> = { running: 'Running', ok: 'Completed', error: 'Failed', stopped: 'Stopped' }
+
+/** A subagent as a compact card; what it did opens inline beneath it (there is no child-thread pane here). */
+export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const running = w.status === 'running' && live
+  const now = useNow(1000, running)
+  const end = w.end ?? (running ? now : undefined)
+  const kids = w.children ?? []
+  const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? STATUS.running) : (w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? STATUS[w.status])
+  return (
+    <div className="tl-agent" data-testid="tl-agent">
+      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
+        <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /><span className={`tl-dot ${w.status}`} title={STATUS[w.status]} /></span>
+        <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
+        {inGroup && w.status !== 'ok' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
+        {end !== undefined && w.at ? <span className="tl-agent-time tnum">{duration(end - w.at)}</span> : null}
+        <Chev open={open} />
+      </Button>
+      {open && <div className="tl-agent-body">{children?.(buildGroups(kids))}</div>}
+    </div>
+  )
+}
+
+/** Subagents launched side by side as one card (V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
+export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
+  const [open, setOpen] = useState(false)
+  const running = g.active && live
+  const now = useNow(1000, running)
+  const end = g.end ?? (running ? now : undefined)
+  const shown = g.agents.slice(0, 3)
+  const calm = !g.active && !open // a settled, folded card steps back until hovered
+  return (
+    <div className={`tl-agentgroup${calm ? ' calm' : ''}`} data-testid="tl-agentgroup">
+      <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="tl-avatars">
+          {shown.map((a) => <span key={a.id} className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /></span>)}
+          {g.agents.length > 3 && <span className="tl-avatar more tnum">+{g.agents.length - 3}</span>}
+        </span>
+        <span className="tl-agent-main"><span className="tl-agent-title truncate">{g.label}</span><span className={`tl-agent-sub truncate${g.active ? ' info' : g.failed ? ' bad' : ''}`}>{g.status}</span></span>
+        {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
+        <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
+      </Button>
+      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} children={children} />)}</div>}
+    </div>
+  )
+}
+
+/** A call waiting on the owner: a short summary in the warning colour (the full payload is on the card below). The Approve and Deny buttons are that card, pinned under the transcript. */
+export function ApprovalRow({ a }: { a: Approval }) {
+  return (
+    <div className="tl-approval" role="status" data-testid="tl-approval">
+      <span className="tl-ico warn"><Icon name={a.command ? 'terminal' : 'tool'} size={14} /></span>
+      <div className="tl-approval-main">
+        {a.command ? <code className="tl-approval-cmd" title={visible(a.command).slice(0, 300)}>{visible(pendingSummary(a.command))}</code> : <span className="tl-approval-title">{visible(toolTitle(a.title))}</span>}
+        <span className="tl-approval-wait">Waiting for approval</span>
+      </div>
+    </div>
+  )
+}

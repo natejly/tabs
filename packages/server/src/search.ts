@@ -1,4 +1,5 @@
-import type { Canvas, LibraryDocument, SearchHit } from '@boathouse/protocol'
+import path from 'node:path'
+import type { Canvas, LibraryDocument, SearchHit, Task } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { log } from './log.js'
 import { mergeLibrary } from './library.js'
@@ -55,6 +56,10 @@ async function semanticHits(ctx: Ctx, q: string, word: string): Promise<SearchHi
 }
 
 /** Chats (name + message text), library files, other library items, tasks, routines, and each plugin's `search`, fused by RRF. `semantic` adds vector hits (files, memory) as one more list. Empty query -> []. */
+const STATUS_WORD: Record<string, string> = { running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped' }
+/** "Coding session · finished · Bot 02 · r5-repo": what it was, how it ended, whose, where. */
+const taskDetail = (ctx: Ctx, t: Task): string => [t.kind === 'cli' ? 'Coding session' : t.kind === 'subagent' ? 'Helper' : 'Task', STATUS_WORD[t.status] ?? t.status, ctx.agents.get(t.agentId)?.name, t.cwd ? path.basename(t.cwd) : undefined].filter(Boolean).join(' · ')
+
 export async function searchAll(ctx: Ctx, raw: string, o: { semantic?: boolean } = {}): Promise<SearchHit[]> {
   const q = raw.trim().slice(0, 200)
   const words = wordsOf(q)
@@ -106,13 +111,15 @@ export async function searchAll(ctx: Ctx, raw: string, o: { semantic?: boolean }
   const ts: SearchHit[] = []
   for (const t of ctx.tasks.list()) {
     if (ts.length >= PER) break
-    if (t.status !== 'cancelled' && has(`${t.title}\n${t.result ?? ''}`, words)) ts.push({ kind: 'task', id: t.id, title: t.title, detail: t.status, agentId: t.agentId })
+    // A stopped coding session is still a session worth finding; other cancelled jobs are noise.
+    if ((t.status !== 'cancelled' || t.kind === 'cli') && has(`${t.title}\n${t.result ?? ''}`, words)) ts.push({ kind: 'task', id: t.id, title: t.title, detail: taskDetail(ctx, t), agentId: t.agentId })
   }
   lists.push(ts)
 
   const rs: SearchHit[] = []
   for (const r of ctx.scheduler.list()) {
     if (rs.length >= PER) break
+    if (r.internal) continue
     if (has(`${r.name}\n${r.prompt}`, words)) rs.push({ kind: 'routine', id: r.id, title: r.name, agentId: r.agentId, detail: has(r.name, words) ? undefined : snippet(r.prompt, word) })
   }
   lists.push(rs)

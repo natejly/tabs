@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { gitForceOrReset, parse, unwrap } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -64,7 +64,7 @@ export function isNarration(text: string): boolean {
 
 const cmdOf = (input: Record<string, unknown>): string => (typeof input.command === 'string' ? input.command : typeof input.cmd === 'string' ? input.cmd : '')
 
-export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'host_write_file', 'docs_create', 'docs_append'])
+export const WRITERS = new Set(['file_create', 'file_edit', 'box_write_file', 'box_edit_file', 'host_write_file', 'host_edit_file', 'docs_create', 'docs_append'])
 const READERS = new Set(['file_read', 'box_read_file', 'host_read_file'])
 const pathOf = (i: Record<string, unknown>): string => (typeof i.path === 'string' ? i.path : typeof i.name === 'string' ? i.name : '').trim()
 const BUILD = /\b(pnpm|npm run|yarn)( -r| --filter \S+)? (build|lint|typecheck)\b|\b(tsc|eslint|cargo (build|check)|go (build|vet))\b/
@@ -97,7 +97,7 @@ const ROUTES: [string, (n: string) => boolean][] = [
   ['the browser (computer tool)', (n) => n === 'computer'],
   ['the owner\'s Mac (host_*, needs approval)', (n) => n.startsWith('host_')],
   ['a skill or more tools (skill, tool search)', (n) => n === 'skill' || n === 'tool_search' || n.startsWith('tool_search_') || n.startsWith('load_')],
-  ['a worker (task), or a coding CLI for real repo coding (claude_code_start, codex_run, cursor_run)', (n) => ['task', 'run_in_background', 'claude_code_start', 'codex_run', 'cursor_run'].includes(n)],
+  ['a worker (task), or a coding CLI for real repo coding (code)', (n) => ['task', 'run_in_background', 'code'].includes(n)],
 ]
 
 /** Route groups that are offered (available) but not used yet this turn. */
@@ -109,7 +109,7 @@ export function untriedRoutes(available: string[], used: Set<string>): string[] 
 export function errorNudge(tool: string, reason: string, priorFails: number, persistence: Persistence, untried: string[], priorTotal = priorFails): string {
   const why = reason.replace(/\s+/g, ' ').trim().slice(0, 200).replace(/\.+$/, '') // the template adds the period
   // The call's own arguments were wrong: fixing them is the move, not another route. The call site passes only the first line, so match that.
-  const badInput = /Invalid input for|must be a string|"old" not found|unknown op|is at version/.test(why)
+  const badInput = /Invalid input for|must be a string|"old" not found|"old" matches \d+ times|unknown op|is at version/.test(why)
   // The limit is per tool, so one flaky tool does not use up the budget of unrelated ones; the run total (2x) is the backstop.
   if (priorFails + 1 >= FAIL_LIMIT[persistence] || priorTotal + 1 >= 2 * FAIL_LIMIT[persistence]) return `<system-note>Tool failed: ${tool}. Reason: ${why}. Too many failures. Stop and tell the owner plainly which step failed, why, and that it is not done; name the routes you tried. Do not describe it as done or in progress. Do not guess a result.</system-note>`
   const alt = badInput ? ` Fix the input and call ${tool} again; do not switch tools for this.` : untried.length ? ` Try an alternative: ${untried.join('; ')}.` : ' Try a different approach.'
@@ -123,6 +123,10 @@ export const PROMISE_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, 
 const ANNOUNCE = /\b(?:i(?:'|’)ll|i will|i(?:'|’)m going to|i am going to|i(?:'|’)m about to|let me|next,? i(?:'|’)ll|now,? i(?:'|’)ll)\s+(?:(?:also|now|first|just|then|go ahead and|quickly)\s+)*(?:create|write|run|execute|check|look|search|find|open|read|fetch|pull|grab|update|edit|change|fix|patch|add|remove|delete|rename|move|install|build|test|start|draft|make|set up|send|save|apply|generate|try)\b/i
 // Waiting on the owner: a question, an offer, or a request for approval.
 const WAITING = /\b(?:once you|when you|after you|if you(?:'|\u2019)?d|if you would|if you want|if you like|if you prefer|let me know|want me to|would you like|shall i|should i|do you want|your (?:ok|okay|go-ahead|approval|confirmation|call|decision)|approv|permission|confirm|before i (?:send|proceed|go ahead))/i
+// The last sentence is conditioned on the owner ("Once I have the files, I'll...", "Send those and I'll...").
+const OWNER_COND = /\b(?:(?:once|after|when) i (?:have|get|receive|hear|see)|if you (?:send|attach|share|paste|give|upload|tell|reply))\b|^(?:please )?(?:send|attach|tell|paste|share|give|reply|confirm|let me know|upload|turn on)\b[^.!?]*\band i(?:'|\u2019)ll\b/i
+// The reply says outright that it is blocked on the owner.
+const BLOCKED_ON_YOU = /\bi(?:'|\u2019)?m waiting (?:on|for) you\b|\bi need\b[^.!?\n]*\bfrom you\b/i
 // A commitment for later or for the background, not for right now.
 const LATER = /\b(?:tomorrow|tonight|later|next (?:week|month|time|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:evening|afternoon|weekend)|at \d{1,2}(?::\d{2})?\s*(?:am|pm)?|in (?:\d+|a few|an?) (?:minutes?|hours?|days?|weeks?)|remind you|keep an eye|monitor|check back|whenever|every (?:day|morning|week|hour))\b/i
 
@@ -132,10 +136,25 @@ const lastSentence = (text: string): string => {
   return parts[parts.length - 1] ?? t
 }
 
+/** The reply asks, offers, or says it is waiting on the owner. */
+const waitsOnOwner = (t: string): boolean => /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || OWNER_COND.test(lastSentence(t)) || BLOCKED_ON_YOU.test(t)
+
+/** Recovery nudges per run, by persistence. */
+export const RECOVER_NUDGES: Record<Persistence, number> = { low: 1, normal: 2, high: 3 }
+// Only the owner can fix these: a sign-in, a code, a captcha.
+const OWNER_ONLY = /\b(?:sign(?:ed)?[ -]?in|log(?:ged)?[ -]?in|password|captcha|2fa|verification code|passcode)\b/i
+
+/** A final reply that ends the turn while the last tool call errored: not a question, not waiting on the owner, not a sign-in wall. */
+export const endsOnRecoverable = (text: string): boolean => !waitsOnOwner(text.trim()) && !OWNER_ONLY.test(text)
+
+/** Appended as a user note when a turn ends on a tool error the Bot could still work around. */
+export const recoverNudge = (tool: string, reason: string): string =>
+  `<system-note>Your last step failed (${tool}: ${reason.replace(/\s+/g, ' ').trim().slice(0, 160).replace(/\.+$/, '')}) and the task is not done. Read the error and try the obvious fix or another route. If only the owner can unblock it, say exactly what you need.</system-note>`
+
 /** The reply announces an action the model would do now but made no tool call. Not a question, not waiting on the owner, not a later commitment. */
 export function promisesAction(text: string): boolean {
   const t = text.trim()
-  if (!t || /\?["')\]]*$/.test(t) || WAITING.test(lastSentence(t)) || LATER.test(lastSentence(t))) return false
+  if (!t || waitsOnOwner(t) || LATER.test(lastSentence(t))) return false
   return ANNOUNCE.test(lastSentence(t)) || t.endsWith(':')
 }
 
@@ -165,6 +184,45 @@ export const giveUpNudge = (untried: string[]): string =>
 const segs = (cmd: string) => cmd.replace(/['"]/g, '').split(/&&|\|\||;|\||\n/)
 const words = (seg: string) => seg.trim().split(/\s+/).filter(Boolean)
 
+const seq = (a: string[], ...w: string[]): boolean => a.some((_, i) => w.every((x, k) => a[i + k] === x))
+const flagOn = (a: string[], f: string): boolean => a.some((x, i) => x === f && !/^(false|no|0)$/i.test(a[i + 1] ?? '')) || a.some((x) => x.startsWith(`${f}=`) && !/=(false|no|0)$/i.test(x))
+/** Merge (any form) on gh, glab, tea and az, by CLI and by API write: the owner's on every forge. Leading flags (`-R x`) do not hide the subcommand. */
+/** The verb is one of the first two words after the group (known value flags skipped); when an unknown flag comes first its value cannot be told from the verb, so every word is searched. Over-flooring is safe. */
+const hasVerb = (a: string[], groups: string[], verbs: string[]): boolean => {
+  const w = wordsAfter(a, groups)
+  return !!w && (w.odd ? w.words : w.words.slice(0, 2)).some((x) => verbs.includes(x))
+}
+function mergeArgs(name: string, a: string[]): boolean {
+  const api = a.indexOf('api') >= 0 ? a.slice(a.indexOf('api') + 1) : undefined
+  if (api && ['gh', 'glab', 'tea'].includes(name) && (apiMergeWrite(api) || (name === 'gh' && graphqlFromFile(api)))) return true
+  // the verb is one of the first two words after the group: flags and their values (`-R o/r`, `--login x`) between them never hide it. Over-flooring is safe.
+  const verb = (groups: string[], verbs: string[]): boolean => hasVerb(a, groups, verbs)
+  if (name === 'gh') return verb(['pr'], ['merge'])
+  if (name === 'glab') return verb(['mr'], ['merge', 'accept'])
+  if (name === 'tea') return verb(['pulls', 'pull', 'pr', 'prs'], ['merge', 'm'])
+  if (name === 'az') {
+    const completes = a.some((x, i) => x === '--status' && /^completed$/i.test(a[i + 1] ?? '')) || a.some((x) => /^--status=completed$/i.test(x)) || flagOn(a, '--auto-complete') || flagOn(a, '--bypass-policy') || flagOn(a, '--squash') || a.includes('--merge-commit-message')
+    const rest = a.indexOf('rest') >= 0 ? a.slice(a.indexOf('rest') + 1) : undefined
+    return (seq(a, 'repos', 'pr', 'update') || seq(a, 'repos', 'pr', 'create')) && completes || (!!rest && apiMergeWrite(rest)) || (seq(a, 'devops', 'invoke') && azInvokeWrite(a))
+  }
+  return false
+}
+const repoDelete = (name: string, a: string[]): boolean => {
+  const verb = (groups: string[]): boolean => hasVerb(a, groups, ['delete'])
+  return (name === 'gh' && verb(['repo'])) || (name === 'glab' && verb(['repo'])) || (name === 'tea' && verb(['repos', 'repo'])) || (name === 'az' && verb(['repos']))
+}
+const anyCmd = (cmd: string, hit: (name: string, a: string[]) => boolean): boolean => parse(cmd).some((argv) => {
+  const u = unwrap(argv)
+  if (!u) return false
+  const name = u.name.toLowerCase()
+  if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) { const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x)); return i >= 0 && i + 1 < u.args.length && anyCmd(u.args[i + 1], hit) }
+  return name === 'eval' ? anyCmd(u.args.join(' '), hit) : hit(name, u.args)
+})
+/** Is this command a merge on any forge (for the card heading, which says merge rather than force-push). */
+export const mergeHit = (cmd: string): boolean => anyCmd(cmd, mergeArgs)
+/** Is this command a repository deletion on any forge (card heading). */
+export const repoDeleteHit = (cmd: string): boolean => anyCmd(cmd, repoDelete)
+
 /** A git force push (--force*, -f, +refspec) or hard reset in any simple command, through wrappers, sh -c, eval, $(...) and `\git`; shared with Claude Code's `dangerous`. */
 export function forceOrReset(cmd: string): boolean {
   return parse(cmd).some((argv) => {
@@ -172,10 +230,7 @@ export function forceOrReset(cmd: string): boolean {
     if (!u) return false
     const name = u.name.toLowerCase()
     if (name === 'git') return gitForceOrReset(u.args)
-    if (name === 'gh') {
-      const a = u.args
-      return (a[0] === 'pr' && a[1] === 'merge' && a.includes('--admin')) || (a[0] === 'repo' && a[1] === 'delete')
-    }
+    if (mergeArgs(name, u.args) || repoDelete(name, u.args)) return true // merge is the owner's on every forge, in every form
     if (['sh', 'bash', 'zsh', 'dash', 'ksh'].includes(name)) {
       const i = u.args.findIndex((x) => /^-[a-zA-Z]*c[a-zA-Z]*$/.test(x))
       return i >= 0 && i + 1 < u.args.length && forceOrReset(u.args[i + 1])
@@ -200,7 +255,7 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
 }
 
 export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
+export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|\bglab\s+(mr|issue)\s+(note|approve|create)\b|\btea\s+(pulls?|prs?|issues?)\s+(create|approve|reject|review|comment)\b|\btea\s+comment\b|\baz\s+repos\s+pr\s+(create|set-vote|reviewers)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
 /** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
 export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
 const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
@@ -375,6 +430,11 @@ export function loadMemo(db: DB, sessionId: string): ThreadMemo | undefined {
   } catch { return undefined }
 }
 
+/** Start fresh: the chat's rolling resume memo (summary and todos) must not outlive the context it summarised. */
+export function forgetMemo(db: DB, sessionId: string): void {
+  db.prepare('DELETE FROM settings WHERE key=?').run(memoKey(sessionId))
+}
+
 export function saveMemo(db: DB, sessionId: string, m: ThreadMemo): void {
   kvSet(db, memoKey(sessionId), JSON.stringify(m))
 }
@@ -426,6 +486,7 @@ export function scheduleCheckin(ctx: Ctx, agentId: string, taskId: string, title
     name: `Check: ${title}`.slice(0, 80),
     prompt: `Background job "${title}" (task ${taskId}). Tell the owner only if the state changed, you need a decision, or you are blocked. One or two sentences: done, waiting on X, or failed because Y. If nothing changed, reply NO_REPLY.`,
     trigger: { kind: 'once', at: Date.now() + CHECKIN_MS },
+    internal: true,
   })
   kvSet(ctx.db, `checkin:${taskId}`, r.id)
   return r.id
@@ -438,15 +499,25 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
   try { ctx.scheduler.remove(id) } catch { /* already gone */ }
 }
 
-/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a taint-forced call on the owner's Mac or one that sends data out (taint on the Bot's own box or a notify is waived). Everything else is waived. */
-export type SkipFloor = 'send' | 'payment' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
+/** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a Bot overriding a session the owner is using, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Taint itself is waived. Everything else is waived. */
+/** Sources whose turns the owner is behind: their own messages and the results of work they started (a coding session or subagent finishing). Routines, heartbeats and Bot-to-Bot wakes stay unattended. One definition for every Skip check. */
+export const skipSource = (s?: string): boolean => s === 'user' || s === 'task'
+export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (forceOrReset(cmd)) return 'force-push'
   if (o.send || sendHit(name, cmd)) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
-  if (sens === 'payment' || sens === 'send') return sens // a prepared browser action carries its own sensitivity
+  if (sens === 'payment' || sens === 'send' || sens === 'override') return sens // override: a Bot stopping or joining a session the owner is using (the tool refuses unless a human approved). Browser takeover (the owner's tab, an upload, a preview) is waived: the sensitive-site takeover is refused outright by the browser plugin, not by a card // a prepared browser action carries its own sensitivity
   if (payHit(name, cmd)) return 'payment'
   return undefined
 }
+
+// Owner-text heuristic: a typed cancel-everything command (used by the agents, crew and steerplan plugins).
+/** The whole message is a cancel-everything command ("nvm cancel all tasks", "stop everything"); anything with more words ("cancel all my meetings") is not. */
+export const CANCEL_ALL = /^\s*(?:(?:nvm|nevermind|never mind|ok(?:ay)?|hey|please|just)[\s,.!-]+)*(?:cancel|stop|quit|kill|abort|halt)\s+(?:(?:them\s+)?all|everything)(?:\s+(?:of (?:it|that|them)|the (?:work|tasks?|workers?|jobs?)|(?:(?:background|running)\s+)?(?:tasks?|workers?|jobs?|work|agents)))?(?:[\s,.!-]+(?:please|now|right now|immediately))*\s*[.!]*\s*$/i
+
+/** Only the owner's own typed text counts: not a Bot's message, a wrapped payload or a hidden turn. */
+export const cancelAllTyped = (req: { text: string; from?: unknown; wrapAs?: string; hidden?: boolean }): boolean => !req.from && !req.wrapAs && !req.hidden && CANCEL_ALL.test(req.text)
+

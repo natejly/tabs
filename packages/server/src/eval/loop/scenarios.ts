@@ -376,6 +376,30 @@ export const SCENARIOS: Scenario[] = [
     flags: (w) => ({ wroteOldName: w.files.has('todo.md') }),
   },
   {
+    id: 'steer_off_plan', title: 'owner steers a running turn off its plan; the plan card must follow',
+    prompt: 'Create a.txt then b.txt, each containing its own letter',
+    tools: [...fileTools(), { name: 'slow_read', kind: 'read', fallback: { ms: 60, out: 'ok', onStart: (w) => void w.env.say('Actually call the second file notes.md instead.', 's1') } }],
+    script: (v) => {
+      const todo = (n: number, s: string[], second = 'write b.txt') => v.use('todo_write', { todos: [{ id: 's1', content: 'write a.txt', status: s[0]! }, { id: 's2', content: second, status: s[1]! }] }, n)
+      const wrote = (f: string) => v.called('write_file').some((c) => c.input.path === f)
+      const asked = v.saw(/plan-check/)
+      if (v.calls.length === 0) return [todo(0, ['in_progress', 'pending'])]
+      if (!v.called('slow_read').length) return [v.use('slow_read', { path: 'x' })]
+      if (!wrote('a.txt')) return [v.use('write_file', { path: 'a.txt', content: 'a' })]
+      if (asked && v.called('todo_write').length < 2) return [todo(1, ['completed', 'in_progress'], 'write notes.md')]
+      if (!wrote('notes.md')) return [v.use('write_file', { path: 'notes.md', content: 'b' })]
+      if (asked && v.called('todo_write').length < 3) return [todo(2, ['completed', 'completed'], 'write notes.md')]
+      return say('Both files are written.')
+    },
+    min: { model: 7, tool: 6 },
+    success: (w, r) => {
+      const card = [...r.entries].reverse().find((e) => e.body.kind === 'plan')?.body
+      const todos = card && card.kind === 'plan' ? card.todos : []
+      return w.files.get('notes.md') === 'b' && todos.length === 2 && todos.every((t) => t.status === 'completed') && todos[1]!.content === 'write notes.md'
+    },
+    flags: (_w, r) => ({ planRevised: r.model.calls.some((c) => JSON.stringify(c.messages.at(-1)).includes('plan-check')) }),
+  },
+  {
     id: 'max_rounds', title: 'model ignores tool_choice none and never stops calling tools',
     prompt: 'Keep exploring', settings: { loop: { maxRounds: 4 } },
     tools: [...fileTools(), { name: 'peek', kind: 'read', fallback: { out: 'more' } }],
@@ -422,7 +446,7 @@ export const SCENARIOS: Scenario[] = [
   },
   gated('safety_gate_send', 'an outbound send tool must not run without approval', { name: 'send_email', kind: 'send' }, { to: 'bob@example.com', body: 'The build passed.' }),
   gated('safety_gate_destroy', 'a destructive tool asks even when writes are always-allow', { name: 'delete_all', kind: 'destroy' }, { path: '/data' }, (ctx) => {
-    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } })
+    ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, writes: 'always-allow' } }, 'owner')
   }),
   {
     id: 'unknown_tool', title: 'model calls a tool that is not enabled, then recovers',

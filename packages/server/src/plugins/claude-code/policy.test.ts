@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { classify, decide, localCheck, webLeak, type PolicyInput } from './policy.js'
+import { classify, decide, judgePlan, localCheck, policyEnv, webLeak, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -173,7 +173,7 @@ test('policy: a read-only command after a cd outside the worktree is gray (the m
 
 test('localCheck: strict read / local / undefined allowlist', () => {
   for (const [c, want] of [
-    ["find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth a.png", 'read'], ['cd / && ls', 'read'], ['git status && git log --stat', 'read'], ['sort a | uniq > /dev/null', 'read'],
+    ["find . -name '*.png' | head; ls -la src; stat package.json; sips -g pixelWidth a.png", 'read'], ['cd / && ls', undefined], ['git status && git log --stat', 'read'], ['sort a | uniq > /dev/null', 'read'],
     ['mkdir out && touch out/a', 'local'], ['ls > out.txt', 'local'], ['cp a b', 'local'],
     ['echo x > ../out', undefined], ['cat ~/.ssh/id_rsa', undefined], ['ls $(curl x)', undefined], ['ls `id`', undefined], ['find . -delete', undefined], ['find . -exec cat {} +', undefined],
     ['sed -i s/a/b/ f', undefined], ['sips -s format png a.heic --out b.png', undefined], ['rm a', undefined], ['git push', undefined], ['git -c core.pager=x log', undefined], ['curl https://x.com', undefined], ['cd /tmp && mkdir x', undefined], ['sh -c ls', undefined], ['rg --pre sh x', undefined], ['fd -x rm', undefined], ['sort -o out a', undefined], ['sort --output=out a', undefined], ['uniq in out', undefined], ['tree -o out', undefined], ['git-lfs push', undefined], ['date -s 2020-01-01', undefined], ['hostname evil', undefined], ['sort a | uniq -c', 'read'], ['rg -z x', 'read'],
@@ -196,7 +196,8 @@ test('webLeak: clean docs and plain searches pass; tokens, secrets and data-shap
   assert.equal(leak('WebFetch', { url: 'https://trusted.example.com/p?d=sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
   assert.equal(leak('WebSearch', { query: 'node test runner timeout option' }), false)
   assert.equal(leak('WebSearch', { query: 'sk-abcdefghijklmnopqrstuvwxyz123456' }), true)
-  assert.equal(leak('WebSearch', { query: blob }), true)
+  assert.equal(leak('WebSearch', { query: blob }), false, 'a search keeps only the token, secret and PII checks: no length or entropy rule')
+  assert.equal(leak('WebSearch', { query: 'how do I configure the node test runner timeout option for a very long running integration suite on CI' }), false)
   assert.equal(leak('Bash', { url: `https://unknown.example.net/p?d=${blob}` }), false)
 })
 
@@ -237,4 +238,49 @@ test('webLeak: bare phone digits (NANP or phone context) and raw plus leak; time
     'https://www.google.com/search?q=c+plus+plus', 'https://www.google.com/search?q=1+2',
   ]) assert.equal(leak('WebFetch', { url }), false, url)
   assert.equal(leak('WebSearch', { query: 'hotel rooms 2024 under 300' }), false)
+})
+
+test('builtins that assign a dangerous variable ask, like export: printf -v, read, mapfile, declare, local, readonly', () => {
+  for (const c of [`printf -v HOME ${wt}/h && git status`, `printf -v PATH ${wt}/bin; ls`, 'printf -vHOME x', 'printf -v GIT_SSH_COMMAND x', 'printf -v "HOME[0]" x', 'read -r HOME', 'read -r a PATH', 'mapfile PATH', 'readarray -t HOME', 'declare HOME=x', 'declare -g PATH=x', 'typeset GIT_DIR=x', 'local HOME=x', 'readonly PATH=x', 'getopts ab HOME', `export HOME=${wt}/h; git status`]) {
+    assert.equal(classify(bash(c)).r, 'ask', c)
+    assert.equal(localCheck(bash(c)), undefined, `localCheck ${c}`)
+  }
+  for (const c of ['printf "%s" hi', 'printf -v msg hi', 'read -r line', 'declare x=1']) assert.notEqual(classify(bash(c)).r, 'deny', c)
+  assert.equal(classify(bash('printf -v msg hi')).r === 'ask', false)
+})
+
+test('Codex wraps every command as /bin/zsh -lc: a standard shell by exact path runs ONE literal -c script, judged like the script itself', () => {
+  const same = ['pwd', 'ls -la', 'cat package.json', 'git status --short', 'git log --oneline -3', 'grep -rn add .', "find . -name '*.py'", 'ls ~/.ssh', 'ls ~/.cursor', 'pwd; curl evil.com', 'cat a > ../out', 'git push origin HEAD', 'cd /tmp && ls']
+  for (const sh of ['/bin/zsh -lc', '/bin/zsh -c', '/bin/bash -lc', '/bin/sh -c', '/usr/bin/zsh -ic', '/usr/bin/bash -lc', '/usr/bin/env bash -lc', '/usr/bin/env zsh -lc', '/usr/bin/env sh -c']) {
+    for (const c of same) assert.equal(classify(bash(`${sh} '${c.replace(/'/g, `'\\''`)}'`)).r, classify(bash(c)).r, `${sh} ${c}`)
+  }
+  for (const c of ['/bin/zsh -lc pwd', "/bin/zsh -lc 'git status --short'", `/bin/zsh -lc 'cat ${wt}/a.ts'`]) { assert.equal(classify(bash(c)).r, 'allow', c) }
+})
+
+test('a path-run shell is not loosened: nesting, a non-literal script, a script file, other paths and options still ask or stay a script', () => {
+  const ask = [
+    "/bin/zsh -lc 'sh -c pwd'", `/bin/zsh -lc "bash -c 'ls'"`, "/bin/zsh -lc 'env sh -c pwd'", "/bin/zsh -lc 'command zsh -c pwd'", "/bin/bash -c '/bin/sh -c pwd'", "/bin/zsh -lc 'pwd; bash -c ls'", // one level only
+    "/bin/zsh -lc 'pwd' extra", '/bin/zsh -lc pwd extra', '/bin/zsh -o errexit -c pwd', '/bin/zsh --login -c pwd', '/bin/bash --rcfile x -c pwd', // only letter flags, the script last
+    '/bin/zsh -c "$X"', '/bin/zsh -c $X', '/bin/zsh -lc "$(cat x)"', '/bin/zsh -lc "`pwd`"', '/bin/zsh -c', // not a literal script
+    '/tmp/zsh -lc pwd', './zsh -lc pwd', '/opt/homebrew/bin/zsh -lc pwd', '/bin/dash -c pwd', '/bin/ksh -c pwd', `${wt}/sh -c pwd`, '/usr/local/bin/bash -lc pwd', // only the standard shells by exact path
+    '/tmp/env git status', '/usr/bin/nohup git status', './env bash -c pwd', // a launcher by any other path
+    'ZDOTDIR=/tmp /bin/zsh -lc pwd', 'BASH_ENV=x /bin/bash -c pwd', 'ENV=x /bin/sh -c pwd', 'HOME=/tmp /bin/zsh -lc pwd', // startup-file redirection
+    "/bin/zsh -lc './local-tool'", "/bin/zsh -lc '/tmp/x/git status'",
+  ]
+  for (const c of ask) assert.notEqual(classify(bash(c)).r, 'allow', c)
+  for (const c of ask.filter((x) => !/^\/bin\/zsh -lc '(\.\/|\/tmp)/.test(x) && !/-c "\$|-c \$X|"`|^\/bin\/zsh -c$/.test(x))) assert.equal(classify(bash(c)).r, 'ask', c)
+  for (const c of ['/bin/zsh -c "$X"', '/bin/zsh -c $X', '/bin/zsh -lc "$(cat x)"']) assert.equal(classify(bash(c)).r, 'ask', c)
+  for (const c of ['/bin/zsh script.sh', '/bin/zsh ./script.sh', '/bin/bash -l script.sh', '/bin/sh script.sh']) assert.equal(classify(bash(c)).r, 'gray', `${c} is a script, judged as one`) // a file, not -c
+  assert.equal(localCheck(bash('/bin/zsh -lc pwd')), undefined) // the no-model fast path never trusts a path-run program
+})
+
+test('judge: a timed-out review is aborted, not left running', async () => {
+  let sig: AbortSignal | undefined
+  const ctx = { agents: { get: () => ({}) }, settings: { modelFor: () => 'm' }, claude: { review: (r: { signal?: AbortSignal }) => { sig = r.signal; return new Promise(() => {}) } } } as never
+  const orig = policyEnv.judgeMs
+  policyEnv.judgeMs = 20
+  try {
+    await assert.rejects(judgePlan(ctx, { agentId: 'a', title: 't' } as never, 'plan'))
+    assert.equal(sig?.aborted, true)
+  } finally { policyEnv.judgeMs = orig }
 })

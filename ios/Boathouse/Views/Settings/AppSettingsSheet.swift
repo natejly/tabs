@@ -15,7 +15,7 @@ struct AppSettingsSheet: View {
             Form {
                 Section {
                     Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
-                } footer: { Text("Face ID or your passcode is asked each time Boathouse opens.") }
+                } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
 
                 Section {
                     NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
@@ -24,8 +24,6 @@ struct AppSettingsSheet: View {
                 }
 
                 AppearanceSection()
-
-                VoiceSettingsSection()
 
                 Section {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
@@ -40,7 +38,7 @@ struct AppSettingsSheet: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("Boathouse").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle("Tabs").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .onAppear { lock = state.lockEnabled }
             .confirmationDialog("Stop everything?", isPresented: $confirmStop, titleVisibility: .visible) {
@@ -55,51 +53,10 @@ struct AppSettingsSheet: View {
     }
 }
 
-/// Choose a voice and see which engine the Mac is using. The engine itself is changed on the Mac.
-struct VoiceSettingsSection: View {
-    @Environment(AppState.self) private var state
-    @State private var info: VoiceInfo?
-    @State private var picked = VoiceStore.picked
-    @State private var onDevice = VoiceStore.transcriber == .apple
-    @State private var ackMs: Int?
-
-    var body: some View {
-        Section {
-            Picker("Voice", selection: $picked) {
-                Text("System").tag("device:")
-                ForEach(VoiceStore.deviceVoices, id: \.identifier) { v in Text(v.name).tag("device:\(v.identifier)") }
-                if let voices = info?.openaiVoices, !voices.isEmpty {
-                    ForEach(voices, id: \.self) { v in Text(v).tag("openai:\(v)") }
-                }
-            }
-            Toggle("On-device transcription", isOn: $onDevice)
-            Picker("Quick acknowledgement", selection: $ackMs) {
-                ForEach(AutonomyModel.voiceAckChoices, id: \.ms) { Text($0.label).tag($0.ms) }
-            }.disabled(!state.canWrite)
-            // No Models page on the phone, so the hint has no button: the key is added on the Mac.
-            ForEach(LocalFallback.list(for: info).filter { $0.feature != .search }, id: \.title) { f in
-                Text(f.note + " Add an API key in Settings > Models on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
-            }
-        } header: { Text("Voice") } footer: {
-            Text("Call from the Action button: Settings > Action Button > Shortcut or Controls > Call Boathouse. You can add it to Control Center too.")
-        }
-        .onChange(of: picked) { _, v in VoiceStore.picked = v }
-        .onChange(of: onDevice) { _, v in VoiceStore.transcriber = v ? .apple : .live }
-        .onChange(of: ackMs) { old, v in
-            guard old != nil, let v else { return }
-            Task { await state.attempt { _ = try await state.api?.patchSettings(["voiceAckMs": .number(Double(v))]) } }
-        }
-        .task {
-            info = try? await state.api?.voiceInfo()
-            if let s = try? await state.api?.settings() { ackMs = AutonomyModel.nearestAck(Int(s["voiceAckMs"]?.numberValue ?? Double(AutonomyModel.voiceAckDefault))) }
-        }
-    }
-}
-
 /// Theme thumbnails and accent swatches; saved on this device and on the server, so the Mac follows.
 struct AppearanceSection: View {
     @Environment(AppState.self) private var state
-    @AppStorage(Appearance.themeKey) private var theme = ThemeSync.auto
+    @AppStorage(Appearance.themeKey) private var theme = ThemeSync.fallback
     @AppStorage(Appearance.accentKey) private var accent = "default"
     @AppStorage(PresencePref.key) private var presence = PresencePref.on
     @Environment(\.colorScheme) private var scheme
@@ -144,7 +101,7 @@ struct AppearanceSection: View {
     }
 }
 
-/// Mini window (sidebar + bubbles) in a theme's own palette and the chosen accent; Auto is split light / dark.
+/// Mini window (sidebar + bubbles) in a theme's own palette and the chosen accent.
 private struct ThemeThumb: View {
     let id: String
     let accent: String
@@ -161,10 +118,7 @@ private struct ThemeThumb: View {
     }
 
     var body: some View {
-        Group {
-            if let t = ThemeCatalog.theme(id) { window(t) }
-            else { window(ThemeCatalog.theme("light")!).overlay(window(ThemeCatalog.theme("dark")!).mask(HStack(spacing: 0) { Color.clear; Color.black })) }
-        }
+        window(ThemeCatalog.theme(id) ?? ThemeCatalog.theme("dark")!)
         .frame(height: 56).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
         .overlay(RoundedRectangle(cornerRadius: Theme.radiusLg).strokeBorder(Theme.border, lineWidth: 0.5))
     }

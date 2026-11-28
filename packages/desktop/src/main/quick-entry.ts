@@ -1,7 +1,7 @@
 import { app, BrowserWindow, globalShortcut, screen } from 'electron'
 import { join } from 'node:path'
-import { getVoice } from './local-settings'
-import { createQuickShortcut } from './voice'
+import { getQuickShortcut } from './local-settings'
+import { createQuickShortcut } from './shortcuts'
 import { clampQuickHeight } from '../renderer/src/lib/quickEntry'
 import { secureWindow, webPreferences } from './window'
 
@@ -25,7 +25,7 @@ export function createQuickEntry() {
       webPreferences: webPreferences(),
     })
     w.setAlwaysOnTop(true, 'floating')
-    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }) // without skip, Electron turns the whole app into a UIElement (no menu bar name, no Cmd+Tab)
     secureWindow(w, '#/quick')
     w.on('blur', () => { if (Date.now() - shownAt > BLUR_GRACE_MS) w.hide() })
     w.on('closed', () => { if (win === w) win = null })
@@ -61,7 +61,7 @@ export function createQuickEntry() {
     resize: (h: unknown) => { const n = clampQuickHeight(h); if (win && !win.isDestroyed() && n) win.setBounds({ ...win.getBounds(), width: W, height: n }) },
     toggle,
     /** Registers the stored shortcut at app start; a conflict leaves quick entry unbound until the owner picks another. */
-    start: () => { ensure(); return shortcut.register(getVoice().shortcut) },
+    start: () => { ensure(); return shortcut.register(getQuickShortcut()) },
     setShortcut: (accel: string) => shortcut.register(accel),
     /** Releases only this binding (index.ts calls unregisterAll at quit for the rest). */
     release: () => shortcut.release(),

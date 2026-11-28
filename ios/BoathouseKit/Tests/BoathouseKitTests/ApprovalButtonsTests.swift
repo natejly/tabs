@@ -83,3 +83,13 @@ final class ApprovalIntentTests: XCTestCase {
         XCTAssertFalse(l.contains("Emailed"))
     }
 }
+
+final class ApprovalSensitivityTests: XCTestCase {
+    func testFloorsAndWords() {
+        XCTAssertTrue(ApprovalSensitivity.isSensitive(surface: "host_shell", title: "Run", summary: "ls"))
+        XCTAssertTrue(ApprovalSensitivity.isSensitive(surface: "outbound", title: "x", summary: "y"))
+        XCTAssertTrue(ApprovalSensitivity.isSensitive(surface: "web", title: "Send the invoice?", summary: ""))
+        XCTAssertTrue(ApprovalSensitivity.isSensitive(surface: "web", title: "Fetch", summary: "delete old rows"))
+        XCTAssertFalse(ApprovalSensitivity.isSensitive(surface: "web", title: "Fetch page", summary: "Read example.com, resend nothing".replacingOccurrences(of: "resend", with: "see")))
+    }
+}

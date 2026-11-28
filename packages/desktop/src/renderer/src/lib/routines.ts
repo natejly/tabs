@@ -92,7 +92,44 @@ export function buildCron(freq: Frequency, time: string, dow = '1'): string {
   return freq === 'hourly' ? `${m} * * * *` : `${m} ${h} * * ${freq === 'daily' ? '*' : freq === 'weekdays' ? '1-5' : dow}`
 }
 
+/** Inverse of buildCron: the picker values for a cron the picker could have made, else null (the edit form then leaves the schedule alone). */
+export function parseCron(cron: string): { freq: Frequency; time: string; dow: string } | null {
+  const p = cron.trim().split(/\s+/)
+  if (p.length !== 5 || !/^\d+$/.test(p[0]!) || p[2] !== '*' || p[3] !== '*') return null
+  const [m, h, , , dow] = p as [string, string, string, string, string]
+  const two = (x: string) => x.padStart(2, '0')
+  if (h === '*') return dow === '*' ? { freq: 'hourly', time: `00:${two(m)}`, dow: '1' } : null
+  if (!/^\d+$/.test(h)) return null
+  const time = `${two(h)}:${two(m)}`
+  if (dow === '*') return { freq: 'daily', time, dow: '1' }
+  if (dow === '1-5') return { freq: 'weekdays', time, dow: '1' }
+  return /^[0-6]$/.test(dow) ? { freq: 'weekly', time, dow } : null
+}
+
 /** Plugin events the owner can pick: only plugins that declare triggers. */
 export function pluginEvents(plugins: PluginInfo[]): { value: string; label: string; keys: { value: string; label: string }[] }[] {
   return plugins.flatMap((p) => (p.triggers ?? []).map((t) => ({ value: `${p.id}|${t.event}`, label: `${t.label} (${p.name})`, keys: t.keyOptions ?? [] })))
+}
+
+/** A datetime-local value ("2026-11-22T09:00") for an epoch-ms time, in the owner's zone. */
+export const localInput = (ms: number): string => new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+
+export const PROMPT_MAX = 20_000
+/** Why Save is disabled on the Add routine dialog, in plain words, or null when it can go. */
+export function routineBlocker(o: { name: string; text: string; reminderMode: boolean; hasBot: boolean; onceAt?: number; now?: number }): string | null {
+  if (!o.hasBot) return 'Pick a Bot to save.'
+  if (!o.name.trim()) return 'Add a name to save.'
+  if (!o.text.trim()) return o.reminderMode ? 'Add the reminder message to save.' : 'Say what the Bot should do to save.'
+  if (!o.reminderMode && o.text.trim().length > PROMPT_MAX) return `The instructions are ${(o.text.trim().length - PROMPT_MAX).toLocaleString('en-US')} characters over the ${PROMPT_MAX.toLocaleString('en-US')} limit. Shorten them to save.`
+  if (o.onceAt !== undefined && !(o.onceAt > (o.now ?? Date.now()))) return 'Pick a time in the future to save.'
+  return null
+}
+
+/** What the Add routine dialog starts with: a field set, and a schedule only when the suggestion's cron is one the picker can show. */
+export interface RoutinePrefill { name: string; prompt: string; schedule?: { freq: Frequency; time: string; dow: string } }
+
+/** A routine suggestion's name, prompt and cron as dialog fields. A cron the picker cannot express (every 5 minutes) leaves the schedule at its default for the owner to pick. */
+export function suggestionPrefill(p: { name: string; prompt: string; cron: string }): RoutinePrefill {
+  const schedule = parseCron(p.cron)
+  return { name: p.name, prompt: p.prompt, ...(schedule ? { schedule } : {}) }
 }

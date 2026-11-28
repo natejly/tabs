@@ -16,10 +16,9 @@
       {
         "id": "b1",
         "name": "Quarterly Financial Reconciliation Assistant Number Seven",
-        "avatar": {
-          "color": "#6fa8dc",
-          "pattern": "stripes"
-        },
+        "shape": "hex",
+        "color": "#F4C64E",
+        "mood": "working",
         "state": "running",
         "phrase": "Comparing every line of the spreadsheet against last year",
         "startedAt": 1699996409000,
@@ -31,10 +30,9 @@
       {
         "id": "b2",
         "name": "Ada",
-        "avatar": {
-          "color": "#f08a7e",
-          "pattern": "chevron"
-        },
+        "shape": "flower",
+        "color": "#5DB4F6",
+        "mood": "waiting",
         "state": "needs",
         "phrase": "Send a very long email to the whole executive leadership team about the budget",
         "startedAt": null,

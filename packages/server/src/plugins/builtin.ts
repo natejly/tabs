@@ -3,21 +3,23 @@ import handoff from './handoff/index.js'
 import insight from './insight/index.js'
 import activity from './activity/index.js'
 import steerack from './steerack/index.js'
+import steerplan from './steerplan/index.js'
 import agents from './agents/index.js'
 import backup from './backup/index.js'
-import botintro from './botintro/index.js'
-import coding from './coding/index.js'
 import health from './health/index.js'
+import usage from './usage/index.js'
 import proactive from './proactive/index.js'
 import ctxtree from './ctxtree/index.js'
 import canvas from './canvas/index.js'
 import capture from './capture/index.js'
-import chromectl from './chromectl/index.js'
+import boathouseBrowser from './boathouse-browser/index.js'
 import chromeimport from './chromeimport/index.js'
 import claudeCode from './claude-code/index.js'
+import openCode from './opencode/index.js'
+import codexCli from './codex-cli/index.js'
+import acpEngine from './acp-engine/index.js'
+import cursorEngine from './cursor-engine/index.js'
 import claudePlan from './claude-plan/index.js'
-import cursor from './cursor/index.js'
-import codex from './codex/index.js'
 import code from './code/index.js'
 import computer from './computer/index.js'
 import core from './core/index.js'
@@ -49,8 +51,11 @@ import secrets from './secrets/index.js'
 import vault from './vault/index.js'
 import selfimprove from './selfimprove/index.js'
 import recovery from './recovery/index.js'
-import deck from './deck/index.js'
-import voice from './voice/index.js'
+import python from './python/index.js'
+import botthreads from './botthreads/index.js'
+import chatprefs from './chatprefs/index.js'
+import missions from './missions/index.js'
+import transcription from './transcription/index.js'
 import web from './web/index.js'
 import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
@@ -60,14 +65,14 @@ import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, voice, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, crew, ctxpanel, chromeimport, claudeCode, cursor, codex, briefings, capture, chromectl, backup, botintro, coding, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, deck, claudePlan]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, openCode, codexCli, cursorEngine, acpEngine, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, python, botthreads, chatprefs, missions, usage]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
 
 /** Which provider each slot uses until the owner picks another (`Settings.capabilities`, Bot override). */
 export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
-  sandbox: 'docker', browser: 'box', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
+  sandbox: 'docker', browser: 'host', memory: 'optmem', search: 'model', transcriber: 'openai', notify: 'ntfy',
   'credential-store': 'file', retrieval: 'openai', 'local-runtime': 'openai-compat', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
 

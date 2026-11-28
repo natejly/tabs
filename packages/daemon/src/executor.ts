@@ -4,6 +4,8 @@ import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
+import { sharedCua, type Cua } from './cua.js'
+import { plan as desktopPlan, READ_OPS, runFrame } from './desktop.js'
 import { createImsg, type Imsg } from './imsg.js'
 import { writeAtomic } from './state.js'
 import { dataRoot } from './settings.js'
@@ -21,15 +23,16 @@ export interface ExecutorOpts {
   deny?: DenyCtx // injectable home/data root for tests
   imsg?: Imsg // injectable for tests
   chrome?: Chrome // injectable for tests
+  cua?: Cua // injectable for tests: the real one launches the helper app
   undoRoot?: string // before-images of overwritten files; default <data root>/undo
 }
-export const HALTED = 'Boathouse is stopped on this computer'
+export const HALTED = 'Tabs is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
-const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', imsg: 'read-messages' } as const satisfies Record<string, LocalAction>
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
 type Plain = Exclude<RequestFrame, { type: 'cancel' | 'chrome_origins' | 'chrome_cookies' }>
-const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : ACTION[f.type])
+const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : f.type === 'desktop' && READ_OPS.has(f.op) ? 'read-desktop' : ACTION[f.type])
 const DEFAULT_TIMEOUT_SEC = 120
 const MAX_TIMEOUT_SEC = 3600
 
@@ -37,6 +40,7 @@ export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
   const audit: AuditFn = o.audit ?? (() => {})
   const imsg = o.imsg ?? createImsg()
+  const cua = o.cua ?? sharedCua()
   const chrome = o.chrome ?? createChrome()
   const bytes = new Map<string, number>()
   const undo = createUndo(o.undoRoot ?? join(dataRoot(), 'undo'))
@@ -101,6 +105,15 @@ export function createExecutor(o: ExecutorOpts) {
       if (r.timedOut) send({ type: 'client', requestId: id, stream: 'stderr', chunk: `Command timed out after ${t}s\n` })
       send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
       return
+    }
+    if (f.type === 'desktop') {
+      const p = desktopPlan(f)
+      if ('error' in p) return refuse(id, p.error)
+      const ctl = new AbortController()
+      inflight.set(id, () => ctl.abort())
+      const r = await runFrame(f, p.argv, cua, ctl.signal)
+      audit({ ev: 'desktop', requestId: id, op: f.op, ok: r.ok, mode: r.helper?.mode, bytes: r.ok ? Buffer.byteLength(r.stdout) : 0 }) // counts only: never output
+      return send({ type: 'desktop', requestId: id, ...r })
     }
     if (f.type === 'imsg') {
       // A send must carry the server's hold id (`ref`): the frame is only ever produced by the server's outbox sweep.
@@ -171,7 +184,7 @@ export function createExecutor(o: ExecutorOpts) {
         ev: 'frame', type: f.type, requestId: f.requestId,
         ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
         ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
-        ...(f.type === 'imsg' && { op: f.op }),
+        ...((f.type === 'imsg' || f.type === 'desktop') && { op: f.op }),
         ...(f.type === 'chrome_cookies' && { origins: f.origins }), // site names only; the cookies themselves are never audited
         ...('path' in f && { path: f.path }),
         ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),

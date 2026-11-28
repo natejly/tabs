@@ -49,15 +49,14 @@ const webFetch = (id: string): Block[] =>
 
 test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH validation, not-connected index', async () => {
   await withCtx([[text('hi')]], async ({ ctx, claude, main }) => {
-    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'files', 'favicon', 'code', 'google', 'notify', 'voice', 'claude-code', 'chromectl', 'ownerprofile', 'selfimprove', 'recovery']) // new Bots get defaultEnabled plugins
+    assert.deepEqual(main.plugins, [...LEGACY_PLUGINS.slice(0, 2), 'retrieval', ...LEGACY_PLUGINS.slice(2), 'genui', 'files', 'favicon', 'code', 'google', 'notify', 'claude-code', 'opencode', 'codex-cli', 'cursor-engine', 'acp-engine', 'boathouse-browser', 'ownerprofile', 'selfimprove', 'recovery', 'python']) // new Bots get defaultEnabled plugins
     const cat = ctx.plugins.catalog(main)
     const state = (id: string) => cat.find((p) => p.id === id)?.state
-    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'voice', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'cursor', 'codex', 'briefings', 'capture', 'chromectl', 'backup', 'botintro', 'coding', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'handoff', 'insight', 'selfimprove', 'recovery', 'deck', 'claude-plan', 'fakebox'])
+    assert.deepEqual(cat.map((p) => p.id), ['core', 'memory', 'optmem', 'retrieval', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas', 'genui', 'files', 'favicon', 'code', 'google', 'chatgpt', 'imessage', 'notify', 'mcp', 'packages', 'transcription', 'providers', 'local', 'vault', 'onboarding', 'secrets', 'devices', 'meetings', 'activity', 'steerack', 'steerplan', 'crew', 'ctxpanel', 'chromeimport', 'claude-code', 'opencode', 'codex-cli', 'cursor-engine', 'acp-engine', 'briefings', 'capture', 'boathouse-browser', 'backup', 'health', 'proactive', 'ownerprofile', 'ctxtree', 'ambition', 'handoff', 'insight', 'selfimprove', 'recovery', 'claude-plan', 'python', 'botthreads', 'chatprefs', 'missions', 'usage', 'fakebox'])
     assert.equal(state('core'), 'enabled')
     assert.equal(state('computer'), 'enabled')
     assert.equal(state('code'), 'enabled')
     assert.equal(state('google'), 'needs_connection')
-    assert.equal(state('voice'), 'needs_connection')
     assert.ok(cat.find((p) => p.id === 'core')!.tools.includes('todo_write'))
     assert.ok(cat.every((p) => p.description.length <= 100))
 
@@ -67,7 +66,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
     const folded = ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'botintro', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', 'botthreads', 'chatprefs', 'missions', 'steerplan', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
@@ -169,7 +168,7 @@ test('strict: at most 20 strict tools, only on non-deferred client tools', async
     const strictOf = (i: number) => (claude.calls[i].tools as (ToolParam & { strict?: boolean; defer_loading?: boolean })[]).filter((t) => t.strict)
     assert.ok(strictOf(0).length > 0 && strictOf(0).length <= 20)
     assert.ok(strictOf(0).every((t) => !t.defer_loading))
-    ctx.settings.put({ loop: { toolSearch: 'off' } }) // everything eager: still capped
+    ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner') // everything eager: still capped
     await run(ctx, main.id, 'm2', 'y')
     assert.equal(strictOf(1).length, 20)
   })
@@ -188,12 +187,12 @@ test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch s
     await run(ctx, main.id, 'm2', 'y')
     assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.settings.put({ loop: { toolSearch: 'native' } })
+    ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner')
     await run(ctx, main.id, 'm3', 'z')
     assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
-    ctx.settings.put({ loop: { toolSearch: 'off' } })
+    ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner')
     await run(ctx, main.id, 'm4', 'w')
     assert.ok(!claude.calls[3].tools.some((t) => 'defer_loading' in t))
   })
@@ -211,7 +210,7 @@ test('L4: client-side helpers: withoutToolSearch strips search + defer_loading; 
 
 test('L4/L8: loop settings flow into each request', async () => {
   await withCtx([[text('a')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { contextEditing: false, compaction: false, thinkingDisplay: 'omitted' } })
+    ctx.settings.put({ loop: { contextEditing: false, compaction: false, thinkingDisplay: 'omitted' } }, 'owner')
     await run(ctx, main.id, 'm1', 'x')
     assert.equal(claude.calls[0].contextEditing, false)
     assert.equal(claude.calls[0].compaction, false)
@@ -233,7 +232,7 @@ test('L3: long results spill to a 0600 file; the model gets head+tail and output
     [text('ok')],
   ]
   await withCtx(script, async ({ ctx, claude, main, }) => {
-    ctx.settings.put({ loop: { spillChars: 300 } })
+    ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
     await run(ctx, main.id, 'm1', 'go')
     const second = JSON.stringify(claude.calls[1].messages)
     assert.match(second, /\[full output: \d+ chars, id [0-9a-f-]{36}; read more with output_read/)
@@ -291,7 +290,7 @@ test('L3: output_read query leaves the turn tainted by an untrusted source, same
         ],
       })
       ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
-      ctx.settings.put({ loop: { spillChars: 300 } })
+      ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
       await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
       await waitFor(() => entries(ctx, main.id, 'approval').length === 1)
       assert.ok(ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'), JSON.stringify(how))
@@ -322,7 +321,7 @@ for (const src of ['read_big', 'plain_big'] as const)
           ],
         })
         ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:reader'], approvalModes: { outbound: 'always-allow' } })
-        ctx.settings.put({ loop: { spillChars: 300 } })
+        ctx.settings.put({ loop: { spillChars: 300 } }, 'owner')
         await run(ctx, main.id, 'm1', 'read')
         assert.ok(!ctx.audit.list({ limit: 100 }).some((a) => a.kind === 'taint_forced_approval'))
         ctx.agents.fresh(main.id) // a clean chat: nothing from turn 1 carries by itself
@@ -336,7 +335,7 @@ for (const src of ['read_big', 'plain_big'] as const)
 
 // ---- L5 plan / L6 final step ----
 
-test('L5: todo_write updates one plan entry in place per turn', async () => {
+test('L5: todo_write updates one plan entry in place per turn, and a later turn updates a still-open plan', async () => {
   const todos = (...s: string[]) => ({ todos: s.map((status, i) => ({ content: `step ${i + 1}`, status })) })
   const script: Script = [
     [toolUse('p1', 'todo_write', todos('in_progress', 'pending', 'pending'))],
@@ -355,7 +354,10 @@ test('L5: todo_write updates one plan entry in place per turn', async () => {
     assert.ok(b.kind === 'plan' && b.todos[0].status === 'completed' && b.todos[1].status === 'in_progress')
     assert.equal(b.kind === 'plan' && b.todos.length, 3)
     await run(ctx, main.id, 'm2', 'another')
-    assert.equal(entries(ctx, main.id, 'plan').length, 2) // a new turn gets its own card
+    // #935: the plan was still open (a step in progress), so turn 2's todo_write updates that card instead of adding a second; a finished plan gets its own card (steerplan.dock.test)
+    const after = entries(ctx, main.id, 'plan')
+    assert.equal(after.length, 1)
+    assert.ok(after[0].body.kind === 'plan' && after[0].body.todos.length === 1) // the old 3-step list was replaced by turn 2's single step
     const bad = toolOut(ctx, main.id, 'p1')!
     assert.equal(bad.status, 'done')
   })
@@ -400,7 +402,7 @@ test('L5: todo_write stores the dependency graph, cascade, and retry', async () 
 
 test('L6: the last allowed round is sent with tool_choice none and a summary note', async () => {
   await withCtx([[toolUse('t1', 'memory_recall', { regex: 'a' })], [text('Summary: did a, b is left.')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { maxRounds: 2 } })
+    ctx.settings.put({ loop: { maxRounds: 2 } }, 'owner')
     await run(ctx, main.id, 'm1', 'go')
     assert.equal(claude.calls[0].toolChoice, undefined)
     assert.equal(claude.calls[1].toolChoice, 'none')
@@ -568,8 +570,10 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
   const script: Script = [
     [toolUse('k1', 'skill', { name: 'weekly-report' }), toolUse('k2', 'skill_file', { name: 'weekly-report', path: 'references/tpl.md' }), toolUse('k3', 'skill_file', { name: 'weekly-report', path: '../../server.json' })],
     [text('ok')],
+    [text('ok')], // a turn ending on the failed k3 gets one "do not end on a failure" retry
     [toolUse('k4', 'skill', { name: 'weekly-report' })],
     [text('blocked')],
+    [text('blocked')], // the same retry after the failed k4
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
     const src = fs.mkdtempSync(path.join(os.tmpdir(), 'skills-src-'))
@@ -602,7 +606,7 @@ test('K: install, spec validation, hash pinning (mismatch disables), index in pe
     assert.equal(out('k4').status, 'error')
     assert.match(out('k4').output ?? '', /changed since the owner installed it/)
     assert.equal(ctx.skills.get('weekly-report')!.status, 'changed')
-    assert.doesNotMatch((claude.calls[2].system[1] as { text: string }).text, /weekly-report/) // dropped from the index
+    assert.doesNotMatch((claude.calls[3].system[1] as { text: string }).text, /weekly-report/) // dropped from the index
     // owner reviews and re-pins
     assert.equal(ctx.skills.acceptChanges('weekly-report').status, 'ok')
     assert.ok(ctx.skills.verified('weekly-report'))
@@ -645,7 +649,7 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
   const script: Script = [
     [toolUse('a1', 'suggest', { kind: 'agent', name: 'Chef', instructions: 'You cook.', reason: 'You asked about recipes' })],
     [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', 'MAIN'], reason: 'Plan meals together' })],
-    [toolUse('i1', 'suggest', { kind: 'integration', pluginId: 'google', reason: 'Email would help' }), toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
+    [toolUse('d1', 'suggest', { kind: 'agent', name: 'chef', instructions: 'dup', reason: 'again' })],
     [text('proposed')],
     [text('after notices')],
   ]
@@ -657,6 +661,8 @@ test('S: suggest creates a card; accept creates a Bot and a group chat (new:<nam
     // patch the real member id into the scripted input
     script[1] = [toolUse('g1', 'suggest', { kind: 'crew', name: 'Kitchen', memberIds: ['new:Chef', main.id], reason: 'Plan meals together' })]
     await run(ctx, main.id, 'm1', 'I want to cook more')
+    // an app that needs connecting is offered as a Connect card by the tool (see connect.test.ts); the suggestion path stays for direct callers
+    ctx.suggestions.create({ agent: main, tAgentId: main.id, tSessionId: main.currentSessionId, mSessionId: 'x' }, { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' as const }, { kind: 'integration', pluginId: 'google' }, 'Email would help')
     const cards = entries(ctx, main.id, 'suggestion')
     // agent + group chat (travels with its agent card, not counted) + integration => 3 cards; the duplicate agent is rejected
     assert.equal(cards.length, 3)
@@ -746,7 +752,7 @@ test('S: dismiss is silent; a skill proposal installs and enables on accept; rou
 test('S3: suggestions from a routine turn outside active hours are held', async () => {
   await withCtx([[toolUse('s1', 'suggest', { kind: 'integration', pluginId: 'imessage', reason: 'r' })], [text('NO_REPLY')]], async ({ ctx, main }) => {
     ctx.agents.update(main.id, { proactivity: { heartbeat: { enabled: false, everyMinutes: 120 }, activeHours: { start: '00:00', end: '00:01' }, digestTime: null } })
-    ctx.settings.put({ timezone: 'UTC' })
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'r1', text: 'routine fire', initiator: 'routine', why: 'Routine "x" ran' })
     await ctx.loop.idle(main.id)
     const card = entries(ctx, main.id, 'suggestion')[0]?.body as { proactive?: { source: string }; held?: boolean } | undefined
@@ -787,6 +793,7 @@ test('L9: task background returns immediately and notifies on completion; unknow
     [toolUse('k1', 'task', { description: 'bg', prompt: 'work', background: true }), toolUse('k2', 'task', { description: 'bad', prompt: 'w', agent: 'nope' })],
     [text('child result')],
     [text('started')],
+    [text('started')], // the failed bad-agent call earns one "do not end on a failure" retry
     [text('got the result')],
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
@@ -874,19 +881,19 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
     assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 4)
     assert.equal(d.subagentMaxRounds, 30)
-    const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } })
+    const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } }, 'owner')
     assert.equal(next.loop.maxRounds, 10)
     assert.equal(next.loop.spillChars, 25_000)
-    assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }))
-    assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }))
-    assert.throws(() => ctx.settings.put({ loop: { nope: 1 } }))
+    assert.throws(() => ctx.settings.put({ loop: { maxRounds: 0 } }, 'owner'))
+    assert.throws(() => ctx.settings.put({ loop: { toolSearch: 'sometimes' } }, 'owner'))
+    assert.throws(() => ctx.settings.put({ loop: { nope: 1 } }, 'owner'))
   })
 })
 
 test('Settings: a full Settings object (incl. read-only halted) round-trips; halted is ignored', async () => {
   await withCtx([], async ({ ctx }) => {
     ctx.settings.setHalted(true)
-    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false })
+    const next = ctx.settings.put({ ...ctx.settings.get(), theme: 'light', halted: false }, 'owner')
     assert.equal(next.theme, 'light')
     assert.equal(ctx.settings.get().halted, true) // only setHalted changes it
   })
@@ -897,14 +904,14 @@ test('profile: stored globalInstructions read as the profile; old key still acce
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { maxRounds: 7, globalInstructions: 'Old text' } }))
     assert.equal(ctx.settings.get().loop.profile, 'Old text')
     assert.equal(ctx.settings.get().loop.maxRounds, 7)
-    ctx.settings.put({ loop: { globalInstructions: 'Via old client' } })
+    ctx.settings.put({ loop: { globalInstructions: 'Via old client' } }, 'owner')
     assert.equal(ctx.settings.get().loop.profile, 'Via old client')
-    ctx.settings.put({ loop: { profile: 'New' } })
+    ctx.settings.put({ loop: { profile: 'New' } }, 'owner')
     assert.equal(ctx.settings.get().loop.profile, 'New')
     // an oversized pre-cap value survives a full-settings PUT unchanged, but cannot be replaced by another oversized one
     kvSet(ctx.db, 'settings', JSON.stringify({ loop: { globalInstructions: 'z'.repeat(5000) } }))
-    assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }).loop.profile.length, 5000)
-    assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }))
+    assert.equal(ctx.settings.put({ loop: ctx.settings.get().loop }, 'owner').loop.profile.length, 5000)
+    assert.throws(() => ctx.settings.put({ loop: { profile: 'q'.repeat(2001) } }, 'owner'))
   })
 })
 
@@ -925,12 +932,12 @@ test('strict tool schemas set additionalProperties:false on every object node', 
   })
 })
 
-test('main Bot: default name Boathouse; Grok/Stroke/aboathouse migrate, custom names kept', async () => {
+test('main Bot: default name Tabby; Grok/Stroke/aboathouse migrate, custom names kept', async () => {
   await withCtx([], async ({ ctx, main }) => {
-    assert.equal(main.name, 'Boathouse')
+    assert.equal(main.name, 'Tabby')
     for (const n of ['Grok', 'Stroke', 'aboathouse']) {
       ctx.agents.update(main.id, { name: n })
-      assert.equal(ctx.agents.ensureMain().name, 'Boathouse')
+      assert.equal(ctx.agents.ensureMain().name, 'Tabby')
     }
     ctx.agents.update(main.id, { name: 'Zed' })
     assert.equal(ctx.agents.ensureMain().name, 'Zed')

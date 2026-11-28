@@ -72,7 +72,7 @@ public enum WidgetCards {
 
     /// Widget types with a phone-built card (kept so they look exactly as before). Any other type uses the server's `card` when it carries one.
     public static let custom: Set<String> = ["google.event", "google.agenda", "google.tasks", "google.email", "google.thread", "google.draft", "computer.newfiles",
-                                             "computer.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.pick_repo"]
+                                             "computer.delivered", "files.delivered", "botintro.offer", "botintro.summary", "claude-code.session", "ambition.plan", "claude-code.allow_repo"]
     /// Custom card first, then the server-built card, then the switch's default (never blank, never a crash on a bad card).
     public static func resolve(type: String, data: JSONValue?, state: String?, fallback: String, card: JSONValue?) -> WidgetCardModel? {
         if !custom.contains(type), let m = WidgetCardModel(card: card) { return m }
@@ -140,11 +140,15 @@ public enum WidgetCards {
             m.rows = files.enumerated().map { i, f in .init(id: s(f["path"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: f["size"]?.numberValue.map(size)) }
             if active { m.actions = [.init(label: "Deliver all", action: "deliverAll", primary: true), .init(label: "Dismiss", action: "dismiss")] }
             return m
-        case "computer.delivered":
+        case "computer.delivered", "files.delivered": // the old type stays in stored transcripts
             let files = d?["files"]?.arrayValue ?? []
             var m = WidgetCardModel(title: "Delivered", chip: "\(files.count) file\(files.count == 1 ? "" : "s")")
-            m.lines = [s(d?["note"])].compactMap { $0 }
-            m.rows = files.enumerated().map { i, f in .init(id: s(f["id"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: f["size"]?.numberValue.map(size)) }
+            m.lines = [s(d?["note"]), files.count > 5 ? "+\(files.count - 5) more" : nil].compactMap { $0 } // a run can write 25; the phone lists the first few
+            m.rows = files.prefix(5).enumerated().map { i, f in
+                let v = f["version"]?.numberValue.flatMap { $0 > 1 ? "v\(Int($0))" : nil }
+                let detail = [v, f["size"]?.numberValue.map(size)].compactMap { $0 }.joined(separator: " · ")
+                return .init(id: s(f["id"]) ?? "\(i)", title: s(f["name"]) ?? "File", detail: detail.isEmpty ? nil : detail)
+            }
             return m
         case "botintro.offer":
             var m = WidgetCardModel(title: s(d?["title"]) ?? "Introduce yourself", lines: [s(d?["body"])].compactMap { $0 })
@@ -159,10 +163,7 @@ public enum WidgetCards {
             }
             return m
         case "claude-code.session":
-            var m = WidgetCardModel(title: s(d?["title"]) ?? "Coding", chip: s(d?["state"])?.capitalized)
-            m.lines = [[s(d?["repo"]), s(d?["branch"])].compactMap { $0 }.joined(separator: " · "), s(d?["step"]) ?? ""].filter { !$0.isEmpty }
-            if active, d?["live"]?.boolValue == true || s(d?["state"]) == "queued" { m.actions = [.init(label: "Stop", action: "stop")] } // no session page on the phone, so no Open
-            return m
+            return CodeCard.model(d)
         case "ambition.plan":
             let verdicts = ["pass": "Verified", "fail": "Failed", "unverified": "Not verified"]
             var m = WidgetCardModel(title: "Plan", chip: s(d?["verdict"]).flatMap { verdicts[$0] })
@@ -170,17 +171,13 @@ public enum WidgetCards {
             let why = s(d?["verdict"]) == "pass" ? nil : s(d?["reason"])
             m.lines = [("Goal", s(d?["altitude"])), ("Approach", s(d?["depth"])), ("Borrowed from", s(d?["range"])), ("Check", s(d?["verify"])), ("Evidence", s(d?["evidence"])), ("Why", why), ("Checked by", s(d?["judge"]).map { judges[$0] ?? $0 })].compactMap { l, v in v.map { "\(l): \($0)" } }
             return m
-        case "claude-code.pick_repo":
+        case "claude-code.allow_repo":
             let brief = d?["brief"]
-            var m = WidgetCardModel(title: "Choose repo", chip: d?["result"] != nil ? "Started" : nil)
+            var m = WidgetCardModel(title: s(d?["question"]) ?? "Allow this folder?", chip: nil)
             m.lines = [s(brief?["title"]) ?? s(brief?["prompt"]).map { String($0.split(separator: "\n").first ?? "") }].compactMap { $0 }
+            if let sh = s(d?["shown"]) { m.lines.insert(sh, at: 0) }
             if let r = s(d?["result"]?["repo"]) { m.lines.append("Started in \(r)") }
-            if active {
-                m.actions = (d?["choices"]?.arrayValue ?? []).compactMap { c in
-                    guard let p = s(c["path"]) else { return nil }
-                    return .init(label: s(c["label"]) ?? p, action: "pick", input: ["path": .string(p)])
-                }
-            }
+            if active { m.actions = [.init(label: "Allow", action: "allow", input: [:]), .init(label: "Not now", action: "decline", input: [:])] }
             return m
         default:
             // Unknown or Mac-only types (onboarding, meetings): a readable card from title/body, else the fallback text.
@@ -207,5 +204,126 @@ extension BoathouseAPI {
     /// Widget action with typed input (booleans for task toggles).
     public func widgetAction(_ entryId: String, action: String, json: [String: JSONValue]) async throws {
         let _: JSONValue = try await call("POST", "/api/widgets/\(entryId)/action", body: WidgetJSONActionBody(action: action, input: json.isEmpty ? nil : json))
+    }
+}
+
+/// The `claude-code.session` card: one living card per coding task, for its CURRENT phase only. Mirrors the desktop's `cardModel`
+/// (plugins/claude-code/cardModel.ts): the same seven state words, measured facts labelled apart from the worker's own summary, ONE primary action.
+/// The phone is read-only apart from Approve/Deny, Stop and Resume; Diff, Log, Refresh, Discard, Answer and the steer box are desktop-only.
+public enum CodeCard {
+    /// One vocabulary for the chip, the same words as the desktop card.
+    public static let vocab: [String: String] = ["running": "Running", "needs_you": "Needs you", "ready": "Ready for review", "no_changes": "Finished without changes",
+                                                 "failed": "Failed", "stopped": "Stopped", "done": "Done"]
+
+    static func s(_ v: JSONValue?) -> String? { v?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
+    static func n(_ k: Double, _ one: String) -> String { "\(Int(k)) \(one)\(Int(k) == 1 ? "" : "s")" }
+
+    /// The stored phase; a card written before phases existed gets one from its state and facts (same rule as `phaseOfCard`).
+    public static func phase(_ d: JSONValue?) -> String {
+        if let p = s(d?["phase"]), vocab[p] != nil { return p }
+        if let st = s(d?["pr"]?["state"]), st != "open" { return "done" }
+        switch s(d?["state"]) ?? "" {
+        case "failed": return "failed"
+        case "stopped": return "stopped"
+        case "waiting": return "needs_you"
+        case "queued", "running": return "running"
+        default: break
+        }
+        if d?["live"]?.boolValue == true { return "running" }
+        let ahead = d?["commitsAhead"]?.numberValue
+        let files = d?["filesCount"]?.numberValue ?? 0
+        return (ahead ?? 0) > 0 || d?["dirty"]?.boolValue == true || (ahead == nil && files > 0) ? "ready" : "no_changes"
+    }
+
+    /// "3 commits · 5 files · +120 −14 · pushed": what the server measured with git; nil when nothing was measured.
+    public static func facts(_ d: JSONValue?) -> String? {
+        var p: [String] = []
+        if let c = d?["commitsAhead"]?.numberValue { p.append(n(c, "commit")) }
+        if let f = d?["filesChanged"]?.numberValue { p.append(n(f, "file")); p.append("+\(Int(d?["insertions"]?.numberValue ?? 0)) −\(Int(d?["deletions"]?.numberValue ?? 0))") }
+        if let pushed = d?["pushed"]?.boolValue { p.append(pushed ? "pushed" : "not pushed") }
+        if d?["dirty"]?.boolValue == true { p.append("uncommitted changes") }
+        return p.isEmpty ? nil : p.joined(separator: " · ")
+    }
+
+    /// The worker's claim as plain text: markdown marks removed, cut at a word near `max`.
+    public static func excerpt(_ message: String?, max: Int = 600) -> String? {
+        var t = (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if t.isEmpty { return nil }
+        for (pattern, with) in [("```[a-zA-Z]*\\n?", ""), ("!?\\[([^\\]]*)\\]\\([^)]*\\)", "$1"), ("(?m)^[ \\t]{0,3}#{1,6}[ \\t]+", ""), ("(?m)^[ \\t]*[-*][ \\t]+", "• "), ("(\\*\\*|__|`)", ""), ("[ \\t]+", " "), ("\\n{3,}", "\n\n")] {
+            t = t.replacingOccurrences(of: pattern, with: with, options: .regularExpression)
+        }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count > max else { return t }
+        let cut = String(t.prefix(max))
+        let head = cut.lastIndex(of: " ").map { cut.distance(from: cut.startIndex, to: $0) > Int(Double(max) * 0.6) ? String(cut[..<$0]) : cut } ?? cut
+        return head.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    /// At most 240 characters and 4 lines, not cut by the server, printable ASCII plus tab and newline: the rule the Mac card and the server's approve action use too.
+    static func wholeCommandShown(detail: String?, cut: Bool, toolName: String? = nil) -> Bool {
+        // A session-start ask (mcp__<engine>__start_session) is Boathouse's own wording, not a command.
+        if let t = toolName, t.range(of: #"^mcp__[\w-]+__start_session$"#, options: .regularExpression) != nil { return true }
+        let d = detail ?? ""
+        return !cut && d.count <= 240 && d.split(separator: "\n", omittingEmptySubsequences: false).count <= 4
+            && d.unicodeScalars.allSatisfy { $0.value == 9 || $0.value == 10 || (0x20...0x7E).contains($0.value) }
+    }
+
+    static func lines(_ v: String?, _ k: Int) -> String? {
+        let l = (v ?? "").split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.prefix(k)
+        return l.isEmpty ? nil : l.joined(separator: "\n")
+    }
+
+    public static func model(_ d: JSONValue?) -> WidgetCardModel {
+        let ph = phase(d)
+        let b = s(d?["branch"])
+        let repo = s(d?["repo"])
+        var m = WidgetCardModel(title: s(d?["title"]) ?? "Coding", chip: vocab[ph])
+        m.lines = [[repo, b].compactMap { $0 }.joined(separator: " · ")].filter { !$0.isEmpty }
+        let pr = d?["pr"]
+        switch ph {
+        case "running":
+            if let st = s(d?["step"]) { m.lines.append(st) }
+            if d?["live"]?.boolValue == true || s(d?["state"]) == "queued" { m.actions = [.init(label: "Stop", action: "stop")] }
+        case "needs_you":
+            let w = d?["waiting"]
+            m.lines.append(lines(s(w?["title"]), 1) ?? "It is waiting for you")
+            let isApproval = s(w?["kind"]) == "approval" && s(w?["approvalId"]) != nil
+            // Approve is offered only when the whole command is on the card (same rule as the Mac and the server).
+            let cmd = s(w?["command"]) ?? s(w?["detail"]) // the raw command; `detail` adds derived lines (where it runs, Steps:)
+            let whole = !isApproval || wholeCommandShown(detail: cmd, cut: w?["detailCut"]?.boolValue == true, toolName: s(w?["toolName"]))
+            if let det = lines(cmd, whole ? 4 : 2) { m.lines.append(det) }
+            if isApproval {
+                if whole { m.actions = [.init(label: "Approve", action: "approve", primary: true), .init(label: "Deny", action: "deny")] }
+                else {
+                    m.lines.append("This command is long or has characters that could hide something. Open the session on your Mac to read all of it before approving.")
+                    m.actions = [.init(label: "Deny", action: "deny")]
+                }
+            } else { m.lines.append("Answer it on your Mac.") }
+        case "ready":
+            if let f = facts(d) { m.lines.append("Measured: \(f)") }
+            if let num = pr?["number"]?.numberValue, let url = WidgetCardModel.Action.open(s(pr?["url"]))?.url {
+                let checks = s(pr?["checks"]).flatMap { $0 == "none" ? nil : " · checks \($0)" } ?? ""
+                m.lines.append("PR #\(Int(num)) · \(s(pr?["state"]) ?? "open")\(pr?["draft"]?.boolValue == true ? " · draft" : "")\(checks)")
+                m.actions = [.init(label: "Open PR", action: "", primary: true, url: url)]
+            } else {
+                m.lines.append(s(d?["prNote"]) ?? (s(d?["reviewOn"]) == "branch" ? "Pushed to \(b ?? "its branch"). No pull request was opened." : "No remote: work is on branch \(b ?? "its branch") only."))
+            }
+            if let sum = excerpt(s(d?["message"])) { m.lines.append("Worker's summary: \(sum)") }
+        case "no_changes":
+            if let sum = excerpt(s(d?["message"])) { m.lines.append("Worker's summary: \(sum)") }
+        case "failed":
+            if let e = s(d?["error"]) { m.lines.append(String(e.prefix(300))) }
+            m.actions = [.init(label: "Resume", action: "resume", primary: true)]
+        case "stopped":
+            m.actions = [.init(label: "Resume", action: "resume", primary: true)]
+        default: // done
+            let num = pr?["number"]?.numberValue.map { Int($0) }
+            switch s(pr?["state"]) {
+            case "merged"?: m.lines.append("PR #\(num ?? 0) merged")
+            case "closed"?: m.lines.append("PR #\(num ?? 0) closed")
+            default: m.lines.append(d?["mergedLocally"]?.boolValue == true ? "Merged locally" : d?["discarded"]?.boolValue == true ? "Discarded" : "Finished")
+            }
+        }
+        return m
     }
 }

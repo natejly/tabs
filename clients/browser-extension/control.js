@@ -59,7 +59,7 @@ async function connect() {
     sock.onopen = () => {
       if (ws !== sock) return sock.close();
       backoff = 1000;
-      send(sock, { type: 'hello', token, granted });
+      send(sock, { type: 'hello', token, granted, browsing: true }); // browsing: push me what each Bot is doing (older servers ignore it)
       send(sock, { type: 'state', stopped });
       ping = setInterval(() => send(sock, { type: 'ping' }), 20000); // keeps the service worker alive
       chrome.storage.local.remove('lastClose');
@@ -106,6 +106,7 @@ function ask(type, extra) {
 
 async function onServer(sock, m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return;
+  if (m.type === 'browsing' && !m.cmd) { setBrowsing(m.bots); return; }
   if (!m.cmd) { // a reply to one of our requests
     const w = waiting.get(m.id);
     if (w) { waiting.delete(m.id); m.ok ? w.resolve(m.result) : w.reject(new Error(bhRedact(m.error))); }
@@ -122,6 +123,13 @@ async function onServer(sock, m) {
   } catch (e) {
     send(sock, { id: m.id, ok: false, error: bhRedact(e.message) });
   }
+}
+
+// ---- what each Bot is doing in Chrome (server frame -> session storage -> the side panel) ----
+let browsing = {};
+function setBrowsing(bots) {
+  browsing = bhCleanBrowsing(bots); // text is data: bounded, closed set of states
+  chrome.storage.session?.set({ browsing }).catch(() => {}); // the panel listens to storage.onChanged; web pages cannot write session storage
 }
 
 // ---- stop / resume ----
@@ -145,8 +153,16 @@ async function groupTabs() {
   return (await Promise.all(groups.map((g) => chrome.tabs.query({ groupId: g.id })))).flat();
 }
 
+// "not allowed yet" must stay: the server's isEnvError matches it to stop retries.
+const INACTIVE = `Chrome control is not allowed yet: Chrome's debugger access is inactive, so click, type, scroll and screenshot can't run, though reading pages still works. Ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel (or reload the extension); don't retry.`;
+// The server only fails fast on granted === false, and we report granted just at hello/onAdded, so tell it when an API turns out absent.
+function inactive() {
+  if (granted !== false) { granted = false; send(ws, { type: 'state', stopped, granted }); }
+  return new Error(INACTIVE);
+}
+
 async function addToGroup(tabId) {
-  if (!chrome.tabGroups) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!chrome.tabGroups) throw inactive();
   const { windowId } = await chrome.tabs.get(tabId);
   const [g] = await chrome.tabGroups.query({ title: GROUP, windowId }); // this tab's own window: a groupId from another window would move the tab there
   const id = await chrome.tabs.group(g ? { tabIds: [tabId], groupId: g.id } : { tabIds: [tabId], createProperties: { windowId } });
@@ -494,7 +510,10 @@ function detachAll() {
 // `noDebugger` marks the failures where click and scroll may fall back to a page script.
 const noDebugger = (e) => Object.assign(new Error(`Chrome's debugger is not attached to this tab (${oneLine(e.message, 100)}). Close DevTools on it, or ask the owner to turn "Let Boathouse use Chrome" off and on in the Boathouse side panel.`), { noDebugger: true });
 async function cdp(tabId, method, params) {
-  if (!(await isEnabled()) || !(await hasControl())) throw new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  const off = () => new Error('Chrome control is not allowed yet. Turn it on in the Boathouse side panel.');
+  if (!(await isEnabled())) throw off();
+  if (!chrome.debugger) throw inactive(); // enabled and permitted, but the API is absent in this worker
+  if (!(await hasControl())) throw off();
   if (!attached.has(tabId)) {
     try { await chrome.debugger.attach({ tabId }, '1.3'); } catch (e) { if (!/already attached/i.test(e.message)) throw noDebugger(e); }
     attached.add(tabId);
@@ -746,7 +765,7 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
       const { serverUrl = LOCAL, token = '' } = await store(['serverUrl', 'token']);
       await restoreCurrent();
       const { lastClose = null } = await store('lastClose');
-      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
+      return { enabled: controlEnabled, granted: await chrome.permissions.contains(BH_CTL_PERMS), connected, lastClose, browsing, stopped, controlling: connected && !stopped && (attached.size > 0 || Date.now() - lastCmd < 5000), hasToken: !!token, current, local: isLocal(serverUrl), sites: connected ? await ask('sites:get') : [] };
     }
     if (msg.type === 'control:pair') { repaired = false; return pair(); }
     if (msg.type === 'control:pair-panel') return pair(true);
@@ -761,6 +780,12 @@ function controlMessage(msg) { // msg and sender are already vetted by bhCheckMe
     }
     if (msg.type === 'control:unoffer') { offers.delete(msg.tabId); return 'ok'; }
     if (msg.type === 'control:stop') { await setStopped(!!msg.on); return 'ok'; }
+    if (msg.type === 'control:takeover') { // you take the wheel (or hand it back): the server holds that Bot's Chrome calls meanwhile
+      const r = await ask('takeover:set', { agentId: msg.agentId, on: msg.on });
+      browsing = bhCleanBrowsing({ ...browsing, [msg.agentId]: { ...browsing[msg.agentId], held: r.held === true } });
+      chrome.storage.session?.set({ browsing }).catch(() => {});
+      return r;
+    }
     throw new Error('unknown control message');
   })();
 }

@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { boxOf, expect, test, type Box } from '../fixtures'
-import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
 const call = (env: Env, method: string, path: string, body?: unknown) =>
@@ -97,44 +96,6 @@ test.describe('waiting approval card is never hidden behind the composer', () =>
     await page.locator('.transcript').evaluate((el) => { el.scrollTop = 0 })
     await leaveAndBack(page, 'Bot 09', 'Bot 08')
     await expectClear(page, card, 'tall card reopened after scrolling up')
-  })
-
-  test('Inbox "Open" lands on that card, and the row names its Bot and offers Allow for this chat', async ({ page, env }) => {
-    await resize(env, 1100, 640)
-    const card = await waitingCard(page, env, 'Bot 10')
-    await openBot(page, 'Bot 08')
-    await page.getByRole('button', { name: /^Inbox/ }).click()
-    const row = page.locator('.inbox-row').filter({ has: page.getByRole('button', { name: 'Allow for this chat' }) })
-    await expect(row.locator('.item-title')).toContainText('Bot 10:')
-    await row.getByRole('button', { name: 'Open', exact: true }).click()
-    await expect(card).toBeVisible()
-    await expectClear(page, card, 'Inbox Open')
-  })
-
-  test('Inbox: Deny all hides under a Bot filter, shows without one, and two clicks clear the rows', async ({ page, env }) => {
-    await waitingCard(page, env, 'Bot 11')
-    await page.getByRole('button', { name: /^Inbox/ }).click()
-    const needs = page.getByRole('region', { name: 'Needs you' })
-    await expect(needs.locator('.inbox-row')).not.toHaveCount(0)
-    await page.getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 11' })
-    await expect(needs.getByRole('button', { name: /^Deny all/ })).toHaveCount(0)
-    await page.getByLabel('Bot', { exact: true }).selectOption({ label: 'All Bots' })
-    await needs.getByRole('button', { name: 'Deny all', exact: true }).click()
-    await needs.getByRole('button', { name: 'Deny all waiting?' }).click()
-    await expect(needs.getByRole('button', { name: /^Deny all/ })).toHaveCount(0, { timeout: 10_000 })
-    await expect(needs.getByRole('button', { name: /^Approve$/ })).toHaveCount(0)
-    expect(await call(env, 'GET', '/api/approvals')).toEqual([])
-  })
-
-  test('Autonomy shows the count and a link, no Approve/Deny; Open Inbox lands on Inbox', async ({ page, env }) => {
-    await waitingCard(page, env, 'Bot 12')
-    await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await openSettingsPage(page, 'Autonomy')
-    const sec = page.getByRole('region', { name: 'Needs your OK' })
-    await expect(sec).toContainText('waiting in Inbox')
-    await expect(sec.getByRole('button', { name: /^(Approve|Deny)/ })).toHaveCount(0)
-    await sec.getByRole('button', { name: 'Open Inbox' }).click()
-    await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible()
   })
 
   test('⋯ menu: hidden until opened; Esc and ⌘↵ never decide while it is open; Esc on the closed card denies', async ({ page, env }) => {

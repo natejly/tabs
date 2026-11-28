@@ -8,8 +8,10 @@ public enum VoiceMode: String, Sendable { case off, listening, speaking, call, d
 public struct CrewMember: Equatable, Identifiable, Sendable {
   public var id: String
   public var name: String
+  /// The Crewmate: shape, rim/eye color (#rrggbb) and mood. Old senders omit them; decoding then falls back to a lavender squircle and the mood of `state`.
+  public var shape: MateShape
   public var color: String
-  public var pattern: String
+  public var mood: MateMood
   public var state: CrewState
   public var phrase: String
   public var startedAt: Double?
@@ -18,20 +20,45 @@ public struct CrewMember: Equatable, Identifiable, Sendable {
   public var approvalId: String?
   public var approvals: Int
 
-  public init(id: String, name: String, color: String = "#6fa8dc", pattern: String = "solid", state: CrewState, phrase: String, startedAt: Double? = nil, endedAt: Double? = nil, workers: Int = 0, approvalId: String? = nil, approvals: Int = 0) {
-    self.id = id; self.name = name; self.color = color; self.pattern = pattern; self.state = state; self.phrase = phrase
+  public static let defaultColor = "#8E8CF8"
+
+  /// The mood a state shows.
+  public static func mood(of s: CrewState) -> MateMood {
+    switch s {
+    case .running: return .working
+    case .needs: return .waiting
+    case .error: return .error
+    case .done: return .done
+    }
+  }
+
+  public init(id: String, name: String, shape: MateShape = .squircle, color: String = CrewMember.defaultColor, mood: MateMood? = nil, state: CrewState, phrase: String, startedAt: Double? = nil, endedAt: Double? = nil, workers: Int = 0, approvalId: String? = nil, approvals: Int = 0) {
+    self.id = id; self.name = name; self.shape = shape; self.color = color; self.mood = mood ?? CrewMember.mood(of: state); self.state = state; self.phrase = phrase
     self.startedAt = startedAt; self.endedAt = endedAt; self.workers = workers; self.approvalId = approvalId; self.approvals = approvals
   }
 }
+
+/// Where a call is. `ended` holds the notch for a moment after hang-up. Old senders omit it (the call is then listening or speaking by `mode`).
+public enum CallPhase: String, Sendable { case listening, thinking, speaking, ended }
 
 public struct VoiceInfo: Equatable, Sendable {
   public var mode: VoiceMode = .off
   public var muted = false
   public var level: Double?
   public var partial: String?
-  public init(mode: VoiceMode = .off, muted: Bool = false, level: Double? = nil, partial: String? = nil) {
+  /// Call fields, all optional: the talking Bot's name and Crewmate, the phase, what it is saying (<= 80 chars) and when the call began (ms).
+  public var phase: CallPhase?
+  public var name: String?
+  public var shape: MateShape?
+  public var color: String?
+  public var caption: String?
+  public var startedAt: Double?
+  public init(mode: VoiceMode = .off, muted: Bool = false, level: Double? = nil, partial: String? = nil, phase: CallPhase? = nil, name: String? = nil, shape: MateShape? = nil, color: String? = nil, caption: String? = nil, startedAt: Double? = nil) {
     self.mode = mode; self.muted = muted; self.level = level; self.partial = partial
+    self.phase = phase; self.name = name; self.shape = shape; self.color = color; self.caption = caption; self.startedAt = startedAt
   }
+  /// A call from a sender that named its Bot: the notch draws that Bot's Crewmate.
+  public var showsMate: Bool { (mode == .call || mode == .speaking) && shape != nil && color != nil }
   /// wake-armed alone is ambient: it never shows the pill.
   public var shows: Bool { mode != .off && mode != .wakeArmed }
 }
@@ -114,6 +141,13 @@ public enum Wire {
     if let m = o["muted"] { guard let b = m as? Bool, !(m is NSNull) else { return nil }; v.muted = b }
     if let l = o["level"] { guard let n = num(l), n >= 0, n <= 1 else { return nil }; v.level = n }
     if let p = o["partial"] { guard let t = p as? String, !t.isEmpty, t.count <= 80, !hasControl(t) else { return nil }; v.partial = t }
+    if let c = o["caption"] { guard let t = c as? String, !t.isEmpty, t.count <= 80, !hasControl(t) else { return nil }; v.caption = t }
+    if let n = o["name"] { guard let t = text(n, 60) else { return nil }; v.name = t }
+    if let c = o["color"] { guard let h = c as? String, isHex(h) else { return nil }; v.color = h }
+    if let t = o["startedAt"] { guard let at = optTime(t) else { return nil }; v.startedAt = at.value }
+    // An unknown phase or shape (a newer sender) takes the default instead of dropping the state.
+    v.phase = (o["phase"] as? String).flatMap(CallPhase.init(rawValue:))
+    v.shape = (o["shape"] as? String).flatMap(MateShape.init(rawValue:))
     return v
   }
 
@@ -126,17 +160,21 @@ public enum Wire {
     guard let id = o["id"] as? String, id.count <= 128, !id.isEmpty, id.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_:.-".contains($0)) }),
           let name = text(o["name"], 60), let phrase = text(o["phrase"], 80),
           let state = (o["state"] as? String).flatMap(CrewState.init(rawValue:)),
-          let av = o["avatar"] as? [String: Any], let color = av["color"] as? String, isHex(color), let pattern = av["pattern"] as? String, pattern.count <= 16, pattern.allSatisfy(\.isLetter),
           let started = optTime(o["startedAt"]), let ended = optTime(o["endedAt"]),
           let workers = int(o["workers"]), workers >= 0, workers <= 1_000_000,
           let approvals = int(o["approvals"]), approvals >= 0, approvals <= 1_000_000 else { return nil }
+    // Crewmate fields are optional: a missing one takes its default, a present-but-malformed color drops the member. An unknown shape or mood (a newer sender) takes the default.
+    var color = CrewMember.defaultColor
+    if let c = o["color"] ?? (o["avatar"] as? [String: Any])?["color"] { guard let c = c as? String, isHex(c) else { return nil }; color = c }
+    let shape = (o["shape"] as? String).flatMap(MateShape.init(rawValue:)) ?? .squircle
+    let mood = (o["mood"] as? String).flatMap(MateMood.init(rawValue:)) ?? CrewMember.mood(of: state)
     var card: String?
     if !(o["approvalId"] is NSNull), o["approvalId"] != nil {
       guard let c = o["approvalId"] as? String, c.count <= 128, !c.isEmpty, c.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_:-".contains($0)) }), approvals > 0 else { return nil }
       card = c
     }
     if state == .needs && approvals == 0 { return nil }
-    return CrewMember(id: id, name: name, color: color, pattern: pattern, state: state, phrase: phrase, startedAt: started.value, endedAt: ended.value, workers: workers, approvalId: card, approvals: approvals)
+    return CrewMember(id: id, name: name, shape: shape, color: color, mood: mood, state: state, phrase: phrase, startedAt: started.value, endedAt: ended.value, workers: workers, approvalId: card, approvals: approvals)
   }
 
   // MARK: helpers

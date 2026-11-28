@@ -4,17 +4,20 @@ export const PLAN_NOTICE = 'Using your API key, ChatGPT plan limit reached'
 export const PLAN_STOPPED = 'ChatGPT plan limit reached. Turn on "When my ChatGPT plan runs out, use my API key" in Settings → Models, or sign in again.'
 export const PLAN_NO_KEY = (until: number): string => `ChatGPT plan limit reached. Add an OpenAI API key in Settings → Models to keep going, or wait until it resets (around ${new Date(until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}).`
 export const PLAN_SIGNED_OUT = 'Your ChatGPT sign-in expired. Sign in again in Settings → Models, or turn on "When my ChatGPT plan runs out, use my API key".'
-export const PLAN_ONLY_STOPPED = 'ChatGPT plan only is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
+export const PLAN_ONLY_STOPPED = '"Never use my API key while signed in" is on, and the plan can no longer serve this message. Turn it off in Settings → Models to use your API key, or sign in again.'
 export const SKIPPED: Record<'image' | 'not_on_plan', string> = {
-  image: 'This message has an image, so it was billed to your OpenAI API key.',
+  image: 'Your ChatGPT plan could not take an image in this chat, so it was billed to your OpenAI API key.',
   not_on_plan: 'This model is not on your ChatGPT plan, so it was billed to your OpenAI API key.',
 }
-export const IMAGE_NEEDS_KEY = 'This request includes an image, so it needs an OpenAI API key. Add one in Settings → Models.'
+export const IMAGE_REJECTED = 'Your ChatGPT plan could not take an image in this chat. Try a smaller or different image, or add an OpenAI API key in Settings → Models.'
 
-/** A plan stop is a sentence the owner can read. Raw provider text stays off it. */
+/** An owner-readable stop: describeApiError shows `message` with `code`. Raw provider text stays off it. `config` = a missing key. */
 export class PlanStop extends Error {
-  readonly code = 'plan_limit'
-  constructor(message = PLAN_STOPPED) { super(message); this.name = 'PlanStop' }
+  constructor(message = PLAN_STOPPED, readonly code: string = 'plan_limit') { super(message); this.name = 'PlanStop' }
+}
+/** The plan took the request but refused an image (4xx). The loop treats it like any unreadable image: drop the images and retry. */
+export class PlanImageRejected extends PlanStop {
+  constructor() { super(IMAGE_REJECTED, 'image_rejected') }
 }
 
 export interface PlanSource {
@@ -55,7 +58,7 @@ const told = new Set<string>()
  * Bearer for one OpenAI Responses text call.
  * (1) plan token when this model is on the plan (2) API key only if the owner turned the fallback on, after a dead token or a plan limit
  * (3) otherwise stop (4) never picks a local model.
- * Images never use the plan token: `images` means the NEWEST turn has one. `run(token, viaPlan)` lets the caller strip older images when the plan pays.
+ * Images take the same path as text. `images` (some message has one) only matters when the plan refuses with a 4xx: then the key if allowed, else PlanImageRejected.
  */
 export async function payFor<T>(o: {
   modelId: string
@@ -74,20 +77,19 @@ export async function payFor<T>(o: {
     told.add(k)
     try { o.plan!.note(o.agentId, text) } catch { /* the call already went out */ }
   }
-  const useKey = async (why: 'image' | 'not_on_plan' | 'no_plan' | 'plan_signed_out'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
+  const useKey = async (why: 'not_on_plan' | 'no_plan' | 'plan_signed_out'): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
     let reason: PayReason = why
-    if (o.plan && (why === 'image' || why === 'not_on_plan')) {
+    if (o.plan && why === 'not_on_plan') {
       const t = await o.plan.token(false)
       if (!t.token && !t.failed) reason = 'plan_signed_out'
       else if (o.plan.planOnly()) throw new PlanStop(PLAN_ONLY_STOPPED)
     }
     const k = key()
-    if (!k) throw new Error(o.images ? IMAGE_NEEDS_KEY : o.noKey)
+    if (!k) throw new PlanStop(o.noKey, 'config')
     const value = await o.run(k, false)
-    if (reason === 'image' || reason === 'not_on_plan') { tell(reason, SKIPPED[reason]); return { value, billing: 'api_key', reason, notice: SKIPPED[reason] } }
+    if (reason === 'not_on_plan') { tell(reason, SKIPPED[reason]); return { value, billing: 'api_key', reason, notice: SKIPPED[reason] } }
     return { value, billing: 'api_key', reason }
   }
-  if (o.images) return useKey('image')
   if (!o.plan) return useKey('no_plan')
   if (!(await o.plan.serves(o.modelId))) return useKey('not_on_plan')
 
@@ -101,6 +103,18 @@ export async function payFor<T>(o: {
     throw new PlanStop(o.plan!.planOnly() ? PLAN_ONLY_STOPPED : reason === 'plan_signed_out' ? PLAN_SIGNED_OUT : PLAN_STOPPED)
   }
 
+  // A non-auth, non-limit 4xx on a request with images: the plan refused the picture. Key if allowed, else a readable stop.
+  const imageRejected = async (e: unknown): Promise<{ value: T; billing: 'api_key'; reason: PayReason; notice?: string }> => {
+    const st = statusOf(e)
+    if (!o.images || st === undefined || st < 400 || st >= 500 || isAuthReject(e) || isPlanLimit(e)) throw e
+    if (!o.plan!.planOnly() && o.plan!.allowFallback() && key()) {
+      const value = await o.run(key()!, false)
+      tell('image', SKIPPED.image)
+      return { value, billing: 'api_key', reason: 'image', notice: SKIPPED.image }
+    }
+    throw new PlanImageRejected()
+  }
+
   if (Date.now() < planOutUntil) return fallback('plan_limit')
   const first = await o.plan.token(false)
   if (first.failed) return fallback('plan_signed_out')
@@ -109,13 +123,13 @@ export async function payFor<T>(o: {
   try {
     return { value: await o.run(first.token, true), billing: 'subscription' }
   } catch (e) {
-    if (!isAuthReject(e) && !isPlanLimit(e)) throw e
+    if (!isAuthReject(e) && !isPlanLimit(e)) return imageRejected(e)
     if (isAuthReject(e)) {
       why = 'plan_signed_out'
       const second = await o.plan.token(true)
       if (!second.failed && second.token) {
         try { return { value: await o.run(second.token, true), billing: 'subscription' } } catch (e2) {
-          if (!isAuthReject(e2) && !isPlanLimit(e2)) throw e2
+          if (!isAuthReject(e2) && !isPlanLimit(e2)) return imageRejected(e2)
           if (isAuthReject(e2)) await o.plan.needsSignIn()
           else { why = 'plan_limit'; planOutUntil = Date.now() + resetMs(e2) }
         }

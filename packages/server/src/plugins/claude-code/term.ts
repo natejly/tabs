@@ -90,10 +90,19 @@ export function termRead(ctx: Ctx, id: string, after: number): { text: string; n
   return { text, next: after + text.length, reset: false, source }
 }
 
+const SHIPS_NOTE = /^(?:Ships as a branch only|Not pushed: |Will go up as a pull request)/
+/** What a tool call was about as one readable line: its command, path or pattern, else the raw JSON. */
+export function inputLine(input: unknown): string {
+  const o = input && typeof input === 'object' ? input as Record<string, unknown> : undefined
+  const k = o && ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description'].find((x) => typeof o[x] === 'string' && o[x])
+  return (k ? String(o![k]).split('\n')[0]! : JSON.stringify(input ?? '')).slice(0, 200)
+}
+
 /** One event as terminal text. Status rows are not output. */
 export function codeEventText(e: Pick<CodeEvent, 'kind'> & { text?: string; name?: string; input?: unknown; tail?: string }): string {
+  if (e.kind === 'note' && SHIPS_NOTE.test(e.text ?? '')) return '' // bookkeeping about pushing, not output
   if (e.kind === 'text' || e.kind === 'note') return e.text ? (e.text.endsWith('\n') ? e.text : `${e.text}\n`) : ''
-  if (e.kind === 'tool_use') return `\x1b[2m${e.name ?? 'tool'}\x1b[0m ${JSON.stringify(e.input ?? '').slice(0, 200)}\r\n`
+  if (e.kind === 'tool_use') return `\x1b[2m${e.name ?? 'tool'}\x1b[0m ${inputLine(e.input)}\r\n`
   if (e.kind === 'tool_result') return e.tail ? (e.tail.endsWith('\n') ? e.tail : `${e.tail}\n`) : ''
   return ''
 }
@@ -196,7 +205,7 @@ export function spawnNodePty(cmd: string, args: string[], cwd: string, cols = 12
   }
 }
 
-/** tmux argv wrapper: `env -i` + the given vars, never secrets (argv is visible in `ps`). Tmux fallback relies on cursor-agent login. */
+/** tmux argv wrapper: `env -i` + the given vars, never secrets (argv is visible in `ps`). Tmux fallback relies on the CLI's own login. */
 export function tmuxEnvCmd(cmd: string, args: string[], env: Record<string, string | undefined>): [string, string[]] {
   const pairs = Object.entries(env).flatMap(([k, v]) => (v === undefined || SECRET_ENV_NAME.test(k) ? [] : [`${k}=${v}`]))
   return ['env', ['-i', ...pairs, cmd, ...args]]
@@ -287,6 +296,8 @@ export interface TermEntry {
   /** Present only when the CLI runs in a real pty; headless sessions are watch-only. */
   write?(data: string): void
   resize?(cols: number, rows: number): void
+  /** Optional veto on typing (a read-only view). Missing = the owner may always type; the routes are owner-only, so phones and other devices watch. Co-input: nothing holds the session. */
+  canWrite?(): boolean
   /** Scrollback for a session that never wrote a buffer. */
   seed?(): string
 }

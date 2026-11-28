@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
-import { createDecipheriv, createHash, pbkdf2Sync } from 'node:crypto'
 import { chmod, copyFile, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { isPublicSuffix, registrableDomain, type ChromeCookie, type ChromeOrigin, type ChromeProfile } from '@boathouse/protocol'
+import { decryptValue, deriveKey, PROFILE_RE, WIN_EPOCH_S } from '@boathouse/protocol/chromecrypto'
 
 /**
  * The only code that touches Chrome's cookie database and the macOS Keychain. Nothing here is written anywhere: the key and every
@@ -13,9 +13,7 @@ export const MAX_ORIGINS = 50
 export const MAX_COOKIES = 5_000
 export const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 export const KEYCHAIN_DENIED = 'Keychain access was denied.'
-const WIN_EPOCH_S = 11_644_473_600
 const TMP_PREFIX = 'boathouse-chrome-'
-const PROFILE_RE = /^(Default|Profile \d{1,3})$/
 
 export class ChromeRefused extends Error {}
 
@@ -65,22 +63,7 @@ export const hostMatches = (hostKey: string, site: string): boolean => {
   return h === site || h.endsWith(`.${site}`)
 }
 
-/** Chrome's cookie encryption on macOS: PBKDF2-SHA1 of the Keychain password, AES-128-CBC with a 16-space IV, `v10` prefix. */
-export const deriveKey = (password: string): Buffer => pbkdf2Sync(password, 'saltysalt', 1003, 16, 'sha1')
-
-/** The plaintext, or undefined when it cannot be read (v11/unknown prefix, bad padding, host hash mismatch). */
-export function decryptValue(key: Buffer, enc: Buffer, hostKey: string, dbVersion: number): string | undefined {
-  if (enc.length < 3 + 16 || enc.subarray(0, 3).toString('latin1') !== 'v10') return undefined
-  try {
-    const d = createDecipheriv('aes-128-cbc', key, Buffer.alloc(16, 0x20))
-    let plain = Buffer.concat([d.update(enc.subarray(3)), d.final()])
-    if (dbVersion >= 24) {
-      if (plain.length < 32 || !plain.subarray(0, 32).equals(createHash('sha256').update(hostKey).digest())) return undefined
-      plain = plain.subarray(32)
-    }
-    return plain.toString('utf8')
-  } catch { return undefined }
-}
+export { deriveKey, decryptValue }
 
 const SAMESITE: Record<number, ChromeCookie['sameSite']> = { 0: 'None', 1: 'Lax', 2: 'Strict' }
 const num = (v: unknown): number => Number(v) || 0

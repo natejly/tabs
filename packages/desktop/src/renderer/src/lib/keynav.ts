@@ -55,7 +55,7 @@ export function regionKey(e: KeyLike, mac: boolean, ctx: RegionCtx, modal = fals
 
 export type Action =
   | 'scroll-up' | 'scroll-down' | 'page-up' | 'page-down' | 'turn-prev' | 'turn-next' | 'list-next' | 'list-prev' | 'open' | 'back'
-  | 'cheatsheet' | 'search' | 'focus-composer' | 'toggle-sidebar' | 'files' | 'new-note' | 'agent-prev' | 'agent-next' | 'mru-next' | 'mru-prev'
+  | 'cheatsheet' | 'focus-composer' | 'focus-approval' | 'hide-rail' | 'files' | 'new-note' | 'agent-prev' | 'agent-next'
   | `section:${number}`
 
 /**
@@ -67,14 +67,14 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
   const cmd = mac ? e.metaKey : e.ctrlKey
   const wrong = mac ? e.ctrlKey : e.metaKey // the other platform's modifier: ours never mixes with it
   if (modal) return null
-  // Ctrl-Tab cycles recent agents on every platform, typing or not.
-  if (k === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) return e.shiftKey ? 'mru-prev' : 'mru-next'
   if (cmd) {
-    if (wrong || inEditor(e)) return null
+    if (wrong) return null
+    if (k === '\\' && !e.altKey && !e.shiftKey) return 'hide-rail' // ⌘\ hides the sidebar; no editor binds it, so it works while typing
+    if (inEditor(e)) return null
     if (e.altKey) return e.shiftKey ? null : k === 'ArrowUp' ? 'agent-prev' : k === 'ArrowDown' ? 'agent-next' : null
     const l = k.toLowerCase()
-    if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : null
-    return l === 'f' ? 'search' : l === 'l' ? 'focus-composer' : l === 'b' ? 'toggle-sidebar' : null
+    if (e.shiftKey) return l === 'e' ? 'files' : l === 'n' ? 'new-note' : l === 'a' ? 'focus-approval' : null
+    return l === 'l' ? 'focus-composer' : l === 'b' ? 'hide-rail' : null // ⌘B too: the editors above and the message-body box (it handles ⌘B first, defaultPrevented) keep bold
   }
   // Ctrl-<digit> jumps to a section on the Mac (off the Mac Ctrl-<digit> already picks an agent).
   if (mac && e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && /^[1-9]$/.test(k)) return `section:${Number(k)}`
@@ -98,12 +98,6 @@ export function keyAction(e: KeyLike, mac: boolean, modal: boolean): Action | nu
 
 /** The Ctrl-<digit> section, 0-based (or null). */
 export const sectionIndex = (a: Action | null): number | null => (a?.startsWith('section:') ? Number(a.slice(8)) - 1 : null)
-
-/** Recently selected ids, newest first. */
-export const pushMru = (list: string[], id: string, max = 20): string[] => [id, ...list.filter((x) => x !== id)].slice(0, max)
-
-/** Next position while Ctrl is held: walks the frozen MRU snapshot (0 = current), wrapping. */
-export const cycleIndex = (idx: number, len: number, dir: 1 | -1): number => (len ? (idx + dir + len) % len : 0)
 
 /** Neighbour of `cur` in `ids`, wrapping (the first id when `cur` is unknown). */
 export function stepId(ids: string[], cur: string | null, dir: 1 | -1): string | undefined {

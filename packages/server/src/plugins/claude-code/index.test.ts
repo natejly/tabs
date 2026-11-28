@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { newRec, setup } from './fakesdk.js'
 import { addWorktree } from './git.js'
-import plugin from './index.js'
+import plugin, { ORCHESTRATE } from './index.js'
 import { sessions } from './store.js'
 
 const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
@@ -32,16 +32,18 @@ test('deleting a Bot prunes its sessions\' clean worktree and merged branch, and
   } finally { fs.rmSync(repo, { recursive: true, force: true }); cleanup() }
 })
 
-test('context tells a Bot whose finished sessions cannot wake it not to promise a report, and stays silent otherwise', () => {
-  const claude = Object.assign(new FakeClaude([]), { runsUnattended: (m: string, s: string) => !(m.startsWith('claude-cli:') && s !== 'user') })
-  const { ctx, cleanup } = makeCtx(claude)
+test('the context is the repo name list (no "report back" promise: a finished session never starts a Bot turn)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try { assert.equal(await plugin.context!(ctx, {} as never, () => true), undefined) } finally { cleanup() } // no approved repos: no line
+
+})
+
+test('with an approved repo the context also carries the orchestration guidance', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const a = ctx.agents.ensureMain()
-    const has = () => true
-    assert.equal(plugin.context!(ctx, a, has), undefined)
-    ctx.agents.update(a.id, { model: 'claude-cli:claude-sonnet-5-5' })
-    const t = plugin.context!(ctx, ctx.agents.get(a.id)!, has) as string
-    assert.match(t, /won't start a turn for you/)
-    assert.match(t, /claude_code_status/)
+    setup(ctx, '/tmp/x')
+    const line = await plugin.context!(ctx, { id: ctx.agents.ensureMain().id } as never, () => true)
+    assert.match(String(line), /^Repos for code start: Repo\./)
+    assert.ok(String(line).endsWith(ORCHESTRATE))
   } finally { cleanup() }
 })

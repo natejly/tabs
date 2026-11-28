@@ -1,36 +1,46 @@
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InboxItem, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { refreshPending } from './lib/botApprovals'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
-import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { toggleRail } from './lib/railHidden'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
-import { emit, on, requestDoc, requestSide } from './lib/bus'
+import { emit, noteSelected, on } from './lib/bus'
 import { openAppNext } from './lib/tour'
-import { upsertById } from './lib/entries'
+import { unreadWatcher, upsertById } from './lib/entries'
 import { replyText } from './lib/visibility'
+import { createMoments } from './lib/moments'
 import { applyLook } from './lib/appearance'
 import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
 import { mergeExchanges, type Muted } from './lib/exchanges'
-import { applyInbox, needsYouUnread, parseHref, unreadCount } from './lib/inbox'
-import { isMock, mockInboxSink } from './lib/mock'
-import { panelsReducer, type PanelAction, type PanelItem, type PanelState, tabKey } from './lib/panel'
-import { VIEWS, parseConnect, resolvePage, settingsPage, viewTarget, type SettingsPage, type View } from './lib/nav'
-import { askConfirm, BoathouseMark, modalOpen } from './ui'
+import { parseHref } from './lib/href'
+import { isMock } from './lib/mock'
+import type { PanelItem } from './lib/panel'
+import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
+import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
-import { appKey } from './lib/inEditor'
+import { dismissLayer, isCloseKey } from './lib/closeKey'
+import { appKey, inEditor } from './lib/inEditor'
+import { setThreads } from './lib/threads'
+import { aimSettings } from './lib/botSettings'
+import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { deliveryHere, parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
+import { showError, showToast, ToastLayer } from './lib/toast'
+import { codeToastParts } from './lib/toastText'
 
 
 export type { View }
-export type CanvasMsg = { type: 'updated'; id: string; version: number } | { type: 'deleted'; id: string }
-export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: 'general' | 'proactivity' | 'context'; /** New Bot created inside this crew. */ homeCrewId?: string }
+/** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
+export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; /** Open the General tab's "More" group (a search result for the model or permissions row). */ more?: boolean }
+export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
 
-// Set by AppProvider so non-component code can `.catch(notifyError)`.
-let toastSink: ((m: string, ms?: number) => void) | null = null
-/** Toast an action failure (4s). */
-export function notifyError(e: unknown) { toastSink?.(errText(e), 4000) }
+/** Toast an action failure; it stays until dismissed. For non-component code: `.catch(notifyError)`. */
+export function notifyError(e: unknown) { showError(errText(e)) }
 
 interface AppState {
-  /** Transient bottom toast (4s for errors via notifyError, 2s otherwise). */
-  toast: (msg: string) => void
+  /** Transient bottom-right toast (`ms` default 4s). `undo` adds a button; give it a longer `ms`. Failures use notifyError. */
+  toast: (msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }) => void
   agents: Agent[]
   /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
   crews: CrewsState
@@ -59,14 +69,10 @@ interface AppState {
   /** Selected Settings page (remembered across launches). */
   page: SettingsPage
   setPage(p: SettingsPage): void
-  /** Agent inbox rows (archived included) and the unread count behind the rail bell. */
-  inbox: InboxItem[]
-  inboxUnread: number
-  inboxNeeds: number
   /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
   focusEntry: { agentId: string; entryId: string } | null
   setFocusEntry(f: { agentId: string; entryId: string } | null): void
-  /** Open an inbox item's `chat/<agentId>?entry=<entryId>` link. */
+  /** Open a `chat/<agentId>?entry=<entryId>` link (a notice card, a notification). */
   openHref(href: string): void
   halted: boolean
   stopAll(): Promise<void>
@@ -83,31 +89,30 @@ interface AppState {
   /** Transient live line per working Bot (server `activity` events); absent = none yet. */
   activity: Record<string, string>
   markRead(id: string): void
-  switcherOpen: boolean
-  setSwitcherOpen(open: boolean): void
-  /** 'chat' | 'chat:<agentId>' | 'library' | 'inbox' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
+  /** 'chat' | 'chat:<agentId>' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
   navigate(view: string): void
   selectedId: string | null
   /** The selected Bot; null while a crew is open. */
   selected: Agent | null
   /** The open crew, when `selectedId` is a crew id. */
   selectedCrew: Crew | undefined
-  select(id: string): void
+  /** Open a Bot (or crew). `sessionId`: the thread an item belongs to (a side thread's approval or card); without it a Bot opens on its Main chat. */
+  select(id: string, o?: { open?: boolean }): void
   view: View
   setView(v: View): void
-  /** Side-panel tab state per Bot; survives leaving the chat view. */
-  panels: Record<string, PanelState>
-  panelDispatch(agentId: string, a: PanelAction): void
   /** Select that Bot's chat and open the item in its side panel. */
   /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
   openBeside(item: PanelItem, agentId?: string): void
   /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
   openInLibrary(item: PanelItem, agentId?: string): void
+  /** Open a viewer item on the Stage (`beside`: split beside the current Stage item). */
+  openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean }): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
   setEditor(e: BotEditorState): void
   refreshAgents(): Promise<void>
+  refreshRoutines(): Promise<void>
   removeAgent(id: string): void
   agentName(id?: string): string
 }
@@ -115,13 +120,24 @@ interface AppState {
 const Ctx = createContext<AppState | null>(null)
 /** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
 export const useActivePanelItem = (agentId: string): PanelItem | null => {
-  const s = useApp().panels[agentId]
-  return s?.tabs.find((t) => tabKey(t) === s.active) ?? null
+  return viewingItem(useStage(), agentId)
+}
+/** A canvas changed on the server: refresh open items' version, or close them when it was deleted. */
+function canvasToStage(m: Exclude<CanvasMsg, { type: 'meta' }>): void {
+  for (const i of stageGet().items) {
+    if (i.item?.id !== m.id) continue
+    if (m.type === 'deleted') stageDispatch({ t: 'close', id: i.id })
+    else stageDispatch({ t: 'patch', id: i.id, patch: { item: { ...i.item, version: m.version } } })
+  }
 }
 /** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
-export function ScopedBot({ agent, children }: { agent: Agent; children: ReactNode }) {
+/** `sessionId`: show that thread of the Bot instead of its open one (two threads of one Bot side by side). */
+export function ScopedBot({ agent, sessionId, children }: { agent: Agent; sessionId?: string; children: ReactNode }) {
   const v = useApp()
-  const value = useMemo(() => ({ ...v, selected: agent, selectedId: agent.id, selectedCrew: undefined }), [v, agent])
+  const value = useMemo(() => {
+    const me = sessionId && sessionId !== agent.currentSessionId ? { ...agent, currentSessionId: sessionId } : agent
+    return { ...v, agents: me === agent ? v.agents : v.agents.map((a) => (a.id === agent.id ? me : a)), selected: me, selectedId: agent.id, selectedCrew: undefined }
+  }, [v, agent, sessionId])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 export const useApp = (): AppState => {
@@ -135,10 +151,16 @@ export const useAppOptional = (): AppState | null => useContext(Ctx)
 /** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
 export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
   const value = useMemo(() => ({
-    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null, panels: {},
-    panelDispatch: () => {}, subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
+    subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
   }) as unknown as AppState, [subscribeCanvas])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+/** Dev galleries (`#chat-states`): AppState from fixtures, no server. Unlisted members are no-op functions, so a component that calls one never throws. */
+export function StaticAppProvider({ value, children }: { value: Partial<Record<keyof AppState, unknown>>; children: ReactNode }) {
+  const v = useMemo(() => new Proxy(value, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : () => Promise.resolve()) }) as unknown as AppState, [value])
+  return <Ctx.Provider value={v}>{children}</Ctx.Provider>
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
@@ -154,46 +176,56 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
-  const [inbox, setInbox] = useState<InboxItem[]>([])
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [view, setView] = useState<View>('chat')
-  const [panels, dispatchPanels] = useReducer(panelsReducer, {})
-  const panelDispatch = useCallback((agentId: string, a: PanelAction) => dispatchPanels({ agentId, a }), [])
+  // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
+  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem('boathouse.selected') } catch { return null } })
+  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId); else localStorage.removeItem('boathouse.selected') } catch { /* private mode */ } }, [selectedId])
+  // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
+  useEffect(() => {
+    if (!ready) return
+    setSelectedId((cur) => cur && (agents.some((x) => x.id === cur) || crews.crews.some((c) => c.id === cur)) ? cur : (agents.find((x) => x.isMain) ?? agents[0])?.id ?? null)
+  }, [ready, agents, crews])
+  const [view, setViewState] = useState<View>('chat')
+  // 'library' is not a page: every way in (⌘⇧E, the sidebar, a link) opens the Library tab for the current Bot.
+  const setView = useCallback((v: View) => {
+    if (v !== 'library') return setViewState(v)
+    const id = selectedIdRef.current ?? agentsRef.current[0]?.id
+    setViewState('chat')
+    if (id) openPanel(id, 'Library')
+  }, [])
   const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
-  const [editor, setEditor] = useState<BotEditorState>(null)
+  const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
+  const [editor, setEditorState] = useState<BotEditorState>(null)
   const [previews, setPreviews] = useState<Record<string, string>>({})
   const [unread, setUnread] = useState<Set<string>>(() => new Set())
-  const [switcherOpen, setSwitcherOpen] = useState(false)
   const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
   const [activity, setActivity] = useState<Record<string, string>>({})
   const [devMode, setDevModeState] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
-  const [toastMs, setToastMs] = useState(2000)
-  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toastMs); return () => clearTimeout(t) }, [toast, toastMs])
-  useEffect(() => { toastSink = (m, ms = 2000) => { setToastMs(ms); setToast(m) }; return () => { toastSink = null } }, [])
   const [page, setPageState] = useState<SettingsPage>(() => {
     try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
   })
   const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
   const startedAt = useRef(Date.now())
+  const moments = useRef(createMoments(startedAt.current))
   const settingsRef = useRef(settings)
   settingsRef.current = settings
   const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
   const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
   const agentsRef = useRef(agents)
   agentsRef.current = agents
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
   const viewRef = useRef({ view, selectedId })
   viewRef.current = { view, selectedId }
 
   const load = useCallback(async () => {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
     if (sec) setCrews(sec)
-    setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
+    setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
-    api.inbox().then((r) => setInbox(r.items)).catch(() => {}) // older servers have no inbox
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
   }, [])
 
@@ -217,16 +249,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
   }, [])
 
-  // 'system' resolves via prefers-color-scheme, which main points at the OS (nativeTheme.themeSource).
+  // Main points prefers-color-scheme at the chosen theme (nativeTheme.themeSource), so popups and the overlay follow it.
   useEffect(() => {
     if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
     window.desktop.setTheme?.(settings.theme).catch(() => {})
-    const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => applyLook(settings, mq.matches)
-    apply()
-    if (settings.theme !== 'system') return
-    mq.addEventListener('change', apply)
-    return () => mq.removeEventListener('change', apply)
+    applyLook(settings)
   }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
 
   const refreshSettings = useCallback(async () => {
@@ -246,9 +273,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
     if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
   }, [])
-  const select = useCallback((id: string) => { setSelectedId(id); setView('chat'); markRead(id) }, [markRead])
+  const select = useCallback((id: string, o?: { open?: boolean }) => {
+    void o // `open` is kept for callers: the chat is always home now
+    selectedIdRef.current = id // navigate() reads this in the same tick (a memory hit selects its Bot, then opens that Bot's editor)
+    setSelectedId(id); setView('chat'); markRead(id)
+  }, [markRead])
+  // Settings of an existing Bot are the lower half of its Details tab; the dialog is only for a new Bot.
+  const setEditor = useCallback((e: BotEditorState) => {
+    if (!e?.agent) return setEditorState(e)
+    select(e.agent.id)
+    aimSettings(e.agent.id, { tab: e.tab, more: e.more })
+    openPanel(e.agent.id, 'Details')
+  }, [select])
+  useEffect(() => noteSelected(selectedId), [selectedId])
   useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
   useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
+  // The main process shows a banner for a coding note only while the owner is away; it needs to know which session tabs are on screen.
+  useEffect(() => {
+    let last = ''
+    const report = () => { const ids = viewingCodeIds(stageGet(), view); if (ids.join() === last) return; last = ids.join(); window.desktop.setViewingCode?.(ids)?.catch(() => {}) }
+    report()
+    return stageSubscribe(report)
+  }, [view])
 
   // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
   const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null
@@ -269,42 +315,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void loadExchanges(openCrewId ? { crewId: openCrewId } : { agentId: selectedId }).catch(() => {})
   }, [ready, selectedId, openCrewId, loadExchanges])
 
-  useEffect(() => { if (isMock()) { mockInboxSink((m) => setInbox((l) => applyInbox(l, m))); return () => mockInboxSink(null) } }, [])
   const openHref = useCallback((href: string) => {
     const t = parseHref(href)
     if (!t) return
-    if (t.entryId) setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
-    select(t.agentId)
+    if (!t.entryId) return select(t.agentId)
+    setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
+    select(t.agentId, { open: true })
   }, [select])
 
-  const inboxRef = useRef(inbox)
-  inboxRef.current = inbox
-  /** `inbox/<id>` (phone link): open that item's card in its chat, scrolled and flashed; the inbox page if it is gone. */
-  const openInboxItem = useCallback(async (raw: string) => {
-    let id = raw
-    try { id = decodeURIComponent(raw) } catch { /* keep raw */ }
-    const item = inboxRef.current.find((i) => i.id === id) ?? (await api.inbox().catch(() => null))?.items.find((i) => i.id === id)
-    if (!item) return setView('inbox')
-    if (!item.read) api.inboxRead(item.id, true).catch(() => {})
-    openHref(item.href)
-  }, [openHref])
+  const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
   const navigate = useCallback((raw: string) => {
     const target = viewTarget(raw)
-    if (target.startsWith('inbox/') && target.length > 6) return void openInboxItem(target.slice(6))
-    if (target.startsWith('chat:')) return select(target.slice(5))
+    const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
+    if (code) return openCodeSession(code.agentId, code.sessionId)
+    if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
     if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
     if (target === 'chat') {
       const a = agentsRef.current
       const main = a.find((x) => x.isMain) ?? a[0]
       return main ? select(main.id) : setView('chat')
     }
+    const tab = botTabOf(target)
+    if (tab) { // Memory, routines and the rest of what belongs to one Bot live in its editor: the selected Bot's, else the main one
+      const a = agentsRef.current.filter((x) => x.kind === 'bot')
+      const bot = a.find((x) => x.id === selectedIdRef.current) ?? a.find((x) => x.isMain) ?? a[0]
+      return bot ? setEditor({ agent: bot, tab }) : undefined
+    }
     const p = settingsPage(target)
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
-  }, [select, setPage, openInboxItem])
+  }, [select, setPage, openCodeSession, setEditor])
+  const openCodeRef = useRef(openCodeSession)
+  openCodeRef.current = openCodeSession
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => window.desktop.onFullScreen?.((on) => document.documentElement.classList.toggle('native-fs', on)), []) // the Bot pill sits by the traffic lights, which native full screen removes
   useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
   const besideRef = useRef<AppState['openBeside']>(() => {})
   useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer
@@ -323,32 +369,36 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await refreshSettings().catch(() => {})
   }, [refreshSettings])
 
-  // Global shortcuts: ⌘K switcher, ⌘N new conversation, ⌘, settings, ⌘. stop current run, ⌘⇧T Dev mode (ctrl on non-mac).
+  // Global shortcuts: ⌘T and ⌘N New tab, ⌘K open anything, ⌘, settings, ⌘. stop current run, ⌘⌥⇧D Dev mode (ctrl on non-mac).
   const advRef = useRef(devMode)
   advRef.current = devMode
   const setAdvRef = useRef(setDevMode)
   setAdvRef.current = setDevMode
-  // One path for the ⌘⇧T keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
-  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => setToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
+  // One path for the ⌘⌥⇧D keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => showToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
   const toggleRef = useRef(toggleDevMode)
   toggleRef.current = toggleDevMode
   useEffect(() => {
     const off = on('toggle-dev', () => toggleRef.current())
-    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current() })
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true) })
     return off
   }, [])
   useEffect(() => {
     if (!ready) return
     const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
-      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') { e.preventDefault(); toggleDevMode(); return }
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
+      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
       const k = appKey(e, mac)
-      if (!k) return
-      if (k === 'k') { e.preventDefault(); if (modalOpen()) return; setSwitcherOpen((o) => !o) }
-      else if (k === 'n') {
+      if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tnk]$/i.test(e.key))) return
+      if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
+      else if (e.key.toLowerCase() === 'k') return // ⌘K is the link key inside an editor
+      else if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'n') { // ⌘T and ⌘N: the New tab
         e.preventDefault()
-        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-conversation'), 50) }
-        else emit('new-conversation')
+        if (e.repeat) return
+        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-tab'), 50) }
+        else emit('new-tab')
       }
       else if (k === ',') { e.preventDefault(); setView('settings') }
       else if (k === '.') { e.preventDefault(); emit('stop-run') }
@@ -359,32 +409,42 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   const seenAt = useRef<Record<string, number>>({})
+  const watcher = useRef(unreadWatcher(startedAt.current))
   const connected = useEvents({
+    getSince: () => watcher.current.since(),
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
     onOpen: () => { if (ready) void load().catch(() => {}) },
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
         const b = e.body
+        if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
+        if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
+        moments.current.entry(e)
+        const { view: v, selectedId: sel } = viewRef.current
+        const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
         seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         setFailedChats((m) => failedAfter(m, e))
-        const notable = (b.kind === 'assistant_text' && !b.streaming && !b.held) || (b.kind === 'routine_report' && !b.held) || b.kind === 'error' || (b.kind === 'approval' && b.status === 'pending')
-        const { view: v, selectedId: sel } = viewRef.current
-        if (notable && e.createdAt >= startedAt.current && !(v === 'chat' && sel === e.agentId)) {
+        if (flag) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
-      } else if (m.channel === 'agent') setAgents((l) => upsertById(l, m.data, (x) => x.id))
+      } else if (m.channel === 'agent') { moments.current.agent(m.data); setAgents((l) => upsertById(l, m.data, (x) => x.id)) }
+      else if (m.channel === 'threads') setThreads(m.data.agentId, m.data.threads)
       else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
       else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
       else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
-      else if (m.channel === 'canvas') { dispatchPanels({ a: m.data.type === 'updated' ? { t: 'updated', id: m.data.id, version: m.data.version } : { t: 'deleted', id: m.data.id } }); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'canvas') { if (m.data.type !== 'meta') canvasToStage(m.data); canvasSubs.current.forEach((cb) => cb(m.data)) }
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
-      else if (m.channel === 'inbox') setInbox((l) => applyInbox(l, m.data))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
+      else if (m.channel === 'codenote') { // in-app toast; the owner looking at that session's tab hears nothing, an away window gets the main process's banner
+        const n = m.data
+        if (n.ask !== 'approval' && deliveryHere(n, { focused: document.hasFocus(), visible: document.visibilityState === 'visible', stage: stageGet(), view: viewRef.current.view }) === 'toast')
+          showToast(n.text, { ms: 10_000, parts: codeToastParts(n.text), action: { label: 'Open', run: () => openCodeRef.current(n.agentId, n.sessionId, n.title) } })
+      }
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])
@@ -397,7 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [connected, ready])
 
   const value = useMemo<AppState>(() => ({
-    toast: (m) => { setToastMs(2000); setToast(m) },
+    toast: showToast,
     agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
     reloadSettings: refreshSettings,
     patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
@@ -412,37 +472,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
     },
     activity, devMode, setDevMode, page, setPage,
-    inbox, inboxUnread: unreadCount(inbox), inboxNeeds: needsYouUnread(inbox), focusEntry, setFocusEntry, openHref,
+    focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
     offline, eventAt: (id) => seenAt.current[id],
-    unread, previews, failedChats, markRead, switcherOpen, setSwitcherOpen, navigate,
+    unread, previews, failedChats, markRead, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
     selectedCrew: crews.crews.find((c) => c.id === selectedId),
     select,
     view, setView,
-    panels, panelDispatch,
-    openBeside: (item, agentId) => {
+    openTab: (item, agentId, opts) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
-      requestSide()
-      dispatchPanels({ agentId: id, a: { t: 'open', item } })
-      select(id)
-      emit('show-side')
-    },
-    openInLibrary: (item, agentId) => {
-      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
-      if (!id) return
-      requestDoc(id, { ...item, version: undefined })
+      openItem(itemFor(item, id), opts)
       select(id)
     },
-    subscribeCanvas: (cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } },
+    openBeside: (item, agentId) => value.openTab(item, agentId),
+    openInLibrary: (item, agentId) => value.openTab({ ...item, version: undefined }, agentId),
+    subscribeCanvas,
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),
+    refreshRoutines: async () => setRoutines(await api.routines()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
-    agentName: (id) => agents.find((a) => a.id === id)?.name ?? 'Bot',
-  }), [agents, crews, crewFloors, inbox, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, panels, panelDispatch, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, switcherOpen, select, navigate, stopAll, resume, markRead])
+    agentName: (id) => nameForId(agents, crews.crews, id),
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
@@ -452,18 +506,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
       <div className="splash" role="alert">
         <h1>Can't reach the server</h1>
         <p>{error}</p>
-        <button className="btn primary" onClick={boot}>Retry</button>
+        <Button onClick={boot} variant="primary">Retry</Button>
       </div>
     )
   }
   return (
     <>
       {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
-      {toast && <div className="toast-region" role="status"><div className="toast">{toast}</div></div>}
+      <ToastLayer />
       {splash && (
         <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
           <BoathouseMark size={72} motion="launch" />
-          <p>Starting Boathouse…</p>
+          <p>Starting Tabs…</p>
         </div>
       )}
     </>

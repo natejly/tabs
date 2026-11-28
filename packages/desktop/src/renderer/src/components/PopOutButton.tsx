@@ -3,19 +3,21 @@ import { canPopOut, popOut } from '../lib/popout'
 import { FullView } from './FullView'
 import { Viewer } from './Viewer'
 import { useState } from 'react'
+import { Button } from '../ui'
 
 /** `run()` pops the item out into its own window; without the desktop bridge `view` is the fullscreen viewer to render in place. */
 export function usePopOut(item: PanelItem) {
   const [full, setFull] = useState(false)
   return {
-    run: () => { if (!popOut(item)) setFull(true) },
-    view: full ? <FullView onBack={() => setFull(false)}><Viewer item={item} fullscreen /></FullView> : null,
+    run: () => { const fail = () => setFull(true); if (!popOut(item, fail)) fail() },
+    view: full ? <FullView onEscape={() => setFull(false)}><Viewer item={item} noPopOut onClose={() => setFull(false)} /></FullView> : null,
   }
 }
 
-/** "Pop out": its own window on the desktop app, fullscreen in place in a browser. Documents, canvases and files only. `inFull`: already fullscreen, so a browser has nothing more to offer. */
-export function PopOutButton({ item, inFull }: { item: PanelItem; inFull?: boolean }) {
+/** "Pop out" for chat cards (file and canvas): its own window on the desktop app, fullscreen in place in a browser. Viewers get theirs from the shell header. */
+export function PopOutButton({ item }: { item: PanelItem }) {
   const p = usePopOut(item)
-  if (!canPopOut(item.type) || (inFull && !window.desktop?.popOut)) return null
-  return <><button type="button" className="btn sm ghost" onClick={(e) => { e.stopPropagation(); p.run() }}>Pop out</button>{p.view}</>
+  if (!canPopOut(item.type)) return null
+  const go = (e: { stopPropagation(): void }) => { e.stopPropagation(); p.run() }
+  return <><Button type="button" onClick={go} variant="ghost" size="sm">Pop out</Button>{p.view}</>
 }

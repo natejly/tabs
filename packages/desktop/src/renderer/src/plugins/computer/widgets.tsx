@@ -1,47 +1,14 @@
 import type { FC } from 'react'
 import { useEffect, useState } from 'react'
-import { api, errText } from '../../api'
+import { api } from '../../api'
 import { Icon } from '../../components/icons'
-import { useApp } from '../../context'
-import { KIND_ICON, reveal, saveAs } from '../../lib/delivered'
 import { displayName, fmtSize } from '../../lib/uploads'
 import { emit, requestPane } from '../../lib/bus'
 import { grantScreen, requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
+import { Checkbox } from '../../ui'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
-
-interface DFile { id: string; name: string; size: number; kind: string; version: number }
-const ext = (n: string) => /\.([a-z0-9]{1,5})$/i.exec(n)?.[1]?.toUpperCase() ?? 'FILE'
-
-function Delivered({ data }: WidgetProps) {
-  const { openBeside } = useApp()
-  const [err, setErr] = useState<string | null>(null)
-  const files: DFile[] = Array.isArray(data?.files) ? data.files : []
-  const guard = (p: Promise<unknown>) => { setErr(null); p.catch((e) => setErr(errText(e))) }
-  return (
-    <Card label="Delivered">
-      <Row><strong className="wg-title">Delivered</strong><Meta>{files.length} file{files.length === 1 ? '' : 's'}{data?.zipped ? ' (zipped)' : ''}</Meta></Row>
-      {data?.note ? <Row><Meta>{String(data.note)}</Meta></Row> : null}
-      {files.map((f) => (
-        <div key={f.id} className="wg-file">
-          <Row>
-            <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
-            <span className="truncate grow wg-name" title={displayName(f.name, 200)}>{displayName(f.name, 60)}</span>
-            <span className="wg-chip">{ext(f.name)}</span>
-            <Meta>{fmtSize(f.size)}</Meta>
-          </Row>
-          <Actions>
-            <ActionButton label="Open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })} />
-            <ActionButton label="Save as…" onClick={() => guard(saveAs(f.id))} />
-            <ActionButton label="Reveal" onClick={() => guard(reveal(f.id))} />
-          </Actions>
-        </div>
-      ))}
-      {err && <Row><span className="error-text" role="alert">{err}</span></Row>}
-    </Card>
-  )
-}
 
 function NewFiles({ data, state, act }: WidgetProps) {
   const files: { path: string; name: string; size: number }[] = Array.isArray(data?.files) ? data.files : []
@@ -52,10 +19,7 @@ function NewFiles({ data, state, act }: WidgetProps) {
     <Card label="New files">
       <Row><Icon name="terminal" size={14} /><span className="wg-meta-line">{files.length} new file{files.length === 1 ? '' : 's'} in {String(data?.bot ?? 'the')}’s computer: {names}</span></Row>
       {picking && files.map((f, i) => (
-        <label key={f.path} className="wg-task">
-          <input type="checkbox" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} />
-          <span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta>
-        </label>
+        <Checkbox key={f.path} className="wg-task" checked={sel.has(i)} onChange={() => setSel((s) => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n })} label={<><span className="truncate grow">{displayName(f.name, 60)}</span><Meta>{fmtSize(f.size)}</Meta></>} />
       ))}
       {state === 'active' && (
         <Actions>
@@ -122,4 +86,4 @@ function Handoff({ data, state, act }: WidgetProps) {
   )
 }
 
-export const renderers: Record<string, FC<WidgetProps>> = { 'computer.delivered': Delivered, 'computer.newfiles': NewFiles, 'computer.handoff': Handoff }
+export const renderers: Record<string, FC<WidgetProps>> = { 'computer.newfiles': NewFiles, 'computer.handoff': Handoff }

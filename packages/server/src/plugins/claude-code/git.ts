@@ -1,14 +1,21 @@
 import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import { createHash } from 'node:crypto'
+import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import type { CodeDiffFile } from '@boathouse/protocol'
 import { errMsg } from '../../util.js'
+import { childEnv } from './term.js'
 
 export class GitRefused extends Error {}
 /** Test seam: assert nothing was spawned for a refused form. */
-export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number }) => Promise<{ stdout: string | Buffer }> }
+export const env = { execFile: promisify(execFile) as (file: string, args: string[], o: { cwd: string; timeout: number; maxBuffer: number; env?: NodeJS.ProcessEnv }) => Promise<{ stdout: string | Buffer }> }
 
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
+/** A task branch: WORKTREE_NAME segments, optionally under a prefix (`boathouse/x`). */
+export const BRANCH_NAME = /^(?![.-])[\w.-]+(\/(?!\.)[\w.-]+)*$/
+const branchArg = (a: string) => a.length <= 120 && BRANCH_NAME.test(a)
 const REF = /^(?!-)[\w./-]+$/
 type Pat = string | ((a: string) => boolean)
 const ref: Pat = (a) => REF.test(a)
@@ -16,25 +23,74 @@ const pathArg: Pat = (a) => !!a && !a.startsWith('-') && !a.includes('\0')
 /** The only git invocations the plugin can make; anything else throws before spawning. */
 const SHAPES: Pat[][] = [
   ['status', '--porcelain'],
-  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '-q', '--verify', 'MERGE_HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'],
-  ['merge-base', ref, 'HEAD'],
+  ['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-parse', '--git-common-dir'], ['rev-parse', '--show-toplevel'], ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], ['rev-parse', 'HEAD'], ['rev-parse', '--git-path', 'index'],
+  ['merge-base', ref, 'HEAD', '--'],
   ['worktree', 'list', '--porcelain'],
-  ['worktree', 'remove', pathArg], ['branch', '-d', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-')], // no --force / -D: only clean, merged leftovers go
-  ['worktree', 'add', '-b', (a) => WORKTREE_NAME.test(a) && !a.startsWith('-'), pathArg, ref],
+  ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
+  ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
+  ['worktree', 'add', '-b', branchArg, pathArg, ref],
+  ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
-  ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)],
-  ['merge', '--no-ff', '--no-edit', ref], ['merge', '--abort'], ['reset', '--hard', 'ORIG_HEAD'], // reset: only undoes our own post-merge QA failure
-  ['push'],
-  ['diff', '--name-status', '--no-renames', '-z', ref], ['diff', '--name-only', '--diff-filter=U'],
+  ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
+  // read-only facts for a finished task (phase.ts / facts.ts)
+  ['remote', 'get-url', 'origin'], ['rev-parse', '-q', '--verify', ref], ['rev-list', '--count', ref, '--'], ['merge-base', '--is-ancestor', ref, ref, '--'],
+  ['diff', '--numstat', '--no-renames', ref, '--'],
+  ['diff', '--name-status', '--no-renames', '-z', ref, '--'],
+  ['diff', '--numstat', '-z', '-M', ref, '--'], ['diff', '--name-status', '-z', '-M', ref, '--'], // the result's per-file status: A, M, D, R (facts.ts)
   ['diff', ref, '--', pathArg], ['diff', '--no-index', '--', '/dev/null', pathArg],
+  ['diff', '--no-ext-diff', '--no-textconv', ref, '--', pathArg], // one file's patch with no configured diff driver or textconv program (the review guide)
+  ['diff', '--no-ext-diff', '--no-textconv', '-U99999', ref, '--', pathArg], // the whole file in one patch: the review guide compares package.json scripts before and after
   ['ls-files', '--others', '--exclude-standard', '-z'],
+  ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], // the @file picker: tracked and new files, never ignored ones (attach.ts)
+  // diff v2: a range between two refs (checkpoints or commits), the commits list, and the hidden checkpoint refs (checkpoint.ts)
+  ['diff', '--name-status', '--no-renames', '-z', ref, ref, '--'], ['diff', ref, ref, '--', pathArg],
+  ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', ref], ['rev-list', '--parents', '-n', '1', ref],
+  ['for-each-ref', '--format=%(refname)%09%(objectname)%09%(creatordate:unix)%09%(contents:subject)', (a) => CKPT_PREFIX.test(a)],
+  ['update-ref', (a) => CKPT_REF.test(a), ref], ['update-ref', '-d', (a) => CKPT_REF.test(a)],
+  ['commit-tree', ref, '-m', (a) => /^[\w .:-]{1,200}$/.test(a)],
+  // undo planning: modes and full shas per path, what is staged, whether a path is ignored, a blob, and the index entries reset for the paths an undo restores
+  ['diff', '--raw', '--no-abbrev', '--no-renames', '-z', ref, ref], ['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '-z'],
+  ['ls-files', '-o', '-i', '--exclude-standard', '--directory', '-z'], ['hash-object', '-w', '--', pathArg],
+  ['check-ignore', '--no-index', '-q', '--', pathArg], ['cat-file', 'blob', ref], ['reset', '-q', ref, '--', pathArg],
 ]
+/** `<n>-pre` is the state when turn n began (`<n>-prot` is a blob listing the untracked paths ignored or too big to snapshot then), `<n>-end` when it ended; `undo-<ms>` is the state just before an undo (the Redo target) and `undone-<ms>` the state just after; `bk-<ms>` is the backup a Redo takes before it writes. */
+export const CKPT_REF = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/(\d{1,6}-(pre|end|prot)|(undo|undone|bk|rw)-\d{10,15})$/
+const CKPT_PREFIX = /^refs\/boathouse\/checkpoints\/[\w-]{1,64}\/$/
+/** Index-writing git, allowed ONLY against a private temp index (GIT_INDEX_FILE): the owner's real index is never named. */
+const INDEX_SHAPES: Pat[][] = [['read-tree', ref], ['add', '-u'], ['write-tree'], ['checkout-index', '-f', '--', pathArg]]
+const isAddPaths = (a: string[]): boolean => a[0] === 'add' && a[1] === '--' && a.length > 2 && a.slice(2).every((x) => (pathArg as (a: string) => boolean)(x))
 const allowed = (args: string[]): boolean => SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!))))
 
+/** On every call: nothing a repo's own config can start (fsmonitor, hooks, a pager), as env config so the allowlisted argv is unchanged, and the credential-free environment of every agent child. An external diff program is dropped too (an empty `diff.external` makes git fail, so it is the env var that goes). */
+const SAFE: [string, string][] = [['core.fsmonitor', 'false'], ['core.hooksPath', '/dev/null'], ['core.pager', 'cat']]
+const safeEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
+  const e: Record<string, string | undefined> = { ...childEnv(), ...extra, GIT_TERMINAL_PROMPT: '0' }
+  // Config pairs, in this order (a later one wins): the inherited ones, then the caller's (core.excludesFile for undo, commit.gpgsign for a checkpoint commit), then ours, so nothing earlier can switch a safety setting back on.
+  const pairs = (src: Record<string, string | undefined>): [string, string][] => Array.from({ length: Math.min(Number(src.GIT_CONFIG_COUNT) || 0, 50) }, (_, i) => [src[`GIT_CONFIG_KEY_${i}`], src[`GIT_CONFIG_VALUE_${i}`]] as [string | undefined, string | undefined]).filter((p): p is [string, string] => !!p[0] && p[1] !== undefined)
+  const all = [...pairs(childEnv()), ...pairs(extra ?? {}), ...SAFE]
+  for (const k of Object.keys(e)) if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(k)) delete e[k]
+  delete e.GIT_EXTERNAL_DIFF
+  e.GIT_CONFIG_COUNT = String(all.length)
+  all.forEach(([k, v], i) => { e[`GIT_CONFIG_KEY_${i}`] = k; e[`GIT_CONFIG_VALUE_${i}`] = v })
+  return e as NodeJS.ProcessEnv
+}
+let attrSource: Promise<boolean> | undefined
+/** git 2.40+ reads GIT_ATTR_SOURCE; an older git ignores it, so snapshots would run worktree filters. Scratch sessions (whose protection includes it) refuse to start without. */
+export const gitHasAttrSource = (): Promise<boolean> => (attrSource ??= env.execFile('git', ['--version'], { cwd: os.tmpdir(), timeout: 5000, maxBuffer: 4096 }).then((r) => { const m = /(\d+)\.(\d+)/.exec(String(r.stdout)); return !!m && (Number(m[1]) > 2 || (Number(m[1]) === 2 && Number(m[2]) >= 40)) }, () => false))
+/** The empty tree: as the attribute source it makes git read no .gitattributes at all, so no clean/smudge filter or textconv named there runs while a snapshot is taken (checkpoint.ts). */
+const NO_ATTRS = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+const snapshotArgs = (args: string[]): boolean => args[0] === 'hash-object' || args[0] === 'switch' // a branch switch writes files too: a smudge filter named in .git/config must not run
+/** For a plain `git` spawn outside this wrapper (runner.ts evidenceOf): neither a filesystem monitor nor a hook a worker left in .git may run. */
+export const NO_EXEC = ['-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=/dev/null']
 /** Allowlisted git (see spec). Throws GitRefused before spawning anything not in SHAPES; returns stdout. */
-export async function git(cwd: string, args: string[], { timeout = 60_000 }: { timeout?: number } = {}): Promise<string> {
+export async function git(cwd: string, args: string[], { timeout = 60_000, env: extra, maxBuffer = 8 * 1024 * 1024, literal }: { timeout?: number; /** The paths named after `--` are file names, never pathspec magic or globs (a worker's file can be called `:!x` or `c*`). Off by default: the checkpoint code names directories. */ literal?: boolean; env?: Record<string, string>; /** Raise only for a call whose output is a plain list (git's own ceiling is the memory it takes). */ maxBuffer?: number } = {}): Promise<string> {
   if (!allowed(args)) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
-  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024 })).stdout)
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer, env: safeEnv({ ...extra, ...(literal ? { GIT_LITERAL_PATHSPECS: '1' } : {}), ...(snapshotArgs(args) ? { GIT_ATTR_SOURCE: NO_ATTRS } : {}) }) })).stdout)
+}
+/** `git(...)` for the index shapes, always with `indexFile` as GIT_INDEX_FILE (absolute path, never the repo's own). */
+export async function gitIndexed(cwd: string, indexFile: string, args: string[], extra: Record<string, string> = {}, timeout = 60_000): Promise<string> {
+  if (!path.isAbsolute(indexFile) || !(isAddPaths(args) || INDEX_SHAPES.some((p) => p.length === args.length && p.every((x, i) => (typeof x === 'string' ? x === args[i] : x(args[i]!)))))) throw new GitRefused(`git ${args.join(' ')} is not allowed`.slice(0, 200))
+  return String((await env.execFile('git', args, { cwd, timeout, maxBuffer: 8 * 1024 * 1024, env: safeEnv({ ...extra, GIT_ATTR_SOURCE: NO_ATTRS, GIT_INDEX_FILE: indexFile }) })).stdout)
 }
 
 // ---- helpers (all through the allowlisted wrapper) ----
@@ -49,41 +105,121 @@ export async function worktrees(repoPath: string): Promise<{ path: string; branc
   return out
 }
 
-/** New branch `name` off `base` in `<repo>/<root>/worktrees/<name>` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
-export async function addWorktree(repoPath: string, name: string, base: string, root = '.claude'): Promise<{ path: string; branch: string }> {
-  if (!WORKTREE_NAME.test(name) || name === '.' || name === '..') throw new Error('Branch name must be 1-64 letters, digits, dot, dash or underscore')
-  if (root !== '.claude' && root !== '.cursor' && root !== '.codex') throw new Error('worktree root must be .claude, .cursor or .codex')
+export interface WorktreeWhere { root?: string; /** Absolute folder that holds the worktree directly (overrides root). */ dir?: string }
+/** Where a repo's task worktrees go. Folder modes without a usable folder fall back to the repo default. */
+export function worktreeParent(repo: { path: string; id: string; label: string; worktreeDir?: string }, c: { worktreeLocation?: string; worktreeFolder?: string }): string {
+  const abs = (p?: string) => (p && path.isAbsolute(p) && !p.includes('\0') ? p : undefined)
+  if (c.worktreeLocation === 'perRepo' && abs(repo.worktreeDir)) return abs(repo.worktreeDir)!
+  const f = c.worktreeLocation === 'folder' ? abs(c.worktreeFolder) : undefined
+  return f ? path.join(f, `${repo.label.replace(/[^\w.-]+/g, '-').slice(0, 40) || 'repo'}-${createHash('sha1').update(repo.id).digest('hex').slice(0, 10)}`) : path.join(repo.path, '.claude', 'worktrees')
+}
+/** A branch prefix git accepts, or an error message. Empty is fine. */
+export async function checkPrefix(prefix: string): Promise<string | undefined> {
+  if (!prefix) return undefined
+  if (prefix.length > 40 || !/^[\w./-]+$/.test(prefix) || prefix.startsWith('-') || prefix.startsWith('refs/')) return 'Use letters, digits, dot, dash, underscore and slash only (40 characters at most)'
+  try { await git(os.tmpdir(), ['check-ref-format', `refs/heads/${prefix}x`]); return undefined } catch { return 'Git does not accept that as the start of a branch name' }
+}
+
+/** New branch `name` (the directory is its last path segment) off `base`, in `where.dir` or `<repo>/<root>/worktrees` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
+export async function addWorktree(repoPath: string, name: string, base: string, where: WorktreeWhere | string = {}, fetchFirst = true): Promise<{ path: string; branch: string }> {
+  const w = typeof where === 'string' ? { root: where } : where
+  const leaf = name.split('/').pop()!
+  if (name.startsWith('refs/')) throw new Error('Branch name must not start with refs/')
+  if (!BRANCH_NAME.test(name) || name.length > 120 || !WORKTREE_NAME.test(leaf) || leaf === '.' || leaf === '..') throw new Error('Branch name must be letters, digits, dot, dash or underscore (1-64 per part)')
+  if (!w.dir && (w.root ?? '.claude') !== '.claude') throw new Error('worktree root must be .claude')
   const remote = base.includes('/') ? base.split('/')[0]! : undefined
-  if (remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
-  const dir = path.join(repoPath, root, 'worktrees', name)
+  if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
+  const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
+  await excludeToolState(repoPath)
   return { path: dir, branch: name }
+}
+
+/** Per-tool state folders that are never project files (the owner's MCP servers drop them into every worktree): kept out of `git status` and so out of /commit. */
+export const TOOL_STATE_EXCLUDES = ['.serena/']
+/** Adds them to the repo's `info/exclude` (shared by its worktrees; the tracked .gitignore is never touched). Idempotent, best effort. */
+export async function excludeToolState(repoPath: string): Promise<void> {
+  try {
+    const common = path.resolve(repoPath, (await git(repoPath, ['rev-parse', '--git-common-dir'])).trim())
+    const f = path.join(common, 'info', 'exclude')
+    const have = fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : ''
+    const add = TOOL_STATE_EXCLUDES.filter((x) => !have.split('\n').includes(x))
+    if (!add.length) return
+    fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.appendFileSync(f, `${have && !have.endsWith('\n') ? '\n' : ''}${add.join('\n')}\n`)
+  } catch { /* the worktree still works; it just shows the folder as untracked */ }
 }
 
 export const isClean = async (cwd: string): Promise<boolean> => !(await git(cwd, ['status', '--porcelain'])).trim()
 /** Current branch name, or 'HEAD' when detached. */
 export const branchOf = async (cwd: string): Promise<string> => (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
-export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD'])).trim()
+export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD', '--'])).trim()
 
 const PATCH_MAX = 200 * 1024
-/** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
-export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
-  const mb = await mergeBase(cwd, base)
-  const files: { path: string; status: CodeDiffFile['status'] }[] = []
-  const ns = (await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb])).split('\0')
-  for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
-  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
+type Entry = { path: string; status: CodeDiffFile['status'] }
+/** Each entry with its capped patch; a failing file is marked, not fatal. `patchOf` throws like git does (--no-index exits 1 when the files differ). */
+async function withPatches(files: Entry[], patchOf: (f: Entry) => Promise<string>): Promise<CodeDiffFile[]> {
   const out: CodeDiffFile[] = []
   for (const f of files) {
     let patch: string
     try {
-      patch = f.status === '?' ? await git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : await git(cwd, ['diff', mb, '--', f.path])
+      patch = await patchOf(f)
     } catch (e) {
       const x = e as { code?: unknown; stdout?: unknown }
-      if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue } // --no-index exits 1 when the files differ
+      if (f.status !== '?' || x.code !== 1) { out.push({ ...f, error: errMsg(e).slice(0, 200) }); continue }
       patch = String(x.stdout ?? '')
     }
     out.push(/^Binary files .* differ$/m.test(patch) ? { ...f, binary: true } : { ...f, patch: patch.length > PATCH_MAX ? patch.slice(0, PATCH_MAX) : patch })
   }
   return out
+}
+const parseNames = (raw: string): Entry[] => {
+  const ns = raw.split('\0'), files: Entry[] = []
+  for (let i = 0; i + 1 < ns.length; i += 2) files.push({ status: ns[i] === 'A' || ns[i] === 'D' ? (ns[i] as 'A' | 'D') : 'M', path: ns[i + 1]! })
+  return files
+}
+/** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
+export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
+  const mb = await mergeBase(cwd, base)
+  const files = parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb, '--']))
+  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
+  return withPatches(files, (f) => (f.status === '?' ? git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : git(cwd, ['diff', mb, '--', f.path])))
+}
+/** Files that differ between two refs (checkpoints or commits), each with a capped patch. */
+export async function diffRange(cwd: string, from: string, to: string): Promise<CodeDiffFile[]> {
+  return withPatches(parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', from, to, '--'])), (f) => git(cwd, ['diff', from, to, '--', f.path]))
+}
+export interface CommitRow { sha: string; at: string; subject: string }
+/** Commits on the branch since the merge-base with `base`, newest first (at most 100). */
+export async function commitsSince(cwd: string, base: string): Promise<CommitRow[]> {
+  const mb = await mergeBase(cwd, base)
+  return (await git(cwd, ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', `${mb}..HEAD`])).split('\n').filter(Boolean).map((l) => { const [sha, at, ...r] = l.split('\x1f'); return { sha: sha!, at: at!, subject: r.join('\x1f') } })
+}
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+/** One commit's own change (against its first parent; the empty tree for a root commit). */
+export async function diffCommit(cwd: string, sha: string): Promise<CodeDiffFile[]> {
+  const parent = (await git(cwd, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/)[1] ?? EMPTY_TREE
+  return diffRange(cwd, parent, sha)
+}
+
+/** The base a new task branch starts from. With an `origin` remote: `origin/<branch>` after `git fetch origin <branch>`; a failed fetch (offline) keeps the local ref and sets `stale`. Never the checkout's HEAD. */
+export interface ResolvedBase { ref: string; /** e.g. origin/main, for display. */ base: string; sha?: string; stale?: boolean; hasOrigin: boolean }
+export async function resolveBase(repoPath: string, configured: string): Promise<ResolvedBase> {
+  const hasOrigin = await git(repoPath, ['remote', 'get-url', 'origin']).then(() => true, () => false)
+  const slash = configured.indexOf('/')
+  const remote = slash > 0 ? configured.slice(0, slash) : undefined
+  const sha = (r: string) => git(repoPath, ['rev-parse', '-q', '--verify', r]).then((x) => x.trim() || undefined, () => undefined)
+  if (!hasOrigin || (remote && remote !== 'origin')) {
+    const got = await sha(configured)
+    const local = !got && remote ? await sha(configured.slice(slash + 1)) : undefined // `origin/main` configured but the remote is gone: the local branch of that name
+    return local ? { ref: configured.slice(slash + 1), base: configured.slice(slash + 1), sha: local, hasOrigin } : { ref: configured, base: configured, sha: got, hasOrigin }
+  }
+  const name = remote ? configured.slice(slash + 1) : configured
+  const ref = `origin/${name}`
+  let stale = false
+  try { await git(repoPath, ['fetch', 'origin', name], { timeout: 30_000 }) } catch { stale = true }
+  const got = await sha(ref)
+  if (got) return { ref, base: ref, sha: got, hasOrigin, ...(stale ? { stale } : {}) }
+  const local = await sha(name) // the remote branch is unknown here (offline first run): the local branch of that name
+  return local ? { ref: name, base: name, sha: local, hasOrigin, stale: true } : { ref, base: ref, hasOrigin, ...(stale ? { stale } : {}) }
 }
