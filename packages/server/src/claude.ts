@@ -85,6 +85,8 @@ export interface ClaudeClient {
   prewarm?(req: TurnRequest): Promise<BetaMessage>
   /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
   runsUnattended?(model: string, source: string): boolean
+  /** Stop only the model step now in flight for this chat, keeping its session and history, so the loop can deliver an owner steer next. False when nothing is in flight or the client cannot. Optional. */
+  interrupt?(agentId: string, sessionId: string): boolean
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -450,6 +452,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       record(req.agentId, source, sent.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(sent.model, sent.paid), { sessionId: req.sessionId, ...why(sent.paid) })
       return m
     },
+    interrupt: (agentId, sessionId) => inner.interrupt?.(agentId, sessionId) ?? false,
     async review(req) {
       const source = req.source ?? 'reviewer'
       before(req.agentId, source, req.model)
