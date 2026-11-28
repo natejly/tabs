@@ -26,7 +26,7 @@ test('an old notch setting on disk is ignored: no notch row, search says it was 
 
     // No helper: none of the app's own child processes is a notch process.
     const children = (() => { try { return execFileSync('pgrep', ['-P', String(env.app.process().pid)], { encoding: 'utf8' }).split('\n').filter(Boolean) } catch { return [] as string[] } })()
-    for (const pid of children) expect(execFileSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' })).not.toMatch(/notch/)
+    for (const pid of children) expect(execFileSync('ps', ['-o', 'command=', '-p', pid], { encoding: 'utf8' })).not.toMatch(/boathouse-notch/) // not /notch/: this worktree's own path says cut-notch
 
     // The next local-settings write drops the stale key and keeps the rest.
     await page.evaluate(() => (window as unknown as { desktop: { setDevMode(on: boolean): Promise<void> } }).desktop.setDevMode(false))
