@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { kvSet } from '../../db.js'
 import { makeCtx, waitFor } from '../../testutil.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
@@ -53,7 +54,8 @@ test('(b) a steer during a long tool that ignores steerSignal: marked steered, r
     assert.equal(b.mode, 'steered')
     assert.equal(r.steering('m2'), true)
     await r.ctx.loop.idle(r.main.id)
-    assert.equal(r.steering('m2'), false, 'delivered, so the chip is gone')
+    assert.equal(r.steering('m2'), false, 'delivered, so no longer pending')
+    assert.equal((r.ctx.tx.get('m2')?.body as { steered?: boolean }).steered, true, 'the chat shows it as steered')
     const call = r.of('call')[0]!
     assert.match(call.text, /slow done/)
     assert.match(call.text, /actually use blue/, 'rode on the tool result')
@@ -204,5 +206,38 @@ test('pending: Stop drops nothing from the transcript and starts nothing', async
     assert.ok(r.ctx.tx.get('m2'), 'still in the transcript')
     assert.equal(r.of('stdin').length, 1)
     assert.equal(r.ctx.loop.hasActiveRun(r.main.id), false)
+  } finally { r.cleanup() }
+})
+
+test('pending: a restart with owner messages still queued (one of them a steer) runs them as one turn, steer chips cleared', async () => {
+  const r = steerRig({ turns: [[T('caught up')]] })
+  try {
+    const sid = r.ctx.agents.get(r.main.id)!.currentSessionId
+    const at = Date.now() - 60_000
+    const q = (messageId: string, text: string, i: number, steer?: boolean) => ({ messageId, text, initiator: 'user', at: at + i * 5000, sid, ...(steer ? { steer: true } : {}) })
+    for (const [id, text] of [['p1', 'file the report'], ['p2', 'and call Dana']]) r.ctx.tx.add(r.main.id, sid, { kind: 'user_message', text, initiator: 'user' }, undefined, id)
+    r.ctx.tx.update('p2', { steering: true })
+    kvSet(r.ctx.db, `queue:${r.main.id}`, JSON.stringify([q('p1', 'file the report', 0), q('p2', 'and call Dana', 1, true)]))
+    r.ctx.loop.resume()
+    await r.ctx.loop.idle(r.main.id)
+    const stdin = stdinText(r)
+    assert.equal(stdin.length, 1)
+    assert.match(stdin[0]!, /file the report/)
+    assert.match(stdin[0]!, /and call Dana/)
+    assert.equal(r.steering('p2'), false)
+    assert.equal(JSON.parse(String((await import('../../db.js')).kvGet(r.ctx.db, `queue:${r.main.id}`) ?? '[]')).length, 0)
+  } finally { r.cleanup() }
+})
+
+test('steer fallback: when the turn ends while the message is being triaged it starts as an ordinary turn, never lost', async () => {
+  const r = steerRig({ turns: [[T('quick answer')], [T('second answer')]] })
+  try {
+    r.ctx.loop.triage = async (i) => { await sleep(500); return { verdict: 'steer', target: i.live.at(-1)!.messageId } }
+    await r.send('m1', 'hello')
+    const b = await r.send('m2', 'one more thing')
+    assert.notEqual(b.mode, 'steered')
+    await r.ctx.loop.idle(r.main.id)
+    assert.ok(!r.steering('m2'))
+    assert.ok(stdinText(r).some((x) => /one more thing/.test(x)), stdinText(r).join(' || '))
   } finally { r.cleanup() }
 })
