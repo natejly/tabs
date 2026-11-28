@@ -259,7 +259,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
               </div>
             )}
             {b.text && <div className="pre-wrap"><MentionText text={answerText(b.text)} /></div>}
-            {b.steering && <div className="steer-chip hint" role="status">Steering…</div>}
+            {b.steering ? <div className="steer-chip hint" role="status">Steering…</div> : b.steered ? <div className="steer-chip hint" role="status">Steered</div> : null}
           </div>
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />

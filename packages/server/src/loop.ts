@@ -823,6 +823,7 @@ export class Loop {
     const out: Content = []
     for (const q of mine) {
       this.unsteer(q)
+      this.ctx.tx.update(q.messageId, { steered: true }) // the chip turns from "Steering…" to "Steered"
       if (this.ctx.approvals.wasTold(q.messageId)) continue // the model already read it in a declined card's note
       const att = await this.attachmentContent(t, q.attachments)
       out.push({ type: 'text' as const, text: contextLine(this.ctx.settings.timezone()) }, ...(q.images ?? []).map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mediaType as 'image/png', data: i.dataBase64 } })), ...(att?.history ?? []), ...(q.preface ? [{ type: 'text' as const, text: q.preface }] : []), { type: 'text', text: q.text })
