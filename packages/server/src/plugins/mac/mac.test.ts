@@ -6,7 +6,7 @@ import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
 import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
-import { zshExec } from './exec.js'
+import { shExec, zshExec } from './exec.js'
 import { hostTools } from './tools.js'
 
 const UNDO_ID = '11111111-2222-3333-4444-555555555555'
@@ -38,6 +38,7 @@ function fakeDaemon() {
 }
 
 localExecContract('zsh', () => { const d = fakeDaemon(); return { impl: zshExec(d.ctx), lastAuth: d.lastAuth } })
+localExecContract('sh', () => { const d = fakeDaemon(); return { impl: shExec(d.ctx), lastAuth: d.lastAuth } })
 
 const tool = (name: string) => hostTools.find((t) => t.name === name)!
 
@@ -71,6 +72,30 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
   const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
   assert.match(await sys(), /The owner's computer runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
   cleanup()
+})
+
+test('mac: the context line names the target machine\'s shell and path style (Linux box: sh, /home)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const hello = (id: string, platform: 'linux' | 'darwin', home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform }, home)
+  hello('srv', 'linux', true)
+  hello('mac', 'darwin', false)
+  const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
+  const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
+  assert.match(await sys(), /runs sh on Linux; host_shell runs sh -lc\. Paths look like \/home\/…\./)
+  ctx.settings.put({ agentBox: 'mac' }, 'owner')
+  assert.match(await sys(), /runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
+  cleanup()
+})
+
+test('mac: the exec frame carries sh when the box is a Linux machine', async () => {
+  const d = fakeDaemon()
+  d.ctx.bridge.hello('srv', { label: 'srv', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, true)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_shell').run({ command: 'echo hi', deviceId: 'srv' }, c)
+  const f = d.frames[0]!
+  assert.deepEqual([f.type, f.type === 'exec' && f.shell], ['exec', 'sh'])
+  d.cleanup()
 })
 
 test('mac: with no darwin daemon paired it is needs_connection and its tools are not in the snapshot', async () => {
