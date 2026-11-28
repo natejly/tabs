@@ -517,7 +517,7 @@ flowchart LR
     D["Desktop app: Electron main + renderer"]
     S["Server: Hono HTTP + SSE + WS"]
     DM["Daemon: local-exec"]
-    N["Native helpers: stt, wake, ptt, sck, notch"]
+    N["Native helpers: stt, wake, ptt, sck"]
     P["Plugins, in-process"]
     DB[("Data root: server.db, files, logs")]
     CX["Chrome extension"]
@@ -544,7 +544,7 @@ flowchart LR
 | Daemon | `packages/daemon`. A separate process on the owner's computer. It implements the `local-exec` slot: shell, file read/write, iMessage, Chrome profile access, each behind per-action permissions and a deny list. It connects out to the server: `POST /uc/hello`, `GET /uc/watch` (SSE), `POST /uc/poll`, `POST /uc/submit`. The desktop app starts it and hands over a credential. | `packages/daemon/src/main.ts`, `transport.ts`, `executor.ts`, `packages/desktop/src/main/daemon.ts` |
 | iOS app | `ios/`, with `BoathouseKit` (API client) and the app target. It starts unpaired, pairs with a code (`plugins/devices/pairing.ts`) and then calls the same HTTP API with a device token. The server reaches it through a tailnet address; `ConnectionState.swift` separates "tailnet down" from "server down behind `tailscale serve`". | `ios/Boathouse/App/AppState.swift`, `plugins/devices/`, `bind.ts` |
 | Chrome extension | `clients/browser-extension`. The `chromectl` plugin, its `/ext/chrome` socket and its MCP endpoint are gone; the extension is a side panel that pairs as a device. **UNCERTAIN:** the extension's README still names `/api/chromectl/pair`, which the server answers with 404. | `clients/browser-extension/` |
-| Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture), `notch` (notch UI). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`, `notchProc.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
+| Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
 | Plugins | `plugins/<id>/`, all built in and loaded in-process. A manifest (`PluginManifest`, `plugins/types.ts`) adds tools and optional hooks. | see below |
 
 Plugin hooks, grouped (names from `plugins/types.ts`):

@@ -15,24 +15,15 @@ import { FrameParser } from './pcmFrames'
 export const SAMPLE_RATE = 48000
 export const STOPPED = 'The system audio helper stopped unexpectedly.'
 
-export type Spawn = (bin: string, exclude: number[]) => ChildProcess
+export type Spawn = (bin: string) => ChildProcess
 export interface SckDeps {
   spawn: Spawn
   /** Resolves the helper binary path, building it if needed; throws a plain sentence on failure. */
   binary: () => Promise<string>
   onFrame: (f: { sampleRate: number; pcm: Buffer }) => void
   onError: (message: string) => void
-  /** Notch helper window ids. Passed to the helper and excluded from the capture filter. */
-  exclude?: () => readonly number[]
   readyTimeoutMs?: number
   killAfterMs?: number
-}
-
-/** Positive window ids, de-duplicated. The capture helper drops anything that is not in this list. */
-export function captureExclusions(ids: readonly number[]): number[] {
-  const out: number[] = []
-  for (const n of ids) if (Number.isInteger(n) && n > 0 && !out.includes(n)) out.push(n)
-  return out.slice(0, 32)
 }
 
 export function createSck(d: SckDeps) {
@@ -45,7 +36,7 @@ export function createSck(d: SckDeps) {
     let bin: string
     try { bin = await d.binary() } finally { starting = false }
     if (child) throw new Error('System audio capture is already running.')
-    const p = d.spawn(bin, captureExclusions(d.exclude?.() ?? []))
+    const p = d.spawn(bin)
     child = p
     const parser = new FrameParser((pcm) => { if (pcm.length % 2 === 0) d.onFrame({ sampleRate: SAMPLE_RATE, pcm }) }) // s16 frames are even-sized; a torn one would throw in the renderer
     return new Promise<void>((resolve, reject) => {

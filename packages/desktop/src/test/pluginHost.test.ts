@@ -7,7 +7,6 @@ import { moreEntries, rowsForMore } from '../renderer/src/lib/plugins'
 import { codingDesktop } from '../renderer/src/plugins/coding'
 import { createPluginHost, enabledDesktopIds, panelsIn } from '../renderer/src/lib/pluginHost'
 import { meetingsDesktop } from '../renderer/src/plugins/meetings'
-import { notchDesktop } from '../renderer/src/plugins/notch'
 import { settingsPage } from '../renderer/src/lib/nav'
 
 const row = (o: Partial<AppRow>): AppRow => ({ id: 'x', name: 'X', icon: 'x', description: '', kind: 'builtin', state: 'ready', usedBy: [], tools: [], version: '1', enabledGlobally: true, ...o })
@@ -103,11 +102,12 @@ test('disabling coding removes its UI, settings, IPC and More entry and does not
     assert.deepEqual(sessions, ['s1'])
     assert.deepEqual(stopped, [])
   }
-  h.sync(enabledDesktopIds(['notch', 'coding'], []))
+  h.sync(enabledDesktopIds(['meetings', 'coding'], []))
   assert.equal(ipc, true)
   assert.ok(h.snapshot().screens.some((s) => s.pluginId === 'coding' && s.id === 'host'))
   assert.deepEqual(labels(), ['Coding'])
-  assert.deepEqual(enabledDesktopIds(['notch', 'meetings', 'coding'], ['notch']), ['meetings', 'coding'])
+  assert.deepEqual(enabledDesktopIds(['meetings', 'coding'], ['meetings']), ['coding'])
+  assert.deepEqual(enabledDesktopIds(['meetings', 'coding'], ['notch']), ['meetings', 'coding'], 'a stale disabledPlugins entry for the cut notch plugin is ignored')
   assert.deepEqual(sessions, ['s1'])
 })
 
@@ -129,9 +129,8 @@ test('a plugin with requires shows its settings only while the required plugin i
   assert.deepEqual(h.snapshot().settings, [])
 })
 
-test('More links with a target resolve to a real Settings page; the notch opens General', () => {
-  assert.equal(settingsPage(notchDesktop.more!.to!), 'general')
-  for (const d of [notchDesktop, codingDesktop, meetingsDesktop]) {
+test('More links with a target resolve to a real Settings page', () => {
+  for (const d of [codingDesktop, meetingsDesktop]) {
     if (d.more?.to) assert.notEqual(settingsPage(d.more.to), null, `${d.id} more.to ${d.more.to}`)
   }
 })
