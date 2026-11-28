@@ -10,6 +10,7 @@ import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
+import { actAs } from './actor.js'
 import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
@@ -153,7 +154,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = authenticate(bearer(c))
     if (!p) return deny(c)
     pc(c).set('principal', p)
-    await next()
+    await actAs(p, next)
   })
   // EventSource can't set headers, so it trades its bearer for a 30s single-use ticket (never the token) in the URL.
   const tickets = new Map<string, { token: string; exp: number }>()
@@ -179,7 +180,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const p = authenticate(presented)
     if (!p) return deny(c)
     pc(c).set('principal', p)
-    await next()
+    await actAs(p, next)
   })
 
   // ---- SSE ----
@@ -435,7 +436,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const p = authenticate(bearer(c))
       if (!p) return deny(c)
       pc(c).set('principal', p)
-      await next()
+      await actAs(p, next)
     })
   }
   app.route('/', sub)
