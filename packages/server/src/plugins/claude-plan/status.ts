@@ -58,7 +58,7 @@ async function fetchRaw(bin: string): Promise<Raw> {
     loggedIn = j.loggedIn === true
     method = word(j.authMethod)
     plan = word(j.subscriptionType)
-  } catch { /* not JSON: treat as signed out */ }
+  } catch { if (raw?.installed) return raw } // an unreadable answer (timeout, swap, crash) is unknown, not signed out: keep the last one, `at` unchanged so the next check retries
   const v = await run(bin, ['--version'])
   return { at: Date.now(), installed: true, loggedIn, method, plan, version: /\d+\.\d+\.\d+/.exec(v.out)?.[0] }
 }
