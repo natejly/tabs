@@ -123,17 +123,18 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Show a new code on your Mac.', reason: 'wrong' }, 400)
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
     if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt && Date.now() <= expiryOf(existing)))) return c.json({ error: 'That computer is already paired.' }, 409)
-    const { grant, secrets } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
+    const { grant, secrets, label: named } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
-    rows(ctx).put({ id: deviceId, label: b.label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}) })
+    const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
+    rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}) })
     // Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
     const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
     if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
-    ctx.audit.log('device_paired', undefined, { deviceId, label: b.label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted }) // never the token or code
-    if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label: b.label })
+    ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted }) // never the token or code
+    if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label })
     return c.json({ deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted } satisfies PairCompleteResponse)
   })
 }
@@ -236,9 +237,9 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false) }).parse(await c.req.json())
+    const { url, grant, secrets, label } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     rememberServe(ctx, url)
-    const out = pairing(ctx).start(url, grant, secrets)
+    const out = pairing(ctx).start(url, grant, secrets, label)
     ctx.audit.log('pair_code_minted', undefined, { grant, canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts
     return c.json(out satisfies PairStartResponse)
   })
