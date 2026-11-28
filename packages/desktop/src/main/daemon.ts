@@ -39,6 +39,7 @@ let current: { kill(): unknown } | null = null
 async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null) => void): unknown }> {
   const id = machineId()
   const credential = await mintCredential(id, hostname())
+  if (lifecycle.isQuitting) throw new Error('quitting') // a workspace switch relaunches while this was minting: no daemon for the old server
   writeSupervisor()
   const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id }
   const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: 'Tabs', BOATHOUSE_DATA_ROOT: dataRoot() }
@@ -58,6 +59,7 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
   })
   child.disconnect()
   child.unref() // 'exit' still fires while the app runs
+  current = child // dev's daemon outlives the app by design; kept so a workspace switch can stop it
   return child
 }
 
@@ -93,7 +95,7 @@ export function stopHeartbeat(): void {
   beat = null
 }
 
-/** Packaged only: the daemon belongs to the app and goes down with it (SIGTERM -> executor.cancelAll). Dev's detached daemon is left to self-exit. */
-export function stopDaemon(): void {
-  if (app.isPackaged) current?.kill()
+/** Packaged only: the daemon belongs to the app and goes down with it (SIGTERM -> executor.cancelAll). Dev's detached daemon is left to self-exit, unless `force`: a workspace switch must not leave one running against the other server. Only the child this app started. */
+export function stopDaemon(force = false): void {
+  if (app.isPackaged || force) current?.kill()
 }
