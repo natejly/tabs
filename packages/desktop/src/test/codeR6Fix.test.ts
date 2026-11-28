@@ -16,7 +16,7 @@ let seq = 0
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++seq, at: seq, ...e }) as CodeEvent
 const result = (x: Record<string, unknown> = {}): CodeEvent => ev({ kind: 'result', costUsd: 0.1, turns: 1, durationMs: 1, subtype: 'success', ...x })
 
-test('#3 a steer-cut result does not end the queue: the queued message stays Queued until a real turn ends', () => {
+test('#3 a steer-cut result does not end the queue: the queued message stays Queued until the server says it went out', () => {
   const evs: CodeEvent[] = [
     ev({ kind: 'status', state: 'running' }),
     ev({ kind: 'note', text: 'Owner: slow', from: 'owner', first: true }),
@@ -27,11 +27,13 @@ test('#3 a steer-cut result does not end the queue: the queued message stays Que
   const rows = buildRows(evs, { engine: 'claude-code' })
   assert.equal(rows.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.kind === 'owner' && r.queued) !== undefined, true, 'still queued after the cut-short turn')
   assert.equal(rows.find((r) => r.kind === 'turn')?.text, 'Cut short')
-  const after = buildRows([...evs, result()], { engine: 'claude-code' })
-  assert.equal(after.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.queued), undefined, 'the real end of the steered turn starts it')
-  // the composer's count follows the same rule: the CodeSessionTab counts only results that are not steer cuts
-  assert.equal(queueAfter(1, { turnsEnded: [result({ steered: true })].filter((x) => x.kind === 'result' && !(x as { steered?: boolean }).steered).length, live: true }), 1)
-  assert.equal(queueAfter(1, { turnsEnded: 1, live: true }), 0)
+  const turnEnd = buildRows([...evs, result()], { engine: 'claude-code' })
+  assert.equal(turnEnd.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.queued) !== undefined, true, 'a turn end alone does not release it: the server says when it is delivered')
+  const after = buildRows([...evs, result(), ev({ kind: 'queue', state: 'sent', count: 1 })], { engine: 'claude-code' })
+  assert.equal(after.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.queued), undefined, 'the server delivered it')
+  // the composer's count follows the same signal
+  assert.equal(queueAfter(1, [result({ steered: true })]), 1)
+  assert.equal(queueAfter(1, [ev({ kind: 'queue', state: 'sent', count: 1 })]), 0)
 })
 
 test('#3 the skipped note folds into the call as "Skipped: you steered"', () => {
