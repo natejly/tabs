@@ -932,7 +932,9 @@ export interface Machine {
 export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
-export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
+  /** Computers only: may tasks on it use saved secrets. Always true for home. */
+  secrets?: boolean }
 export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
