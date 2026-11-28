@@ -2,6 +2,7 @@ import { log } from './log.js';
 import fs from 'node:fs'
 import path from 'node:path'
 import type { AuditEvent } from '@boathouse/protocol'
+import { currentVia } from './actor.js'
 import type { DB } from './db.js'
 import { redactSecrets } from './redact.js'
 import { uid } from './util.js'
@@ -33,7 +34,7 @@ export class Audit {
 
   /** Record one event. Never throws: auditing must not break the action being audited. */
   log(kind: string, agentId: string | undefined, data: Record<string, unknown> = {}): AuditEvent {
-    const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(data) as Record<string, unknown> }
+    const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(currentVia() && data.via === undefined ? { ...data, via: currentVia() } : data) as Record<string, unknown> }
     try {
       this.db.prepare('INSERT INTO audit(id,ts,kind,agent_id,data) VALUES(?,?,?,?,?)').run(ev.id, ev.ts, kind, agentId ?? null, JSON.stringify(ev.data))
       if (this.file) fs.appendFileSync(this.file, `${JSON.stringify(ev)}\n`)

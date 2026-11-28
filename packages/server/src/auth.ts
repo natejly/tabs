@@ -69,14 +69,15 @@ export const ownerOnly: MiddlewareHandler = async (c, next) => {
   await next()
 }
 
-// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. Owner sessions are never revoked, so never tracked.
+// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. The owner token is never revoked, so never tracked.
 const sessions = new CtxWeakMap<Map<string, Set<() => void>>>()
 
 /** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
 export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {
-  if (p?.kind !== 'device') return () => {}
+  const id = p?.kind === 'device' ? p.deviceId : p?.via // an owner-grant device's streams end on revoke too
+  if (!id) return () => {}
   const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
-  const set = m.get(p.deviceId) ?? m.set(p.deviceId, new Set()).get(p.deviceId)!
+  const set = m.get(id) ?? m.set(id, new Set()).get(id)!
   set.add(close)
   return () => void set.delete(close)
 }

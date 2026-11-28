@@ -1,0 +1,251 @@
+import assert from 'node:assert/strict'
+import type { Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { serve } from '@hono/node-server'
+import { ensureToken } from '../../config.js'
+import { createApp } from '../../http.js'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { Pairing } from './pairing.js'
+
+const TS = { 'tailscale-user-login': 'me@x.com' } // makes a loopback test request look like a tailnet peer (not loopback)
+const NOT_LOOPBACK = { 'x-forwarded-for': '100.64.0.9' }
+
+/** A real server so the loopback check sees a socket; `mint` starts a code with a body, `redeem` completes it. */
+async function rig() {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  const mint = async (body: Record<string, unknown> = {}) => (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net', ...body }) })).json()) as { code: string; grant: string; secrets: boolean }
+  const redeem = (code: string, extra: Record<string, unknown> = {}, id = 'm-mac') =>
+    fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...TS }, body: JSON.stringify({ code, label: 'Mac', platform: 'darwin', machineId: id, ...extra }) })
+  const pairAs = async (body: Record<string, unknown> = {}, id = 'm-mac') => {
+    const { code } = await mint(body)
+    const r = await redeem(code, {}, id)
+    assert.equal(r.status, 200)
+    const j = (await r.json()) as { deviceId: string; deviceToken: string; grant: string; secrets: boolean }
+    return { ...j, h: { authorization: `Bearer ${j.deviceToken}`, 'content-type': 'application/json' } }
+  }
+  const call = (path: string, h: Record<string, string>, init: RequestInit = {}) => fetch(base + path, { ...init, headers: { ...h, ...(init.headers as object) } })
+  const close = () => { server.close(); (server as unknown as Server).closeAllConnections(); cleanup() }
+  return { ctx, base, owner, mint, redeem, pairAs, call, close }
+}
+
+// An owner-only route (ownerOnly middleware) and an ownerOrPhone route (404 past the guard, 403 at it).
+const OWNER_ONLY = '/api/bind'
+const OR_PHONE = '/api/claude-code/sessions/nope/attachments'
+
+test('grants: a code minted without a grant behaves as before; the token is refused on owner-only routes', async () => {
+  const r = await rig()
+  try {
+    const m = await r.mint()
+    assert.deepEqual([m.grant, m.secrets], ['device', false])
+    const d = await r.pairAs()
+    assert.deepEqual([d.grant, d.secrets], ['device', false])
+    assert.equal((await r.call(OWNER_ONLY, d.h)).status, 403)
+    assert.equal((await r.call(OR_PHONE, d.h, { method: 'POST', body: 'x' })).status, 403)
+    assert.equal((await r.call('/api/agents', d.h)).status, 200)
+    assert.equal(r.ctx.bridge.secretsOn('m-mac'), false)
+    assert.equal(((await (await r.call('/api/devices', r.owner)).json()) as any[]).find((x) => x.id === 'm-mac').grant, 'device')
+  } finally { r.close() }
+})
+
+test('grants: an owner-grant code yields a token that passes owner-only and ownerOrPhone routes', async () => {
+  const r = await rig()
+  try {
+    const m = await r.mint({ grant: 'owner' })
+    assert.equal(m.grant, 'owner')
+    const j = (await (await r.redeem(m.code)).json()) as { deviceToken: string; grant: string; secrets: boolean }
+    assert.deepEqual([j.grant, j.secrets], ['owner', false])
+    const h = { authorization: `Bearer ${j.deviceToken}`, 'content-type': 'application/json' }
+    assert.equal((await r.call(OWNER_ONLY, h)).status, 200)
+    assert.equal((await r.call(OR_PHONE, h, { method: 'POST', body: 'x' })).status, 404) // past the guard
+    assert.equal(((await (await r.call('/api/devices/me', h)).json()) as { grant: string }).grant, 'owner')
+    assert.equal(((await (await r.call('/api/devices', r.owner)).json()) as any[]).find((x) => x.id === 'm-mac').grant, 'owner')
+    // a later default-grant code does not widen or narrow this device
+    assert.equal((await r.mint()).grant, 'device')
+  } finally { r.close() }
+})
+
+test('grants: /pair/complete ignores any grant or secrets the client sends', async () => {
+  const r = await rig()
+  try {
+    const { code } = await r.mint() // device grant, no secrets
+    const res = await r.redeem(code, { grant: 'owner', secrets: true, canUseSaved: true, owner: true })
+    const j = (await res.json()) as { deviceToken: string; grant: string; secrets: boolean }
+    assert.deepEqual([res.status, j.grant, j.secrets], [200, 'device', false])
+    const h = { authorization: `Bearer ${j.deviceToken}` }
+    assert.equal((await r.call(OWNER_ONLY, h)).status, 403)
+    assert.equal(r.ctx.bridge.secretsOn('m-mac'), false)
+    assert.equal(r.ctx.store<{ grant?: string }>('devices').get('m-mac')?.grant, undefined)
+  } finally { r.close() }
+})
+
+test('grants: after revoke or expiry the owner-grant token is refused everywhere', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a')
+    assert.equal((await r.call(OWNER_ONLY, a.h)).status, 200)
+    assert.equal((await r.call('/api/devices/m-a', r.owner, { method: 'DELETE' })).status, 200)
+    for (const p of [OWNER_ONLY, '/api/agents', '/api/devices/me', '/api/devices']) assert.equal((await r.call(p, a.h)).status, 401, p)
+
+    const b = await r.pairAs({ grant: 'owner' }, 'm-b')
+    const row = r.ctx.store<any>('devices').get('m-b')
+    r.ctx.store<any>('devices').put({ ...row, expiresAt: Date.now() - 1 })
+    for (const p of [OWNER_ONLY, '/api/agents', '/api/devices/me']) assert.equal((await r.call(p, b.h)).status, 401, p)
+
+    // forgetting itself ends it too
+    const c = await r.pairAs({ grant: 'owner' }, 'm-c')
+    assert.equal((await r.call('/api/devices/me', c.h, { method: 'DELETE' })).status, 200)
+    assert.equal((await r.call(OWNER_ONLY, c.h)).status, 401)
+  } finally { r.close() }
+})
+
+test('grants: an owner-grant device still refreshes its token and keeps the grant', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' })
+    const res = await r.call('/api/devices/me/refresh', a.h, { method: 'POST' })
+    assert.equal(res.status, 200)
+    const { deviceToken } = (await res.json()) as { deviceToken: string }
+    assert.notEqual(deviceToken, a.deviceToken)
+    assert.equal((await r.call(OWNER_ONLY, { authorization: `Bearer ${deviceToken}` })).status, 200)
+  } finally { r.close() }
+})
+
+test('grants: loopback-only routes stay loopback-only for an owner-grant device; the owner token directly still passes', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' })
+    const enroll = (h: Record<string, string>) => r.call('/api/vault/touchid/enroll', h, { method: 'POST', body: JSON.stringify({ key: 'x' }) })
+    assert.equal((await enroll({ ...a.h, ...NOT_LOOPBACK })).status, 403)
+    assert.equal((await enroll({ ...r.owner, ...NOT_LOOPBACK })).status, 403) // same connection rule as the owner token itself
+    assert.notEqual((await enroll(r.owner)).status, 403) // direct loopback passes the connection check
+  } finally { r.close() }
+})
+
+test('grants: a machine credential minted by an owner-grant device is not home, even over loopback', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' })
+    const mintCred = (h: Record<string, string>, id: string) => r.call('/api/uc/credential', h, { method: 'POST', body: JSON.stringify({ machineId: id, label: id }) })
+    const credHome = (id: string) => r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', platform: 'linux' }).home === true
+    assert.equal((await mintCred({ ...a.h, ...TS }, 'via-tailnet')).status, 200)
+    assert.equal((await mintCred(a.h, 'via-loopback')).status, 200) // the device token over a loopback connection
+    assert.equal((await mintCred(r.owner, 'owner-direct')).status, 200)
+    assert.equal(credHome('via-tailnet'), false)
+    assert.equal(credHome('via-loopback'), false)
+    assert.equal(credHome('owner-direct'), true) // the owner token over loopback is still how home is made
+    // an owner-grant device may name any machine (it is the owner); a limited device may not
+    const lim = await r.pairAs({}, 'm-lim')
+    assert.equal((await mintCred(lim.h, 'someone-else')).status, 403)
+  } finally { r.close() }
+})
+
+test('grants: secrets at minting turn the machine flag on at redeem; without it it stays off; ios gets none', async () => {
+  const r = await rig()
+  try {
+    const off = await r.pairAs({ grant: 'owner' }, 'm-off')
+    assert.deepEqual([off.secrets, r.ctx.bridge.secretsOn('m-off')], [false, false])
+    const on = await r.pairAs({ secrets: true }, 'm-on') // secrets without an owner grant is allowed: the two are separate
+    assert.deepEqual([on.grant, on.secrets, r.ctx.bridge.secretsOn('m-on')], ['device', true, true])
+    assert.equal(((await (await r.call('/api/devices', r.owner)).json()) as any[]).find((x) => x.id === 'm-on').secrets, true)
+    // no machine id: nothing to attach the flag to
+    const { code } = await r.mint({ secrets: true })
+    const anon = await fetch(r.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...TS }, body: JSON.stringify({ code, label: 'Mac', platform: 'darwin' }) })
+    assert.equal(((await anon.json()) as { secrets: boolean }).secrets, false)
+    // a phone never receives secrets
+    const ph = await r.mint({ secrets: true })
+    const pj = (await (await fetch(r.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', ...TS }, body: JSON.stringify({ code: ph.code, label: 'P', platform: 'ios', machineId: 'p-1' }) })).json()) as { secrets: boolean }
+    assert.deepEqual([pj.secrets, r.ctx.bridge.secretsOn('p-1')], [false, false])
+    // a refused re-pair (already paired) must not flip the flag
+    const again = await r.mint({ secrets: true })
+    assert.equal((await r.redeem(again.code, {}, 'm-off')).status, 409)
+    assert.equal(r.ctx.bridge.secretsOn('m-off'), false)
+  } finally { r.close() }
+})
+
+test('grants: a code is single use, wrong tries and the rate limit still hold with the new fields', async () => {
+  let t = 1000
+  const p = new Pairing(() => t)
+  let { code } = p.start('http://x', 'owner', true)
+  assert.deepEqual(p.minted(), { grant: 'owner', secrets: true })
+  assert.equal(p.complete(code), 'ok')
+  assert.equal(p.complete(code), 'wrong')
+  assert.equal(p.minted(), undefined)
+  ;({ code } = p.start('http://x', 'owner', true))
+  const bad = code === '000000' ? '111111' : '000000'
+  for (let i = 0; i < 3; i++) assert.equal(p.complete(bad), 'wrong')
+  assert.equal(p.complete(code), 'wrong') // burned; the grant went with it
+  assert.equal(p.minted(), undefined)
+  // a newer code replaces the old one, grant included
+  p.start('http://x', 'owner', true)
+  assert.deepEqual(p.start('http://x').grant, 'device')
+  assert.deepEqual(p.minted(), { grant: 'device', secrets: false })
+  for (let i = 0; i < 10; i++) assert.ok(p.allow('1.1.1.1'))
+  assert.equal(p.allow('1.1.1.1'), false)
+
+  // over HTTP: an owner code redeems once, then the same code is refused
+  const r = await rig()
+  try {
+    const m = await r.mint({ grant: 'owner' })
+    assert.equal((await r.redeem(m.code)).status, 200)
+    assert.equal((await r.redeem(m.code, {}, 'm-two')).status, 400)
+    // an invalid grant is rejected at minting, not coerced
+    const bad = await fetch(r.base + '/api/devices/pair/start', { method: 'POST', headers: r.owner, body: JSON.stringify({ url: 'http://home.ts.net', grant: 'root' }) })
+    assert.equal(bad.status, 400)
+    // a device cannot mint codes for itself (pair/start is owner-gated for limited devices)
+    const lim = await r.pairAs({}, 'm-lim')
+    assert.equal((await r.call('/api/devices/pair/start', lim.h, { method: 'POST', body: JSON.stringify({ url: 'http://x.io', grant: 'owner' }) })).status, 403)
+  } finally { r.close() }
+})
+
+test('grants: audit records minting, owner pairing and secrets, and acts through an owner-grant device carry its device id', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner', secrets: true }, 'm-aud')
+    const rows = (kind: string) => r.ctx.audit.list({ kinds: [kind] })
+    assert.deepEqual(rows('pair_code_minted')[0]!.data, { grant: 'owner', canUseSaved: true, expiresAt: (rows('pair_code_minted')[0]!.data as any).expiresAt })
+    const paired = rows('device_paired')[0]!.data
+    assert.deepEqual([paired.grant, paired.canUseSaved, paired.deviceId], ['owner', true, 'm-aud'])
+    assert.equal(rows('device_owner_granted')[0]!.data.deviceId, 'm-aud')
+    assert.deepEqual([rows('machine_secrets')[0]!.data.machineId, rows('machine_secrets')[0]!.data.on], ['m-aud', true])
+    // acting through the device stamps its id; the owner token directly does not
+    assert.equal((await r.call('/api/uc/credential', a.h, { method: 'POST', body: JSON.stringify({ machineId: 'm-x', label: 'x' }) })).status, 200)
+    assert.equal((await r.call('/api/devices/m-other/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 404) // exists-check; audit below uses a real one
+    r.ctx.bridge.hello('m-real', { label: 'real', localRoot: '/', supervised: false, localToolPermission: 'always', platform: 'linux' }, false)
+    assert.equal((await r.call('/api/devices/m-real/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 200)
+    assert.equal(rows('machine_secrets')[0]!.data.via, 'm-aud')
+    assert.equal((await r.call('/api/devices/m-real/secrets', r.owner, { method: 'PUT', body: JSON.stringify({ on: false }) })).status, 200)
+    assert.equal(rows('machine_secrets')[0]!.data.via, undefined)
+    // revoking through the device names it both ways
+    assert.equal((await r.call('/api/devices/m-aud', a.h, { method: 'DELETE' })).status, 200)
+    const rev = rows('device_revoked')[0]!.data
+    assert.deepEqual([rev.by, rev.via], ['m-aud', 'm-aud'])
+    // neither the token nor the code is in the log
+    const dump = JSON.stringify(r.ctx.db.prepare('SELECT data FROM audit').all())
+    assert.ok(!dump.includes(a.deviceToken))
+  } finally { r.close() }
+})
+
+test('grants: an owner-grant device\'s open stream ends on revoke', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' })
+    const ctl = new AbortController()
+    const res = await fetch(r.base + '/events', { headers: a.h, signal: ctl.signal })
+    assert.equal(res.status, 200)
+    const reader = res.body!.getReader()
+    await new Promise((x) => setTimeout(x, 50)) // let the handler register its session
+    await r.call('/api/devices/m-mac', r.owner, { method: 'DELETE' })
+    const done = await Promise.race([
+      (async () => { for (;;) { const { done } = await reader.read(); if (done) return true } })().catch(() => true),
+      new Promise((x) => setTimeout(() => x(false), 2000)),
+    ])
+    ctl.abort()
+    assert.equal(done, true)
+  } finally { r.close() }
+})
