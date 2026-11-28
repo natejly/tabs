@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { attribute, descends, io, parseEnvPs, parseLsof, parsePpid, sessionPorts } from './ports.js'
+import { notOwn, attribute, descends, io, parseEnvPs, parseLsof, parsePpid, sessionPorts } from './ports.js'
 
 const PPID = '  100 50\n  200 1\n  300 1\n   50 1\n'
 
@@ -47,4 +47,10 @@ test('descends: a pid counts only when it is the root or sits under it', () => {
   const t = parsePpid(PPID)
   assert.deepEqual([100, 50, 200, 300].map((p) => descends(p, 50, t)), [true, true, false, false])
   assert.equal(descends(7, 50, t), false)
+})
+
+test('notOwn drops the app\'s own port and keeps the session\'s servers', () => {
+  const ports = [{ port: 3000, pid: 1, process: 'node' }, { port: 4000, pid: 2, process: 'node' }]
+  assert.deepEqual(notOwn(ports, 4000).map((p) => p.port), [3000])
+  assert.equal(notOwn(ports, 5555).length, 2)
 })

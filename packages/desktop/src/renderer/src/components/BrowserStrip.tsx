@@ -37,7 +37,7 @@ export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
 const TIGHT_BELOW = 600 // px of strip width under which the Bot group shows just its face
-function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
+function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; /** One of the two chips of a split group. */ grouped?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
   const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
   const { state } = useBrowserFeed(item.botId, !!bot)
@@ -66,7 +66,7 @@ function Tab({ item, on, peer, onDropTab, onNudge, onClose, onMenu }: { item: St
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
         <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'dlview' || item.kind === 'history' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
-        <span className="bs-title truncate">{title}</span>{site && <span className="bs-site truncate">{site}</span>}
+        <span className="bs-title truncate">{grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0] : title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
       <button type="button" className="bs-x" aria-label={`Close tab ${title}`} tabIndex={on ? 0 : -1} onClick={onClose}><Icon name="x" size={10} /></button>
@@ -105,7 +105,7 @@ export function BrowserStrip({ bots }: { bots: ReadonlySet<string> }) {
     if (d.order) setOrder(d.order)
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir)); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
-  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
+  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
   const mine = tabs.filter((t) => !isBotPage(t)), theirs = tabs.filter(isBotPage)
   // A split is drawn where its first chip sits, whichever group that is. A label (the Bot's face and "<Bot>'s browser") opens each Bot's run of pages.
   const row = (list: StageItem[], labels = false) => list.map((t, i) => {

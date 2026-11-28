@@ -49,10 +49,12 @@ test('a failed or stopped turn has a quiet note, a finished one has none', () =>
   assert.deepEqual(turns.map((x) => x.kind === 'turn' && !!x.failed), [true, false, false])
 })
 
-test('the Queued caption clears when the turn it waited behind ends; the next queued one stays', () => {
-  const rows = buildRows([status(1, 'running'), owner(2, 'first', true), owner(3, 'second', true), result(4), status(5, 'running')])
-  const q = rows.flatMap((x) => (x.kind === 'owner' ? [x.queued] : []))
-  assert.deepEqual(q, [false, true])
+test('the Queued caption clears when the server delivers the held messages (all of them go out as one), not at a turn end', () => {
+  const sent = (seq: number, count: number) => ev(seq, { kind: 'queue', state: 'sent', count })
+  const q = (events: CodeEvent[]) => buildRows(events).flatMap((x) => (x.kind === 'owner' ? [x.queued] : []))
+  assert.deepEqual(q([status(1, 'running'), owner(2, 'first', true), owner(3, 'second', true), result(4), status(5, 'running')]), [true, true])
+  assert.deepEqual(q([status(1, 'running'), owner(2, 'first', true), owner(3, 'second', true), result(4), status(5, 'running'), sent(6, 2)]), [false, false])
+  assert.deepEqual(q([status(1, 'running'), owner(2, 'first', true), sent(3, 1), owner(4, 'second', true)]), [false, true])
 })
 
 test('a steer says it was a steer, and which running step it interrupted; a send to an idle session says nothing', () => {
@@ -72,7 +74,7 @@ test('/stop is the turn, /end is the session; the queue count survives a stopped
   assert.match(list.find((c) => c.name === 'stop')!.desc, /current turn/)
   assert.equal(resolveCommand('/end', list)?.cmd.action, 'end')
   assert.match(list.find((c) => c.name === 'end')!.desc, /session/)
-  // the server hands queued messages on after an interrupt: the chip counts one down per ended turn, and drops to nothing only once the session is not live
-  assert.equal(queueAfter(2, { turnsEnded: 1, live: true }), 1)
-  assert.equal(queueAfter(2, { turnsEnded: 1, live: false }), 0)
+  // the server hands queued messages on after an interrupt and says so with a `queue` event: the chip counts down by what it reports, not per ended turn
+  assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'queue', state: 'sent', count: 2 }]), 0)
+  assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success' }]), 2)
 })
