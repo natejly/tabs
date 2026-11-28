@@ -10,7 +10,6 @@ import retrieval, { sweep } from './index.js'
 import { notes } from './notes.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
 import { ragPlugin } from '../../ragtest.js'
-import { storeKey } from '../../providers/keys.js'
 
 test('a document whose embedding fails is backed off, then parked as failed; the others still index', async () => {
   const db = new Database(':memory:')
@@ -153,7 +152,6 @@ test('Stop all: indexing pauses while halted (queue paused, sweep inert), resume
   const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'openai' })
   const { ctx, cleanup } = m
   try {
-    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     const e = ctx.slots.get('retrieval')
     const doc = (id: string) => ({ id, owner: 'o', kind: 'file' as const, ref: id, title: id, text: `text of ${id}`, updatedAt: 1 })
     ctx.settings.setHalted(true)

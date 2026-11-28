@@ -26,7 +26,7 @@ struct PresenceMood<Content: View>: View {
 }
 
 /// The Bot's Crewmate: shape and color from `avatar.mate` (else derived from the id, exactly as desktop's `mateFor`), mood from `PresenceMood`,
-/// outline in dark themes and solid in light ones. The drawing is `CrewmateView`, shared with the macOS notch (BoathouseKit/Crewmate.swift).
+/// outline in dark themes and solid in light ones. The drawing is `CrewmateView`, shared through BoathouseKit/Crewmate.swift.
 /// Animates only while on screen, the app is active, Reduce Motion is off and the owner has not turned animated avatars off; otherwise one still frame.
 struct BotCrewmate: View {
     @Environment(AppState.self) private var state

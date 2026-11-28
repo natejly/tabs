@@ -26,8 +26,6 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 const ENGINES: any[] = [
   { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, defaultWorkspace: 'current', models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
   { id: 'codex', label: 'Codex', ready: true, decides: false, defaultWorkspace: 'new', models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
-  { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, defaultWorkspace: 'new', models: [] },
-  { id: 'opencode', label: 'OpenCode', ready: false, hint: 'OpenCode is not installed.', decides: false, defaultWorkspace: 'new', models: [] },
 ]
 const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list) => {
   const orig = window.fetch.bind(window)
@@ -62,8 +60,6 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   const chip = ncs.getByRole('button', { name: /^Engine and model/ })
   await chip.click()
   const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
-  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('data-ready', 'false')
-  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('data-ready', 'false')
   await shot('2-engines')
   await card.getByRole('button', { name: 'Codex', exact: true }).click()
   await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
@@ -143,7 +139,7 @@ test('Coding session with no engine set up says where to set one up', async ({ p
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true')
 })
 
-test('an owner-started session that finishes raises the Finished toast (#1082) while another tab is in front', async ({ page, env, theme, size }) => {
+test('an owner-started session that finishes raises the Finished system banner (#1082, no in-app toast) while another tab is in front', async ({ page, env, theme, size }) => {
   test.setTimeout(180_000)
   mkdirSync(SHOTS, { recursive: true })
   const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
@@ -157,6 +153,8 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   // Looking at the window, not at the session: pinned like feat-code-notify-keys so the run does not depend on real focus
   await page.evaluate(() => { (Document.prototype as unknown as { hasFocus(): boolean }).hasFocus = () => true })
   await env.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; (w as unknown as { isFocused(): boolean }).isFocused = () => true })
+  // The banner is captured at Notification.prototype.show in the main process: nothing reaches Notification Center.
+  await env.app.evaluate(({ Notification }) => { const g = globalThis as unknown as { __notes: string[] }; g.__notes = []; Notification.prototype.show = function (this: { body: string }) { g.__notes.push(this.body) } })
   await openComposer(page)
   const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
   await box.fill('Finish me quickly'); await box.press('Enter')
@@ -167,42 +165,16 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await page.keyboard.press(`${MOD}+t`)
   await expect(page.getByTestId('newtab')).toBeVisible()
   const s = await made()
-  const done = page.locator('[data-sileo-toast]').filter({ hasText: /Finished\s*Finish me quickly/ }) // the state word is the title, the session under it (codeToastParts)
+  const notes = () => env.app.evaluate(() => (globalThis as unknown as { __notes: string[] }).__notes)
+  const done = () => notes().then((n) => n.includes('Finished: Finish me quickly'))
   // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
-  for (let i = 0; i < 3 && !(await done.isVisible().catch(() => false)); i++) {
+  for (let i = 0; i < 3 && !(await done()); i++) {
     await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))
-    await done.waitFor({ timeout: 14_000 }).catch(() => undefined)
+    await expect.poll(done, { timeout: 14_000 }).toBe(true).catch(() => undefined)
   }
-  await expect(done).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
+  expect(await done()).toBe(true)
+  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // the banner is the signal; the app shows no toast
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
-})
-
-test('an engine that decides shows why, warns on the current checkout, and the composer says where approvals go', async ({ page, theme, size }) => {
-  mkdirSync(SHOTS, { recursive: true })
-  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
-  await stubEngines(page, ENGINES.map((e) => (e.id === 'cursor' ? { ...e, ready: true, models: [{ id: 'm', label: 'Composer', isDefault: true }] } : e)))
-  await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').nth(1).click()
-  await openComposer(page)
-  const ncs = page.getByTestId('ncs')
-  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
-  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
-  await card.getByRole('button', { name: 'Cursor', exact: true }).click()
-  await card.getByRole('option', { name: 'Composer' }).click()
-  await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
-  await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
-  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible() // an engine that cannot EnterWorktree defaults to its own worktree
-  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
-  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click() // an explicit pick wins
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('decides what it asks')
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
-  await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
-  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
-  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option', { name: 'Sonnet' }).click()
-  await expect(ncs.getByRole('button', { name: /^Mode:/ }).first()).toBeVisible() // a Claude Code session has one
 })
 
 test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {

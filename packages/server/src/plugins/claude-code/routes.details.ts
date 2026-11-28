@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { changeTotals, installedEditors, machineName, untrackedLines } from './details.js'
 import { BRANCH_NAME, git, gitHasAttrSource, mergeBase } from './git.js'
-import { sessionPorts } from './ports.js'
+import { notOwn, sessionPorts } from './ports.js'
 import { liveRec } from './runner.js'
 import { save } from './save.js'
 import { repoOf, sessions, type Rec } from './store.js'
@@ -70,7 +70,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/ports`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     rec(c.req.param('id'))
-    return c.json({ ports: await sessionPorts(c.req.param('id')) })
+    return c.json({ ports: notOwn(await sessionPorts(c.req.param('id')), ctx.cfg.port) })
   })
 
   /** Previous and related sessions: the one it came from (started by, continued from, forked from), the ones that came from it, and the native session it was imported from (not openable). */

@@ -1,5 +1,4 @@
 import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
-import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
@@ -92,7 +91,7 @@ const plugin: PluginManifest = {
     'claude-code.session': {
       parse: parseCard,
       actions: {
-        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w)); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
+        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w), true); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
         approve: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('allow-once', 'Approved') },
         deny: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('deny', 'Denied') },
@@ -103,9 +102,7 @@ const plugin: PluginManifest = {
     },
   },
   status: (ctx) =>
-    config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Claude Code is set to use an Anthropic API key and none is saved. Add one, or switch Claude Code back to your Claude login.' }
-    : { state: 'ready' },
-  connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
+    ({ state: 'ready' }),
   migrate: (ctx) => {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
