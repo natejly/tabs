@@ -56,9 +56,11 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   )
 }
 
-/** Send or steer, any time: the starting Bot may be sending too. Enter sends (queues while a turn runs), ⌘Enter steers. */
-export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
-  s: CodeSession; queued: number
+/** When a held message goes in, in words for the queued chip. */
+const queueWhen = (s: CodeSession, limit: boolean): string => (limit ? 'goes out when the limit lifts' : !s.live ? 'goes in when the session resumes' : s.state === 'running' || s.state === 'waiting' ? 'goes in after the current step' : 'goes in next')
+/** Send or steer, any time: the starting Bot may be sending too. Enter sends (held until the current step ends while a turn runs), ⌘Enter steers now. */
+export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
+  s: CodeSession; queued: number; /** "Send now" on the queued chip: deliver the held messages as a steer. */ onSendNow?(): Promise<boolean> | void
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
   /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
@@ -169,7 +171,7 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
         ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Queue a message, or ⌘Enter to steer now' : 'Message the session'}
+        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Message the session. It goes in after the current step; ⌘Enter sends it now' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -192,11 +194,11 @@ export function CodeComposer({ s, queued, onSend, onGoal, onStop, onEnd, stoppin
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
         {s.branch && <span className="ct-chip ct-branch" data-testid="ct-branch" title={base ? `${s.branch} ← ${base}` : s.branch}><Icon name="branch" size={12} /><span className="truncate">{s.branch}{base ? ` ← ${base}` : ''}</span></span>}
         {s.costUsd > 0 && <span className="ct-chip ct-cost tnum" data-testid="ct-cost" title="Cost so far">{usd(s.costUsd)}</span>}
-        {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued</span>}
+        {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued · {queueWhen(s, limit)}{running && !limit && onSendNow && <button type="button" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</button>}</span>}
         <span className="grow" />
         <ModelChip s={s} />
         {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
-        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Queue (\u2318Enter to steer now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Queue it. \u2318Enter steers now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />
+        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />
       </div>
     </div>
   )
