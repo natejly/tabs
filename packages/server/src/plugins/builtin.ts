@@ -58,7 +58,6 @@ import type { SlotId } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { pickRuntime } from './local/runtime.js'
 import { runtimeRows } from './local/index.js'
-import { resolveKey } from '../providers/keys.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
@@ -73,8 +72,8 @@ export const SLOT_DEFAULTS: Record<SlotId, string | 'auto'> = {
   'credential-store': 'file', retrieval: 'openai', 'local-runtime': 'openai-compat', 'local-exec': 'auto', 'browser-logins': 'auto', 'secure-approval': 'auto', 'audio-capture': 'auto',
 }
 
-/** Provider by default, local when there is no OpenAI key, so a fresh install without one still works. */
-const openaiElseLocal = (ctx: Ctx): string => (resolveKey(ctx, 'openai') ? 'openai' : 'local')
+/** No OpenAI keys exist any more, so these slots run local. */
+const openaiElseLocal = (_ctx: Ctx): string => 'local'
 export const SLOT_DYNAMIC: Partial<Record<SlotId, (ctx: Ctx) => string>> = {
   transcriber: openaiElseLocal,
   retrieval: openaiElseLocal,

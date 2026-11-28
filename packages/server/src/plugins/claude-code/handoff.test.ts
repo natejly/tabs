@@ -7,7 +7,6 @@ import { test } from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { beginTurn, endTurn, refs, turnsOf } from './checkpoint.js'
 import { Gate, init, installFake, say, toolUse, toolResult, FakeQuery } from './fakesdk.js'
@@ -125,7 +124,6 @@ function h(name: string, fn: (x: X) => Promise<void>): void {
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake([[init(), toolUse('e1', 'Edit', { file_path: 'a.txt' }), say('first answer'), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
     const orig = mem.level
     mem.level = () => 50

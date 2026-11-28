@@ -10,7 +10,10 @@ export const isBuiltin = (p: string): p is ProviderId => (PROVIDER_IDS as string
 export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   const i = m.indexOf(':')
   const p = i > 0 ? m.slice(0, i) : ''
-  return isBuiltin(p) || customProvider(p) || CUSTOM_ID_RE.test(p) ? { provider: p, id: m.slice(i + 1) } : { provider: 'anthropic', id: m }
+  if (p === 'openai' || p === 'local' || p === 'claude-cli') return { provider: p, id: m.slice(i + 1) }
+  // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
+  const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
+  return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }
 }
 /** Read-time migration: bare ids become anthropic:<id>. */
 export const normModel = (m: string): string => {

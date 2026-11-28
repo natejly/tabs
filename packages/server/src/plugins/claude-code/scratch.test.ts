@@ -8,7 +8,6 @@ import { test } from 'node:test'
 import { SCRATCH_REPO, SCRATCH_WHY } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
@@ -57,7 +56,6 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     process.env.HOME = home // the secret-folder rules read os.homedir() each time
     const sroot = path.join(tmp('cc-scr-root-'), 'scratch') // never the real ~/boathouse-scratch, whatever HOME a test sets
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [], scratchRoot: sroot })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(scripts())
     const orig = mem.level
     mem.level = () => 50
