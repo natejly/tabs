@@ -168,6 +168,51 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
   }
 })
 
+test('devices: PUT /api/devices/:id/secrets is owner-only, audited, listed, and a revoked then re-paired computer starts off', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  const put = (id: string, headers: Record<string, string>, body: unknown = { on: true }) => fetch(`${base}/api/devices/${id}/secrets`, { method: 'PUT', headers, body: JSON.stringify(body) })
+  const list = async () => (await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]
+  const hello = (id: string) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
+  try {
+    const mac = mintTestDevice(ctx, 'm-box', 'Box', 'linux')
+    mintTestDevice(ctx, 'p-1', 'Phone', 'ios')
+    hello('m-box')
+    hello('home-m'); ctx.bridge.machines.put({ ...ctx.bridge.machines.get('home-m')!, home: true })
+    assert.equal((await list()).find((d) => d.id === 'm-box').secrets, false)
+    assert.equal((await list()).find((d) => d.id === 'home-m').secrets, true) // home implies it
+    assert.equal((await list()).find((d) => d.id === 'p-1').secrets, undefined)
+
+    assert.equal((await put('m-box', { authorization: `Bearer ${mac.deviceToken}`, 'content-type': 'application/json' })).status, 403) // a device cannot trust itself
+    assert.equal(ctx.bridge.canReceiveSecrets(ctx.bridge.machines.get('m-box')!), false)
+    assert.equal((await put('nope', owner)).status, 404)
+    assert.equal((await put('p-1', owner)).status, 400)
+    assert.equal((await put('m-box', owner, { on: 'yes' })).status, 400)
+
+    const r = await put('m-box', owner)
+    assert.equal(r.status, 200)
+    assert.deepEqual(await r.json(), { id: 'm-box', label: 'Box', secrets: true })
+    assert.equal((await list()).find((d) => d.id === 'm-box').secrets, true)
+    assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='machine_secrets'").get())
+
+    // revoke, then pair the same machine id again: the flag is off until the owner turns it on again
+    assert.equal((await fetch(base + '/api/devices/m-box', { method: 'DELETE', headers: owner })).status, 200)
+    const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+    const again = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Box', platform: 'linux', machineId: 'm-box' }) })
+    assert.equal(again.status, 200)
+    assert.equal(hello('m-box').secrets, undefined)
+    assert.equal((await list()).find((d) => d.id === 'm-box').secrets, false)
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
 test('devices: ios pairs, /me is open to a device token only for itself, phone topic is stable, ping rules, /open', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const token = ensureToken(root)

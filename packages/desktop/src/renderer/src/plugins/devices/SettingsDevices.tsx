@@ -5,7 +5,7 @@ import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
 import { deviceKindLabel, pairGate, pairLink, portOf } from './devices'
 import { formatRelative } from '../../lib/format'
-import { Banner, EmptyState, Field, Spinner, useNow, Button } from '../../ui'
+import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 
 export function DevicesPage() {
@@ -35,6 +35,11 @@ export function DevicesPage() {
                   <span className="item-title">{d.label}</span>
                   <span className="hint">{d.online ? 'Online' : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${new Date(d.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}</span>
                 </div>
+                {d.kind !== 'phone' && (
+                  <span title="Lets tasks that run on this computer use secrets you saved">
+                    <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label="Can use saved secrets" showLabel onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
+                  </span>
+                )}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
                 {devMode && d.canRunAgents && d.online && !isBox && (

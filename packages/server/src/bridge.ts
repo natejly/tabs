@@ -111,6 +111,10 @@ export class Bridge {
     if (m) this.machines.put({ ...m, secrets: on ? true : undefined })
     this.opts.audit?.('machine_secrets', undefined, { machineId, on })
   }
+  /** The stored switch, for a machine that has not said hello yet. */
+  secretsOn(machineId: string): boolean {
+    return kvGet(this.db, `bridge_secrets:${machineId}`) === '1'
+  }
   /** Home always may; any other machine only when the owner turned it on. */
   canReceiveSecrets(m: Machine): boolean {
     return m.home === true || m.secrets === true

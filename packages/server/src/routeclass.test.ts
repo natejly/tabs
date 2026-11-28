@@ -126,6 +126,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/coding/terminals/:id/resize': 'owner',
   'POST /api/computer/cleanup-orphans': 'owner',
   'POST /api/devices/pair/start': 'owner',
+  'PUT /api/devices/:id/secrets': 'owner',
   'POST /api/insight/jobs': 'owner',
   'DELETE /api/insight/jobs/:id': 'owner',
   'PATCH /api/insight/jobs/:id': 'owner',

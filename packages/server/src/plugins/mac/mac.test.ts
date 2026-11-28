@@ -120,13 +120,38 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.deepEqual(seen, ['m2'])
   assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
 
-  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets stay on your home device; this would send \{\{vault:foo\}\} to Box Two/)
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings › Devices\./)
 
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
   const f = await prep({ command: 'ls' })
   assert.deepEqual([f.device, f.deviceId], ['Home Mac (agent box Box Two is offline)', 'home'])
   assert.ok(ctx.tx.page(agent.id).some((e) => e.body.kind === 'notice' && /Box Two is offline. Running on Home Mac instead/.test(e.body.text)))
   assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='agent_box_fallback'").get())
+  d.cleanup()
+})
+
+test('mac: the secrets gate tests the per-machine flag, and a model-supplied deviceId cannot pick the target', async () => {
+  const d = fakeDaemon()
+  const { ctx } = d
+  const hello = (id: string, label: string, home = false) => ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+  hello('home', 'Home Mac', true)
+  hello('m2', 'Box Two')
+  hello('m3', 'Box Three')
+  const agent = ctx.agents.ensureMain()
+  const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: 's' }, turn: { quiet: false }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as never as ToolCtx & Parameters<NonNullable<ReturnType<typeof tool>['prepare']>>[1]
+  const prep = (i: Record<string, unknown>) => tool('host_shell').prepare!(i, c)
+  ctx.settings.put({ agentBox: 'm2' }, 'owner')
+  const withSecret = { command: 'curl -H {{vault:x}} y' }
+  await assert.rejects(prep(withSecret), /Box Two.*Settings › Devices/)
+  ctx.bridge.setSecrets('m2', true)
+  const ok = await prep(withSecret)
+  assert.deepEqual([ok.device, ok.deviceId], ['Box Two', 'm2'])
+  // m3 is untrusted: the model naming it (or trusted m2 while the box is m3) must not move the secret
+  ctx.bridge.setSecrets('m2', false)
+  ctx.bridge.setSecrets('m3', true)
+  await assert.rejects(prep({ ...withSecret, deviceId: 'm3' }), /Box Two/) // box is m2 (untrusted); the model chose trusted m3
+  const toTrusted = await prep({ command: 'ls', deviceId: 'm3' })
+  assert.equal(toTrusted.deviceId, 'm2') // overwritten by the server
   d.cleanup()
 })
 
