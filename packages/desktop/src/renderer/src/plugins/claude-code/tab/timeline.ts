@@ -175,12 +175,14 @@ const DECISION = [
 const SHIPS = /^(?:Ships as a branch only|Not pushed: |Will go up as a pull request)/ // the old wording stays for sessions recorded before the plain one
 /** Auto-approval audit notes: the server words them "Skip permissions: <what> (<detail>)" or "Skip permissions: approved <Tool>"; the tool name is not always in them, so they fold into the nearest call not yet claimed. */
 const SKIP = /^(?:Skip permissions|Approved at start): (?:approved (\S+)$)?/
-const NEAR = 3 // a note folds into a call at most this many rows away; further than that the call it was about is not drawn yet, and the note stays a plain row for now
+const NEAR = 3 // a note folds into a call at most this many rows away
+/** Every wording of an auto-approval note. One that finds no call is dropped, never drawn: an orchestrating session logs these for subagent calls that have no row in the main transcript (hundreds of them), and the audit log keeps every one as an event. */
+const AUTO = /^(?:Skip permissions|Approved at start): |^Auto-approved(?: by [^:]+)?: /
 
-/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. A note with no matching call stays a plain row. */
+/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. An auto-approval note with no matching call is dropped; any other note with no call stays a plain row. */
 export function foldNotes(rows: Row[]): Row[] {
   const tools = rows.map((r, i) => (r.kind === 'tool' ? i : -1)).filter((i) => i >= 0)
-  if (!tools.length) return rows
+  if (!tools.length) return rows.some((r) => r.kind === 'note' && AUTO.test(r.text)) ? rows.filter((r) => !(r.kind === 'note' && AUTO.test(r.text))) : rows
   const drop = new Set<number>()
   const taken = new Set<number>()
   const nearest = (from: number, ok: (r: ToolRow, i: number) => boolean): number | undefined => tools.filter((i) => ok(rows[i] as ToolRow, i)).sort((a, b) => Math.abs(a - from) - Math.abs(b - from) || a - b)[0]
@@ -191,7 +193,7 @@ export function foldNotes(rows: Row[]): Row[] {
     const sk = SKIP.exec(r.text)
     if (sk) {
       const t = nearest(i, (x, k) => !taken.has(k) && Math.abs(k - i) <= NEAR && (!sk[1] || x.name === sk[1]))
-      if (t === undefined) return
+      if (t === undefined) { drop.add(i); return }
       taken.add(t)
       const row = rows[t] as ToolRow
       row.audit = [...(row.audit ?? []), r.text.replace(/^Skip permissions: /, 'Skip permissions \u00b7 ')]
@@ -203,7 +205,7 @@ export function foldNotes(rows: Row[]): Row[] {
       if (!m) continue
       const name = m[m.length > 3 ? 2 : 1]!
       const t = nearest(i, (x, k) => x.name === name && (d.say(m) === null || !taken.has(k)))
-      if (t === undefined) return
+      if (t === undefined) { if (AUTO.test(r.text)) drop.add(i); return }
       if (d.say(m) !== null) taken.add(t)
       put(t, d.say(m))
       drop.add(i)
