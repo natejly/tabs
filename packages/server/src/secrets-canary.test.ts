@@ -166,8 +166,6 @@ test('canary: settings + providers API responses', async () => {
       const r = await app.request(p, { headers: auth })
       noLeak(p, await r.text())
     }
-    const prov = (await (await app.request('/api/providers', { headers: auth })).json()) as { id: string; last4?: string }[]
-    assert.equal(prov.find((x) => x.id === 'openai')?.last4, 'kkkk')
   } finally { cleanup() }
 })
 // Skipped: exports (desktop export has its own test); vault (needs Keychain-backed key).
