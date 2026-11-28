@@ -42,13 +42,11 @@ export const AUTO_REVIEW_LIMITS = { maxRules: 20, maxChars: 1000 } as const
 
 /** Model ids are '<provider>:<id>'; a bare id is read as anthropic:<id>. */
 /** Main model for a fresh install (Opus 5.5). Per-provider defaults live in server providers/models.ts TIERS. */
-export const DEFAULT_MODEL = 'anthropic:claude-opus-5-5'
+export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 /** Previous default: a stored value equal to this was never chosen, so it still follows the provider in use. */
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
 export const NEEDS_UNATTENDED_MODEL = 'needs_unattended_model'
-/** Models that only run chats the owner is watching (OpenCode): never offered for background work. The Claude plan runs background work too (its helper calls are one-shot CLI runs apart from the chat's process). */
-export const attendedOnlyModel = (id: string): boolean => /^opencode:/.test(id)
 /** GET /api/providers/background-model: the API-key models that can do background work, the cheapest suitable one, and the stored Background model. */
 export interface BackgroundModelInfo {
   options: { id: string; label: string }[]
@@ -56,11 +54,11 @@ export interface BackgroundModelInfo {
   suggested?: string
   /** The stored Background model (the REVIEWER_MODEL default = Automatic). */
   stored: string
-  /** The stored choice is an OpenCode model, so background work cannot use it. */
+  /** Legacy: always false (the attended-only OpenCode models are gone). */
   blocked: boolean
 }
 /** Stored `reviewerModel` meaning "Automatic": the background default of the provider in use (see TIERS). Kept at the old default id so saved settings keep working. */
-export const REVIEWER_MODEL = 'anthropic:claude-haiku-5-5'
+export const REVIEWER_MODEL = 'claude-cli:claude-haiku-5-5'
 /** First-run steps, in order. Server persists the current one; the desktop draws them. */
 export const ONBOARDING_STEPS = ['welcome', 'model', 'browser', 'apps', 'bot'] as const
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number]
@@ -72,9 +70,9 @@ export interface OnboardingStatus {
   wizardStep: OnboardingStep; wizardSkipped: OnboardingStep[]
   detected: OnboardingDetected
 }
-/** `claude-cli` and `opencode` drive the owner's own CLI as a model (no API key): Claude plan and OpenCode in Settings > Models. */
-export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli' | 'opencode'
-export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli', 'opencode']
+/** `claude-cli` drives the owner's own CLI as a model (no API key): Claude plan in Settings > Models. */
+export type ProviderId = 'anthropic' | 'openai' | 'fireworks' | 'local' | 'claude-cli'
+export const PROVIDER_IDS: ProviderId[] = ['anthropic', 'openai', 'fireworks', 'local', 'claude-cli']
 /** A built-in provider or an owner-defined one (`CustomProvider.id`). Records keyed by a built-in id stay `ProviderId`. */
 export type AnyProviderId = ProviderId | (string & {})
 /** Owner-defined OpenAI-compatible endpoint (Chat Completions). Model ids are '<id>:<model>'. The key is sealed server-side under `keyRef` and never returned. */
@@ -96,25 +94,17 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
 export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
-/** The coding engines a session can run on. Claude Code is the default; OpenCode and Codex are the plugins in plugins/opencode and plugins/codex. */
-export const CODE_ENGINES = ['claude-code', 'opencode', 'codex', 'cursor', 'acp'] as const
+/** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli. Records from the removed OpenCode, Cursor and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
+export const CODE_ENGINES = ['claude-code', 'codex'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
 /** Git hosts a coding session can open a pull/merge request on, each through its own official CLI (plugins/claude-code/forge). */
 export type CodeForge = 'github' | 'gitlab' | 'bitbucket' | 'azure' | 'forgejo'
 export const CODE_FORGE_LABELS: Record<CodeForge, string> = { github: 'GitHub', gitlab: 'GitLab', bitbucket: 'Bitbucket', azure: 'Azure DevOps', forgejo: 'Forgejo / Gitea' }
-export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', opencode: 'OpenCode', codex: 'Codex', cursor: 'Cursor', acp: 'Other agent' }
-/** What a session's engine is called in copy; a record from before OpenCode has no engine. */
-export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
-/** What Settings > Models shows about the OpenCode CLI. `ready` = installed and at least one provider besides OpenCode's free public one is connected. */
-export interface OpenCodeStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** "Always allow" answers saved inside OpenCode: they skip its ask rules, so Tabs refuses to run next to them until the owner clears them. */ saved?: number; /** The global default engine for new sessions. */ defaultEngine: CodeEngineId; enabled: boolean; /** "Use OpenCode models for Bots": a Bot's own chat turns may run on `opencode:` models. Off by default. */ botModels: boolean; /** The models OpenCode can run right now (empty unless `ready`). Ids are `opencode:<provider>/<model>`. */ models: { id: string; label: string }[] }
-/** One configured "Other agent" as the Settings card sees it. `command` is display text (a preset's template or the custom line). */
-export interface AcpAgentView { id: string; preset?: string; name: string; /** The owner's own display name; `name` is what to show (this, else the preset's label or the command). */ displayName?: string; enabled: boolean; command: string; installed: boolean; path?: string }
-export interface AcpAgentsRes { agents: AcpAgentView[]; presets: { id: string; label: string; command: string }[] }
-/** One validated ACP Registry entry for "Browse agents". `install` is the command the owner runs in Terminal; Boathouse never runs it. */
-export interface AcpRegistryEntry { id: string; name: string; description: string; version: string; command: string; args: string[]; install: string; installed: boolean }
-export interface AcpRegistryRes { entries: AcpRegistryEntry[]; /** Set when entries were left out on purpose (agents Tabs connects natively). */ note?: string }
-/** PUT /api/acp/agents: the whole list. A preset entry carries no command; a custom one carries a local command line. */
-export interface AcpAgentInput { id?: string; preset?: string; name?: string; command?: string; enabled: boolean }
+export const CODE_ENGINE_LABELS: Record<CodeEngineId, string> = { 'claude-code': 'Claude Code', codex: 'Codex' }
+/** What a session's engine is called in copy; a record from before engines has none, and a removed engine (opencode, cursor, acp) shows its raw id. */
+export const engineLabel = (s: { engine?: CodeEngineId }): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code'] ?? String(s.engine)
+/** The stored engine as a current one: a removed engine's id reads as unset (Claude Code's built-in path). */
+export const knownEngine = (e: unknown): CodeEngineId | undefined => ((CODE_ENGINES as readonly unknown[]).includes(e) ? (e as CodeEngineId) : undefined)
 /** What Settings > Connections > Codex shows about the Codex CLI. `ready` = installed and signed in (ChatGPT account or API key). */
 export interface CodexStatus { state: 'not_installed' | 'signed_out' | 'ready' | 'error'; version?: string; path?: string; /** Plain sentence for the owner when not ready. */ hint?: string; /** How Codex is signed in. A ChatGPT sign-in only runs attended chats. */ auth?: 'chatgpt' | 'apiKey'; plan?: string; enabled: boolean; /** The models Codex offers (empty until it is installed). Ids are Codex's own, e.g. `gpt-5.1-codex`. */ models: { id: string; label: string; isDefault?: boolean }[] }
 /** In-app Codex sign-in (device code): the owner opens `url`, enters `code`, and Codex stores its own login. Boathouse never sees the token. */
@@ -414,7 +404,7 @@ export type BudgetFeature = (typeof BUDGET_FEATURES)[number]
 export function featureOf(source: string): BudgetFeature {
   switch (source) {
     case 'user': case 'voice': case 'triage': case 'stt': case 'tts': case 'realtime': return 'chat' // voice, tts and realtime are historical ledger rows (archived voice feature); stt is Meetings transcription
-    case 'codex': case 'cursor': return 'claude-code'
+    case 'codex': case 'cursor': return 'claude-code' // cursor: historical ledger rows (removed engine)
     case 'routine': return 'routines'
     case 'task': return 'tasks'
     case 'heartbeat': return 'heartbeat'
@@ -1930,7 +1920,6 @@ export type AppKind = 'builtin' | 'account' | 'mcp'
 export type ConnectVia =
   | { kind: 'oauth' } // sign in through the browser (signIn(row.id))
   | { kind: 'mcp' } // ConnectMcpDialog (URL / bearer)
-  | { kind: 'key'; provider: string; label: string } // inline API key field, saved through the existing provider-key API
   | { kind: 'open'; target: string; label?: string } // a navigate() target (e.g. 'settings:connections'), or 'app' = this app's own page
 export interface SkillRef { name: string }
 /** The serializable part of a plugin manifest (tools are names here). */
@@ -2355,7 +2344,7 @@ export interface CodeSession {
   origin?: 'user' | 'agent'
   /** The permission step the owner picked when they started it from the New tab; it decides for this session in place of the Bot's and the global level (Skip on the home Bot does not override it). Missing = follows the Bot as before. */
   startMode?: CodeMode
-  /** The engine that runs it. Missing = 'claude-code' (every record from before OpenCode). */
+  /** The engine that runs it. Missing = 'claude-code' (every record from before engines). */
   engine?: CodeEngineId
   /** Participant Bots (codeSession.ts codeBotsOf): missing = just the starting Bot; `[]` = an owner-started session no Bot has joined. */
   bots?: string[]
@@ -2365,7 +2354,7 @@ export interface CodeSession {
   goal?: CodeGoal
   /** The engine account (profile) it runs under; missing = the Default (the CLI's normal location). Resume uses the same one. */
   profile?: SessionProfile
-  /** From the SDK init message (OpenCode: its session id); what resume uses. */
+  /** From the SDK init message (Codex: its thread id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
   /** A subprocess is attached (false after stop, idle close, crash or restart). */
@@ -2563,5 +2552,4 @@ export * from './codeMode.js'
 export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
-export * from './cursor.js'
 export * from './engineProfiles.js'

@@ -25,7 +25,7 @@ test('rows: results fold into calls, each text event is its own row, edits and c
 test('phase, ask enforcement and queue', () => {
   assert.equal(phaseOf(s({ state: 'waiting' })), 'needs_you')
   assert.equal(phaseOf(s({ state: 'idle', live: false, files: ['a'] })), 'ready')
-  assert.equal(enforcesAsk({ engine: 'acp' }), false); assert.equal(enforcesAsk({}), true)
+  assert.equal(enforcesAsk({}), true)
   assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'queue', state: 'sent', count: 1 }] as CodeEvent[]), 1); assert.equal(queueAfter(1, [{ seq: 1, at: 1, kind: 'queue', state: 'dropped', count: 3 }] as CodeEvent[]), 0); assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success' }] as CodeEvent[]), 2, 'a finished turn alone says nothing about the queue')
 })
 

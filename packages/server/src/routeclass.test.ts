@@ -20,7 +20,7 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
-  'PUT /api/acp/agents': 'owner',
+  'PUT /api/claude-code/default-engine': 'owner',
   'POST /api/claude-code/profiles': 'owner',
   'PATCH /api/claude-code/profiles/:id': 'owner',
   'DELETE /api/claude-code/profiles/:id': 'owner',
@@ -121,9 +121,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-plan/signin/open': 'owner',
   'POST /api/codex/login': 'owner',
   'POST /api/codex/login/cancel': 'owner',
-  'POST /api/cursor/login': 'owner',
-  'POST /api/cursor/login/cancel': 'owner',
-  'POST /api/cursor/logout': 'owner',
   'POST /api/coding/terminals/:id/input': 'owner',
   'POST /api/coding/terminals/:id/resize': 'owner',
   'POST /api/computer/cleanup-orphans': 'owner',
@@ -147,9 +144,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/missions/:id/review': 'owner',
   'POST /api/missions/:id/start': 'owner',
   'POST /api/missions/:id/stop': 'owner',
-  'PUT /api/opencode/bot-models': 'owner',
-  'POST /api/opencode/clear-saved-approvals': 'owner',
-  'PUT /api/opencode/default-engine': 'owner',
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',

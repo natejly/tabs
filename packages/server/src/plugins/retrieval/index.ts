@@ -3,7 +3,6 @@ import type { BotFile } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { MemoryStore, Provision, RagDoc, Retrieval } from '../../slots.js'
 import { offline } from '../../offline.js'
-import { resolveKey } from '../../providers/keys.js'
 import { errMsg } from '../../util.js'
 import { files } from '../files/tools.js'
 import type { PluginManifest, PluginStatus } from '../types.js'
@@ -30,13 +29,11 @@ const states = new CtxWeakMap<State>()
 /** The engine the owner chose (Settings, app-wide); anything unknown reads as keyword-only. */
 const choice = (ctx: Ctx): Engine => { const c = ctx.slots.chosen('retrieval'); return c === 'fireworks' || c === 'openai' || c === 'keyword' ? c : 'local' }
 /** OpenAI or Fireworks chosen but its key is missing: the local engine stands in, so indexing keeps going instead of pausing. Adding the key later flips back (one re-index: the vectors differ). */
-const resolve = (ctx: Ctx, id: Engine): Engine => ((id === 'openai' || id === 'fireworks') && !resolveKey(ctx, id) ? 'local' : id)
+const resolve = (_ctx: Ctx, id: Engine): Engine => (id === 'openai' || id === 'fireworks' ? 'local' : id)
 /** The engine in use: the choice, or its local stand-in. */
 const chosen = (ctx: Ctx): Engine => (offline() ? 'keyword' : resolve(ctx, choice(ctx))) // a sealed server embeds nothing: no OpenAI call, no model download
 
 function statusOf(ctx: Ctx, id: Engine): PluginStatus {
-  if (id === 'fireworks') return resolveKey(ctx, 'fireworks') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_KEY }
-  if (id === 'openai') return resolveKey(ctx, 'openai') ? { state: 'ready' } : { state: 'needs_connection', hint: NO_OPENAI_KEY }
   if (id === 'local') {
     if (!runtimeFor(ctx, 'embeddings')?.embed) return { state: 'needs_connection', hint: 'No local model is running' }
     if (ctx.slots.chosen('local-runtime') === 'llama' && embedServer.state() === 'failed') return { state: 'error', error: embedServer.error ?? 'Local model failed' }
@@ -51,8 +48,6 @@ const record = (ctx: Ctx, source: 'embeddings' | 'rerank', model: string, chars:
 const counted = (ctx: Ctx, e: Embedder, model: string): Embedder => ({ ...e, embed: async (t, k, o) => { const v = await e.embed(t, k, o); record(ctx, 'embeddings', model, t.reduce((n, x) => n + x.length, 0)); return v }, ready: e.ready?.bind(e) })
 
 const embedderFor = (ctx: Ctx, id: Engine, s: State): Embedder | undefined => {
-  if (id === 'fireworks') return counted(ctx, new FireworksEmbedder(() => resolveKey(ctx, 'fireworks')?.key), 'fireworks:qwen3-embedding')
-  if (id === 'openai') return counted(ctx, new OpenAIEmbedder(() => resolveKey(ctx, 'openai')?.key), 'openai:text-embedding-3-small')
   if (id !== 'local') return undefined
   // ponytail: one EmbeddingGemma id for every runtime that can serve it, so an existing index is kept. A runtime whose vectors differ needs its own id.
   return counted(ctx, {

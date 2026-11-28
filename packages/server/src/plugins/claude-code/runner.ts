@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { knownEngine, SETTINGS_PATHS } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -12,7 +12,6 @@ import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { blockOf, contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
@@ -257,7 +256,7 @@ export function assertSafe(o: Options): void {
   if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
 }
-/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
   const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
@@ -265,14 +264,8 @@ export function ttyEnv(e: Record<string, string | undefined>): Record<string, st
   return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
 }
 
-export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
-  const e = childEnv() // the session's shell must not inherit Tabs's credentials
-  if (auth === 'apiKey') {
-    const k = resolveKey(ctx, 'anthropic')
-    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
-    e.ANTHROPIC_API_KEY = k.key
-  }
-  return e
+export function buildEnv(_ctx: Ctx, _auth?: CodeConfig['auth']): Record<string, string | undefined> {
+  return childEnv() // the session's shell must not inherit Tabs's credentials; the CLI login is the only auth
 }
 
 // ---- labels ----
@@ -903,7 +896,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   const budgetLeft = c.maxBudgetUsd - carried // a crash restart does not get a fresh cap
   if (budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
   const eng = engineFor(s)
-  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
+  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, knownEngine(s.engine) ? `The ${engineLabel(s)} engine is not available` : `The ${engineLabel(s)} engine was removed, so this session is read-only. Start a new one on Claude Code or Codex.`)
   budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -921,7 +914,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
-  const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
+  const model = s.model ?? (eng ? undefined : c.model) // an engine session's model is the engine's to resolve (Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
