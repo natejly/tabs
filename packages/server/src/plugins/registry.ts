@@ -5,6 +5,7 @@ import { outboundOf, serverToolName, SKIP_APPROVAL_PLUGINS, type PluginManifest,
 import { BUILTIN, LEGACY_PLUGINS } from './builtin.js'
 import { COLLS, kvGet, kvSet, SCHEMA } from '../db.js'
 import type { Ctx } from '../ctx.js'
+import type { Target } from '../tools/types.js'
 import { checkProvisions, SLOTS } from '../slots.js'
 import { log } from '../log.js'
 import { errMsg } from '../util.js'
@@ -211,6 +212,12 @@ export class Plugins {
   /** The plugin whose conversation driver owns thread `id`, if any. */
   threadDriver(id: string): PluginManifest | undefined {
     return this.list().find((p) => p.threads?.owns(this.ctx, id))
+  }
+
+  /** Ask the plugins that offer a connect prompt to show one for `m` (see `connectPrompt`); the first that shows one wins. */
+  showConnect(t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined {
+    for (const p of this.list()) { const s = p.connectPrompt?.(this.ctx, t, m, o); if (s) return s }
+    return undefined
   }
 
   /** Settings › Connections: the owner turned this plugin off for the whole app. */

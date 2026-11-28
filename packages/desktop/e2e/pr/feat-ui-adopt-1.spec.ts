@@ -31,8 +31,8 @@ test('Settings: Theme and Text size are SegmentedControls, Notifications-style s
   await expect(sw).toBeVisible()
   expect(await sw.evaluate((e) => e instanceof HTMLInputElement && getComputedStyle(e).appearance)).toBe('none')
   await shot(page, 'settings-switches')
-  await openSettingsPage(page, 'General') // the Timezone combobox moved from Advanced to General > Time and work (#1250)
-  const combo = page.getByRole('combobox', { name: 'Timezone', exact: true }) // the settings search box is the first combobox now (#1250)
+  await openSettingsPage(page, 'General') // Timezone moved from Advanced to General; the search box is also a combobox now, so pick Timezone by name
+  const combo = page.getByRole('combobox', { name: 'Timezone', exact: true })
   await combo.scrollIntoViewIfNeeded()
   await combo.click()
   await expect(page.getByRole('listbox')).toBeVisible()

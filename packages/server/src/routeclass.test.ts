@@ -29,6 +29,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/profile-login/code': 'owner',
   'POST /api/claude-code/sessions/:id/interrupt': 'owner', // denyNonOwner
   'POST /api/claude-code/sessions/:id/resume-now': 'owner', // denyNonOwner
+  'PATCH /api/claude-code/sessions/:id': 'owner', // rename (denyNonOwner)
   'POST /api/claude-code/sessions/:id/plan': 'owner',
   'POST /api/claude-code/sessions/:id/question': 'owner',
   'POST /api/claude-code/sessions/:id/git/commit': 'owner',

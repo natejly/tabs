@@ -20,13 +20,13 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   const card = page.locator('.approval:not(.resolved)')
   await expect(card).toBeVisible({ timeout: 30_000 })
 
-  // pending card: 960 wide, radius 12, 3px amber bar (a left-anchored background fill the card's corners clip, #1249), title + one summary line, neutral Approve, no key hints at rest
+  // pending card: 960 wide, radius 12, 3px amber bar, title + one summary line, neutral Approve, no key hints at rest
   await area.evaluate((t) => (t as HTMLElement).blur())
   const m = await card.evaluate((c) => {
-    const s = getComputedStyle(c), ap = c.querySelector('.ui-btn.primary') as HTMLElement, a = getComputedStyle(ap)
+    const s = getComputedStyle(c), bar = { width: s.backgroundSize.split(',')[0]!.trim(), backgroundColor: /linear-gradient\((rgba?\([^)]*\))/.exec(s.backgroundImage)?.[1] ?? 'rgba(0, 0, 0, 0)' }, /* the bar is a 3px left layer of the card's own background (no pseudo-element) */ ap = c.querySelector('.ui-btn.primary') as HTMLElement, a = getComputedStyle(ap)
     const kbd = c.querySelector('.approval-actions .kbd') as HTMLElement
     const sub = c.querySelector('.approval-one') as HTMLElement | null
-    return { w: c.getBoundingClientRect().width, r: s.borderTopLeftRadius, bar: [s.backgroundSize.split(',')[0], s.backgroundImage], apBg: a.backgroundColor, apH: ap.getBoundingClientRect().height, kbd: kbd ? getComputedStyle(kbd).display : 'none', oneLine: sub ? [getComputedStyle(sub).whiteSpace, sub.getBoundingClientRect().height] : null, text: (c.querySelector('.approval-title') as HTMLElement).innerText, eyebrow: !!c.querySelector('.approval-eyebrow'), details: c.querySelectorAll('.approval-details').length, tech: c.querySelectorAll('.pres-tech').length, bot: getComputedStyle(document.documentElement).getPropertyValue('--text') }
+    return { w: c.getBoundingClientRect().width, r: s.borderTopLeftRadius, bar: [bar.width, bar.backgroundColor], apBg: a.backgroundColor, apH: ap.getBoundingClientRect().height, kbd: kbd ? getComputedStyle(kbd).display : 'none', oneLine: sub ? [getComputedStyle(sub).whiteSpace, sub.getBoundingClientRect().height] : null, text: (c.querySelector('.approval-title') as HTMLElement).innerText, eyebrow: !!c.querySelector('.approval-eyebrow'), details: c.querySelectorAll('.approval-details').length, tech: c.querySelectorAll('.pres-tech').length, bot: getComputedStyle(document.documentElement).getPropertyValue('--text') }
   })
   // the write's content is visible inline, in monospace, without opening Details; the path is on the summary line
   const pv = card.locator('.approval-preview-text')
@@ -36,7 +36,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   await expect(card.locator('.approval-one')).toContainText('ux.txt')
   expect(await card.evaluate((c) => document.activeElement === c), 'a card that just appeared is not auto-focused').toBe(false)
   expect(m.w).toBe(960); expect(m.r).toBe('12px'); expect(m.bar[0]).toBe('3px 100%')
-  expect(m.bar[1]).toMatch(/gradient/)
+  expect(m.bar[1]).not.toBe('rgba(0, 0, 0, 0)')
   expect(m.apH).toBe(32); expect(m.kbd).toBe('none')
   expect(m.eyebrow).toBe(false); expect(m.tech).toBe(0); expect(m.details).toBeLessThanOrEqual(1)
   expect(m.oneLine?.[0]).toBe('nowrap'); expect(m.oneLine?.[1]).toBeLessThanOrEqual(20.5) // one 20px line; layout reports 20.00001 (sub-pixel)
