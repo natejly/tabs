@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// The coding tab's transcript drawn as: grouped work lines, the settled-turn fold, a live shimmer row, subagent cards with nested calls, thoughts, inline approval.
+// The coding tab's transcript drawn as: grouped work lines, the settled-turn fold, a live row, subagent cards with nested calls, thoughts, inline approval.
 // Stubbed session (events as the server would log them). SHOT_DIR, when set, receives light/dark screenshots named by the project.
 const SHOTS = process.env.SHOT_DIR
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
@@ -113,13 +113,14 @@ test('settled turn: folded behind Worked for, then group, subagent card, thought
   await shot(page, 'settled-expanded', info)
 })
 
-test('running turn: one live row with the shimmer, no spinner on tools', async ({ page, env }, info) => {
+test('running turn: one live row, no animation, no spinner on tools', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: [...turn1, ...running], state: 'running' })
   const scroll = tab.locator('.ct-scroll')
   const live = scroll.getByTestId('tl-live')
   await expect(live).toContainText('Running pnpm test:integration --runInBand', { timeout: 15_000 })
-  await expect(live.locator('.tl-shine')).toHaveCount(1)
+  await expect(live.getByRole('button')).toContainText('Running pnpm test:integration')
+  expect(await live.evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0) // a running row is brighter text, never a shimmer
   await expect(scroll.locator('.spinner')).toHaveCount(0)
   await expect(live).toContainText('Waiting on the slow integration tests') // the thought preview above the row
   await page.waitForTimeout(500)

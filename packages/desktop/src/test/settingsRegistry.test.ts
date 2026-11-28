@@ -89,7 +89,7 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
   for (const id of ['routines.run-now', 'models.model-details', 'autonomy.override', 'autonomy.allow-rules', 'autonomy.block-rules', 'health.local-exec', 'memory.summaries', 'autonomy.mode.host_shell', 'health.checklist']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
-  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'shortcuts.quick', 'shortcuts.sidebar-key', 'general.notch', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
+  for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'shortcuts.quick', 'shortcuts.sidebar-key', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
   // power settings fold under each page's "More" group
   for (const id of ['appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles', 'models.fallback', 'voice.model', 'voice.speed', 'voice.wake', 'voice.stt-engine', 'voice.ptt', 'voice.dictate', 'voice.commands']) assert.equal(settingsEntry(id), undefined, id) // deleted: only the control goes
   // retired rows are gone: the duplicate quick-check model, the Morning note select, the per-Bot schedule table, the Raw health link, the Activity link
