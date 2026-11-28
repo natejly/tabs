@@ -1,7 +1,7 @@
 import { openLibraryFile } from './library'
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { expect, test } from './fixtures'
+import { expect, openBotChat, test } from './fixtures'
 
 /**
  * Smoke test before merges (`pnpm smoke`): chat, files and handoffs, one short independent test each.
@@ -14,12 +14,7 @@ function script(file: string, extra: Record<string, Entry>) {
   writeFileSync(file, JSON.stringify({ ...extra, ...JSON.parse(before) }, null, 2))
   return () => writeFileSync(file, before)
 }
-const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open, so any composer proves nothing
 const send = async (page: Page, text: string) => {
   const box = page.locator('.composer textarea')
   await box.fill(text)
@@ -63,6 +58,10 @@ test('smoke handoffs: request_handoff shows the card, cancel and hand back both 
   })
   // no box runs in the smoke server: the card polls the screen, so give it a 1x1 jpeg instead of a 409
   await page.route('**/display/screenshot', (r) => r.fulfill({ contentType: 'image/jpeg', body: Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64') }))
+  // The Claude plan has no native tool search, so auto mode defers request_handoff behind tool_search; the scripted model calls it directly.
+  const sUrl = `${env.url}/api/settings`, sHdr = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const cur = (await (await fetch(sUrl, { headers: sHdr })).json()) as { loop: Record<string, unknown> }
+  await fetch(sUrl, { method: 'PUT', headers: sHdr, body: JSON.stringify({ ...cur, loop: { ...cur.loop, toolSearch: 'off' } }) })
   try {
     const id = await botId(env, 'Bot 05')
     await openBot(page, 'Bot 05')
@@ -80,5 +79,5 @@ test('smoke handoffs: request_handoff shows the card, cancel and hand back both 
     expect(r.ok).toBe(true)
     await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 20_000 })
     await expect(page.locator('.transcript')).toContainText('Done.')
-  } finally { restore() }
+  } finally { restore(); await fetch(sUrl, { method: 'PUT', headers: sHdr, body: JSON.stringify(cur) }) }
 })
