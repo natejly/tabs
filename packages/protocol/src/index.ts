@@ -922,6 +922,10 @@ export interface Machine {
   platform: Platform
   /** Its daemon dialled in over loopback: the computer that runs the server. */
   home?: boolean
+  /** What its daemon advertised in hello; absent on an old daemon (treated as a Mac's). */
+  capabilities?: Record<string, boolean>
+  /** The owner allows secrets to be sent to it. Off after every pairing; `home` implies it. */
+  secrets?: boolean
 }
 
 /** Who a request is: the owner token, or a paired device's token. */
@@ -1584,7 +1588,7 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
