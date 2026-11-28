@@ -132,7 +132,7 @@ test('owner tab: prompt as a bar under the toolbar, Block and Allow are remember
   await page.getByRole('option', { name: 'Ask', exact: true }).click()
   await expect(block.locator('.bset-site')).toHaveCount(1) // Ask deleted the only key of that site, so the row is gone
   await rowA.getByRole('combobox', { name: `Location for ${A}` }).click()
-  await page.getByRole('option', { name: 'Allow' }).click()
+  await page.getByRole('option', { name: 'Allow', exact: true }).click()
   await expect(rowA.getByRole('combobox')).toContainText('Allow')
   expect(await page.evaluate(() => (window as any).desktop.web.sitePermissions.get())).toEqual({ [A]: { geolocation: 'allow' } })
   await rowA.getByRole('button', { name: `Forget ${A}` }).click()

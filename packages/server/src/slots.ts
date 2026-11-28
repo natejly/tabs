@@ -97,7 +97,10 @@ export interface Browser {
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   /** null = not running. */
   cdp(agentId: string): Promise<CdpClient | null>
-  onStart(agentId: string, cb: () => void): () => void
+  /** `cb` may be async: the browser is not handed to its first user until it settles (a pending revoke must land before any navigation). */
+  onStart(agentId: string, cb: () => unknown): () => void
+  /** True when the browser's cookies live outside any sandbox (the app's tabs): its availability says nothing about a Bot computer's state. */
+  hostBound?: true
   view?(agentId: string): Promise<DisplayView | null>
 }
 

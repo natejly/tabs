@@ -29,7 +29,7 @@ export const UP = "pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null && 
 /** Chromium inside a sandbox with a screen. Needs `sandbox.display`, `sandbox.exec` and `sandbox.pipe`. */
 export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): Browser {
   const sandboxOf = (id: string): Sandbox => (typeof of === 'function' ? of(id) : of)
-  const listeners = new Map<string, Set<() => void>>()
+  const listeners = new Map<string, Set<() => unknown>>()
   const up = async (id: string): Promise<boolean> => (await sandboxOf(id).exec(id, UP, { timeoutSec: 10, as: 'screen' })).exitCode === 0
   return {
     async ensure(id) {
@@ -41,7 +41,7 @@ export function createBoxBrowser(of: Sandbox | ((agentId: string) => Sandbox)): 
       if (await up(id)) return 'ready'
       const r = await sandbox.exec(id, 'box-browser', { timeoutSec: 40, as: 'screen' })
       if (r.exitCode !== 0) throw new Error(`The browser did not start: ${r.output.trim().slice(-300)}`)
-      for (const cb of [...(listeners.get(id) ?? [])]) try { cb() } catch (e) { log.error('browser', '[browser] onStart listener failed:', { extra: e }) }
+      await Promise.all([...(listeners.get(id) ?? [])].map(async (cb) => { try { await cb() } catch (e) { log.error('browser', '[browser] onStart listener failed:', { extra: e }) } }))
       return 'ready'
     },
     async cdp(id) {

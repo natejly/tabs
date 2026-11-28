@@ -9,7 +9,7 @@ const send = async (page: Page, text: string) => { await composer(page).fill(tex
 const openBot = async (page: Page, name: string) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
+  await page.getByRole('option', { name: new RegExp(`^${name}`) }).first().click() // by name: a chat hit that mentions "crew" ranks above the crew itself
   await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer
 }
 
@@ -62,7 +62,8 @@ test.describe('no per-message timestamps', () => {
     await page.locator('.rail').waitFor()
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
     const tag = page.locator('.msg-tag')
-    await expect(tag).toHaveText('⏰ Reminder')
+    await expect(tag).toHaveText('Reminder') // the app draws a clock icon, not the emoji (docs/ui-rules.md, #1251)
+    await expect(tag.locator('svg')).toHaveCount(1)
     await expect(tag).toHaveAttribute('title', /\d{1,2}:\d{2}/)
   })
 })

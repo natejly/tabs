@@ -130,6 +130,10 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   await page.getByTestId('sessions-settled').getByRole('button', { name: /^Bring back/ }).click()
   await expect(group.locator('[data-session]')).toHaveCount(3, { timeout: 10_000 })
   await expect(page.getByTestId('sessions-settled')).toHaveCount(0)
+  // Unpin: a pinned session is a Favorite on the server, which the next spec's New tab would list.
+  await rowX.hover()
+  await group.getByRole('button', { name: /^Unpin Document the export flow/ }).click()
+  await expect(group.getByLabel('Pinned')).toHaveCount(0)
 
   // Filter box (title, branch, engine) and full-text search (what was said), with the matched word marked.
   const box = page.getByTestId('sessions-search')
