@@ -7,7 +7,6 @@ import { meetingsDesktop } from '../renderer/src/plugins/meetings'
 import { type DesktopPlugin } from '../renderer/src/lib/pluginHost'
 import { getOverlay, setOverlay } from './local-settings'
 import { createOverlay, type Overlay } from './overlay'
-import { notchWindowIds } from './notchProc'
 import { createBinaryResolver, createRecordingGuard, createSck } from './sck'
 
 const MEETING_CHANNELS = ['meetings:sck:available', 'meetings:sck:start', 'meetings:sck:stop', 'meetings:setRecording']
@@ -33,8 +32,7 @@ export function registerMeetings(handle: (channel: string, fn: (...a: any[]) => 
   const bins = makeBins() // lazily: userData is final by now
   const send = (ch: string, payload: unknown) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send(ch, payload) }
   const sck = createSck({
-    spawn: (bin, exclude) => spawn(bin, exclude.map(String), { stdio: ['pipe', 'pipe', 'pipe'] }),
-    exclude: notchWindowIds,
+    spawn: (bin) => spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'] }),
     binary: bins.resolve,
     // Copy into a fresh ArrayBuffer so structured clone does not hand the renderer a view over a pooled Buffer.
     onFrame: (f) => send('meetings:sck:frame', { sampleRate: f.sampleRate, pcm: new Uint8Array(f.pcm).buffer }),
