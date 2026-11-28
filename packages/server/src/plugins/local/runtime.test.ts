@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { localEmbedCold, setRuntimeForTest } from './index.js'
+import local, { localEmbedCold, setRuntimeForTest } from './index.js'
 import { setLlamaPath } from '../retrieval/llama.js'
 import { classify8080, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
@@ -70,4 +70,20 @@ test('embeddings ignore the dynamic slot default: unpicked + ollama running + ll
     setCachedStatus('ollama', { installed: false, running: false })
     cleanup()
   }
+})
+
+test('sign-in providers keep their own low tier when a local server runs; an unkeyed API provider falls back to local:default', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    setRuntimeForTest(ctx, { id: 'ollama', model: 'm' } as unknown as LocalRuntime)
+    const stop = await local.start!(ctx)
+    await new Promise((r) => setTimeout(r, 50)) // start() wires lowFallback after a lazy import
+    const a = ctx.agents.ensureMain()
+    const on = (model: string) => ctx.agents.update(a.id, { model })
+    ctx.settings.keyed = () => false
+    assert.equal(ctx.settings.lowModel(on('claude-cli:claude-opus-5-5')), 'claude-cli:claude-sonnet-5-5')
+    assert.notEqual(ctx.settings.lowModel(on('opencode:x/y')), 'local:default')
+    assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'local:default')
+    ;(stop as (() => void) | void)?.()
+  } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })
