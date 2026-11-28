@@ -15,8 +15,8 @@ export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files
   return s.files.length ? 'ready' : 'no_changes'
 }
 
-/** Only the generic ACP engine cannot force an agent to ask (docs/t3-parity.md); the others enforce Ask first themselves. Mirrors the server's `enforcesAsk` capability. */
-export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'acp'
+/** Every remaining engine enforces Ask first. Mirrors the server's `enforcesAsk` capability. */
+export const enforcesAsk = (_s: Pick<CodeSession, 'engine'>): boolean => true // every remaining engine (Claude Code, Codex) asks first
 
 /** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
 export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
@@ -81,9 +81,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           plans.set(e.id, row); rows.push(row)
           break
         }
-        if (e.name === 'TodoWrite') { // the checklist above the composer shows it; ACP's first one per turn is also its plan
+        if (e.name === 'TodoWrite') { // the checklist above the composer shows it 
           const todos = todosFrom(e.input)
-          if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
           break
         }
         const command = commandOf(e.name, e.input)

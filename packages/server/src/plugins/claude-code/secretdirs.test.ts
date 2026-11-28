@@ -5,7 +5,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { gateCalls } from '../acp-engine/perm.js'
 import { needsHuman } from './afterthefact.js'
 import { classify, localCheck, type PolicyInput } from './policy.js'
 import { newRec } from './fakesdk.js'
@@ -77,19 +76,6 @@ test('the after-the-fact check (Review and Act) flags an unasked read of a secre
       assert.match(needsHuman(ctx, rec, tool, input) ?? '', /rule asks/, `${tool} ${JSON.stringify(input)}`)
     assert.equal(needsHuman(ctx, rec, 'Read', { file_path: path.join(wt, 'src/a.ts') }), undefined)
   } finally { cleanup() }
-})
-
-test("ACP reads and searches of a secret folder reach the policy as such, with ~ expanded", () => {
-  const read = (p: string) => gateCalls(wt, { toolCallId: 'a', kind: 'read', status: 'in_progress', rawInput: { path: p } })
-  const search = (p: string) => gateCalls(wt, { toolCallId: 'a', kind: 'search', status: 'in_progress', rawInput: { pattern: 'x', path: p } })
-  for (const d of DIRS) for (const sp of [`~/${d}/x`, path.join(home, d), `$HOME/${d}`]) {
-    const r = read(sp), s = search(sp)
-    assert.equal(r[0]!.toolName, 'Read'); assert.equal(s[0]!.toolName, 'Grep')
-    assert.equal((r[0]!.input.file_path as string).startsWith(path.join(home, d)), true, `read ${sp} -> ${String(r[0]!.input.file_path)}`)
-    asks(pi(r[0]!.toolName, r[0]!.input), `acp read ${sp}`); asks(pi(s[0]!.toolName, s[0]!.input), `acp search ${sp}`)
-  }
-  asks(pi(...(([c]) => [c!.toolName, c!.input] as const)(gateCalls(wt, { toolCallId: 'a', kind: 'read', status: 'in_progress', rawInput: { path: path.join(data, 'server.json') } }))))
-  assert.equal(classify(pi(...(([c]) => [c!.toolName, c!.input] as const)(read('src/a.ts')))).r, 'allow')
 })
 
 test('coding-agent sign-in folders are secret: .cursor, .codex, .claude (credentials, settings, transcripts), opencode, .gemini, .t3 and ~/.claude.json', () => {

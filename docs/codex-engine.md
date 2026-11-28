@@ -2,7 +2,7 @@
 
 Researched against **codex-cli 0.164.0** (`/opt/homebrew/bin/codex`, 2026-11-18) from its own `--help`, `codex app-server generate-ts` / `generate-json-schema` (the full protocol), and a no-login probe in an isolated `CODEX_HOME` (`initialize`, `account/read`, `model/list`; `thread/start` only to read the reply shape). No turn was run: a turn needs an OpenAI sign-in, and none was used or read.
 
-Codex is a third engine under the existing Claude Code sessions (see `docs/opencode-engine.md` for the shared design): the runner, cards, approvals, the Computer tab, budgets and boot recovery are unchanged. Plugin `plugins/codex-cli/`, engine id `codex`.
+Codex is an engine under the existing Claude Code sessions: the runner, cards, approvals, the Computer tab, budgets and boot recovery are unchanged. Plugin `plugins/codex-cli/`, engine id `codex`.
 
 ## Protocol chosen: `codex app-server` (JSON-RPC over stdio)
 
@@ -43,7 +43,7 @@ Boathouse never answers `acceptForSession`, an exec-policy amendment or a networ
 - `permissions: "boathouse"` (a named permission profile, `profile.ts`): reads the whole disk except a deny list (the data root, the owner's secret folders, the coding CLIs' folders, `.env` files), writes only the session folder and its private `$TMPDIR` (`/tmp` is not writable), no network. `sandbox: "workspace-write"` is not used: Codex runs an approved command with no sandbox at all under it, while a profile stays in force. A file patch and a command the model asked to run with `require_escalated` are not covered by the profile; each is its own floor card (next section).
 - The policy is set per thread (and again on resume), so it overrides the owner's `~/.codex/config.toml` and a repo's `.codex/config.toml` (Codex only loads a project's config once the owner trusts it).
 - **Never** `--dangerously-bypass-approvals-and-sandbox`, `danger-full-access` or `approval_policy = never`. A test pins this (`codex.test.ts`).
-- **Skip permissions** behaves exactly as for OpenCode: it is applied by the gate (it waives everything but the floors), not by a Codex flag. Codex keeps asking; Boathouse answers.
+- **Skip permissions** is applied by the gate (it waives everything but the floors), not by a Codex flag. Codex keeps asking; Boathouse answers.
 
 ## The sandbox escape: an approval can run a command outside the sandbox
 
@@ -93,7 +93,7 @@ Verified against the generated protocol of codex 0.164.0 (`codex app-server gene
 - Codex signs in with its own `codex login` and keeps the login in its own home. Boathouse **never reads or stores it**, never reads `~/.codex`, and passes no OpenAI key to it.
 - It cannot reuse the `chatgpt` plugin's sign-in: that is Boathouse's own OAuth client with credentials sealed in Boathouse's data folder; Codex needs its own token in its own `auth.json`. The only bridge would be `account/login/start` with `chatgptAuthTokens`, which would hand Codex another client's token. Not done.
 - Sign-in without Terminal: Connections > Apps > Codex has **Sign in with ChatGPT**, which runs `account/login/start { type: "chatgptDeviceCode" }` (no local callback port): the page shows an openai.com link and a one-time code, Codex finishes and stores its own login (`account/login/completed`). Only an `https://*.openai.com` link is ever shown. `codex login` in Terminal plus **Check again** works too.
-- A **ChatGPT** sign-in is the owner's subscription, so it runs attended chats only (the session's `source` must be `user`), like Claude plan and OpenCode. Otherwise the session fails with a `ConfigError`: "Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key ... or pick another coding engine for background work." An **API key** sign-in (`codex login --with-api-key`) runs anywhere.
+- A **ChatGPT** sign-in is the owner's subscription, so it runs attended chats only (the session's `source` must be `user`), like Claude plan. Otherwise the session fails with a `ConfigError`: "Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key ... or pick another coding engine for background work." An **API key** sign-in (`codex login --with-api-key`) runs anywhere.
 
 ## Model selection
 
@@ -105,7 +105,7 @@ The plugin is **`codex-cli`**, the engine **`codex`**. A plugin called `codex` w
 
 ## Surfaces
 
-- Settings > Models: a Codex status card (installed, version, signed in) after OpenCode's; the "Coding engine" default and the Bot editor's select list Codex.
+- Settings > Models: a Codex status card (installed, version, signed in); the "Coding engine" default and the Bot editor's select list Codex.
 - Connections > Apps: a **Codex** tile (the standard on/off) opening the Codex page: status and sign-in, defaults (use Codex for new sessions, model, approvals), its sessions (engine `codex`), and the repos and permissions shared with Claude Code (`ReposSettings`, reused as is).
 
 ## Not supported

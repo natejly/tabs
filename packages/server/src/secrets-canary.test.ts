@@ -8,7 +8,6 @@ import { clearErrors, initErrors, recordError } from './errors.js'
 import { initLog, log } from './log.js'
 import { HttpError } from './util.js'
 import { rememberEnvSecrets } from './redact.js'
-import { storeKey } from './providers/keys.js'
 import { net, post } from './plugins/notify/push.js'
 import type { PluginManifest } from './plugins/types.js'
 import { FakeClaude, makeCtx, text, toolUse } from './testutil.js'
@@ -162,14 +161,11 @@ test('canary: loop-log', async () => {
 test('canary: settings + providers API responses', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    storeKey(ctx, 'openai', CANARIES.providerKey)
     const app = createApp(ctx, 'tok')
     for (const p of ['/api/settings', '/api/providers', '/api/plugins', '/api/agents']) {
       const r = await app.request(p, { headers: auth })
       noLeak(p, await r.text())
     }
-    const prov = (await (await app.request('/api/providers', { headers: auth })).json()) as { id: string; last4?: string }[]
-    assert.equal(prov.find((x) => x.id === 'openai')?.last4, 'kkkk')
   } finally { cleanup() }
 })
 // Skipped: exports (desktop export has its own test); vault (needs Keychain-backed key).

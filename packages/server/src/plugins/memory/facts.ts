@@ -6,7 +6,6 @@ import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { offline } from '../../offline.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { resolveKey } from '../../providers/keys.js'
 import { splitModel } from '../../providers/models.js'
 import { SlotError } from '../../slots.js'
 import type { Target, TurnState } from '../../tools/types.js'
@@ -181,7 +180,7 @@ export async function catchUpAll(ctx: Ctx, o: { calls?: number; gapMs?: number }
   let n = 0
   try {
     const { provider } = splitModel(ctx.settings.lowModel())
-    if ((provider === 'anthropic' || provider === 'openai' || provider === 'fireworks') && !resolveKey(ctx, provider)) return 0
+    if (provider === 'anthropic' || provider === 'fireworks') return 0
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot' || !ctx.plugins.activeFor(a).some((p) => p.id === 'memory')) continue
       if (calls.left <= 0) { log.info('plugin', '[plugin memory] boot catch-up: call budget spent, rest waits'); break }

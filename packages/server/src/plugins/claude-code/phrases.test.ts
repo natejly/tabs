@@ -8,7 +8,6 @@ import type { Entry } from '@boathouse/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
-import { storeKey } from '../../providers/keys.js'
 import { installFake, init, Gate } from './fakesdk.js'
 import { mem } from './memory.js'
 import { stop } from './runner.js'
@@ -33,7 +32,6 @@ async function world(fn: (w: { ctx: ReturnType<typeof makeCtx>['ctx']; id: strin
   mem.level = () => 50
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: Object.entries(repos).map(([label, p]) => ({ id: label, label, path: p, base: 'main' })) })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'claude-code'], approvalModes: { writes: 'always-allow' } })
     let n = 0
