@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
+import { agentsLast, buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
@@ -201,6 +201,23 @@ test('an orchestrating session: hundreds of auto-approval notes from subagent ca
   assert.deepEqual(kinds(none), ['row'], 'only the assistant text is drawn')
   const some = buildTimeline([use('a', 'Read', { file_path: 'a.ts' }), res('a'), ...evs, note('Usage limit reached.'), text('Done.')])
   assert.equal(some.flatMap((x) => (x.kind === 'row' && x.row.kind === 'note' ? [x.row.text] : [])).join('|'), 'Usage limit reached.', 'a different note is still drawn')
+})
+
+test('a running subagent card stays at the foot of the transcript; finished, it settles where it started', () => {
+  n = 0
+  const task = (id: string, d: string) => use(id, 'Task', { description: d, prompt: 'p', subagent_type: 'general' })
+  const base = [text('Starting.'), task('A', 'Audit'), use('r', 'Read', { file_path: 'a.ts' }), res('r'), text('Waiting on the helper.')]
+  const live = buildTimeline(base, { live: true })
+  assert.equal(live.at(-1)!.kind, 'work', 'the running card is the last item, after the later text')
+  assert.equal((live.at(-1) as Extract<Item, { kind: 'work' }>).w.tone, 'agent')
+  assert.equal(live.filter((x) => x.kind === 'row').length, 2, 'the rows keep their order')
+  n = 0
+  const group = buildTimeline([text('Go.'), task('A', 'a'), task('B', 'b'), res('A'), text('later')], { live: true })
+  assert.deepEqual(kinds(group), ['row', 'row', 'agents'], 'a group with one still running moves as one card')
+  n = 0
+  const done = buildTimeline([...base.slice(0, 4), res('A'), text('Waiting on the helper.')], { live: true })
+  assert.equal(done.findIndex((x) => x.kind === 'work' && (x as Extract<Item, { kind: 'work' }>).w.tone === 'agent'), 1, 'finished: back in place, after the first text')
+  assert.deepEqual(agentsLast([]), [])
 })
 
 test('long file names are cut in the middle (the end and extension stay), the whole path is kept for the tooltip', () => {
