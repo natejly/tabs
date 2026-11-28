@@ -1,0 +1,90 @@
+import { log } from './log.js';
+import crypto from 'node:crypto'
+import type { MiddlewareHandler } from 'hono'
+import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
+import type { Ctx } from './ctx.js'
+import { CtxWeakMap } from './rawctx.js'
+
+export type { Principal }
+
+const digest = (s: string) => crypto.createHash('sha256').update(s).digest()
+
+const LOOPBACK = ['127.0.0.1', '::1', '::ffff:127.0.0.1']
+
+const socketAddr = (c: { env?: unknown }): string | undefined =>
+  (c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined)?.incoming?.socket?.remoteAddress
+
+/** Only the owner's own Mac, directly: not through a proxy (Tailscale serve and friends add forwarding headers). */
+export function isLoopback(c: { req: { header(n: string): string | undefined }; env?: unknown }): boolean {
+  const addr = socketAddr(c)
+  if (!addr || !LOOPBACK.includes(addr)) return false
+  return !c.req.header('x-forwarded-for') && !c.req.header('forwarded') && !c.req.header('tailscale-user-login')
+}
+
+/** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
+export function isTailnet(c: { env?: unknown }): boolean {
+  const addr = socketAddr(c)
+  return !!addr && isTailnetIpv4(addr)
+}
+
+/** Rate-limit key per client. Headers are trusted only from the local tailscale proxy, the only thing that can reach a 127.0.0.1-bound server over loopback with them. */
+export function clientKey(c: { req: { header(n: string): string | undefined }; env?: unknown }): string {
+  const addr = socketAddr(c)
+  if (!addr || !LOOPBACK.includes(addr)) return addr ?? 'unknown'
+  return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
+}
+
+/** Owner token (constant time), else the first plugin that recognises it as a paired device's. */
+export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string) => Principal | null {
+  const want = digest(ownerToken)
+  return (token) => {
+    if (!token) return null
+    if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
+    for (const p of ctx.plugins.list()) {
+      if (!p.principal) continue
+      try {
+        const hit = p.principal(ctx, token)
+        if (hit) return hit
+      } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
+    }
+    return null
+  }
+}
+
+/** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only. Destructive actions the app itself offers (delete or merge a Bot, purge a crew's files) use `denyNonApp`: full app clients (ios, darwin, win32, linux) pass, embedded or bridge tokens (web, telegram) do not.
+ * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
+export const denyNonOwner = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the home device can do that'): Response | undefined =>
+  (c.get('principal') as Principal | undefined)?.kind === 'owner' ? undefined : c.json({ error: msg }, 403)
+
+const APP_PLATFORMS = ['ios', 'darwin', 'win32', 'linux']
+/** Owner or a full app client's device token; a device without a known app platform (web side panel, telegram) is refused. Same call shape as `denyNonOwner`. */
+export const denyNonApp = (c: { get(k: string): unknown; json(b: unknown, s: 403): Response }, msg = 'Only the Tabs app can do that'): Response | undefined => {
+  const p = c.get('principal') as Principal | undefined
+  return p?.kind === 'owner' || (p?.kind === 'device' && !!p.platform && APP_PLATFORMS.includes(p.platform)) ? undefined : c.json({ error: msg }, 403)
+}
+
+/** Device management and other home-only routes: a paired device's token is not enough. */
+export const ownerOnly: MiddlewareHandler = async (c, next) => {
+  if ((c.get('principal') as Principal | undefined)?.kind !== 'owner') return c.json({ error: 'Only the home device can do that' }, 403)
+  await next()
+}
+
+// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. Owner sessions are never revoked, so never tracked.
+const sessions = new CtxWeakMap<Map<string, Set<() => void>>>()
+
+/** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
+export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {
+  if (p?.kind !== 'device') return () => {}
+  const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
+  const set = m.get(p.deviceId) ?? m.set(p.deviceId, new Set()).get(p.deviceId)!
+  set.add(close)
+  return () => void set.delete(close)
+}
+
+/** Close every tracked stream of this device (revoke). */
+export function closeSessions(ctx: Ctx, deviceId: string): void {
+  const set = sessions.get(ctx)?.get(deviceId)
+  if (!set) return
+  for (const close of [...set]) { try { close() } catch { /* already gone */ } }
+  set.clear()
+}
