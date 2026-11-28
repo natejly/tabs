@@ -69,7 +69,8 @@ const computer: PluginManifest = {
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
   tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools, handoff and desktop (model-agnostic; the Claude plan is every Bot's default since the API-key route was cut).
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
+  // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), not Anthropic's native tool type: any Claude route can drive it. `claude-cli` is the Claude plan.
+  forProvider: (provider) => (provider === 'anthropic' || provider === 'claude-cli' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
