@@ -25,7 +25,11 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
   const ask = async (homeUrl: string, when: 'launch' | 'running') => {
     if (open) return 'keep-trying' as const
     open = true
+    console.warn(`[desktop] home server ${homeUrl} unreachable (${when}): asking`)
     try {
+      // Dev-only scripted answer so a throwaway run can be driven without clicking a native dialog.
+      const scripted = app.isPackaged ? undefined : process.env.BOATHOUSE_UNREACHABLE_CHOICE
+      if (scripted === 'work-locally' || scripted === 'keep-trying') return scripted
       const win = getWindow()
       const opts = {
         type: 'warning' as const,
