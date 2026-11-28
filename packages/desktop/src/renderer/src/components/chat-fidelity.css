@@ -1,0 +1,88 @@
+/* Chat surface per the redesign mockups (App-Chat / App-Empty / App-Light): header, underline thread tabs, prose with a character gutter,
+   neutral owner bubbles, 36px activity pills, greeting. Imported by Chat.tsx after styles.css; selectors carry the extra `.chat` class so they win on specificity, not import order.
+   Bot color comes from --bot / --bot-strong (lib/botColor.ts). */
+.chat { --needs: #f4c64e; /* "needs you" amber; the light theme's --warn is the darker AA one */ }
+[data-theme='light'] .chat { --needs: var(--warn); }
+
+/* ---- pane identity: no header bar. A ~28px Crewmate + chat name (+ muted status word) top-left; pane actions top-right, shown on hover/focus. The transcript starts right below. ---- */
+.chat .chat-bar, .chat .chat-head { position: absolute; z-index: 5; top: 0; left: 0; right: 0; height: 0; min-height: 0; padding: 0; border: 0; background: none; pointer-events: none; -webkit-app-region: no-drag; }
+.chat .chat-bar .chat-id, .chat .chat-head .chat-id { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); /* centred on the pane, independent of the actions */ height: 28px; gap: 8px; padding: 0 10px 0 4px; max-width: calc(100% - 200px); /* symmetric room for the hover actions: never overlaps them */ box-sizing: border-box; min-width: 0; background: var(--bg); /* opaque: scrolled transcript text never runs under the name */ border-radius: var(--radius-md); }
+.chat .chat-id-name { font-size: 13px; font-weight: 600; line-height: 1.2; }
+.chat .chat-bar .chat-float, .chat .chat-head .chat-float { position: absolute; top: 4px; right: 8px; gap: 2px; pointer-events: auto; opacity: 0; transition: opacity var(--dur-hover) var(--ease); }
+.chat:is(:hover, :focus-within) .chat-float { opacity: 1; }
+.chat .chat-float .btn, .chat .chat-float .tile-close, .chat .chat-float .ui-btn { width: 32px; height: 32px; background: transparent; } /* 32px hit, 16px glyph (F20) */
+.chat .chat-float .btn svg, .chat .chat-float .ui-btn svg { width: 16px; height: 16px; }
+.chat .chat-float .btn.ghost, .chat .chat-float .ui-btn.ghost { color: var(--text-2); }
+.chat .chat-float .btn.ghost:hover, .chat .chat-float .ui-btn.ghost:hover { color: var(--text); }
+.chat .chat-float .btn.on, .chat .chat-float .ui-btn.on { background: var(--surface-hover); }
+.chat .chat-float .tile-close:hover, .chat .chat-float .btn:hover, .chat .chat-float .ui-btn:hover { background: var(--surface-hover); }
+/* the transcript starts under the identity: 36px + the column's own padding */
+.chat:has(.chat-bar, .chat-head) .transcript.transcript { padding-top: 48px; scroll-padding-top: 48px; }
+@media (prefers-reduced-motion: reduce) { .chat .chat-float { transition: none; } }
+
+/* ---- transcript: column centered, item gap 12 (change of speaker); same-sender bubbles sit 4 apart (styles.css .bub:not(.bub-tail)) ---- */
+.chat { --chat-gap: 12px; }
+.chat .transcript-col { max-width: var(--chat-col); margin-inline: auto; gap: var(--chat-gap); } /* spans the pane up to the column cap, centered: Bot left, owner right of the column */
+
+/* Bot turns as prose (messageBubbles off): no character, text flush left */
+.chat:not(.crew-view) .transcript:not(.bubbles) .bot-item .assistant > .md { padding: 0; } /* prose has no surface to pad inside */
+/* crew prose: the sender name sits 12px in, so the reply text starts at the same x and 2px under it (the .md surface padding would add 16px across and 12px down) */
+.chat.crew-view .transcript:not(.bubbles) .sender-body .assistant > .md { padding: 2px 0 0 var(--s-3); }
+.chat .assistant { font-size: 15px; line-height: 22px; }
+
+/* Bot turns as bubbles (the default): raised surface, no border, radius 16. A run of bubbles from one sender sits 2px apart with 4px corners where they join; the last one is a full 16. */
+.chat .transcript.bubbles .bub-agent .assistant { padding: 8px 12px; font-size: 15px; line-height: 22px; border: 0; border-radius: 16px; background: var(--surface); color: var(--text); overflow-wrap: anywhere; }
+[data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant, [data-theme='light'] .chat .transcript.bubbles .bub-agent .assistant:has(> .md) { background: var(--surface-2); } /* light raised = #F3F1EC */
+.chat .transcript.bubbles .bub-agent:has(+ .bub-agent) .assistant { border-bottom-left-radius: 4px; }
+.chat .transcript.bubbles .bub-agent + .bub-agent .assistant { border-top-left-radius: 4px; }
+.chat .transcript.bubbles .bub-agent.bub-tail .assistant { border-bottom-left-radius: 16px; }
+.chat .transcript.bubbles .bub-user:has(+ .bub-user) .bubble.user { border-bottom-right-radius: 4px; }
+.chat .transcript.bubbles .bub-user + .bub-user .bubble.user { border-top-right-radius: 4px; }
+.chat .transcript.bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: 16px; }
+.chat .bubbles .bub:not(.bub-tail) { margin-bottom: calc(2px - var(--chat-gap)); }
+.chat .transcript.bubbles .bub-agent .assistant > .md { padding: 0; background: transparent; }
+.chat .transcript.bubbles .bub-agent .assistant .md-table { max-width: 100%; overflow-x: auto; } /* wide content scrolls inside the bubble */
+.chat .transcript.bubbles .bub-agent .assistant .md > :first-child { margin-top: 0; }
+.chat .transcript.bubbles .bub-agent .assistant .md > :last-child { margin-bottom: 0; }
+.chat .transcript.bubbles .bub-agent .assistant .codeblock { border-radius: 8px; margin-inline: -4px; background: var(--bg); } /* the page colour: a step off the raised bubble in both themes */ /* 8px inset inside the 12px padding: 16 - 8 = 8 */
+
+/* owner messages: the Bot colour at 14% over the raised surface, right aligned inside the same column */
+.chat .msg-user { max-width: min(70%, var(--chat-col)); }
+/* Bot bubbles, status, plan line and cards share the column's left edge and its width (720) */
+.chat .transcript.bubbles .transcript-col > .bub-agent { max-width: 100%; }
+.chat .bubbles .bub-agent > div { max-width: 100%; }
+.chat .bubble.user, .chat .bubbles .bub-user .bubble.user { max-width: 100%; padding: 8px 12px; border: 0; border-radius: 16px; background: color-mix(in srgb, var(--bot) 14%, var(--surface)); color: var(--text); font-size: 15px; line-height: 22px; }
+
+/* ---- activity: 36px bordered pill, Bot-color dot, label 500 text, summary muted, chevron right ---- */
+.chat .tool-group-head, .chat .tool-head { min-height: 32px; padding: 0 12px; gap: 8px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); color: var(--text-3); font-size: 13px; }
+.chat .tool-group-head:hover, .chat .tool-head:hover { background: var(--surface-hover); color: var(--text-2); }
+.chat .tool-group-label { color: var(--text); font-weight: 500; white-space: nowrap; }
+.chat .tool-group-note { opacity: 1; max-width: 48ch; }
+.chat .tool-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); } /* done is neutral: a red Bot's finished group must not read as failed */
+.chat .tool-dot.running { background: var(--bot); animation: dot-pulse 1.4s ease-in-out infinite; }
+.chat .tool-dot.waiting { background: var(--needs); }
+.chat .tool-dot.failed { background: var(--bad); }
+.chat .tool-group-head .chev:not(.lead-chev) { margin-left: auto; }
+.chat .tool-group-head .tool-group-note + .chev, .chat .tool-group-head .spinner + .chev, .chat .tool-group-head .badge + .chev { margin-left: 0; }
+.chat .tool-group-body { margin-left: 19px; } /* header: 1px border + 12px pad + 7 = icon centre */
+@media (prefers-reduced-motion: reduce) { .chat .tool-dot.running { animation: none; } }
+
+/* thinking / status line: character + call at 14px muted, 24px tall */
+.chat .typing-row { gap: 8px; margin: 0; min-height: 24px; }
+.chat .typing-row .activity-line { font-size: var(--fs-3); line-height: var(--lh-3, 22px); } /* same size as the message text: the status line was 13px and read as a footnote */
+
+
+/* ---- bottom backing (F2): Composer.tsx sets --composer-h (form top to pane bottom). Opaque below the composer top, 24px fade above it, so scrolled text never shows through the composer or its footer row. ---- */
+.chat:has(.composer-wrap)::before { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: 0; height: var(--composer-h, 0px); background: var(--bg); pointer-events: none; }
+.chat:has(.composer-wrap)::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: var(--composer-h, 0px); height: 24px; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
+
+/* ---- jump-to-latest sits on the column's right edge (F20), not the pane edge ---- */
+.chat .chat-jump { right: max(var(--s-4), calc((100cqw - var(--chat-col)) / 2)); }
+@container (max-width: 760px) { .chat .chat-jump { right: auto; left: 50%; translate: -50% 0; } }
+
+/* ---- slash menu (F22): 32px rows, 360px wide ---- */
+.slash-opts > [role='option'] { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }
+
+/* the transcript's bottom room follows the composer once a draft grows it past 168px (Composer sets --composer-h), so a card pinned above the composer stays clear of it */
+.chat .transcript.transcript { padding-bottom: max(168px, calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px)); scroll-padding-bottom: max(168px, calc(var(--composer-h, 0px) + var(--dock-h, 0px) + 24px)); } /* --dock-h: the plan dock (and anything else floating above the form) so the last line and the status line stay clear of it */
+.chat .tool-group-failed { max-width: 32ch; overflow: hidden; text-overflow: ellipsis; }

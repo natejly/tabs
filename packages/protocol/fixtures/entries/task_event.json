@@ -1,0 +1,16 @@
+{
+  "seq": 8,
+  "updatedSeq": 8,
+  "entryId": "e-task_event",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "task_event",
+    "taskId": "t-1",
+    "taskKind": "subagent",
+    "title": "Research flights",
+    "event": "finished",
+    "result": "Found 3 options"
+  },
+  "createdAt": 1760000000007
+}

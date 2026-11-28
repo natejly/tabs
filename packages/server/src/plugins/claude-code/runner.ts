@@ -1,0 +1,1550 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { redactSecrets } from '../../redact.js'
+import { postInstead } from '../../errors.js'
+import { log } from '../../log.js';
+import fs from 'node:fs'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { commitsSince, commitsSinceAsync, killPid, pidAlive } from '../../jobs.js'
+import { ntfyNotifier } from '../notify/push.js'
+import os from 'node:os'
+import path from 'node:path'
+import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
+import { HttpError, errMsg, tailOf, uid } from '../../util.js'
+import { resolveClaudeCli } from './cli.js'
+import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
+import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
+import { engineFor, pickEngine, registeredEngine } from './engines.js'
+import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
+import { fakeQuery } from './fakeprovider.js'
+import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { wakeBots } from './botwake.js'
+import { gather, measuredLine, prLine } from './facts.js'
+import { outputTail } from './outputtail.js'
+import { save, saveWith } from './save.js'
+import { followWorktree } from './followwt.js'
+import { contractFor, resolveShip } from './ship.js'
+import { mem } from './memory.js'
+import { canUseToolFor } from './perms.js'
+import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
+import { capEventInput, planOpen, trackSub } from './plan.js'
+import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
+import { denyPendingHalted, restoreWaiting } from './prompts.js'
+import { dropHookSecret, newHookSecret } from './policy.js'
+import { resumeAtOptions } from './rewind.js'
+import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
+import { judge, env as watchEnv } from './watch.js'
+import { CARD_HINT, claudeArgs } from './interactive.js'
+import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
+import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
+import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
+import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
+
+/** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
+// Test runs (node --test) and the fake provider never open a real `claude` TUI; a test that wants the pty stubs spawnPty.
+/** The last message kept per session, for code_status (the UI gets 2 KB of it). */
+const LAST = 16_384
+const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOUSE_FAKE_PROVIDER === '1'
+/** `report` measures the task off the event path (git, gh), stores the result and phase, then delivers the notice. */
+export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => void conclude(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
+  /** Is this pid a `claude` process (guards pid reuse after a restart)? */
+  isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
+  kill: (pid: number): void => killPid(pid) }
+
+/** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
+export const HALTED = 'Tabs is stopped. Resume in Settings.'
+export const assertRunning = (ctx: Ctx): void => { if (ctx.settings.get().halted) throw new HttpError(409, HALTED) }
+
+export const CLI_MISSING = `Claude Code CLI not found. Install it with \`curl -fsSL https://claude.ai/install.sh | bash\` (or \`npm i -g @anthropic-ai/claude-code\`), then run \`claude\` once to sign in, or set the CLI path in ${SETTINGS_PATHS.claudeCode}.`
+/** The SDK\'s "native binary not found" error becomes an actionable repair message. */
+export const cliError = (e: unknown): string => (/Native CLI binary .* not found/s.test(errMsg(e)) ? CLI_MISSING : errMsg(e))
+
+/** Async iterable that blocks until a message is pushed and ends on close: keeps the SDK process open for steering. */
+export class PushQueue<T> implements AsyncIterable<T> {
+  private q: T[] = []
+  private waiting: ((r: IteratorResult<T>) => void)[] = []
+  private closed = false
+  push(v: T): boolean {
+    if (this.closed) return false
+    const w = this.waiting.shift()
+    if (w) w({ value: v, done: false })
+    else this.q.push(v)
+    return true
+  }
+  close(): void {
+    this.closed = true
+    for (const w of this.waiting.splice(0)) w({ value: undefined, done: true })
+  }
+  [Symbol.asyncIterator](): AsyncIterator<T> {
+    return {
+      next: () => (this.q.length ? Promise.resolve({ value: this.q.shift()!, done: false }) : this.closed ? Promise.resolve({ value: undefined, done: true }) : new Promise((r) => this.waiting.push(r))),
+      return: async () => (this.close(), { value: undefined, done: true }),
+    }
+  }
+}
+
+interface Live {
+  query: Query
+  input: PushQueue<SDKUserMessage>
+  abort: AbortController
+  /** The one shared record: every mutation goes through it, then `save`. */
+  rec: Rec
+  resumed: boolean
+  /** The session ran under the owner's CLI login: its tokens are plan usage, not API dollars. Never set for other engines. */
+  plan?: boolean
+  done: boolean
+  /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
+  carried?: number
+  procCost?: number
+  /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
+  ready?: boolean
+  /** Provider-error tries in a row (reset when a turn ends cleanly) and the timers that hold the session meanwhile (backoff, usage-limit wait). */
+  retries?: number
+  retryTimer?: NodeJS.Timeout
+  limitTimer?: NodeJS.Timeout
+  /** Ends the usage-limit wait now (the timer calls it too). */
+  liftLimit?: (early: boolean) => void
+  /** A crash restart is waiting out its backoff: messages are queued for the new process. */
+  respawn?: () => void
+  idleAt?: number
+  /** Last hook or SDK message (watchdog). */
+  activeAt?: number
+  /** Interactive: a tool call is in flight since then (Claude Code's own timeout ends hung tools). */
+  toolSince?: number
+  /** The watchdog found Claude Code blocked on a terminal prompt and told the owner. */
+  blocked?: boolean
+  interrupted?: boolean
+  /** An owner steer at priority `now` reached a turn in flight: the CLI aborts the tool or approval and ends that turn with a result of its own, which is not the end of the work. */
+  steered?: boolean
+  /** Bumped when the owner sends a message into a running turn (and when a queued one starts a turn): a pending end-of-turn seal that sees it changed does not publish idle. */
+  seq?: number
+  /** finish('idle') is waiting for its end checkpoint: a later finish (a stop) replaces it. */
+  sealing?: boolean
+  /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
+  steerEnd?: NodeJS.Timeout
+  /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
+  /** Held messages, in the order sent by either side; `from` labels them when the senders are mixed. */
+  queuedNext?: { text: string; from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** File text that rode with it (attachmap `tail`): `text` stays the words, so lastBrief and every reader of the record see words only. */ tail?: string; /** Pictures and PDFs that came with this piece (attachmap.ts): they go out with it and only with it (a plan-held Bot piece keeps its own). */ blocks?: MsgBlock[]; /** An outside agent's name (it is not a Bot here). */ name?: string }[]
+  /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
+  queuedGoals?: { line: string; text: string | null }[]
+  /** Step text without the " · 12s" progress suffix. */
+  base?: string
+  /** Last viewport the owner reported. The SDK has no pty, so this is only recorded. */
+  cols?: number
+  rows?: number
+  /** Interactive mode: the real `claude` TUI in a pty. `query` is a stub, so there are no events, no canUseTool gating and no turn-end signal (see spawnInteractive). */
+  pty?: PtyProc
+  /** Interactive: texts Tabs itself typed into the pty (steer, first prompt) and has already logged; the UserPromptSubmit hook for each is skipped, any other prompt was typed by the owner in the terminal. */
+  typed?: { text: string; at: number }[]
+  /** Interactive: tool_use ids shown as running (a Stop or a denied call ends them). */
+  open?: Set<string>
+  /** Interactive mode: clears the hooks tail and the startup timer. */
+  unwatch?: () => void
+}
+/** The worker's whole last message per session (lastText is cut to 16 KB); the result keeps up to 100 KB of it. */
+const lastFull = new Map<string, string>()
+const livesByCtx = new CtxWeakMap<Map<string, Live>>()
+/** The live session's shared record, if it is running. */
+export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
+saveWith.liveRec = liveRec
+export { save }
+/** Last owner-reported viewport for a live session. */
+export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number } | undefined => {
+  const l = livesByCtx.get(ctx)?.get(id)
+  return l ? { cols: l.cols, rows: l.rows } : undefined
+}
+const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
+/** Cumulative modelUsage already recorded, per session. */
+const seen = new Map<string, Record<string, ModelUsage>>()
+/** A new turn begins: fresh turn id, remember the brief. */
+function beginTurn(s: Rec, text: string): string {
+  lastFull.delete(s.id)
+  s.turnId = uid().slice(0, 6)
+  s.turnAt = clock.now()
+  s.lastBrief = text
+  const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
+  const body = pinnedGoal(s, text) // a goal the engine does not hold itself rides every turn
+  return undone ? `${undone}\n\n${body}` : body
+}
+const stale = (s: Rec, expected?: string): void => {
+  if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check code_status and retry`)
+}
+
+const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+
+/** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
+export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
+/** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
+export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
+/** Change state (status event on a real change) and flush the card. */
+/** Hook-driven sessions never pump SDK messages, so the job's log only grows when we say so. waiting/idle = alive, not stalled. */
+function beat(ctx: Ctx, s: Rec, say?: string): void {
+  const idle = s.state === 'waiting' || s.state === 'idle'
+  const waiting = s.state === 'waiting'
+  const line = say ?? s.step ?? (s.state === 'waiting' ? 'Waiting for your approval' : s.state === 'idle' ? 'Turn finished' : 'working')
+  try { ctx.tasks.touchHandle(`claude-code:${s.id}`, line, { idle, waiting }) } catch { /* not registered */ }
+}
+export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
+  if (state === 'running' && pendingAsks.get(s)?.length) state = 'waiting'
+  if (s.state !== state) {
+    s.state = state
+    addEvent(ctx, s.id, { kind: 'status', state })
+    beat(ctx, s)
+    if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
+  }
+  save(ctx, s, true)
+}
+
+// ---- options ----
+/** Coding sessions use only the project's own Claude Code setup: no ~/.claude settings, hooks, plugins, CLAUDE.md, and no MCP servers from user config (the project's .mcp.json is not loaded either: it needs an approval a session cannot give). The subscription login is not a settings file and keeps working. */
+export const isolation = (global: boolean): Pick<Options, 'settingSources' | 'strictMcpConfig'> => (global ? { settingSources: ['user', 'project', 'local'] } : { settingSources: ['project', 'local'], strictMcpConfig: true })
+/**
+ * What Boathouse adds to a NEW session's first message: the approval-card hint and the ship contract (commit, push, open a PR, end with a Branch / What changed / Verified report).
+ * An owner-started session (origin 'user': the Sessions composer, the new-session shortcut) gets nothing: it is plain Claude Code, the owner talks to it like the terminal,
+ * and commits or PRs happen when they ask in words. A Bot handing work to Claude Code needs the report and the ship rules, so Bot-started sessions keep both.
+ */
+export function briefFor(s: Rec, eng?: { hint: string }): { hint: string; contract?: string } | undefined {
+  if (originOf(s) === 'user') return undefined
+  const co = inCheckout(s) && !eng // a Bot-started session in the checkout: its own worktree comes first, so the branch contract (written for a made worktree) waits
+  const withContract = !co && !!s.ship && !!s.branch && !s.contractSent && !s.sdkSessionId
+  return { hint: `${eng?.hint ?? CARD_HINT}${co ? `\n${WORKTREE_HINT}` : ''}`, ...(withContract ? { contract: contractFor(s.ship!, s.branch!, s.engine) } : {}) }
+}
+/**
+ * The owner's USER-level MCP servers (`$CLAUDE_CONFIG_DIR/.claude.json` or `~/.claude.json`, top-level `mcpServers`), passed explicitly so `strictMcpConfig` can stay on:
+ * a repo's own `.mcp.json` (+ enableAllProjectMcpServers) never auto-starts a process. Plugin- and project-scoped servers are not carried over.
+ */
+export function userMcpServers(home: string = os.homedir(), configDir: string | undefined = process.env.CLAUDE_CONFIG_DIR): NonNullable<Options['mcpServers']> {
+  try {
+    const j = JSON.parse(fs.readFileSync(configDir ? path.join(configDir, '.claude.json') : path.join(home, '.claude.json'), 'utf8')) as { mcpServers?: unknown }
+    const m = j.mcpServers
+    return m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, v]) => v && typeof v === 'object')) as NonNullable<Options['mcpServers']> : {}
+  } catch { return {} }
+}
+/**
+ * Owner sessions: Claude Code's own system prompt with nothing appended. An UNTAINTED owner session also gets the owner's own ~/.claude (CLAUDE.md, skills, commands, hooks, settings) and user-level MCP servers as in the terminal;
+ * a tainted one (an import, or a Continue-on/fork of a session that read untrusted content) keeps the isolated setup, so the owner's allow rules, hooks and MCP never answer calls the taint rules must see.
+ * Env stays Boathouse's (childEnv strips credentials) and canUseTool stays the approval floor. Bot sessions keep `isolation`.
+ */
+/** An owner session starts in the repo checkout (like a terminal run); Claude makes its own worktree before editing. runner.handle follows EnterWorktree / ExitWorktree. */
+export const WORKTREE_HINT = 'You start in the main checkout of this project, which belongs to the user. Before you edit files for a task, create your own git worktree with the EnterWorktree tool and work there; never edit the main checkout directly. Small read-only questions do not need a worktree. Commit your work on the worktree branch.'
+/** The folder the CLI keys the transcript by: where the session was launched. After EnterWorktree rec.cwd is the worktree, but the CLI restores that from the transcript's worktree-state when it resumes from the launch folder (checked against SDK 0.3.307). */
+export const sdkCwd = (s: Pick<Rec, 'cwd' | 'launchCwd'>): string => s.launchCwd ?? s.cwd
+const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === '' && !s.sdkSessionId
+export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
+/** Anti-goals, enforced in code: the runner never auto-approves anything. */
+export function assertSafe(o: Options): void {
+  if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
+  if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
+  if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
+}
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
+export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
+  const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
+  const lang = utf8(e.LC_ALL) ?? utf8(e.LANG) ?? 'en_US.UTF-8'
+  return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
+}
+
+export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
+  const e = childEnv() // the session's shell must not inherit Tabs's credentials
+  if (auth === 'apiKey') {
+    const k = resolveKey(ctx, 'anthropic')
+    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
+    e.ANTHROPIC_API_KEY = k.key
+  }
+  return e
+}
+
+// ---- labels ----
+const EDIT = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+const pathOf = (i: Record<string, unknown>): string | undefined => (typeof i.file_path === 'string' ? i.file_path : typeof i.notebook_path === 'string' ? i.notebook_path : undefined)
+const relTo = (cwd: string, p: string): string => {
+  const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
+  return r.startsWith('..') ? p : r || p
+}
+/** The status line's label for a shell command: leading `cd <dir> &&` hops dropped, home as ~, long paths elided to their tail (the secret scrubber reads a 32+ char path as a token and leaves a stray "[hidden]"). */
+export function commandLabel(cmd: string, home: string = os.homedir()): string {
+  let c = cmd.trim()
+  for (let m: RegExpExecArray | null; (m = /^cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*/.exec(c)); ) c = c.slice(m[0].length)
+  if (home.length > 1) c = c.split(home).join('~')
+  c = c.replace(/(^|\s)((?:~|\.{0,2})\/[^\s;&|]*)/g, (_m, sp: string, p: string) => `${sp}${p.length > 24 ? `…/${p.split('/').filter(Boolean).pop() ?? ''}` : p}`)
+  return scrubSecrets(c).slice(0, 60).replace(/\[[a-z ]*$/, '').trimEnd()
+}
+export function stepOf(cwd: string, name: string, i: Record<string, unknown>): string {
+  const p = pathOf(i)
+  if (name === 'Bash') return `Running ${commandLabel(String(i.command ?? ''))}`
+  if (EDIT.has(name)) return p ? `Editing ${relTo(cwd, p)}` : 'Editing'
+  if (name === 'Read') return p ? `Reading ${relTo(cwd, p)}` : 'Reading'
+  if (name === 'Grep' || name === 'Glob') return 'Searching'
+  if (name === 'Agent' || name === 'Task') return 'Delegating'
+  return stepPhrase(name)?.doing ?? 'Working' // a raw tool id never reaches the owner's status line
+}
+const addFile = (s: Rec, p: string): void => {
+  const r = relTo(s.cwd, p)
+  if (!s.files.includes(r) && s.files.length < 200) s.files.push(r)
+}
+const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+
+// ---- message loop ----
+type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+
+function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
+  const s = l.rec
+  l.activeAt = clock.now()
+  if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
+  if (m.type === 'system' && m.subtype === 'init') {
+    l.ready = true
+    s.sdkSessionId = m.session_id
+    delete s.forkOnResume // the fork has its own id now
+    delete s.resumeAt // the truncated resume took
+    s.model = m.model
+    s.startedAt ??= clock.now()
+    s.step = 'Thinking' // else the chip says Starting for the whole turn when it writes text only
+    if (s.state !== 'waiting') setState(ctx, s, 'running')
+    else save(ctx, s, true)
+  } else if (m.type === 'assistant') {
+    delete s.error // the turn is progressing again
+    if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
+    const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    if (!parent && m.uuid) s.lastAsst = m.uuid // rewind.ts: where "rewind to this turn" resumes
+    for (const b of m.message.content as unknown as Block[]) {
+      if (b.type === 'thinking' && b.thinking?.trim()) {
+        const sub = trackSub(s, parent, b)
+        addEvent(ctx, s.id, { kind: 'thinking', text: redactSecrets(b.thinking.slice(0, 8192)), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+      } else if (b.type === 'text' && b.text?.trim()) {
+        s.lastText = redactSecrets(b.text.slice(0, LAST))
+        lastFull.set(s.id, b.text)
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
+      } else if (b.type === 'tool_use' && b.id && b.name) {
+        const input = b.input ?? {}
+        const sub = trackSub(s, parent, b)
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+        l.base = s.step = stepOf(s.cwd, b.name, input)
+        const p = EDIT.has(b.name) ? pathOf(input) : undefined
+        if (p) addFile(s, p)
+      }
+    }
+    save(ctx, s)
+  } else if (m.type === 'user') {
+    const content = m.message.content
+    for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
+      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
+    }
+    const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
+    if (typeof fp === 'string') addFile(s, fp)
+    if (!s.engine && (m.tool_use_result as { worktreePath?: unknown } | undefined)?.worktreePath) void followWorktree(ctx, s, m.tool_use_result).then((moved) => { if (!moved) return; save(ctx, s, true); if (canCheckpoint(ctx, s)) void openTurn(s.cwd, s.id).catch((e) => log.warn('cc', `checkpoint on entering the worktree: ${errMsg(e)}`)) }, (e) => log.warn('cc', `follow worktree: ${errMsg(e)}`)) // EnterWorktree / ExitWorktree; the session began in the checkout, so this turn's checkpoint starts here
+    save(ctx, s)
+  } else if (m.type === 'tool_progress') {
+    s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
+    save(ctx, s)
+  } else if (m.type === 'result') result(ctx, l, m)
+  else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
+  beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
+}
+
+/** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
+function transcriptTokens(file: unknown, root: string): Rec['tokens'] | undefined {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || !file.endsWith('.jsonl') || !path.resolve(file).startsWith(root + path.sep)) return undefined // hook payload is not trusted to name any file
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const ids = new Set<string>()
+  let raw: string
+  try { if (fs.statSync(file).size > 50e6) return undefined; raw = fs.readFileSync(file, 'utf8') } catch { return undefined } // ponytail: whole-file read per turn, 50 MB cap; tail by offset if transcripts get huge
+  for (const ln of raw.split('\n')) {
+    let m: { type?: string; message?: { id?: string; usage?: Record<string, number> } }
+    try { m = JSON.parse(ln) } catch { continue }
+    const u = m.message?.usage
+    if (m.type !== 'assistant' || !u || (m.message!.id && ids.has(m.message!.id))) continue
+    if (m.message!.id) ids.add(m.message!.id)
+    tot.input += u.input_tokens ?? 0
+    tot.output += u.output_tokens ?? 0
+    tot.cacheRead += u.cache_read_input_tokens ?? 0
+    tot.cacheWrite += u.cache_creation_input_tokens ?? 0
+  }
+  return tot
+}
+
+/** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
+function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
+  const s = l.rec
+  const prev = seen.get(s.id) ?? (l.resumed ? undefined : {}) // a resumed session's first totals include earlier spend: baseline only
+  const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  for (const [model, u] of Object.entries(mu)) {
+    tot.input += u.inputTokens
+    tot.output += u.outputTokens
+    tot.cacheRead += u.cacheReadInputTokens
+    tot.cacheWrite += u.cacheCreationInputTokens
+    if (!prev) continue
+    const p = prev[model]
+    const d = (a: number, b?: number) => Math.max(0, a - (b ?? 0))
+    const tokens = { input: d(u.inputTokens, p?.inputTokens), output: d(u.outputTokens, p?.outputTokens), cacheRead: d(u.cacheReadInputTokens, p?.cacheReadInputTokens), cacheWrite: d(u.cacheCreationInputTokens, p?.cacheCreationInputTokens), serverTools: d(u.webSearchRequests, p?.webSearchRequests) }
+    if (Object.values(tokens).some((n) => n > 0)) ctx.usage.record({ agentId: s.agentId, source: 'claude-code', model, tokens, ...(l.plan ? { billing: 'subscription' as const } : {}) })
+  }
+  seen.set(s.id, mu)
+  if (Object.keys(mu).length) s.tokens = tot
+}
+
+const GIT_TAIL = 'A check not shown in its output was not run.'
+const gitDown = (e: unknown): string => {
+  const x = e as { code?: string; stderr?: unknown }
+  return /not a git repository/i.test(String(x.stderr)) ? `Git: not in a git repo, so there is no commit count; judge the work from the files themselves. ${GIT_TAIL}` : `Git: couldn't be read (${x.code === 'ETIMEDOUT' ? 'it timed out' : 'an error'}), so there is no claim either way. ${GIT_TAIL}`
+}
+const gitLine = (dirty: boolean, c: string[]): string => redactSecrets(`Git: ${c.length ? `${c.length} commit${c.length > 1 ? 's' : ''} since it started (${c.slice(0, 3).join('; ')}); ` : 'no commits since it started; '}${dirty ? 'uncommitted changes remain' : 'working tree clean'}.${c.length ? '' : ' Work on files outside this repo does not show here.'} ${GIT_TAIL}`)
+const gone = (): string => `Git: couldn't be read (the folder is gone), so there is no claim either way. ${GIT_TAIL}`
+
+/** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. Blocks the event loop while git runs: the event path uses `evidenceOfAsync`. */
+export function evidenceOf(s: Rec): string {
+  if (!fs.existsSync(s.cwd)) return gone()
+  let dirty: boolean
+  try { dirty = !!execFileSync('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, commitsSince(s.cwd, s.startedAt ?? s.createdAt))
+}
+
+/** `evidenceOf` without freezing the server: each git call is bounded by `timing.gitMs`, and nothing else waits on it. */
+export async function evidenceOfAsync(s: Rec): Promise<string> {
+  if (!fs.existsSync(s.cwd)) return gone()
+  let dirty: boolean
+  try { dirty = !!(await promisify(execFile)('git', [...NO_EXEC, '-C', s.cwd, 'status', '--porcelain'], { timeout: timing.gitMs, encoding: 'utf8' })).stdout.trim() } catch (e) { return gitDown(e) }
+  return gitLine(dirty, await commitsSinceAsync(s.cwd, s.startedAt ?? s.createdAt))
+}
+
+/** Phone push for a session the Bot will not be woken about (a plan Bot, or a restart). Not for an owner-opened session: it would ping every turn and eat the push budget approvals use. No worker text, no tool names. */
+function pushEnded(ctx: Ctx, s: Rec, what: string): void {
+  if (originOf(s) !== 'agent') return
+  void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { title: engineLabel(s), message: `"${s.title}" ${what.split(/[:;]/)[0]}`, click: `boathouse://chat/${s.agentId}` })).catch(() => {})
+}
+
+/** Is this "what" a wait for the owner (the card and approval push already exist) rather than an end? */
+const waitingOn = (what: string): boolean => /^is waiting/.test(what)
+
+/** Measure the task (server facts, never the worker's word) and store result and phase. Never throws; returns the record it saved. */
+const measuring = new Map<string, Promise<unknown>>()
+/** Resolves when a measure() in flight for this session has saved (discard waits so a late write cannot undo its cleanup). */
+export const settled = async (id: string): Promise<void> => void (await measuring.get(id)?.catch(() => {}))
+export function measure(ctx: Ctx, s: Rec, quiet = false, noPr = false): Promise<Rec> {
+  const p = measureNow(ctx, s, quiet, noPr)
+  measuring.set(s.id, p)
+  void p.finally(() => { if (measuring.get(s.id) === p) measuring.delete(s.id) })
+  return p
+}
+async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Promise<Rec> {
+  const msg = lastFull.get(s.id) ?? s.lastText
+  lastFull.delete(s.id)
+  try {
+    const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
+    const result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
+    const latest = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? cur
+    latest.result = result
+    save(ctx, latest, true)
+    return latest
+  } catch (e) { if (!quiet) log.error('claude-code', '[claude-code] facts failed:', { extra: errMsg(e) }) }
+  return s
+}
+
+/** A turn ended, failed or was cut: measure, then tell the owner (a wait for the owner is not an end: its card and push exist). */
+export async function conclude(ctx: Ctx, s: Rec, what: string): Promise<void> {
+  if (waitingOn(what)) return
+  deliver(ctx, await measure(ctx, s), what)
+}
+
+/** Every line quoted: a quote block cannot be closed from inside, so the worker's text cannot pose as the measured block or the delimiter above it. */
+const quote = (m: string): string => m.replace(/^/gm, '> ')
+
+/** The owner's notice text: measured facts first (labelled as measured), then the worker's own message (labelled as its claim). */
+export function noticeText(ctx: Ctx, s: Rec, what: string): string {
+  const r = s.result
+  const branch = s.branch ?? r?.branch
+  const where = `${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}`
+  const failed = /^failed/.test(what)
+  const cut = /^was interrupted by a server restart/.test(what)
+  const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
+  const why = failed ? flat(what.replace(/^failed( to start)?: /, '')) : undefined
+  const who = `${engineLabel(s)}${s.parent?.agentId.startsWith('outside:') ? ` (started by ${flat(s.parent.name ?? 'an outside agent', 80)})` : ''}`
+  // A clean finish with a measured result already has its "Ready for review" card (state and facts): this note then carries only the PR line and what the worker said, so one finish is announced once.
+  const carded = !failed && !cut && s.phase === 'ready' && !!r
+  const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : carded ? `Last message from ${who} on "${flat(s.title, 200)}"` : `${who} finished "${flat(s.title, 200)}" (${where})`
+  const msg = r?.message ?? s.lastText
+  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), ...(carded ? [] : [measuredLine(r)]), ...[prLine(r)].filter((x): x is string => !!x)]
+  if (carded && !msg && !parts.length) return ''
+  return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
+}
+
+/** One notice in the owning Bot's chat plus a phone push; no Bot turn on any backend (it never calls a model). The Bot only gets a one-line heads-up for its next turn. Never throws. */
+export function deliver(ctx: Ctx, s: Rec, what: string): void {
+  if (waitingOn(what)) return
+  try {
+    // No worker text reaches the Bot: the note names only the session and the server's own wording (what is fixed text for ends and restarts; a failure's reason stays in the owner's notice). The Bot reads the report through claude_code_status, which taints the turn.
+    const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
+    const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
+    pushEnded(ctx, s, what)
+    if (originOf(s) === 'user' && kind === 'ended') { wakeBots(ctx, s, 'finished'); return } // the owner started it and watches its tab: a plain finish posts no notice into the Bot's chat (a failure or restart still does), and wakes only a Bot the owner handed it to
+    const text = noticeText(ctx, s, what)
+    const bots = new Set([s.agentId, ...(s.bots ?? [])]) // the home chat and every Bot the owner handed it to
+    if (text) for (const b of bots) postInstead(ctx, b, text) // (no text: the result card said it all)
+    // The delegating Bot then gets a wake turn to tell the owner (botwake.ts); a restart cut stays a notice (no model turn at boot). A Bot that was woken needs no heads-up on top.
+    const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
+    for (const b of bots) if (!woken.includes(b) && !ctx.suggestions.pendingNotices(b).includes(note)) ctx.suggestions.addNotice(b, note) // once: the turn end and the idle close both report
+  } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
+}
+
+function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
+  const s = l.rec
+  const mu = r.modelUsage ?? {}
+  const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
+  if (!empty) {
+    s.turns += r.num_turns
+    s.costUsd = Math.max(s.costUsd, r.total_cost_usd)
+    l.procCost = r.total_cost_usd
+    accrue(ctx, l, mu)
+  }
+  let err: string | undefined
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
+  else if (r.is_error) err = r.result
+  const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
+  if (cut) err = undefined // the result of our own interrupt
+  const cutBySteer = l.steered && !l.interrupted && !cut && (r.subtype === 'success' || r.subtype === 'error_during_execution') // our steer aborted the turn: the message it carries is still to be worked on
+  addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype, ...(cut ? { stopped: true as const } : err && !cutBySteer ? { failed: true as const } : cutBySteer ? { steered: true as const } : {}) }) // the divider says stopped or failed, never finished
+  const byOwner = !!l.interrupted
+  l.interrupted = false
+  if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
+  if (l.steered && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted: wait for it to answer the steer
+    l.steered = false
+    if (s.state === 'waiting' && !pendingAsks.get(s)?.length) (delete s.waiting, setState(ctx, s, 'running')) // the aborted approval is no longer open
+    delete s.error
+    clearTimeout(l.steerEnd)
+    l.steerEnd = setTimeout(() => { l.steerEnd = undefined; if (!l.done) endResult(ctx, l, err, false) }, timing.steerGraceMs)
+    l.steerEnd.unref?.()
+    return
+  }
+  endResult(ctx, l, err, byOwner)
+}
+function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean): void {
+  const s = l.rec
+  const at = err && !byOwner && !l.pty && isUsageLimit(err) ? resetAt(err, clock.now()) : undefined
+  if (at) return pauseUntilReset(ctx, l, at)
+  clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
+  l.steerEnd = undefined
+  if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
+  else delete s.error
+  delete s.waiting
+  delete l.base
+  if (!err && !byOwner) return turnEnded(ctx, l)
+  delete s.step
+  l.idleAt = clock.now()
+  sealThen(ctx, l, () => {
+    setState(ctx, s, 'idle')
+    const more = flushQueued(ctx, l)
+    if (!byOwner) { if (!more) env.report(ctx, s, err ? `failed: ${err}` : 'finished its turn') }
+    else void measure(ctx, s, true)
+  })
+}
+
+/**
+ * Messages the owner queued (`next`) while a turn ran are NOT handed to the CLI mid-turn: it files them inside the running tool's result, and a model can take text found there for an injection and skip it
+ * (live round 2: haiku said it "arrived inside a tool result" and did nothing, 2 of 2). They wait here and go out as a plain user message, the next turn, once this one has ended.
+ * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
+ */
+function flushQueued(ctx: Ctx, l: Live): boolean {
+  const s = l.rec
+  if (l.pty && l.queuedNext?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
+  let q = l.queuedNext?.splice(0) ?? []
+  const goals = l.pty ? [] : l.queuedGoals?.splice(0) ?? []
+  if ((!q.length && !goals.length) || l.done || s.state !== 'idle') { l.queuedNext = [...q, ...(l.queuedNext ?? [])]; return false }
+  if (planOpen(ctx, s) && q.some((m) => m.from === 'bot')) { // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
+    l.queuedNext = q.filter((m) => m.from === 'bot')
+    q = q.filter((m) => m.from !== 'bot')
+    if (!q.length && !goals.length) return false
+  }
+  const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
+  const joined = q.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : mixed ? `[${senderOf(ctx, m)}] ${m.text}` : m.text)).join('\n\n') // non-owner text always carries its sender
+  const tails = q.map((m) => m.tail ?? '').join('')
+  const blocks = q.flatMap((m) => m.blocks ?? [])
+  l.seq = (l.seq ?? 0) + 1
+  let first = true
+  const turn = (t: string): string => { const r = first ? beginTurn(s, t) : t; first = false; return r }
+  for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text)) // a goal change is a message of its own, before the rest
+  if (q.length) {
+    if (l.pty) { const p = l.pty; (l.typed ??= []).push({ text: joined, at: clock.now() }); void (async () => { p.write(joined); await new Promise((r) => setTimeout(r, timing.submitMs)); p.write('\r') })() } // a held Bot message is typed only now, at idle
+    else l.input.push(userMsg(turn(joined) + tails, undefined, blocks.length ? blocks : undefined))
+    s.lastBrief = joined
+  }
+  delete l.idleAt
+  l.activeAt = clock.now()
+  s.step = 'Thinking'
+  setState(ctx, s, 'running')
+  return true
+}
+
+/**
+ * A turn's end is published (the session reads idle, the Bot is told) only AFTER its `<n>-end` checkpoint exists. The checkpoint used to be taken from the idle event, a few hundred ms later, so a file the owner
+ * saved the moment the session read idle was baked into the turn's end and Undo removed it (live round 2, 4 of 4 at 0 delay). Same-state calls and a session already idle go straight through.
+ * A failed snapshot never holds the idle back: the status listener in checkpoint.ts tries again and warns once.
+ */
+function sealThen(ctx: Ctx, l: Live, then: () => void, skipped?: () => void): void {
+  const s = l.rec
+  if ((s.state !== 'running' && s.state !== 'waiting') || !canCheckpoint(ctx, s)) return then()
+  const turn = s.turnId, seq = l.seq
+  let timer: NodeJS.Timeout | undefined
+  const cap = new Promise<void>((r) => { timer = setTimeout(r, timing.sealMs); timer.unref?.() }) // a hung git call never holds idle (or an interrupt) for long
+  void Promise.race([endTurn(s.cwd, s.id).catch(() => {}), cap]).then(() => {
+    clearTimeout(timer)
+    // Something happened while the snapshot ran: the session ended (a stop wrote `stopped`), a new turn began, or the owner steered the turn on. Idle would be wrong now.
+    if ((s.state !== 'running' && s.state !== 'waiting') || s.turnId !== turn || l.seq !== seq) return skipped?.()
+    then()
+  })
+}
+
+/** First non-empty line of the last message, the worker row's one-line result. */
+const oneLine = (t?: string): string => t?.split('\n').map((x) => x.trim()).find(Boolean)?.slice(0, 200) ?? 'Turn finished'
+
+/** A turn ended cleanly (SDK result, Stop hook, or the watchdog saw it finish). An agent-run session is closed (Resume continues it); an owner-opened one stays live. */
+function turnEnded(ctx: Ctx, l: Live, text?: string): void {
+  const s = l.rec
+  if (text?.trim()) (s.lastText = redactSecrets(text.slice(0, LAST)), lastFull.set(s.id, text))
+  delete s.step
+  delete l.toolSince
+  l.retries = 0
+  l.idleAt = clock.now()
+  if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !l.queuedNext?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
+    finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
+    return shut(l)
+  }
+  sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
+}
+
+async function pump(ctx: Ctx, l: Live): Promise<void> {
+  let err: string, fatal = false
+  try {
+    for await (const m of l.query) {
+      try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
+    }
+    err = `The ${engineLabel(l.rec)} process ended unexpectedly`
+  } catch (e) { err = cliError(e); fatal = !!(e as { fatal?: boolean } | null)?.fatal } // an engine marks a deliberate stop fatal: never restarted
+  const ex = errorExcerpt(l.rec.stderrTail) // the last error-like line, not the raw dump
+  if (ex && !err.includes(ex)) err = `${err}\n${ex}`
+  err = redactSecrets(ctx.vault?.scrubAll?.(err) ?? err)
+  if (!l.done && !fatal && recoverLive(ctx, l, err)) return
+  finish(ctx, l, 'failed', err)
+}
+
+/**
+ * The process died or its stream ended mid-turn (not a stop, an interrupt or Stop all): start it again from the stored session id with a short "continue" message.
+ * A transient provider error waits out its backoff first (MAX_RETRIES tries); any other end is a crash, capped at 3 restarts in 5 minutes (recover.ts). Each restart is audited. False = fail as before.
+ */
+function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec
+  if (l.pty || l.interrupted || err.startsWith(CLI_MISSING) || !s.sdkSessionId || (s.state !== 'running' && s.state !== 'waiting') || ctx.settings.get().halted) return false
+  const transient = isTransient(err)
+  const tries = l.retries ?? 0
+  const n = transient ? (tries < MAX_RETRIES ? tries + 1 : undefined) : allowRestart(s.id, clock.now())
+  if (!n) { note(ctx, s, transient ? `Provider kept failing after ${MAX_RETRIES} tries` : 'Crashed 3 times in 5 minutes; not restarting again'); return false }
+  const delay = transient ? backoffMs(tries) : 0
+  const why = err.split('\n').slice(-1)[0]!.slice(0, 200)
+  note(ctx, s, `${transient ? 'Provider error' : 'Process ended'}: restarting${delay ? ` in ${delay / 1000}s` : ''} (${n}/${transient ? MAX_RETRIES : 3}). ${why}`)
+  ctx.audit.log('claude_code_restart', s.agentId, { sessionId: s.id, attempt: n, transient, reason: why })
+  clearTimeout(l.steerEnd); l.steerEnd = undefined
+  denyWaiting(ctx, s)
+  shut(l)
+  const go = (): void => {
+    l.respawn = undefined; l.retryTimer = undefined
+    if (l.done) return // stopped while it waited
+    l.done = true
+    if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+    const carried = (l.carried ?? 0) + (l.procCost ?? 0)
+    try {
+      // the same gates as a normal resume: plugin on, not halted, a free slot, memory, one worker per folder
+      assertRunning(ctx)
+      if (admit(ctx, false)) throw new HttpError(409, 'Not enough free memory to restart; resume it yourself')
+      const why = resumeProblem(ctx, s)
+      if (why) throw new HttpError(409, `Not restarted: ${why}.`)
+      spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null, undefined, carried)
+    } catch (e) { failNow(ctx, s, errMsg(e)); return void env.report(ctx, s, `failed: ${errMsg(e)}`) }
+    const nl = livesOf(ctx).get(s.id)
+    if (!nl) return
+    nl.retries = transient ? n : 0
+    if (l.queuedNext?.length) nl.queuedNext = l.queuedNext
+    if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
+  }
+  if (!delay) go()
+  else {
+    s.step = `Retrying in ${delay / 1000}s`
+    save(ctx, s, true)
+    l.respawn = go
+    l.retryTimer = setTimeout(go, Math.round(delay * timing.retryScale))
+    l.retryTimer.unref?.()
+  }
+  return true
+}
+
+/** A turn ended in a transient provider error: after the backoff, ask the same live session to carry on. False once the tries are used up. */
+function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
+  const s = l.rec
+  const tries = l.retries ?? 0
+  if (l.done || l.pty || tries >= MAX_RETRIES) return false
+  l.retries = tries + 1
+  const delay = backoffMs(tries)
+  note(ctx, s, `Provider error: retrying in ${delay / 1000}s (${tries + 1}/${MAX_RETRIES}). ${err.split('\n')[0]!.slice(0, 200)}`)
+  s.step = `Retrying in ${delay / 1000}s`
+  save(ctx, s, true)
+  l.retryTimer = setTimeout(() => {
+    l.retryTimer = undefined
+    if (l.done || ctx.settings.get().halted) return
+    s.step = 'Thinking'
+    l.activeAt = clock.now()
+    l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
+    save(ctx, s, true)
+  }, Math.round(delay * timing.retryScale))
+  l.retryTimer.unref?.()
+  return true
+}
+
+/** The turn hit a usage or rate limit that says when it lifts: hold the live session as `waiting` and send it on at that time. The owner stopping or messaging it cancels the wait. */
+function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
+  const s = l.rec
+  const when = hhmm(at)
+  clearTimeout(l.steerEnd); l.steerEnd = undefined
+  delete s.error; delete s.waiting; delete l.base
+  note(ctx, s, `Usage limit reached. Resumes at ${when}`)
+  ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
+  s.step = `Resumes at ${when}`
+  l.liftLimit = (early) => {
+    clearTimeout(l.limitTimer)
+    l.limitTimer = undefined
+    l.liftLimit = undefined
+    if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
+    note(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
+    s.step = 'Thinking'
+    l.activeAt = clock.now()
+    l.seq = (l.seq ?? 0) + 1
+    setState(ctx, s, 'running')
+    l.input.push(userMsg(CONTINUE_AFTER_PAUSE))
+  }
+  l.limitTimer = setTimeout(() => l.liftLimit?.(false), Math.round((at - clock.now()) * timing.retryScale))
+  l.limitTimer.unref?.()
+  setState(ctx, s, 'waiting')
+}
+
+/** Deny the pending approval (so no card or inbox item stays pending), then clear it. */
+function denyWaiting(ctx: Ctx, s: Rec): void {
+  if (s.waiting?.approvalId) ctx.gate.cancel(s.waiting.approvalId, 'The session ended or restarted')
+  delete s.waiting
+}
+
+/** The one place a live session ends. Idempotent: stop, idle close and the generator ending may all arrive. */
+function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?: string, summary?: string, after?: () => void): void {
+  if (l.done && !(l.sealing && state === 'stopped')) return // only a stop replaces an idle that is waiting for its checkpoint (the closing process's own `failed` does not)
+  l.sealing = false
+  l.done = true
+  const s = l.rec
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  s.live = false
+  delete s.pid
+  s.endedAt = clock.now()
+  l.unwatch?.()
+  closeBrowserMcp(ctx, s.id)
+  clearTimeout(l.steerEnd)
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.respawn = undefined
+  if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
+  denyWaiting(ctx, s)
+  delete s.step
+  if (l.queuedNext?.length) note(ctx, s, droppedNote(l.queuedNext))
+  if (state === 'failed' && error) {
+    s.error = error
+    note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
+  }
+  const publish = (): void => {
+    setState(ctx, s, state)
+    try { ctx.tasks.finishHandle(`claude-code:${s.id}`, state === 'failed' ? 'failed' : state === 'stopped' ? 'cancelled' : 'done', error ?? summary, false) } catch { /* not registered */ }
+    if (state === 'failed') env.report(ctx, s, `failed: ${error ?? 'unknown error'}`)
+    try { tick(ctx) } catch { /* ctx closed */ }
+    after?.()
+  }
+  // ponytail: only a clean turn end waits for its checkpoint. A stop or a failure publishes at once (a discard may follow); their end checkpoint still comes from the status listener, so the same race stays open there.
+  if (state === 'idle') { l.sealing = true; sealThen(ctx, l, () => { if (l.sealing) (l.sealing = false, publish()) }, () => { l.sealing = false }) }
+  else publish()
+}
+/** Which held messages died with the session, by their first words (the owner can send them again). */
+export function droppedNote(q: { text: string }[]): string {
+  const cut = (t: string) => { const one = t.replace(/\s+/g, ' ').trim(); return `"${one.length > 40 ? `${one.slice(0, 39)}…` : one}"` }
+  return `${q.length} queued message${q.length === 1 ? '' : 's'} not delivered: the session ended first (${q.slice(0, 3).map((m) => cut(m.text)).join(', ')}${q.length > 3 ? `, and ${q.length - 3} more` : ''})`
+}
+
+function shut(l: Live): void {
+  l.input.close()
+  l.abort.abort()
+  try { l.query.close?.() } catch { /* already closed */ }
+}
+
+// ---- admission ----
+/** Below this free-memory percentage a start needs the owner's explicit confirmation. */
+export const LOW_MEMORY_PCT = 20
+const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
+/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
+export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
+/** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
+export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
+export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'
+export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
+/** True when `.claude/settings(.local).json` in dir carries permissions.allow or hooks (settingSources loads them). */
+export function repoShipsRules(dir: string): boolean {
+  return ['settings.json', 'settings.local.json'].some((f) => {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(dir, '.claude', f), 'utf8')) as { permissions?: { allow?: unknown[] }; hooks?: unknown }
+      return !!j.permissions?.allow?.length || !!j.hooks
+    } catch { return false }
+  })
+}
+/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
+export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
+  if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
+  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
+  if ([...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
+  const level = mem.level()
+  if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
+}
+
+function failNow(ctx: Ctx, s: Rec, msg: string): void {
+  s.live = false
+  s.error = msg
+  s.endedAt = clock.now()
+  note(ctx, s, `Failed: ${msg}`)
+  setState(ctx, s, 'failed')
+}
+
+/** The budget hard stop, before any SDK query: throws 429 naming the limit; audited like withGuards' refusals. */
+function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
+  const over = ctx.usage.check(s.agentId, { source: 'claude-code', model })
+  if (!over) return
+  ctx.audit.log('budget_refusal', s.agentId, { source: 'claude-code', message: over.message, scope: over.scope, key: over.key })
+  throw new HttpError(429, over.message)
+}
+
+/** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
+/** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
+  const c = config(ctx)
+  const budgetLeft = c.maxBudgetUsd - carried // a crash restart does not get a fresh cap
+  if (budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
+  const eng = engineFor(s)
+  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
+  budgetGate(ctx, s, s.model ?? c.model)
+  if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
+  try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let sdkEnv: Record<string, string | undefined>
+  // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
+  try { sdkEnv = eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  // The session's engine account: built from the record only. A removed account fails the start (never another account).
+  try { const pe = profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let cli: string | undefined
+  if (!eng) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  let text = beginTurn(s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
+  const brief = briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
+  const withContract = !!brief?.contract
+  if (brief?.contract) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  s.stderrTail = ''
+  if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
+  if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
+  const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
+  const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
+  let l = interactive
+  if (!l) {
+    const abort = new AbortController()
+    const input = new PushQueue<SDKUserMessage>()
+    input.push(userMsg((s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
+    const owned = !eng && originOf(s) === 'user' ? plainClaude(s).mcpServers : undefined
+    const servers = { ...owned, ...sdkServers(ctx, s.id).mcpServers } // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
+    const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
+    const options: Options = {
+      cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: budgetLeft,
+      abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
+      ...(eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+    }
+    if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
+    assertSafe(options)
+    let q: Query
+    try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
+  }
+  const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
+  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
+  const live = l
+  live.activeAt = clock.now()
+  livesOf(ctx).set(s.id, live)
+  termRegister(ctx, {
+    id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
+    seed: () => events(ctx, s.id, 0, 1000).map(codeEventText).join(''),
+    // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
+    ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
+  })
+  s.live = true
+  if (withContract) s.contractSent = true
+  s.startedAt ??= clock.now()
+  s.step = 'Starting'
+  for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
+  setState(ctx, s, 'running')
+  try {
+    ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
+      handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
+      logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false, quietEnd: true, // the session's own card and notice say how it ended
+    })
+  } catch (e) { log.error('claude-code', '[claude-code] job register failed:', { extra: errMsg(e) }) }
+  if (!live.pty) void pump(ctx, live)
+}
+
+/** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
+export const STARTUP_MS = 45_000
+export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure']
+// eslint-disable-next-line no-control-regex
+/** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
+const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
+
+/** The files an interactive session leaves in jobs/ (hook lines, settings with its secret, cost marker, log). */
+export function dropJobFiles(ctx: Ctx, id: string): void {
+  for (const f of ['hooks.jsonl', 'hooks.jsonl.cost', 'settings.json', 'mcp.json', 'log']) fs.rmSync(path.join(ctx.cfg.dataRoot, 'jobs', `claude-${id}.${f}`), { force: true })
+}
+
+/** One Claude Code hook payload (a JSON line from the hooks file) -> session state. */
+function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
+  const s = l.rec
+  const ev = h.hook_event_name
+  if (l.done) return
+  if (ev === 'StatusLine') { // Claude Code's own running cost; display only, and not progress (it fires while the TUI sits idle)
+    const cost = (h.status as { cost?: { total_cost_usd?: unknown } } | undefined)?.cost?.total_cost_usd
+    if (typeof cost === 'number' && Number.isFinite(cost) && cost > s.costUsd && cost < 1e6) (s.costUsd = cost, save(ctx, s))
+    return
+  }
+  l.activeAt = clock.now()
+  if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
+  const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
+  if (ev === 'SessionStart') {
+    if (typeof h.session_id === 'string') { s.sdkSessionId = h.session_id; delete s.forkOnResume }
+    if (typeof h.model === 'string') s.model = h.model
+    s.step = 'Thinking'
+    delete s.error
+    if (s.state === 'waiting') setState(ctx, s, 'running') // the trust prompt was answered
+    else save(ctx, s, true)
+  } else if (ev === 'UserPromptSubmit') {
+    const flat = (x: string): string => x.replace(/\s+/g, ' ').trim()
+    const prompt = typeof h.prompt === 'string' ? flat(h.prompt) : ''
+    const own = l.typed ?? []
+    const txt = own.map((x) => x.text)
+    // Exactly what Boathouse typed (several queued sends may arrive joined as one prompt). Anything else was typed in the terminal: shown as that, never as the owner.
+    let used = prompt ? txt.findIndex((x) => flat(x) === prompt) : -1
+    let take = used >= 0 ? 1 : 0
+    if (!take && prompt) for (let k = 2; k <= own.length; k++) if (flat(txt.slice(0, k).join(' ')) === prompt) { used = 0; take = k; break }
+    if (take) own.splice(used, take)
+    else if (prompt) note(ctx, s, `${SENDER.terminal}: ${prompt.slice(0, 500)}`, { from: 'terminal' })
+    if (s.state === 'idle') s.turnAt = clock.now()
+    delete s.error
+    s.step = 'Thinking'
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PreToolUse' && typeof h.tool_name === 'string') {
+    const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
+    s.step = stepOf(s.cwd, h.tool_name, input)
+    l.toolSince = clock.now()
+    const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
+    if (typeof h.tool_use_id === 'string') { (l.open ??= new Set()).add(h.tool_use_id); addEvent(ctx, s.id, { kind: 'tool_use', id: h.tool_use_id, name: h.tool_name, input: EDIT.has(h.tool_name) ? { ...(p ? { file_path: p } : {}) } : capEventInput(h.tool_name, input) }) } // an edit's contents are the diff's, not the transcript's
+    if (p) addFile(s, p)
+    running()
+    save(ctx, s, true)
+  } else if (ev === 'PostToolUse' || ev === 'PostToolUseFailure') {
+    delete l.toolSince
+    if (typeof h.tool_use_id === 'string' && l.open?.delete(h.tool_use_id)) {
+      const r = h.tool_response as { stdout?: unknown; stderr?: unknown; content?: unknown; is_error?: unknown } | string | undefined
+      const out = EDIT.has(String(h.tool_name)) ? '' // the response carries the file's contents
+        : typeof r === 'string' ? r
+        : r && (typeof r.stdout === 'string' || typeof r.stderr === 'string') ? [r.stdout, r.stderr].filter((x): x is string => typeof x === 'string' && !!x).join('\n')
+        : textOf(r?.content) || (typeof h.error === 'string' ? h.error : '')
+      addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, ...outputTail(out), isError: ev === 'PostToolUseFailure' || (typeof r === 'object' && !!r?.is_error) })
+    }
+    if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
+  } else if (ev === 'Notification') {
+    if (h.notification_type !== 'permission_prompt') return
+    if (s.waiting) { s.step = 'Waiting for your approval'; return save(ctx, s, true) } // a Tabs card already asked (PermissionRequest hook)
+    s.step = 'Needs your approval in the terminal'
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
+  } else if (ev === 'Stop') {
+    s.turns++ // no SDK result on this path: a Stop is one turn
+    for (const id of l.open ?? []) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: id, tail: 'Did not finish', isError: true }) // denied or cut: no Post hook comes
+    l.open?.clear()
+    l.typed = l.typed?.filter((x) => x.at >= (s.turnAt ?? 0)) // what Tabs typed before this turn began and never arrived is stale
+    s.tokens = transcriptTokens(h.transcript_path, claudeConfigRoot(ctx, s, os.homedir())) ?? s.tokens // transcript totals include earlier turns of a resumed session
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
+      s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
+      lastFull.set(s.id, h.last_assistant_message)
+      addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
+    }
+    turnEnded(ctx, l)
+  } else if (ev === 'StopFailure') {
+    const err = typeof h.error === 'string' ? h.error : 'unknown error'
+    const detail = (typeof h.error_details === 'string' && h.error_details) || err
+    if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) (s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST)), lastFull.set(s.id, h.last_assistant_message))
+    s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
+    note(ctx, s, s.error)
+    delete s.step
+    delete l.toolSince
+    l.idleAt = clock.now()
+    sealThen(ctx, l, () => { setState(ctx, s, 'idle'); env.report(ctx, s, `failed: ${s.error}`) })
+  }
+}
+
+/**
+ * Default (auth 'cli', unless interactive is false): the real `claude` TUI under tmux, so the owner can watch and type into it. Null (tmux missing, launch failed) -> the SDK path runs instead.
+ * Tradeoffs, all deliberate: the CLI prompts in its terminal unless the PermissionRequest hook answers (prompts.ask -> approval or question card). Claude Code hooks (--settings) append each
+ * event to a jsonl file we tail: SessionStart = ready, Stop = turn end (idle), Notification = waiting in the terminal. Steering types into the pty.
+ * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
+ */
+function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
+  const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
+  const settings = path.join(jobs, `claude-${s.id}.settings.json`)
+  const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
+  const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
+  const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
+  // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
+  // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
+  // Appends only when the cost changed (the TUI runs this on every refresh). Prints nothing: the status line stays empty.
+  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | /usr/bin/sed -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | /usr/bin/head -n 1); [ -n "$c" ] && [ "$c" = "$(/bin/cat ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | /usr/bin/tr '\\n' ' ')" >> ${q(hooksFile)}`
+  const secret = newHookSecret(s.id)
+  const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
+  try {
+    fs.mkdirSync(jobs, { recursive: true })
+    fs.writeFileSync(hooksFile, '', { mode: 0o600 })
+    fs.writeFileSync(settings, JSON.stringify({ permissions: { deny: DENY_RULES }, statusLine: { type: 'command', command: statusCmd }, hooks: Object.fromEntries(HOOK_EVENTS.map((ev) => [ev, [{ hooks: [{ type: 'command', command: ev === 'PermissionRequest' || ev === 'PreToolUse' ? permCmd : cmd, ...(ev === 'PermissionRequest' || ev === 'PreToolUse' ? { timeout: 86400 } : {}) }] }]])) }), { mode: 0o600 }) // carries the hook secret
+    fs.chmodSync(settings, 0o600)
+    fs.chmodSync(hooksFile, 0o600) // mode only applies on create
+  } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id) })
+  const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
+  const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
+  if (!proc) return undefined
+  s.pid = proc.pid
+  termSource(ctx, s.id, 'pty')
+  let ready = false
+  let trust = false
+  let seen = ''
+  const signedOut = (): boolean => /choose the text style|syntax theme|login method|not logged in|please run \/login|\/login|invalid api key|sign in/i.test(seen)
+  const SIGN_IN = "Claude Code isn't signed in on this Mac. Open Terminal, run `claude`, finish setup and sign-in, then Resume this session."
+  /** Last ~300 chars of the output, minus blank lines and box-drawing art. */
+  const tail = (): string => seen.split('\n').map((x) => x.trim()).filter((x) => x && !/^[\s─-╿]+$/.test(x)).join('\n').slice(-300)
+  proc.stdout.on('data', (b: Buffer) => {
+    const d = b.toString()
+    termAppend(ctx, s.id, d)
+    seen = (seen + stripAnsi(d)).slice(-2000)
+    if (ready || trust || !/trust\s*this\s*folder/i.test(seen)) return
+    trust = true
+    s.error = `Claude Code is asking whether to trust ${s.cwd}. Open the Log from this task's card in the chat and choose \u201cYes, I trust this folder\u201d, then it starts.`
+    s.step = 'Needs you: trust this folder in the terminal'
+    note(ctx, s, s.error)
+    setState(ctx, s, 'waiting')
+    env.report(ctx, s, 'is waiting for the owner to trust the folder in its terminal')
+  })
+  const l: Live = { query: { interrupt: async () => proc.write('\x1b'), close: () => void proc.kill() } as unknown as Query, input: new PushQueue<SDKUserMessage>(), abort: new AbortController(), rec: s, resumed: false, done: false, pty: proc }
+  let off = 0
+  let buf = ''
+  const poll = setInterval(() => {
+    try {
+      const fd = fs.openSync(hooksFile, 'r')
+      try {
+        const n = fs.fstatSync(fd).size
+        if (n <= off) return
+        const chunk = Buffer.alloc(n - off)
+        fs.readSync(fd, chunk, 0, chunk.length, off)
+        off = n
+        buf += chunk.toString()
+      } finally { fs.closeSync(fd) }
+    } catch { return } // not created yet
+    const lines = buf.split('\n')
+    buf = lines.pop()!
+    for (const ln of lines) {
+      let h: Record<string, unknown>
+      try { h = JSON.parse(ln) } catch { continue }
+      if (h.hook_event_name === 'SessionStart') (ready = true, startup && clearTimeout(startup))
+      try { onHook(ctx, l, h); beat(ctx, l.rec) } catch (err) { log.error('claude-code', '[claude-code] hook failed:', { extra: errMsg(err) }) }
+    }
+  }, timing.pollMs)
+  poll.unref()
+  const startup: NodeJS.Timeout | undefined = setTimeout(() => {
+    if (ready || trust || l.done) return
+    const last = tail()
+    s.error = signedOut() ? SIGN_IN : `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
+    s.step = 'Not responding'
+    note(ctx, s, s.error)
+    save(ctx, s, true)
+    env.report(ctx, s, `failed to start: ${s.error}`)
+  }, timing.startupMs)
+  startup.unref()
+  l.unwatch = () => (clearInterval(poll), clearTimeout(startup), dropHookSecret(s.id))
+  proc.on('close', (code) => {
+    if (l.done) return
+    if (code !== 0) { // null = killed by a signal (node-pty reports no code then); that is a failure, not a clean end
+      const out = tail()
+      finish(ctx, l, 'failed', !ready && signedOut() ? SIGN_IN : `${code === null ? 'claude was killed' : `claude exited with status ${code}`}${out ? `: ${out}` : ''}`)
+    }
+    else { finish(ctx, l, 'idle'); env.report(ctx, s, 'ended its terminal session') }
+  })
+  return l
+}
+
+/** Persist the record and spawn the SDK query. The caller has already passed `admit`. */
+export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.prompt, by?: By, extra?: Extra): Promise<void> => { // `first`: what the first turn is told when it is not the brief itself (a handoff digest)
+  rec.phase ??= 'running'
+  sessions(ctx).put(rec)
+  startBuf.set(rec.id, [])
+  try {
+    await ensureBrowserMcp(ctx, rec) // spawn is sync and needs the host's url
+    try { spawn(ctx, rec, first, undefined, by, extra) } catch (e) { sessions(ctx).del(rec.id); throw e } // refused (budget): leave no queued record behind
+  } finally { drainStart(ctx, rec.id) }
+}
+
+/** Messages sent while a session is still starting (before its process exists): held here, then queued behind the first turn. A start or resume registers its id; `steer` appends. */
+type Held = NonNullable<Live['queuedNext']>[number]
+const startBuf = new Map<string, Held[]>()
+/** Messages the server holds for a session right now: queued behind its turn plus held while it starts. */
+export const queuedCount = (ctx: Ctx, id: string): number => (livesOf(ctx).get(id)?.queuedNext?.length ?? 0) + (startBuf.get(id)?.length ?? 0)
+function drainStart(ctx: Ctx, id: string): void {
+  const held = startBuf.get(id)
+  startBuf.delete(id)
+  if (!held?.length) return
+  const l = livesOf(ctx).get(id)
+  if (l) (l.queuedNext ??= []).push(...held)
+  else { const s = sessions(ctx).get(id); if (s) note(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`) }
+}
+
+/** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
+/** The same plan for the owner's tab, in plain words (shipNote is what the model is told). */
+export const shipLine = (ship: CodeShip): string => (ship.mode === 'pr' ? `Will go up as a pull request into ${ship.base}.` : `Not pushed: ${ship.why}.`) + (ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : '')
+export const shipNote = (ship: CodeShip): string => `${ship.mode === 'pr' ? `Ships as a pull request into ${ship.base}${ship.authorised ? ' (authorised when the owner approved the start)' : ''}` : `Ships as a branch only (nothing is pushed): ${ship.why}`}.${ship.baseStale ? ' The base could not be refreshed from the remote (offline), so the local copy of it was used.' : ''}`
+
+/** A short branch name: the first four words of the title, letters and digits only ("Run the build watcher. SCEN:hang" gives run-the-build-watcher). */
+export const slug = (t: string): string => t.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).slice(0, 4).join('-').slice(0, 32).replace(/-+$/, '') || 'session'
+/** The task branch name for a title; the start card shows it before the session exists. */
+export const defaultBranch = (title: string, prefix = ''): string => {
+  const tail = `-${uid().slice(0, 4)}`
+  const room = 64 - tail.length - prefix.slice(prefix.lastIndexOf('/') + 1).length // the directory is the last segment: prefix tail + slug + hex must fit WORKTREE_NAME
+  return `${prefix}${slug(title).slice(0, Math.max(1, room))}${tail}`
+}
+
+/** Where a session starts when nobody said: the repo checkout ('current') only when the agent makes its own worktree and Boathouse follows it (the SDK path, which sees EnterWorktree);
+ *  otherwise Boathouse makes one ('new') so the work is isolated and checkpointed. The pty path has no EnterWorktree hint or follower, so it counts as unable. An explicit choice never reaches here. */
+export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'current' {
+  if (engine !== 'claude-code') return registeredEngine(engine)?.makesOwnWorktree ? 'current' : 'new'
+  const c = config(ctx)
+  return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
+}
+/** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
+export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra }): Promise<Rec | CodeNeedsConfirm> {
+  assertRunning(ctx)
+  const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
+  if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
+  const ask = admit(ctx, o.confirm)
+  if (ask) return ask
+  const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
+  const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
+  if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
+  const repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
+  if (!repo && !o.scratch) throw new HttpError(404, `No such repo "${o.repoId}"`)
+  if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
+  if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
+  const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || 'Resumed session').slice(0, 200)
+  const wt = o.worktree || (o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
+  const id = uid()
+  let cwd = repo?.path ?? ''
+  let branch: string | undefined
+  let madeWt: string | undefined
+  let ship: CodeShip
+  try {
+    if (o.scratch) {
+      await assertRoom(ctx)
+      const made = await makeScratch(ctx, id)
+      cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
+      ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }
+    } else if (repo && wt === 'new') {
+      // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
+      const rb = await resolveBase(repo.path, repo.base)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
+      cwd = made.path
+      branch = made.branch
+      madeWt = made.path
+      ship = await resolveShip({ freshBranch: true, hasOrigin: rb.hasOrigin, base: rb.base, baseSha: rb.sha, baseStale: rb.stale, authorised: o.authorised, cwd, forge: repo.forge })
+    } else if (repo) {
+      const real = (p: string) => { try { return fs.realpathSync(p) } catch { return p } }
+      const hit = (await worktrees(repo.path)).find((w) => real(w.path) === real(wt === 'none' ? repo.path : wt))
+      if (!hit) throw new HttpError(400, 'That folder is not a worktree of this repo')
+      cwd = hit.path
+      branch = hit.branch
+      ship = await resolveShip({ freshBranch: false, hasOrigin: false })
+    } else throw new HttpError(400, 'No repo')
+  } catch (e) {
+    throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
+  }
+  const rec: Rec = {
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
+  }
+  const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
+  if (why) throw new HttpError(409, `Not started: ${why}.`)
+  const release = reserve(cwd)
+  try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
+  if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
+  return sessions(ctx).get(rec.id) ?? rec
+}
+
+const need = (ctx: Ctx, id: string): Rec => {
+  const s = livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id)
+  if (!s) throw new HttpError(404, 'No such session')
+  return s
+}
+
+/** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
+/** Bytes a terminal emulator sends by itself (focus and mouse reports, query replies): not the owner typing. */
+const isTermReply = (d: string): boolean => /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>]?[\d;]*[cRnt])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/.test(d)
+const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Terminal' } as const
+/** Who a piece of text is from, as the worker reads it. */
+export const senderOf = (ctx: Ctx, by: By): string => (by.from === 'owner' ? 'Owner' : by.from === 'bot' ? (by.name ?? `Bot ${ctx.agents.get(by.botId ?? '')?.name ?? ''}`.trim()).replace(/[[\]\n]/g, '') : by.from === 'terminal' ? 'Terminal' : 'Relay')
+/**
+ * The real guard is the sender line fromLine puts first, which nobody else can write. This strip is narrow on purpose: it removes only a copy of Boathouse's OWN label
+ * format at a line start (`[Owner] `, `[Bot <name>] `, `[Relay] `, `[System] `, `[Terminal] `, `[<name> (outside agent)] `, optionally ` (queued)`, in square or fullwidth
+ * brackets, followed by a space and text on that line) and the session-goal line. Case-sensitive, never inside ``` fences or backticks: keys like `owner:`, code, TOML tables and markdown links stay.
+ */
+const OWN_LABEL = /^[ \t]*\[(?:Owner|Relay|System|Terminal|Bot(?: [^\]\n]+?)?|[^\]\n]+ \(outside agent\))(?: \(queued\))?\] +(?=\S)/
+const GOAL_LABEL = /^[ \t]*\[Session goal, set by the owner: [^\n]*\][ \t]*/
+export function stripForged(text: string): string {
+  let fenced = false
+  return text.split('\n').map((line) => {
+    if (/^[ \t]*```/.test(line)) { fenced = !fenced; return line }
+    if (fenced) return line
+    let n = line.normalize('NFKC'), prev = ''
+    if (!OWN_LABEL.test(n) && !GOAL_LABEL.test(n)) return line // untouched, not even normalised
+    while (n !== prev) { prev = n; n = n.replace(OWN_LABEL, '').replace(GOAL_LABEL, '') }
+    return n
+  }).join('\n')
+}
+/** A Bot's or outside agent's text as the worker gets it: its own sender line first, and any sender label it wrote at a line start removed, so it cannot pose as the owner. */
+export const fromLine = (ctx: Ctx, by: By, text: string): string => `[${senderOf(ctx, by)}] ${stripForged(text)}`
+/** Non-owner text typed into a terminal session: one line (a newline would submit early), no control bytes (Esc sequences, a stray Enter), and no shell escape, slash command or memory line at its start. */
+export function ptyText(text: string): string {
+  const t = text.normalize('NFKC').replace(/[ \t]*\r?\n[ \t]*/g, ' ').replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
+  if (/^\s*[!/#]/.test(t)) throw new HttpError(400, 'A message from a Bot or an outside agent cannot start with !, / or # in a terminal session: shell escapes, slash commands and memory lines are the owner\'s.')
+  return t
+}
+
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, by: By = { from: 'owner' }, extra?: Extra): Promise<void> {
+  assertRunning(ctx)
+  undoGuard(id)
+  const s = need(ctx, id)
+  stale(s, expectedTurnId)
+  const l = livesOf(ctx).get(id)
+  const held = startBuf.get(id)
+  if (!l && !held) throw new HttpError(409, 'The session is not running; resume it first')
+  if (by.from === 'owner' && text.trim()) s.ownerInputAt = clock.now() // a Bot's stop inside 10 minutes of this needs a card (control.ts)
+  if (by.from === 'bot' && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
+  if (!l) { // still starting: hold the words, they go out behind the first turn
+    if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+    if (extra) throw new HttpError(409, 'The session is still starting. Send the words alone, or attach once it is up.')
+    held!.push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+  }
+  if (by.from === 'bot' && l.pty) text = ptyText(text)
+  if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
+  if (!text.trim()) {
+    if (size) return
+    throw new HttpError(400, 'Nothing to send')
+  }
+  if (l.respawn) { // a crash restart is waiting out its backoff: the new process gets it
+    (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by, undefined, extra?.refs)
+  }
+  if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
+  const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
+  if (l.pty) {
+    if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
+      if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
+        (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
+        return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by)
+      }
+    }
+    const said = (by.from === 'bot' ? fromLine(ctx, by, shown) : shown) + tail
+    ;(l.typed ??= []).push({ text: said, at: clock.now() })
+    l.pty.write(said) // typed into the TUI; it decides whether that queues or interrupts
+    await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
+    l.pty.write('\r')
+    return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, 500)}`, by)
+  }
+  // Same PushQueue the turn is already reading. Nothing is killed or restarted.
+  const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
+  if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
+  const wake = s.state === 'idle' || held2
+  if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
+  if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
+    if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
+    else (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(tail ? { tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
+  }
+  l.seq = (l.seq ?? 0) + 1
+  if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
+    l.steered = true
+    if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
+  }
+  const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
+  const msg = userMsg((wake ? beginTurn(s, said) : said) + tail, priority, extra?.blocks)
+  l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
+  if (!wake) (s.lastBrief = shown, save(ctx, s))
+  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
+  if (wake) {
+    delete l.idleAt
+    l.activeAt = clock.now()
+    s.step = 'Thinking'
+    setState(ctx, s, 'running')
+  }
+}
+
+/** The owner types into a session (POST /sessions/:id/send), any time: the starting Bot may be sending too. `steer` interrupts the running turn; otherwise it queues behind it, after whatever either side already queued. A session whose process closed is resumed with the text. */
+export async function ownerSend(ctx: Ctx, id: string, text: string, steerNow: boolean, extra?: Extra): Promise<{ queued: boolean }> {
+  const s = need(ctx, id)
+  if (!text.trim()) throw new HttpError(400, 'Nothing to send')
+  s.ownerInputAt = clock.now()
+  if (!livesOf(ctx).has(id) && !startBuf.has(id)) {
+    if (extra && (extra.blocks.length || extra.tail || extra.refs.length)) throw new HttpError(409, 'This session has closed. Send a message without attachments to wake it, then attach.')
+    save(ctx, s, true) // resume() reads a fresh copy: the clock must be stored first, or a closed session loses the owner's input (stop card, stay-open)
+    const r = await resume(ctx, id, text, undefined, undefined, { from: 'owner' })
+    if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Send again once memory is free.`)
+    return { queued: false }
+  }
+  const busy = s.state === 'running' || s.state === 'waiting'
+  await steer(ctx, id, text, steerNow ? 'now' : 'next', undefined, undefined, undefined, extra)
+  return { queued: busy && !steerNow }
+}
+
+/** Internal: Stop all (haltSessions) and the stop path use it. No tool or route exposes it. */
+export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): Promise<void> {
+  const s = need(ctx, id)
+  stale(s, expectedTurnId)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running')
+  if (l.pty) return void l.pty.write('\x1b') // Esc: the TUI's own interrupt
+  if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
+  clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
+  let t: NodeJS.Timeout | undefined
+  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs); t.unref?.() })]) // the process may already be gone
+  clearTimeout(t)
+  if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
+    s.step = 'Not responding. Force stop to kill it'
+    note(ctx, s, `The session did not confirm the interrupt in ${Math.round(timing.interruptMs / 1000)}s. Force stop kills it.`)
+    ctx.audit.log('claude_code_interrupt_unconfirmed', s.agentId, { sessionId: s.id })
+    return save(ctx, s, true)
+  }
+  delete s.step
+  denyWaiting(ctx, s)
+  l.idleAt = clock.now()
+  await new Promise<void>((done) => sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!ctx.settings.get().halted) flushQueued(ctx, l); done() }, done)) // messages the owner queued still go out as the next turn (not after Stop all)
+}
+
+/** The owner ends a usage-limit wait early ("Resume now"): the held turn goes out at once. */
+export function resumeNow(ctx: Ctx, id: string): void {
+  need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l?.liftLimit || !l.limitTimer) throw new HttpError(409, 'The session is not waiting for a usage limit')
+  l.liftLimit(true)
+}
+
+/** A live session between turns: nothing running, no approval. Rewind may close it (see `closeIdle`). */
+export const isIdleLive = (s: Pick<Rec, 'live' | 'state' | 'waiting'>): boolean => s.live && s.state === 'idle' && !s.waiting
+
+/** Closes an idle live session's process without ending its story (state stays idle; the next message resumes it, which is where a rewind's `resumeSessionAt` takes effect). False when it is not idle or holds queued messages. */
+export function closeIdle(ctx: Ctx, id: string): boolean {
+  const l = livesOf(ctx).get(id)
+  if (!l || !isIdleLive(l.rec) || l.queuedNext?.length || startBuf.has(id)) return false
+  finish(ctx, l, 'idle')
+  shut(l)
+  return true
+}
+
+export async function stop(ctx: Ctx, id: string): Promise<void> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) {
+    if (s.state !== 'queued') return
+    s.endedAt = clock.now()
+    setState(ctx, s, 'stopped')
+    return void measure(ctx, s, true)
+  }
+  finish(ctx, l, 'stopped')
+  shut(l)
+  void measure(ctx, s, true)
+}
+
+/**
+ * F1: Stop all. Deny the cards waiting on the owner, then interrupt (Esc / query.interrupt) every session mid-turn. Nothing is killed: stop, status and logs stay open.
+ * Returns how many sessions were interrupted.
+ */
+export function haltSessions(ctx: Ctx): number {
+  denyPendingHalted(ctx)
+  let n = 0
+  for (const [id, l] of livesOf(ctx)) {
+    if (l.rec.state !== 'running' && l.rec.state !== 'waiting') continue
+    n++
+    void interrupt(ctx, id).catch(() => {}) // one session failing to interrupt must not stop the rest
+  }
+  return n
+}
+
+/** The attached pty's pid, for crash recovery's liveness check. */
+export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
+
+/** The running session's query, for a mid-session model switch (modelswitch.ts). */
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec } } // rec: the live record, the one the runner keeps writing
+
+/** `addDirs`: extra folders the resumed session may work in (recovery passes the worktree). */
+/** `by` is the caller's, never the session's: the owner's route, a Bot's tool call and the post-restart relay each name themselves. */
+export async function resume(ctx: Ctx, id: string, prompt?: undefined, confirm?: boolean, addDirs?: string[]): Promise<CodeNeedsConfirm | undefined>
+export async function resume(ctx: Ctx, id: string, prompt: string | undefined, confirm: boolean | undefined, addDirs: string[] | undefined, by: By): Promise<CodeNeedsConfirm | undefined>
+export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: boolean, addDirs?: string[], by?: By): Promise<CodeNeedsConfirm | undefined> {
+  assertRunning(ctx)
+  undoGuard(id)
+  const s = need(ctx, id)
+  if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
+  if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
+  const ask = admit(ctx, confirm)
+  if (ask) return ask
+  const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
+  if (why) throw new HttpError(409, `Not resumed: ${why}.`)
+  startBuf.set(id, [])
+  try {
+    await ensureBrowserMcp(ctx, s)
+    if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
+    spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
+  } finally { drainStart(ctx, id) }
+}
+
+/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
+const lastTick = new CtxWeakMap<number>()
+const WAKE_GAP_MS = 120_000
+export function tick(ctx: Ctx): void {
+  const c = config(ctx)
+  const now = clock.now()
+  // Wall time jumped far past the 15 s interval: the Mac slept. The stall, turn-cap and idle clocks measured sleep, not silence, so restart them instead of failing healthy sessions.
+  const gap = now - (lastTick.get(ctx) ?? now)
+  lastTick.set(ctx, now)
+  if (gap > WAKE_GAP_MS) for (const l of livesOf(ctx).values()) {
+    l.activeAt = now
+    if (l.idleAt) l.idleAt = now
+    if (l.toolSince !== undefined) l.toolSince = now
+    if (l.rec.turnAt) l.rec.turnAt = now
+    note(ctx, l.rec, `The computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks were restarted so it is not counted as silence`)
+  }
+  const off = ctx.plugins.isOff('claude-code')
+  for (const l of [...livesOf(ctx).values()]) {
+    if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
+    if (l.pty && l.rec.state === 'idle' && l.queuedNext?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
+    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
+    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
+    finish(ctx, l, 'idle')
+    shut(l)
+  }
+}
+
+/** Boot: live sessions become idle and not live. Returns each one it recovered and whether it was cut off mid-turn. State only: the facts and the notice come from `recoverAll`. */
+export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
+  const out: { rec: Rec; cut: boolean }[] = []
+  for (const s of sessions(ctx).list()) {
+    if (!s.live) continue
+    s.live = false
+    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); note(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
+    delete s.pid
+    const cut = s.state === 'running' || s.state === 'waiting'
+    if (cut || s.state === 'idle') s.state = 'idle'
+    restoreWaiting(ctx, s)
+    delete s.step
+    note(ctx, s, 'Server restarted; Resume continues it')
+    save(ctx, s, true)
+    out.push({ rec: s, cut })
+  }
+  return out
+}
+
+/** Old record -> the same stored phase a new one gets: facts from git (if the folder is still there), a finished merge job read as merged locally. Non-destructive: never touches worktrees, branches or events. */
+async function migrateOne(ctx: Ctx, s: Rec): Promise<void> {
+  const merged = s.merge?.state === 'merged' || s.merge?.state === 'pushed'
+  const cur = await measure(ctx, s, true, true)
+  if (merged) cur.result = { ...(cur.result ?? { at: clock.now() }), mergedLocally: true }
+  save(ctx, cur, true)
+}
+
+/** What boot still has to measure: sessions cut off mid-turn (facts + the restart notice) and old records with no phase. */
+export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
+
+/** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
+export function recoverQuick(ctx: Ctx): Recovery[] {
+  for (const s of sessions(ctx).list()) { // nothing stays queued across a restart (only startSession's await sets it): a ghost would hold its worktree forever, so it settles like a cut-off session
+    if (s.state === 'queued' && !s.live) { s.state = 'idle'; note(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
+    const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing
+    if (from && !from.continuedOn) { from.continuedOn = { sessionId: s.id, engine: s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: s.createdAt }; save(ctx, from, true) }
+  }
+  for (const s of sessions(ctx).list()) if (s.startMode === 'skip') { s.startMode = 'act'; save(ctx, s, true); note(ctx, s, 'Skip permissions reset to Act when Tabs restarted. Pick Skip again to turn it back on.') } // Skip is never carried across a restart: it needs its confirm again
+  const jobs: Recovery[] = recoverSessions(ctx)
+  const seen = new Set(jobs.map((j) => j.rec.id))
+  for (const s of sessions(ctx).list()) if (!s.phase && !seen.has(s.id)) jobs.push({ rec: s, cut: false, old: true }) // a record with a phase is never re-measured
+  return jobs
+}
+
+/** After boot: facts, phase and the restart notice (never a model turn). Four at a time, each git call has its own timeout (facts.ts). Never throws. */
+export async function measureRecovered(ctx: Ctx, jobs: Recovery[]): Promise<void> {
+  const q = [...jobs]
+  await Promise.all(Array.from({ length: Math.min(4, q.length) }, async () => {
+    for (let j = q.shift(); j; j = q.shift()) {
+      try {
+        if (!sessions(ctx).get(j.rec.id)) continue // deleted since boot: do not resurrect it
+        if (j.old) await migrateOne(ctx, j.rec)
+        else { const cur = await measure(ctx, j.rec, true, true); if (j.cut) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
+      } catch { /* one bad record must not stop the rest */ }
+    }
+  }))
+}
+
+/** Both steps in a row (tests, scripts). The plugin runs the first in `migrate` and the second after boot. Idempotent. */
+export const recoverAll = async (ctx: Ctx): Promise<void> => measureRecovered(ctx, recoverQuick(ctx))
+
+/** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
+export async function watch(ctx: Ctx): Promise<void> {
+  const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
+  if (!ls.length) return
+  const c = config(ctx)
+  const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx, [...new Set(ls.filter((l) => !engineFor(l.rec)).map((l) => { try { return profileEnv(ctx, l.rec)?.CLAUDE_CONFIG_DIR } catch { return undefined } }))]) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
+  for (const l of ls) {
+    try {
+      const s = l.rec
+      if (l.done || (s.state !== 'running' && s.state !== 'waiting')) continue
+      const now = clock.now()
+      const sid = engineFor(s) ? undefined : s.sdkSessionId
+      const agent = sid ? agents?.get(sid) : undefined
+      const asking = !!s.waiting || !!pendingAsks.get(s)?.length
+      if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
+      if (v.kind === 'done') turnEnded(ctx, l, v.text)
+      else if (v.kind === 'waiting') {
+        if (l.blocked) continue
+        l.blocked = true
+        s.step = 'Needs you: answer in the terminal'
+        setState(ctx, s, 'waiting')
+        env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
+      } else if (v.kind === 'stalled' || v.kind === 'failed') {
+        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
+        shut(l)
+      }
+    } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
+  }
+}

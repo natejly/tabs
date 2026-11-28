@@ -1,0 +1,86 @@
+// Test helper (not a test file): a scripted stand-in for the SDK's query().
+import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import type { Ctx } from '../../ctx.js'
+import { storeKey } from '../../providers/keys.js'
+import { env as runnerEnv } from './runner.js'
+import { DEFAULT_CONFIG, saveConfig, type Rec } from './store.js'
+
+export type Step = SDKMessage | { wait: Promise<void> } | { stderr: string } | { throw: Error } | { end: true }
+
+export class Gate {
+  promise: Promise<void>
+  open!: () => void
+  constructor() { this.promise = new Promise((r) => (this.open = r)) }
+}
+
+export class FakeQuery {
+  pushed: SDKUserMessage[] = []
+  closed = false
+  interrupts = 0
+  models: (string | undefined)[] = []
+  flags: unknown[] = []
+  private onClose!: () => void
+  private closedP = new Promise<void>((r) => (this.onClose = r))
+  constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
+    void (async () => { for await (const m of prompt) this.pushed.push(m) })()
+    options.abortController?.signal.addEventListener('abort', () => this.close())
+  }
+  close(): void { this.closed = true; this.onClose() }
+  interrupt = async (): Promise<undefined> => { this.interrupts++; return undefined }
+  setModel = async (m?: string): Promise<void> => { this.models.push(m) }
+  applyFlagSettings = async (f: unknown): Promise<void> => { this.flags.push(f) }
+  async *run(): AsyncGenerator<SDKMessage, void> {
+    for (const st of this.script) {
+      if ('wait' in st) await Promise.race([st.wait, this.closedP])
+      else if ('stderr' in st) this.options.stderr?.(st.stderr)
+      else if ('throw' in st) throw st.throw
+      else if ('end' in st) return
+      else yield st
+      if (this.closed) return
+    }
+    await this.closedP // a streaming session stays open until closed
+  }
+  asQuery() {
+    const g = this.run()
+    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close() })
+  }
+}
+
+/** Swap the runner's SDK seam. Each query() takes the next script; `fakes` records what was created. */
+export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: { id: string; what: string }[]; restore(): void } {
+  const orig = runnerEnv.query, origReport = runnerEnv.report, origCli = runnerEnv.resolveCli
+  const fakes: FakeQuery[] = []
+  const reports: { id: string; what: string }[] = []
+  runnerEnv.resolveCli = () => undefined
+  runnerEnv.report = (_c, s, what) => void reports.push({ id: s.id, what })
+  runnerEnv.query = ((p: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => {
+    const f = new FakeQuery(p.prompt, p.options ?? {}, scripts.shift() ?? [])
+    fakes.push(f)
+    return f.asQuery()
+  }) as never
+  return { fakes, reports, restore: () => void (runnerEnv.query = orig, runnerEnv.report = origReport, runnerEnv.resolveCli = origCli) }
+}
+
+// ---- scripted messages ----
+const base = { uuid: '00000000-0000-0000-0000-000000000000', session_id: 'sdk-1' }
+export const init = (sessionId = 'sdk-1', model = 'claude-sonnet-4-5'): SDKMessage => ({ ...base, type: 'system', subtype: 'init', session_id: sessionId, model, cwd: '/', tools: [], mcp_servers: [], apiKeySource: 'none', claude_code_version: '0', permissionMode: 'default', slash_commands: [], output_style: 'default', skills: [], plugins: [] }) as unknown as SDKMessage
+export const assistant = (...content: object[]): SDKMessage => ({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: 'm', type: 'message', role: 'assistant', model: 'x', content, stop_reason: null, usage: {} } }) as unknown as SDKMessage
+export const say = (text: string): SDKMessage => assistant({ type: 'text', text })
+export const toolUse = (id: string, name: string, input: Record<string, unknown>): SDKMessage => assistant({ type: 'tool_use', id, name, input })
+export const toolResult = (id: string, content: string, o: { isError?: boolean; structured?: unknown } = {}): SDKMessage =>
+  ({ ...base, type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: !!o.isError }] }, ...(o.structured ? { tool_use_result: o.structured } : {}) }) as unknown as SDKMessage
+export const progress = (id: string, name: string, secs: number): SDKMessage => ({ ...base, type: 'tool_progress', tool_use_id: id, tool_name: name, parent_tool_use_id: null, elapsed_time_seconds: secs }) as unknown as SDKMessage
+export const usage = (inputTokens: number, outputTokens: number, cacheRead = 0, cacheWrite = 0) => ({ inputTokens, outputTokens, cacheReadInputTokens: cacheRead, cacheCreationInputTokens: cacheWrite, webSearchRequests: 0, costUSD: 0, contextWindow: 0, maxOutputTokens: 0 })
+export const done = (o: { cost?: number; turns?: number; models?: Record<string, ReturnType<typeof usage>>; subtype?: string; errors?: string[] } = {}): SDKMessage =>
+  ({ ...base, type: 'result', subtype: o.subtype ?? 'success', is_error: false, duration_ms: 1200, duration_api_ms: 1000, num_turns: o.turns ?? 1, result: 'ok', stop_reason: null, total_cost_usd: o.cost ?? 0.5, usage: {}, modelUsage: o.models ?? { 'claude-sonnet-4-5': usage(1000, 200) }, permission_denials: [], errors: o.errors ?? [] }) as unknown as SDKMessage
+
+/** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
+export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
+  saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
+  if (key) storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
+}
+let n = 0
+export const newRec = (agentId: string, cwd: string, over: Partial<Rec> = {}): Rec => ({
+  id: `s-${Math.random().toString(36).slice(2, 8)}`, agentId, repoId: 'r1', cwd, title: 'Add route', prompt: 'do it', source: 'user', state: 'queued', live: false,
+  files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: ++n, ...over,
+})
