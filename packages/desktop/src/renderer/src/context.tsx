@@ -222,7 +222,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const load = useCallback(async () => {
     const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
     if (sec) setCrews(sec)
-    setAgents(a); setTasks(t); setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
+    setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)

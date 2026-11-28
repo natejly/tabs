@@ -367,17 +367,25 @@ test('a routine_report after the expiry carries the Skipped line in the same ent
   })
 })
 
-test('three different expired cards halt the run, report it, and never build an error streak', async () => {
+test('three different expired cards no longer halt a routine run (five do); the report lists what was skipped and no error streak builds', async () => {
   await withCtx(Array.from({ length: 6 }, () => [sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), [text('never')]]).flat(), async ({ ctx, main }) => {
     careful(ctx, 30)
     const r = mkRoutine(ctx, main)
     await fire(ctx, r.id)
     assert.equal(approvals(ctx, main).length, 3)
-    assert.match(reports(ctx, main)[0]!, /^This run stopped early\. Skipped, nobody answered in time: .*ls a.*ls b.*ls c/)
+    assert.deepEqual(reports(ctx, main), ['Skipped, nobody answered in time: $ ls a; $ ls b; $ ls c.']) // the run finished its own way: not "stopped early"
     for (let i = 0; i < 5; i++) await fire(ctx, r.id)
     assert.equal(get(ctx, r.id).errStreak, 0)
     assert.equal(get(ctx, r.id).state, 'active')
     assert.equal(chat(ctx, main).some((e) => e.body.kind === 'notice'), false)
+  })
+  await withCtx([sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), sh('d', 'ls d'), sh('e', 'ls e'), sh('f', 'ls f'), [text('never')]], async ({ ctx, main }) => {
+    careful(ctx, 30)
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    assert.equal(approvals(ctx, main).length, 5, 'the fifth expired card stops the run: it cannot loop forever on expiring cards')
+    assert.match(reports(ctx, main)[0]!, /^This run stopped early\. Skipped, nobody answered in time: .*ls a.*ls b.*ls c.*ls d.*ls e/)
+    assert.equal(get(ctx, r.id).errStreak, 0)
   })
 })
 
