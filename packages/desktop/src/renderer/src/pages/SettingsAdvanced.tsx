@@ -14,6 +14,7 @@ import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
+import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
 import { NumberInput, Sec, type Save } from './common'
 
@@ -317,6 +318,15 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
   )
 }
 
+/** Which workspace this run is in, from the connection main decided at launch. */
+function WorkspaceNow() {
+  const w = getWorkspace()
+  if (!w) return <span className="hint">Connecting…</span>
+  if (w.mode === 'remote') return <><span className="badge ok">Home server</span><span className="mono truncate">{w.homeUrl}</span></>
+  if (w.fallback) return <><span className="badge warn">Local workspace</span><span className="hint">Home server unreachable. Nothing here is saved to it.</span></>
+  return <span className="badge ok">Local (this computer)</span>
+}
+
 /** Local vs remote server, with a live connection check against the server this app is using now. */
 export function ServerSection({ setting }: { setting?: string }) {
   const [remote, setRemote] = useState(false)
@@ -358,6 +368,9 @@ export function ServerSection({ setting }: { setting?: string }) {
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
           : <><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></>}
         <Button onClick={() => void check()} size="sm">Re-check</Button>
+      </SettingRow>
+      <SettingRow label="Workspace">
+        <WorkspaceNow />
       </SettingRow>
       <SettingRow label="Mode">
         <Segmented label="Server mode" value={remote ? 'remote' : 'local'} options={[{ value: 'local', label: 'Local (this computer)' }, { value: 'remote', label: 'Remote' }]} onChange={(v) => setRemote(v === 'remote')} />
