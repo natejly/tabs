@@ -44,17 +44,15 @@ test('the morning card is a checklist with buttons, in plain words', async ({ pa
   expect(await card.locator('.wg-item').count()).toBeGreaterThan(0)
 })
 
-test('waiting: the toast times out, the list is wide, and answering keeps it open with focus on the next row', async ({ page, env }) => {
+test('waiting: no toast, the list is wide, and answering keeps it open with focus on the next row', async ({ page, env }) => {
   const call = api(env)
   const mk = async (name: string) => { const a = await call('POST', '/api/agents', { name }); await call('PATCH', `/api/agents/${a.id}`, { plugins: ['computer'] }); return a }
   const a = await mk('R6 Asker A'), b = await mk('R6 Asker B')
   await mk('R6 Viewer')
   await openBot(page, 'R6 Viewer')
   await call('POST', '/api/sendPrompt', { agentId: a.id, messageId: crypto.randomUUID(), text: 'r6 need a' })
-  const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'R6 Asker A needs you' })
-  await expect(toast).toBeVisible({ timeout: 20_000 })
-  // #1: a heads-up, not a fixture: gone in about 6 s while the ask is still pending
-  await expect(toast).toHaveCount(0, { timeout: 12_000 })
+  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // #1: the bell and the system notification are the cue, never an in-app toast
   expect((await call('GET', '/api/approvals')).length).toBeGreaterThan(0)
   await call('POST', '/api/sendPrompt', { agentId: b.id, messageId: crypto.randomUUID(), text: 'r6 need b' })
   await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 2/ })).toBeVisible({ timeout: 20_000 })
