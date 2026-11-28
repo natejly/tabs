@@ -86,7 +86,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
 
   handle('desktop:getServerConnection', async () => {
     // Remote server down at startup: fail fast so the renderer shows the retry state; ensureServer keeps polling.
-    if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${serverUrl()} — retrying…`)), 3000))])
+    const target = serverUrl() // read now: the run may go local while this waits
+    if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${target} — retrying…`)), 3000))])
     else await ready
     return { url: serverUrl(), token: serverToken(), workspace: workspace() }
   })
