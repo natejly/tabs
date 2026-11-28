@@ -6,7 +6,6 @@ import { clickTarget, codeBanner, codeNoteTarget, dropKeys, groupNotes, handledK
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 import { guardNote, type NoteInfo } from './noteFailLogic'
-import { notchFlash } from './notchPlugin'
 
 const file = () => path.join(app.getPath('userData'), 'notified.json')
 let seen: Set<string> | undefined
@@ -19,7 +18,7 @@ const saveSeen = () => { try { fs.writeFileSync(file(), JSON.stringify([...seenS
 
 /** Every native notification goes through here: unsigned macOS builds get `failed` instead of a banner, and the ping must still reach the owner. */
 export function nativeNote(opts: NotificationConstructorOptions, info: Partial<NoteInfo> = {}, onFail?: () => void): Notification {
-  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
+  return guardNote(new Notification(opts), { bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
 }
 
 const pending: (DeskNote & { key: string })[] = []
