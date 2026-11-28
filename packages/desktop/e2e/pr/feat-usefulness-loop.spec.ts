@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { deleteBotsItCreates, expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 // Real turns on the scripted model and the real insight plugin: mark a reply wrong (card button and /wrong, with undo and the local case file),
@@ -29,10 +29,7 @@ const freshBot = async (env: Env, name: string) => {
   // A new Bot no longer opens with a setup turn (onboarding rebuild), so there is nothing to wait out before the first message.
   return bot
 }
-const open = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
-}
+const open = (page: Page, name: string) => openBotChat(page, name) // by the Bot's own row: Enter takes the first hit, which another spec's chat text can outrank
 const box = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const say = async (page: Page, text: string) => { await box(page).fill(text); await box(page).press('Enter') }
 const toast = (page: Page, text: string) => expect(page.locator('[data-sileo-toast]').filter({ hasText: text }).first()).toBeVisible()

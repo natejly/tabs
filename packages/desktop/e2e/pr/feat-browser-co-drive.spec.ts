@@ -445,7 +445,11 @@ for (const zoom of [1.25, 0.8]) {
       await sleep(600)
       await ownerClick(page, env, view, g, '#b')
       await expect.poll(() => b.oi(), { timeout: 5000 }).toBe(1)
-    } finally { b.stop() }
+    } finally {
+      // Zoom is kept per host by the Bot's session: left at 80% it made every later 127.0.0.1 page in this worker report a scaled viewport (feat-browser-tool-parity's resize).
+      await env.app.evaluate(({ webContents }) => { for (const w of webContents.getAllWebContents()) if (w.getType() === 'webview' && !w.isDestroyed()) w.setZoomFactor(1) }).catch(() => {})
+      b.stop()
+    }
   })
 }
 

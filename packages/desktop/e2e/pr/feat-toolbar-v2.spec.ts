@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
-import { expect, test } from '../fixtures'
+import { deleteBotsItCreates, expect, test } from '../fixtures'
 import { gotoUrl, openNewTab, toggleFull } from '../stage'
 
 // Option K: one toolbar row (pins, back/forward, the active tab as the address field, chips, +, Hand to the Bot, more, full screen, layout) and a calm New tab. Local fixture pages only.
@@ -104,6 +104,7 @@ const WIN = 11_644_473_600
 const usec = (msAgo: number) => Math.round((Date.now() / 1000 - msAgo / 1000 + WIN) * 1_000_000)
 const sqlite = (db: string, q: string) => execFileSync('/usr/bin/sqlite3', [db], { input: q })
 
+deleteBotsItCreates()
 test('populated New tab: favorites with icons, Library preview tiles with Show library, the Bot\'s screen (Live), running and done sessions, Recent; 30px rows', async ({ page, env, theme, size: vp }) => {
   test.skip(process.platform !== 'darwin', 'the Chrome reader runs /usr/bin/sqlite3 on macOS')
   test.setTimeout(150_000)
@@ -116,7 +117,10 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     const hist: [string, string][] = [['mail.fixture.test/u/0/#inbox', 'Inbox - Gmail'], ['canvas.fixture.test/courses/488', 'CPSC 488 - Canvas'], ['github.fixture.test/pull/899', 'Pull request #899 - GitHub'], ['notion.fixture.test/trip', 'Trip plan - Notion'], ['booking.fixture.test/lisbon', 'Booking.com: Lisbon']]
     sqlite(join(FX, 'History'), `CREATE TABLE urls(url TEXT, title TEXT, visit_count INTEGER, last_visit_time INTEGER);` + hist.map(([u, t], i) => `INSERT INTO urls VALUES('https://${u}','${t}',2,${usec((i + 1) * 60_000)});`).join(''))
     sqlite(join(FX, 'Favicons'), `CREATE TABLE icon_mapping(id INTEGER PRIMARY KEY, page_url TEXT, icon_id INTEGER); CREATE TABLE favicon_bitmaps(id INTEGER PRIMARY KEY, icon_id INTEGER, width INTEGER, image_data BLOB);` + sites.map(([, host, c], i) => `INSERT INTO icon_mapping VALUES(${i + 1},'https://${host}/',${i + 1}); INSERT INTO favicon_bitmaps VALUES(${i + 1},${i + 1},32,X'${png(...c)}');`).join(''))
-    for (const [name, text] of [['Solutions to 5.1 and 5.2.html', '<title>Solutions</title><p>a</p>'], ['Lisbon plan.md', '# b'], ['Expenses.csv', 'a,b\n1,2'], ['CPSC 488 notes.md', '# d'], ['fixtures.json', '{}']]) await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: env.throwaway, name, text }) })
+    // Its own Bot: the Throwaway's library holds files other specs left in the shared worker, and the New tab lists the open Bot's files only.
+    const libBot = (await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'Toolbar Library Bot' }) })).json()) as { id: string }
+    await fetch(`${env.url}/api/agents/${libBot.id}`, { method: 'PATCH', headers: auth, body: JSON.stringify({ plugins: ['computer'] }) }) // a Bot with a computer, as the seeded ones (the screen row)
+    for (const [name, text] of [['Solutions to 5.1 and 5.2.html', '<title>Solutions</title><p>a</p>'], ['Lisbon plan.md', '# b'], ['Expenses.csv', 'a,b\n1,2'], ['CPSC 488 notes.md', '# d'], ['fixtures.json', '{}']]) await fetch(`${env.url}/api/files`, { method: 'POST', headers: auth, body: JSON.stringify({ agentId: libBot.id, name, text }) })
     await page.addInitScript((agentId) => {
       const w = window as unknown as { __k?: boolean }; if (w.__k) return; w.__k = true
       const orig = window.fetch.bind(window)
@@ -129,11 +133,11 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
         if (path === '/api/coding/terminals') return json([])
         return orig(input, init)
       }
-    }, env.throwaway)
+    }, libBot.id)
     await page.reload(); await page.locator('.rail').waitFor()
     await page.evaluate(() => (window as any).desktop.chromeOwner.clearHistory()) // the pages the earlier test visited are not the fixture's
     expect((await page.evaluate(() => (window as any).desktop.chromeOwner.run('Default', { cookies: false, passwords: false, bookmarks: true, history: true }))).ok).toBe(true)
-    await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+    await page.locator(`.rail-bot[data-id="${libBot.id}"]`).click()
     await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more

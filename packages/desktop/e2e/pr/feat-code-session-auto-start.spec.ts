@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, openBotChat, test } from '../fixtures'
+import { deleteBotsItCreates, expect, openBotChat, test } from '../fixtures'
 import { shotPath } from '../shot'
 import { showChat } from '../stage'
 
@@ -14,6 +14,7 @@ const call = async (env: { url: string; token: string }, method: string, path: s
   return r.json() as Promise<any>
 }
 
+deleteBotsItCreates()
 test('a Bot codes in a known repo: its own tab opens in front, no picker; an unknown folder is one Allow card in the chat', async ({ page, env, theme, size }) => {
   test.setTimeout(120_000)
   const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
@@ -25,8 +26,9 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
     known: { match: 'zz-known', tool: 'code', input: { action: 'start', repo: 'known-repo', prompt: 'Add a farewell file', title: 'Add farewell', worktree: 'none' } },
     fresh: { match: 'zz-fresh', tool: 'code', input: { action: 'start', repo: fresh, prompt: 'Add notes', title: 'Add notes', worktree: 'none' } },
   }))
-  await call(env, 'PATCH', `/api/agents/${env.throwaway}`, { autoMode: false, skipPermissions: false }) // ask-first: an earlier spec on this shared Bot may have left Skip or Auto on, which never raises the Allow card
-  await openBotChat(page, 'Throwaway')
+  // Its own Bot: an earlier turn on the shared Throwaway may have read an untrusted page, and a tainted conversation gets an approval card for `code start` instead of the Allow card.
+  await call(env, 'POST', '/api/agents', { name: 'Coder Bot' })
+  await openBotChat(page, 'Coder Bot')
   const send = async (t: string) => { await showChat(page); const b = page.locator('.composer textarea'); await b.fill(t); await b.press('Enter') }
   const sessions = (): Promise<any[]> => call(env, 'GET', '/api/claude-code/sessions')
   const approve = async () => { const b = page.getByRole('button', { name: 'Approve', exact: true }).first(); if (await b.isVisible().catch(() => false)) await b.click() }
@@ -48,9 +50,9 @@ test('a Bot codes in a known repo: its own tab opens in front, no picker; an unk
 
   await send('zz-fresh')
   await showChat(page)
-  const card = page.locator('.wg').filter({ hasText: /Let Throwaway work in .*fresh-repo\?/ })
+  const card = page.locator('.wg').filter({ hasText: /Let Coder Bot work in .*fresh-repo\?/ })
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.locator('.wg-title')).toHaveText('Let Throwaway work in fresh-repo?') // the folder name, not its path
+  await expect(card.locator('.wg-title')).toHaveText('Let Coder Bot work in fresh-repo?') // the folder name, not its path
   await expect(card).toContainText('/fresh-repo') // the path is the muted second line, full path on hover
   await expect(card.locator('[title$="fresh-repo"]')).toHaveCount(1)
   await expect(card).toContainText('Task: Add notes')

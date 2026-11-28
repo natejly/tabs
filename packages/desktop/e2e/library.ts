@@ -5,7 +5,11 @@ import { currentLayout, setLayout } from './stage'
 export async function openLibraryTab(page: Page, bot: string): Promise<Locator> {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(bot)
-  await page.keyboard.press('Enter')
+  // The Bot's own row, not the first hit: a chat line that mentions the name (left by another spec) can outrank it.
+  const esc = bot.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
+  if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
+  else await page.keyboard.press('Enter')
   await expect(page.locator('.composer textarea')).toBeAttached() // a small window shows the Stage over the chat
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   const pane = page.getByRole('region', { name: 'Library files' })

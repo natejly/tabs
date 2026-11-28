@@ -9,6 +9,7 @@ import { isMainUrl } from './mainWindow'
 import { spawnServer } from './serverProc'
 import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 import { OPEN_LOG } from './openInChromeStub'
+import { showChat } from './stage'
 
 /** OpenCode, when installed, runs in every spec's server against its own isolated HOME (never the owner's config or sign-in). Set here, not in the OpenCode spec, because a worker's server starts with the first spec that runs: a seam set later never reached it, and the OpenCode spec saw the real binary signed out. That spec writes its fake provider's config into this HOME. */
 export const OPENCODE_BIN = ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find(existsSync)
@@ -97,8 +98,75 @@ async function seed(url: string, token: string, theme: string) {
   return { botIds: ids, throwaway }
 }
 
+/** Agent fields a spec can change through PATCH /api/agents/:id and leave behind (the roster and its server are shared by every spec of a worker). */
+const AGENT_STATE = ['name', 'emoji', 'color', 'instructions', 'model', 'approvalModes', 'plugins', 'skills', 'hidden', 'archived', 'pauseBotMessages', 'planMode', 'codeRunsOn', 'codingEngine', 'skipPermissions', 'autonomy', 'autoMode', 'allowTools', 'ambition', 'proactivity', 'role', 'blade', 'badge'] as const
+const hdr = (token: string) => ({ authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+async function snapshotState(url: string, token: string): Promise<Baseline> {
+  const settings = await (await fetch(`${url}/api/settings`, { headers: hdr(token) })).json()
+  const agents = new Map<string, Record<string, unknown>>()
+  for (const a of await (await fetch(`${url}/api/agents`, { headers: hdr(token) })).json() as Record<string, unknown>[]) agents.set(a.id as string, Object.fromEntries(AGENT_STATE.filter((k) => k in a).map((k) => [k, a[k]])))
+  const crews = new Map<string, Record<string, unknown>>()
+  for (const c of ((await (await fetch(`${url}/api/crews`, { headers: hdr(token) })).json()) as { crews?: Record<string, unknown>[] }).crews ?? []) crews.set(c.id as string, { name: c.name, color: c.color, memberIds: c.memberIds })
+  return { settings, agents, crews, lastFile: '' }
+}
+/**
+ * The first test of each spec file starts from the state the worker's server was seeded with: the Settings and the seeded Bots' own fields.
+ * Specs share one server per worker, and a leftover (a default coding engine, a Bot's approval mode, a changed timezone) made the specs after it fail only in a full run.
+ * File granularity, not per test: tests inside one file may build on each other. DIAG_LEAKS=1 prints what a file left behind.
+ * Not the scripted model's script: several specs use entries an earlier spec left in it (plan and todo docks), so resetting it fails them.
+ */
+async function resetToBaseline(env: { url: string; token: string; baseline: Baseline }, file: string): Promise<void> {
+  if (env.baseline.lastFile === file) return
+  const first = env.baseline.lastFile === ''
+  env.baseline.lastFile = file
+  if (first) return
+  const left: string[] = []
+  try {
+    const now = await (await fetch(`${env.url}/api/settings`, { headers: hdr(env.token) })).json() as Record<string, unknown>
+    const was = env.baseline.settings as Record<string, unknown>
+    const drift = Object.keys({ ...was, ...now }).filter((k) => JSON.stringify(now[k] ?? null) !== JSON.stringify(was[k] ?? null))
+    if (drift.length) {
+      left.push(`settings: ${drift.join(', ')}`)
+      await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: hdr(env.token), body: JSON.stringify(was) })
+    }
+    for (const a of await (await fetch(`${env.url}/api/agents`, { headers: hdr(env.token) })).json() as Record<string, unknown>[]) {
+      const base = env.baseline.agents.get(a.id as string)
+      if (!base) continue
+      for (const k of Object.keys(base).filter((k) => JSON.stringify(a[k] ?? null) !== JSON.stringify(base[k] ?? null))) {
+        left.push(`${a.name}.${k}`)
+        await fetch(`${env.url}/api/agents/${a.id}`, { method: 'PATCH', headers: hdr(env.token), body: JSON.stringify({ [k]: base[k] }) })
+      }
+    }
+    for (const c of ((await (await fetch(`${env.url}/api/crews`, { headers: hdr(env.token) })).json()) as { crews?: Record<string, unknown>[] }).crews ?? []) {
+      const base = env.baseline.crews.get(c.id as string)
+      if (!base) { left.push(`extra crew ${c.name}`); await fetch(`${env.url}/api/crews/${c.id}`, { method: 'DELETE', headers: hdr(env.token) }); continue }
+      const cur = { name: c.name, color: c.color, memberIds: c.memberIds }
+      if (JSON.stringify(cur) !== JSON.stringify(base)) { left.push(`crew ${base.name}`); await fetch(`${env.url}/api/crews/${c.id}`, { method: 'PATCH', headers: hdr(env.token), body: JSON.stringify(base) }) }
+    }
+    // A card nobody answered keeps raising the waiting list and its scrim in the next file; a phone a spec paired stays in Settings > Connections.
+    for (const ap of await (await fetch(`${env.url}/api/approvals`, { headers: hdr(env.token) })).json() as { approvalId: string; actionHash: string }[]) {
+      left.push('pending approval')
+      await fetch(`${env.url}/api/approvals/${ap.approvalId}/resolve`, { method: 'POST', headers: hdr(env.token), body: JSON.stringify({ resolution: 'deny', actionHash: ap.actionHash }) }).catch(() => {})
+    }
+    // A Bot's browser (its tabs, and a hold the owner took on it) outlives the spec that drove it: Bot 05 kept co-drive's hold and the next spec's resize was refused.
+    const live = ((await (await fetch(`${env.url}/api/boathouse-browser/status`, { headers: hdr(env.token) })).json()) as { browsers?: { agentId: string; name: string; held?: boolean }[] }).browsers ?? []
+    for (const b of live) {
+      left.push(`${b.held ? 'held ' : ''}browser ${b.name}`)
+      if (b.held) await fetch(`${env.url}/api/boathouse-browser/${b.agentId}/control`, { method: 'POST', headers: hdr(env.token), body: JSON.stringify({ on: false }) }).catch(() => {})
+      await fetch(`${env.url}/api/boathouse-browser/${b.agentId}/stop`, { method: 'POST', headers: hdr(env.token) }).catch(() => {})
+    }
+    for (const d of await (await fetch(`${env.url}/api/devices`, { headers: hdr(env.token) })).json() as { id: string; label: string; revocable?: boolean }[]) {
+      if (d.revocable === false) continue
+      left.push(`device ${d.label}`)
+      await fetch(`${env.url}/api/devices/${d.id}`, { method: 'DELETE', headers: hdr(env.token) }).catch(() => {})
+    }
+  } catch { /* the server may be gone when a spec killed it on purpose */ }
+  if (left.length && process.env.DIAG_LEAKS) console.log(`[leaks before ${file}] ${left.join(' | ')}`)
+}
+
 /** Throwaway server (fake provider) + real Electron app, one pair per worker (= per project). */
-type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[]; root: string; fakeScript: string } }
+type Baseline = { settings: unknown; agents: Map<string, Record<string, unknown>>; crews: Map<string, Record<string, unknown>>; lastFile: string }
+type WorkerFx = { env: { url: string; token: string; app: ElectronApplication; throwaway: string; errors: string[]; root: string; fakeScript: string; baseline: Baseline } }
 type TestFx = { page: Page; boot: () => Promise<void> }
 
 export const test = base.extend<TestFx & Env, WorkerFx & Env>({
@@ -123,6 +191,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
       }
       const token = JSON.parse(readFileSync(join(root, 'data', 'server.json'), 'utf8')).token as string
       const { throwaway } = await seed(url, token, theme)
+      const baseline = await snapshotState(url, token)
       app = await electron.launch({
         args: [desktopDir, `--user-data-dir=${join(root, 'user')}`, ...(process.env.REAL_SITES === '1' ? ['--disable-blink-features=AutomationControlled'] : [])], // real sites: Playwright's debugging port sets navigator.webdriver, which Google rejects on its own
         env: {
@@ -140,7 +209,7 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
           win.showInactive()
         } else win.show()
       }, [size.width, size.height, process.env.BOATHOUSE_NO_FOCUS ? 1 : 0])
-      await use({ url, token, app, throwaway, errors: [], root, fakeScript })
+      await use({ url, token, app, throwaway, errors: [], root, fakeScript, baseline })
     } finally {
       server.kill() // first: a hung app.close() must not keep the server alive (dieWithParent covers a killed worker)
       await Promise.race([app?.close().catch(() => {}), new Promise((r) => setTimeout(r, 15_000))])
@@ -149,6 +218,12 @@ export const test = base.extend<TestFx & Env, WorkerFx & Env>({
   }, { scope: 'worker', timeout: 120_000 }],
 
   page: async ({ env, theme, size }, use, testInfo) => {
+    await resetToBaseline(env, testInfo.file)
+    // A test of the same file may have picked another theme (feat-dark-codex's Light/Midnight): every test starts on the project's.
+    try {
+      const st = await (await fetch(`${env.url}/api/settings`, { headers: hdr(env.token) })).json() as { theme?: string }
+      if (st.theme !== theme) await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: hdr(env.token), body: JSON.stringify({ ...st, theme }) })
+    } catch { /* the server may be gone when a spec killed it on purpose */ }
     const page = await mainWindow(env.app)
     // The window opened at the app's own 1280x840 on a worker's first test (the launch-time setContentSize lost to the app's window setup), and a spec may resize it: every test starts at the project's size.
     await setMainSize(env.app, page, size.width, size.height)
@@ -298,5 +373,6 @@ export async function openBotChat(page: Page, name: string): Promise<void> {
   const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
   if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
   else await page.keyboard.press('Enter') // the Bot is already open as a tab: the box then lists it under another label, and its first row is the one to take
-  await expect(page.locator(`.composer textarea[placeholder^="Message ${name.length > 36 ? name.slice(0, 35).trimEnd() : name}"]`)).toBeVisible()
+  // At 900px a Stage the Bot already had open (a coding tab, a page) takes the window: the Bot pill brings the chat back (showChat is a no-op wide). Retried as a unit: the layout settles a beat after the click.
+  await expect(async () => { await showChat(page); await expect(page.locator(`.composer textarea[placeholder^="Message ${name.length > 36 ? name.slice(0, 35).trimEnd() : name}"]`)).toBeVisible({ timeout: 2000 }) }).toPass({ timeout: 15_000 })
 }

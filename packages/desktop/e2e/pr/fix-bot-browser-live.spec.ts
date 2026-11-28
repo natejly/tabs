@@ -123,9 +123,10 @@ test('with two tabs open the Browser page shows the one the Bot last acted on, n
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill('open the bot'); await page.locator('.palette').getByText("Open the Bot's browser").click()
   await expect(page.locator('.bt')).toBeVisible()
+  const earlier = (await outputs()).length // Bot 06 is shared: tab results other specs left in its transcript are not this test's two
   await run('bl tab a')
   await run('bl tab b')
-  const tabs = (await outputs()).map((o) => /tabId (t\d+)/.exec(o)?.[1])
+  const tabs = (await outputs()).slice(earlier).map((o) => /tabId (t\d+)/.exec(o)?.[1])
   expect(tabs.length).toBe(2)
   const share = async (rgb: [number, number, number]) => {
     const box = (await page.locator('.bt-stage').last().boundingBox())!

@@ -89,9 +89,13 @@ const logins = (ctx: Ctx) => {
 /** Run `fn` with a CDP client to the Bot's browser; null when there is none (Chromium not running, or no browser provider). */
 async function withBrowser<T>(ctx: Ctx, agentId: string, fn: (cdp: NonNullable<Awaited<ReturnType<ReturnType<typeof browserFor>['cdp']>>>) => Promise<T>): Promise<T | null> {
   // Never start a stopped computer just to look at its browser.
-  try { if ((await sandboxFor(ctx, agentId).state(agentId)) !== 'running') return null } catch { /* no state: try the browser */ }
   let cdp
-  try { cdp = await browserFor(ctx, agentId).cdp(agentId) } catch { return null }
+  try {
+    const b = browserFor(ctx, agentId)
+    // Only a Bot computer's browser needs its computer up; the app's tabs have no sandbox (asking one would always say "not running").
+    if (!b.hostBound) try { if ((await sandboxFor(ctx, agentId).state(agentId)) !== 'running') return null } catch { /* no state: try the browser */ }
+    cdp = await b.cdp(agentId)
+  } catch { return null }
   if (!cdp) return null
   try { return await fn(cdp) } finally { cdp.close() }
 }
@@ -101,7 +105,18 @@ const watched = new CtxWeakMap<Map<string, () => void>>()
 function watch(ctx: Ctx, agentId: string): void {
   const m = watched.get(ctx) ?? watched.set(ctx, new Map()).get(ctx)!
   if (m.has(agentId)) return
-  try { m.set(agentId, browserFor(ctx, agentId).onStart(agentId, () => void reconcile(ctx, agentId))) } catch { /* no browser provider yet; retried on the next import */ }
+  try { m.set(agentId, browserFor(ctx, agentId).onStart(agentId, async () => { await applyPending(ctx, agentId); void reconcile(ctx, agentId) })) } catch { /* no browser provider yet; retried on the next import */ }
+}
+/** The browser just started and nobody has used it yet: pending revokes and expiries land first (awaited by the browser's start). */
+async function applyPending(ctx: Ctx, agentId: string): Promise<void> {
+  const due = forBot(ctx, agentId).filter((g) => g.status === 'revoking' || g.status === 'expired')
+  if (!due.length) return
+  await withBrowser(ctx, agentId, async (cdp) => {
+    for (const g of due) {
+      await removeSites(cdp, [g.site])
+      if (g.status === 'revoking') { grants(ctx).del(g.id); ctx.audit.log('chrome_revoke_applied', agentId, { agentId, site: g.site }) }
+    }
+  }).catch(() => {})
 }
 /** A grant's time is up: its cookies go (now, or at the browser's next start) and the row stays as `expired` so the owner can Renew. */
 async function expire(ctx: Ctx, g: ChromeGrant, cdp?: Parameters<typeof removeSites>[0]): Promise<void> {

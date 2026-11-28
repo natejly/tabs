@@ -118,14 +118,16 @@ test('Engine accounts: add, sign in, rename and remove in Settings > Models; a B
     }
     expect((await sessions()).some((x) => x.title === title)).toBe(true)
   }
+  // The log is shared by every spec of the worker and other servers (a status probe under the default home, a session an earlier spec left running) append to it too:
+  // read only what was written from here on, and look for the account's home among those lines instead of taking the last one.
+  const logged = () => (existsSync(CODEX_LOG) ? readFileSync(CODEX_LOG, 'utf8') : '')
+  const logFrom = logged().length
   await send('acct-run-codex')
   await approveStart('Acct codex', /on the Work account/)
   const cx = async () => (await sessions()).find((s) => s.title === 'Acct codex')
   await expect.poll(async () => (await cx())?.profile, { timeout: 60_000 }).toEqual({ id: workId, name: 'Work' })
   const expectCodexHome = join(dataRoot, 'engine-profiles', 'codex', workId)
-  await expect.poll(() => (existsSync(CODEX_LOG) ? readFileSync(CODEX_LOG, 'utf8') : ''), { timeout: 60_000 }).toContain(JSON.stringify(expectCodexHome))
-  const homes = readFileSync(CODEX_LOG, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l).codexHome)
-  expect(homes.at(-1)).toBe(expectCodexHome) // the session's server ran under the account's CODEX_HOME, not the default
+  await expect.poll(() => logged().slice(logFrom), { timeout: 60_000 }).toContain(JSON.stringify(expectCodexHome)) // the session's server ran under the account's CODEX_HOME, not the default
   await call(env, 'POST', `/api/claude-code/sessions/${(await cx()).id}/stop`)
 
   await send('acct-run-claude')
