@@ -1,8 +1,8 @@
-import type { BackgroundModelInfo } from '@boathouse/protocol'
+import { attendedOnlyModel, type BackgroundModelInfo } from '@boathouse/protocol'
 
-/** The Background model picker's groups with empty groups dropped. */
+/** The Background model picker's groups with the models that only run chats you watch (OpenCode) taken out; empty groups go too. */
 export function backgroundGroups<O extends { id: string }>(groups: readonly { label: string; options: readonly O[] }[]): { label: string; options: O[] }[] {
-  return groups.map((g) => ({ ...g, options: [...g.options] })).filter((g) => g.options.length)
+  return groups.map((g) => ({ ...g, options: g.options.filter((o) => !attendedOnlyModel(o.id)) })).filter((g) => g.options.length)
 }
 
 /** What the inline fix shows: nothing yet, a hint to add a key, or the select. */

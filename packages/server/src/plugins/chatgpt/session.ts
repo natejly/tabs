@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { describeModel, isChatModel } from '../../providers/models.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
-import { setPlanModels } from '../../providers/keys.js'
+import { resolveKey, setPlanModels } from '../../providers/keys.js'
 import type { PlanSource } from './pay.js'
 
 export { CHATGPT_USAGE_URL }
@@ -175,7 +175,7 @@ export function planHooks(ctx: Ctx): PlanSource {
     },
     allowFallback: () => ctx.settings.get().planFallback !== false,
     planOnly: () => ctx.settings.get().planOnly === true,
-    apiKey: () => undefined,
+    apiKey: () => resolveKey(ctx, 'openai')?.key,
     needsSignIn: () => markNeedsSignIn(ctx),
     note: (agentId, text) => postNote(ctx, agentId, text),
   }

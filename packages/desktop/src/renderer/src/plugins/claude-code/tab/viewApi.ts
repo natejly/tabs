@@ -8,8 +8,7 @@ const at = (id: string) => `${B}/${encodeURIComponent(id)}`
 export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; startedAt: number; live: boolean; exitCode: number | null }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
-/** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
-export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; version?: string }
+export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string }
 export interface ScriptInfo { name: string; command: string; pre?: string; post?: string }
 /** `pmPath` is the package manager's absolute path outside the worktree (null with `pmError` when there is none); `changed` lists package-manager files that differ from the session's base. */
 export interface Scripts { pm: string; pmPath: string | null; pmError?: string; scripts: ScriptInfo[]; baseKnown: boolean; changed: string[] }
@@ -37,7 +36,6 @@ export const viewApi = {
   scripts: (id: string) => req<Scripts>('GET', `${at(id)}/scripts`),
   files: (id: string, path: string, ignored: boolean) => req<Listing>('GET', `${at(id)}/files?path=${encodeURIComponent(path)}${ignored ? '&ignored=1' : ''}`),
   file: (id: string, path: string) => req<Preview>('GET', `${at(id)}/file?path=${encodeURIComponent(path)}`),
-  saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
   startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),
   closeShell: (id: string, sid: string) => req<{ ok: true }>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}`),

@@ -8,6 +8,7 @@ out
 .stage
 release
 packages/desktop/resources/native/
+packages/desktop/native/notch/.build/
 test-results
 playwright-report
 

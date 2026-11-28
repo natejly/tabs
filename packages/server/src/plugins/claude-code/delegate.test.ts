@@ -6,6 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-cfg-')) // owner sessions read the owner's user-level MCP servers: not the real ones
 import { callOrch, LIMIT, noteChild, orchTools, WAKE, wakeText } from './delegate.js'
@@ -29,7 +30,7 @@ const quick = (text: string): Step[] => [init(), say(text), done(), { wait: new 
 const sig = (): AbortSignal => new AbortController().signal
 
 ownerEnv.fake = true // the fake provider stands in for a signed-in Claude Code
-registerEngine({ id: 'codex', hint: '', enforcesAsk: false, admit: () => undefined, query: ((_c: unknown, _r: unknown, o: { prompt: AsyncIterable<never>; options: never }) => new FakeQuery(o.prompt, o.options, [init(), { wait: new Gate().promise }]).asQuery()) as never, isProcess: () => false })
+registerEngine({ id: 'cursor', hint: '', enforcesAsk: false, admit: () => undefined, query: ((_c: unknown, _r: unknown, o: { prompt: AsyncIterable<never>; options: never }) => new FakeQuery(o.prompt, o.options, [init(), { wait: new Gate().promise }]).asQuery()) as never, isProcess: () => false })
 
 async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof create>[1]>; browserOff?: boolean; config?: Partial<typeof DEFAULT_CONFIG> } = {}) {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -37,6 +38,7 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
   g(repo, 'init', '-q', '-b', 'main')
   g(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }], ...o.config })
+  storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
   const bot = ctx.agents.ensureMain()
   if (o.browserOff) ctx.agents.update(bot.id, { plugins: (bot.plugins ?? []).filter((p) => p !== 'boathouse-browser') })
   const fake = installFake(o.scripts ?? hold())
@@ -163,17 +165,17 @@ t('rule 4: under Skip the session\'s own policy waives the mutating call, as for
 }, { parent: { startMode: 'skip' } })
 
 t('rule 4: an engine whose agent decides its own asks always cards a delegated start, Skip included; a decline starts nothing', async (x) => {
-  const p = x.call('delegate_task', { task: 'Do it', engine: 'codex' })
+  const p = x.call('delegate_task', { task: 'Do it', engine: 'cursor' })
   await waitFor(() => x.pending().length === 1)
   x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
   const r = await p
   assert.equal(r.isError, true); assert.match(r.text, /Not started/)
   assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
-  const ok = x.call('delegate_task', { task: 'Do it', engine: 'codex' })
+  const ok = x.call('delegate_task', { task: 'Do it', engine: 'cursor' })
   await waitFor(() => x.pending().length === 1)
   x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'allow-once')
   assert.ok(!(await ok).isError)
-  assert.equal(sessions(x.ctx).list().find((s) => s.delegatedBy)!.engine, 'codex')
+  assert.equal(sessions(x.ctx).list().find((s) => s.delegatedBy)!.engine, 'cursor')
 }, { parent: { startMode: 'skip' } })
 
 t('rule 5: at most 4 live children per parent, and calls are rate limited per session', async (x) => {

@@ -55,7 +55,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   const row = page.locator('[data-setting="models.codex"]')
   await expect(row.getByText('Ready')).toBeVisible({ timeout: 30_000 })
   await expect(row).toContainText(/Codex \d+\.\d+\.\d+/)
-  await expect(page.locator('[data-setting="models.coding-engine"] select option')).toContainText(['Claude Code', 'Codex'])
+  await expect(page.locator('[data-setting="models.coding-engine"] select option')).toContainText(['Claude Code', 'OpenCode', 'Codex'])
   await row.scrollIntoViewIfNeeded()
   await shot(page, 'settings-models', theme)
 
@@ -65,7 +65,7 @@ test('Codex engine: the Apps tile and page, pick Codex for a Bot, approve one co
   const dlg = page.getByTestId('bot-settings') // the Details tab's settings (#1230)
   await dlg.getByText('More', { exact: true }).click()
   const sel = dlg.getByRole('combobox', { name: 'Coding engine' })
-  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'Codex'])
+  await expect(sel.locator('option')).toHaveText(['Use default', 'Claude Code', 'OpenCode', 'Codex', 'Cursor', 'Other agent'])
   await sel.scrollIntoViewIfNeeded()
   await sel.selectOption('codex')
   await shot(page, 'bot-editor', theme)

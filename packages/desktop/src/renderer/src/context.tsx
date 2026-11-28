@@ -23,9 +23,10 @@ import { appKey, inEditor } from './lib/inEditor'
 import { setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
-import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
+import { deliveryHere, parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { codeToastParts } from './lib/toastText'
 
 
 export type { View }
@@ -344,6 +345,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (p) { setPage(p); return setView('settings') }
     if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
   }, [select, setPage, openCodeSession, setEditor])
+  const openCodeRef = useRef(openCodeSession)
+  openCodeRef.current = openCodeSession
   const navRef = useRef(navigate)
   navRef.current = navigate
   useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
@@ -437,6 +440,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
+      else if (m.channel === 'codenote') { // in-app toast; the owner looking at that session's tab hears nothing, an away window gets the main process's banner
+        const n = m.data
+        if (n.ask !== 'approval' && deliveryHere(n, { focused: document.hasFocus(), visible: document.visibilityState === 'visible', stage: stageGet(), view: viewRef.current.view }) === 'toast')
+          showToast(n.text, { ms: 10_000, parts: codeToastParts(n.text), action: { label: 'Open', run: () => openCodeRef.current(n.agentId, n.sessionId, n.title) } })
+      }
       else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])

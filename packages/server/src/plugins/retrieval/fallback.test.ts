@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { featureOf } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
+import { storeKey } from '../../providers/keys.js'
 import { payerOf } from '../../usage.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 
@@ -14,6 +15,7 @@ test('no key for the chosen embedding engine: status reports the local stand-in;
     const get = async () => (await (await app.request('/api/retrieval/status', { headers: { authorization: 'Bearer tok' } })).json()) as { provider: string; effective: string; fallback: boolean }
     const a = await get()
     assert.deepEqual([a.provider, a.effective, a.fallback], ['openai', 'local', true])
+    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     const b = await get()
     assert.deepEqual([b.provider, b.effective, b.fallback], ['openai', 'openai', false])
     ctx.settings.put({ capabilities: { retrieval: 'keyword' } }, 'owner')

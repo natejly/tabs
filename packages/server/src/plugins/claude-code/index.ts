@@ -91,7 +91,7 @@ const plugin: PluginManifest = {
     'claude-code.session': {
       parse: parseCard,
       actions: {
-        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w), true); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
+        stop: { run: act(async (ctx, w) => { await stop(ctx, sid(w)); stoppedByOwner(ctx, sid(w)) }, 'Stopped') },
         steer: { input: { text: { type: 'string', max: 4000 } }, run: act((ctx, w, i) => steer(ctx, sid(w), String(i.text ?? '')), 'Sent') },
         approve: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('allow-once', 'Approved') },
         deny: { input: { approvalId: { type: 'string', max: 200 } }, run: answer('deny', 'Denied') },

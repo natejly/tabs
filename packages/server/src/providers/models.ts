@@ -10,7 +10,7 @@ export const isBuiltin = (p: string): p is ProviderId => (PROVIDER_IDS as string
 export function splitModel(m: string): { provider: AnyProviderId; id: string } {
   const i = m.indexOf(':')
   const p = i > 0 ? m.slice(0, i) : ''
-  if (isBuiltin(p) && p !== 'anthropic' && p !== 'fireworks') return { provider: p, id: m.slice(i + 1) }
+  if (p === 'openai' || p === 'local' || p === 'claude-cli') return { provider: p, id: m.slice(i + 1) }
   // Old rows (anthropic:, fireworks:, custom slugs, bare ids): API keys are gone, so they run on the Claude plan.
   const id = p === 'anthropic' ? m.slice(i + 1) : i < 0 ? m : ''
   return { provider: 'claude-cli', id: /^claude-/.test(id) ? id : 'claude-opus-5-5' }

@@ -2,11 +2,59 @@ import { useEffect, useRef, useState, type FC, type ReactNode } from 'react'
 import { useApp } from '../../context'
 import { api } from '../../api'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
-import { showError } from '../../lib/toast'
+import { toastedAsks } from '../../lib/askToast'
+import { dismissToast, showError, showToast } from '../../lib/toast'
 import { Icon } from '../../components/icons'
 import { Button, PopoverTrigger, useNow } from '../../ui'
-import { waitingItems } from './waiting'
+import { asksStillWaiting, freshAsks, waitingItems, waitingToast, WAITING_TOAST_MS } from './waiting'
 import './waiting.css'
+
+/** Headless: a toast with Open when a Bot you are not looking at starts waiting for you. */
+function WaitingToasts() {
+  const pending = usePendingApprovals()
+  const { agents, selectedId, view, select } = useApp()
+  const seen = useRef<Set<string> | null>(null)
+  const viewing = view === 'chat' ? selectedId : null
+  // Asks that arrive within a moment of each other are one toast ("3 Bots need you"), not a stack of five.
+  const batch = useRef<{ botId: string; botName: string; what: string; approvalId: string }[]>([])
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  const flush = useRef(() => {})
+  const group = useRef<{ id: string; at: number; asks: { botId: string; botName: string; what: string; approvalId: string }[] }>({ id: 'waiting-0', at: 0, asks: [] })
+  flush.current = () => {
+    const fresh = batch.current.splice(0).filter((a) => !toastedAsks.has(a.approvalId)) // the Stage's own toast for the same ask wins
+    if (!fresh.length) return
+    // A group toast still on screen is updated in place with the new total (same id), not followed by another one.
+    const g = group.current, now = Date.now(), live = now - g.at < WAITING_TOAST_MS
+    if (!live) { g.id = `waiting-${now}`; g.asks = [] }
+    g.at = now
+    g.asks = [...g.asks.filter((a) => !fresh.some((f) => f.botId === a.botId && f.what === a.what)), ...fresh]
+    const asks = g.asks
+    const parts = waitingToast(asks)
+    const ids = new Set(asks.map((a) => a.botId))
+    const action = ids.size === 1
+      ? { label: 'Open', run: () => select(asks[0]!.botId) }
+      : { label: 'Open list', run: () => document.querySelector<HTMLElement>('[data-id="waiting"]')?.click() }
+    showToast(`${parts.title}: ${parts.description}`, { id: g.id, ms: WAITING_TOAST_MS, parts, action })
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  // Answered somewhere else, or the owner opened that Bot: the heads-up has done its job, take it down (the bell stays the cue).
+  useEffect(() => {
+    const g = group.current
+    if (!g.asks.length || Date.now() - g.at >= WAITING_TOAST_MS) return
+    g.asks = asksStillWaiting(g.asks, pending, viewing)
+    if (!g.asks.length) dismissToast(g.id)
+  }, [pending, viewing]) // eslint-disable-line react-hooks/exhaustive-deps -- group is a ref
+  useEffect(() => {
+    const { next, toast } = freshAsks(pending, seen.current, viewing)
+    seen.current = next
+    for (const p of toast) {
+      const bot = agents.find((a) => a.id === p.botId)
+      if (bot) batch.current.push({ botId: bot.id, botName: bot.name, what: (p.intent || p.title).trim(), approvalId: p.approvalId })
+    }
+    if (batch.current.length) { clearTimeout(timer.current); timer.current = setTimeout(() => flush.current(), 900) }
+  }, [pending]) // eslint-disable-line react-hooks/exhaustive-deps -- only a change in the asks toasts; the Bot you view is read at that moment
+  return null
+}
 
 /** In-place answer, same endpoint and action hash as the card. Only asks the server marked `inline` (not Touch ID, not forced) get the buttons; the rest need the card. */
 async function answer(i: { id: string; actionHash: string }, r: 'allow-once' | 'deny') {
@@ -82,4 +130,4 @@ function WaitingBell() {
   )
 }
 
-export const panels: Record<string, FC> = { bell: WaitingBell }
+export const panels: Record<string, FC> = { bell: WaitingBell, toasts: WaitingToasts }

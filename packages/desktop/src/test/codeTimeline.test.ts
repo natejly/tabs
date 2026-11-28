@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { agentsLast, buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
+import { buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
 const ev = (e: Record<string, unknown>): CodeEvent => ({ seq: ++n, at: n * 1000, ...e }) as unknown as CodeEvent
@@ -183,41 +183,13 @@ test('Skip permissions notes fold into their calls, live or settled: 60 steps ar
   assert.deepEqual(kinds(settled), ['fold', 'row', 'row'])
 })
 
-test('Skip permissions note far from any call is dropped, not drawn; "approved <Tool>" only folds into that tool', () => {
+test('Skip permissions note far from any call stays a row; "approved <Tool>" only folds into that tool', () => {
   n = 0
   const lone = foldNotes([{ kind: 'note', seq: 1, text: 'Skip permissions: Read a.ts (Reading a.ts)' }, { kind: 'text', seq: 2, text: 'a' }, { kind: 'text', seq: 3, text: 'b' }, { kind: 'text', seq: 4, text: 'c' }, { kind: 'text', seq: 5, text: 'd' }, { kind: 'tool', seq: 6, id: 'x', name: 'Read', summary: '', status: 'ok' }])
-  assert.equal(lone.filter((r) => r.kind === 'note').length, 0)
-  assert.equal(lone.length, 5)
+  assert.equal(lone.filter((r) => r.kind === 'note').length, 1)
   const named = foldNotes([{ kind: 'tool', seq: 1, id: 'a', name: 'Read', summary: '', status: 'ok' }, { kind: 'tool', seq: 2, id: 'b', name: 'Bash', summary: '', status: 'ok' }, { kind: 'note', seq: 3, text: 'Skip permissions: approved Read' }])
   assert.equal(named.length, 2)
   assert.deepEqual([(named[0] as { audit?: string[] }).audit?.length, (named[1] as { audit?: string[] }).audit], [1, undefined])
-})
-
-test('an orchestrating session: hundreds of auto-approval notes from subagent calls (no tool row, or a few far away) draw no row at all; other notes stay', () => {
-  n = 0
-  const evs: CodeEvent[] = []
-  for (let i = 0; i < 300; i++) evs.push(note(i % 4 === 0 ? 'Skip permissions: Run 5 commands: python3, sed, sed (`cd /x/feature-cut/packages/server`)' : i % 4 === 1 ? 'Skip permissions: approved Bash' : i % 4 === 2 ? 'Approved at start: push the task branch (git push)' : 'Auto-approved by Coder: Bash ls \u2014 inside the worktree'))
-  const none = buildTimeline([...evs, text('Working on it.')], { live: true })
-  assert.deepEqual(kinds(none), ['row'], 'only the assistant text is drawn')
-  const some = buildTimeline([use('a', 'Read', { file_path: 'a.ts' }), res('a'), ...evs, note('Usage limit reached.'), text('Done.')])
-  assert.equal(some.flatMap((x) => (x.kind === 'row' && x.row.kind === 'note' ? [x.row.text] : [])).join('|'), 'Usage limit reached.', 'a different note is still drawn')
-})
-
-test('a running subagent card stays at the foot of the transcript; finished, it settles where it started', () => {
-  n = 0
-  const task = (id: string, d: string) => use(id, 'Task', { description: d, prompt: 'p', subagent_type: 'general' })
-  const base = [text('Starting.'), task('A', 'Audit'), use('r', 'Read', { file_path: 'a.ts' }), res('r'), text('Waiting on the helper.')]
-  const live = buildTimeline(base, { live: true })
-  assert.equal(live.at(-1)!.kind, 'work', 'the running card is the last item, after the later text')
-  assert.equal((live.at(-1) as Extract<Item, { kind: 'work' }>).w.tone, 'agent')
-  assert.equal(live.filter((x) => x.kind === 'row').length, 2, 'the rows keep their order')
-  n = 0
-  const group = buildTimeline([text('Go.'), task('A', 'a'), task('B', 'b'), res('A'), text('later')], { live: true })
-  assert.deepEqual(kinds(group), ['row', 'row', 'agents'], 'a group with one still running moves as one card')
-  n = 0
-  const done = buildTimeline([...base.slice(0, 4), res('A'), text('Waiting on the helper.')], { live: true })
-  assert.equal(done.findIndex((x) => x.kind === 'work' && (x as Extract<Item, { kind: 'work' }>).w.tone === 'agent'), 1, 'finished: back in place, after the first text')
-  assert.deepEqual(agentsLast([]), [])
 })
 
 test('long file names are cut in the middle (the end and extension stay), the whole path is kept for the tooltip', () => {

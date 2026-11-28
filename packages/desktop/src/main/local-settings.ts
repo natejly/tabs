@@ -2,6 +2,7 @@ import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type LocalSettings, type Perm
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
 import { type RemoteServer } from './remote'
+import { notchPrefs, type NotchPrefs } from '../renderer/src/lib/notch'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
 import { cleanSitePerms } from './sitePerms'
@@ -11,10 +12,7 @@ export const isPermission = (p: unknown): p is PermissionLevel => typeof p === '
 const read = (): Partial<LocalSettings> => readJsonObject<LocalSettings>(dataFile('settings.json'))
 
 /** settings.json can hold the remote token: always 0600. */
-const write = (obj: object): void => {
-  const { notch: _gone, ...keep } = obj as Record<string, unknown> // the removed menu bar pill's prefs: nothing reads them, so the next write drops them
-  writeFileAtomic(dataFile('settings.json'), JSON.stringify(keep, null, 2))
-}
+const write = (obj: object): void => writeFileAtomic(dataFile('settings.json'), JSON.stringify(obj, null, 2))
 
 export const getLocalToolPermission = (): PermissionLevel => {
   const p = read().localToolPermission
@@ -91,6 +89,14 @@ export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, acce
   const settings = { ...cur, ...v.patch }
   write({ ...read(), overlay: settings })
   return { ok: true, settings }
+}
+
+export const getNotch = (): NotchPrefs => notchPrefs((read() as { notch?: unknown }).notch)
+
+export function setNotch(patch: unknown): NotchPrefs {
+  const settings = notchPrefs({ ...getNotch(), ...(patch && typeof patch === 'object' ? patch : {}) })
+  write({ ...read(), notch: settings })
+  return settings
 }
 
 /** What the owner allowed or blocked per site in the Browser tab. Always validated: only secure origins, known permissions, allow/block. */

@@ -1,6 +1,7 @@
-import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, attendedOnlyModel, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
+import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
 import { BackgroundModelFix } from '../components/BackgroundModelFix'
 import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
@@ -41,6 +42,7 @@ export function ModelDefaults({ save }: { save: Save }) {
       <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
         {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      {attendedOnlyModel(settings.reviewerModel) && <BackgroundModelFix lead={`${nameOfModel(settings.reviewerModel)} only runs chats you are watching, so it can't be your Background model.`} />}
       <LocalFallbackHint feature="background" />
     </Sec>
   )
@@ -79,12 +81,24 @@ export function ProvidersSec() {
   const { devMode } = useApp()
   const { list, reload } = useProviders()
   const empty = !!list && modelOptions(list).length === 0
+  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli' && p.id !== 'opencode') ?? []
   return (
     <Sec title="Connect" setting="models.providers">
-      {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Sign in to Claude or ChatGPT below.</Banner>}
-      <p className="hint">Connect at least one plan. A plan costs a flat monthly fee. Your Bots can use any model from what you connect.</p>
+      {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}
+      <p className="hint">Connect at least one. A plan costs a flat monthly fee and is the easy start; an API key pays per use and works with every model. Your Bots can use any model from what you connect.</p>
       <div className="stack provider-routes">
-        <ChatGptPlan openaiKey={false} />
+        <div className="card" role="group" aria-label="API keys">
+          <strong>API keys</strong>
+          <p className="hint">Pay for what you use with a key from a provider.</p>
+          {!list ? <Skeleton lines={3} /> : (
+            <div className="key-rows">
+              {keys.map((p) => (p.custom ? <CustomProviderCard key={p.id} p={p} reload={reload} /> : <KeyRow key={p.id} p={p} reload={reload} dev={devMode} />))}
+            </div>
+          )}
+          {list && <AddProvider reload={reload} />}
+          <p className="hint">Keys are stored encrypted on this computer and never shown again.</p>
+        </div>
+        <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
         <PluginSettings place="models" />
       </div>
     </Sec>
@@ -139,6 +153,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   const [rows, setRows] = useState<{ id: string; label: string; installed: boolean; running: boolean }[] | null>(null)
   const [active, setActive] = useState('')
   const [url, setUrl] = useState('')
+  const [key, setKey] = useState('')
   const [err, setErr] = useState<string | null>(null)
   const load = useCallback(() => {
     api.localRuntimes().then((r) => { setRows(r.runtimes); setActive(r.active); setUrl(r.endpoint); setErr(null); return reload() }).catch((e) => setErr(errText(e)))
@@ -149,7 +164,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
     api.setCapability('local-runtime', id).then(() => load()).catch((e) => setErr(errText(e)))
   }
   const saveUrl = () => {
-    api.saveLocalEndpoint(url.trim()).then(() => load()).catch((e) => setErr(errText(e)))
+    api.saveLocalEndpoint(url.trim(), key.trim() || undefined).then(() => { setKey(''); return load() }).catch((e) => setErr(errText(e)))
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
@@ -164,6 +179,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
           {active === 'openai-compat' && (
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <input aria-label="Server key" type="password" autoComplete="off" placeholder="Key, if it asks" value={key} onChange={(e) => setKey(e.target.value)} />
               <Button onClick={saveUrl} size="sm">Save</Button>
             </div>
           )}
@@ -171,6 +187,54 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
         </>
       )}
     </Field>
+  )
+}
+
+/** One compact row per key provider. Keys live encrypted on the server; the app only ever sees the last 4 characters. */
+function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown>; dev: boolean }) {
+  const [editing, setEditing] = useState(false)
+  const [key, setKey] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
+  const run = async (fn: () => Promise<unknown>, done?: string) => {
+    setBusy(true); setNote(null)
+    try { await fn(); setKey(''); setEditing(false); await reload(); if (done) setNote({ ok: true, text: done }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(false) }
+  }
+  const test = () => run(async () => {
+    const fresh = (await api.providers()).find((x) => x.id === p.id)
+    if (!fresh?.connected) throw new Error(fresh?.error ?? 'Not connected')
+  }, 'Connection OK')
+  const k = keyState(p, dev)
+  const link = KEY_LINKS[p.id]
+  const origin = k.origin ?? (p.source === 'settings' ? 'Saved in Tabs' : null)
+  const meta = [k.line && <>Key ending in <span className="mono">{p.last4}</span></>, origin].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', x] : [x]))
+  return (
+    <div className="key-row" role="group" aria-label={p.name}>
+      <div className="row gap">
+        <strong className="grow">{p.name}</strong>
+        <span className={`badge ${k.badge.cls}`.trim()}>{k.badge.text}</span>
+      </div>
+      {k.error && <div className="error-text" role="alert">{errText(k.error)}</div>}
+      {editing ? (
+        <div className="row gap">
+          <input aria-label={`${p.name} API key`} type="password" autoComplete="off" className="grow" placeholder="Paste API key" value={key} onChange={(e) => setKey(e.target.value)} />
+          <Button disabled={busy || key.trim().length < 8} loading={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()), 'Key saved')} variant="primary" size="sm">Save</Button>
+          <Button onClick={() => { setEditing(false); setKey('') }} variant="ghost" size="sm">Cancel</Button>
+        </div>
+      ) : (
+        <div className="key-line">
+          {meta && <div className="hint key-meta">{meta}</div>}
+          <div className="key-actions">
+            {!k.hasKey && link && <ExtLink href={link}>Get a key</ExtLink>}
+            <Button disabled={busy} onClick={() => setEditing(true)} size="sm">{k.primary}</Button>
+            {k.hasKey && k.canRemove && <Button disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')} variant="danger" size="sm">Remove</Button>}
+            {k.hasKey && <Button disabled={busy} loading={busy} onClick={test} size="sm">Test</Button>}
+          </div>
+        </div>
+      )}
+      {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
+    </div>
   )
 }
 

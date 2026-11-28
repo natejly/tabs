@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
 import { createApp } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
+import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { beginTurn, endTurn, refs, turnsOf } from './checkpoint.js'
 import { Gate, init, installFake, say, toolUse, toolResult, FakeQuery } from './fakesdk.js'
@@ -104,7 +105,7 @@ test('digest: a Bot\'s task is attributed to the Bot, never to the owner; a part
 
 test('intent: "continue this on codex" maps to an engine and model through readIntent', () => {
   assert.deepEqual(switchPhrase('continue this on codex'), { engine: 'codex' })
-  assert.deepEqual(switchPhrase('Switch it to codex with gpt-5.5'), { engine: 'codex', model: 'gpt-5.5' })
+  assert.deepEqual(switchPhrase('Switch it to cursor with gpt-5.5'), { engine: 'cursor', model: 'gpt-5.5' })
   assert.equal(readIntent({ engine: switchPhrase('carry on in claude')!.engine }, 'codex').engine, 'claude-code')
   assert.equal(switchPhrase('continue this on a boat'), undefined)
   assert.equal(switchPhrase('fix the login test'), undefined)
@@ -115,6 +116,8 @@ const codexFakes: FakeQuery[] = []
 const forkFlags: boolean[] = []
 let codexGate = new Gate()
 registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: false, admit: () => {}, status: async () => ({ ready: true, models: [{ id: 'gpt-5.5', label: 'GPT 5.5' }] }), query: ((_c: Ctx, _r: Rec, o: { prompt: AsyncIterable<never>; options: never }) => { forkFlags.push(!!_r.forkOnResume); const f = new FakeQuery(o.prompt, o.options, [init('cx-1', 'gpt-5.5'), { wait: codexGate.promise }]); codexFakes.push(f); return f.asQuery() }) as never, isProcess: () => false })
+registerEngine({ id: 'acp', hint: '', enforcesAsk: false, attendedOnly: true, admit: () => {}, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
+registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => { throw new Error('OpenCode is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
 
 interface X { ctx: Ctx; repo: string; agentId: string; src: Rec; http(p: string, method?: string, body?: unknown, token?: string): Promise<Response> }
 function h(name: string, fn: (x: X) => Promise<void>): void {
@@ -124,6 +127,7 @@ function h(name: string, fn: (x: X) => Promise<void>): void {
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
+    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake([[init(), toolUse('e1', 'Edit', { file_path: 'a.txt' }), say('first answer'), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
     const orig = mem.level
     mem.level = () => 50
@@ -174,12 +178,16 @@ h('one live process per worktree: a concurrent switch is refused, so is another 
   sessions(x.ctx).put(squatter)
   await assert.rejects(continueOn(x.ctx, n.value.id, { engine: 'claude-code' }, BY), /Another session \("Squatter".*is running in this worktree/)
   sessions(x.ctx).del('sq')
+  await assert.rejects(continueOn(x.ctx, n.value.id, { engine: 'opencode' }, BY), /OpenCode is not set up/)
   assert.equal(sessions(x.ctx).get(n.value.id)!.continuedOn, undefined, 'nothing was stopped or linked')
 })
 
-h('engineOptions lists the admitted and ready engines with their models', async (x) => {
+h('attended-only engines refuse an unattended switch before anything is stopped; the owner may', async (x) => {
+  await assert.rejects(continueOn(x.ctx, x.src.id, { engine: 'acp' }, { ...BY, source: 'agent', origin: 'agent', botId: x.agentId }), /only you can send it work/)
+  assert.equal(liveRec(x.ctx, x.src.id)?.live, true, 'the old session still runs')
   const opts2 = await engineOptions(x.ctx)
-  assert.deepEqual(opts2.map((e) => e.id).sort(), ['claude-code', 'codex'])
+  assert.deepEqual(opts2.map((e) => e.id).sort(), ['acp', 'claude-code', 'codex'], 'only engines that are admitted and ready are listed (opencode is not installed)')
+  assert.equal(opts2.find((e) => e.id === 'acp')!.enforcesAsk, false)
   assert.deepEqual(opts2.find((e) => e.id === 'codex')!.models, [{ id: 'gpt-5.5', label: 'GPT 5.5' }])
 })
 
@@ -265,6 +273,14 @@ h('code start from: "continue this on codex" works through intent.ts; fork with 
   assert.match(await run(x, { action: 'start', from: x.src.id, engine: 'codex' }, { approved: true }), /Continued "Hello route" as session/)
   assert.equal(sessions(x.ctx).get(x.src.id)!.continuedOn?.engine, 'codex')
   await assert.rejects(prepare(x, { action: 'start', from: x.src.id, worktree: 'none' }), /worktree is 'new'/)
+})
+
+h('code start from on an engine whose agent decides asks for the owner card and an unattended Bot is refused', async (x) => {
+  const p = await prepare(x, { action: 'start', from: x.src.id, engine: 'other agent' }) as Record<string, unknown>
+  assert.equal(p._agentDecides, true)
+  assert.match(await run(x, { action: 'start', from: x.src.id, engine: 'other agent' }), /Starting it needs the owner's approval card/)
+  assert.match(await run(x, { action: 'start', from: x.src.id, engine: 'other agent' }, { approved: true, source: 'agent' }), /only you can send it work/)
+  assert.equal(liveRec(x.ctx, x.src.id)?.live, true)
 })
 
 test('the code tool stays inside the strict optional-parameter budget: 13 optional parameters with from', () => {

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { PROVIDER_IDS, SECRET_ENV_NAME } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** The last request of each chat, in memory only (a restart empties it; the next turn fills it). The newest 16 chats are kept. */
@@ -38,7 +39,7 @@ const TOKEN_SHAPES = [/sk-ant-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)-[A-Za-z0-9]{
 
 /** Provider API keys (saved or from .env) and the owner token. */
 function secretValues(ctx: Ctx): string[] {
-  const v: (string | undefined)[] = []
+  const v: (string | undefined)[] = PROVIDER_IDS.map((p) => { try { return resolveKey(ctx, p)?.key } catch { return undefined } })
   try { v.push(JSON.parse(fs.readFileSync(path.join(ctx.cfg.dataRoot, 'server.json'), 'utf8')).token) } catch { /* no token file */ }
   return v.filter((x): x is string => typeof x === 'string' && x.length >= 12)
 }

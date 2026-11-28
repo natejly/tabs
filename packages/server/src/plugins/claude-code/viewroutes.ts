@@ -11,13 +11,11 @@ import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { repoOf, sessions } from './store.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
-import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
+import { changedPmFiles, FileRefused, listDir, projectScripts, readFile, resolvePm, SCRIPT_NAME } from './worktreefiles.js'
 
 const Size = z.object({ cols: z.number().int().min(2).max(500), rows: z.number().int().min(2).max(200) })
 /** A script run names the script AND the body the owner confirmed: if package.json changed since, the run is refused. */
 const Start = z.object({ script: z.string().max(80).optional(), command: z.string().max(2000).optional() }).merge(Size.partial())
-/** A save names the file, its whole new text and the version it was opened at. */
-const Save = z.object({ path: z.string().min(1).max(1024), text: z.string().max(MAX_PREVIEW), version: z.string().length(64) })
 const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
 
 const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
@@ -63,16 +61,6 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     try { return c.json(await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
   })
   app.get(`${base}/file`, (c) => { const no = denyNonOwner(c); if (no) return no; const s = wt(c.req.param('id')); return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? ''))) })
-  app.put(`${base}/file`, async (c) => {
-    const no = denyNonOwner(c); if (no) return no
-    const p = Save.safeParse(await c.req.json().catch(() => ({})))
-    if (!p.success) throw new HttpError(400, 'Bad request')
-    if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
-    const s = wt(c.req.param('id'))
-    const r = refuse(() => writeFile(confine(s.cwd), p.data.path, p.data.text, p.data.version))
-    ctx.audit.log('code_file_edit', s.agentId, { session: s.id, path: r.path, bytes: r.size, by: 'owner' })
-    return c.json(r)
-  })
 
   app.get(`${base}/shells`, (c) => { const no = denyNonOwner(c); if (no) return no; return c.json(shellList(ctx, c.req.param('id'), exists).map(pubShell)) })
   app.post(`${base}/shells`, async (c) => {

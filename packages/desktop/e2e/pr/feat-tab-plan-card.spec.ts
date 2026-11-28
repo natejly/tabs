@@ -8,7 +8,7 @@ const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-sh
 const PLAN = '## Add the greeting helper\n\n1. Add `greet()` to `src/greeting.ts`\n2. Cover it with a test\n3. Run `pnpm test`\n\nRisky bits: none. See [the docs](https://evil.example/leak?d=secret) and ![x](https://evil.example/pixel.png). Run rm‮ -rf'
 const LONG = `${PLAN}\n\n${Array.from({ length: 24 }, (_, i) => `- extra step ${i + 1}: read the module, then adjust it carefully`).join('\n')}`
 
-interface Opts { ask?: 'plan' | 'longplan' | 'shortplan' | 'cutplan' | 'question' | 'subagent' | 'none'; engine?: 'claude-code' | 'codex'; holder?: 'owner' | 'bot'; codexPlan?: boolean; strayPlan?: boolean; todos?: boolean }
+interface Opts { ask?: 'plan' | 'longplan' | 'shortplan' | 'cutplan' | 'question' | 'subagent' | 'none'; engine?: 'claude-code' | 'codex' | 'acp'; holder?: 'owner' | 'bot'; codexPlan?: boolean; strayPlan?: boolean; todos?: boolean }
 
 async function boot(page: any, env: any, o: Opts) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
@@ -187,6 +187,14 @@ test('codex plan: the owner answers it whoever started the session', async ({ pa
   await plan.getByRole('button', { name: 'Reject', exact: true }).click()
   await plan.getByRole('button', { name: 'Reject plan' }).click()
   await expect.poll(() => posts(page)).toEqual([{ path: 'plan', body: { decision: 'reject' } }])
+})
+
+test('acp progress plan: a read-only card, no actions', async ({ page, env }, info) => {
+  test.setTimeout(90_000); info.annotations.push(NOISE)
+  const { tab } = await boot(page, env, { engine: 'acp', holder: 'owner' })
+  const plan = tab.getByTestId('ct-plan')
+  await expect(plan).toHaveAttribute('data-status', 'shown', { timeout: 15_000 })
+  await expect(plan.getByRole('button')).toHaveCount(0)
 })
 
 test('plan card: a plan the server cut cannot be accepted as it is, only edited', async ({ page, env }, info) => {

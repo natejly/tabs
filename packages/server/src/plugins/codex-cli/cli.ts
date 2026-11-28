@@ -4,30 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { offline } from '../../offline.js'
 import { childEnv } from '../claude-code/term.js'
-/** Process groups of every descendant of `pid`, read before anything dies (orphans are reparented to 1 and lost to the walk). Sync: also runs from `process.on('exit')`. */
-function descendantGroups(pid: number): number[] {
-  let rows: number[][]
-  try { rows = execFileSync('ps', ['-axo', 'pid=,ppid=,pgid='], { encoding: 'utf8', timeout: 2000, killSignal: 'SIGKILL' }).trim().split('\n').map((l) => l.trim().split(/\s+/).map(Number)) } catch { return [] }
-  const kids = new Set([pid]), groups = new Set<number>()
-  for (let grew = true; grew;) {
-    grew = false
-    for (const [p, pp, g] of rows) if (!kids.has(p!) && kids.has(pp!)) { kids.add(p!); groups.add(g!); grew = true }
-  }
-  groups.delete(pid)
-  return [...groups].filter((g) => g > 1)
-}
+import { killGroup } from '../opencode/cli.js'
 
-/**
- * SIGKILL the server's process group, then the group of every process it started: Codex runs each shell command in a process group of its own,
- * so the server's group alone leaves an approved command running after Stop.
- */
-// ponytail: a command that setsid()s and is reparented before this walk escapes; a cgroup/launchd job would catch it.
-export function killGroup(pid: number): void {
-  const groups = descendantGroups(pid)
-  try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* already gone */ } }
-  for (const g of groups) try { process.kill(-g, 'SIGKILL') } catch { /* already gone */ }
-}
-
+export { killGroup }
 
 /**
  * Test seams, unset in production. BOATHOUSE_CODEX_BIN pins the binary. BOATHOUSE_CODEX_HOME gives the CLI its own HOME and CODEX_HOME, so a test never reads or writes

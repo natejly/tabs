@@ -47,8 +47,8 @@ test('details panel: toggles, shows its sections, opens the diff from Changes, p
   const tab = page.getByTestId('code-session')
   await expect(tab).toBeVisible()
   const panel = page.getByTestId('code-details')
-  const wide = (await tab.locator('xpath=..').boundingBox())!.width >= 712 // the tab's own room, not the window's
-  if (wide) await expect(panel).toBeVisible() // open by default where the tab has room
+  const wide = (await page.evaluate(() => innerWidth)) >= 1100
+  if (wide) await expect(panel).toBeVisible() // open by default in a wide window
   else { await expect(panel).toHaveCount(0); await tab.getByTestId('ct-details-toggle').click() } // closed in a narrow one
   await expect(panel).toBeVisible()
   expect((await panel.boundingBox())!.width).toBeLessThan(300)

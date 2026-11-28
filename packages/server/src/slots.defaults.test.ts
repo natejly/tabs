@@ -5,6 +5,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { loadConfig } from './config.js'
 import { createCtx } from './ctx.js'
+import { storeKey } from './providers/keys.js'
 import { FakeClaude } from './testutil.js'
 
 test('retrieval and transcriber default to OpenAI with a key, local without; explicit choices stick', () => {
@@ -15,6 +16,7 @@ test('retrieval and transcriber default to OpenAI with a key, local without; exp
     const ctx = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, root) })
     assert.equal(ctx.slots.chosen('retrieval'), 'local')
     assert.equal(ctx.slots.chosen('transcriber'), 'local')
+    storeKey(ctx, 'openai', 'sk-test-1234')
     assert.equal(ctx.slots.chosen('retrieval'), 'openai')
     assert.equal(ctx.slots.chosen('transcriber'), 'openai')
     ctx.settings.put({ capabilities: { retrieval: 'local' } }, 'owner')

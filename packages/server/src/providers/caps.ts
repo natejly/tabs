@@ -44,6 +44,8 @@ function base(provider: AnyProviderId, id: string): Base {
   switch (provider) {
     case 'anthropic': return { vision: true, documents: true, tools: true, parallelTools: true, reasoning: true, promptCache: true, contextEditing: true, cacheBreakpoints: true, toolSearch: true }
     case 'claude-cli': return { vision: true, documents: false, tools: true, parallelTools: true, reasoning: true, promptCache: true, ...WIRE_OFF }
+    // Text only: images and files are not forwarded through `opencode serve`'s prompt. Prices and windows come from the CLI's own model list.
+    case 'opencode': return { vision: false, documents: false, tools: true, parallelTools: true, reasoning: false, promptCache: false, ...WIRE_OFF }
     case 'openai': return { vision: true, documents: false, tools: true, parallelTools: true, reasoning: REASONING.test(id), promptCache: true, ...WIRE_OFF }
     case 'fireworks': return { vision: VISION.test(id), documents: false, tools: true, parallelTools: true, reasoning: true, promptCache: false, ...WIRE_OFF }
     case 'local': return { vision: VISION.test(id), documents: false, tools: true, parallelTools: false, reasoning: false, promptCache: false, ...WIRE_OFF }

@@ -119,9 +119,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
 
-  // Shortcuts (the page was Voice & shortcuts until voice was archived)
+  // Shortcuts (the page was Voice & shortcuts until voice was archived; the notch row lives on General)
   e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
+  e('general.notch', 'Show Bots in the menu bar', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -146,6 +147,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.accounts.codex', 'Codex accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
+  e('models.custom-providers', 'Add another provider', 'models', { cond: true, kw: ['openai compatible', 'openrouter', 'groq', 'together', 'base url', 'address', 'custom endpoint', 'lm studio', 'ollama'], was: ['Add provider'] }),
   e('models.providers', 'Connect', 'models', { kw: ['api key', 'anthropic', 'openai', 'fireworks', 'providers'], was: ['Providers'] }),
   e('models.local-backend', 'Models on this Mac', 'advanced/engines', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend'] }),
 
@@ -218,7 +220,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('coding.branch-prefix', 'Branch prefix', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'branch name', 'session branches', 'git', 'coding'] }),
   e('coding.worktree-location', 'Worktree location', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'folder', 'directory', 'per repo', 'git', 'coding'] }),
   e('coding.worktree-cleanup', 'Clean up finished worktrees', 'connections', { g: 'detail', cond: true, kw: ['worktree', 'remove', 'merged', 'delete', 'git', 'coding'] }),
-  e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
+  e('coding.notify', 'Notify me about coding sessions', 'connections', { g: 'detail', cond: true, kw: ['notification', 'alert', 'banner', 'toast', 'push', 'phone', 'needs me', 'finished', 'failed', 'merged', 'coding'] }),
   e('coding.global-setup', 'Use my global Claude Code setup', 'connections', { g: 'detail', cond: true, kw: ['claude', 'mcp', 'hooks', 'plugins', 'claude.md', 'user settings', 'serena', 'coding'] }),
 ]
 
@@ -229,7 +231,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
   { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },
   { label: 'Animated avatar', was: ['avatar', 'presence', 'motion'], where: 'Removed: avatars are always animated' },
-  { label: 'Show Bots in the menu bar (the notch pill) and its options', was: ['notch', 'pill', 'menu bar', 'crew', 'rowers', 'full screen', 'other displays', 'display', 'monitor'], where: 'Removed: the notch pill was cut; the menu bar icon still shows when Bots work or need you' },
+  { label: 'Menu bar: hide in full screen, other displays, display', was: ['notch', 'full screen', 'other displays', 'display', 'monitor'], where: 'Removed: sensible defaults' },
   { label: 'Show what the Bot is doing', was: ['activity line', 'status line', 'live activity'], where: 'Removed: the status line is always on' },
   { label: 'Backup model', was: ['fallback model', 'failover', 'outage'], where: 'Removed: chosen from the models you have connected' },
   { label: 'Save long replies as files', was: ['autosave', 'long replies'], where: 'Removed: always on, delete files in the Library' },
@@ -241,7 +243,6 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Check-in options', was: ['check-in options', 'checkin schema'], where: 'Removed: each Bot has its own check-in settings' },
   { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },
   { label: 'Needs attention', was: ['errors', 'failed', 'problems', 'health'], where: 'Removed from General: errors are under Dev mode, Server and logs' },
-  { label: 'Add another provider (custom OpenAI-compatible endpoint with an API key)', was: ['custom provider', 'openai compatible', 'openrouter', 'groq', 'together', 'base url', 'custom endpoint', 'lm studio', 'api key'], where: 'Removed: pasted API keys were cut; chat runs on the Claude plan, ChatGPT sign-in or a local model' },
   { label: 'OpenCode, Cursor and Other agents (coding engines), OpenCode models for Bots', was: ['opencode', 'cursor', 'acp', 'gemini', 'kiro', 'grok', 'agent client protocol', 'other agent', 'other agents', 'cursor accounts', 'use opencode models'], where: 'Removed: coding sessions run on Claude Code or Codex' },
   { label: 'Bot picker on Memory', was: ['memory bot'], where: 'Memory is on each Bot' },
 ]

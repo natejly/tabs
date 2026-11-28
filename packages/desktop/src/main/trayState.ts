@@ -1,6 +1,5 @@
-// Menu bar glyph state. Pure: no electron imports. A done glyph shows for DONE_MS after a run over MIN_RUN_MS.
-const DONE_MS = 120_000
-const MIN_RUN_MS = 20_000
+// Menu bar glyph state. Pure: no electron imports. Same thresholds as the notch (notchCrew): a done glyph shows for DONE_MS after a run over MIN_RUN_MS.
+import { DONE_MS, MIN_RUN_MS } from './notchCrew'
 
 export type TrayState = 'idle' | 'working' | 'needs' | 'done'
 

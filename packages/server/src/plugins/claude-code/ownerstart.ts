@@ -3,6 +3,7 @@ import type { Hono } from 'hono'
 import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
+import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { adopt, resolve, STAGE } from './attach.js'
 import { assemble } from './attachmap.js'
@@ -21,12 +22,12 @@ export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
 export type EngineView = CodeEngineView
 
 const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
-const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'
+const SIGN_IN = 'Sign in to Claude Code, or add an Anthropic key, in Settings → Models.'
 export { setClaudeCliState } from './clistate.js'
 /** Claude Code is the built-in path: no registered engine. Ready with an Anthropic key, or with its own login (`cliState`, filled by the claude-plan plugin that reads `claude auth status`). */
 async function claudeStatus(ctx: Ctx): Promise<EngineStatus> {
   if (ownerEnv.fake) return { ready: true, models: CLAUDE_MODELS }
-  const ok = await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false)
+  const ok = config(ctx).auth === 'apiKey' ? !!resolveKey(ctx, 'anthropic') : await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false)
   return ok ? { ready: true, models: CLAUDE_MODELS } : { ready: false, hint: SIGN_IN, models: [] }
 }
 
@@ -36,7 +37,7 @@ const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<Engi
 export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'cursor' ? { preview: true } : {}), ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
     try {
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
@@ -78,7 +79,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const eng = await engineView(ctx, b.engine) // only the chosen engine is probed
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
     if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
-    const model = b.model && b.model !== 'default' ? b.model : undefined
+    const model = b.model && b.model !== 'default' ? b.model : b.engine === 'acp' ? eng.models[0]?.id : undefined // an Other agent's "model" is the agent itself
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)

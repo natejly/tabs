@@ -27,7 +27,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('the coding tab shows a pages chip that fronts the session\'s page; page titles stay text', async ({ page, env }, info) => {
+test('the coding tab shows one dev-server chip and a pages chip that fronts the session\'s page; page titles stay text', async ({ page, env }, info) => {
   test.setTimeout(240_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
@@ -57,9 +57,9 @@ test('the coding tab shows a pages chip that fronts the session\'s page; page ti
   const ask = tab.locator('.approval.pending')
   await expect(ask).toBeVisible({ timeout: 30_000 })
   await ask.getByRole('button', { name: /^Approve/ }).click()
-  // The fake engine's reply names the address (read_page prints it): the transcript draws no card for it (running servers are listed in Details).
-  await expect(tab.locator('.ct-scroll')).toContainText(`127.0.0.1:${port}`, { timeout: 60_000 })
-  await expect(tab.locator('.preview-card')).toHaveCount(0)
+  // The fake engine's reply names the address (read_page prints it): one chip, however often it is mentioned.
+  await expect(tab.locator('.preview-card')).toHaveCount(1, { timeout: 60_000 })
+  await expect(tab.locator('.preview-card')).toContainText(`127.0.0.1:${port}`)
   // The header: one page, its title as plain text, never markup.
   const chip = tab.getByTestId('ct-pages')
   await expect(chip).toHaveText('1 page', { timeout: 30_000 })
@@ -72,7 +72,13 @@ test('the coding tab shows a pages chip that fronts the session\'s page; page ti
   await shot('pages-menu')
   await item.click()
   await expect(page.getByRole('tab', { name: /Session page/ })).toHaveAttribute('aria-selected', 'true') // picking it fronted that tab
+  // Open preview opens the owner's Preview tab for this address.
   await page.getByRole('tab', { name: 'Preview check', exact: true }).click() // the page fronted its own tab: back to the session
+  await tab.locator('.preview-card').scrollIntoViewIfNeeded()
+  await expect(tab.locator('.preview-card')).toBeVisible()
+  await shot('dev-server-chip')
+  await tab.locator('.preview-card').getByRole('button', { name: 'Open preview' }).click()
+  await expect(page.getByRole('tab', { name: `127.0.0.1:${port}`, exact: true })).toHaveAttribute('aria-selected', 'true', { timeout: 15_000 })
   // Only the owner's answer carries the list.
   expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}?pages=1`)).pages.length).toBe(1)
   expect((await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).pages).toBeUndefined() // only a read that asks gets the browser lookup
@@ -94,7 +100,7 @@ test('the coding tab shows a pages chip that fronts the session\'s page; page ti
   // Leave nothing behind for the next spec in this worker: the session stopped, the Bot's page and the owner's Preview closed.
   await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`, {})
   await expect.poll(async () => (await call(env, 'GET', `/api/claude-code/sessions/${s.id}`)).live, { timeout: 20_000 }).toBe(false)
-  for (const name of ['Close tab <b>Bold</b> Session page']) {
+  for (const name of [`Close tab 127.0.0.1:${port}`, 'Close tab <b>Bold</b> Session page']) {
     const x = page.getByRole('button', { name, exact: true })
     if (await x.count()) {
       await x.click()

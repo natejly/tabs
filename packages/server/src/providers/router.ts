@@ -29,8 +29,6 @@ export function createRouter(key: (p: AnyProviderId) => string | undefined, f?: 
       const c = cli?.()
       return !!c && c.runsUnattended?.(model, source) !== false
     },
-    /** Only a client that runs a long-lived process (the Claude plan backend) has a step to interrupt. */
-    interrupt: (agentId, sessionId) => cli?.()?.interrupt?.(agentId, sessionId) ?? false,
     /** Only Anthropic has a cache to warm, and the Claude plan backend a process to pre-spawn; other providers do nothing. */
     async prewarm(req) {
       const none = { content: [] } as unknown as BetaMessage

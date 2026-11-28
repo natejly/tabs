@@ -7,7 +7,7 @@ import { emit } from '../lib/bus'
 import { Button } from '../ui'
 
 /**
- * Background work (routines, heartbeats, wakes) cannot run on a plan model. This is the fix inline: a select of the
+ * Background work (routines, heartbeats, wakes) cannot run on an OpenCode model. This is the fix inline: a select of the
  * API-key models that can, preselected to the cheapest, and the button that makes it the Background model. That is the setting those runs
  * fall back to, so one save fixes every Bot on a plan model. With no key connected it points at Settings instead of an empty select.
  */

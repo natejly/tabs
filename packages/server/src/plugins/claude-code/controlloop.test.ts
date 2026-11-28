@@ -9,6 +9,7 @@ import { test } from 'node:test'
 import type { Entry } from '@boathouse/protocol'
 import { LEGACY_PLUGINS } from '../builtin.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
+import { storeKey } from '../../providers/keys.js'
 import { Gate, init, installFake, newRec } from './fakesdk.js'
 import { mem } from './memory.js'
 import { liveRec, ownerSend, stop } from './runner.js'
@@ -33,6 +34,7 @@ async function world(fn: (w: W) => Promise<void>, agent: Record<string, unknown>
   mem.level = () => 50
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'r1', path: repo, base: 'main' }] })
+    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'claude-code'], ...agent })
     let n = 0

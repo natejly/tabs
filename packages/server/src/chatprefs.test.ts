@@ -178,6 +178,8 @@ test('chatprefs: removing a provider key drops the pick right away, with no Sett
   process.env.FIREWORKS_API_KEY = '' // nothing leaks in from a parent .env
   const { ctx, app, cleanup } = setup()
   try {
+    const { storeKey } = await import('./providers/keys.js')
+    storeKey(ctx, 'fireworks', 'fw-test-key-123456789')
     const a = ctx.agents.ensureMain()
     const url = `/api/agents/${a.id}/chatprefs`
     assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'fireworks:fake-model-01' }) })).status, 200)

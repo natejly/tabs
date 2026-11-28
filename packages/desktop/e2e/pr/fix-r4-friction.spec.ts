@@ -115,7 +115,7 @@ test('Add routine: Save says why it is disabled and an over-long prompt reads in
   await shot(page, 'r4-add-routine-blocked', theme)
 })
 
-test('Waiting: asks that arrive together show on the bell (no toast); the list answers simple asks in place', async ({ page, env, theme }) => {
+test('Waiting: asks that arrive together are one grouped toast in one card; the list answers simple asks in place', async ({ page, env, theme }) => {
   const call = api(env)
   const all = await bots(env)
   const ids = ['Bot 01', 'Bot 02', 'Bot 05'].map((n) => all.find((b) => b.name === n)!.id)
@@ -129,10 +129,13 @@ test('Waiting: asks that arrive together show on the bell (no toast); the list a
     await page.locator(`.rail-bot[data-id="${watching}"]`).click()
     await page.waitForTimeout(1500) // the first poll only records what already waits
     for (const [i, id] of ids.entries()) await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: ['r4 a', 'r4 b', 'r4 c'][i] })
-    const bell = page.locator('.rail').getByRole('button', { name: /Waiting for you, 3/ })
-    await expect(bell).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // the system notification and the bell tell you; no in-app toast
-    await bell.click() // opens the waiting list
+    const toast = page.locator('[data-sileo-toast]').filter({ hasText: '3 Bots need you' })
+    await expect(toast).toBeVisible({ timeout: 30_000 })
+    expect(await page.locator('[data-sileo-toast]').count()).toBe(1) // grouped, not three
+    await expect(toast.locator('[data-sileo-content] [data-sileo-button]')).toHaveText('Open list') // the action lives in the body with the text
+    expect(await toast.locator('[data-sileo-canvas]').evaluate((e) => getComputedStyle(e).display)).toBe('none') // no goo blob: one card
+    await shot(page, 'r4-toast-group', theme)
+    await toast.locator('[data-sileo-button]').click() // opens the waiting list
     const list = page.getByRole('dialog', { name: 'Waiting for you' })
     await expect(list.locator('.waiting-row')).toHaveCount(3)
     await shot(page, 'r4-waiting-list', theme)

@@ -83,8 +83,6 @@
 .ct-bar .btn, .ct-bar .ui-btn { font-size: var(--t-12); }
 .ct-perm { max-width: 100%; flex: 0 0 auto; white-space: nowrap; color: var(--text-2); }
 .ct-queue { font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-2); }
-.ct-queue-now, .ct-resend { margin-left: var(--s-2); padding: 0; border: 0; background: none; font: inherit; color: var(--accent, var(--text-2)); text-decoration: underline; cursor: pointer; }
-.ct-queue-now:disabled { opacity: .5; cursor: default; }
 .ct-send:not(#x), .ct-stop:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: var(--radius-full); }
 /* Quiet facts (branch, cost) at the left of the bar: text, no fill */
 .ct-chip { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 28px; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); white-space: nowrap; }

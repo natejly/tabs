@@ -1132,7 +1132,7 @@ export type EntryBody =
       edited?: string[]
       /** The Bot's own model recommendation (Claude Code approvals): shown as one muted line. */
       model?: { decision: 'allow' | 'ask'; reason: string; by: string }
-      /** Answered on a plugin's own card (a Claude Code session card has Approve and Deny): the entry still counts as pending (unread, voice) but the chat draws no card for it. */
+      /** Answered on a plugin's own card (a Claude Code session card has Approve and Deny): the entry still counts as pending (notch, unread, voice) but the chat draws no card for it. */
       folded?: boolean
     }
   | { kind: 'routine_event'; routineId: string; name: string; event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'reported' | 'done' }
@@ -1648,6 +1648,52 @@ export type MicStatus = 'granted' | 'denied' | 'not-determined' | 'restricted'
 export type OverlayShortcutKey = 'toggle' | 'say' | 'screen'
 export interface OverlaySettings extends Record<OverlayShortcutKey, string> { hideFromShare: boolean }
 export const DEFAULT_OVERLAY_SETTINGS: OverlaySettings = { toggle: 'CommandOrControl+Shift+Space', say: 'CommandOrControl+Shift+Enter', screen: 'CommandOrControl+Shift+.', hideFromShare: false }
+/** One Bot in the notch crew. Plain words only: `phrase` is never a raw tool id. */
+export type NotchCrewState = 'needs' | 'error' | 'running' | 'done'
+/** The Crewmate's mood in the notch: working, waiting (needs the owner), error, done. */
+export type NotchCrewMood = 'idle' | 'working' | 'waiting' | 'error' | 'done'
+export interface NotchCrewMember {
+  id: string
+  name: string
+  /** The Bot's Crewmate: shape id (MATE_SHAPES), body color as #rrggbb (MATE_COLORS), and its mood. */
+  shape: MateShape
+  color: string
+  mood: NotchCrewMood
+  state: NotchCrewState
+  phrase: string
+  /** Start of the live run (ms), or of the oldest running worker; null when not running. */
+  startedAt: number | null
+  /** When a done or error run ended (ms); null otherwise. */
+  endedAt: number | null
+  /** Running subagent, shell and CLI tasks of this Bot. */
+  workers: number
+  approvalId: string | null
+  approvals: number
+}
+/** Wire-only since voice was archived: the native notch helper still requires a `voice` object, so the app always sends `{ mode: 'off' }`. */
+export type NotchVoiceMode = 'off' | 'listening' | 'speaking' | 'call' | 'dictating' | 'wake-armed'
+/** Where a voice call is. `ended` holds the notch for a moment after hang-up. */
+export type NotchCallPhase = 'listening' | 'thinking' | 'speaking' | 'ended'
+export interface NotchVoice {
+  mode: NotchVoiceMode; muted?: boolean; /** Mic level 0..1. */ level?: number; /** Live transcript, max 80 chars. */ partial?: string
+  /** Call only, all optional so an older helper still works: the phase, the talking Bot (name, Crewmate shape and #rrggbb color), what it is saying (max 80 chars) and when the call began (ms). */
+  phase?: NotchCallPhase; name?: string; shape?: MateShape; color?: string; caption?: string; startedAt?: number
+}
+/** What the renderer reports (voice and meeting); main adds the crew. Idle everywhere hides the notch. */
+export interface NotchState {
+  voice: NotchVoice
+  meeting: { recording: boolean; transcribing: boolean; startedAt: number | null }
+}
+/** Desktop-only notch pill. Absent stored values use the defaults in the desktop app. */
+export interface NotchPrefs {
+  on: boolean
+  hideFullscreen: boolean
+  fallback: boolean
+  /** Display id from the desktop, or '' for automatic. */
+  display: string
+}
+export interface NotchDisplay { id: string; label: string }
+
 export const SEARCH_ENGINES = [
   { id: 'duckduckgo', label: 'DuckDuckGo', host: 'duckduckgo.com', url: 'https://duckduckgo.com/?q=' },
   { id: 'google', label: 'Google', host: 'www.google.com', url: 'https://www.google.com/search?q=' },
@@ -1655,6 +1701,13 @@ export const SEARCH_ENGINES = [
   { id: 'brave', label: 'Brave Search', host: 'search.brave.com', url: 'https://search.brave.com/search?q=' },
 ] as const
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
+export type NotchCommand =
+  | { op: 'mute' }
+  | { op: 'end' }
+  | { op: 'stop' }
+  | { op: 'openQuickChat' }
+  | { op: 'submit'; text: string }
+  | { op: 'open' }
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
@@ -1879,6 +1932,15 @@ export interface DesktopApi {
     /** Validates the accelerator; it is registered globally and rejected when in use. */
     setQuick(accel: string): Promise<{ ok: boolean; error?: string; shortcut: string }>
     quickEntry: { hide(): Promise<void>; openMain(agentId: string): Promise<void>; resize(height: number): Promise<void> }
+  }
+  /** Menu-bar pill. */
+  notch?: {
+    getSettings(): Promise<NotchPrefs>
+    setSettings(patch: Partial<NotchPrefs>): Promise<NotchPrefs>
+    displays(): Promise<NotchDisplay[]>
+    state(s: NotchState): Promise<void>
+    reply(text: string): Promise<void>
+    onCommand(cb: (c: NotchCommand) => void): () => void
   }
 }
 
@@ -2408,8 +2470,6 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true; /** The owner's steer cut this turn short; the steered message is next, so it is not an end of the queue. */ steered?: true }
     | { kind: 'status'; state: CodeSessionState }
-    /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
-    | { kind: 'queue'; state: 'sent' | 'dropped'; count: number; stopped?: true }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
     | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** Files sent with this message (their bytes live in the session's attachment folder). */ attachments?: CodeAttachmentRef[]; /** The brief a session started or resumed with: not a steer. */ first?: boolean; /** The sender's display name when it is not a Bot of this Mac (an outside agent over MCP: "<client> (outside agent)"). */ name?: string }
   )

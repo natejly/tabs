@@ -98,7 +98,6 @@ export function createWindow(): BrowserWindow {
     ...darwinFrame(process.platform),
     webPreferences: { ...webPreferences(), ...(vibrant && { additionalArguments: ['--boathouse-vibrancy'] }) },
   })
-  if (process.platform !== 'darwin') win.setMenuBarVisibility(false) // Linux/Windows: no File/Edit bar; the app menu (and its accelerators) stays installed
   const sync = () => { win.setBackgroundColor(vibrant ? '#00000000' : windowBg()); if (vibrant) win.setVibrancy(vibrancyMaterial(nativeTheme.shouldUseDarkColors)) } // themeSource follows the app theme (ipc setTheme), so the material follows it too
   nativeTheme.on('updated', sync)
   win.on('closed', () => nativeTheme.off('updated', sync))

@@ -9,7 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { killAllShells, ownerEnv, shellArgv, shellGet, shellKillSession, shellList, shellLive, scriptArgv } from './shell.js'
 import { termRoutes } from './termroutes.js'
 import { shellUpgrades, viewRoutes } from './viewroutes.js'
-import { absolutePath, changedPmFiles, FileRefused, listDir, MAX_ENTRIES, MAX_PREVIEW, projectScripts, readFile, resolveIn, resolvePm, seam, secretReason, writeFile } from './worktreefiles.js'
+import { absolutePath, changedPmFiles, FileRefused, listDir, MAX_ENTRIES, projectScripts, readFile, resolveIn, resolvePm, seam, secretReason } from './worktreefiles.js'
 
 const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'vr-')))
 const outside = path.join(tmp, 'outside'); fs.mkdirSync(outside); fs.writeFileSync(path.join(outside, 'secret.txt'), 'TOP SECRET')
@@ -192,7 +192,7 @@ function app(kind: string | undefined, cwd = wt, halted = false) {
 }
 const B = '/api/claude-code/sessions/s1'
 const call = (a: Hono, method: string, p: string, body?: unknown) => a.request(p, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-const ROUTES: [string, string, unknown?][] = [['GET', '/scripts'], ['GET', '/files'], ['GET', '/file?path=README.md'], ['PUT', '/file', { path: 'README.md', text: 'x', version: '0'.repeat(64) }], ['GET', '/shells'], ['POST', '/shells', {}], ['DELETE', '/shells/x'], ['GET', '/shells/x/term']]
+const ROUTES: [string, string, unknown?][] = [['GET', '/scripts'], ['GET', '/files'], ['GET', '/file?path=README.md'], ['GET', '/shells'], ['POST', '/shells', {}], ['DELETE', '/shells/x'], ['GET', '/shells/x/term']]
 
 test('every route is owner-only: a paired phone, a plain device and no principal all get 403', async () => {
   for (const kind of ['device', 'webhook', 'guest', undefined]) {
@@ -382,84 +382,4 @@ test('owner terminal websocket: a paired device is refused at the upgrade, the o
   flags.halted = true // Stop all while it is open: the socket is closed and typing is dropped
   assert.equal(await closed, 4403)
   shellKill(ctx, sh); srv.close(); fs.rmSync(dataRoot, { recursive: true, force: true })
-})
-
-// ---- editing a file (PUT /file) ----
-const edit = (name: string, text: string) => { fs.writeFileSync(path.join(wt, name), text); return readFile(c, name).version! }
-
-test('save: the version token comes with a whole text file and only then', () => {
-  assert.match(readFile(c, 'src/a.ts').version ?? '', /^[0-9a-f]{64}$/)
-  assert.equal(readFile(c, 'bin.dat').version, undefined, 'binary')
-  assert.equal(readFile(c, 'big.txt').version, undefined, 'cut at the preview cap')
-  fs.writeFileSync(path.join(wt, 'latin1.txt'), Buffer.from([0x63, 0x61, 0x66, 0xe9]))
-  assert.equal(readFile(c, 'latin1.txt').version, undefined, 'not clean UTF-8: a save would re-encode it')
-})
-test('save: writes in place, keeps the mode, and hands back the next version', () => {
-  const v = edit('doc.txt', 'one\n')
-  fs.chmodSync(path.join(wt, 'doc.txt'), 0o755)
-  const ino = fs.statSync(path.join(wt, 'doc.txt')).ino
-  const r = writeFile(c, 'doc.txt', 'two \u00e9\nthree\n', v)
-  assert.equal(fs.readFileSync(path.join(wt, 'doc.txt'), 'utf8'), 'two \u00e9\nthree\n')
-  assert.equal(fs.statSync(path.join(wt, 'doc.txt')).ino, ino)
-  assert.equal(fs.statSync(path.join(wt, 'doc.txt')).mode & 0o777, 0o755)
-  assert.equal(r.version, readFile(c, 'doc.txt').version)
-  assert.equal(writeFile(c, 'doc.txt', 'x', r.version).size, 1, 'shorter text cuts the rest')
-  assert.equal(fs.readFileSync(path.join(wt, 'doc.txt'), 'utf8'), 'x')
-})
-test('save: a file that changed on disk since it was opened is refused (409) and left exactly as the other writer left it', () => {
-  const v = edit('race.txt', 'mine\n')
-  fs.writeFileSync(path.join(wt, 'race.txt'), 'the agent wrote this\n')
-  refused(() => writeFile(c, 'race.txt', 'owner edit\n', v), 409)
-  assert.equal(fs.readFileSync(path.join(wt, 'race.txt'), 'utf8'), 'the agent wrote this\n')
-  refused(() => writeFile(c, 'race.txt', 'x', 'f'.repeat(64)), 409) // a made-up token
-})
-test('save: nothing outside the worktree, no secrets, no .git, no new files, no binary or oversize', () => {
-  const v = '0'.repeat(64)
-  refused(() => writeFile(c, 'link-file', 'x', v), 403)
-  refused(() => writeFile(c, 'link-dir/secret.txt', 'x', v), 403)
-  refused(() => writeFile(c, 'link-git', 'x', v), 403)
-  refused(() => writeFile(c, '.env', 'x', v), 403)
-  refused(() => writeFile(c, '.git/config', 'x', v), 403)
-  refused(() => writeFile(c, '../outside/secret.txt', 'x', v), 400)
-  refused(() => writeFile(c, 'src/new-file.ts', 'x', v), 404)
-  refused(() => writeFile(c, 'src', 'x', v), 400)
-  refused(() => writeFile(c, 'bin.dat', 'x', v), 400)
-  refused(() => writeFile(c, 'big.txt', 'x', v), 413)
-  refused(() => writeFile(c, 'src/a.ts', 'y'.repeat(MAX_PREVIEW + 1), v), 413)
-  refused(() => writeFile(c, 'src/a.ts', 'a\0b', v), 400)
-  assert.equal(fs.readFileSync(path.join(outside, 'secret.txt'), 'utf8'), 'TOP SECRET')
-  assert.equal(fs.readFileSync(path.join(wt, '.env'), 'utf8'), 'KEY=1')
-})
-test('save: a link inside the worktree edits its target; a folder swapped for a link out between resolve and open is refused', () => {
-  const v = edit('target.txt', 'a')
-  fs.symlinkSync('target.txt', path.join(wt, 'link-target'))
-  writeFile(c, 'link-target', 'b', v)
-  assert.equal(fs.readFileSync(path.join(wt, 'target.txt'), 'utf8'), 'b')
-  const d = fs.mkdtempSync(path.join(tmp, 'swapw-'))
-  fs.mkdirSync(path.join(d, 'sub')); fs.writeFileSync(path.join(d, 'sub', 'f.txt'), 'safe')
-  const k = { root: d }
-  const ver = readFile(k, 'sub/f.txt').version!
-  try {
-    seam.beforeOpen = () => { fs.renameSync(path.join(d, 'sub'), path.join(d, 'sub.parked')); fs.symlinkSync(outside, path.join(d, 'sub')); fs.writeFileSync(path.join(outside, 'f.txt'), 'outside') }
-    assert.throws(() => writeFile(k, 'sub/f.txt', 'pwn', ver), (e) => e instanceof FileRefused && (e.status === 403 || e.status === 409))
-  } finally { seam.beforeOpen = undefined; fs.rmSync(path.join(outside, 'f.txt'), { force: true }) }
-  assert.equal(fs.readFileSync(path.join(d, 'sub.parked', 'f.txt'), 'utf8'), 'safe')
-})
-test('save route: owner only, validated, refused while Tabs is stopped, audited, and the answer carries the new version', async () => {
-  const body = (v: string, text = 'saved\n') => ({ path: 'route.txt', text, version: v })
-  const v = edit('route.txt', 'start\n')
-  const { a, ctx } = app('owner')
-  const logs: unknown[][] = []
-  ;(ctx as unknown as { audit: unknown }).audit = { log: (...x: unknown[]) => logs.push(x) }
-  assert.equal((await call(a, 'PUT', `${B}/file`, { path: 'route.txt' })).status, 400)
-  const ok = await call(a, 'PUT', `${B}/file`, body(v))
-  assert.equal(ok.status, 200)
-  const j = (await ok.json()) as { version: string; size: number }
-  assert.equal(fs.readFileSync(path.join(wt, 'route.txt'), 'utf8'), 'saved\n')
-  assert.equal(j.version, readFile(c, 'route.txt').version)
-  assert.equal(logs.length, 1)
-  assert.equal(logs[0]![0], 'code_file_edit')
-  assert.equal((await call(a, 'PUT', `${B}/file`, body(v, 'again'))).status, 409, 'the old token no longer matches')
-  assert.equal((await call(app('owner', wt, true).a, 'PUT', `${B}/file`, body(j.version))).status, 409, 'halted')
-  assert.equal((await call(a, 'PUT', '/api/claude-code/sessions/nope/file', body(j.version))).status, 404)
 })

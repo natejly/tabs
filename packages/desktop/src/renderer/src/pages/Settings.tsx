@@ -128,6 +128,7 @@ export function Settings() {
             <>
             <GetStarted />
             <Appearance save={save} />
+            <Placed title="Menu bar pill" place="notch" />
             <Placed title="Browser" place="browser" setting="general.browser" />
             <AppViewBlock id="boathouse-browser" bare />
             <Sec title="Bots">

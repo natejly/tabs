@@ -3,6 +3,7 @@ import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from './http.js'
 import { TranscriptionError } from './plugins/transcription/errors.js'
 import { openAiFor, openAiTranscriber, resetTranscriberFallback } from './plugins/transcription/transcriber.js'
+import { storeKey } from './providers/keys.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
@@ -21,6 +22,7 @@ afterEach(() => { globalThis.fetch = real; delete process.env.OPENAI_API_KEY })
 
 const mk = (key = true) => {
   const m = makeCtx(new FakeClaude([]))
+  if (key) storeKey(m.ctx, 'openai', KEY)
   const app = createApp(m.ctx, 'tok')
   const auth = { authorization: 'Bearer tok' }
   const audio = { bytes: Buffer.from([1, 2, 3]), mime: 'audio/webm;codecs=opus' }
@@ -36,6 +38,7 @@ test('status: no key needs_connection; env or stored key ready', () => {
     process.env.OPENAI_API_KEY = KEY
     assert.equal(t.ctx.plugins.get('transcription')!.status!(t.ctx).state, 'ready')
     delete process.env.OPENAI_API_KEY
+    storeKey(t.ctx, 'openai', KEY)
     assert.equal(t.ctx.plugins.get('transcription')!.status!(t.ctx).state, 'ready')
   } finally { t.cleanup() }
 })
