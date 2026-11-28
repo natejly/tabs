@@ -159,7 +159,7 @@ export interface CredentialStore {
 // ---- native slots ----
 export interface LocalExec {
   /** For the context line and approval detail: "zsh on macOS". */
-  shell: { id: 'zsh' | 'bash' | 'powershell'; label: string; pathHint: string }
+  shell: { id: 'zsh' | 'sh' | 'bash' | 'powershell'; label: string; pathHint: string }
   exec(cmd: string, o: { cwd?: string; timeoutSec: number; signal: AbortSignal; authorizedBy: AuthorizedBy; machineId?: string; onChunk?: (s: string) => void }): Promise<{ output: string; exitCode: number | string }>
   read(path: string, authorizedBy: AuthorizedBy, o?: { machineId?: string }): Promise<string>
   /** The file's raw bytes (a PDF), through the same daemon `read` frame and its path checks. */
@@ -285,6 +285,14 @@ export class Slots {
     return !!w.client && (!p.platforms || p.platforms.includes(w.client))
   }
 
+  /** Platform of the machine an agent's host tools run on: its box, else the global box, else home (offline ones included, as `available` counts them). */
+  private targetPlatform(agent?: Agent): Platform | undefined {
+    const b = this.ctx.bridge
+    const wanted = agent?.agentBox ?? this.ctx.settings.get().agentBox ?? undefined
+    const m = b.connectedMachine(wanted) ?? (wanted ? b.machines.get(wanted) : undefined) ?? b.machines.list().find((x) => x.home)
+    return m?.platform ?? (m ? 'darwin' : undefined)
+  }
+
   /** Bot override, else Settings.capabilities, else the slot default. Never consults readiness. */
   chosen(slot: SlotId, agent?: Agent): string {
     return agent?.capabilities?.[slot] ?? this.ctx.settings.get().capabilities[slot] ?? this.dynamic[slot]?.(this.ctx) ?? this.defaults[slot]
@@ -299,7 +307,13 @@ export class Slots {
       return f ? { id, pluginId: f.pluginId, p: f.p } : { reason: 'not installed' }
     }
     const av = all.filter((x) => this.available(slot, x.p, w))
-    const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
+    let top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
+    // Several agent-side providers fit the paired machines: the one for the machine this Bot's tools run on wins.
+    if (top.length > 1 && SLOTS[slot].side === 'agent') {
+      const target = this.targetPlatform(w.agent)
+      const mine = target ? top.filter((x) => x.p.platforms?.includes(target)) : []
+      if (mine.length) top = mine
+    }
     if (!top.length) return { reason: notHere(slot) }
     if (top.length > 1) return { reason: `Choose one in ${SETTINGS_PATHS.engines}` }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
