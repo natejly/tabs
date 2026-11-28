@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { deviceKindLabel, pairGate, pairLink, portOf } from './devices'
+import { deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -41,6 +41,7 @@ export function DevicesPage() {
                   </span>
                 )}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
+                {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? 'Acts as you: can change settings, secrets and skills' : 'Chat and reading; settings, secrets and installs stay on the home computer'}>{grantLabel(d.grant)}</span>}
                 {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
                 {devMode && d.canRunAgents && d.online && !isBox && (
                   <Button onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))} size="sm">Set as agent box</Button>
@@ -150,7 +151,7 @@ export function PairWithHome() {
     setBusy(true); setMsg(null)
     try {
       const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Tabs to switch to ${url.trim()}.` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
+      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(url.trim()), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
