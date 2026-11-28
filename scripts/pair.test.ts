@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { Fail, grantText, mint, parseArgs, tailscaleIp, type Deps, type Opts } from './pair.js'
+
+const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
+const TOKEN = 't'.repeat(64)
+
+test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
+  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, port: 4000, dataRoot: '/data/x' })
+  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--label', ' Nate Mac ', '--port', '4100'], ENV), { owner: true, secrets: true, label: 'Nate Mac', port: 4100, dataRoot: '/data/x' })
+  assert.equal((parseArgs([], { ...ENV, PORT: '4321' }) as Opts).port, 4321)
+  for (const bad of [['--root'], ['--label'], ['--label', '--owner'], ['--port', 'x'], ['--port', '70000'], ['--label', ' ']]) assert.ok('error' in (parseArgs(bad, ENV) as object), bad.join(' '))
+})
+
+test('grantText: says in plain words what the code grants', () => {
+  assert.match(grantText({ owner: true, secrets: false }), /^Full control of this server/)
+  assert.doesNotMatch(grantText({ owner: true, secrets: false }), /secrets/)
+  assert.match(grantText({ owner: true, secrets: true }), /can use saved secrets/)
+  assert.match(grantText({ owner: false, secrets: false }), /^Limited access/)
+})
+
+test('tailscaleIp: missing, not up and garbage output each exit with what to do; a good address passes', () => {
+  const enoent = () => { throw Object.assign(new Error('x'), { code: 'ENOENT' }) }
+  assert.throws(() => tailscaleIp(enoent), (e) => e instanceof Fail && /not installed/.test(e.message))
+  assert.throws(() => tailscaleIp(() => { throw new Error('exit 1') }), (e) => e instanceof Fail && /sudo tailscale up/.test(e.message))
+  assert.throws(() => tailscaleIp(() => '\n'), Fail)
+  assert.throws(() => tailscaleIp(() => '192.168.1.5\n'), Fail) // not a tailnet address
+  assert.equal(tailscaleIp(() => '100.101.102.103\n'), '100.101.102.103')
+})
+
+/** A fake server: records calls, answers like the real routes. */
+function fake(o: { bound?: string; restart?: boolean; status?: number } = {}) {
+  const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
+  let bound = o.bound
+  const f = (async (url: string, init: RequestInit) => {
+    const u = new URL(url)
+    const body = init.body ? JSON.parse(init.body as string) : undefined
+    calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
+    const json = (v: unknown, status = o.status ?? 200) => new Response(JSON.stringify(v), { status })
+    if (u.pathname === '/api/bind' && init.method === 'GET') return json({ hosts: ['127.0.0.1'], ...(bound ? { tailnetIp: bound } : {}) })
+    if (u.pathname === '/api/bind') { bound = body.host; return json({ hosts: ['127.0.0.1', bound], tailnetIp: bound, ...(o.restart ? { restartRequired: true } : {}) }) }
+    return json({ code: '123456', url: body.url, expiresAt: 1_000_000 + 300_000, grant: body.grant, secrets: body.secrets })
+  }) as unknown as typeof fetch
+  const deps = (ts: () => string): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000 })
+  return { calls, deps }
+}
+const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, port: 4000, dataRoot: '/data/x', ...x })
+
+test('mint: sets the bind when none is set, mints with the chosen grant, prints address, code, grant and expiry', async () => {
+  const s = fake()
+  const lines = await mint(opts({ owner: true, secrets: true, label: 'Mac' }), s.deps(() => '100.64.1.2'))
+  assert.deepEqual(s.calls.map((c) => `${c.method} ${c.path}`), ['GET /api/bind', 'PUT /api/bind', 'POST /api/devices/pair/start'])
+  assert.deepEqual(s.calls[1]!.body, { host: '100.64.1.2' })
+  assert.deepEqual(s.calls[2]!.body, { url: 'http://100.64.1.2:4000', grant: 'owner', secrets: true, label: 'Mac' })
+  const out = lines.join('\n')
+  assert.match(out, /Address:\s+http:\/\/100\.64\.1\.2:4000/)
+  assert.match(out, /Code:\s+123456/)
+  assert.match(out, /Full control of this server.*can use saved secrets/)
+  assert.match(out, /expires in 5 minutes/)
+  assert.ok(!out.includes(TOKEN)) // the token is only ever sent, never printed
+})
+
+test('mint: talks only to loopback, sends the owner token, defaults to a limited code, skips tailscale when a bind is already set', async () => {
+  const s = fake({ bound: '100.100.0.7' })
+  const lines = await mint(opts({ port: 4100 }), s.deps(() => { throw new Error('tailscale must not be called') }))
+  assert.deepEqual(s.calls.map((c) => c.method + c.path), ['GET/api/bind', 'POST/api/devices/pair/start'])
+  for (const c of s.calls) { assert.ok(c.url.startsWith('http://127.0.0.1:4100/')); assert.equal(c.auth, `Bearer ${TOKEN}`) }
+  assert.deepEqual(s.calls[1]!.body, { url: 'http://100.100.0.7:4100', grant: 'device', secrets: false })
+  assert.match(lines.join('\n'), /Limited access/)
+})
+
+test('mint: tailscale missing or down exits non-zero with what to do, and mints nothing', async () => {
+  const s = fake()
+  const down = () => { throw new Fail('Tailscale is installed but not connected. Run "sudo tailscale up", then run pnpm pair again.') }
+  await assert.rejects(mint(opts(), s.deps(down)), /sudo tailscale up/)
+  assert.deepEqual(s.calls.map((c) => c.path), ['/api/bind']) // only the read; no PUT, no pair/start
+  const e = await mint(opts(), fake().deps(() => tailscaleIp(() => { throw Object.assign(new Error('x'), { code: 'ENOENT' }) }))).catch((x) => x)
+  assert.ok(e instanceof Fail && /not installed/.test(e.message))
+})
+
+test('mint: a saved but not yet live bind, a refused token and an unreachable server are named, not mistaken for success', async () => {
+  const r = fake({ restart: true })
+  await assert.rejects(mint(opts(), r.deps(() => '100.64.1.2')), /Restart the server/)
+  assert.ok(!r.calls.some((c) => c.path === '/api/devices/pair/start'))
+  await assert.rejects(mint(opts(), fake({ status: 401 }).deps(() => '100.64.1.2')), (e: Error) => /refused the owner token/.test(e.message) && !e.message.includes(TOKEN))
+  const dead: Deps = { fetch: (async () => { throw new TypeError('fetch failed') }) as never, tailscaleIp: () => '100.64.1.2', readToken: () => TOKEN, now: () => 0 }
+  await assert.rejects(mint(opts({ port: 4999 }), dead), /Can't reach the server on 127\.0\.0\.1:4999/)
+})

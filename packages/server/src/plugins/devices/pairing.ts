@@ -6,23 +6,24 @@ const LIMIT = 10 // attempts per IP per minute
 
 export type Grant = 'device' | 'owner'
 export interface Pending { code: string; url: string; expiresAt: number; grant: Grant; secrets: boolean }
+interface Minted { grant: Grant; secrets: boolean; label?: string }
 
 /** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
 export class Pairing {
-  private cur?: Pending & { wrong: number }
+  private cur?: Pending & { wrong: number; label?: string }
   private hits = new Map<string, number[]>()
   constructor(private now: () => number = Date.now) {}
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
-  start(url: string, grant: Grant = 'device', secrets = false): Pending {
+  start(url: string, grant: Grant = 'device', secrets = false, label?: string): Pending {
     const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
-    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, wrong: 0 }
+    this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), wrong: 0 }
     return { code, url, expiresAt: this.cur.expiresAt, grant, secrets }
   }
 
   /** The live code's grant. Call after `check` said ok and before `complete` burns it. */
-  minted(): { grant: Grant; secrets: boolean } | undefined {
-    return this.cur && { grant: this.cur.grant, secrets: this.cur.secrets }
+  minted(): Minted | undefined {
+    return this.cur && { grant: this.cur.grant, secrets: this.cur.secrets, ...(this.cur.label ? { label: this.cur.label } : {}) }
   }
 
   /** Burns the code on success and after 3 wrong guesses. */

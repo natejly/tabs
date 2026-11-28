@@ -940,7 +940,7 @@ export interface Device { id: string; label: string; platform: Platform; kind: D
 /** What a pairing code grants, fixed when it is minted: `device` is the limited device token; `owner` makes the redeemed device act as the owner (still its own revocable, expiring token). */
 export type PairGrant = 'device' | 'owner'
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean }
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
