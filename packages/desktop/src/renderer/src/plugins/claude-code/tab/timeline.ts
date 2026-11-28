@@ -336,8 +336,16 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   const live = o.live ? liveTail(seg) : undefined
   if (live) { out.push(...groupEntries(live.head), live.item) }
   else out.push(...groupEntries(seg))
-  if (tailApproval) out.push(tailApproval)
-  return out
+  const ordered = agentsLast(out)
+  if (tailApproval) ordered.push(tailApproval)
+  return ordered
+}
+
+const working = (it: Item): boolean => (it.kind === 'work' && it.w.tone === 'agent' && it.w.status === 'running') || (it.kind === 'agents' && it.active)
+/** A subagent that is still running keeps its card at the foot of the transcript, below the rows that came after it; once it finishes it is no longer moved, so it settles where it started. Stable otherwise: the order of everything else is untouched. */
+export function agentsLast(items: Item[]): Item[] {
+  const run = items.filter(working)
+  return run.length && run.length < items.length ? [...items.filter((i) => !working(i)), ...run] : [...items]
 }
 
 const sameLabel = (a: unknown, b: string | undefined): boolean => typeof a === 'string' && !!b && a.replace(/\s+/g, ' ').trim().slice(0, 40) === b
