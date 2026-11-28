@@ -146,7 +146,6 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.accounts.codex', 'Codex accounts', 'models', { kw: ['work', 'personal', 'login', 'account', 'codex', 'profile'] }),
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
-  e('models.custom-providers', 'Add another provider', 'models', { cond: true, kw: ['openai compatible', 'openrouter', 'groq', 'together', 'base url', 'address', 'custom endpoint', 'lm studio', 'ollama'], was: ['Add provider'] }),
   e('models.providers', 'Connect', 'models', { kw: ['api key', 'anthropic', 'openai', 'fireworks', 'providers'], was: ['Providers'] }),
   e('models.local-backend', 'Models on this Mac', 'advanced/engines', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend'] }),
 
@@ -242,6 +241,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Check-in options', was: ['check-in options', 'checkin schema'], where: 'Removed: each Bot has its own check-in settings' },
   { label: 'Memory conflicts', was: ['conflicts', 'contradiction', 'superseded'], where: 'Removed' },
   { label: 'Needs attention', was: ['errors', 'failed', 'problems', 'health'], where: 'Removed from General: errors are under Dev mode, Server and logs' },
+  { label: 'Add another provider (custom OpenAI-compatible endpoint with an API key)', was: ['custom provider', 'openai compatible', 'openrouter', 'groq', 'together', 'base url', 'custom endpoint', 'lm studio', 'api key'], where: 'Removed: pasted API keys were cut; chat runs on the Claude plan, ChatGPT sign-in or a local model' },
   { label: 'OpenCode, Cursor and Other agents (coding engines), OpenCode models for Bots', was: ['opencode', 'cursor', 'acp', 'gemini', 'kiro', 'grok', 'agent client protocol', 'other agent', 'other agents', 'cursor accounts', 'use opencode models'], where: 'Removed: coding sessions run on Claude Code or Codex' },
   { label: 'Bot picker on Memory', was: ['memory bot'], where: 'Memory is on each Bot' },
 ]
