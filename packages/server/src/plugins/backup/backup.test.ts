@@ -8,7 +8,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { disk } from '../../uploads/blobs.js'
 import { GB } from '../../uploads/limits.js'
-import { keychain, seal, type KeyStore } from './crypto.js'
+import { keychain, sealedKeys, seal, type KeyStore } from './crypto.js'
 import { openRepo, prune, quarantine, REPO_DIR, readSnapshot, restore, snapshots } from './engine.js'
 import { deps, sweepStaleTmp, tick } from './index.js'
 
@@ -439,4 +439,95 @@ test('stale backup-tmp-* folders are swept, other folders kept', () => {
     assert.equal(fs.existsSync(stale), false)
     assert.equal(fs.existsSync(path.join(s.root, 'files')), true)
   } finally { s.cleanup() }
+})
+
+/** setup() on a pretend Linux box: no keychain, the platform's own key store (sealed credential store). */
+function linuxSetup() {
+  const s = setup()
+  delete deps.keys
+  deps.platform = 'linux'
+  const local = path.join(s.home, '.local', 'share', 'boathouse-backups', REPO_DIR)
+  const done = s.cleanup
+  return Object.assign(s, { linuxLocal: local, cleanup: () => { deps.platform = process.platform; done() } }) // assign, not spread: `mid` is a getter
+}
+
+test('Linux: passphrase backup runs unattended from the sealed key store, and a new machine restores with only the passphrase', async () => {
+  const s = linuxSetup()
+  const b = makeCtx(new FakeClaude([]))
+  try {
+    assert.equal((await s.call('GET', '')).json.config.mode, 'passphrase') // default off macOS
+    assert.equal((await s.enable({ mode: 'keychain' })).status, 400) // a random key kept only on this box would be lost with it
+    assert.equal((await s.enable({ mode: 'passphrase' })).status, 400) // needs a passphrase
+    assert.equal((await s.enable({ mode: 'passphrase', passphrase: 'a linux box passphrase' })).status, 200)
+    assert.equal((await s.call('POST', '/run', { passphrase: 'a linux box passphrase' })).json.lastRuns.local.status, 'ok')
+    assert.ok(fs.existsSync(path.join(s.linuxLocal, s.mid, 'repo.json')), 'local target lives under ~/.local/share, not ~/Library')
+    // Unattended run (the scheduler passes no passphrase): the cached key opens the repo.
+    const again = await s.call('POST', '/run', {})
+    assert.equal(again.json.lastRuns.local.status, 'ok', JSON.stringify(again.json))
+    // The cache is a sealed credential, never plain: no hex key, no passphrase, in any file under credentials/.
+    const cred = path.join(s.root, 'credentials', `backup-key-${s.mid}.passphrase`)
+    const raw = fs.readFileSync(cred, 'utf8')
+    assert.ok(raw.startsWith('v1:'))
+    assert.equal((fs.statSync(cred).mode & 0o777), 0o600)
+    assert.ok(!raw.includes('linux box passphrase'))
+    const hex = (await sealedKeys(s.root).get(`${s.mid}.passphrase`))!.toString('hex')
+    assert.ok(!raw.includes(hex))
+
+    // Another machine: its own data root, secrets.key and (empty) key store. Only the repo folder and the passphrase come across.
+    const snap = (await s.call('GET', '/snapshots?target=local')).json[0]
+    const bHome = path.join(s.tmp, 'home-b')
+    fs.cpSync(s.linuxLocal, path.join(bHome, '.local', 'share', 'boathouse-backups', REPO_DIR), { recursive: true })
+    deps.home = bHome
+    const app = createApp(b.ctx, 'tok')
+    const call2 = async (method: string, p: string, body?: object) => {
+      const r = await app.request(`/api/apps/backup${p}`, { method, headers: auth, ...(body ? { body: JSON.stringify(body) } : {}) })
+      return { status: r.status, json: (await r.json().catch(() => ({}))) as any }
+    }
+    const req = { target: 'local', snapshot: snap.id, repo: s.mid, dest: path.join(s.tmp, 'on-b') }
+    assert.equal((await call2('POST', '/restore', req)).status, 400) // nothing cached there, no passphrase
+    assert.equal((await call2('POST', '/restore', { ...req, passphrase: 'wrong wrong wrong' })).status, 400)
+    const ok = await call2('POST', '/restore', { ...req, passphrase: 'a linux box passphrase' })
+    assert.equal(ok.status, 200, JSON.stringify(ok.json))
+    assert.equal(fs.readFileSync(path.join(req.dest, 'files', 'f0.txt'), 'utf8'), `file 0 ${MARKER}`)
+    assert.equal(fs.existsSync(path.join(b.root, 'credentials')), false) // a foreign repo's key is not cached
+  } finally { b.cleanup(); s.cleanup() }
+})
+
+test('Linux: a config copied from a Mac gets the passphrase mode and a Linux backup folder', async () => {
+  const s = linuxSetup()
+  try {
+    s.ctx.store('backup_config').put({ id: 'main', repoId: 'abc123', enabled: false, mode: 'keychain', intervalHours: 24, keep: 14, targets: { local: { path: '/Users/nate/Library/Application Support/Boathouse Backups' } } })
+    const v = (await s.call('GET', '')).json.config
+    assert.equal(v.mode, 'passphrase')
+    assert.equal(v.targets.local.path, path.join(s.home, '.local', 'share', 'boathouse-backups'))
+  } finally { s.cleanup() }
+})
+
+test('sealedKeys: round trip, unknown account is undefined, and a replaced secrets.key rejects instead of reading as "no key"', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sealed-keys-'))
+  try {
+    const keys = sealedKeys(root)
+    assert.equal(await keys.get('acct.passphrase'), undefined)
+    const k = Buffer.alloc(32, 7)
+    await keys.set('acct.passphrase', k)
+    assert.deepEqual(await sealedKeys(root).get('acct.passphrase'), k)
+    await assert.rejects(keys.set('../escape', k), /Invalid credential name/)
+    fs.writeFileSync(path.join(root, 'secrets.key'), Buffer.alloc(32, 9))
+    await assert.rejects(keys.get('acct.passphrase'), /Could not read the saved backup key/)
+  } finally { fs.rmSync(root, { recursive: true, force: true }) }
+})
+
+test('a missing `security` binary rejects with a plain message and never an unhandled stream error', async () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'no-security-'))
+  const oldPath = process.env.PATH
+  const crashed: Error[] = []
+  const onErr = (e: Error) => crashed.push(e)
+  process.on('uncaughtException', onErr)
+  try {
+    process.env.PATH = empty
+    await assert.rejects(keychain.set('acct', Buffer.alloc(32, 1)), /no macOS "security" tool/)
+    await assert.rejects(keychain.get('acct'), /no macOS "security" tool/)
+    await new Promise((r) => setTimeout(r, 50)) // a stdin 'error' would arrive on a later tick
+    assert.deepEqual(crashed, [])
+  } finally { process.off('uncaughtException', onErr); process.env.PATH = oldPath; fs.rmSync(empty, { recursive: true, force: true }) }
 })
