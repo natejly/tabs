@@ -3,7 +3,7 @@ import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, OpenCodeStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { BotLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -493,10 +493,8 @@ export const api = {
   claudeSigninOpen: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/open'),
   claudeSigninCode: (code: string) => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/code', { code }),
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
-  opencodeStatus: (fresh = false) => req<OpenCodeStatus>('GET', `/api/opencode/status${fresh ? '?fresh=1' : ''}`),
-  setOpenCodeBotModels: (enabled: boolean) => req<OpenCodeStatus>('PUT', '/api/opencode/bot-models', { enabled }),
-  setCodingEngine: (engine: CodeEngineId) => req<OpenCodeStatus>('PUT', '/api/opencode/default-engine', { engine }),
-  clearOpenCodeApprovals: () => req<{ cleared: number; status: OpenCodeStatus }>('POST', '/api/opencode/clear-saved-approvals'),
+  defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
+  setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),

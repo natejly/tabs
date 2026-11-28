@@ -51,9 +51,6 @@ t('Claude: effort alone does not call setModel; a session that is not running ta
   assert.equal(x.get(id).model, 'claude-haiku-4-5')
 })
 
-t('an engine that cannot switch says so and changes nothing; an empty request is refused', [], async (x) => {
-  const rec = newRec('a', '/', { engine: 'opencode', model: 'm1' })
-  await assert.rejects(() => switchModel(x.ctx, rec, { model: 'm2' }), /cannot switch its model mid-session/)
-  assert.equal(rec.model, 'm1')
+t('an empty request is refused', [], async (x) => {
   await assert.rejects(() => switchModel(x.ctx, newRec('a', '/'), {}), /Pick a model or an effort/)
 })

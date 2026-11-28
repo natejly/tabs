@@ -20,7 +20,7 @@ import { create, stop } from './runner.js'
 import { config, DEFAULT_CONFIG, saveConfig, sessions } from './store.js'
 
 /** A registered engine with a scripted status: no test spawns the owner's own CLIs. */
-const stubEngine = (id: 'codex' | 'cursor' | 'opencode' | 'acp', enforcesAsk: boolean, status: () => Promise<EngineStatus>) => registerEngine({
+const stubEngine = (id: 'codex', enforcesAsk: boolean, status: () => Promise<EngineStatus>) => registerEngine({
   id, enforcesAsk, hint: 'h', admit: () => {}, isProcess: () => false, status,
   query: (_c, _r, o) => (seen.push(o.options.model), new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery()) as never,
 })
@@ -38,7 +38,7 @@ async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof 
   g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
   const fake = installFake([[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
   // The real engine plugins register status probes that would run the owner's own CLIs: replace every one so no test spawns one.
-  for (const id of ['codex', 'cursor', 'opencode', 'acp'] as const) stubEngine(id, true, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
+  for (const id of ['codex'] as const) stubEngine(id, true, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
   setClaudeCliState(async () => false)
   const orig = mem.level
   mem.level = () => 50
@@ -119,25 +119,25 @@ test('current checkout runs in the repo itself, and several sessions may share i
 
 test('engine readiness: a not-ready engine is not offered; an engine that decides takes no mode', opts, () => world(async (w) => {
   seen.length = 0
-  stubEngine('opencode', true, async () => ({ ready: true, models: [{ id: 'a/b', label: 'A B', isDefault: true }] }))
-  stubEngine('cursor', false, async () => ({ ready: false, hint: 'Sign in to Cursor in Settings.', models: [{ id: 'm', label: 'M' }] }))
-  const v = await engineViews(w.ctx)
-  const by = Object.fromEntries(v.map((e) => [e.id, e]))
+  stubEngine('codex', false, async () => ({ ready: false, hint: 'Sign in to Codex.', models: [{ id: 'm', label: 'M' }] }))
+  let by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e]))
   assert.equal(by['claude-code']!.ready, true)
   assert.deepEqual(by['claude-code']!.models.map((m) => m.id), ['default', 'opus', 'sonnet', 'haiku'])
-  assert.equal(by['opencode']!.ready, true); assert.equal(by['opencode']!.decides, false)
-  assert.equal(by['cursor']!.ready, false); assert.deepEqual(by['cursor']!.models, []); assert.equal(by['cursor']!.preview, true); assert.equal(by['cursor']!.decides, true)
-  assert.equal(by['codex']!.ready, false) // never registered here
-  assert.equal((await w.post(w.as('owner'), body({ engine: 'cursor' }))).status, 409)
-  const ok = await w.post(w.as('owner'), body({ engine: 'opencode', model: 'a/b', mode: 'act' }))
+  assert.equal(by['codex']!.ready, false); assert.deepEqual(by['codex']!.models, []); assert.equal(by['codex']!.decides, true)
+  assert.equal((await w.post(w.as('owner'), body({ engine: 'codex' }))).status, 409)
+  stubEngine('codex', true, async () => ({ ready: true, models: [{ id: 'a/b', label: 'A B', isDefault: true }] }))
+  by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e]))
+  assert.equal(by['codex']!.ready, true); assert.equal(by['codex']!.decides, false)
+  const ok = await w.post(w.as('owner'), body({ engine: 'codex', model: 'a/b', mode: 'act' }))
   assert.equal(ok.status, 200)
   const s = sessions(w.ctx).get(((await ok.json()) as { id: string }).id)!
-  assert.equal(s.engine, 'opencode'); assert.deepEqual(seen, ['a/b']); assert.equal(modeLevel(s), 'high')
-  stubEngine('cursor', false, async () => ({ ready: true, models: [] }))
-  const dec = await w.post(w.as('owner'), body({ engine: 'cursor', mode: 'act', workspace: 'new' }))
+  assert.equal(s.engine, 'codex'); assert.deepEqual(seen, ['a/b']); assert.equal(modeLevel(s), 'high')
+  stubEngine('codex', false, async () => ({ ready: true, models: [] }))
+  const dec = await w.post(w.as('owner'), body({ engine: 'codex', mode: 'act', workspace: 'new' }))
   assert.equal(dec.status, 200)
   assert.equal(modeLevel(sessions(w.ctx).get(((await dec.json()) as { id: string }).id)!), undefined) // the agent decides: a mode would promise what Tabs cannot enforce
-  assert.equal((await w.post(w.as('owner'), body({ engine: 'opencode', model: 'z/z' }))).status, 400)
+  stubEngine('codex', true, async () => ({ ready: true, models: [{ id: 'a/b', label: 'A B', isDefault: true }] }))
+  assert.equal((await w.post(w.as('owner'), body({ engine: 'codex', model: 'z/z' }))).status, 400)
 }))
 
 test('With: <Bot> adds that Bot at start with no card; an unknown Bot is refused', opts, () => world(async (w) => {
@@ -163,15 +163,15 @@ test('a start with no workspace runs in the repo checkout: no worktree is made u
 test('default workspace per engine: Claude Code (SDK) the checkout, an engine that cannot EnterWorktree a new worktree, an explicit workspace always wins', opts, () => world(async (w) => {
   const ready = async () => ({ ready: true, models: [{ id: 'm', label: 'M', isDefault: true }] })
   stubEngine('codex', true, ready) // no makesOwnWorktree: Boathouse makes the worktree
-  registerEngine({ id: 'opencode', enforcesAsk: true, hint: 'h', admit: () => {}, isProcess: () => false, status: ready, makesOwnWorktree: true, query: (_c, _r, o) => new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery() as never })
   const by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e.defaultWorkspace]))
-  assert.deepEqual([by['claude-code'], by['codex'], by['opencode']], ['current', 'new', 'current'])
+  assert.deepEqual([by['claude-code'], by['codex']], ['current', 'new'])
   const start = async (b: Record<string, unknown>) => sessions(w.ctx).get(((await (await w.post(w.as('owner'), body(b))).json()) as { id: string }).id)!
   const cx = await start({ engine: 'codex' })
   assert.ok(cx.madeWt && cx.madeWt === cx.cwd && cx.cwd !== w.repo, 'codex gets a Tabs-made worktree')
   const cxHere = await start({ engine: 'codex', workspace: 'current' })
   assert.equal(cxHere.cwd, w.repo); assert.equal(cxHere.madeWt, '')
-  assert.equal((await start({ engine: 'opencode' })).cwd, w.repo) // an engine that makes its own worktree starts in the checkout
+  registerEngine({ id: 'codex', enforcesAsk: true, hint: 'h', admit: () => {}, isProcess: () => false, status: ready, makesOwnWorktree: true, query: (_c, _r, o) => new FakeQuery(o.prompt, o.options, [init('sdk-x'), { wait: new Gate().promise }]).asQuery() as never })
+  assert.equal((await start({ engine: 'codex' })).cwd, w.repo) // an engine that makes its own worktree starts in the checkout
   const cc = await start({ workspace: 'new' })
   assert.ok(cc.madeWt && cc.cwd !== w.repo)
 }))

@@ -29,7 +29,7 @@ test('PUT validates then stores encrypted; GET shows last4 only; DELETE removes'
     assert.deepEqual(info.models.map((m: any) => m.id), ['openai:gpt-5', 'openai:gpt-5-mini'])
     assert.ok(calls.every((c) => c.startsWith('https://api.openai.com/')))
     const list = (await (await app.request('/api/providers', { headers: auth })).json()) as any[]
-    assert.deepEqual(list.map((p) => [p.id, p.connected]), [['anthropic', false], ['openai', true], ['fireworks', false], ['local', false], ['claude-cli', false], ['opencode', false]])
+    assert.deepEqual(list.map((p) => [p.id, p.connected]), [['anthropic', false], ['openai', true], ['fireworks', false], ['local', false], ['claude-cli', false]])
     assert.ok(!JSON.stringify(list).includes('sk-secret'))
     const raw = JSON.stringify(ctx.db.prepare('SELECT data FROM provider_keys').all())
     assert.ok(!raw.includes('sk-secret'), 'stored encrypted')

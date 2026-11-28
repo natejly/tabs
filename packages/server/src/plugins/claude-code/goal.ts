@@ -7,7 +7,7 @@ export const cleanGoal = (t: string): string => t.replace(/[\u0000-\u001f\u007fÂ
 /** A Bot's prompt is words. A leading `/command` (`/goal`, `/compact`) would act on the engine itself, which only the owner may do from the tab; `/etc/hosts` is a path, not a command. */
 export const commandRefusal = (text: string): string | undefined => (/^\s*\/[a-z][\w-]*(\s|$)/i.test(text) ? 'a message to a coding session is plain words, not a / command. Say what you want in a sentence; only the owner sets a goal.' : undefined)
 
-/** A goal the engine does not hold itself (OpenCode, Cursor, other agents) rides the front of every turn's first message, so a long session cannot forget it. */
+/** A goal the engine does not hold itself (any engine without a native goal) rides the front of every turn's first message, so a long session cannot forget it. */
 export const pinnedGoal = (s: Pick<Rec, 'goal'>, text: string): string =>
   s.goal && !s.goal.native ? `[Session goal, set by the owner: ${cleanGoal(s.goal.text)}. Keep working toward it; say when it is met.]\n\n${text}` : text
 

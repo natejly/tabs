@@ -73,8 +73,7 @@ export const OPENAI_CHEAP = 'openai:gpt-6.1-terra'
 export const FIREWORKS_LOW = 'fireworks:accounts/fireworks/models/glm-5p3-flash'
 
 /** Per-provider model tiers: medium = main chat, low = background work (reviewer, summaries, activity line, notes, fast voice turns). */
-/** OpenCode has no fixed tiers: its model list is the owner's own, so a Bot on one stays on it (see tierModel). */
-const TIERS: Record<Exclude<ProviderId, 'opencode'>, { medium: string; low: string }> = {
+const TIERS: Record<ProviderId, { medium: string; low: string }> = {
   anthropic: { medium: DEFAULT_MODEL, low: 'anthropic:claude-sonnet-5-5' },
   openai: { medium: OPENAI_DEFAULT, low: OPENAI_CHEAP },
   fireworks: { medium: 'fireworks:accounts/fireworks/models/glm-5p3', low: FIREWORKS_LOW },
@@ -84,7 +83,7 @@ const TIERS: Record<Exclude<ProviderId, 'opencode'>, { medium: string; low: stri
 /** Providers whose `prewarm` does something (a warm prompt cache, or a pre-spawned CLI process). */
 export const warmable = (p: AnyProviderId): boolean => p === 'anthropic' || p === 'claude-cli'
 /** A custom provider has no known tiers: its own models stay on themselves (no cheaper sibling to guess). */
-export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) && provider !== 'opencode' ? TIERS[provider][tier] : own)
+export const tierModel = (provider: AnyProviderId, tier: 'medium' | 'low', own = ''): string => (isBuiltin(provider) ? TIERS[provider][tier] : own)
 /** Fireworks ids drop `accounts/<org>/(models|routers)/` for labels and the price table. */
 const fwShort = (id: string) => id.replace(/^accounts\/[^/]+\/(?:models|routers)\//, '')
 /** Fireworks serverless, USD per 1M (fireworks.ai/pricing + two aggregators, checked 2026-11-09). Exact ids only: a new model stays unpriced until added. No cache-write charge, so cw = 1. */
@@ -109,7 +108,7 @@ export function priceOf(model: string): Price | undefined {
   const base = tablePrice(model)
   const o = overrideOf(model)
   const p = splitModel(model).provider
-  const l = isBuiltin(p) && p !== 'opencode' ? undefined : listedModel(model) // custom endpoints, and the OpenCode catalog, may publish prices in their model list
+  const l = isBuiltin(p) ? undefined : listedModel(model) // custom endpoints, may publish prices in their model list
   const [i, out] = [o?.priceIn ?? l?.priceIn, o?.priceOut ?? l?.priceOut]
   if (i === undefined && out === undefined) return base
   return { in: i ?? base?.in ?? 0, out: out ?? base?.out ?? 0, cr: base?.cr ?? 1, cw: base?.cw ?? 1 }
