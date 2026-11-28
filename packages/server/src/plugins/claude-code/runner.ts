@@ -12,7 +12,6 @@ import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
@@ -244,7 +243,7 @@ export function assertSafe(o: Options): void {
   if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
 }
-/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
   const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
@@ -252,14 +251,8 @@ export function ttyEnv(e: Record<string, string | undefined>): Record<string, st
   return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
 }
 
-export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
-  const e = childEnv() // the session's shell must not inherit Tabs's credentials
-  if (auth === 'apiKey') {
-    const k = resolveKey(ctx, 'anthropic')
-    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
-    e.ANTHROPIC_API_KEY = k.key
-  }
-  return e
+export function buildEnv(_ctx: Ctx, _auth?: CodeConfig['auth']): Record<string, string | undefined> {
+  return childEnv() // the session's shell must not inherit Tabs's credentials; the CLI login is the only auth
 }
 
 // ---- labels ----

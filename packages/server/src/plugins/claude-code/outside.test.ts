@@ -11,7 +11,6 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { done, Gate, init, installFake, say, type Step } from './fakesdk.js'
@@ -40,7 +39,6 @@ function t(name: string, fn: (x: X) => Promise<void>, scripts: () => Step[][] = 
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }, { id: 'r2', label: 'Other', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(scripts())
     const orig = mem.level
     mem.level = () => 50

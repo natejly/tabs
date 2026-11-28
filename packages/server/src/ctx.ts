@@ -12,7 +12,6 @@ import { wireBudgetAlerts } from './budget.js'
 import { Inbox } from './inbox.js'
 import { Loop } from './loop.js'
 import { Outputs } from './outputs.js'
-import { resolveKey } from './providers/keys.js'
 import { BUILTIN, SLOT_DEFAULTS, SLOT_DYNAMIC } from './plugins/builtin.js'
 import { checkDeclarations, Plugins } from './plugins/registry.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -121,7 +120,6 @@ export function createCtx(o: { claude: ClaudeClient; cfg?: Config; plugins?: Plu
   tx.cardOf = (pluginId, type, data, state) => ctx.plugins.get(pluginId)?.cards?.[type]?.model(data, state)
   for (const m of o.plugins ?? []) ctx.plugins.register(m)
   settings.registerPluginSchemas(ctx.plugins.list()) // before any plugin migrate
-  settings.keyed = (p) => !!resolveKey(ctx, p)
   settings.onChange = (s) => ctx.hub.publish('settings', s)
   ctx.slots = new Slots(ctx, { ...SLOT_DEFAULTS, ...o.slotDefaults }, Object.fromEntries(Object.entries(SLOT_DYNAMIC).filter(([k]) => !o.slotDefaults?.[k as SlotId])))
   ctx.skills = new Skills(db, cfg.dataRoot, () => ctx.cfg.claudeSkillsDir)

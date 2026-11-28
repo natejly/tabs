@@ -4,7 +4,6 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { TranscriptionError } from './errors.js'
 import { markVerified } from '../../download.js'
@@ -142,7 +141,6 @@ test('routes: GET /api/transcription shape; PUT model rejects unknown ids; insta
 test('owner never chose + OpenAI key: transcription defaults to OpenAI; an explicit local choice does not', async () => {
   const { ctx, cleanup } = mk(false)
   try {
-    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     const app = createApp(ctx, 'tok')
     const h = { authorization: 'Bearer tok' }
     const j = (await (await app.request('/api/transcription', { headers: h })).json()) as { transcriber: unknown }
@@ -212,7 +210,6 @@ test('no OpenAI key: unchosen transcriber resolves to local whisper once ready; 
     const app = createApp(b.ctx, 'tok')
     const j = (await (await app.request('/api/transcription', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string }}
     assert.equal(j.transcriber.effective, 'local')
-    storeKey(a.ctx, 'openai', 'sk-test-1234567890')
     const ja = (await (await createApp(a.ctx, 'tok').request('/api/transcription', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string } }
     assert.equal(ja.transcriber.effective, 'openai')
   } finally { a.cleanup(); b.cleanup() }
