@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
-import type { Agent, Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
+import type { Agent, Machine, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
@@ -76,6 +76,9 @@ export class Bridge {
   revokeCredential(machineId: string): void {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_secrets:${machineId}`) // a re-paired machine starts untrusted
+    const m = this.machines.get(machineId)
+    if (m?.secrets) this.machines.put({ ...m, secrets: undefined })
     for (const close of [...(this.streams.get(machineId) ?? [])]) close()
   }
   /** Run `close` when this machine's credential is revoked; returns the unregister fn. */
@@ -92,11 +95,25 @@ export class Bridge {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
       ...(home ? { home: true } : {}),
+      ...(h.capabilities ? { capabilities: { ...h.capabilities } } : {}),
+      ...(kvGet(this.db, `bridge_secrets:${machineId}`) === '1' ? { secrets: true } : {}),
     }
     this.machines.put(m)
     const out = { ...m, online: true }
     this.hub.publish('machine', out)
     return out
+  }
+  /** The owner's per-machine switch for receiving secrets. Survives hello; cleared by revoke and re-pairing. */
+  setSecrets(machineId: string, on: boolean): void {
+    if (on) kvSet(this.db, `bridge_secrets:${machineId}`, '1')
+    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_secrets:${machineId}`)
+    const m = this.machines.get(machineId)
+    if (m) this.machines.put({ ...m, secrets: on ? true : undefined })
+    this.opts.audit?.('machine_secrets', undefined, { machineId, on })
+  }
+  /** Home always may; any other machine only when the owner turned it on. */
+  canReceiveSecrets(m: Machine): boolean {
+    return m.home === true || m.secrets === true
   }
   touch(machineId: string): void {
     const m = this.machines.get(machineId)
@@ -112,6 +129,17 @@ export class Bridge {
   /** `preferred` if connected, else the connected home machine, else the most recently seen connected one. */
   connectedMachine(preferred?: string): Machine | undefined {
     const up = this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)
+    return up.find((m) => m.machineId === preferred) ?? up.find((m) => m.home) ?? up[0]
+  }
+  /**
+   * A connected machine that can do `need`, in the order preferred, home, most recently seen. A machine whose
+   * daemon advertised nothing (old daemon) matches a capability only when it is a Mac, as before capabilities existed.
+   */
+  machineFor(need: { platform?: Platform; capability?: string }, preferred?: string): Machine | undefined {
+    const ok = (m: Machine) =>
+      (!need.platform || (m.platform ?? 'darwin') === need.platform) &&
+      (!need.capability || (m.capabilities ? m.capabilities[need.capability] === true : (m.platform ?? 'darwin') === 'darwin'))
+    const up = this.machines.list().filter((m) => this.isConnected(m) && ok(m)).sort((a, b) => b.lastSeen - a.lastSeen)
     return up.find((m) => m.machineId === preferred) ?? up.find((m) => m.home) ?? up[0]
   }
   /** Where an agent's host tools run: its box (else the global one, else home). An offline box falls back to home/most recent and says which one it skipped. */
