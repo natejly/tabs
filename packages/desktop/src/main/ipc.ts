@@ -10,7 +10,8 @@ import { normalizeServerUrl } from './remote'
 import { machineId } from './daemon'
 import { confirmServerSwitch, pairWithHome } from './pairing'
 import * as tailscale from './tailscale'
-import { remoteServer, serverToken, serverUrl, testServer } from './server'
+import { remoteServer, serverToken, serverUrl, testServer, workspace } from './server'
+import { tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
 import { state } from './state'
@@ -87,8 +88,9 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     // Remote server down at startup: fail fast so the renderer shows the retry state; ensureServer keeps polling.
     if (remoteServer()) await Promise.race([ready, new Promise<void>((_, rej) => setTimeout(() => rej(new Error(`Can't reach ${serverUrl()} — retrying…`)), 3000))])
     else await ready
-    return { url: serverUrl(), token: serverToken() }
+    return { url: serverUrl(), token: serverToken(), workspace: workspace() }
   })
+  handle('desktop:tryHome', () => tryHomeAgain())
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
