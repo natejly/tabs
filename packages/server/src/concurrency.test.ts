@@ -420,7 +420,10 @@ test('new chat wait: one notice in the new chat while an old-chat turn runs; non
     assert.ok(!JSON.stringify(ctx.msgs.load(fresh.currentSessionId)).includes('waiting for a reply'), 'not in model history')
     assert.equal(ctx.loop.interrupt(main.id, 'a'), true)
     await ctx.loop.idle(main.id)
-    assert.deepEqual([claude.seen.get('b'), claude.seen.get('c')], [1, 1])
+    // Both waited behind the old chat's turn, so they run as ONE turn with each ask kept apart (none is dropped).
+    assert.deepEqual([claude.seen.get('b'), claude.seen.get('c')], [1, undefined])
+    const merged = JSON.stringify(claude.calls.find((c) => JSON.stringify(c.messages).includes('new chat one'))?.messages)
+    assert.ok(merged.includes('new chat two') && merged.includes('Message 1') && merged.includes('Message 2'))
     assert.equal(waits(fresh.currentSessionId).length, 1)
     // no old-chat turn running: a new message is simply answered, with no notice
     const again = ctx.agents.fresh(main.id)
