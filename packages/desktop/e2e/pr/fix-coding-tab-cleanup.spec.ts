@@ -82,9 +82,68 @@ test('coding tab: before/after screens at this size and theme', async ({ page, e
   await openSession(page, env)
   const tab = page.getByTestId('code-session')
   await page.waitForTimeout(1200)
+  const after = TAG !== 'before'
+  const frameW = (await tab.locator('xpath=..').boundingBox())!.width
+  if (after) {
+    // 1. Skip-permission notes are never rows: 30 of them, from subagent calls with no row of their own, draw nothing.
+    await expect(tab.locator('.ct-scroll')).toContainText('Both helpers are working')
+    await expect(tab.locator('.ct-scroll')).not.toContainText('Skip permissions')
+    await expect(tab.locator('.ct-line')).toHaveCount(0)
+    // 2. No preview cards in the transcript; the Servers section of Details is the one place, and the app's own port never shows.
+    await expect(tab.locator('.preview-card')).toHaveCount(0)
+    await expect(page.locator('.preview-card')).toHaveCount(0)
+    // 3. Details is open by default where the tab has room; narrower, it starts closed and never covers the transcript until asked for.
+    const toggle = tab.getByTestId('ct-details-toggle')
+    if (frameW >= 712) await expect(page.getByTestId('code-details')).toBeVisible()
+    else { await expect(page.getByTestId('code-details')).toHaveCount(0); await toggle.click() }
+    // 4. A distinct icon (not the sidebar one), with a name.
+    await expect(toggle).toHaveAttribute('aria-label', 'Session details')
+    expect(await toggle.locator('svg path').first().getAttribute('d')).not.toBe('M2.5 3h11v10h-11zM10 3v10')
+    await expect(page.getByTestId('dp-servers')).toContainText('localhost:24282')
+    await expect(page.getByTestId('dp-servers')).not.toContainText('localhost:4000')
+    await expect(page.getByTestId('dp-server').first()).toHaveAccessibleName('Open preview: localhost:24282')
+    // 5. The running subagents are the last thing in the transcript, below the text that came after them.
+    const text = await tab.getByText('Both helpers are working').boundingBox()
+    const card = await tab.getByText('2 subagents').boundingBox()
+    expect(card!.y).toBeGreaterThan(text!.y)
+  }
   await page.screenshot({ path: `${SHOTS}/${TAG}-tab-${info.project.name}.png` })
-  await tab.getByRole('button', { name: 'Files' }).click() // a session and its Files view: the tab group in the strip
+  await tab.getByRole('button', { name: 'Files', exact: true }).click() // a session and its Files view: the tab group in the strip
   await expect(page.getByTestId('code-files')).toBeVisible({ timeout: 10_000 })
   await page.waitForTimeout(600)
+  if (after) {
+    const group = page.getByTestId('split-group')
+    await expect(group).toBeVisible()
+    await expect(group.getByRole('tab')).toHaveCount(2)
+    await expect(group.getByRole('tab').nth(1).locator('.bs-title')).toHaveText('Files') // the view says what it is; the chip beside it says whose
+    expect(await group.evaluate((e) => getComputedStyle(e, '::after').height)).toBe('2px')
+  }
   await page.screenshot({ path: `${SHOTS}/${TAG}-group-${info.project.name}.png` })
+  if (!after) return
+
+  // 6. Edit a file and save it into the session folder; a file that changed on disk is refused, and nothing is overwritten.
+  const files = page.getByTestId('code-files')
+  await files.getByRole('button', { name: 'README.md' }).click()
+  await expect(page.getByTestId('files-preview')).toContainText('# Readme')
+  await page.getByTestId('files-edit').click()
+  const ed = page.getByTestId('files-editor')
+  await expect(ed).toBeFocused()
+  await expect(page.getByTestId('files-save')).toBeDisabled() // nothing changed yet
+  await ed.fill('# Readme\nedited by the owner\n')
+  await expect(page.getByLabel('Unsaved changes')).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/${TAG}-edit-${info.project.name}.png` })
+  await page.getByTestId('files-save').click()
+  await expect(page.getByTestId('files-saved')).toBeVisible()
+  await expect(page.getByTestId('files-preview')).toContainText('edited by the owner')
+  expect(await page.evaluate(() => (window as unknown as { __disk: Record<string, string> }).__disk['README.md'])).toBe('# Readme\nedited by the owner\n')
+  await page.getByTestId('files-edit').click()
+  await page.getByTestId('files-editor').fill('# mine\n')
+  await page.evaluate(() => { (window as unknown as { __disk: Record<string, string> }).__disk['README.md'] = 'the agent changed it\n' }) // the session edits the file meanwhile
+  await page.getByTestId('files-save').click()
+  await expect(page.getByTestId('files-save-err')).toContainText('changed on disk')
+  expect(await page.evaluate(() => (window as unknown as { __disk: Record<string, string> }).__disk['README.md'])).toBe('the agent changed it\n')
+  await expect(page.getByTestId('files-editor')).toHaveValue('# mine\n') // the owner's text is still there to copy
+  await page.screenshot({ path: `${SHOTS}/${TAG}-conflict-${info.project.name}.png` })
+  await page.getByTestId('files-reload').click()
+  await expect(page.getByTestId('files-preview')).toContainText('the agent changed it')
 })
