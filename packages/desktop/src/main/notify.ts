@@ -95,7 +95,7 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
   timer ??= setTimeout(() => flush(getWindow, open), note.approvalId ? 0 : 1200)
 }
 
-/** A coding session needs the owner, finished, failed or was merged. A system banner only when the owner is away (window unfocused, hidden or minimized): focused in the app they get the renderer's toast, and looking at that session's tab nothing. Clicking opens the session's tab. */
+/** A coding session needs the owner, finished, failed or was merged. A system banner unless the owner is looking at that session's tab (window focused and shown): there is no in-app toast. Clicking opens the session's tab. */
 export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   const w = getWindow()
   const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })
