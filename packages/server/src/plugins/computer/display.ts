@@ -16,6 +16,7 @@ import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
 import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
+import { effectiveSandbox } from './runtime.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
@@ -59,7 +60,7 @@ const botOr404 = (ctx: Ctx, id: string) => {
 }
 
 const offlineHint = (ctx: Ctx, id: string): string =>
-  ctx.slots.chosen('sandbox', ctx.agents.get(id)) === 'apple-container'
+  effectiveSandbox(ctx.slots.chosen('sandbox', ctx.agents.get(id))) === 'apple-container'
     ? 'Apple containers are not available. Install the container CLI and refresh.'
     : 'Docker is not available. Start Docker and refresh.'
 

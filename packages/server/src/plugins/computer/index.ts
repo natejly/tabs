@@ -13,6 +13,7 @@ import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
 import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
 import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
+import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
@@ -41,6 +42,10 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   void box.adoptRunning?.().catch(() => {})
   return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
+
+// One Docker box manager per ctx: a saved `apple-container` choice off macOS resolves to this same instance (see the provision below), so two managers never fight over one daemon.
+const dockerBox = (() => { const m = new WeakMap<Ctx, ReturnType<ReturnType<typeof sandboxOf>>>(); return (ctx: Ctx) => m.get(ctx) ?? (m.set(ctx, sandboxOf(dockerBackend)(ctx)), m.get(ctx)!) })()
+const onMac = () => process.platform === 'darwin'
 
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
@@ -76,13 +81,14 @@ const computer: PluginManifest = {
   collections: ['computer_boxes'],
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: sandboxOf(dockerBackend),
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: dockerBox,
       status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) },
-    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: sandboxOf(appleBackend),
-      status: () => (containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
+    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: (ctx) => (onMac() ? sandboxOf(appleBackend)(ctx) : dockerBox(ctx)),
+      // Off macOS the CLI cannot exist; a setting copied over from a Mac runs on Docker instead of failing.
+      status: () => (!onMac() ? (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) : containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
     { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
       status: (ctx) => {
-        const apple = ctx.slots.chosen('sandbox') === 'apple-container'
+        const apple = effectiveSandbox(ctx.slots.chosen('sandbox')) === 'apple-container'
         if (apple) return containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }
         return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: `The browser runs in the Bot's computer. ${SETUP}` }
       } },
@@ -133,7 +139,7 @@ const computer: PluginManifest = {
     })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
-      const provider = ctx.slots.chosen('sandbox', agent)
+      const provider = effectiveSandbox(ctx.slots.chosen('sandbox', agent))
       if (act) {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })
