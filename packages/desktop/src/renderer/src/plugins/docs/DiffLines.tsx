@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Button, PopoverTrigger } from '../../ui'
 import { api, errText } from '../../api'
 import { capHunks, mark, type DocDiff } from '../../lib/docDiff'
 
@@ -30,11 +31,9 @@ export function LazyDiff({ kind, id, version, max, onAll }: { kind: 'file' | 'ca
 
 /** Chat-card "Changes" popover: this version's diff, fetched on first open, capped; Show all opens the viewer. */
 export function ChangesMenu({ kind, id, version, onAll }: { kind: 'file' | 'canvas'; id: string; version: number; onAll(): void }) {
-  const [open, setOpen] = useState(false)
   return (
-    <details className="version-menu" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary className="btn sm ghost" aria-label="Changes in this version">Changes</summary>
-      <div className="version-list changes-pop">{open && <LazyDiff kind={kind} id={id} version={version} max={12} onAll={onAll} />}</div>
-    </details>
+    <PopoverTrigger label="Changes in this version" align="start" className="changes-pop" content={() => <LazyDiff kind={kind} id={id} version={version} max={12} onAll={onAll} />}>
+      {(p) => <Button {...p} variant="ghost" size="sm" aria-label="Changes in this version">Changes</Button>}
+    </PopoverTrigger>
   )
 }

@@ -33,11 +33,10 @@ async function openModels(page: Page, dev: boolean) {
   await openSettingsPage(page, 'Models')
 }
 
-test('Claude plan card says unattended wakes are refused, and no longer claims routines and voice stay on API-key models', async ({ page }) => {
+test('Claude plan card says routines, voice and background work run on the plan', async ({ page }) => {
   await stub(page, { state: 'signed_in', plan: 'max', version: '2.1.0', enabled: true, prewarm: false })
   await openModels(page, false)
-  const card = page.getByRole('group', { name: 'Claude plan (CLI)' })
-  await expect(card.getByText(/Routines, heartbeats, voice and messages from other Bots are refused on this plan, so give those Bots an API-key model\./)).toBeVisible()
-  await expect(card.getByText(/A finished Claude Code session posts its report in the chat instead\./)).toBeVisible()
+  const card = page.getByRole('group', { name: 'Claude plan' })
+  await expect(card.getByText("Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits.")).toBeVisible()
   await expect(card.getByText(/routines and voice stay on API-key models/)).toHaveCount(0)
 })

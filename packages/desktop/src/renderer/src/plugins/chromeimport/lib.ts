@@ -6,7 +6,7 @@ import { formatRelative } from '../../lib/format'
 export const WARNING =
   'These sites will treat the Bot as you. It can read mail, post, buy and change settings on anything you import. Only choose sites you would let it use.'
 export const KEYCHAIN =
-  'macOS will ask to let Boathouse read "Chrome Safe Storage". That is Chrome\'s key, and it is how your logins are unlocked on this Mac. Click Allow. Boathouse uses it once, only for the sites you chose, and does not keep it.'
+  'macOS will ask to let Tabs read "Chrome Safe Storage". That is Chrome\'s key, and it is how your logins are unlocked on this Mac. Click Allow. Tabs uses it once, only for the sites you chose, and does not keep it.'
 export const ONLY_COOKIES = 'Only cookies are copied: no passwords, history, autofill or other data. Cookie values are never shown, logged or sent to the AI model. Revoke removes them from the Bot\'s computer.'
 export const SCREEN_ASKS = 'While a Bot has imported logins, everything it does on its screen and every shell command it runs asks you first. You can turn that off per Bot in its settings.'
 
@@ -57,7 +57,7 @@ export function grantLine(g: ChromeGrant, now: number): string {
   if (g.status === 'revoking') return "Will be removed when the Bot's computer starts"
   if (g.status === 'missing') return `Not in the Bot's browser any more · ${n} were imported ${formatRelative(g.importedAt, now)}`
   if (g.status === 'expired') return `Expired · removed from the Bot's browser · ${n} were imported ${formatRelative(g.importedAt, now)}`
-  return `${g.source === 'box-signin' ? sourceLabel('box-signin') : 'imported'} ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
+  return `${g.source === 'box-signin' || g.source === 'web-tab' ? sourceLabel(g.source) : 'imported'} ${formatRelative(g.importedAt, now)} · ${n}${g.expiresAt ? ` · ${expiryText(g.expiresAt, now)}` : ''}`
 }
 
 export function resultLines(r: ChromeImportResult): string[] {
@@ -78,7 +78,7 @@ export const confirmForget = (n: number): string => `Remove all ${n} imported lo
 export const SIGNIN_LINK = "Sign in on the Bot's computer instead"
 export const SIGNIN_DONE = 'Done signing in'
 export const signinHint = (site: string): string => `Sign in to ${site} on the Bot's screen above, then press Done.`
-export const sourceLabel = (source: ChromeGrant['source']): string => (source === 'box-signin' ? "Signed in on the Bot's computer" : 'From your Mac')
+export const sourceLabel = (source: ChromeGrant['source']): string => (source === 'box-signin' ? "Signed in on the Bot's computer" : source === 'web-tab' ? 'Shared from a Browser tab' : 'From your Mac')
 /** The sign-in link is offered on every grant row and picker row; a sensitive site needs its name typed first. */
 export const signinNeedsName = (site: string): boolean => isSensitiveSite(site)
 

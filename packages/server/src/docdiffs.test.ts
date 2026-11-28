@@ -34,9 +34,9 @@ test('setting: defaults on, schema accepts false', async () => {
   assert.equal(DEFAULT_SETTINGS.docDiffs, true)
   await withCtx(async ({ ctx }) => {
     assert.equal(ctx.settings.get().docDiffs, true)
-    ctx.settings.put({ docDiffs: false })
+    ctx.settings.put({ docDiffs: false }, 'owner')
     assert.equal(ctx.settings.get().docDiffs, false)
-    ctx.settings.put({ docDiffs: true })
+    ctx.settings.put({ docDiffs: true }, 'owner')
     assert.equal(ctx.settings.get().docDiffs, true)
   })
 })

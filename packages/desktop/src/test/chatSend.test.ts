@@ -35,9 +35,3 @@ test('send and load errors are a short sentence unless Dev mode is on', () => {
   assert.equal(surfaceError('No such session', true), 'No such session')
   assert.equal(surfaceError('Stopped: the Bot repeated the same action', false), 'Stopped: the Bot repeated the same action')
 })
-
-test('trailing button is live voice while empty, Send once there is content', async () => {
-  const { trailingButton } = await import('../renderer/src/lib/chatSend')
-  assert.equal(trailingButton(false), 'voice')
-  assert.equal(trailingButton(true), 'send')
-})

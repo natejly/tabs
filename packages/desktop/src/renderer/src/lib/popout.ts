@@ -46,11 +46,11 @@ export function popRefetch(m: { channel: string; data: unknown }, item: Pick<Pan
   return d.type === 'updated' && typeof d.version === 'number' ? { type: 'updated', id: d.id, version: d.version } : null
 }
 
-/** Opens the item in its own window; false when there is no desktop bridge (the caller shows it fullscreen in place). */
-export function popOut(item: PanelItem): boolean {
+/** Opens the item in its own window; false when there is no desktop bridge (the caller shows it fullscreen in place). `onFail`: the window could not open (main rejected), so never fail silently. */
+export function popOut(item: PanelItem, onFail?: () => void): boolean {
   const d = typeof window !== 'undefined' ? window.desktop : undefined
   const p = canPopOut(item.type) ? parsePopItem(item) : null
   if (!d?.popOut || !p) return false
-  void d.popOut(p).catch(() => {})
+  void d.popOut(p).catch((e) => { console.error('[popout] failed:', e); onFail?.() })
   return true
 }

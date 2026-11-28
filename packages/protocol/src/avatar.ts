@@ -12,6 +12,12 @@ export const AVATAR_OUTFITS = ['none', 'hoodie', 'labcoat', 'apron', 'vest'] as 
 export const AVATAR_PROPS = ['none', 'laptop', 'clipboard', 'magnifier', 'calculator', 'quill', 'planner', 'palette', 'wrench', 'lightbulb', 'envelope', 'clock', 'book', 'mic'] as const
 export const AVATAR_BADGES = ['none', 'star', 'check', 'heart', 'bolt', 'sparkle'] as const
 export const AVATAR_BACKGROUNDS = ['none', 'dots', 'sparkles', 'stripes', 'halo', 'waves'] as const
+/** Crewmate characters: a body shape plus a color, drawn by the desktop Crewmate renderer (iOS still draws the classic parts). */
+export const MATE_SHAPES = ['squircle', 'circle', 'pebble', 'triangle', 'drop', 'flower', 'hex', 'blob'] as const
+export const MATE_COLORS = { lavender: '#8E8CF8', mint: '#5ED3A6', coral: '#FF8A6B', butter: '#F4C64E', sky: '#5DB4F6', pink: '#F38DC2' } as const
+export type MateShape = (typeof MATE_SHAPES)[number]
+export type MateColor = keyof typeof MATE_COLORS
+export const MATE_SHAPE_LABELS: Record<MateShape, string> = { squircle: 'Squircle', circle: 'Circle', pebble: 'Pebble', triangle: 'Triangle', drop: 'Drop', flower: 'Flower', hex: 'Hex', blob: 'Blob' }
 export type AvatarShape = (typeof AVATAR_SHAPES)[number]
 export type AvatarExpression = (typeof AVATAR_EXPRESSIONS)[number]
 export type AvatarOutfit = (typeof AVATAR_OUTFITS)[number]
@@ -27,6 +33,8 @@ export type AvatarAccent = keyof typeof AVATAR_ACCENTS
 export interface AvatarSpec {
   glyph: AvatarGlyph; hat: AvatarHat; eyewear: AvatarEyewear; accessory: AvatarAccessory; colors: { accent: AvatarAccent }
   shape?: AvatarShape; expression?: AvatarExpression; blush?: boolean; outfit?: AvatarOutfit; prop?: AvatarProp; badge?: AvatarBadge; background?: AvatarBackground
+  /** Crewmate look. Missing on specs saved before Crewmates: `mateFor` derives one from the Bot id. */
+  mate?: { shape: MateShape; color: MateColor }
   /** Archetype id that produced this spec (see archetypes.ts). */
   archetype?: string
   /** Owner photo as a small image data URL; when set the renderer shows it clipped to the body instead of the drawn character. */
@@ -51,6 +59,18 @@ export const AVATAR_LABELS: Record<string, string> = {
 }
 export const AVATAR_SHAPE_LABELS: Record<AvatarShape, string> = { pebble: 'Pebble', round: 'Round', bean: 'Bean', blob: 'Blob' }
 
+const MATE_COLOR_KEYS = Object.keys(MATE_COLORS) as MateColor[]
+/** FNV-1a: stable across runs and platforms. */
+const hash = (s: string): number => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 0x01000193); return h >>> 0 }
+/** The Crewmate look for a Bot: the stored one, else a deterministic shape and color from its id (so every old Bot is a distinct character with no migration). The main Bot is always the lavender squircle. */
+export function mateFor(id: string | undefined, avatar?: unknown, isMain = false): { shape: MateShape; color: MateColor } {
+  if (isMain) return { shape: 'squircle', color: 'lavender' }
+  const c = cleanAvatar(avatar)?.mate
+  if (c) return c
+  const h = hash(id ?? '')
+  return { shape: MATE_SHAPES[h % MATE_SHAPES.length]!, color: MATE_COLOR_KEYS[Math.floor(h / MATE_SHAPES.length) % MATE_COLOR_KEYS.length]! }
+}
+
 const ACCENT_KEYS = Object.keys(AVATAR_ACCENTS) as AvatarAccent[]
 const pick = <T extends string>(list: readonly T[], v: unknown, d: T): T => (list as readonly unknown[]).includes(v) ? (v as T) : d
 
@@ -67,6 +87,7 @@ export function cleanAvatar(x: unknown): FullAvatar | null {
     glyph: pick(AVATAR_GLYPHS, o.glyph, 'none'), hat: pick(AVATAR_HATS, o.hat, 'none'), eyewear: pick(AVATAR_EYEWEAR, o.eyewear, 'none'), accessory: pick(AVATAR_ACCESSORIES, o.accessory, 'none'), colors: { accent: pick(ACCENT_KEYS, c.accent, 'ink') },
     shape: pick(AVATAR_SHAPES, o.shape, 'pebble'), expression: pick(AVATAR_EXPRESSIONS, o.expression, 'auto'), blush: typeof o.blush === 'boolean' ? o.blush : true,
     outfit: pick(AVATAR_OUTFITS, o.outfit, 'none'), prop: pick(AVATAR_PROPS, o.prop, 'none'), badge: pick(AVATAR_BADGES, o.badge, 'none'), background: pick(AVATAR_BACKGROUNDS, o.background, 'none'),
+    ...(o.mate && typeof o.mate === 'object' && !Array.isArray(o.mate) ? { mate: { shape: pick(MATE_SHAPES, (o.mate as Record<string, unknown>).shape, 'squircle'), color: pick(MATE_COLOR_KEYS, (o.mate as Record<string, unknown>).color, 'lavender') } } : {}),
     ...(arch ? { archetype: arch } : {}), ...(isAvatarPhoto(o.photo) ? { photo: o.photo } : {}),
   }
 }

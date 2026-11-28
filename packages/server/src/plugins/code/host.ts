@@ -86,7 +86,7 @@ export function hostTarget(dataRoot: string, o: { platform?: string; denoFlags?:
   const groups = new Map<string, number>()
   return {
     async start(runId, source, hardMs, h) {
-      if ((o.platform ?? process.platform) !== 'darwin') throw new Error("Code mode on This Mac needs macOS (it uses the macOS sandbox). On this computer, set this Bot's Code mode to \"Bot's computer\" (and turn on Bot computers), or use Boathouse on a Mac.")
+      if ((o.platform ?? process.platform) !== 'darwin') throw new Error("Code mode on This Mac needs macOS (it uses the macOS sandbox). On this computer, set this Bot's Code mode to \"Bot's computer\" (and turn on Bot computers), or use Tabs on a Mac.")
       const deno = fs.realpathSync(await ensureHostDeno(dataRoot)) // seatbelt matches resolved paths (/var -> /private/var)
       const tmpRoot = path.join(dataRoot, 'tmp')
       fs.mkdirSync(tmpRoot, { recursive: true, mode: 0o700 })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { isModeCycleKey, nextComposerMode, type ComposerMode } from '../renderer/src/lib/commands'
+import { isPlanKey } from '../renderer/src/lib/commands'
 
 const read = (p: string) => readFileSync(new URL(p, import.meta.url), 'utf8')
 const strip = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '')
@@ -23,8 +23,8 @@ test('input focus has no accent halo; global focus ring is neutral', () => {
 
 test('mode labels use theme tokens, no raw orange', () => {
   assert.doesNotMatch(css + wg, /#f08a24/i)
-  assert.match(css, /\.composer\.mode-plan \.mode-label \{ color: var\(--warn\)/)
-  assert.match(css, /\.composer\.mode-skip \.mode-label \{ color: var\(--bad\)/)
+  assert.match(readFileSync(new URL('../renderer/src/components/composer-fidelity.css', import.meta.url), 'utf8'), /\.mode-chip\.skip[^{]*\{ color: var\(--bad\)/)
+  assert.doesNotMatch(css, /\.composer-meta\.mode-skip/)
 })
 
 test('done widgets and kbd keep full opacity', () => {
@@ -39,20 +39,11 @@ test('chat head is opaque', () => {
 
 const key = (o: Partial<{ key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }>) => ({ key: 'x', shiftKey: false, metaKey: false, ctrlKey: false, altKey: false, ...o })
 
-test('plain Shift+Tab and Mod+Shift+M are the mode chords', () => {
-  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), true), true)
-  assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true }), false), true)
-  assert.equal(isModeCycleKey(key({ key: 'Tab' }), true), false)
-  for (const m of ['ctrlKey', 'metaKey', 'altKey']) assert.equal(isModeCycleKey(key({ key: 'Tab', shiftKey: true, [m]: true }), true), false, m)
-  assert.equal(isModeCycleKey(key({ key: 'M', shiftKey: true, metaKey: true }), true), true)
-  assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), false), true)
-  assert.equal(isModeCycleKey(key({ key: 'm', shiftKey: true, ctrlKey: true }), true), false)
-})
-
-test('the mode cycle is auto -> plan -> skip -> normal -> auto', () => {
-  let m: ComposerMode = 'auto'
-  const seen = [1, 2, 3, 4].map(() => (m = nextComposerMode(m)))
-  assert.deepEqual(seen, ['plan', 'skip', 'normal', 'auto'])
+test('Mod+Shift+P is the Plan chord', () => {
+  assert.equal(isPlanKey(key({ key: 'P', shiftKey: true, metaKey: true }), true), true)
+  assert.equal(isPlanKey(key({ key: 'p', shiftKey: true, ctrlKey: true }), false), true)
+  assert.equal(isPlanKey(key({ key: 'p', shiftKey: true, ctrlKey: true }), true), false)
+  assert.equal(isPlanKey(key({ key: 'p', metaKey: true }), true), false)
 })
 
 test('mode label is plain text, no pill, no glow', () => {

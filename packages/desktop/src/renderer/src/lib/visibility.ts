@@ -5,7 +5,7 @@ import { pluginDecisionWidgets } from '../plugins/registry'
 
 /** Entry kinds that are always part of a simple chat: messages, replies, and anything that needs the owner or hands them something. */
 const SIMPLE = new Set<EntryBody['kind']>([
-  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line',
+  'user_message', 'assistant_text', 'approval', 'outbox', 'widget', 'suggestion', 'artifact', 'document', 'digest', 'error', 'notice', 'routine_report', 'event_line', 'plan',
 ])
 
 /** Read and search tools: one collapsed line in the chat, never a card. */
@@ -14,8 +14,8 @@ export const isReadTool = (name: string): boolean => READ_TOOL.test(name)
 
 /** Cards the owner approves, edits, or sends. Everything else is a line. */
 const DECISION_WIDGET = new Set([
-  'core.choice', 'core.confirm', 'core.plan', 'core.questions',
-  'computer.newfiles', 'computer.handoff', 'botintro.offer', 'botintro.summary', 'onboarding.setup', 'claude-code.pick_repo', 'claude-code.questions', 'claude-code.session', 'meetings.card', 'ambition.plan',
+  'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'core.notice', 'core.connect',
+  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'meetings.card',
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
@@ -25,10 +25,13 @@ export const replyText = (b: { text: string; streaming?: boolean }): string => s
 
 export function visibleEntry(e: Entry, dev: boolean): boolean {
   const b = e.body
+  if (b.kind === 'notice' && b.fresh) return false // /clear's cut marker: the Show earlier messages button is the only trace, no sentence
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
-  if (b.kind === 'plan' || (b.kind === 'tool_call' && b.name === 'todo_write')) return false // the checklist lives in the side panel
+  if (!dev && b.kind === 'approval' && (b.status === 'approved' || b.status === 'auto_approved') && b.open?.kind === 'code') return false // a coding session's settled approval is a line of that session's own tab ("Approved: Claude Code: Write" x4 in the chat is bookkeeping); a pending or denied one stays
+  if (b.kind === 'widget' && b.type === 'claude-code.session') return false // a delegated session lives in the rail, side panel and Sessions list, not as a chat card
+  if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
   if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
@@ -45,9 +48,11 @@ export function dedupeEventLines(entries: Entry[]): Entry[] {
   return entries.filter((e, i) => i === 0 || !same(e.body, entries[i - 1]!.body))
 }
 
-export const PLAIN_ERROR = 'Something went wrong. Try again.'
+export const PLAIN_ERROR = 'Something went wrong.'
 /** A send that never reached the server. The Composer restores the draft on any failure, so "kept" is true; it does not auto-resend. Agrees with the "Reconnecting…" strip. */
-export const OFFLINE_ERROR = "Boathouse can't reach its server. Your message is kept; send it again when it reconnects."
+export const OFFLINE_ERROR = "Tabs can't reach its server. Your message is kept; send it again when it reconnects."
+/** The same dropped connection while saving a file edit: no message is involved, and the editor does retry the pending text. */
+export const FILE_OFFLINE_ERROR = "Couldn't save. Tabs will retry when the connection is back."
 /** fetch rejects with a TypeError when the connection fails (Chromium "Failed to fetch", undici "fetch failed"); an HTTP error is an ApiError instead. */
 export const isNetworkError = (e: unknown): boolean => e instanceof TypeError && /failed to fetch|fetch failed|network|load failed/i.test(e.message)
 
@@ -136,7 +141,7 @@ export function presenceLine(busy: boolean, activity?: string): string | null {
   return line.replace(/[.…]{3}$|…$/u, '').trimEnd()
 }
 
-/** Voice status text. Normal mode drops a stock line; the status line already shows the wait. */
+/** Status line text. Normal mode drops a stock line; the status line already shows the wait. */
 export function statusLine(text: string, dev: boolean): string | null {
   const t = text.trim()
   if (!t || (!dev && isStockAck(t))) return null
@@ -213,4 +218,24 @@ export function noticeBlock(text: string): { head: string; body: string } | null
   const i = text.indexOf('\n')
   if (i < 0 && text.length <= 200) return null
   return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
+}
+
+/** The session title in a session-start notice: the current `Started coding session "<t>"` or the older `Shared "<t>" with this Bot.` / `with a Bot.`; null for any other notice. */
+export function sessionNoticeTitle(text: string): string | null {
+  const m = /^Started coding session (.+)$/s.exec(text) ?? /^Shared (.+) with (?:this|a) Bot\.$/s.exec(text)
+  return m ? m[1]! : null
+}
+
+/** Runs of 3+ consecutive session-start notices collapse to one line: the first entry's id maps to the run, the rest of the run's ids to null (render nothing). */
+export function sessionNoticeRuns(items: readonly object[]): Map<string, Entry[] | null> {
+  const out = new Map<string, Entry[] | null>()
+  let run: Entry[] = []
+  const flush = () => { if (run.length >= 3) run.forEach((e, i) => out.set(e.entryId, i ? null : run)); run = [] }
+  for (const it of items) {
+    const e = (it as { entry?: Entry }).entry
+    if (e && e.body.kind === 'notice' && sessionNoticeTitle(e.body.text) !== null) run.push(e)
+    else flush()
+  }
+  flush()
+  return out
 }

@@ -13,12 +13,12 @@ export const crewsOf = (ctx: Ctx, agentId: string): Crew[] => crews(ctx).list().
 /** The crew a transcript scope id names (a crew thread), else undefined. */
 export const crewByThread = (ctx: Ctx, id: string | undefined): Crew | undefined => (id ? crews(ctx).get(id) : undefined)
 
-/** The crew a new crew file / "this crew" refers to for this turn: the thread's crew, else the Bot's home crew, else its first. */
+/** The crew a new crew file / "this crew" refers to for this turn: the thread's crew, else the Bot's first crew. */
 export function activeCrew(ctx: Ctx, agent: Agent, threadId?: string): Crew | undefined {
   const t = crewByThread(ctx, threadId)
   if (t) return t
   const mine = crewsOf(ctx, agent.id)
-  return mine.find((c) => c.id === agent.homeCrewId) ?? mine[0]
+  return mine[0]
 }
 
 export function readLayout(ctx: Ctx): CrewLayout {
@@ -26,15 +26,11 @@ export function readLayout(ctx: Ctx): CrewLayout {
 }
 export const writeLayout = (ctx: Ctx, l: CrewLayout): void => kvSet(ctx.db, KEY, JSON.stringify(l))
 
-/** A new crew with these members (they move into its folder). The crew takes the first member's place in the rail. */
+/** A new crew room with these members. The members keep their own rail entries; the crew is one more entry. */
 export function createCrew(ctx: Ctx, o: { name?: string; color?: Crew['color']; memberIds?: string[]; instructions?: string }): Crew {
   const members = [...new Set(o.memberIds ?? [])]
   const s: Crew = { id: uid(), name: o.name ?? 'New crew', color: o.color ?? 'blue', collapsed: false, memberIds: members, instructions: o.instructions ?? '', threadSessionId: uid(), createdAt: Date.now() }
-  const before = state(ctx).layout
   crews(ctx).put(s)
-  for (const m of members) ctx.agents.update(m, { homeCrewId: s.id })
-  const first = members.find((m) => before.order.includes(m))
-  writeLayout(ctx, { ...before, order: before.order.map((id) => (id === first ? s.id : id)), members: { ...before.members, [s.id]: members } })
   announce(ctx)
   return s
 }

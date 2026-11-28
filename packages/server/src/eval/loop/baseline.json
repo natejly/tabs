@@ -658,6 +658,23 @@
         "attempts": 2
       },
       "invariantFailures": []
+    },
+    "steer_off_plan": {
+      "id": "steer_off_plan",
+      "title": "owner steers a running turn off its plan; the plan card must follow",
+      "completed": true,
+      "modelCalls": 7,
+      "toolCalls": 6,
+      "wastedCalls": 0,
+      "recovered": null,
+      "nudges": 0,
+      "historyValid": true,
+      "endReason": "text",
+      "flags": {
+        "attempts": 7,
+        "planRevised": true
+      },
+      "invariantFailures": []
     }
   }
 }

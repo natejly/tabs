@@ -13,6 +13,6 @@ test('recent errors list the bot id and are empty when there are none', () => {
   assert.match(renderToStaticMarkup(createElement(RecentErrors, { rows: [] })), /No recent errors/)
 })
 
-test('the Logs page that hosts recent errors is dev-only', () => {
-  assert.ok(ADVANCED_PAGES.includes('advanced/logs'))
+test('the page that hosts recent errors is dev-only', () => {
+  assert.ok(ADVANCED_PAGES.includes('advanced/server'))
 })

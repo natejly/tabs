@@ -5,6 +5,7 @@ import { AUTO_MIN_H, autoCanvasHeight } from '../../lib/embedSize'
 import { Icon } from '../../components/icons'
 import { PopOutButton } from '../../components/PopOutButton'
 import { ResizableEmbed } from '../../components/ResizableEmbed'
+import { Button } from '../../ui'
 
 function CanvasFrame({ id, title, version, onHeight }: { id: string; title: string; version: number; onHeight(h: number): void }) {
   const frame = useRef<HTMLIFrameElement>(null)
@@ -35,7 +36,7 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         {version && <span className="tnum">v{version}</span>}
         {history}
         <PopOutButton item={{ type: 'canvas', id, title, version }} />
-        <button className="btn sm ghost icon" aria-label="Open in panel" title="Open in panel" onClick={onOpen}><Icon name="panel" size={13} /></button>
+        <Button aria-label="Open in panel" tip="Open in panel" onClick={onOpen} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
       </div>
       {version && <CanvasBody id={id} title={title} version={version} />}
     </div>

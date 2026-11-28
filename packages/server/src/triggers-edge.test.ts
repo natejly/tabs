@@ -6,6 +6,8 @@ import { Coll } from './db.js'
 import { createApp } from './http.js'
 import { clock, net, push, resetPushLimits } from './plugins/notify/push.js'
 import { cleanPayload, migrateRoutines, scrub, type Stored } from './plugins/routines/triggers.js'
+import { roomIdle } from './plugins/crew/driver.js'
+import { createCrew } from './plugins/crew/store.js'
 import { open } from './secrets.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 import type { ToolCtx } from './tools/types.js'
@@ -54,10 +56,73 @@ test('POST /api/routines: bad input is a 400/404 and creates nothing', async () 
   } finally { t.cleanup() }
 })
 
+test('crew routines post their prompt into the shared thread', async () => {
+  const t = mk([[text('Crew reply')]])
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const res = await t.post('/api/routines', { agentId: crew.id, name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    assert.equal(res.status, 201)
+    const routine = await res.json() as Routine
+    const sent: unknown[] = []
+    const orig = t.ctx.loop.sendPrompt.bind(t.ctx.loop)
+    t.ctx.loop.sendPrompt = ((r: { wrapAs?: string }) => { sent.push(r.wrapAs); return orig(r as never) }) as never
+    await t.ctx.triggers.fireRoutine(routine.id)
+    await roomIdle(t.ctx, crew.id)
+    assert.deepEqual(sent, ['Daily plan'], 'the model-facing message is wrapped, the stored text stays plain')
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message' && e.body.text === 'Make today’s plan.' && e.body.initiator === 'routine'), true)
+  } finally { t.cleanup() }
+})
+
+test('deleting a crew removes its routines', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    assert.equal((await t.app.request(`/api/crews/${crew.id}`, { method: 'DELETE', headers: H })).status, 200)
+    assert.equal(t.ctx.scheduler.get(routine.id), undefined)
+  } finally { t.cleanup() }
+})
+
+test('halted crew routines do not post into the thread', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    t.ctx.settings.setHalted(true)
+    await t.ctx.triggers.fireRoutine(routine.id)
+    assert.equal(t.ctx.tx.page(crew.id).some((e) => e.body.kind === 'user_message'), false)
+  } finally { t.cleanup() }
+})
+
+test('overlapping crew routine fires queue the later prompt', async () => {
+  const t = mk()
+  try {
+    const bot = t.ctx.agents.create({ name: 'Planner', instructions: 'Plans work.' })
+    const crew = createCrew(t.ctx, { name: 'Planning', memberIds: [bot.id] })
+    const routine = t.ctx.scheduler.create(crew.id, { name: 'Daily plan', prompt: 'Make today’s plan.', trigger: { kind: 'webhook' } })
+    const sent: string[] = []
+    let release!: () => void
+    t.ctx.loop.sendPrompt = async (r) => {
+      sent.push(r.text)
+      if (sent.length === 1) await new Promise<void>((resolve) => { release = resolve })
+      return { dispatched: true, mode: 'started' }
+    }
+    const first = t.ctx.triggers.fireRoutine(routine.id)
+    await waitFor(() => sent.length === 1)
+    await t.ctx.triggers.fireRoutine(routine.id)
+    release()
+    await first
+    await waitFor(() => sent.length === 2)
+  } finally { t.cleanup() }
+})
+
 test('webhook secrets: regenerate kills the old URL; switching kind drops or mints the secret; same-kind update keeps it', async () => {
   const t = mk([[text('q')], [text('q')]])
   try {
-    t.ctx.settings.put({ allowWebhooks: true })
+    t.ctx.settings.put({ allowWebhooks: true }, 'owner')
     const r = t.ctx.scheduler.create(t.main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
     const old = secretOf(t.ctx, r.id)
     const regen = (await (await t.app.request(`/api/routines/${r.id}/webhook/regenerate`, { method: 'POST', headers: H })).json()) as { path: string }
@@ -88,7 +153,7 @@ test('webhook secrets: regenerate kills the old URL; switching kind drops or min
 test('webhook edge: empty body runs, deleted routine is 404, halted run is audited and not executed, no peer address works', async () => {
   const t = mk([[text('q')]])
   try {
-    t.ctx.settings.put({ allowWebhooks: true })
+    t.ctx.settings.put({ allowWebhooks: true }, 'owner')
     const r = t.ctx.scheduler.create(t.main, { name: 'H', prompt: 'p', trigger: { kind: 'webhook' } })
     const k = secretOf(t.ctx, r.id)
     assert.equal((await t.app.request(`/hooks/${r.id}?k=${k}`, { method: 'POST' })).status, 202) // no body at all
@@ -352,7 +417,7 @@ test('E25: routine_report notify pushes only "Report from <name>", never the rep
     assert.equal(pushed.length, 1)
     assert.equal(pushed[0]!.message, 'Report from Invoices')
     assert.ok(!JSON.stringify(pushed[0]).includes('SECRET'))
-    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/inbox\//)
+    assert.match(pushed[0]!.click ?? '', /^boathouse:\/\/chat\//)
   } finally { t.cleanup() }
 })
 

@@ -70,7 +70,7 @@ test('a stale disabledPlugins entry for a folded id: on, ready, scrubbed, audite
 test('settings.put strips folded ids from disabledPlugins and keeps the rest', () => {
   const { ctx, cleanup } = mk()
   try {
-    ctx.settings.put({ disabledPlugins: ['web', 'mac', 'files'] })
+    ctx.settings.put({ disabledPlugins: ['web', 'mac', 'files'] }, 'owner')
     assert.deepEqual(ctx.settings.get().disabledPlugins, ['mac'])
   } finally { cleanup() }
 })
@@ -136,7 +136,7 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     for (const id of ['mac', 'code']) assert.equal(rows.find((r) => r.id === id)!.defaultOn, true, id)
     assert.equal(rows.find((r) => r.id === 'computer')!.defaultOn, false)
     const core = rows.find((r) => r.id === 'core')!
-    assert.deepEqual(core.includes!.map((i) => i.id).sort(), [...FOLDED].sort())
+    assert.deepEqual(core.includes!.map((i) => i.id).sort(), [...FOLDED, 'genui', 'computer', 'mac', 'code', 'python', 'selfimprove'].sort())
     assert.equal(core.defaultOn, undefined)
     for (const id of FOLDED) { const r = rows.find((x) => x.id === id)!; assert.deepEqual([r.alwaysOn, r.partOfCore, r.defaultOn], [true, true, undefined]) }
     ctx.plugins.register({ id: 'pkg:demo', name: 'Demo', icon: 'x', version: '1', description: 'd', tools: [], hot: [], outbound: [], defaultEnabled: false })
@@ -156,20 +156,17 @@ test('invariant: a built-in row (not always on, not pkg:) is defaultOn exactly w
   } finally { cleanup() }
 })
 
-const OFF = ['deck', 'meetings', 'genui', 'codex', 'cursor']
-test('deck, meetings, genui, codex, cursor are off for a new Bot but stay installable', async () => {
+const OFF = ['meetings']
+test('meetings is off for a new Bot but stays installable; genui (with decks) is part of Core', async () => {
   const { ctx, app, cleanup } = mk()
   try {
     const bot = ctx.agents.create({ name: 'N', instructions: 'x' })
     for (const id of OFF) assert.ok(!bot.plugins!.includes(id) && !ctx.plugins.idsFor(bot).includes(id), id)
-    assert.ok(!ctx.plugins.get('genui')!.alwaysOn && !ctx.plugins.get('genui')!.partOfCore)
-    // explicit opt-in still works
-    const opt = ctx.agents.create({ name: 'O', instructions: 'x', plugins: ['core', 'deck'] })
-    assert.ok(ctx.plugins.idsFor(opt).includes('deck'))
-    assert.ok(ctx.plugins.activeFor(opt).some((m) => m.id === 'deck'))
-    // the Apps catalog still lists all five as available, and none claims "default on"
+    assert.ok(ctx.plugins.get('genui')!.partOfCore && ctx.plugins.get('genui')!.coreSection === 'Generative UI' && !ctx.plugins.get('deck'))
+    assert.ok(ctx.plugins.idsFor(bot).includes('genui'), 'always on, whatever the stored list says')
+    // the Apps catalog still lists it as available, and it does not claim "default on"
     const cat = ctx.plugins.catalog(bot)
-    for (const id of OFF) assert.equal(cat.find((p) => p.id === id)?.state, id === 'meetings' ? 'needs_connection' : 'available', id) // meetings needs a transcriber key
+    for (const id of OFF) assert.equal(cat.find((p) => p.id === id)?.state, 'needs_connection', id) // meetings needs a transcriber key
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
     for (const id of OFF) { const r = rows.find((x) => x.id === id); assert.ok(r, id); assert.equal(r!.defaultOn, false, id) }
   } finally { cleanup() }

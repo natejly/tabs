@@ -1,4 +1,4 @@
-import { BLADE_PATTERNS, type NotchCrewMember, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
+import { MATE_SHAPES, type MateShape, type NotchCallPhase, type NotchCrewMember, type NotchCrewMood, type NotchCrewState, type NotchPrefs, type NotchState, type NotchVoice, type NotchVoiceMode } from '@boathouse/protocol'
 
 /** Notch helper protocol v2. One JSON object per line. Both sides drop anything that fails these checks.
  *  A v1 helper (or main) never matches `v: 2`, so a mismatch shows nothing instead of garbage. */
@@ -12,7 +12,7 @@ export const MAX_CREW = 6
 export const MAX_PARTIAL = 80
 export const MAX_PHRASE = 60
 
-export type { NotchCrewMember, NotchCrewState, NotchPrefs, NotchState, NotchVoice, NotchVoiceMode }
+export type { NotchCrewMember, NotchCrewMood, NotchCrewState, NotchPrefs, NotchState, NotchVoice, NotchVoiceMode }
 
 /** Persisted pill settings. `on` stops the helper without removing the voice widget. */
 export const DEFAULT_NOTCH: NotchPrefs = { on: false, hideFullscreen: true, fallback: false, display: '' }
@@ -36,7 +36,7 @@ export type FromHelper =
   | { v: 2; op: 'stop' }
   | { v: 2; op: 'openQuickChat' }
   | { v: 2; op: 'submit'; text: string }
-  /** Opens the approval card `id`, or the Inbox when absent. Never approves. */
+  /** Opens the approval card `id`, or the chat of the first pending one when absent. Never approves. */
   | { v: 2; op: 'open'; id?: string }
   /** Focus the app on this Bot's chat. */
   | { v: 2; op: 'openBot'; id: string }
@@ -63,7 +63,9 @@ const BOT = /^[\w:.-]{1,128}$/
 const count = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 1e6
 const line = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(v)
 const MODES: readonly NotchVoiceMode[] = ['off', 'listening', 'speaking', 'call', 'dictating', 'wake-armed']
+const PHASES: readonly NotchCallPhase[] = ['listening', 'thinking', 'speaking', 'ended']
 const STATES: readonly NotchCrewState[] = ['needs', 'error', 'running', 'done']
+const MOODS: readonly NotchCrewMood[] = ['idle', 'working', 'waiting', 'error', 'done']
 
 /** undefined = invalid. Rebuilt field by field so unknown fields never pass through. */
 function voiceOf(v: unknown): NotchVoice | undefined {
@@ -72,21 +74,27 @@ function voiceOf(v: unknown): NotchVoice | undefined {
   if (v.muted !== undefined) { if (!bool(v.muted)) return undefined; out.muted = v.muted }
   if (v.level !== undefined) { if (typeof v.level !== 'number' || !Number.isFinite(v.level) || v.level < 0 || v.level > 1) return undefined; out.level = v.level }
   if (v.partial !== undefined) { if (!line(v.partial, MAX_PARTIAL)) return undefined; out.partial = v.partial }
+  if (v.caption !== undefined) { if (!line(v.caption, MAX_PARTIAL)) return undefined; out.caption = v.caption }
+  if (v.name !== undefined) { if (!line(v.name, MAX_PHRASE)) return undefined; out.name = v.name }
+  if (v.color !== undefined) { if (typeof v.color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(v.color)) return undefined; out.color = v.color }
+  if (v.shape !== undefined) { if (!MATE_SHAPES.includes(v.shape as MateShape)) return undefined; out.shape = v.shape as MateShape }
+  if (v.phase !== undefined) { if (!PHASES.includes(v.phase as NotchCallPhase)) return undefined; out.phase = v.phase as NotchCallPhase }
+  if (v.startedAt !== undefined) { const at = startedAt(v.startedAt); if (typeof at !== 'number') return undefined; out.startedAt = at }
   return out
 }
 
 function memberOf(v: unknown): NotchCrewMember | undefined {
-  if (!isObj(v) || !isObj(v.avatar)) return undefined
+  if (!isObj(v)) return undefined
   const { id, name, state, phrase, workers, approvalId, approvals } = v
   const at = startedAt(v.startedAt)
   const end = startedAt(v.endedAt)
-  const { color, pattern } = v.avatar
+  const { shape, color, mood } = v
   if (typeof id !== 'string' || !BOT.test(id) || !line(name, MAX_PHRASE) || !STATES.includes(state as NotchCrewState) || !line(phrase, MAX_PHRASE + 20)) return undefined
-  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color) || !BLADE_PATTERNS.includes(pattern as (typeof BLADE_PATTERNS)[number])) return undefined
+  if (typeof color !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(color) || !MATE_SHAPES.includes(shape as MateShape) || !MOODS.includes(mood as NotchCrewMood)) return undefined
   if (at === undefined || end === undefined || !count(workers) || !count(approvals)) return undefined
   if (approvalId !== null && !(typeof approvalId === 'string' && CARD.test(approvalId) && approvals > 0)) return undefined
   if (state === 'needs' && approvals === 0) return undefined
-  return { id, name, avatar: { color, pattern: pattern as string }, state: state as NotchCrewState, phrase, startedAt: at, endedAt: end, workers, approvalId, approvals }
+  return { id, name, shape: shape as MateShape, color, mood: mood as NotchCrewMood, state: state as NotchCrewState, phrase, startedAt: at, endedAt: end, workers, approvalId, approvals }
 }
 
 function crewOf(v: unknown): NotchCrewMember[] | undefined {
@@ -178,18 +186,6 @@ export function notchPrefs(raw: unknown): NotchPrefs {
 export function oneLine(text: string): string {
   const t = text.replace(/\s+/g, ' ').trim()
   return t.length > 160 ? t.slice(0, 160) : t
-}
-
-/** The voice section's mode from the signals the app already has. Pure so it can be tested. */
-export function voiceFrom(active: boolean, muted: boolean, rawLevel: number, panel: { phase: string; lines: readonly { who: string; text: string }[] }, held: boolean, wakeArmed: boolean): NotchVoice {
-  const level = Math.round(Math.min(1, Math.max(0, rawLevel || 0)) * 10) / 10 // coarse steps: fewer pushes
-  if (active) {
-    const heard = [...panel.lines].reverse().find((l) => l.who === 'user')?.text.replace(/\s+/g, ' ').trim() ?? ''
-    const partial = panel.phase === 'speaking' || !heard ? undefined : heard.length > MAX_PARTIAL ? `${heard.slice(0, MAX_PARTIAL - 1)}…` : heard
-    return { mode: panel.phase === 'speaking' ? 'speaking' : 'call', muted, level, ...(partial ? { partial } : {}) }
-  }
-  if (held) return { mode: 'listening', level }
-  return { mode: wakeArmed ? 'wake-armed' : 'off' }
 }
 
 export interface Pill { show: boolean; voice: boolean; meeting: boolean; crew: boolean }

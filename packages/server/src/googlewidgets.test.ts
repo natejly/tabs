@@ -152,7 +152,7 @@ test('draft: send is 403 when gmail_send is blocked; discard deletes the draft',
   handler = () => ({ json: { id: 'D1' } })
   await s.run('gmail_draft', { to: 'a@b.co', subject: 'Hi', body: 'v1' })
   const card = s.cards('google.draft')[0]!
-  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { gmail_send: 'block' } })
+  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { gmail_send: 'block' } }, 'owner')
   assert.equal((await s.act(card, 'send')).status, 403)
   assert.equal(outbox(s.ctx).list().length, 0)
   assert.equal((await s.act(card, 'discard')).status, 200)
@@ -200,23 +200,24 @@ test('rsvp sends the right status; refused for the organizer', async () => {
   s.cleanup()
 })
 
-test('tasks: card shows done rows, text lists open only; toggle refuses foreign ids and patches one row', async () => {
+// #1216: tasks_list asks Google for open tasks only (showCompleted=false), so completed ones neither show nor eat the cap.
+test('tasks: card and text list open only; toggle refuses foreign ids and patches one row', async () => {
   const s = await mk()
   const items = [{ id: 't1', title: 'Milk', status: 'needsAction' }, { id: 't2', title: 'Invoice', status: 'completed' }]
-  handler = (r) => (r.method === 'PATCH' ? { json: { id: 'x' } } : { json: { items } })
+  handler = (r) => (r.method === 'PATCH' ? { json: { id: 'x' } } : { json: { items: r.url.searchParams.get('showCompleted') === 'false' ? items.filter((k) => k.status !== 'completed') : items } })
   assert.deepEqual(JSON.parse(await s.run('tasks_list', {})), [{ id: 't1', title: 'Milk', status: 'needsAction' }])
-  assert.equal(calls.find((c) => c.url.pathname.endsWith('/tasks'))!.url.searchParams.get('showCompleted'), 'true')
+  assert.equal(calls.find((c) => c.url.pathname.endsWith('/tasks'))!.url.searchParams.get('showCompleted'), 'false')
   const card = s.cards('google.tasks')[0]!
-  assert.deepEqual((card.body as any).data.tasks.map((k: any) => k.done), [false, true])
+  assert.deepEqual((card.body as any).data.tasks.map((k: any) => k.done), [false])
   assert.equal((await s.act(card, 'toggle', { taskId: 'zzz', done: true })).status, 400)
-  assert.equal((await s.act(card, 'toggle', { taskId: 't2', done: false })).status, 200)
-  const p = calls.find((c) => c.method === 'PATCH')!
-  assert.deepEqual(p.body, { status: 'needsAction', completed: null })
-  assert.ok(p.url.pathname.endsWith('/tasks/t2'))
-  assert.deepEqual((s.state(card).data as any).tasks.map((k: any) => k.done), [false, false])
-  assert.equal(s.state(card).state, 'active')
+  assert.equal((await s.act(card, 'toggle', { taskId: 't2', done: false })).status, 400)
   assert.equal((await s.act(card, 'toggle', { taskId: 't1', done: true })).status, 200)
-  assert.deepEqual(calls.filter((c) => c.method === 'PATCH').at(-1)!.body, { status: 'completed' })
+  const p = calls.find((c) => c.method === 'PATCH')!
+  assert.deepEqual(p.body, { status: 'completed' })
+  assert.ok(p.url.pathname.endsWith('/tasks/t1'))
+  assert.deepEqual((s.state(card).data as any).tasks.map((k: any) => k.done), [true])
+  assert.equal((await s.act(card, 'toggle', { taskId: 't1', done: false })).status, 200)
+  assert.deepEqual(calls.filter((c) => c.method === 'PATCH').at(-1)!.body, { status: 'needsAction', completed: null })
   s.cleanup()
 })
 
@@ -421,7 +422,7 @@ const eventCalls = () => calls.filter((c) => c.method === 'GET' && c.url.pathnam
 
 test('calendar_events queries every visible calendar, merges and tags them; hidden and unchecked ones are skipped; list is cached', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = multi({ 'me@example.com': [at('a', 'Mine', 10)], 'work@group': [at('b', 'Board', 9)] })
   const out = JSON.parse(await s.run('calendar_events', { from: '2026-10-21', to: '2026-10-22' }))
   assert.deepEqual(eventCalls().sort(), ['me@example.com', 'work@group'])
@@ -454,7 +455,7 @@ test('calendar_freebusy asks for every visible calendar and tags the blocks', as
 })
 test('a multi-day range makes a week card; the Week button fetches Monday to Sunday', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = multi({ 'me@example.com': [at('a', 'Mon', 9, '2026-10-19')] })
   await s.run('calendar_events', { from: '2026-10-19', to: '2026-10-26' })
   const w = (s.cards('google.agenda')[0]!.body as any).data
@@ -472,7 +473,7 @@ test('a multi-day range makes a week card; the Week button fetches Monday to Sun
 
 test('calendar_create review: proposed event among the real events of every calendar; edits are validated and become the input', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = multi({ 'me@example.com': [at('a', 'Standup', 10)], 'work@group': [at('b', 'Board', 11)] })
   const def = s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'calendar_create')!
   const t = { agent: s.ctx.agents.get(s.main.id)!, tAgentId: s.main.id, tSessionId: s.main.currentSessionId, mSessionId: s.main.currentSessionId }
@@ -491,7 +492,7 @@ test('calendar_create review: proposed event among the real events of every cale
 })
 test('calendar_update review keeps the event on its calendar; created event card carries that day for the grid', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = (r) => {
     if (r.method === 'GET' && r.url.pathname.endsWith('/events/e9')) return { json: { ...at('e9', 'Old name', 13), location: 'Room 1', attendees: [{ email: 'p@q.co' }], hangoutLink: 'https://meet.google.com/x' } }
     if (r.method === 'POST' && r.url.pathname.endsWith('/events')) return { json: at('n1', r.body.summary, 15) }
@@ -524,7 +525,7 @@ const auditRows = (s: Awaited<ReturnType<typeof mk>>) =>
 test('owner edits end to end: only the owner route edits; refused edits leave the card waiting; the edited input runs; audit has both versions; the model is told', async () => {
   const model = { title: 'Lunch', start: '2026-10-21T12:00', end: '2026-10-21T13:00', attendees: ['sam@x.com'], edits: { title: 'Model-supplied edit', attendees: ['evil@x.com'] } }
   const s = await mk([[toolUse('t1', 'calendar_create', model)], [text('done')]])
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   handler = (r) => {
     if (r.method === 'POST' && r.url.pathname.endsWith('/events')) return { json: at('n1', r.body.summary, 12) }
     return multi({})(r)
@@ -635,7 +636,7 @@ test('calendar list cache: 30 s TTL per account id; signing in again or another 
 
 test('free/busy-only calendars do not fail the call; unreadable ones are named, never reported as free', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   const FB = [...CALS.slice(0, 2), { id: 'spouse', summary: 'Spouse', selected: true, backgroundColor: '#123456', accessRole: 'freeBusyReader' }]
   handler = (r) => {
     if (r.url.pathname.endsWith('/calendarList')) return { json: { items: FB } }
@@ -656,7 +657,7 @@ test('free/busy-only calendars do not fail the call; unreadable ones are named, 
 
 test('invite titles render as plain text: preview data is server built, colours are validated, and the card never takes HTML', async () => {
   const s = await mk()
-  s.ctx.settings.put({ timezone: 'America/New_York' })
+  s.ctx.settings.put({ timezone: 'America/New_York' }, 'owner')
   const evil = { ...at('x', '<img src=x onerror=alert(1)>', 10), htmlLink: 'javascript:alert(1)' }
   handler = (r) => (r.url.pathname.endsWith('/calendarList') ? { json: { items: [{ ...CALS[0], backgroundColor: 'red;background:url(//evil)' }] } } : multi({ 'me@example.com': [evil] })(r))
   const def = s.ctx.plugins.get('google')!.tools.find((x) => x.name === 'calendar_create')!

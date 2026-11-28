@@ -1,13 +1,15 @@
 import { test, expect } from '../fixtures'
 import type { Page } from '@playwright/test'
+import { openLibraryFileFull } from '../library'
+import { openStagePanel, panelNames } from '../stage'
 
-const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head']
+const ALLOWED = ['main-drag', 'fullview-bar', 'rail-drag', 'ov-head', 'quick', 'chat-head', 'chat-bar', 'chat-id', 'stage-bar', 'top-rail', 'tr-chat', 'tr-stage', 'tr-right', 'spacer'] // chat-bar is the Bot title bar: opaque, drags the window, its controls are no-drag
 const region = (el: Element) => getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
 async function strayDrag(page: Page): Promise<string[]> {
   return page.evaluate((allowed) => [...document.querySelectorAll('*')].flatMap((el) => {
     const r = getComputedStyle(el).getPropertyValue('-webkit-app-region') || getComputedStyle(el).getPropertyValue('app-region')
     if (r !== 'drag') return []
-    return allowed.some((c) => el.classList.contains(c)) ? [] : [`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`]
+    return allowed.some((c) => el.classList.contains(c)) || el.closest('.window-row') ? [] : [`${el.tagName.toLowerCase()}.${[...el.classList].join('.')}`]
   }), ALLOWED)
 }
 const api = (env: { url: string; token: string }) => async (method: string, path: string, body?: unknown) => {
@@ -23,9 +25,6 @@ test('#258 title-bar strip drags on every main view; no stray drag regions', asy
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
   expect(await page.locator('.main-drag').first().evaluate(region), 'settings strip').toBe('drag')
-  expect(await strayDrag(page)).toEqual([])
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  expect(await page.locator('.main-drag').first().evaluate(region), 'files strip').toBe('drag')
   expect(await strayDrag(page)).toEqual([])
 })
 
@@ -45,22 +44,15 @@ test('#258 buttons inside the top strip stay clickable (no-drag)', async ({ page
   expect(bad).toEqual([])
 })
 
-test('#217 fullscreen: back arrow and Esc return to the file tree', async ({ page }) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  const fv = page.locator('.fullview')
-  await fv.waitFor()
-  await expect(fv.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await fv.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(fv).toBeHidden()
-  await expect(tree).toBeVisible()
-  await tree.getByRole('button', { name: 'notes.md', exact: true }).click()
-  await fv.waitFor()
+test('#217 fullscreen: the tab × closes the viewer, Esc leaves full screen', async ({ page }) => {
+  const fv = await openLibraryFileFull(page, 'Bot 01', 'notes.md')
+  await expect(fv.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // a tab's viewer has no Close; the tab has the ×
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toHaveCount(0)
+  await openLibraryFileFull(page, 'Bot 01', 'notes.md')
   await page.keyboard.press('Escape')
-  await expect(fv).toBeHidden()
-  await expect(tree).toBeVisible()
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible()
 })
 
 test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {
@@ -81,20 +73,19 @@ test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env })
 })
 
 test('#187 Context tab renders bar + TOC for a bot', async ({ page }) => {
-  await page.locator('.rail-bot').first().click()
-  await page.keyboard.press('ControlOrMeta+i')
-  const tab = page.getByRole('tab', { name: 'Context', exact: true })
-  await expect(tab).toBeVisible({ timeout: 5000 })
-  // Visible is not enough at 900 px: the tab must sit inside the pane, not scrolled out of the tab strip.
-  const [t, strip] = await Promise.all([tab.boundingBox(), page.locator('.pane-tabs').boundingBox()])
-  expect(t!.x, 'Context tab starts inside the strip').toBeGreaterThanOrEqual(strip!.x - 1)
-  expect(t!.x + t!.width, 'Context tab ends inside the strip').toBeLessThanOrEqual(strip!.x + strip!.width - 32 + 1) // minus the pinned close button
-  await tab.click()
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // Context tab is Dev mode only; the key updates the app's own dev state (setDevMode over IPC alone leaves the pane tabs unchanged)
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  const firstBot = page.locator('.rail-bot').first()
+  const botName = await firstBot.getAttribute('aria-label')
+  await firstBot.click()
+  if (botName) await expect(page.getByRole('region', { name: `Chat with ${botName}` })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
+  expect(await panelNames(page)).toContain('Context') // the switcher's Panels group, inside the Stage bar
+  await openStagePanel(page, 'Context')
   await expect(page.locator('.cm-bar').or(page.locator('.skeleton')).first()).toBeVisible({ timeout: 10_000 })
 })
 
-test('#246/#284 Bots & Models settings page is visible without Dev mode (Models was merged into Bots by #600) @quarantine', async ({ page }) => {
+test('#246/#284 Models settings page is visible without Dev mode (Bots & Models was split into Models, Bots and Usage) @quarantine', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.locator('.set-nav')).toBeVisible()
-  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Bots & Models$/ })).toHaveCount(1) // #284 took Models off Dev mode; #600 folded it into Bots
+  await expect(page.locator('.set-nav [role=tab]').filter({ hasText: /^Models$/ })).toHaveCount(1) // #284 took Models off Dev mode
 })

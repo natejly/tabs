@@ -7,7 +7,7 @@ import { FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
 import { EMERGENCY_AT, NUDGE_AT, compress, enabled, expand, fold, openTokens, refOf, search } from './tree.js'
 
 const sidOf = (ctx: Ctx) => ctx.agents.ensureMain().currentSessionId
-const on = (ctx: Ctx) => ctx.settings.put({ loop: { ctxtree: true } })
+const on = (ctx: Ctx) => ctx.settings.put({ loop: { ctxtree: true } }, 'owner')
 const say = (ctx: Ctx, sid: string, s: string) => ctx.msgs.append(sid, { role: 'user', content: s })
 const reply = (ctx: Ctx, sid: string, s = 'ok') => ctx.msgs.append(sid, { role: 'assistant', content: [{ type: 'text', text: s }] })
 const tok = (m: Msg) => Math.ceil(JSON.stringify(m).length / 4)
@@ -179,18 +179,18 @@ test('unset ctxtree defaults on for non-Anthropic models, off for Anthropic; an 
     const plugin = ctx.plugins.get('ctxtree')!
     const view = () => plugin.viewMessages!(ctx, agent, sid, ctx.msgs.load(sid))
     say(ctx, sid, 'hello')
-    const model = (m: string) => ctx.settings.put({ model: m } as never)
-    ctx.settings.put({ loop: { ctxtree: undefined } } as never)
+    const model = (m: string) => ctx.settings.put({ model: m } as never, 'owner')
+    ctx.settings.put({ loop: { ctxtree: undefined } } as never, 'owner')
     model('anthropic:claude-sonnet-5-5')
     assert.equal(enabled(ctx, agent), false)
     assert.equal(view(), undefined)
     model('openai:gpt-5')
     assert.equal(enabled(ctx, agent), true)
     assert.match(flat(view()!), /<m id="m00000"\/>/)
-    ctx.settings.put({ loop: { ctxtree: false } })
+    ctx.settings.put({ loop: { ctxtree: false } }, 'owner')
     assert.equal(enabled(ctx, agent), false)
     model('anthropic:claude-sonnet-5-5')
-    ctx.settings.put({ loop: { ctxtree: true } })
+    ctx.settings.put({ loop: { ctxtree: true } }, 'owner')
     assert.equal(enabled(ctx, agent), true)
   } finally { cleanup() }
 })
@@ -199,7 +199,7 @@ test('default-on fold keeps tool_use/tool_result paired and leaves the stored tr
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const sid = sidOf(ctx)
-    ctx.settings.put({ model: 'openai:gpt-5' } as never)
+    ctx.settings.put({ model: 'openai:gpt-5' } as never, 'owner')
     say(ctx, sid, 'go')
     ctx.msgs.append(sid, { role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'x', input: {} }] } as Msg)
     ctx.msgs.append(sid, { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: 'z'.repeat(NUDGE_AT * 4) }] } as Msg)

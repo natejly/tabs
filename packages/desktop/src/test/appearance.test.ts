@@ -12,13 +12,13 @@ test('defaults emit the theme tokens and nothing else', () => {
   assert.equal(v['--code-bg'], dark.t.codeBg)
   assert.equal(v['--syn-keyword'], dark.t.synKeyword)
   assert.equal(v['--accent'], dark.t.accent, 'default accent is the theme own')
-  assert.ok(!('--font' in v) && !('--fs-1' in v) && !('--col-w' in v) && !('--radius-sm' in v))
+  assert.ok(!('--font' in v) && !('zoom' in v) && !('--fs-1' in v) && !('--col-w' in v) && !('--radius-sm' in v))
 })
 
 test('look settings map to css vars', () => {
   const v = appearanceVars({ density: 'compact', accent: 'blue', radius: 'sharp', chatWidth: 'wide', fontFamily: 'serif' }, light)
-  assert.equal(v['--fs-2'], '13px')
-  assert.equal(v['--lh-2'], '18px')
+  assert.equal(v.zoom, '0.93', 'text size is a zoom, not fractional px')
+  assert.ok(!('--fs-2' in v))
   assert.equal(v['--radius-md'], '4px')
   assert.equal(v['--col-w'], '960px')
   assert.match(v['--font'], /New York/)
@@ -27,8 +27,8 @@ test('look settings map to css vars', () => {
 test('a chosen accent uses the variant for the theme base, with a readable fg', () => {
   assert.equal(themeVars(light, 'blue')['--accent'], ACCENTS.blue.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent'], ACCENTS.blue.d[0])
-  assert.equal(themeVars(themeById('nord'), 'pink')['--accent'], ACCENTS.pink.d[0])
-  assert.equal(themeVars(themeById('catppuccin-latte'), 'pink')['--accent'], ACCENTS.pink.l[0])
+  assert.equal(themeVars(dark, 'pink')['--accent'], ACCENTS.pink.d[0])
+  assert.equal(themeVars(light, 'pink')['--accent'], ACCENTS.pink.l[0])
   assert.equal(themeVars(dark, 'blue')['--accent-fg'], '#0b0d18')
   assert.equal(themeVars(light, 'blue')['--accent-fg'], '#ffffff')
   assert.match(themeVars(dark, 'blue')['--accent-soft'], new RegExp(`${ACCENTS.blue.d[0]} 9%`))
@@ -42,10 +42,32 @@ test('every theme emits every token var', () => {
   }
 })
 
-test('html gets the base as data-theme and the exact id; system follows the OS', () => {
-  assert.deepEqual(themeAttrs('cream', true), { theme: 'light', id: 'cream' })
-  assert.deepEqual(themeAttrs('nord', false), { theme: 'dark', id: 'nord' })
-  assert.deepEqual(themeAttrs('system', true), { theme: 'dark', id: 'dark' })
-  assert.deepEqual(themeAttrs('system', false), { theme: 'light', id: 'light' })
-  assert.deepEqual(themeAttrs('light', true), { theme: 'light', id: 'light' })
+test('html gets the base as data-theme and the exact id; Midnight is a dark base', () => {
+  assert.deepEqual(themeAttrs('dark'), { theme: 'dark', id: 'dark' })
+  assert.deepEqual(themeAttrs('light'), { theme: 'light', id: 'light' })
+  assert.deepEqual(themeAttrs('midnight'), { theme: 'dark', id: 'midnight' }) // data-theme stays dark so every dark rule applies
+  assert.deepEqual(themeAttrs('nord' as never), { theme: 'dark', id: 'dark' }) // a stale value paints dark
+})
+
+test('frame and selected-row tints: neutral graphite dark, unchanged light', () => {
+  assert.equal(themeVars(dark)['--glass-rail-bg'], '#101010')
+  assert.equal(themeVars(light)['--glass-rail-bg'], '#f6f5f2')
+  assert.equal(themeVars(dark)['--accent-soft'], 'rgba(255, 255, 255, 0.07)')
+  assert.equal(themeVars(light)['--accent-soft'], 'rgba(0, 0, 0, 0.07)')
+})
+
+test('Midnight: dark base, its own frame and Stage steps, tokens painted over the static dark ones', () => {
+  const m = themeById('midnight')
+  assert.equal(m.base, 'dark')
+  const v = themeVars(m)
+  assert.equal(v['--bg'], m.t.bg)
+  assert.equal(v['--glass-rail-bg'], '#000000')
+  assert.equal(v['--bg-sunk'], '#000000')
+  assert.equal(v['--stage-bg'], '#0f0f0f')
+  assert.equal(v['--frame-tint'], '100%', 'the frame is opaque over vibrancy')
+  assert.equal(v['--rail-glass-bg'], '#000000')
+  assert.ok(!('--frame-tint' in themeVars(dark)), 'Dark keeps its translucent frame')
+  assert.equal(v['--stage-surface'], '#181818')
+  assert.ok(!('--bg-sunk' in themeVars(light)) && !('--stage-bg' in themeVars(light)), 'light keeps the stylesheet values')
+  assert.equal(themeVars(dark)['--stage-bg'], '#202020', 'default dark keeps its Stage greys')
 })

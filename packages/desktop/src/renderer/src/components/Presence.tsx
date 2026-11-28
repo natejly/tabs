@@ -1,7 +1,7 @@
 import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
-import { BeanRower } from './BeanRower'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 import { useStatusClock } from './TypingIndicator'
 
 const FADE_MS = 200
@@ -24,7 +24,7 @@ export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; n
   const line = busy ? clock.replace ?? activity[agent.id] ?? (clock.suffix ? 'Working' : undefined) : undefined
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
-      <BeanRower agent={agent} status={agent.status} size={64} fx={false} live />
+      <BotCrewmate agent={agent} size={64} />
       {line && <div className={`activity-line${clock.replace ? ' status-offline' : ' shimmer'}`} role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
     </div>
   )

@@ -4,7 +4,7 @@ import type { Meeting, MeetingSegment, MeetingSetup } from '@boathouse/protocol'
 export const MOCK_SETUP: MeetingSetup = {
   transcriber: { ready: true },
   providers: [
-    { id: 'sck', label: 'macOS system audio', platforms: ['darwin'], available: false, reason: 'Needs the Boathouse audio helper' },
+    { id: 'sck', label: 'macOS system audio', platforms: ['darwin'], available: false, reason: 'Needs the Tabs audio helper' },
     { id: 'loopback', label: 'Windows loopback', platforms: ['win32'], available: false, reason: 'Not built yet' },
     { id: 'pipewire', label: 'Linux PipeWire', platforms: ['linux'], available: false, reason: 'Not built yet' },
     { id: 'device', label: 'Virtual audio device', available: true },

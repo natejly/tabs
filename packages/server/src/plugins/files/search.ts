@@ -30,7 +30,7 @@ const lines = (text: string, q: string, max = PER_FILE): { line: number; text: s
 
 function runRg(bin: string, cwd: string, q: string, folder: string): Promise<Map<string, { line: number; text: string }[]> | undefined> {
   return new Promise((resolve) => {
-    execFile(bin, ['--json', '-F', '-i', '--no-ignore', '--no-config', '--no-messages', '--max-count', String(PER_FILE), '--max-filesize', '1M', '--', q, folder || '.'], { cwd, maxBuffer: 16_000_000, timeout: 8000 }, (err, stdout) => {
+    execFile(bin, ['--json', '-F', '-i', '--no-ignore', '--no-config', '--no-messages', '--max-count', String(PER_FILE), '--max-filesize', '1M', '--', q, folder || '.'], { cwd, maxBuffer: 16_000_000, timeout: 8000, killSignal: 'SIGKILL' }, (err, stdout) => {
       if (err && (err as { code?: unknown }).code !== 1 && !stdout) return resolve(undefined) // 1 = no match; anything else = rg is unusable here
       const hits = new Map<string, { line: number; text: string }[]>()
       for (const l of String(stdout).split('\n')) {

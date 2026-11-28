@@ -42,6 +42,10 @@ export interface TurnState {
   replyTo?: string
   /** The owner message this turn answers (`react` defaults to it). */
   messageId?: string
+  /** Unattended runs: what the run was started to do, who wrote it, and whether the transcript's owner messages are its context (see ConversationOpts). */
+  task?: string
+  taskAuthor?: 'owner' | 'bot'
+  ownerContext?: boolean
 }
 
 export interface ToolCtx {
@@ -110,14 +114,16 @@ export interface ToolDef {
   surface?: Surface | ((input: Record<string, unknown>) => Surface | undefined)
   /** Once the turn has read untrusted content, a gated call of this tool always asks the owner, whatever the mode (also inside code mode's bridged calls). */
   gateWhenTainted?: boolean
+  /** Also asks once the chat (an earlier turn) read untrusted content: for tools that create lasting autonomy (routines, outcomes). The chat latch never clears, so keep this off everything else. */
+  gateWhenChatTainted?: boolean
   /** Acts on the owner's Mac though its surface is computed per call: the kernel refuses it in a box-only chat, like a static host_* tool. */
   ownerMac?: boolean
   /** Stream the model's partial input JSON to the desktop while it writes it (a `tool_input` event); the call itself still runs on the finished input. */
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
   readOnly?: boolean
-  /** Offered only while this returns true (default: always). */
-  when?(ctx: Ctx, agent: Agent): boolean
+  /** Offered only while this returns true (default: always). `session` is the model session of the turn building its tool list (undefined when none is known). */
+  when?(ctx: Ctx, agent: Agent, session?: string): boolean
   /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */
   whenNot?: string
   /** Owning plugin id for a per-run `extraTools` tool (it is in no manifest). */
@@ -128,10 +134,14 @@ export interface ToolDef {
   awaitsOwner?: (output: string) => boolean
   /** Images this tool attaches are documents the model reads across rounds, not stale screenshots: the current turn keeps the latest dozen. */
   keepImages?: boolean
+  /** This tool reports the current state of something (a page, a file). Returns the key of what a call looked at (e.g. the tab); once a newer result for the same key exists, older ones leave the model's history as a short note. `undefined`: not an observation. */
+  observation?: (input: Record<string, unknown>) => string | undefined
   /** Waits on the owner by design (a hand-off): exempt from the loop's per-call deadline. */
   noDeadline?: true
   /** A status poll: the same call repeated is expected until the answer changes, so the loop's repeated-call ladder skips it (the per-tool cap still applies). */
   poll?: true
+  /** Anthropic strict mode is granted to this tool only after every other eager tool has had its turn (it adds optional params past the 24-param budget; keeps older tools strict). */
+  strictLast?: boolean
   /** Not offered to subagent children (no recursion, no owner-facing cards). */
   parentOnly?: boolean
   /** Changes something in a connected app: gated on the `writes` surface when it has none of its own. */
@@ -143,6 +153,8 @@ export interface ToolDef {
   /** Label of a "remember" button on this call's approval card (e.g. "Always allow example.com"). Clicking it approves and calls `approved` with `always`. */
   /** Repeat approvals with the same key in one run share one card (each call is still asked and resolved on its own). */
   coalesceKey?(input: Record<string, unknown>): string | undefined
+  /** The page tab this call acts on (a relay tab id), carried on the pending approval so the owner's tab strip can mark that tab. */
+  tabKey?(input: Record<string, unknown>): string | undefined
   rememberLabel?(input: Record<string, unknown>): string | undefined
   /** Called after the owner approved a gated call of this tool; `always` when they clicked the remember button. Must not throw (the loop ignores errors). */
   approved?(input: Record<string, unknown>, c: { ctx: Ctx; t: Target; turn: TurnState; always: boolean; /** `always` from the owner principal, not a paired device: only this may write trustedDomains. */ ownerAlways?: boolean }): void
@@ -186,6 +198,8 @@ export interface ToolDef {
   undo?(input: Record<string, unknown>, output: string, c: { ctx: Ctx; t: Target }): { label: string; tool: string; input: Record<string, unknown> } | undefined
   /** The call deletes, resets or force-pushes something: the owner is always asked, whatever the mode (a blocked surface stays blocked). */
   destructive?(input: Record<string, unknown>): boolean
+  /** Also asks the owner, but only while the chat is on Ask first: a stricter `destructive` (one plain file delete or overwrite). Auto and Act ignore it. */
+  askFirstDestructive?(input: Record<string, unknown>): boolean
   /**
    * Input fields the audit log (tool_call, approval_requested) and the approval rule record only as a character count (`<key>Chars`),
    * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.

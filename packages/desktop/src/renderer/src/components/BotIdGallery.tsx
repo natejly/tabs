@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { agentStatusLabel } from '../lib/groupEntries'
 import { mockBots } from '../lib/mock'
 import { Avatar, Tip } from '../ui'
 import { BotChip, BotLabel, BotPicker } from './BotId'
@@ -16,10 +17,9 @@ export function BotIdGallery() {
   return (
     <div className="botid-gallery">
       <nav className="rail" aria-label="Main">
-        <div className="rail-drag" />
         <div className="rail-scroll">
           {bots.map((a) => (
-            <Tip key={a.id} side="right" label={<BotLabel agent={a} meta={a.status === 'idle' ? 'Idle' : a.status === 'waiting' ? 'Needs your OK' : a.status === 'working' ? 'Working' : 'Thinking'} />}>
+            <Tip key={a.id} side="right" label={<BotLabel agent={a} meta={agentStatusLabel(a.status)} />}>
               <button className={`rail-tile rail-bot${a.id === active ? ' active' : ''}`} aria-label={a.name} onClick={() => setActive(a.id)}><Avatar agent={a} size={38} /></button>
             </Tip>
           ))}
@@ -28,13 +28,13 @@ export function BotIdGallery() {
       <div className="stack-col">
         <header className="chat-head">
           <Avatar agent={open} size="md" />
-          <div className="chat-title"><BotLabel agent={open} heading meta={<span className="status"><span className={`dot ${open.status}`} aria-hidden="true" /> {open.status === 'working' ? 'Working' : 'Idle'}</span>} /></div>
+          <div className="chat-title"><BotLabel agent={open} heading meta={<span className="status"><span className={`dot ${open.status}`} aria-hidden="true" /> {agentStatusLabel(open.status)}</span>} /></div>
         </header>
         <BotPicker agents={bots.slice(1)} index={1} onPick={() => {}} />
         <p>
           <BotChip agent={mailer} from /> <BotChip agent={scout} at /> <BotChip agent={ledger} at />
         </p>
-        <BotLabel agent={mailer} variant="inline" swatch />
+        <BotLabel agent={mailer} variant="inline" />
       </div>
     </div>
   )

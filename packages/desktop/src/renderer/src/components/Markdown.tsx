@@ -14,9 +14,10 @@ import { parseConnectLink } from '../lib/connect'
 import { parseMeetingLink } from '../plugins/meetings/lib/text'
 import { tokenizeMentions } from '../lib/mentions'
 import { Icon } from './icons'
-import { LinkIcon } from './LinkIcon'
+import { LinkIcon, noteVisit } from './LinkIcon'
 import { MermaidBlock } from './MermaidBlock'
 import { EmbedCtx, HtmlPreview, MdImg, type Embeds } from './MdEmbed'
+import { Button } from '../ui'
 
 // KaTeX and its plugins load the first time a reply has math in it.
 type Plug = NonNullable<Options['remarkPlugins']>[number]
@@ -104,9 +105,9 @@ export function SaveButton({ agentId, get, format, lang, label = 'Save to Files'
   }
   const failed = !['idle', 'busy', 'saved'].includes(state)
   return (
-    <button type="button" className="btn ghost sm" disabled={state === 'busy' || state === 'saved'} title={failed ? state : undefined} onClick={() => void save()}>
+    <Button type="button" disabled={state === 'busy' || state === 'saved'} tip={failed ? state : undefined} onClick={() => void save()} variant="ghost" size="sm">
       <Icon name={state === 'saved' ? 'check' : 'file'} size={13} /> {state === 'saved' ? 'Saved' : failed ? 'Could not save' : label}
-    </button>
+    </Button>
   )
 }
 
@@ -133,9 +134,9 @@ function CodeBlock({ lang, code, saveTo }: { lang: string; code: string; saveTo?
       <div className="codeblock-head">
         <span className="codeblock-lang">{lang || 'text'}</span>
         {saveTo && <SaveButton agentId={saveTo} get={() => code} format="code" lang={lang} label="Save" />}
-        <button type="button" className="btn ghost sm" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'}>
+        <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy code'} variant="ghost" size="sm">
           <Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}
-        </button>
+        </Button>
       </div>
       <pre tabIndex={0}><code className={lang ? `language-${lang}` : undefined}>{hl ?? code}</code></pre>
     </div>
@@ -152,7 +153,12 @@ const MdLink = ({ href, children }: { href?: string; children?: ReactNode }) => 
       if (ml) return emit('meeting:open', ml)
       const cl = href && parseConnectLink(href)
       if (cl) return emit('navigate', `connect:${cl}`)
-      if (href) void window.desktop.openExternal(href).catch(() => {})
+      if (!href) return
+      noteVisit(href)
+      // A link in chat opens as a tab on the Stage (⌘-click: beside); where no Stage listens (settings, a standalone viewer) it goes to the system browser.
+      const d = { href, beside: e.metaKey || e.ctrlKey, handled: false }
+      emit('open-link', d)
+      if (!d.handled) void window.desktop.openExternal(href).catch(() => {})
     }}
   >
     <LinkIcon href={href} />
@@ -204,9 +210,9 @@ const MdBlock = memo(function MdBlock({ source, startLine, streaming, saveTo, em
 /** `caret`: the blinking caret at the end of a streaming reply (Dev mode only; streaming behavior itself is always on). */
 type MarkdownProps = { text: string; streaming?: boolean; caret?: boolean; saveTo?: string; mentions?: string[]; embeds?: Embeds }
 /** Memoised on content: a streamed token re-renders Chat, but only the entry whose text changed re-parses. */
-export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.caret === b.caret && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n') && a.embeds?.agentId === b.embeds?.agentId && a.embeds?.ownerKind === b.embeds?.ownerKind && a.embeds?.html === b.embeds?.html)
+export const Markdown = memo(MarkdownImpl, (a, b) => a.text === b.text && a.streaming === b.streaming && a.caret === b.caret && a.saveTo === b.saveTo && a.mentions?.join('\n') === b.mentions?.join('\n') && a.embeds?.agentId === b.embeds?.agentId && a.embeds?.ownerKind === b.embeds?.ownerKind && a.embeds?.html === b.embeds?.html && a.embeds?.dir === b.embeds?.dir && a.embeds?.images === b.embeds?.images)
 function MarkdownImpl({ text, streaming = false, caret = true, saveTo, mentions, embeds: emb }: MarkdownProps) {
-  const embeds = useMemo(() => emb, [emb?.agentId, emb?.ownerKind, emb?.html]) // eslint-disable-line react-hooks/exhaustive-deps -- new object each render
+  const embeds = useMemo(() => emb, [emb?.agentId, emb?.ownerKind, emb?.html, emb?.dir, emb?.images]) // eslint-disable-line react-hooks/exhaustive-deps -- new object each render
   const wantsMath = containsMath(text)
   const [math, setMath] = useState<{ remark: Plug; rehype: Plug } | null>(null)
   useEffect(() => { if (wantsMath && !math) void loadMath().then(setMath).catch(() => {}) }, [wantsMath, math])

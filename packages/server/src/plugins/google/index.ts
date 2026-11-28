@@ -37,7 +37,7 @@ const google: PluginManifest = {
   tools: googleTools.map((t) => (presenters[t.name] ? { ...t, present: (ctx, i, o) => presenters[t.name](ctx, i, o, acct(ctx, o.agent.id, i.account)) } as ToolDef : t)), // `review` (calendar grid, email composer) stays on the tool: the card renders it, present() gives its title and the text elsewhere
   hot: ['gmail_search', 'gmail_read', 'drive_search', 'calendar_events', 'tasks_list'],
   outbound: ['gmail_send', 'calendar_create', 'calendar_update', 'calendar_rsvp'],
-  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'drive_read', 'docs_read', 'sheets_read'],
+  untrusted: ['gmail_search', 'gmail_read', 'gmail_attachment', 'calendar_events', 'drive_search', 'tasks_list', 'drive_read', 'docs_read', 'sheets_read'],
   connection: { provider: 'google' },
   defaultEnabled: false,
   collections: ['google_created', 'google_account', 'google_outbox', 'google_drafts', 'google_gmail_cursor', 'google_bot_prefs', 'google_client', 'google_cal_pref'],
@@ -79,7 +79,7 @@ const google: PluginManifest = {
     if (typeof input.code !== 'string' || !input.code) throw new Error('code is required')
     const { verifier, redirectUri } = takeAuth(ctx, input.state)
     const t = await tokenRequest(ctx, { grant_type: 'authorization_code', code: input.code, redirect_uri: redirectUri, code_verifier: verifier })
-    if (!t.refresh_token || !t.access_token) throw new Error('Google did not return a refresh token: remove Boathouse from your Google account permissions and sign in again')
+    if (!t.refresh_token || !t.access_token) throw new Error('Google did not return a refresh token: remove Tabs from your Google account permissions and sign in again')
     const r = await net.fetch(USERINFO_URL, { headers: { authorization: `Bearer ${t.access_token}` } })
     const info = (await r.json().catch(() => ({}))) as { email?: string; sub?: string }
     const email = info.email

@@ -1,4 +1,6 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { PLATFORMS, SLOT_IDS } from '@boathouse/protocol'
+import { denyNonOwner } from './auth.js'
 import type { Agent, AuthorizedBy, BoxState, CapabilitySlot, ChromeCookie, ChromeOrigin, ChromeProfile, DirEntry, MemoryLine, MemoryScope, Platform, PluginState, AnyProviderId, Side, SlotId } from '@boathouse/protocol'
 import type { Hono, Context } from 'hono'
 import { z } from 'zod'
@@ -95,7 +97,10 @@ export interface Browser {
   ensure(agentId: string): Promise<'ready' | 'unavailable'>
   /** null = not running. */
   cdp(agentId: string): Promise<CdpClient | null>
-  onStart(agentId: string, cb: () => void): () => void
+  /** `cb` may be async: the browser is not handed to its first user until it settles (a pending revoke must land before any navigation). */
+  onStart(agentId: string, cb: () => unknown): () => void
+  /** True when the browser's cookies live outside any sandbox (the app's tabs): its availability says nothing about a Bot computer's state. */
+  hostBound?: true
   view?(agentId: string): Promise<DisplayView | null>
 }
 
@@ -172,7 +177,7 @@ export interface BrowserLogins {
   /** The sites that browser has cookies for. No values, no OS prompt. */
   origins(profile?: string): Promise<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>
   /** Cookie values of the given sites only (as `origins` names them). Throws an Error with a `code` of no_daemon, timeout, refused or failed. */
-  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number> }>
+  cookies(sites: string[], profile?: string): Promise<{ cookies: ChromeCookie[]; skipped: Record<string, number>; /** The computer they came from, for the grant row. */ machine?: string }>
 }
 export interface SecureApproval {
   /** Something the client must satisfy: a nonce to attest, a challenge, or a password prompt. */
@@ -233,14 +238,14 @@ export interface Where { agent?: Agent; client?: Platform }
 
 export class SlotError extends Error {
   constructor(public slot: SlotId, public provider: string, reason: string) {
-    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in Settings › Connections.`)
+    super(`${SLOTS[slot].label} provider "${provider}" is not available: ${reason.replace(/[.\s]+$/, '')}. Choose another in ${SETTINGS_PATHS.engines}.`)
   }
 }
 
 const ID_RE = /^[a-z0-9-]{1,40}$/
 const NOT_HERE = 'Not available on this platform'
 /** What to do about it. An agent slot (no platform prefix: agents read this text, and there is no provider to choose) needs the desktop app paired on that kind of computer. */
-const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? 'no computer of that kind is paired. Open the Boathouse desktop app on it' : NOT_HERE)
+const notHere = (slot: SlotId): string => (SLOTS[slot].side === 'agent' ? 'no computer of that kind is paired. Open the Tabs desktop app on it' : NOT_HERE)
 
 /** Startup check for one plugin's provisions against the others'. Throws naming both plugins. */
 export function checkProvisions(m: PluginManifest, others: Iterable<PluginManifest>): void {
@@ -296,7 +301,7 @@ export class Slots {
     const av = all.filter((x) => this.available(slot, x.p, w))
     const top = av.some((x) => x.p.platforms) ? av.filter((x) => x.p.platforms) : av
     if (!top.length) return { reason: notHere(slot) }
-    if (top.length > 1) return { reason: 'Choose one in Settings › Connections' }
+    if (top.length > 1) return { reason: `Choose one in ${SETTINGS_PATHS.engines}` }
     return { id: top[0]!.p.id, pluginId: top[0]!.pluginId, p: top[0]!.p }
   }
 
@@ -360,6 +365,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/capabilities', (c) => c.json(SLOT_IDS.map((id) => row(id, { client: clientOf(c) }))))
 
   app.put('/api/capabilities/:slot', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const slot = slotOf(c)
     const { provider, agentId } = putBody.parse(await c.req.json())
     const agent = agentId ? ctx.agents.get(agentId) ?? (() => { throw new HttpError(404, 'No such agent') })() : undefined
@@ -379,7 +385,7 @@ export function slotRoutes(app: Hono, ctx: Ctx): void {
     if (provider === null) delete next[slot]
     else next[slot] = provider
     if (agent) ctx.agents.update(agent.id, { capabilities: next })
-    else ctx.settings.put({ capabilities: next })
+    else ctx.settings.put({ capabilities: next }, 'owner')
     ctx.audit.log('capability_set', agent?.id, { slot, provider, ...(agent ? { agentId: agent.id } : {}) })
     return c.json(row(slot, { client: w.client }))
   })

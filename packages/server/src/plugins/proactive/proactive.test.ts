@@ -4,7 +4,7 @@ import { proactivityOf } from '../../agents.js'
 import { scheduleCheckin } from '../../feel.js'
 import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import type { ToolCtx } from '../../tools/types.js'
-import proactive, { onRoutine, postMorning, sweep, type Watch } from './index.js'
+import proactive, { onRoutine, sweep, type Watch } from './index.js'
 
 const watches = (ctx: ReturnType<typeof makeCtx>['ctx']) => ctx.store<Watch>('watches')
 
@@ -76,8 +76,10 @@ test('a finished repeated ask offers one routine and waits; filler is not report
   try {
     const main = ctx.agents.ensureMain()
     const agent = ctx.agents.get(main.id)!
-    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog again next time' })
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm1', messageText: 'run the changelog regularly' })
     proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm2', messageText: 'fix the login bug' })
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm3', messageText: 'write a file again' }) // a redo is not a schedule
+    proactive.turnDone!(ctx, { agentId: main.id, source: 'user', text: 'All set, merged.', messageId: 'm4', messageText: 'do the same next time' })
     const open = ctx.suggestions.list(main.id, 'open')
     assert.equal(open.length, 1)
     assert.equal(open[0]!.kind, 'routine')
@@ -91,39 +93,6 @@ test('a finished repeated ask offers one routine and waits; filler is not report
     assert.equal(ctx.tx.page(agent.id).filter((e) => e.body.kind === 'routine_report').length, 1)
   } finally { cleanup() }
 })
-
-test('morning digest lists overnight, waiting, and today, and a quiet morning posts nothing', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  try {
-    const main = ctx.agents.ensureMain()
-    ctx.settings.put({ timezone: 'UTC' })
-    const hour = (d: Date) => `${String(d.getUTCHours()).padStart(2, '0')}:00`
-    const pin = (d: Date) => ctx.agents.update(main.id, { proactivity: { ...proactivityOf(ctx.agents.get(main.id)!), digestTime: hour(d) } })
-    const quiet = new Date()
-    pin(quiet)
-    assert.equal(postMorning(ctx, quiet), false)
-    assert.equal(ctx.inbox.list().length, 0)
-    const { task } = ctx.tasks.start(main.id, 'build', 'build the app')
-    ctx.tasks.finish(task.id, 'done', 'ok', false)
-    ctx.inbox.publish({ id: 'q1', pluginId: 'core', agentId: main.id, kind: 'question', title: 'Which branch?', summary: 'pick', actionable: true, href: `chat/${main.id}` })
-    ctx.scheduler.create(main.id, { name: 'Standup', prompt: 'p', trigger: { kind: 'once', at: Date.now() + 60_000 } })
-    const now = new Date()
-    pin(now)
-    kvSetDay(ctx)
-    assert.equal(postMorning(ctx, now), true)
-    const dig = ctx.inbox.list().find((i) => i.id.startsWith('proactive:digest:'))
-    assert.equal(dig?.kind, 'info')
-    assert.match(dig?.summary ?? '', /Overnight:.*build the app/)
-    assert.match(dig?.summary ?? '', /Waiting on you:.*Which branch/)
-    assert.match(dig?.summary ?? '', /Today:.*Standup/)
-    assert.equal(postMorning(ctx, now), false)
-    assert.equal(ctx.inbox.list().filter((i) => i.id.startsWith('proactive:digest:')).length, 1)
-  } finally { cleanup() }
-})
-
-function kvSetDay(ctx: ReturnType<typeof makeCtx>['ctx']): void {
-  ctx.db.prepare('DELETE FROM settings WHERE key=?').run('proactive:digest')
-}
 
 test('statements and time-less reminders create no routine; a dated reminder creates a one-shot (A10/A11)', async () => {
   const msgs = ['remind me to call mom', 'remind me in 10 minutes', 'maybe check my inbox every day sometimes', 'We deploy daily and the build keeps breaking', 'tell me when you are done']

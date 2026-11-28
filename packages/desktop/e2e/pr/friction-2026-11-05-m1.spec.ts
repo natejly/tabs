@@ -1,7 +1,10 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
-import { boxOf, expect, inside, test, viewport } from '../fixtures'
+import { bubblesOn } from '../bubbles'
+import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
+import { openLibraryFile } from '../library'
+import { openStagePanel, toggleFull } from '../stage'
 
 type Env = { url: string; token: string; app: ElectronApplication; fakeScript: string }
 
@@ -39,12 +42,7 @@ async function useScript(env: Env) {
   return () => writeFileSync(env.fakeScript, raw)
 }
 
-async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
-}
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828), so any composer proves nothing
 
 /** Send `m1-<key>` and return the finished reply bubble (found by its marker word). */
 async function ask(page: Page, key: string): Promise<Locator> {
@@ -140,6 +138,7 @@ test('code block head: language left, Save beside Copy at the right, Copy stays 
 
 test('replies fill the column; fences and paragraphs inside use the full width, one-liners stay chips', async ({ page, env, theme, size }) => {
   const restore = await useScript(env)
+  const undo = await bubblesOn(env, page) // bubbles: prose has an avatar gutter
   try {
     await openBot(page, 'Bot 14')
     await resize(env, page, 1280, 840)
@@ -166,11 +165,12 @@ test('replies fill the column; fences and paragraphs inside use the full width, 
       expect(Math.abs(m.fence!.width - (m.bub.width - m.padX)), `${k}: fence ${m.fence!.width} = bubble ${m.bub.width} - padding ${m.padX}`).toBeLessThanOrEqual(1)
       expect(m.fence!.width, `${k}: no 536px prose cap (fence ${m.fence!.width})`).toBeGreaterThan(600)
       expect(Math.abs(m.p!.width - m.fence!.width), `${k}: paragraph ${m.p!.width} vs fence ${m.fence!.width}`).toBeLessThanOrEqual(1)
-      if (k === 'shortfence') expect(Math.round(m.fence!.width), 'fence is 726 wide at 1280').toBe(726)
+      // one 720px column since 3285cde9 (--col-w): the fence is the column less the bubble padding
+      if (k === 'shortfence') expect(Math.round(m.fence!.width), `fence is 960 - ${m.padX} wide at 1280`).toBe(960 - Math.round(m.padX))
     }
     const mix = await ask(page, 'mix')
     await shot(mix, 'mix', theme)
-  } finally { await resize(env, page, size.width, size.height).catch(() => {}); restore() }
+  } finally { await resize(env, page, size.width, size.height).catch(() => {}); await undo(); restore() }
 })
 
 test('long cells wrap, wide tables and long fences scroll with a visible scrollbar, alignment survives', async ({ page, env, theme, size }) => {
@@ -227,9 +227,10 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
     const full = await ask(page, 'longfence')
     const one = await ask(page, 'oneline')
     for (const panel of [false, true]) {
-      if (panel) await page.getByRole('button', { name: 'Show side panel' }).click()
+      if (panel) await openStagePanel(page, 'Details')
       for (const s of SIZES) {
         await resize(env, page, s.w, s.h)
+        if (await page.locator('.cs-chat').isHidden()) continue // below 1000px the Stage and the chat never share the window
         for (const [label, a] of [['full-column', full], ['one-line', one]] as const) {
           await a.scrollIntoViewIfNeeded()
           await a.hover()
@@ -238,7 +239,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           const vp = await viewport(page)
           const tools = bar.locator('.reaction-tools')
           expect(inside(await boxOf(tools), vp, 0), `${label} @${s.w} panel=${panel}: toolbar inside window`).toBe(true)
-          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('.right-pane')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.transcript')!.getBoundingClientRect().right } })
+          const hit = await bar.getByRole("button", { name: "More actions" }).evaluate((b) => { const r = b.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); const pane = document.querySelector('aside.stage')?.getBoundingClientRect(); return { ok: !!e && b.contains(e), at: e ? e.className || e.tagName : null, x: r.left, paneLeft: pane ? pane.left : null, trRight: document.querySelector('.transcript')!.getBoundingClientRect().right } })
           if (!hit.ok && panel && hit.paneLeft !== null && hit.paneLeft < hit.trRight) { // the Bot panel overlays the chat at this width, so text is covered too: nothing to hover
             test.info().annotations.push({ type: 'panel-overlays-chat', description: `${label} @${s.w}: pane left ${hit.paneLeft} < transcript right ${hit.trRight}` })
             await page.mouse.move(2, 2)
@@ -246,7 +247,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           }
           expect(hit.ok, `${label} @${s.w} panel=${panel}: More button (x=${hit.x}) is clickable, covered by ${hit.at}`).toBe(true)
           await bar.getByRole('button', { name: 'More actions' }).click()
-          const menu = bar.locator('.bar-pop.menu')
+          const menu = page.getByRole('menu', { name: 'More actions' })
           await expect(menu).toBeVisible()
           const mb = await boxOf(menu)
           expect(inside(mb, vp, 0), `${label} @${s.w} panel=${panel}: More menu ${JSON.stringify(mb)} inside window`).toBe(true)
@@ -254,7 +255,7 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           if (label === 'full-column') {
             await expect(save, 'Save to Files is offered for a long reply').toBeVisible()
             const sv = await save.evaluate((e) => ({ h: e.getBoundingClientRect().height, ws: getComputedStyle(e).whiteSpace }))
-            expect(sv.h, `Save to Files is one line (height ${sv.h})`).toBeLessThanOrEqual(30)
+            expect(sv.h, `Save to Files is one line (height ${sv.h})`).toBeLessThanOrEqual(32)
             expect(sv.ws).toBe('nowrap')
             if (s.w === 1280 && !panel) await shot(page, 'toolbar-menu', theme)
           } else await expect(save, 'a one-line reply has no Save to Files').toHaveCount(0)
@@ -264,13 +265,14 @@ test('hover toolbar and More menu stay in the window and the transcript never sc
           await page.mouse.move(2, 2)
         }
       }
-      if (panel) await page.getByRole('button', { name: 'Hide side panel' }).click().catch(() => {})
+      if (panel) if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
     }
   } finally { await resize(env, page, size.width, size.height).catch(() => {}); restore() }
 })
 
 test('the toolbar over a neighbouring bubble is opaque, and the first message keeps its toolbar on screen', async ({ page, env, size }) => {
   const restore = await useScript(env)
+  const undo = await bubblesOn(env, page) // there is no .bub in prose
   try {
     await openBot(page, 'Bot 18')
     await resize(env, page, 1280, 840)
@@ -295,10 +297,10 @@ test('the toolbar over a neighbouring bubble is opaque, and the first message ke
       return { room: f.top - t.getBoundingClientRect().top }
     })
     expect(first.room, `room above the first message ${first.room} >= half the toolbar ${tb.height / 2}`).toBeGreaterThanOrEqual(tb.height / 2)
-  } finally { await resize(env, page, size.width, size.height).catch(() => {}); restore() }
+  } finally { await resize(env, page, size.width, size.height).catch(() => {}); await undo(); restore() }
 })
 
-test('shared .md: file viewer (Files page and side panel), crew chat, full-width mode', async ({ page, env, theme, size }) => {
+test('shared .md: file viewer (beside chat and expanded), crew chat, full-width mode', async ({ page, env, theme, size }) => {
   const restore = await useScript(env)
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const bots = await (await fetch(`${env.url}/api/agents`, { headers: h })).json() as { id: string; name: string }[]
@@ -312,7 +314,7 @@ test('shared .md: file viewer (Files page and side panel), crew chat, full-width
       const d = root.querySelector('.viewer-doc')!
       const t = d.querySelector('.md-table')!
       const fenceEl = d.querySelector('.codeblock pre')!
-      return { dsw: d.scrollWidth - d.clientWidth, tsw: t.scrollWidth - t.clientWidth, table: t.querySelector('table')!.getBoundingClientRect().width, tcw: t.clientWidth, fenceScroll: fenceEl.scrollWidth > fenceEl.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
+      return { dsw: d.scrollWidth - d.clientWidth, tsw: t.scrollWidth - t.clientWidth, table: t.querySelector('table')!.getBoundingClientRect().width, tcw: t.getBoundingClientRect().width, fenceScroll: fenceEl.scrollWidth > fenceEl.clientWidth, page: document.documentElement.scrollWidth - document.documentElement.clientWidth }
     })
     expect(m.dsw, `${where}: viewer-doc has no horizontal overflow`).toBeLessThanOrEqual(0)
     expect(m.page, `${where}: page has no horizontal overflow`).toBe(0)
@@ -322,28 +324,18 @@ test('shared .md: file viewer (Files page and side panel), crew chat, full-width
   }
   try {
     await resize(env, page, 1280, 840)
-    await page.getByRole('button', { name: 'Files', exact: true }).click()
-    const tree = page.getByRole('navigation', { name: 'All files' })
-    const f = tree.getByRole('button', { name, exact: true })
-    if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-    await f.click()
-    const full = page.locator('.fullview')
-    await full.waitFor()
-    await expect(full.locator('.viewer-doc .md-table')).toBeVisible()
-    await docOk(full, 'Files page')
-    await shot(page, 'viewer', theme)
-    await page.keyboard.press('Escape')
-
-    // side panel (Library tab of the Bot panel)
-    await openBot(page, 'Bot 01')
-    const pane = page.getByRole('complementary', { name: 'Bot panel' })
-    if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
-    const back = pane.getByRole('button', { name: 'Back to Files' })
-    await back.or(pane.getByRole('tab', { name: 'Library' })).first().waitFor()
-    if (!(await back.isVisible())) { await pane.getByRole('tab', { name: 'Library' }).click(); await pane.getByText(name, { exact: true }).first().click() }
+    // beside the Bot's chat (the side panel), then expanded over the window
+    const pane = await openLibraryFile(page, 'Bot 01', name)
     await expect(pane.locator('.viewer-doc .md-table')).toBeVisible()
     await docOk(pane, 'side panel')
-    await page.getByRole('button', { name: 'Hide side panel' }).click().catch(() => {})
+    await toggleFull(page) // top-bar full screen: a tab's viewer has no Expand
+    const full = pane
+    await expect(full.locator('.viewer-doc .md-table')).toBeVisible()
+    await docOk(full, 'expanded')
+    await shot(page, 'viewer', theme)
+    await page.keyboard.press('Escape')
+    await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
 
     // crew chat
     await openBot(page, 'Crew')

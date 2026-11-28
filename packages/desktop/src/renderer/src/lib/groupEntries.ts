@@ -1,5 +1,6 @@
 import { toolLabel, type Agent, type AgentStatus, type Entry, type EntryBody } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
+import { CALLS } from './bean'
 
 /** An ask_bot card entry carrying the tool calls that ran inside it (their `via` is its toolUseId). */
 export type WithNested = Entry & { nested?: Entry[] }
@@ -152,7 +153,7 @@ export function roleMatch(query: string, role: string | undefined): boolean {
   return q.length > 0 && q.every((t) => words.some((w) => w.startsWith(t)))
 }
 
-/** ⌘K ordering: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
+/** Bot ordering for pickers: empty query keeps original order; otherwise name matches by fuzzy score, then role-word matches. */
 export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(query: string, agents: T[]): T[] {
   const indexed = agents.map((a, i) => {
     const s = fuzzyMatch(query, a.name)
@@ -164,5 +165,4 @@ export function rankAgents<T extends Pick<Agent, 'name'> & { role?: string }>(qu
     .map((x) => x.a)
 }
 
-export const agentStatusLabel = (status: AgentStatus): string =>
-  ({ idle: 'Idle', thinking: 'Thinking', working: 'Working', waiting: 'Needs your OK' })[status] ?? 'Idle'
+export const agentStatusLabel = (status: AgentStatus): string => CALLS[status] ?? CALLS.idle

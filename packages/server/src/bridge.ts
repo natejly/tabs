@@ -3,8 +3,7 @@ import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
 import type { Agent, Machine, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
-import { isLoopback } from './auth.js'
-import { Coll, type DB } from './db.js'
+import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
 
@@ -53,7 +52,8 @@ export class Bridge {
   }
 
   // ---- credentials ----
-  mintCredential(machineId: string, label: string): string {
+  /** `home`: minted by the owner on the Mac itself. Kept beside the credential row, so only a credential can make a machine the home one. */
+  mintCredential(machineId: string, label: string, home = false): string {
     const credential = crypto.randomBytes(32).toString('hex')
     this.db
       .prepare(
@@ -61,6 +61,8 @@ export class Bridge {
          ON CONFLICT(machine_id) DO UPDATE SET hash=excluded.hash, label=excluded.label, created_at=excluded.created_at`,
       )
       .run(machineId, sha(credential), label, Date.now())
+    if (home) kvSet(this.db, `bridge_home:${machineId}`, '1')
+    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
     this.opts.audit?.('credential_mint', undefined, { machineId, label }) // never the credential itself
     return credential
   }
@@ -73,6 +75,7 @@ export class Bridge {
 
   revokeCredential(machineId: string): void {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
     for (const close of [...(this.streams.get(machineId) ?? [])]) close()
   }
   /** Run `close` when this machine's credential is revoked; returns the unregister fn. */
@@ -83,7 +86,7 @@ export class Bridge {
   }
 
   // ---- machines ----
-  hello(machineId: string, h: UcHelloRequest, home = false): Machine {
+  hello(machineId: string, h: UcHelloRequest, home = kvGet(this.db, `bridge_home:${machineId}`) === '1'): Machine {
     const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
@@ -158,7 +161,7 @@ export class Bridge {
     frame: RequestFrame,
     o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string },
   ): Promise<ResponseFrame> {
-    if (this.opts.halted?.()) return Promise.reject(new Error('Boathouse is stopped. Resume in Settings.'))
+    if (this.opts.halted?.()) return Promise.reject(new Error('Tabs is stopped. Resume in Settings.'))
     const machine = this.connectedMachine(o.machineId)
     if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(OFFLINE_MESSAGE))
     if (!machine)
@@ -166,7 +169,7 @@ export class Bridge {
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
+    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)
@@ -228,7 +231,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
     await next()
   })
 
-  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>(), isLoopback(c))))
+  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>())))
 
   app.get('/watch', (c) => {
     const machineId = c.get('machineId')

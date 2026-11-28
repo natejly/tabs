@@ -40,7 +40,7 @@ test('multipart: auth, normal upload, bad types, fakes; no size cap', { timeout:
   assert.match(((await diskFiles(ctx).get(f.id))!).text, /Hello page one/)
   const bad = await up(app, a, 'deck.pptm', Buffer.from('x'))
   assert.equal(bad.status, 400)
-  assert.match(((await bad.json()) as { error: string }).error, /PDF, DOCX, XLSX/)
+  assert.match(((await bad.json()) as { error: string }).error, /\.pptm files can't be added\. Supported:/)
   const fake = await up(app, a, 'fake.pdf', png())
   assert.match(((await fake.json()) as { error: string }).error, /That file isn't a real pdf/)
   assert.equal((await up(app, a, 'x.md', Buffer.from('x'), '/api/files/upload')).status, 200)

@@ -24,7 +24,7 @@ private struct CollapsedScene: View {
   var notch: CGSize
   var light: Bool
   var body: some View {
-    let l = EarLayout.leftWidth(model.crew), r = EarLayout.rightWidth(model.indicator)
+    let l = EarLayout.leftWidth(model.crew, voice: model.voice), r = EarLayout.rightWidth(model.indicator)
     let width = l + r + NotchGeometry.earInset * 2 + notch.width + NotchGeometry.compactPad * 2
     ZStack(alignment: .top) {
       (light ? Color(red: 0.91, green: 0.91, blue: 0.93) : Color(red: 0.16, green: 0.16, blue: 0.18))
@@ -76,6 +76,7 @@ enum Render {
     let model = NotchModel()
     model.renderTime = Date(timeIntervalSince1970: ((obj["now"] as? Double) ?? 1_700_000_134_000) / 1000)
     model.renderHover = obj["hoverStop"] as? String
+    model.renderAge = obj["poseAge"] as? Double
     model.reduceMotion = (obj["reduceMotion"] as? Bool) ?? false
     model.flash = obj["flash"] as? String ?? ""
     model.status = obj["status"] as? String ?? ""

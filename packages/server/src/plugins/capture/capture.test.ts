@@ -36,7 +36,7 @@ test('capture: auth, text and file captures, validation, rotate and revoke', asy
     assert.equal(f.source, 'capture:chrome') // untrusted marker
     assert.ok(f.text.includes('body text here') && f.text.includes('https://example.com/a') && f.text.includes('read later'))
     const item = ctx.inbox.list().find((i) => i.title === 'Captured: Hello World')!
-    assert.equal(item.href, `chat/${f.agentId}`)
+    assert.ok(item.href!.startsWith(`chat/${f.agentId}`))
     assert.match(((await (await post(t1, { kind: 'page', title: 'Ünïcode page — test', text: 'x' })).json()) as any).path, /^Captures\/unicode-page-test-\d{4}-\d\d-\d\d\.md$/)
     // same title again gets a free path
     assert.notEqual(((await (await post(t1, { kind: 'page', title: 'Hello World', text: 'x' })).json()) as any).path, path)
@@ -70,6 +70,14 @@ test('capture: auth, text and file captures, validation, rotate and revoke', asy
     assert.equal((await put(other.id)).status, 200)
     const t = await (await post(t1, { kind: 'text', text: 'to other' })).json() as any
     assert.equal(files(ctx).get(t.fileId)!.agentId, other.id)
+
+    // agentId: the panel's selected Bot wins; unknown ids fall back to the target, silently
+    const third = ctx.agents.create({ name: 'Third', emoji: '🙂' })
+    const pick = await (await post(t1, { kind: 'page', title: 'Picked', text: 'x', agentId: third.id })).json() as any
+    assert.equal(files(ctx).get(pick.fileId)!.agentId, third.id)
+    const miss = await post(t1, { kind: 'text', text: 'x', agentId: 'nope' })
+    assert.equal(miss.status, 201)
+    assert.equal(files(ctx).get(((await miss.json()) as any).fileId)!.agentId, other.id)
 
     // rotate revokes the old token
     const t2 = await mint()

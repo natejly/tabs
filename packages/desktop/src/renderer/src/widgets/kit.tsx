@@ -3,6 +3,7 @@ import type { WidgetState } from '@boathouse/protocol'
 import { isWidgetUrl } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Icon } from '../components/icons'
+import { Button } from '../ui'
 
 export interface WidgetProps {
   data: any
@@ -74,7 +75,7 @@ export function Row({ children, className = '' }: { children: ReactNode; classNa
 export function Meta({ children }: { children: ReactNode }) {
   return <span className="wg-meta truncate">{children}</span>
 }
-export function Chip({ children, tone }: { children: ReactNode; tone?: 'bad' | 'ok' }) {
+export function Chip({ children, tone }: { children: ReactNode; tone?: 'bad' | 'ok' | 'warn' | 'info' }) {
   return <span className={`wg-chip${tone ? ` ${tone}` : ''}`}>{children}</span>
 }
 export function Avatar({ name }: { name: string }) {
@@ -96,9 +97,9 @@ export function ActionButton({ label, onClick, confirm, disabled, primary, title
     timer.current = setTimeout(() => setArmed({}), CONFIRM_MS)
   }
   return (
-    <button type="button" className={`btn sm${primary ? ' primary' : ''}${armed.armedAt !== undefined ? ' armed' : ''}`} disabled={disabled} title={title} onClick={press}>
+    <Button type="button" disabled={disabled} tip={title} onClick={press} size="sm" variant={primary ? 'primary' : undefined} className={armed.armedAt !== undefined ? 'armed' : undefined}>
       {armed.armedAt !== undefined ? `${label}?` : label}
-    </button>
+    </Button>
   )
 }
 export function OpenButton({ url }: { url?: string }) {

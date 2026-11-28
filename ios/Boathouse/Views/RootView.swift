@@ -55,15 +55,6 @@ struct RootView: View {
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
-            FloatingWindow(shown: state.talk != nil && !state.locked) {
-                if let t = state.talk {
-                    TalkView(agentId: t.id).id(t.id)
-                        .padding(.top, 4)
-                        .environment(state)
-                        .preferredColorScheme(Appearance.scheme(Appearance.theme))
-                }
-            }
-            .frame(width: 0, height: 0)
             if state.locked && state.phase == .ready { LockView() }
         }
         .overlay(alignment: .bottom) {
@@ -74,7 +65,6 @@ struct RootView: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: state.toast)
-        .animation(.easeInOut(duration: 0.2), value: state.talk)
     }
 
     private func terminalSource(_ id: String) -> TerminalSource? {

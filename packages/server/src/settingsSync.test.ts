@@ -43,7 +43,7 @@ test('settings: partial PUT keeps a concurrent side write; a whole-object PUT st
   const off = ctx.hub.subscribe((ch, p) => { if (ch === 'settings') events.push(p as Settings) })
   try {
     // (a) a side endpoint's write, then a desktop-style patch of a different key: both survive
-    ctx.settings.put({ trustedDomains: ['example.com'] })
+    ctx.settings.put({ trustedDomains: ['example.com'] }, 'owner')
     const r = await put({ theme: 'dark', budget: { ntfy: false } })
     assert.equal(r.status, 200)
     const s = ctx.settings.get()

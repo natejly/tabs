@@ -6,16 +6,48 @@
 <link rel="stylesheet" href="sidepanel.css">
 <div id="banner" role="alert" hidden></div>
 <div id="app" data-screen="list">
-  <section id="listPane" class="pane" aria-label="Bots">
-    <header class="bar">
-      <h1>Boathouse</h1>
+  <section id="listPane" class="pane" aria-label="Boathouse">
+    <header class="bar switcher">
+      <div id="switch" class="switch-row" role="group" aria-label="Bots"></div>
       <button class="pill chromeBtn" aria-haspopup="dialog" aria-expanded="false" title="Chrome: what Boathouse is doing in your browser"><span class="dot"></span><span class="chromeLabel">Chrome</span></button>
     </header>
-    <ul id="bots" class="bots" aria-label="Bots"></ul>
+    <main id="home" class="home">
+      <div class="who-row">
+        <span id="homeAvatar" class="avatar big" aria-hidden="true"></span>
+        <div class="who"><h1 id="homeName"></h1><div id="homeStatus" class="sub" role="status" aria-live="polite"></div></div>
+        <button id="openChat" class="ghost">Chat</button>
+      </div>
+      <section class="card" id="pageCard" aria-label="This page">
+        <div class="page-id"><span id="pageIcon" class="favicon" aria-hidden="true"></span><div class="page-text"><div id="pageTitle" class="page-title"></div><div id="pageWhere" class="sub"></div></div></div>
+        <button id="askPage" class="cta"></button>
+        <button id="savePage" class="row-btn" aria-pressed="false"><span class="lbl">Save to Library</span><span class="sub">Page as a note</span></button>
+        <button id="watchPage" class="row-btn" aria-pressed="false" aria-expanded="false"><span class="lbl">Watch this page for changes</span><span class="sub">Tell me when it changes</span></button>
+        <div id="watchPick" class="seg" role="group" aria-label="How often to check" hidden></div>
+        <div id="pageMsg" class="muted small" role="status" aria-live="polite"></div>
+      </section>
+      <section class="card" id="browseCard" aria-label="Browsing now">
+        <div class="card-head"><h2>Browsing now</h2><span id="tabsLine" class="sub"></span></div>
+        <div id="notBrowsing" class="small muted"></div>
+        <div id="browseBody" hidden>
+          <ol id="steps" class="steps"></ol>
+          <div id="askCard" class="ask" role="group" aria-label="Permission request" hidden>
+            <div id="askText"></div>
+            <div class="ask-actions"><button id="askYes" class="primary">Approve</button><button id="askNo">Not now</button></div>
+            <div id="askHint" class="small muted"></div>
+          </div>
+          <div id="heldNote" class="note-box small" hidden></div>
+          <button id="takeOver" class="wide"></button>
+        </div>
+      </section>
+    </main>
+    <footer class="home-bar">
+      <div class="field"><textarea id="homeText" rows="1" aria-label="Message"></textarea></div>
+      <button id="homeSend" class="round send" aria-label="Send" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+    </footer>
   </section>
   <section id="chatPane" class="pane" aria-label="Chat">
     <header class="bar">
-      <button id="back" class="icon" aria-label="Back to Bots"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="back" class="icon" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
       <span id="avatar" class="avatar" aria-hidden="true"></span>
       <div class="who"><h1 id="name"></h1><div id="presence" class="sub" aria-live="polite"></div></div>
       <button class="pill chromeBtn" aria-haspopup="dialog" aria-expanded="false" title="Chrome: what Boathouse is doing in your browser"><span class="dot"></span><span class="chromeLabel">Chrome</span></button>

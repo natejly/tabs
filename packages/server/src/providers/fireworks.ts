@@ -4,7 +4,7 @@ import { capsOf } from './caps.js'
 import { describeModel, splitModel } from './models.js'
 import { failure, GUARDED, fnTools, parts, postJson, ProviderError, requestIdOf, safeJson, sse, streamError, sysText, usageOf, type Caps } from './wire.js'
 
-export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Providers'
+export const NO_FIREWORKS_KEY = 'No Fireworks API key: add one in Settings → Models'
 const BASE = 'https://api.fireworks.ai/inference/v1'
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 

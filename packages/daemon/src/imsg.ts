@@ -117,7 +117,7 @@ export function createImsg(o: ImsgOpts = {}) {
   const run = o.run ?? defaultRunner
   const platform = o.platform ?? process.platform
   const home = o.home ?? homedir()
-  const hostApp = o.hostApp ?? process.env['BOATHOUSE_HOST_APP'] ?? 'Boathouse'
+  const hostApp = o.hostApp ?? process.env['BOATHOUSE_HOST_APP'] ?? 'Tabs'
   const chatDb = join(home, 'Library', 'Messages', 'chat.db')
   const abRoot = join(home, 'Library', 'Application Support', 'AddressBook')
 

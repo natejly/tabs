@@ -9,7 +9,7 @@ test('whereOverride', () => {
 })
 
 test('toolWhere', () => {
-  for (const n of ['host_shell', 'host_session_read', 'claude_code_start', 'cursor_run', 'codex_run', 'chrome']) assert.equal(toolWhere(n), 'mac', n)
+  for (const n of ['host_shell', 'host_session_read', 'claude_code_start', 'boathouse_browser']) assert.equal(toolWhere(n), 'mac', n)
   for (const n of ['box_shell', 'box_read_file', 'computer', 'browser']) assert.equal(toolWhere(n), 'box', n)
   for (const n of ['memory_note', 'write_document', 'web_fetch', 'hostile', 'boxes']) assert.equal(toolWhere(n), undefined, n)
 })

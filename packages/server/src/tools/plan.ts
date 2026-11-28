@@ -43,7 +43,7 @@ export const planTools: ToolDef[] = [
   {
     name: 'todo_write',
     description:
-      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting.`,
+      `Replace the whole task list (the owner sees it in the side panel). Follow the todo rules in your instructions: dependsOn, order, at most ${PLAN_PARALLEL_CAP} at once, Waiting versus Blocked, and resume at the first unfinished step. Cycles and unknown ids are rejected. Set a failed item back to pending to retry it; downstream items return to Waiting. Never mark an item completed while tests fail, the work is partial, or an error is unresolved: keep it in_progress and add an item for the blocker.`,
     properties: {
       todos: {
         type: 'array',
@@ -67,6 +67,11 @@ export const planTools: ToolDef[] = [
     summary: () => 'Update plan',
     async run(i, c) {
       const { turn, ctx, t } = c
+      // A later turn that keeps working the same plan updates its card in place (it used to add a second card and leave the first showing old steps).
+      if (!turn.planEntryId) {
+        const open = [...ctx.tx.page(t.tAgentId, undefined, 200, t.sideSessionId ?? t.tSessionId)].reverse().find((e) => e.body.kind === 'plan')
+        if (open?.body.kind === 'plan' && !open.body.replan && open.body.todos.some((x) => x.status === 'pending' || x.status === 'in_progress')) turn.planEntryId = open.entryId
+      }
       const stored = turn.planEntryId ? ctx.tx.get(turn.planEntryId) : undefined
       const prev = stored?.body.kind === 'plan' ? stored.body.todos : undefined
       const prevCp = loadCheckpoint(ctx.db, t.agent.id)
@@ -80,7 +85,7 @@ export const planTools: ToolDef[] = [
       }
       const steps = stepsFrom(result.todos)
       if (!turn.quiet || t.sideSessionId) {
-        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos })
+        if (stored?.body.kind === 'plan') ctx.tx.update(stored.entryId, { todos: result.todos, ...(stored.body.stopped && !c.signal.aborted ? { stopped: false } : {}) }) // a live write after a resume un-stops the card; a stale one from an aborted run does not
         else turn.planEntryId = ctx.tx.add(t.tAgentId, t.sideSessionId ?? t.tSessionId, { kind: 'plan', todos: result.todos }, t.author).entryId
       }
       // Owner-approved when the Build click ran this (runOwnerTool); a model call keeps an earlier approval of this chat, never creates one.

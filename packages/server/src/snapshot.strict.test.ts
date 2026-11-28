@@ -72,14 +72,14 @@ test('Anthropic snapshot: the tools that are not strict are exactly these; a new
   try {
     const a = ctx.agents.ensureMain()
     const loose = () => (buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params as any[]).filter((p) => p.input_schema && !p.defer_loading && !p.strict).map((p) => p.name)
-    const KNOWN = ['load_tools', 'chrome', 'ask_owner', 'todo_write', 'file_edit', 'file_read', 'memory_note', 'memory_recall', 'memory_nap'] // chrome (14 optional params, never fits the 24 budget) joined, no core tool did; over budget or not closable already; free a slot (drop an optional parameter) rather than add to this list
+    const KNOWN = ['load_tools', 'box_edit_file', 'box_read_file', 'ask_owner', 'react', 'todo_write', 'file_edit', 'file_read', 'memory_note', 'memory_recall', 'memory_nap', 'python_run'] // python_run (hot so every Bot finds it) arrives after the 24 optional-parameter budget is spent, so it is validated by its own run(), not strict; chrome (the extension tool) was removed; boathouse_browser, now on by default, still fits the strict budget, no core tool did; box_edit_file and box_read_file (new optional params, strictLast) take the non-strict slots so no older tool lost strict; react (1 optional param, no send or approval effect, its run() checks the emoji enum) lost strict when task gained its optional `model` (the 24 budget is exactly full), task keeps it because it carries the approval card; over budget or not closable already; free a slot (drop an optional parameter) rather than add to this list
     assert.deepEqual(loose(), KNOWN, 'default plugins')
     ctx.agents.update(a.id, { plugins: ctx.plugins.list().map((p) => p.id) })
     assert.deepEqual(loose(), KNOWN, 'all plugins')
   } finally { cleanup() }
 })
 
-test('Anthropic snapshot with mac, google and chromectl ready: no core tool loses strict; the loose list is printed so a change shows its delta', () => {
+test('Anthropic snapshot with mac, google and boathouse-browser ready: no core tool loses strict; the loose list is printed so a change shows its delta', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
   try {
     const a = ctx.agents.ensureMain()
@@ -88,12 +88,12 @@ test('Anthropic snapshot with mac, google and chromectl ready: no core tool lose
     const core = new Set(ctx.plugins.list().filter((m) => m.id === 'core' || m.alwaysOn || m.partOfCore).flatMap((m) => m.tools.map((t) => t.name)))
     const before = loose().filter((n) => core.has(n))
     const orig = ctx.plugins.status.bind(ctx.plugins)
-    ctx.plugins.status = (m) => ['mac', 'google', 'chromectl'].includes(m.id) ? { state: 'ready' } : orig(m)
+    ctx.plugins.status = (m) => ['mac', 'google', 'boathouse-browser'].includes(m.id) ? { state: 'ready' } : orig(m)
     for (const [label, plugins] of [['default plugins', undefined], ['all plugins', ctx.plugins.list().map((p) => p.id)]] as const) {
       if (plugins) ctx.agents.update(a.id, { plugins })
       const now = loose()
       assert.deepEqual(now.filter((n) => core.has(n)), before, `${label}: a core tool lost strict validation; non-strict now: ${now.join(', ')}`)
-      console.log(`# non-strict (${label}, mac+google+chromectl ready): ${now.join(', ')}`)
+      console.log(`# non-strict (${label}, mac+google+boathouse-browser ready): ${now.join(', ')}`)
     }
   } finally { cleanup() }
 })

@@ -1,22 +1,21 @@
-import { DEFAULT_BUDGET, speechSpeed, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type Proactivity, type UsageResponse, type WidgetActionResponse, type ViewingRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type VoiceModelMode, type ReactionEmoji, type VoiceInfo, type LocalWhisperStatus } from '@boathouse/protocol'
+import { DEFAULT_BUDGET, type BackgroundModelInfo, type BladePattern, type AuditEvent, type ContextBlock, type ContextOverride, type ContextResponse, type CtxPanelResponse, type ExactRequest, type SystemPromptResponse, type Proactivity, type UsageRange, type UsageRangeResponse, type UsageResponse, type WidgetActionResponse, type ViewingRef, type WebPageRef, type BotExchange, type Crew, type CrewFloor, type MentionChip, type CrewLayout, type CrewsState, type ReactionEmoji, type TranscriptionInfo, type LocalWhisperStatus, type ChatPrefs, type ChatPrefsView } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
-import type { ChromeStatus } from './plugins/chromectl/chromeStatus'
+import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ClaudePlanStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, InboxList, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, OpenCodeStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { BotLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
-import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
-import { isMock, mockAttachment, mockInboxList, mockInboxPatch, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
+import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
-import { isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
-import { partingPrefilter, shouldEndCall } from './lib/talk/endCall'
+import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
 declare global {
   interface Window { desktop: DesktopApi }
@@ -72,7 +71,7 @@ export async function rawFetch(path: string, init: RequestInit = {}): Promise<Re
   return fetch(conn.url + path, { ...init, headers })
 }
 
-async function rawOk(res: Response): Promise<Response> {
+export async function rawOk(res: Response): Promise<Response> {
   if (res.ok) return res
   const text = await res.text()
   let msg = text || res.statusText
@@ -80,72 +79,10 @@ async function rawOk(res: Response): Promise<Response> {
   throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
 }
 
-export const voiceInfo = async (): Promise<VoiceInfo> => (await rawOk(await rawFetch('/api/voice'))).json()
-/** A parting phrase asks the server. Anything else is not a goodbye, so the reply is not held for that round trip. */
-export async function voiceEnding(text: string): Promise<boolean> {
-  if (!partingPrefilter(text)) return false
-  try {
-    const res = await rawFetch('/api/voice/end-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) })
-    if (res.ok) {
-      const j = (await res.json()) as { end?: boolean }
-      if (typeof j.end === 'boolean') return j.end
-    }
-  } catch { /* offline */ }
-  return shouldEndCall(text, async () => null)
-}
-export const voiceLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local'))).json()
-export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/voice/local/install', { method: 'POST' })) }
-export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/voice/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
-export async function transcribe(blob: Blob, o: { fast?: boolean; partial?: boolean; spec?: boolean; language?: string; engine?: 'local' | 'openai'; signal?: AbortSignal } = {}): Promise<string> {
-  const qs = new URLSearchParams()
-  if (o.fast) qs.set('fast', '1')
-  if (o.partial) qs.set('partial', '1')
-  if (o.spec) qs.set('spec', '1')
-  if (o.language) qs.set('language', o.language)
-  if (o.engine) qs.set('engine', o.engine)
-  const res = await rawOk(await rawFetch(`/api/voice/transcribe${qs.size ? `?${qs}` : ''}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob, signal: o.signal }))
-  return ((await res.json()) as { text: string }).text
-}
-export async function speakBlob(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Blob> {
-  return (await speakResponse(text, voice, signal, wpm)).blob()
-}
-/** The WAV body, still streaming, so playback can start on the first samples. `wpm` is the saved conversational rate. */
-export async function speakResponse(text: string, voice: string, signal?: AbortSignal, wpm?: number): Promise<Response> {
-  return rawOk(await rawFetch('/api/voice/speak', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, voice, ...(wpm ? { speed: speechSpeed(wpm) } : {}) }), signal }))
-}
-
-/** One voice-thread turn. Deltas arrive as the model writes; the main chat is not involved. */
-export function voiceLive(agentId: string, on: boolean): void {
-  void rawFetch('/api/voice/live', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, on }) }).catch(() => {})
-}
-
-export async function voiceTurn(agentId: string, text: string, onDelta: (d: string) => void, signal?: AbortSignal, barge?: boolean, model?: VoiceModelMode): Promise<{ said: string; handoff: boolean; end: boolean }> {
-  const res = await rawOk(await rawFetch('/api/voice/turn', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agentId, text, ...(barge ? { barge: true } : {}), ...(model ? { model } : {}) }), signal }))
-  const reader = res.body?.getReader()
-  if (!reader) return { said: '', handoff: false, end: false }
-  const dec = new TextDecoder()
-  let buf = ''
-  let said = ''
-  let handoff = false
-  let end = false
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (value) buf += dec.decode(value, { stream: !done })
-    let i = buf.indexOf('\n')
-    while (i >= 0) {
-      const line = buf.slice(0, i).trim()
-      buf = buf.slice(i + 1)
-      i = buf.indexOf('\n')
-      if (!line) continue
-      const j = JSON.parse(line) as { t?: string; done?: boolean; said?: string; handoff?: boolean; end?: boolean; error?: string }
-      if (j.error) throw new Error(j.error)
-      if (typeof j.t === 'string') { said += j.t; onDelta(j.t) }
-      if (j.done) { handoff = !!j.handoff; end = !!j.end; if (typeof j.said === 'string') said = j.said }
-    }
-    if (done) break
-  }
-  return { said, handoff, end }
-}
+export const transcriptionInfo = async (): Promise<TranscriptionInfo> => (await rawOk(await rawFetch('/api/transcription'))).json()
+export const transcriptionLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local'))).json()
+export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/transcription/local/install', { method: 'POST' })) }
+export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
 
 export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
   const conn = await getConnection()
@@ -174,12 +111,18 @@ const q = (params: Record<string, string | number | undefined>) => {
 }
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
-async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string): Promise<T> {
+async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, web?: WebPageRef): Promise<T> {
   const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
   if (ownerKind) body.set('ownerKind', ownerKind)
   if (folder) body.set('folder', folder)
+  if (web) { // a Browser tab's page: the server marks the attachment untrusted (reading it taints the turn) and keeps the page fields for the chip and the model's data block
+    body.set('source', 'web'); body.set('pageTitle', web.title); body.set('pageUrl', web.url)
+    if (web.selection) body.set('pageSelection', web.selection)
+    if (web.chars) body.set('pageChars', String(web.chars))
+    if (web.element) body.set('pageElement', JSON.stringify(web.element))
+  }
   body.set('file', file)
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
@@ -217,6 +160,13 @@ export interface SlidesDoc { slides: { title: string; text: string[]; notes: str
 export interface DocxDoc { html: string; truncated: boolean; warnings: string[] }
 export type AttachmentDetail = AttachmentRef & { text: string; sheets?: string[]; mediaType: string; blobId?: string }
 
+/** Sends whose request is still in flight: a Stop names them so the server can drop one it has not seen yet (it has no run id until then). */
+const sending = new Set<string>()
+function sendingOne<T>(id: string, f: (id: string) => Promise<T>): Promise<T> {
+  sending.add(id)
+  return f(id).finally(() => sending.delete(id))
+}
+
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -226,6 +176,9 @@ export const api = {
   failedChats: async () => (isMock() ? {} : req<Record<string, { sessionId: string; seq: number }>>('GET', '/api/agents/failed')),
   createAgent: (input: AgentInput) => req<Agent>('POST', '/api/agents', input),
   updateAgent: (id: string, input: AgentPatch) => req<Agent>('PATCH', `/api/agents/${id}`, input),
+  /** This chat's own model and effort (owner-only to write); null clears a pick so the chat follows the Bot again. */
+  chatPrefs: (id: string) => req<ChatPrefsView>('GET', `/api/agents/${id}/chatprefs`),
+  setChatPrefs: (id: string, patch: { [K in keyof ChatPrefs]: ChatPrefs[K] | null }) => req<ChatPrefsView>('PUT', `/api/agents/${id}/chatprefs`, patch),
   /** New-Bot step 1: name, role, look and a duplicate check from a one-line description. */
   botidSuggest: (description: string) => req<BotIdSuggestion>('POST', '/api/botid/suggest', { description }),
   /** Add a job to an existing Bot's instructions. */
@@ -236,7 +189,9 @@ export const api = {
   botidAppend: (agentId: string, text: string) => req<Agent>('POST', '/api/botid/append', { agentId, text }),
   deleteAgent: (id: string) => req<void>('DELETE', `/api/agents/${id}`),
   freshSession: (id: string) => req<unknown>('POST', `/api/agents/${id}/fresh`),
+  threads: (id: string) => req<import('@boathouse/protocol').ThreadInfo[]>('GET', `/api/agents/${id}/threads`),
   context: (id: string) => req<ContextResponse>('GET', `/api/agents/${id}/context`),
+  systemPrompt: (id: string) => req<SystemPromptResponse>('GET', `/api/agents/${id}/context/system`),
   contextBlock: (id: string, blockId: string) => req<ContextBlock>('GET', `/api/agents/${id}/context/blocks/${encodeURIComponent(blockId)}`),
   ctxPanel: (id: string) => req<CtxPanelResponse>('GET', `/api/agents/${id}/ctxpanel`),
   setChatScope: (id: string, patch: Record<string, unknown>) => req<CtxPanelResponse>('PUT', `/api/agents/${id}/ctxpanel/scope`, patch),
@@ -245,16 +200,27 @@ export const api = {
   transcript: (id: string, before?: number, limit = 100, sessionId?: string) =>
     req<TranscriptResponse>('GET', `/api/agents/${id}/transcript${q({ before, limit, sessionId })}`),
   // chat
-  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, voice?: { model: VoiceModelMode; heard?: string }, replyTo?: string, messageId?: string) =>
-    req<SendPromptResponse>('POST', '/api/sendPrompt', {
-      agentId, messageId: messageId ?? crypto.randomUUID(), text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(voice ? { voice } : {}), ...(replyTo ? { replyTo } : {}),
-    }),
-  interrupt: (agentId: string, messageId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}) }),
+  sendPrompt: (agentId: string, text: string, images?: ImageInput[], attachments?: string[], viewing?: ViewingRef, mentions?: MentionChip[], queue?: boolean, replyTo?: string, messageId?: string) =>
+    sendingOne(messageId ?? crypto.randomUUID(), (id) => req<SendPromptResponse>('POST', '/api/sendPrompt', {
+      agentId, messageId: id, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(replyTo ? { replyTo } : {}),
+    })),
+  /** `sessionId`: stop only that thread's run (Stop in a thread); omitted stops every thread of the Bot. */
+  interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}), ...(sending.size ? { pending: [...sending] } : {}) }),
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
     req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+  /** Steerable plan (plugins/steerplan): skip, edit, retry, add, remove and move steps, ask for a replan, pause at the next step boundary. */
+  steerSkip: (agentId: string, sessionId: string, id: string, skip: boolean) => req<unknown>('POST', '/api/steerplan/skip', { agentId, sessionId, id, skip }),
+  steerEdit: (agentId: string, sessionId: string, id: string, text: string) => req<unknown>('POST', '/api/steerplan/edit', { agentId, sessionId, id, text }),
+  steerRetry: (agentId: string, sessionId: string, id: string, o: { text?: string; confirm?: boolean } = {}) => req<{ ok: true; confirm?: string }>('POST', '/api/steerplan/retry', { agentId, sessionId, id, ...o }),
+  steerAdd: (agentId: string, sessionId: string, text: string, after?: string, chain?: boolean) => req<unknown>('POST', '/api/steerplan/add', { agentId, sessionId, text, ...(after ? { after } : {}), ...(chain !== undefined ? { chain } : {}) }),
+  steerRemove: (agentId: string, sessionId: string, id: string) => req<unknown>('POST', '/api/steerplan/remove', { agentId, sessionId, id }),
+  steerMove: (agentId: string, sessionId: string, id: string, dir: 'up' | 'down') => req<unknown>('POST', '/api/steerplan/move', { agentId, sessionId, id, dir }),
+  steerReplan: (agentId: string, sessionId: string, text?: string) => req<unknown>('POST', '/api/steerplan/replan', { agentId, sessionId, ...(text ? { text } : {}) }),
+  steerReplanAnswer: (agentId: string, sessionId: string, accept: boolean) => req<unknown>('POST', '/api/steerplan/replan/answer', { agentId, sessionId, accept }),
+  steerPause: (agentId: string, sessionId: string, paused: boolean) => req<unknown>('POST', '/api/steerplan/pause', { agentId, sessionId, paused }),
   chatRules: (agentId: string) => req<ChatRule[]>('GET', `/api/agents/${agentId}/chat-rules`),
   revokeChatRule: (agentId: string, id: string) => req<{ ok: true }>('DELETE', `/api/agents/${agentId}/chat-rules/${id}`),
   /** Fire-and-forget; at most once per 60 s per agent; never throws. */
@@ -286,6 +252,7 @@ export const api = {
       breakdown: u?.breakdown,
     }
   },
+  usageRange: (range: UsageRange) => req<UsageRangeResponse>('GET', `/api/usage/range${q({ range })}`),
   stopAll: async (): Promise<void> => {
     if (window.desktop.stopAll) await window.desktop.stopAll()
     else await req('POST', '/api/stop-all')
@@ -298,22 +265,17 @@ export const api = {
   resumeHaltPaused: async (): Promise<void> => { await req('POST', '/api/resume', { resumeHaltPaused: true }) },
   // tasks / routines / memories
   tasks: async (agentId?: string) => list<Task>(await req('GET', `/api/tasks${q({ agentId })}`), 'tasks'),
-  inbox: async () => (isMock() ? mockInboxList((await api.agents()).map((a) => a.id)) : req<InboxList>('GET', '/api/inbox?includeArchived=1')),
-  inboxReadAll: async () => { if (isMock()) mockInboxPatch(null, { read: true }); else await req<unknown>('POST', '/api/inbox/read-all') },
-  inboxRead: async (id: string, read: boolean) => { if (isMock()) mockInboxPatch(id, { read }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/read`, { read }) },
-  inboxArchive: async (id: string, archived: boolean) => { if (isMock()) mockInboxPatch(id, { archived }); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/archive`, { archived }) },
-  inboxDelete: async (id: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('DELETE', `/api/inbox/${encodeURIComponent(id)}`) },
-  /** Server resolves the source thing and retracts the row over SSE. */
-  inboxAction: async (id: string, action: string) => { if (isMock()) mockInboxPatch(id, null); else await req<unknown>('POST', `/api/inbox/${encodeURIComponent(id)}/action`, { action }) },
   cancelTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/cancel`),
   retryTask: (id: string) => req<unknown>('POST', `/api/tasks/${id}/retry`),
   taskLog: (id: string) => (isMock() ? Promise.resolve({ tail: '' }) : req<{ tail: string }>('GET', `/api/tasks/${id}/log`)),
   routines: async (agentId?: string) => list<Routine>(await req('GET', `/api/routines${q({ agentId })}`), 'routines'),
   setRoutinePaused: (id: string, paused: boolean) => req<Routine>('PATCH', `/api/routines/${id}`, { paused }),
-  deleteRoutine: (id: string) => req<void>('DELETE', `/api/routines/${id}`),
+  deleteRoutine: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/routines/${id}`),
+  restoreRoutine: (token: string) => req<Routine>('POST', '/api/routines/restore', { token }),
   runRoutine: (id: string) => req<unknown>('POST', `/api/routines/${id}/run`),
+  routineRuns: (id: string) => req<RoutineRun[]>('GET', `/api/routines/${id}/runs`),
   createRoutine: (b: { agentId: string; name: string; prompt?: string; reminder?: string; trigger: RoutineTrigger; until?: boolean }) => req<Routine>('POST', '/api/routines', b),
-  updateRoutine: (id: string, b: { name?: string; reminder?: string }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
+  updateRoutine: (id: string, b: { name?: string; reminder?: string; prompt?: string; cron?: string; /** A one-time routine's new time (epoch ms). */ at?: number }) => req<Routine>('PATCH', `/api/routines/${id}`, b),
   /** The secret path of a webhook routine ("/hooks/<id>?k=…"); prefix it with the server address. */
   routineWebhook: (id: string) => req<{ path: string }>('GET', `/api/routines/${id}/webhook`),
   regenerateWebhook: (id: string) => req<{ path: string }>('POST', `/api/routines/${id}/webhook/regenerate`),
@@ -326,10 +288,11 @@ export const api = {
   /** Same list. The raw body, so a later run can add `tree` / `nodes` without a second route. */
   memoryBody: async (agentId?: string, scope?: 'owner') => req<unknown>('GET', `/api/memories${q({ agentId, scope })}`),
   remember: (agentId: string, text: string, shared?: boolean) => req<unknown>('POST', '/api/memories', { agentId, text, shared }),
-  deleteMemory: (id: string) => req<void>('DELETE', `/api/memories/${id}`),
+  deleteMemory: (id: string) => req<{ ok: true; undo?: string }>('DELETE', `/api/memories/${id}`),
+  restoreMemory: (token: string) => req<unknown>('POST', '/api/memories/restore', { token }),
   updateMemory: (id: string, text: string) => req<void>('PATCH', `/api/memories/${encodeURIComponent(id)}`, { text }),
   // library
-  library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number }) => req<LibraryPage>('GET', `/api/library${q(p)}`),
+  library: (p: { kind?: string; agentId?: string; author?: string; q?: string; limit?: number; offset?: number; category?: string; deleted?: boolean }) => req<LibraryPage>('GET', `/api/library${q({ ...p, deleted: p.deleted ? 1 : undefined })}`),
   saveToLibrary: (b: { agentId: string; text: string; format: 'md' | 'code' | 'csv'; lang?: string; name?: string }) => req<BotFile>('POST', '/api/library/save', b),
   libraryAutoSave: () => req<{ autoSave: boolean }>('GET', '/api/library/settings'),
   setLibraryAutoSave: (autoSave: boolean) => req<{ autoSave: boolean }>('PUT', '/api/library/settings', { autoSave }),
@@ -346,6 +309,10 @@ export const api = {
   putCanvasState: (id: string, state: Record<string, unknown>) => req<unknown>('PUT', `/api/canvases/${id}/state`, { state }),
   restoreCanvas: (id: string, version: number) => req<unknown>('POST', `/api/canvases/${id}/restore`, { version }),
   deleteCanvas: (id: string) => req<void>('DELETE', `/api/canvases/${id}`),
+  pinCanvas: (id: string, pinned: boolean) => req<unknown>('POST', `/api/canvases/${id}/pin`, { pinned }),
+  /** Keep a canvas updated: a routine on this cron asks its Bot to refresh it. */
+  keepCanvasUpdated: (id: string, cron: string) => req<unknown>('PUT', `/api/canvases/${id}/refresh`, { cron }),
+  stopCanvasUpdates: (id: string) => req<unknown>('DELETE', `/api/canvases/${id}/refresh`),
   // generative UI (the `genui` plugin)
   genuis: (agentId?: string) => req<GenUiMeta[]>('GET', `/api/genui${q({ agentId })}`),
   genui: (id: string) => req<GenUiItem>('GET', `/api/genui/${id}`),
@@ -361,6 +328,8 @@ export const api = {
   onboardingProgress: (p: { step?: OnboardingStep; skipped?: OnboardingStep[] }) => req<OnboardingStatus>('POST', '/api/onboarding/progress', p),
   resetOnboarding: () => req<OnboardingStatus>('POST', '/api/onboarding/reset'),
   onboardingTemplate: (id: string) => req<Agent>('POST', '/api/onboarding/template', { id }),
+  /** Several starters at once; each Bot reports ok or its own error. */
+  onboardingTemplates: (ids: string[]) => req<{ results: { id: string; ok: boolean; agent?: Agent; error?: string }[] }>('POST', '/api/onboarding/templates', { ids }),
   completeOnboarding: () => req<unknown>('POST', '/api/onboarding/complete'),
   completePhone: () => req<{ phoneDone: boolean }>('POST', '/api/onboarding/phone'),
   bind: () => req<BindStatus>('GET', '/api/bind'),
@@ -444,19 +413,21 @@ export const api = {
   files: async (agentId?: string) => list<Omit<BotFile, 'text'> & { size: number }>(await req('GET', `/api/files${q({ agentId })}`), 'files'),
   file: (id: string) => (isMock() && mockFiles[id] ? Promise.resolve(mockFiles[id] as BotFile) : req<BotFile>('GET', `/api/files/${id}`)),
   /** `agentId` is a crew id when ownerKind is 'crew'. */
-  uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, undefined, ownerKind, folder),
+  uploadFile: (agentId: string, file: File, ownerKind?: 'crew', folder?: string, onProgress?: (fraction: number) => void) => upload<Omit<BotFile, 'text'> & { size: number }>('/api/files/upload', agentId, file, onProgress, ownerKind, folder),
   fileTree: (agentId: string, ownerKind?: 'crew') => req<FileTree>('GET', `/api/files/tree${q({ agentId, ownerKind })}`),
   moveFile: (agentId: string, id: string, to: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/move', { agentId, id, to, ownerKind }),
   /** Move a file onto another Bot or crew. `to` is the destination folder ('' = top). */
   transferFile: (id: string, agentId: string, ownerKind: 'crew' | undefined, to: string) => req<Omit<BotFile, 'text'>>('POST', '/api/files/transfer', { id, agentId, ...(ownerKind ? { ownerKind } : {}), to }),
+  /** A new text file (a note) in the Bot's or crew's files. `path` may include folders. */
+  createFile: (agentId: string, path: string, text: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files', { agentId, path, text, ownerKind }),
   makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
-  deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
+  deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number; ids: string[] }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
   restoreTrash: (agentId: string, tid: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files/trash/restore', { agentId, tid, ownerKind }),
   emptyTrash: (agentId: string, tid?: string, ownerKind?: 'crew') => req<{ removed: number }>('DELETE', `/api/files/trash${q({ agentId, tid, ownerKind })}`),
   fileLocation: (id: string) => req<{ dir: string; file?: string }>('GET', `/api/files/${id}/location`),
   filesRoot: (agentId: string, ownerKind?: 'crew') => req<{ dir: string }>('GET', `/api/files/root${q({ agentId, ownerKind })}`),
-  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress)),
+  uploadAttachment: (agentId: string, file: File, onProgress?: (fraction: number) => void, web?: WebPageRef) => (isMock() ? mockUpload(file, onProgress) : upload<AttachmentRef>('/api/attachments', agentId, file, onProgress, undefined, undefined, web)),
   deleteAttachment: (id: string) => (isMock() ? Promise.resolve() : req<void>('DELETE', `/api/attachments/${id}`)),
   attachment: (id: string) => (isMock() ? Promise.resolve(mockAttachment(id)) : req<AttachmentDetail>('GET', `/api/attachments/${id}`)),
   saveAttachment: (id: string) => req<Omit<BotFile, 'text'>>('POST', `/api/attachments/${id}/save`),
@@ -477,7 +448,6 @@ export const api = {
   /** Ungroup (default) moves the crew's files to the main Bot; `deleteFiles` deletes them with the crew. */
   deleteCrew: (id: string, deleteFiles = false) => req<{ ok: true; deletedFiles: number; movedFiles: number; movedTo?: { id: string; name: string } }>('DELETE', `/api/crews/${id}${deleteFiles ? '?files=delete' : ''}`),
   crewFloor: (id: string) => req<CrewFloor>('GET', `/api/crews/${id}/floor`),
-  freshCrew: (id: string) => req<Crew>('POST', `/api/crews/${id}/fresh`),
   stopCrew: (id: string) => req<{ hadActiveRun: boolean }>('POST', `/api/crews/${id}/stop`),
   /** Archive pauses the Bot's active routines and returns exactly those; `false` resumes them. */
   archiveAgent: (id: string, archived: boolean) => req<{ routines: { id: string; name: string }[] }>('POST', `/api/agents/${id}/archive`, { archived }),
@@ -494,6 +464,15 @@ export const api = {
     go('POST', `/api/files/${id}/commit`, {})
   }).catch(() => {}),
   fileVersions: async (id: string) => list<Pick<BotFileVersion, 'version' | 'createdAt' | 'author' | 'name' | 'label'> & { by?: string }>(await req('GET', `/api/files/${id}/versions`), 'versions'),
+  /** What a thread's Bot cost so far (usage ledger rows of that session). */
+  threadUsage: (sessionId: string) => req<import('./lib/workitem').ThreadUsage>('GET', `/api/usage/thread/${encodeURIComponent(sessionId)}`),
+  /** Files a thread's Bot created or edited, each with its review state. */
+  threadOutputs: (agentId: string, sessionId: string) => req<import('./lib/workitem').FileOutput[]>('GET', `/api/files/outputs${q({ agentId, sessionId })}`),
+  /** One version's text (the Changes view's "before"). */
+  fileVersion: (id: string, v: number) => req<{ version: number; text: string; name: string }>('GET', `/api/files/${id}/versions/${v}`),
+  /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
+  fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
+  markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
   revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
@@ -506,7 +485,18 @@ export const api = {
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
+  /** The API-key models that can do background work, the cheapest preselected, and what is stored. */
+  backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),
   claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
+  claudeSignin: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin'),
+  claudeSigninState: () => req<ClaudePlanSignin>('GET', '/api/claude-plan/signin'),
+  claudeSigninOpen: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/open'),
+  claudeSigninCode: (code: string) => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/code', { code }),
+  claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
+  opencodeStatus: (fresh = false) => req<OpenCodeStatus>('GET', `/api/opencode/status${fresh ? '?fresh=1' : ''}`),
+  setOpenCodeBotModels: (enabled: boolean) => req<OpenCodeStatus>('PUT', '/api/opencode/bot-models', { enabled }),
+  setCodingEngine: (engine: CodeEngineId) => req<OpenCodeStatus>('PUT', '/api/opencode/default-engine', { engine }),
+  clearOpenCodeApprovals: () => req<{ cleared: number; status: OpenCodeStatus }>('POST', '/api/opencode/clear-saved-approvals'),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
@@ -526,7 +516,6 @@ export const api = {
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
   revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${id}`),
-  chromeControlStatus: () => req<ChromeStatus>('GET', '/api/chromectl/status'),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
   captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),
@@ -545,10 +534,16 @@ export const api = {
   chromeOrigins: (profile?: string) => req<{ machine: string; profiles: ChromeProfile[]; origins: ChromeOrigin[] }>('GET', `/api/chromeimport/origins${q({ profile })}`),
   chromeImport: (b: { agentId: string; sites: string[]; profile?: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<ChromeImportResult>('POST', '/api/chromeimport/import', b),
   chromeGrants: (agentId: string) => req<ChromeGrant[]>('GET', `/api/chromeimport/grants${q({ agentId })}`),
+  chromeWebShared: (site: string) => req<ChromeWebShare[]>('GET', `/api/chromeimport/web-shared${q({ site })}`),
   chromeGrantsAll: () => req<ChromeLogin[]>('GET', '/api/chromeimport/grants/all'),
   chromeSignin: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ opened: true; site: string }>('POST', '/api/chromeimport/signin', b),
   chromeSigninDone: (b: { agentId: string; site: string; expiry?: ChromeExpiry; allowSensitive?: string[] }) => req<{ imported: Record<string, number> }>('POST', '/api/chromeimport/signin/done', b),
   chromeRevoke: (id: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/chromeimport/grants/${encodeURIComponent(id)}`),
+  // Details > Logins of a Bot (plugin boathouse-browser, served from chromeimport's grants): no values anywhere
+  botLogins: (id: string) => req<{ logins: BotLogin[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`),
+  botLoginSites: (id: string) => req<{ sites: { site: string; from: 'tab' | 'chrome'; cookies: number }[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/login-sites`),
+  botLoginShare: (id: string, site: string) => req<{ ok: true }>('POST', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`, { site }),
+  botLoginRevoke: (id: string, site: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/boathouse-browser/${encodeURIComponent(id)}/logins/${encodeURIComponent(site)}`),
   chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
@@ -579,6 +574,9 @@ export const api = {
   renameSpeaker: (id: string, name: string) => req<MeetingSpeaker>('PUT', `/api/meetings/speakers/${id}`, { name }),
   meetingPrefs: () => (isMock() ? Promise.resolve(DEFAULT_MEETING_PREFS) : req<MeetingPrefs>('GET', '/api/meetings/prefs')),
   setMeetingPrefs: (patch: Partial<MeetingPrefs>) => req<MeetingPrefs>('PUT', '/api/meetings/prefs', patch),
+  meetingLive: (id: string) => req<MeetingLive>('POST', `/api/meetings/${id}/live`),
+  meetingNotesView: (id: string) => req<MeetingNotesView>('GET', `/api/meetings/${id}/notes-view`),
+  meetingBrief: (id: string) => req<{ fileId: string; path: string }>('POST', `/api/meetings/${id}/brief`),
   meetingExpand: (id: string) => req<{ markdown: string }>('POST', `/api/meetings/${id}/expand`),
   meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
   meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
@@ -592,6 +590,11 @@ export const api = {
   recoveryResumeAll: () => req<{ results: import('./lib/recovery').ResumeResult[] }>('POST', '/api/recovery/resume-all'),
   recoverySettings: (b: { autoResume: 'ask' | 'auto' }) => req<unknown>('PUT', '/api/recovery/settings', b),
   meetingAsk: (b: { q: string; meetingIds?: string[]; agentId?: string }) => req<{ answer: string; meetings: { id: string; title: string }[] }>('POST', '/api/meetings/ask', b),
+}
+
+/** errText for a failed file save or edit: a dropped connection gets file wording, not the chat's "message is kept". */
+export function fileErrText(e: unknown): string {
+  return !devModeOn() && isNetworkError(e) ? FILE_OFFLINE_ERROR : errText(e)
 }
 
 /** An error for the UI: raw in Dev mode, a plain sentence otherwise (the full error goes to the console). */

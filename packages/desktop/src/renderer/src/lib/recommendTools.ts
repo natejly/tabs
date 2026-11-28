@@ -1,16 +1,18 @@
-/** The tools shown pre-checked when a Bot is created. Plain keyword rules; the user reviews them before creating. Plugins folded into Core are always on, so they have no checkbox. */
-export const TOOL_CHOICES: { id: string; label: string }[] = [
-  { id: 'computer', label: 'Own computer and browser' },
-  { id: 'mac', label: 'This Mac' },
-  { id: 'code', label: 'Code' },
-  { id: 'google', label: 'Gmail and Calendar' },
-  { id: 'meetings', label: 'Meetings' },
-  { id: 'imessage', label: 'Messages' },
-  { id: 'vault', label: 'Logins' },
+/** The capabilities shown pre-checked when a Bot is created, grouped by `section` (the Core sections, then Apps). Plain keyword rules; the user reviews them before creating. Plugins folded into Core are always on, so they have no checkbox. */
+export const TOOL_CHOICES: { id: string; label: string; section: string }[] = [
+  { id: 'computer', label: 'Own computer and browser', section: 'Computers' },
+  { id: 'mac', label: 'This Mac', section: 'Computers' },
+  { id: 'code', label: 'Code mode', section: 'Code' },
+  { id: 'python', label: 'Python', section: 'Code' },
+  { id: 'selfimprove', label: 'Self-improvement', section: 'Self-improvement' },
+  { id: 'google', label: 'Gmail and Calendar', section: 'Apps' },
+  { id: 'meetings', label: 'Meetings', section: 'Apps' },
+  { id: 'imessage', label: 'Messages', section: 'Apps' },
+  { id: 'vault', label: 'Logins', section: 'Apps' },
 ]
 
 /** Cards say "Default on" for these, and a blank new Bot is created from the checked set, so they start checked (still uncheckable). Google, meetings, Messages and Logins stay keyword-driven: defaulting them on would give every Bot outside-account access. */
-const DEFAULT_ON = ['computer', 'mac', 'code']
+const DEFAULT_ON = ['computer', 'mac', 'code', 'python', 'selfimprove']
 
 const RULES: [RegExp, string[]][] = [
   [/\b(code|coding|bug|repo|git|pr|pull request|deploy|test|refactor|program)/i, ['code', 'computer', 'mac']],

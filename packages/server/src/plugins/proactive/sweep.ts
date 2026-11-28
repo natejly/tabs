@@ -36,12 +36,14 @@ export const calSignal = (e: GEv, start: number, end: number): Signal => {
   const title = e.summary ?? '(no title)'
   return {
     source: 'calendar', key: `cal:${e.id ?? `${title}|${start}`}`, title, text: [title, e.location, e.description?.slice(0, 200)].filter(Boolean).join('. '), at: start, start, end,
-    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}), ...(e.recurringEventId ? { series: e.recurringEventId } : {}),
+    declined: !!e.attendees?.some((x) => x.self && x.responseStatus === 'declined'), ...(e.htmlLink ? { link: e.htmlLink } : {}),
   }
 }
 
 /** Everything that reaches Google; tests replace these. A failing source is logged and skipped. Reads only. */
 export const sources = {
+  /** Is there any account to read? With none, a sweep has nothing to do and must not wake. */
+  readable(ctx: Ctx, agentId: string): boolean { return safe(() => pickReadable(ctx, agentId, 'gmail').length + pickReadable(ctx, agentId, 'calendar').length > 0, false) },
   /** Last 14 days of inbox threads, newest message of each. */
   async gmail(ctx: Ctx, agentId: string, _now: number): Promise<Signal[]> {
     const out: Signal[] = []
@@ -97,13 +99,13 @@ export const sources = {
   },
 }
 
-export const overlapOn = (ctx: Ctx): boolean => ctx.settings.pluginSetting('proactive', 'calendarOverlap') !== false
-
-/** Open conflict cards that no longer apply: the rule is off, or a pre-series per-occurrence row. Deleted, not handled, so nothing stays suppressed; the owner's dismissed/muted records survive. */
-export function retireConflicts(ctx: Ctx): void {
-  const off = !overlapOn(ctx), store = nudges(ctx)
+/** One-time startup cleanup: the calendar-overlap check was removed, so drop any stored 'conflict' cards and retract their Inbox rows. */
+export function dropConflicts(ctx: Ctx): void {
+  const store = nudges(ctx)
   for (const n of store.list()) {
-    if (n.status === 'open' && n.kind === 'conflict' && (off || (n.seriesFp == null && /_\d{8}T\d{6}Z/.test(n.id)))) { store.del(n.id); ctx.inbox.retract(n.id) }
+    if ((n.kind as string) !== 'conflict') continue
+    store.del(n.id)
+    if (n.status === 'open') ctx.inbox.retract(n.id)
   }
 }
 
@@ -142,7 +144,7 @@ const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
   const cfg = getConfig(ctx)
   const main = mainOf(ctx)
-  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx)) return 0
+  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx) || !sources.readable(ctx, main.id)) return 0
   running.add(ctx)
   try {
     kvSet(ctx.db, 'proactive:lastSweep', String(now))
@@ -155,20 +157,10 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       }
     }
     const store = nudges(ctx)
-    retireConflicts(ctx)
-    const cands = classify(signals, now, ctx.settings.timezone()).filter((c) => c.kind !== 'conflict' || overlapOn(ctx))
-    for (const c of cands) { // an open series card follows its next occurrence; no retract, so read state stays
-      const rec = c.seriesFp != null ? store.get(`nudge:${c.key}`) : undefined
-      if (rec?.status !== 'open' || rec.deadline === c.deadline) continue
-      const next = { ...rec, title: c.title, why: c.why, at: c.at, deadline: c.deadline, updatedAt: now }
-      store.put(next)
-      ctx.inbox.publish(rowOf(ctx, next))
-    }
-    const live = new Set(cands.map((c) => `nudge:${c.key}`)) // a running multi-day series occurrence keeps its card
+    const cands = classify(signals, now, ctx.settings.timezone())
     for (const rec of store.list()) {
-      if (rec.status !== 'open' || !expired(rec, now) || (rec.seriesFp != null && live.has(rec.id))) continue
-      if (rec.seriesFp != null) store.del(rec.id) // 'handled' would silence the series forever (stable fp); it can come back
-      else store.put({ ...rec, status: 'handled', updatedAt: now })
+      if (rec.status !== 'open' || !expired(rec, now)) continue
+      store.put({ ...rec, status: 'handled', updatedAt: now })
       ctx.inbox.retract(rec.id)
     }
     const recOf = (c: Candidate, status: Nudge['status']): Nudge => {
@@ -190,7 +182,6 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       ctx.inbox.publish(rowOf(ctx, rec))
       posted++
     }
-    offerPatterns(ctx, main, now)
     return posted
   } finally { running.delete(ctx) }
 }
@@ -199,53 +190,31 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
 export function sweepDue(ctx: Ctx, now: number): boolean {
   const cfg = getConfig(ctx)
   const main = mainOf(ctx)
-  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx)) return false
+  if (!cfg.enabled || ctx.settings.get().halted || !main || running.has(ctx) || !sources.readable(ctx, main.id)) return false
   if (!inActiveHours(new Date(now), ctx.settings.timezone(), proactivityOf(main).activeHours)) return false
   const last = num(ctx, 'proactive:lastSweep'), owner = num(ctx, 'proactive:lastOwner')
   if (now - last >= cfg.everyHours * HOUR) return true
   return cfg.idleCheckin && owner > 0 && now - owner >= IDLE_MS && last < owner
 }
 
-// ---- pattern -> automation offers ----
-
-interface Seen { text: string; agentId: string; days: string[] }
-const KEEP_DAYS = 14
-
-const dayOf = (ctx: Ctx, now: number): string => new Intl.DateTimeFormat('en-CA', { timeZone: ctx.settings.timezone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
-const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 100)
-const hashOf = (s: string): string => { let h = 5381; for (const ch of s) h = ((h * 33) ^ ch.codePointAt(0)!) >>> 0; return h.toString(36) }
-const readSeen = (ctx: Ctx): Record<string, Seen> => { try { return JSON.parse(kvGet(ctx.db, 'proactive:msgs') ?? '{}') } catch { return {} } }
-
-/** Owner messages kept 14 days (normalized, one entry per distinct day) so the sweep can see a slow repeat. */
-export function recordOwnerMessage(ctx: Ctx, agentId: string, text: string, now = Date.now()): void {
+/** The owner just wrote: the idle check-in measures quiet from here. */
+export function recordOwnerMessage(ctx: Ctx, now = Date.now()): void {
   kvSet(ctx.db, 'proactive:lastOwner', String(now))
-  const t = norm(text)
-  if (t.split(' ').length < 3) return
-  const seen = readSeen(ctx), day = dayOf(ctx, now), cutoff = dayOf(ctx, now - KEEP_DAYS * 24 * HOUR)
-  const h = hashOf(t)
-  const cur = seen[h] ?? { text: t, agentId, days: [] }
-  if (!cur.days.includes(day)) cur.days.push(day)
-  seen[h] = cur
-  for (const [k, v] of Object.entries(seen)) { v.days = v.days.filter((d) => d >= cutoff); if (!v.days.length) delete seen[k] }
-  kvSet(ctx.db, 'proactive:msgs', JSON.stringify(seen))
 }
 
-/** An exact repeat on 3+ different days becomes one routine offer; nothing is scheduled until the owner says yes. ponytail: exact text only. */
-function offerPatterns(ctx: Ctx, main: Agent, now: number): void {
+/**
+ * One-time cleanup of the retired repeated-ask routine offer: drop its kv log and dismiss its still-open cards.
+ * Cards are found through the `pattern:*` records it left (title = the card's routine name); only an open 'routine'
+ * card of that Bot with that name at the fixed '0 9 * * *' cron and the offer's own reason text qualifies. Idempotent.
+ */
+export function dropRepeatOffers(ctx: Ctx): void {
   const store = nudges(ctx)
-  for (const [h, s] of Object.entries(readSeen(ctx))) {
-    const id = `pattern:${h}`
-    const agent = ctx.agents.get(s.agentId) ?? main
-    if (s.days.length < 3 || store.get(id)) continue
-    try {
-      const name = s.text.slice(0, 80)
-      ctx.suggestions.create(
-        { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId },
-        { quiet: false, tainted: false, sources: new Set(), source: 'user' },
-        { kind: 'routine', name, prompt: s.text, cron: '0 9 * * *' },
-        `You asked this on ${s.days.length} different days. Run it every morning? ${name}`.slice(0, 200),
-      )
-    } catch { /* duplicate or at the open limit */ }
-    store.put({ id, agentId: agent.id, kind: 'pattern', source: 'app', title: s.text.slice(0, 80), why: 'Repeated ask', next: 'Offered a routine', at: now, fp: '', status: 'handled', near: false, firstSeenAt: now, surfacedAt: now, updatedAt: now })
+  ctx.db.prepare('DELETE FROM settings WHERE key=?').run('proactive:msgs')
+  for (const rec of store.list().filter((r) => r.id.startsWith('pattern:'))) {
+    for (const s of ctx.suggestions.list(rec.agentId, 'open')) {
+      if (s.payload.kind !== 'routine' || s.payload.cron !== '0 9 * * *' || s.payload.name !== rec.title || !s.reason.startsWith('You asked this on ')) continue
+      try { ctx.suggestions.dismiss(s.id) } catch (e) { log.error('proactive', `[proactive] drop repeat offer: ${errMsg(e)}`) }
+    }
+    store.del(rec.id)
   }
 }

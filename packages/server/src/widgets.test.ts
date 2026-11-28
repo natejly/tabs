@@ -101,10 +101,10 @@ test('two concurrent clicks: the second is 409 and does not run', async () => {
 test('policy block is 403 and the tool never runs; ask and tainted do not stop a click', async () => {
   const s = mk()
   const e = s.card()
-  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'block' } })
+  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'block' } }, 'owner')
   assert.equal((await s.post(e.entryId, 'go')).status, 403)
   assert.deepEqual(ran, [])
-  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'ask' } })
+  s.ctx.settings.put({ ...s.ctx.settings.get(), toolPolicy: { fake_do: 'ask' } }, 'owner')
   assert.equal((await s.post(e.entryId, 'go')).status, 200)
   assert.equal(ran.length, 1)
   s.cleanup()
@@ -291,7 +291,7 @@ test('ToolCtx.widget: the 16 KB limit counts bytes, fallback is capped at 600', 
   s.cleanup()
 })
 
-test('ask_owner: bad options throw to the model, a quiet turn does not claim it asked, confirm defaults to Yes', async () => {
+test('ask_owner: bad options throw to the model, a quiet turn gets a tool error, confirm defaults to Yes', async () => {
   const s = mk()
   const { c, turn } = s.toolCtx()
   const tool = s.ctx.plugins.get('core')!.tools.find((x) => x.name === 'ask_owner')!
@@ -299,7 +299,7 @@ test('ask_owner: bad options throw to the model, a quiet turn does not claim it 
   await assert.rejects(run({ title: 'x', options: [{ id: 'a', label: 'A' }] }), /2-6/)
   await assert.rejects(run({ title: 'x', options: [{ id: 'a', label: 'A' }, { id: 'a', label: 'B' }] }), /unique/)
   await assert.rejects(run({ title: '' }), /title/)
-  assert.doesNotMatch(await run({ title: 'x' }, true), /^Asked/)
+  await assert.rejects(run({ title: 'x' }, true), /Nobody is here to answer/) // deliberately changed: a quiet turn gets an error to act on, not a hint
   assert.equal(s.ctx.tx.page(s.main.id).filter((x) => x.body.kind === 'widget').length, 0)
   assert.match(await run({ title: 'Go on?' }), /^Asked/)
   const w = s.ctx.tx.page(s.main.id).find((x) => x.body.kind === 'widget')!

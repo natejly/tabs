@@ -163,9 +163,9 @@ test('past conversations are indexed (not the current one) and conversation_read
 test('settings: contextIndex is a boolean per Bot and globally, default off', () => {
   const m = mk(false)
   assert.equal(m.ctx.settings.contextFor().contextIndex, false)
-  m.ctx.settings.put({ context: { contextIndex: true } })
+  m.ctx.settings.put({ context: { contextIndex: true } }, 'owner')
   assert.equal(m.ctx.settings.contextFor().contextIndex, true)
-  assert.throws(() => m.ctx.settings.put({ context: { contextIndex: 'yes' } }))
+  assert.throws(() => m.ctx.settings.put({ context: { contextIndex: 'yes' } }, 'owner'))
   m.cleanup()
 })
 

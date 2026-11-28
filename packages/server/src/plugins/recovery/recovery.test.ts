@@ -103,7 +103,7 @@ t('duplicate guard: alive -> 409, runner resume never called, entry marked runni
   assert.equal(stateOf(ctx).j.get(e.id)?.status, 'running')
 })
 
-t('resume refuses a journal id whose session is not in the Boathouse store', async ({ ctx, agentId }) => {
+t('resume refuses a journal id whose session is not in the Tabs store', async ({ ctx, agentId }) => {
   let called = 0
   senv.resumeSession = (async () => { called++; return undefined }) as typeof senv.resumeSession
   const id = 'claude-code:foreign'
@@ -121,7 +121,7 @@ t('dead claude-code session resumes through the runner with the worktree as an e
   senv.resumeSession = (async (...a: unknown[]) => { seen.push(a); return undefined }) as typeof senv.resumeSession
   const r = await resumeEntry(ctx, stateOf(ctx).j, e.id)
   assert.equal(r.status, 'resumed')
-  assert.match(String(seen[0]![2]), /^Boathouse restarted while you were working\. cd into .+ and continue where you left off\.$/)
+  assert.match(String(seen[0]![2]), /^Tabs restarted while you were working\. cd into .+ and continue where you left off\.$/)
   assert.deepEqual(seen[0]![4], [root])
 })
 
@@ -141,6 +141,7 @@ function interrupted(ctx: Ctx, agentId: string): void {
 const settle = async (ctx: Ctx, agentId: string): Promise<void> => { await ctx.loop.idle(agentId) }
 
 t('ask mode holds the interrupted turn; Resume runs it', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' }) // these cover the held (ask) path
   interrupted(ctx, agentId)
   ctx.loop.resume()
   await settle(ctx, agentId)
@@ -153,16 +154,22 @@ t('ask mode holds the interrupted turn; Resume runs it', async ({ ctx, agentId }
   assert.equal(ctx.msgs.last(ctx.agents.get(agentId)!.currentSessionId)?.role, 'assistant')
 })
 
+t('autoResume defaults to auto; a stored ask is kept; careful still holds it', async ({ ctx }) => {
+  assert.equal(autoResumeOf(ctx), 'auto')
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' })
+  assert.equal(autoResumeOf(ctx), 'ask')
+})
+
 t('auto mode resumes the turn on boot unless autonomy is careful', async ({ ctx, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
   assert.equal(autoResumeOf(ctx), 'auto')
-  ctx.settings.put({ autonomy: 'careful' })
+  ctx.settings.put({ autonomy: 'careful' }, 'owner')
   interrupted(ctx, agentId)
   ctx.loop.resume()
   await settle(ctx, agentId)
   assert.equal(ctx.msgs.last(ctx.agents.get(agentId)!.currentSessionId)?.role, 'user') // held for the owner
   assert.equal(itemsOf(ctx).length, 1)
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   stateOf(ctx).j.entries.clear()
   ctx.loop.resume()
   await settle(ctx, agentId)
@@ -172,7 +179,7 @@ t('auto mode resumes the turn on boot unless autonomy is careful', async ({ ctx,
 
 t('auto mode on boot resumes claude-code but leaves an interrupted routine for the owner', async ({ ctx, root, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   const e = cc(ctx, agentId, root)
   const r: JEntry = { id: 'routine:r1', kind: 'routine', title: 'send digest', status: 'interrupted', startedAt: 1, updatedAt: 1, interruptedAt: 2, data: { routineId: 'r1' } }
   stateOf(ctx).j.entries.set(r.id, r)
@@ -188,6 +195,7 @@ t('auto mode on boot resumes claude-code but leaves an interrupted routine for t
 })
 
 t('held plan continuation is also released by resumeHeld', async ({ ctx, agentId }) => {
+  ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' }) // these cover the held (ask) path
   const s = ctx.agents.get(agentId)!.currentSessionId
   saveCheckpoint(ctx.db, agentId, { sessionId: s, source: 'user', todos: stepsFrom([{ id: 'a', content: 'first', status: 'pending', dependsOn: [] }]), effects: [] })
   kvSet(ctx.db, `inflight:${agentId}`, JSON.stringify({ session: s, source: 'user' })) // a crashed turn leaves its marker
@@ -201,10 +209,11 @@ t('routes: GET shape, settings validation, 404 and dismiss', async ({ ctx, root,
   const e = cc(ctx, agentId, root)
   stateOf(ctx).j.setStatus(e.id, 'interrupted', 5)
   const app = new Hono()
+  app.use('*', async (c, next) => { c.set('principal' as never, { kind: 'owner' } as never); await next() }) // the settings route is owner-only
   app.onError((e, c) => c.json({ error: e.message }, e instanceof HttpError ? (e.status as 400) : 500))
   recovery.routes!(app, ctx)
   const get = (await (await app.request('/api/recovery')).json()) as { items: { id: string; status: string }[]; autoResume: string }
-  assert.deepEqual([get.items.map((i) => i.id), get.autoResume], [[e.id], 'ask'])
+  assert.deepEqual([get.items.map((i) => i.id), get.autoResume], [[e.id], 'auto']) // deliberately changed from 'ask': an unset install resumes on its own
   assert.equal((await app.request('/api/recovery/settings', { method: 'PUT', body: JSON.stringify({ autoResume: 'sure' }) })).status, 400)
   assert.equal((await app.request('/api/recovery/settings', { method: 'PUT', body: JSON.stringify({ autoResume: 'auto' }) })).status, 200)
   assert.equal((await app.request('/api/recovery/nope/dismiss', { method: 'POST' })).status, 404)
@@ -214,7 +223,7 @@ t('routes: GET shape, settings validation, 404 and dismiss', async ({ ctx, root,
 
 t('A14: a turn that crashes on every boot is auto-resumed twice, then held for the owner', async ({ ctx, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   const agent = ctx.agents.get(agentId)!
   const j = stateOf(ctx).j
   const held: boolean[] = []
@@ -234,7 +243,7 @@ t('A14: a turn that crashes on every boot is auto-resumed twice, then held for t
 
 t('A14: a finished turn starts the count over', async ({ ctx, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   const agent = ctx.agents.get(agentId)!
   const j = stateOf(ctx).j
   recovery.holdResume!(ctx, agent, { source: 'user', kind: 'turn' })
@@ -245,7 +254,7 @@ t('A14: a finished turn starts the count over', async ({ ctx, agentId }) => {
 
 t('A16: auto-resume on boot leaves task entries alone (tasks.recover already woke the Bot)', async ({ ctx, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   const e: JEntry = { id: 'task:t1', kind: 'task', title: 'build it', status: 'interrupted', agentId, startedAt: 1, updatedAt: 1, interruptedAt: 2, data: { taskId: 't1' } }
   stateOf(ctx).j.entries.set(e.id, e)
   recovery.booted?.(ctx)
@@ -256,7 +265,7 @@ t('A16: auto-resume on boot leaves task entries alone (tasks.recover already wok
 
 t('E19: auto mode on boot does not resume claude-code while halted; after Resume it behaves as before', async ({ ctx, root, agentId }) => {
   ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'auto' })
-  ctx.settings.put({ autonomy: 'high' })
+  ctx.settings.put({ autonomy: 'high' }, 'owner')
   const e = cc(ctx, agentId, root)
   Object.assign(renv, never)
   stateOf(ctx).j.setStatus(e.id, 'interrupted', 5)

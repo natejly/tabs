@@ -5,7 +5,8 @@ import { parseExport } from '../main/exportdoc'
 import { CANVAS_CSP, HEIGHT_SCRIPT } from '../renderer/src/lib/canvasUrl'
 import { parseCanvasMsg } from '../renderer/src/lib/canvasState'
 import { embedNames, isEmbedSrc, isHtmlPreview, prepEmbeds, resolveEmbed, type EmbedRef } from '../renderer/src/lib/embeds'
-import { EXPORT_CSS, exportStem, inlineCssUrls, isAppUrl, standaloneHtml } from '../renderer/src/lib/exportDoc'
+import { pdfPageSize } from '../main/exportdoc'
+import { EXPORT_CSS, PRINT_CSS, exportStem, inlineCssUrls, isAppUrl, standaloneHtml } from '../renderer/src/lib/exportDoc'
 
 test('renderer copies of the canvas CSP and height script match main', () => {
   assert.equal(CANVAS_CSP, MAIN_CSP)
@@ -57,8 +58,8 @@ test('exportStem and standaloneHtml', () => {
   assert.equal(exportStem('notes/plan.md'), 'plan')
   assert.equal(exportStem('a:b?.markdown'), 'a_b_')
   assert.equal(exportStem('  '), 'document')
-  const h = standaloneHtml('A <b> & "c"', '<p>hi</p>', 'p{}</style><script>x</script>', 'data-theme="dark"')
-  assert.ok(h.startsWith('<!doctype html><html data-theme="dark">'))
+  const h = standaloneHtml('A <b> & "c"', '<p>hi</p>', 'p{}</style><script>x</script>')
+  assert.ok(h.startsWith('<!doctype html><html data-theme="light">'))
   assert.ok(h.includes('<title>A &lt;b&gt; &amp; &quot;c&quot;</title>') && h.includes('<main><p>hi</p></main>'))
   assert.ok(!h.includes('</style><script>'))
 })
@@ -125,4 +126,27 @@ test('parseCanvasMsg scroll messages are validated and clamped', () => {
   assert.deepEqual(parseCanvasMsg({ t: 'canvas-scroll-to', y: -5 }), { t: 'canvas-scroll-to', y: 0 })
   assert.equal(parseCanvasMsg({ t: 'canvas-scroll', y: 'x' }), null)
   assert.equal(parseCanvasMsg({ t: 'canvas-scroll-to', y: NaN }), null)
+})
+
+test('the export page is a fixed light print style, independent of the app theme', () => {
+  // the app css as copied from a dark session: dark tokens, light-on-dark table fills
+  const dark = ':root{--bg:#171717;--text:#ececec}.md th{background:var(--surface)}'
+  const h = standaloneHtml('t', '<h1>H</h1><p>p</p><table><tr><th>a</th></tr></table><pre>c</pre><span class="katex">x</span>', dark)
+  assert.ok(h.includes('<html data-theme="light">') && !h.includes('data-theme="dark"'))
+  const print = h.slice(h.indexOf(PRINT_CSS) - 1)
+  assert.ok(print.includes('color-scheme:light') && print.includes('print-color-adjust:exact'))
+  assert.ok(print.includes('body{background:#fff!important;color:#1a1a22!important}'))
+  assert.ok(print.includes('main th{background:#edebe6') && print.includes('main pre,main .codeblock'))
+  assert.ok(print.includes('.katex *{color:#1a1a22'))
+  assert.ok(!PRINT_CSS.includes('var(--'), 'the print style must not read app tokens')
+  assert.ok(h.indexOf(PRINT_CSS) > h.indexOf(dark))
+})
+
+test('the PDF is US Letter for US, Canada and Mexico locales and A4 elsewhere; print type is a system stack at 11pt', () => {
+  const size = (l: string) => pdfPageSize(l)
+  assert.deepEqual(['en-US', 'es-US', 'en-CA', 'es-MX', 'en-GB', 'de', 'fr-FR', ''].map(size), ['Letter', 'Letter', 'Letter', 'Letter', 'A4', 'A4', 'A4', 'A4'])
+  assert.ok(EXPORT_CSS.includes('@page{margin:.75in}'))
+  assert.ok(EXPORT_CSS.includes('font-size:11pt;line-height:1.45') && EXPORT_CSS.includes('"Helvetica Neue"'), 'system fonts, not the Inter webfont (Type 3 in a PDF)')
+  assert.ok(!/@media print\{[^}]*Inter/.test(EXPORT_CSS))
+  assert.ok(EXPORT_CSS.includes('.katex-display{break-inside:avoid') && EXPORT_CSS.includes('break-after:avoid'))
 })

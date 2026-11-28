@@ -18,7 +18,7 @@ Desktop folder layout (each file optional):
 - `index.ts`: `PluginModule` (`plugins/registry.ts`): `decisionWidgets`, `toolIcons`, `desktop` (a `DesktopPlugin` for `lib/pluginHost.ts`: screens, settings sections, More entry, main-process `ipc`/`shortcuts`/`windows`). Pure data, no React.
 - `widgets.ts(x)`: `renderers` by widget type, optional `reviews` (`widgets/registry.ts`).
 - `settings.tsx`: exports `settingsPages` keyed by Settings page id (`pages/Settings.tsx`).
-- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx`.
+- `surfaces.tsx`: panels mounted by `components/PluginSurfaces.tsx` (`<PluginPanels slot=...>`). Slots in use: `shell`, `rail-avatar`, `chat-status`, `overlay` (fixed-position global UI; `plugins/library` mounts the Library upload tray there). A desktop-only plugin with no server row (avatar, library) mounts by default.
 - `app.tsx`: the plugin's app view (`components/apps/views.ts`).
 - `rows.tsx`: `entryRows` for transcript entries (`plugins/rows.ts`).
 
@@ -50,14 +50,21 @@ Required: `id`, `name`, `icon`, `version`, `description` (<= 100 chars), `tools:
 | `enable`, `disable` | Typed, but nothing calls them yet (comment in `types.ts`). |
 | `turnRoute` | Per owner message: `{ turnModel?, preface?, note? }`. First defined of each wins across plugins; asked of every registered plugin, enabled or not (`loop.ts` around L432). |
 | `context`, `ambient`, `contextOrder`, `contextInfo`, `contextSources`, `guide` | System-prompt blocks and context-panel metadata. `guide` is persona text added only when the turn has one of the plugin's tools. |
-| `index`, `library`, `search`, `viewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
+| `index`, `library`, `search`, `viewing`, `parseViewing`, `notes`, `injected`, `opened` | Context index, Library, command palette, "owner has X open" note, message-head notes, turn-manifest metadata. |
+| `stepBoundary` | `(ctx, t, { round, signal, since }) => { notes?: string[] } \| void`. Called after each tool round of an owner-visible turn (not subagents, not quiet runs), before the results go back to the model: the call may wait (hold the run; Stop aborts `signal`, which ends the wait) and returns `notes` that ride in the same user message as the tool results. It runs before the owner's steered messages are read. Never mid-tool-call. `steerplan` uses it to pause a plan and to hand the owner's skip/edit of plan steps to the model. Errors are logged, not fatal. |
 | `turnAgent`, `onRequest`, `viewMessages`, `serverCompaction`, `scrubToolResult`, `approvalNote`, `turnDone`, `turnEnd`, `onSteer`, `holdResume` | Per-turn and per-result hooks. Errors are logged, not fatal. |
-| `inbox` | `act` for inline buttons, `reconcile` run once per boot after `start`. |
+| `inbox` | Notices: `ctx.inbox.publish` posts a card in the Bot chat. `act` for its inline buttons, `reconcile` run once per boot after `start`. |
 | `connect`, `disconnect`, `connectVia`, `connectFirst`, `account`, `status`, `purge`, `purgeSource` | App connection lifecycle. `status` of `needs_connection` / `error` removes the plugin's tools. |
 | `provides`, `consumes` | Slot implementations offered / slots used (`slots.ts`). Unavailable while a consumed slot has no ready provider. |
-| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
+| `claimAttachments`, `attachments`, `boxMounts`, `beforeBoxStop`, `onAgentCreate`, `onAgentDelete`, `onRoutineRemove`, `bundle` | Attachments, box, Bot lifecycle, package bundling. |
 | `suggestable`, `listed`, `hidden`, `childExcluded` | Visibility to the Bot / Plugins page; subagent children never get the tools. |
 | `client` | `{ desktop?: string; ios?: 'generic' \| 'bespoke' }`, metadata only. Plugins whose iOS card is hand-drawn set `ios: 'bespoke'` and omit `cards` (`computer`, `claude-code`). |
+
+`parseViewing(raw)`: http parses only `kind`, `id`, `version`, `url` and `title` of a `viewing` ref on `/api/sendPrompt`; each plugin validates and returns its own extra fields (canvas: `point`) and throws `HttpError(400)` on bad input. Unknown keys are dropped. `onRoutineRemove(ctx, id)` runs from the scheduler when a routine is removed (canvas unpins its live-refresh link). Usage reporting routes (`/api/usage`, `/api/usage/range`) live in the hidden `usage` plugin; the ledger itself (`ctx.usage`) stays core storage. The rest of the old http.ts routes are plugin `routes` too, under the same auth: `/api/skills*` and `/api/suggestions*` in `core` (it owns the `skill`/`suggest` tools; `plugins/core/skillroutes.ts`), `/api/tasks*` in `agents` (it owns `task`), `/api/machines` and `/api/uc/credential` in `computer` (the bridge's paired computers; a device may mint only its own credential). http.ts keeps only `/uc/*` (machine-credential auth, bridge.ts).
+
+### Core sections
+
+A plugin stays a separate module registered through the same hooks, but may be presented inside the Core card instead of as its own plugin: `partOfCore: true` (always on, no switch; `idsFor` unions it at read time so stored Bot lists stay as they were) and/or `coreSection` (the section it is listed under: `Basics` is the default for `partOfCore`, then `Generative UI`, `Code`, `Computers`, `Self-improvement`; order in `CORE_SECTIONS`, apps.ts). A plugin with `coreSection` but not `partOfCore` keeps its own per-Bot switch and its own defaults, shown inside its section. Decks are tools of the `genui` plugin (`plugins/genui/deck/`), not a plugin. The no-network sandbox (`src/sandbox/`) is core infrastructure with no switch. A migration of stored ids (the `deck` -> `genui` one is `plugins/core/sections.ts`) must stay fast: no shell-outs in `migrate`.
 
 ## 3. Lifecycle and Stop all
 
@@ -86,7 +93,7 @@ Every plugin hook and tool receives a proxy of `Ctx`, not the real one (`plugins
 
 | Access | Throws when |
 |---|---|
-| `ctx.settings.put(patch)` | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
+| `ctx.settings.put(patch, 'owner')` (the second argument is required; HTTP routes pass the caller's kind) | `patch` has a key in `SETTINGS_SAFETY`: `halted`, `autonomy`, `autonomyOverride`, `approvalModes`, `toolPolicy`, `trustedDomains`, `autoReview`, `disabledPlugins`, `capabilities`, `agentBox` |
 | `ctx.agents.update(id, patch)` | `patch` has `skipPermissions`, `allowTools`, `approvalModes` or `agentBox` |
 | `ctx.approvals` | any access (kernel-only; only `core` gets it) |
 | `ctx.gate` | the manifest lacks `gate`. `ask` (the approvals gate, which accepts `skip`), `settle` (allow-once or deny only), `isPending`, `chatRuleHit`, `ttlMs`, `runOwnerTool`. Built-ins only, pinned in the contract test |
@@ -111,7 +118,7 @@ All take `label`, optional `desc` (one sentence under the label), and optional `
 Rules (`packages/server/src/settings.ts`):
 
 - A field key or `legacy` name may not be a safety key, or match `/skip|approv/i`; the server throws at boot. The schema is the only thing that can write `plugins[id]`: `put()` rejects unknown plugins, unknown keys and bad values with 400.
-- `legacy` names the old flat top-level key. Today: `docDiffs` (docs), `dashboardStyle`, `dashboardStylePrompt` (canvas), `rerank` (retrieval), `voiceAckMs` (voice). These are mirrored both ways on write and read, because older app builds and some current clients (iOS, parts of desktop) still read the flat key. A stored flat key wins on read (an older build may have written it after a rollback).
+- `legacy` names the old flat top-level key. Today: `docDiffs` (docs), `dashboardStyle`, `dashboardStylePrompt` (canvas), `rerank` (retrieval). `voiceAckMs` (archived voice plugin) is no longer declared: an old client may still send it and it is ignored. These are mirrored both ways on write and read, because older app builds and some current clients (iOS, parts of desktop) still read the flat key. A stored flat key wins on read (an older build may have written it after a rollback).
 - Migration copies `legacy` values into `plugins[id]` once per version (`PLUGINS_V`, currently 2; bump it when a release adds `legacy` fields). It never deletes the flat key, so a rollback build keeps working.
 - Whole-object PUT-backs echo `plugins`; unchanged entries are dropped so a removed field cannot 400 every save.
 
@@ -142,7 +149,7 @@ Plugins can only add restrictions:
 
 - `risk.floors`, `risk.outbound`, `risk.untrusted`, `risk.untrustedFrom`, `risk.destructive` are unioned with the kernel's. The kernel floor wins; `untrustedFrom` sees only output so it can add taint, never clear it, and one plugin cannot mask another's.
 - `risk.surface` is typed but ignored: a plugin-supplied surface could replace a stricter one.
-- `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `chromectl`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
+- `ToolDef.skipApproval` (waives the owner's card) is allowed only for ids in `SKIP_APPROVAL_PLUGINS` (`plugins/skipapproval.ts`: `boathouse-browser`, `imessage`). Packages and MCP servers cannot set it; boot or `register` throws.
 - A tool with a static string surface starting `host_` requires `host_shell` in `capabilities` (`checkSafety`). Function-valued surfaces cannot be checked statically.
 
 Server tests that enforce this. `.github/workflows/pr.yml` runs the contract and boot tests on every PR, whatever it changes:

@@ -39,15 +39,13 @@ const plugin: PluginManifest = {
   cards: meetingsCards,
   // Stored in settings.plugins.meetings (kv 'meetings.prefs' mirrors it for rollback builds); desktop keeps its own Settings page, so no generic form renders this.
   settings: { fields: [
-    { key: 'notesModel', kind: 'text', label: 'Notes model', desc: 'Empty uses the reviewer model.', default: D.notesModel },
     toggle('summary', 'Write enhanced notes when a meeting ends'),
     toggle('liveExpand', 'Expand notes live'),
     toggle('liveAnswers', 'Live answers from my documents'),
     toggle('diarize', 'Label speakers', 'Needs the Small (English, speaker turns) whisper model.'),
-    { key: 'assistModel', kind: 'text', label: 'Answer model', desc: 'Empty uses the fastest model.', default: D.assistModel },
     toggle('autoAnswer', 'Answer questions automatically', 'The assist overlay answers questions it hears from the other side.'),
     { key: 'fastSilenceMs', kind: 'number', label: 'Overlay pause before answering', min: 300, max: 2000, default: D.fastSilenceMs },
-    { key: 'questionCheck', kind: 'select', label: 'Check questions before answering', options: [{ value: 'off', label: 'Off' }, { value: 'local', label: 'On this Mac' }, { value: 'openai', label: 'OpenAI (higher accuracy)' }], default: D.questionCheck },
+    { key: 'questionCheck', kind: 'select', label: 'Check questions before answering', options: [{ value: 'off', label: 'Off' }, { value: 'local', label: 'On this Mac' }, { value: 'openai', label: 'Background model (higher accuracy)' }], default: D.questionCheck },
   ] },
   status: (ctx) => (getTranscriber(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: transcriberHint(ctx) }),
   migrate: (ctx) => { syncMeetingPrefs(ctx); if (!ctx.plugins.isOff('meetings')) recoverStale(ctx) },

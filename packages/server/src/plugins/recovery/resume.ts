@@ -24,15 +24,15 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
   if (e.status === 'dismissed' || e.status === 'finished') throw new HttpError(409, 'Nothing left to resume')
   const now = renv.now()
   if (e.kind === 'claude-code') {
-    const rec = sessions(ctx).get(String(e.data.recId)) // never a session Boathouse did not start
-    if (!rec) throw new HttpError(404, 'Not a Boathouse session')
+    const rec = sessions(ctx).get(String(e.data.recId)) // never a session Tabs did not start
+    if (!rec) throw new HttpError(404, 'Not a Tabs session')
     // Duplicate guard: ask again right now; a second CLI on the same transcript would fork the conversation.
     if (await ccAlive(ctx, { ...e, data: { ...e.data, sdkSessionId: rec.sdkSessionId ?? e.data.sdkSessionId } })) {
       j.setStatus(id, 'running', now)
       throw new HttpError(409, 'Still running')
     }
     if (!rec.sdkSessionId) throw new HttpError(409, 'That session never started, so there is nothing to resume')
-    const ask = await env.resumeSession(ctx, rec.id, `Boathouse restarted while you were working. cd into ${rec.cwd} and continue where you left off.`, o.confirm, [rec.cwd])
+    const ask = await env.resumeSession(ctx, rec.id, `Tabs restarted while you were working. cd into ${rec.cwd} and continue where you left off.`, o.confirm, [rec.cwd], { from: 'system' })
     if (ask) throw new HttpError(409, `Only ${ask.freeMemoryPct}% of memory is free. Resume it again once memory is free.`)
   } else if (e.kind === 'turn') {
     if (!ctx.loop.resumeHeld(String(e.agentId), o.resumedBy)) {
@@ -44,7 +44,7 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
     // Background jobs have no checkpoint of their own: the owning Bot decides whether it is still needed.
     if (!e.agentId || !ctx.agents.get(e.agentId)) throw new HttpError(404, 'The Bot is gone')
     if (wakeRuns(ctx, e.agentId)) {
-      tell(ctx, e.agentId, `[Boathouse] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
+      tell(ctx, e.agentId, `[Tabs] Task "${e.title}" was interrupted by a restart. Re-run it if it is still needed; otherwise ignore this.`)
       note(ctx, e.agentId)
     } else note(ctx, e.agentId, `Task "${e.title}" was interrupted by a restart and was not re-run, because this Bot's model only runs chats the owner starts. Ask it to re-run the task if it is still needed.`)
   } else {

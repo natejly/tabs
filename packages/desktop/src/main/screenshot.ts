@@ -10,7 +10,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
   mkdirSync(dir, { recursive: true })
   const wc = win.webContents
-  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ${JSON.stringify({ system: 'Auto', ...Object.fromEntries(THEMES.map((x) => [x.id, x.label])) })}['${t}'])?.click()`)
+  const setTheme = (t: string) => wc.executeJavaScript(`[...document.querySelectorAll('[role=radiogroup][aria-label=Theme] [role=radio]')].find((b) => b.textContent === ${JSON.stringify({ ...Object.fromEntries(THEMES.map((x) => [x.id, x.label])) })}['${t}'])?.click()`)
   if (wc.isLoading() || !wc.getURL()) await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'approvals') {
     await approvalsStep(win, dir) // fast path: mock approval cards (#approvals), both themes, plain and Dev mode
@@ -123,11 +123,6 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
     console.log('screenshots done')
     return
   }
-  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'inbox') {
-    await inboxStep(wc, dir) // fast path: the #mock Agent inbox, both themes
-    console.log('screenshots done')
-    return
-  }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'viewers') {
     await viewersStep(wc, dir) // fast path: just the #mock viewers, both themes
     console.log('screenshots done')
@@ -135,11 +130,6 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   }
   if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'meetings') {
     await meetingsStep(wc, dir) // fast path: the #mock meetings dialog and live page, both themes
-    console.log('screenshots done')
-    return
-  }
-  if (process.env.BOATHOUSE_SCREENSHOT_ONLY === 'voice') {
-    await voiceStep(wc, dir, quick) // fast path: mic idle/recording, in-call pill, Settings > Voice, quick entry
     console.log('screenshots done')
     return
   }
@@ -199,13 +189,13 @@ export async function runScreenshots(win: BrowserWindow, ready: Promise<void>, d
   await sleep(2500)
   wc.send('desktop:navigate', 'settings:general')
   await sleep(1200)
-  const origTheme = await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'system')); return sel?.value })()`)
+  const origTheme = await wc.executeJavaScript(`(() => { const sel = [...document.querySelectorAll('select')].find((s) => [...s.options].some((o) => o.value === 'dark')); return sel?.value })()`)
   for (const theme of ['light', 'dark']) {
     wc.send('desktop:navigate', 'settings:general')
     await sleep(800)
     await setTheme(theme)
     await sleep(500)
-    for (const view of ['chat', 'apps', ...['general', 'apps', 'plugins', 'models', 'context', 'providers', 'server', 'approvals', 'limits', 'computers'].map((p) => `settings:${p}`)]) {
+    for (const view of ['chat', 'apps', ...['general', 'connections', 'models', 'advanced/tuning', 'advanced/server', 'privacy', 'advanced/computer'].map((p) => `settings:${p}`)]) {
       wc.send('desktop:navigate', view)
       await sleep(1500)
       if (view === 'chat') { await wc.executeJavaScript(`(() => { document.querySelector('button[aria-label="Show side panel"]')?.click() })()`); await sleep(1200) }
@@ -237,7 +227,7 @@ async function liveViewStep(wc: BrowserWindow['webContents'], dir: string): Prom
   }
   const click = (label: string) => wc.executeJavaScript(`[...document.querySelectorAll('button,[role=tab]')].find((b) => b.textContent?.trim() === ${JSON.stringify(label)})?.click()`)
   await wc.executeJavaScript('(window.confirm = () => true, 0)') // the take-control confirm dialog would block a headless run
-  wc.on('console-message', (_e, level, message) => { if (level >= 2) console.log('[renderer]', message.slice(0, 300)) })
+  wc.on('console-message', ({ level, message }) => { if (level === 'warning' || level === 'error') console.log('[renderer]', message.slice(0, 300)) })
   await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // the first-run welcome tour
   for (const type of ['keyDown', 'keyUp'] as const) wc.sendInputEvent({ type, keyCode: 'Escape' })
   await sleep(500)
@@ -305,7 +295,7 @@ async function markStep(wc: BrowserWindow['webContents'], dir: string): Promise<
  */
 async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   const shot = async (name: string, ms = 1500) => {
     await sleep(ms)
@@ -346,7 +336,7 @@ async function viewersStep(wc: BrowserWindow['webContents'], dir: string): Promi
 /** iMessage widgets, the held-send card and the Messages permissions (missing and ready) from fixtures. Fails on console warnings/errors. */
 async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   for (const [name, hash] of [['threads', 'threads'], ['thread', 'thread'], ['permissions', 'permissions'], ['permissions-ok', 'permissions-ok']] as const) {
     for (const theme of ['light', 'dark']) {
@@ -374,7 +364,7 @@ async function imessageStep(wc: BrowserWindow['webContents'], dir: string): Prom
 /** Meetings from #mock fixtures (no server data, no devices): the Start dialog (consent reminder + unavailable providers) and the live page with the rail pill, in both themes. */
 async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
   const bad: string[] = []
-  const onMsg = (_e: unknown, level: number, message: string) => { if (level >= 2 && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
+  const onMsg = ({ level, message }: { level: string; message: string }) => { if ((level === 'warning' || level === 'error') && !/Electron Security Warning/.test(message)) bad.push(message.slice(0, 300)) }
   wc.on('console-message', onMsg)
   const shot = async (name: string) => {
     await sleep(900)
@@ -403,52 +393,6 @@ async function meetingsStep(wc: BrowserWindow['webContents'], dir: string): Prom
   if (bad.length) console.error(`meetings step saw ${bad.length} console warning(s)/error(s):\n${bad.join('\n')}`)
 }
 
-/** Voice UI states in both themes. Recording and in-call are forced visuals (#mock + a 'mock-voice' window event): no real mic is opened. */
-async function voiceStep(wc: BrowserWindow['webContents'], dir: string, quick?: { toggle(): void; window(): BrowserWindow | null }): Promise<void> {
-  const shot = async (target: BrowserWindow['webContents'], name: string, ms = 700) => {
-    await sleep(ms)
-    target.invalidate()
-    await sleep(300)
-    const file = join(dir, `${name}.png`)
-    writeFileSync(file, (await target.capturePage()).toPNG())
-    console.log(file)
-  }
-  const mock = (detail: object) => wc.executeJavaScript(`window.dispatchEvent(new CustomEvent('mock-voice', { detail: ${JSON.stringify(detail)} }))`)
-  await wc.executeJavaScript("location.hash = '#mock'")
-  wc.reload()
-  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await sleep(3000)
-  await wc.executeJavaScript(`document.querySelector('[role=dialog] button')?.click()`) // dismiss the welcome tour
-  await sleep(600)
-  const agentId = await wc.executeJavaScript(`(async () => { const c = await window.desktop.getServerConnection(); const r = await fetch(c.url + '/api/agents', { headers: { authorization: 'Bearer ' + c.token } }); return (await r.json())[0]?.id ?? '' })()`)
-  for (const theme of ['light', 'dark']) {
-    wc.send('desktop:navigate', 'chat')
-    await sleep(900)
-    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    await shot(wc, `voice-composer-idle-${theme}`)
-    await mock({ kind: 'mic' })
-    await shot(wc, `voice-composer-recording-${theme}`)
-    await mock({ kind: 'talk', agentId })
-    await shot(wc, `voice-talkpill-${theme}`)
-    await mock({ kind: 'off' })
-    wc.send('desktop:navigate', 'settings:voice')
-    await sleep(900)
-    await wc.executeJavaScript(`[...document.querySelectorAll('h1,h2,h3,section,legend')].find((e) => /voice/i.test(e.textContent?.slice(0, 40) ?? ''))?.scrollIntoView()`)
-    await shot(wc, `voice-settings-${theme}`)
-    if (quick) { // the real quick-entry window (trusted by ipc), opened as the shortcut would
-      quick.toggle()
-      await sleep(1500)
-      const q = quick.window()
-      if (q) {
-        await q.webContents.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-        await shot(q.webContents, `voice-quick-${theme}`, 600)
-        q.hide()
-      }
-    }
-  }
-  await wc.executeJavaScript("location.hash = ''")
-}
-
 /** Dev mode > Settings > Context, the Context index switch off then on, in light and dark. */
 async function contextStep(wc: BrowserWindow['webContents'], dir: string, setTheme: (t: string) => Promise<unknown>): Promise<void> {
   await wc.executeJavaScript('window.desktop.setDevMode(true)')
@@ -462,7 +406,7 @@ async function contextStep(wc: BrowserWindow['webContents'], dir: string, setThe
     await sleep(900)
     await setTheme(theme)
     await sleep(500)
-    wc.send('desktop:navigate', 'settings:context')
+    wc.send('desktop:navigate', 'settings:advanced/tuning')
     await sleep(1500)
     for (const state of ['off', 'on']) {
       const want = state === 'on'
@@ -493,34 +437,6 @@ async function calendarStep(wc: BrowserWindow['webContents'], dir: string): Prom
       const file = join(dir, `${name}-${theme}.png`)
       writeFileSync(file, (await wc.capturePage()).toPNG())
       console.log(file)
-    }
-  }
-  await wc.executeJavaScript("location.hash = ''")
-}
-
-/** The Agent inbox from #mock fixtures (no server data needed), both themes. */
-async function inboxStep(wc: BrowserWindow['webContents'], dir: string): Promise<void> {
-  await wc.executeJavaScript("location.hash = '#mock'")
-  wc.reload()
-  await new Promise<void>((r) => wc.once('did-finish-load', () => r()))
-  await sleep(3000)
-  wc.send('desktop:navigate', 'inbox')
-  await sleep(1200)
-  await wc.executeJavaScript(`document.querySelector('[role=dialog] button[aria-label*="lose"]')?.click()`) // fresh data root shows the welcome tour
-  await sleep(500)
-  const scroller = `(() => { let e = document.querySelector('.page'); while (e && !(e.scrollHeight > e.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement; return e })()`
-  for (const theme of ['light', 'dark']) {
-    await wc.executeJavaScript(`document.documentElement.dataset.theme = '${theme}'`)
-    // Whole page: the viewport is shorter than the list, so scroll by (almost) a screen at a time until the bottom.
-    for (let i = 0; ; i++) {
-      const more = await wc.executeJavaScript(`(() => { const s = ${scroller}; if (!s) return false; s.scrollTop = ${i} * s.clientHeight * 0.85; return s.scrollTop + s.clientHeight < s.scrollHeight - 1 })()`)
-      await sleep(500)
-      wc.invalidate()
-      await sleep(300)
-      const file = join(dir, `inbox-${theme}-${i + 1}.png`)
-      writeFileSync(file, (await wc.capturePage()).toPNG())
-      console.log(file)
-      if (!more || i >= 5) break
     }
   }
   await wc.executeJavaScript("location.hash = ''")
@@ -630,7 +546,7 @@ async function gaccountsStep(wc: BrowserWindow['webContents'], dir: string, setT
     await wc.executeJavaScript(`[...document.querySelectorAll('button.app-card')].find((b) => b.textContent?.includes('Google'))?.click()`)
     await sleep(1500)
     await shot(`google-accounts-${theme}`)
-    await wc.executeJavaScript(`document.querySelector('[aria-label="Per Bot"]')?.scrollIntoView({ block: 'start' })`)
+    await wc.executeJavaScript(`document.querySelector('[aria-label="Bot models"]')?.scrollIntoView({ block: 'start' })`)
     await sleep(400)
     await shot(`google-perbot-${theme}`)
     wc.send('desktop:navigate', 'chat')
@@ -766,7 +682,7 @@ async function crewStep(wc: BrowserWindow['webContents'], dir: string, setTheme:
     await click(tile('Bench, 2')) // toggles the panel closed
     await click(tile('Pip')); await js(`(() => { const t = document.querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'ask @'); t.dispatchEvent(new Event('input', { bubbles: true })); t.focus(); t.setSelectionRange(5, 5) })()`)
     await shot(`crew-mention-picker-${theme}`, 700)
-    wc.send('desktop:navigate', 'settings:crew')
+    wc.send('desktop:navigate', 'settings:advanced/tuning')
     await shot(`crew-dev-settings-${theme}`, 1200)
   }
 }
@@ -788,7 +704,7 @@ async function filesStep(wc: BrowserWindow['webContents'], dir: string, setTheme
   const agents = (await call('GET', '/api/agents')) as Array<{ id: string; kind: string; isMain?: boolean }>
   const bot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))!
   const seed: Array<[string, string]> = [
-    ['README.md', '# Boathouse notes\nEverything for the spring trip lives in projects/.\n'],
+    ['README.md', '# Tabs notes\nEverything for the spring trip lives in projects/.\n'],
     ['notes/meeting-2026-10-20.md', '# Standup\n- Booked the cabin\n- The secret ingredient is saffron\n'],
     ['notes/ideas.md', 'Ideas\n- row at dawn\n- sauna after\n'],
     ['projects/trip/itinerary.md', '# Itinerary\nFriday: pack\nSaturday: hike\n'],

@@ -76,10 +76,15 @@ a control. Every limit below is enforced in code, outside the model.
   `expired`, tool result "The approval request expired; the action did not run." Approval cards for those show
   a countdown. `POST /api/approvals/:id/rule` (only for pending/expired) turns the request into an
   auto-review allow rule derived from code (`Allow <tool> with <key params>`), without executing anything.
-  Cards raised in an owner (attended) turn live 12 h instead. A server restart denies every pending card
-  ("server restarted"). With Recovery `autoResume: 'auto'` the resumed turn runs as source `task`, so its new
-  card is unattended: 10 min TTL, and it does not use Auto mode. The default `ask` mode resumes only when the
-  owner taps Resume, as the owner, so the card is attended (12 h). This is intentional and left as is.
+  Cards raised in an owner (attended) turn live 12 h instead. A pending owner-turn card of the main chat is stored
+  (`approval_resume`, migration 3) and survives a restart, quit or sleep: it comes back pending with the same id, hash
+  and expiry (time spent down counts), answerable through the same routes and events. Approve replays the interrupted
+  assistant message through the normal tool path and runs that call once (state `approved` -> `consumed` in one UPDATE,
+  digest re-checked); deny writes the normal denial result and the turn resumes via `resumeHeld(.., 'owner')`, which also
+  releases a `holdResume` hold. A crash after `consumed` and before the result is saved is never re-run: the model is
+  told the outcome is unknown. Expired-while-down cards resolve as expired; unattended, Touch ID and side-thread cards
+  are still denied at boot ("server restarted"), since a resumed unattended run is `task` with the 10 min rules.
+  This reverses the earlier "intentional, left as is" decision (friction/qa-2026-11-08 B10).
 - **H5 Reasoning-blind reviewer.** The auto-reviewer sees only: the owner's last 3 `user_message` texts
   (initiator user only), the Bot's instructions, the tool name, surface and raw input, and the allow/block
   rules. Never assistant text, thinking, tool results, web content, or routine payloads. For `host_*`
@@ -166,7 +171,7 @@ a control. Every limit below is enforced in code, outside the model.
     when focused.
   - Composer: autosizing textarea, attachment chips with thumbnails, Stop button while running, hint row.
     Calls prewarm on focus/typing (P8).
-  - Keyboard: ⌘K Bot switcher (fuzzy), ⌘N new conversation, ⌘, Settings, ⌘. stop current run.
+  - Keyboard: ⌘N open anything and commands, ⌘T new conversation, ⌘, Settings, ⌘. stop current run.
   - New pages: **Activity** (audit log table with filters by Bot/kind, raw JSON expand), **Usage** (today/7 days
     per Bot spend vs caps with simple CSS bars, cap editor), Bot **Proactivity** tab in the Bot editor
     (heartbeat toggle + interval, active hours, digest time), Settings → Safety (kill switch state, resume,

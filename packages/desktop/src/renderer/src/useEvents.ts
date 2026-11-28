@@ -1,4 +1,4 @@
-import { SSE_CHANNELS, SSE_PING, SSE_STALL_MS } from '@boathouse/protocol'
+import { SSE_CHANNELS, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, getConnection } from './api'
 import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
@@ -25,6 +25,8 @@ interface Options {
   onMessage: (m: SseMessage) => void
   /** Called on every (re)connect so callers can refetch state they may have missed. */
   onOpen?: () => void
+  /** The server's replay hit its cap, so rows after `since` were dropped: refetch history instead of trusting the stream. */
+  onResync?: () => void
 }
 
 /** EventSource with a one-shot ticket, manual reconnect (so `since` is refreshed each time) and backoff. */
@@ -40,15 +42,17 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
     let attempt = 0
     let stopped = false
     let opened = false
+    let connecting = false
 
     const connect = async () => {
+      connecting = true
       try {
         const conn = await getConnection()
-        if (stopped) return
+        if (stopped) { connecting = false; return }
         const r = await fetch(`${conn.url}/api/events/ticket`, { method: 'POST', headers: { authorization: `Bearer ${conn.token}` } })
         if (!r.ok) throw new Error(`ticket ${r.status}`)
         const { ticket } = (await r.json()) as { ticket: string }
-        if (stopped) return
+        if (stopped) { connecting = false; return }
         es = new EventSource(buildEventsUrl(conn, ticket, { agentId: ref.current.agentId, since: ref.current.getSince?.(), activity: ref.current.activity }))
         // After Mac sleep a socket can look open yet never deliver again, with no `onerror`. Any frame (the server pings every 15 s) rearms this.
         const mine = es
@@ -63,7 +67,9 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
           setConnected(false)
           retry()
         }
+        connecting = false
         es.addEventListener(SSE_PING, arm)
+        es.addEventListener(SSE_RESYNC, () => { arm(); ref.current.onResync?.() })
         for (const channel of SSE_CHANNELS) {
           es.addEventListener(channel, (ev) => {
             arm()
@@ -72,6 +78,7 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
           })
         }
       } catch {
+        connecting = false
         setConnected(false)
         retry()
       }
@@ -81,7 +88,11 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
       timer = setTimeout(connect, backoffMs(attempt++))
     }
     void connect()
+    // Don't sit out a backoff once the network or the window is back: retry now, whichever view is open.
+    const kick = () => { if (stopped || connecting || es?.readyState === EventSource.OPEN || document.visibilityState === 'hidden') return; clearTimeout(timer); attempt = 0; void connect() }
+    window.addEventListener('online', kick); window.addEventListener('focus', kick); document.addEventListener('visibilitychange', kick)
     return () => {
+      window.removeEventListener('online', kick); window.removeEventListener('focus', kick); document.removeEventListener('visibilitychange', kick)
       stopped = true
       clearTimeout(timer)
       clearTimeout(watchdog)

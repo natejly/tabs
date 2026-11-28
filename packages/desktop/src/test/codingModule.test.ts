@@ -3,35 +3,25 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 import * as newApi from '../renderer/src/plugins/coding/api'
-import * as newRows from '../renderer/src/plugins/coding/rows'
-import * as newView from '../renderer/src/plugins/coding/view'
-import * as newCommand from '../renderer/src/plugins/coding/command'
 import * as newTermbuf from '../renderer/src/plugins/coding/termbuf'
 
 const R = path.join(import.meta.dirname, '../renderer/src')
 const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
 const PC = 'plugins/coding'
 
-test('moved modules exist in plugins/coding and the old shim paths are gone', () => {
-  const moved: [string, string][] = [
-    ['lib/code/rows.ts', 'rows.ts'], ['lib/code/view.ts', 'view.ts'], ['lib/code/command.ts', 'command.ts'], ['lib/code/termbuf.ts', 'termbuf.ts'],
-    ['components/code/ActivityStream.tsx', 'ActivityStream.tsx'], ['components/code/BotCoding.tsx', 'BotCoding.tsx'],
-    ['components/code/CodeDockHost.tsx', 'CodeDockHost.tsx'], ['components/code/CodeSessionPage.tsx', 'CodeSessionPage.tsx'],
-    ['components/code/CodingTerminals.tsx', 'CodingTerminals.tsx'], ['components/code/TermView.tsx', 'TermView.tsx'], ['components/code/hooks.ts', 'hooks.ts'],
-  ]
-  for (const [old, nu] of moved) {
-    assert.ok(fs.existsSync(path.join(R, PC, nu)), `${nu} exists`)
-    assert.ok(!fs.existsSync(path.join(R, old)), `${old} is gone`)
-  }
+test('the Coding tab modules are gone; the terminal pieces the card\'s Log needs stay', () => {
+  for (const gone of ['BotCoding.tsx', 'CodeSessionPage.tsx', 'ActivityStream.tsx', 'CodingTerminals.tsx', 'rows.ts', 'view.ts', 'command.ts']) assert.ok(!fs.existsSync(path.join(R, PC, gone)), `${gone} is gone`)
+  for (const kept of ['TermView.tsx', 'termbuf.ts', 'hooks.ts', 'api.ts', 'CodeDockHost.tsx']) assert.ok(fs.existsSync(path.join(R, PC, kept)), `${kept} stays`)
   assert.match(read(`${PC}/surfaces.tsx`), /from '\.\/CodeDockHost'/)
 })
 
-test('lib/code/api shim is gone; terminalsApi lives in plugins/coding/api', () => {
-  assert.ok(!fs.existsSync(path.join(R, 'lib/code/api.ts')))
+test('the terminal api and buffer helpers still export', () => {
   assert.equal(typeof newApi.terminalsApi, 'object')
   assert.equal(typeof newApi.terminalLabel, 'function')
+  for (const n of [newApi, newTermbuf] as Record<string, unknown>[]) assert.ok(Object.keys(n).length > 0)
 })
 
-test('new modules export values', () => {
-  for (const n of [newRows, newView, newCommand, newTermbuf] as Record<string, unknown>[]) assert.ok(Object.keys(n).length > 0)
+test('no core shell reaches into the removed Coding pages', () => {
+  for (const f of ['components/StagePanels.tsx', 'components/Workers.tsx', 'components/Viewer.tsx', 'components/Composer.tsx']) assert.doesNotMatch(read(f), /plugins\/coding\/(BotCoding|CodeSessionPage|CodingTerminals|rows|command|ActivityStream)/, f)
+  assert.doesNotMatch(read('components/StagePanels.tsx'), /'Coding'/)
 })

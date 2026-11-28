@@ -32,7 +32,7 @@ test('rank: BM25 prefers name hits, drops non-matches', () => {
 
 test('local search: hot tools + tool_search, matches load for the next call and stay loaded', async () => {
   await withCtx([[toolUse('s1', 'tool_search', { query: 'read_file on the owner Mac' })], [text('done')], [text('again')]], async ({ ctx, claude, id }) => {
-    ctx.settings.put({ model: 'openai:gpt-5' })
+    ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
     await run(ctx, id, 'm1', 'run ls on my mac')
     const first = names(claude.calls[0]!)
     assert.ok(first.includes('tool_search') && first.includes('box_shell'))
@@ -49,14 +49,14 @@ test('local search: hot tools + tool_search, matches load for the next call and 
 
 test('local search: modes. off sends everything, local forces search, native does nothing for openai', async () => {
   await withCtx([[text('a')], [text('b')], [text('c')]], async ({ ctx, claude, id }) => {
-    ctx.settings.put({ model: 'fireworks:accounts/x/models/y', loop: { toolSearch: 'off' } })
+    ctx.settings.put({ model: 'fireworks:accounts/x/models/y', loop: { toolSearch: 'off' } }, 'owner')
     await run(ctx, id, 'm1', 'x')
     assert.ok(names(claude.calls[0]!).includes('host_shell') && !names(claude.calls[0]!).includes('tool_search'))
-    ctx.settings.put({ loop: { toolSearch: 'native' } })
+    ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner')
     await run(ctx, id, 'm2', 'x')
     assert.ok(names(claude.calls[1]!).includes('host_shell'))
     ctx.agents.update(id, { plugins: ['core'] }) // few tools: auto would not search
-    ctx.settings.put({ loop: { toolSearch: 'local' } })
+    ctx.settings.put({ loop: { toolSearch: 'local' } }, 'owner')
     await run(ctx, id, 'm3', 'x')
     const n = names(claude.calls[2]!)
     assert.ok(n.includes('tool_search'))
@@ -65,7 +65,7 @@ test('local search: modes. off sends everything, local forces search, native doe
 
 test('local search: a per-Bot override wins; unloaded tools are refused with a hint; blocked tools are never found', async () => {
   await withCtx([[toolUse('u1', 'host_list_directory', { path: '/' })], [toolUse('s1', 'tool_search', { query: 'shell command' })], [text('ok')]], async ({ ctx, claude, id }) => {
-    ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'off' }, toolPolicy: { host_shell: 'block' } })
+    ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'off' }, toolPolicy: { host_shell: 'block' } }, 'owner')
     ctx.agents.update(id, { context: { toolSearch: 'auto' } })
     await run(ctx, id, 'm1', 'x')
     assert.ok(names(claude.calls[0]!).includes('tool_search'))
@@ -98,7 +98,7 @@ test('anthropic auto sends hot tools plus load_tools, not every schema', async (
 
 test('local search: a loaded tool still goes through approvals', async () => {
   await withCtx([[toolUse('s1', 'tool_search', { query: 'shell command' })], [toolUse('h1', 'host_shell', { command: 'ls' })]], async ({ ctx, id }) => {
-    ctx.settings.put({ model: 'openai:gpt-5' })
+    ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'x' })
     const end = Date.now() + 3000
     while (ctx.tx.toolCall('h1')?.body.kind !== 'tool_call' && Date.now() < end) await new Promise((r) => setTimeout(r, 10))
@@ -110,7 +110,7 @@ test('local search: a loaded tool still goes through approvals', async () => {
 
 test('local search: a routine run keeps its extra tools after tool_search refreshes the snapshot', async () => {
   await withCtx([[toolUse('s1', 'tool_search', { query: 'shell on the owner Mac' })], [text('done')]], async ({ ctx, claude, id }) => {
-    ctx.settings.put({ model: 'openai:gpt-5' })
+    ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
     const extra = { name: 'routine_only', description: 'x', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }
     await ctx.loop.runIsolated({ agent: ctx.agents.get(id)!, text: 'go', wrapAs: 'r', why: 'w', routine: { id: 'r1', runId: 'u1' }, tools: [extra] })
     assert.ok(names(claude.calls[0]!).includes('routine_only'))
@@ -121,14 +121,14 @@ test('local search: a routine run keeps its extra tools after tool_search refres
 test('tool_search: exact names load only themselves, report available ones, never fuzzy-search', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const lazy = [{ name: 'file_create', description: 'Create a file with this code' }, { name: 'mail_send', description: 'Send mail' }, { name: 'cal_list', description: 'List events' }]
-  const s = searchDef(lazy, ['claude_code_resume'])
+  const s = searchDef(lazy, ['code_status'])
   const go = async (query: string) => String(await s.run({ query }, { ctx, t: { mSessionId: 's' } } as never))
   assert.match(await go('+mail_send'), /^Loaded 1 tool; call them now:\n- mail_send: Send mail$/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send'])
-  assert.equal(await go('+claude_code_resume'), 'claude_code_resume is already available; call it directly.')
+  assert.equal(await go('+code_status'), 'code_status is already available; call it directly.')
   assert.match(await go('routine_x'), /^No tool named routine_x is available here\. Do not search for it again\. If you are a worker, finish/)
-  const both = await go('+cal_list +claude_code_resume gone_one')
-  assert.match(both, /Loaded 1 tool[^]*- cal_list[^]*claude_code_resume is already available[^]*No tool named gone_one/)
+  const both = await go('+cal_list +code_status gone_one')
+  assert.match(both, /Loaded 1 tool[^]*- cal_list[^]*code_status is already available[^]*No tool named gone_one/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list'])
   assert.match(await go('+a_b +c_d'), /No tool named a_b[^]*No tool named c_d/)
   assert.deepEqual(loadedTools(ctx, 's'), ['mail_send', 'cal_list']) // nothing unrelated loaded

@@ -19,7 +19,7 @@ import type { ToolCtx, ToolDef } from './tools/types.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const BODY = 'SECRET-BODY-do-not-log'
-const FDA: ImsgStatus = { fullDiskAccess: true, automation: true, contacts: true, hostApp: 'Boathouse' }
+const FDA: ImsgStatus = { fullDiskAccess: true, automation: true, contacts: true, hostApp: 'Tabs' }
 const SAM = { name: 'Sam Lee', handles: ['(415) 555-0100'] }
 
 class FakeHost implements MacHost {
@@ -27,7 +27,7 @@ class FakeHost implements MacHost {
   online = true
   status: ImsgStatus = FDA
   on: Partial<Record<ImsgOp, (args: Record<string, unknown>) => unknown>> = { contacts: (a) => ({ people: /sam/i.test(String(a.name)) ? [SAM] : [] }) }
-  available(): { ok: true } | { ok: false; hint: string } { return this.online ? { ok: true } : { ok: false, hint: 'Open Boathouse on your Mac to use Messages.' } }
+  available(): { ok: true } | { ok: false; hint: string } { return this.online ? { ok: true } : { ok: false, hint: 'Open Tabs on your Mac to use Messages.' } }
   async imsg<T>(_c: Ctx, op: ImsgOp, args: Record<string, unknown>): Promise<T> {
     this.calls.push({ op, args })
     if (op === 'status') return this.status as never
@@ -110,7 +110,7 @@ test('status: no daemon, checking, not macOS, no Full Disk Access, ready, Automa
   const s = await mk()
   try {
     host.online = false
-    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Tabs on your Mac to use Messages.' })
     host.online = true
     assert.deepEqual(imessage.status!(s.ctx), { state: 'ready' })
     host.status = { ...FDA, fullDiskAccess: false }
@@ -122,7 +122,7 @@ test('status: no daemon, checking, not macOS, no Full Disk Access, ready, Automa
     host.on.status = undefined
     host.imsg = async () => { throw new ImsgFail('not_macos') }
     assert.equal((await checkStatus(s.ctx, true)).available, false)
-    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(imessage.status!(s.ctx), { state: 'needs_connection', hint: 'Open Tabs on your Mac to use Messages.' })
   } finally { s.cleanup() }
 })
 
@@ -151,7 +151,7 @@ test('Apps catalog has a Messages row: needs_connection without a daemon (real b
     const row = appRows(ctx).find((r) => r.id === 'imessage')!
     assert.ok(row)
     assert.equal(row.state, 'needs_connection')
-    assert.equal(row.hint, 'Open Boathouse on your Mac to use Messages.')
+    assert.equal(row.hint, 'Open Tabs on your Mac to use Messages.')
     const send = row.tools.find((t) => t.name === 'messages_send')!
     assert.equal(send.outbound, true)
   } finally { cleanup() }
@@ -190,7 +190,7 @@ test('bridge host: no computer connected is an offline ImsgFail', async () => {
   setHost()
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.deepEqual(getHost().available(ctx), { ok: false, hint: 'Open Boathouse on your Mac to use Messages.' })
+    assert.deepEqual(getHost().available(ctx), { ok: false, hint: 'Open Tabs on your Mac to use Messages.' })
     await assert.rejects(getHost().imsg(ctx, 'threads', {}), (e: unknown) => e instanceof ImsgFail && e.code === 'offline')
   } finally { cleanup() }
 })
@@ -324,12 +324,12 @@ test('approval: policy Ask overrides the switch (and skipApproval is not even co
   const s = await mk(sendTurn('Sam'))
   try {
     s.addRec('+14155550100', 'Sam', true)
-    s.ctx.settings.put({ toolPolicy: { messages_send: 'ask' } })
+    s.ctx.settings.put({ toolPolicy: { messages_send: 'ask' } }, 'owner')
     assert.equal(await s.drive('allow-once'), 1)
   } finally { s.cleanup() }
   const b = await mk([[toolUse('s1', 'messages_send', { to: 'Sam', text: 'x' })], [text('ok')]])
   try {
-    b.ctx.settings.put({ toolPolicy: { messages_send: 'block' } })
+    b.ctx.settings.put({ toolPolicy: { messages_send: 'block' } }, 'owner')
     assert.equal(await b.drive(null), 0)
     assert.equal(outbox(b.ctx).list().length, 0)
     assert.ok(!b.claude.calls[0]!.tools!.some((t) => (t as { name: string }).name === 'messages_send'))
@@ -395,7 +395,7 @@ test('hooks: prepare and skipApproval run only for tools that define them; Ask n
     assert.equal(req.length, 1) // plain only
     // now Ask: skipApproval must not be consulted, and the approval_requested line carries the redacted input
     seen.length = 0
-    m.ctx.settings.put({ toolPolicy: { hooked: 'ask' } })
+    m.ctx.settings.put({ toolPolicy: { hooked: 'ask' } }, 'owner')
     const c2 = new FakeClaude([[toolUse('c', 'hooked', { note: BODY })], [text('ok')]])
     ;(m.ctx.claude as unknown as { stream: unknown }).stream = c2.stream.bind(c2)
     const iv2 = setInterval(() => {
@@ -840,9 +840,9 @@ test('imessage: a tool that uses vault secrets is never skipped, whatever its ho
 
 test('imessage: only messages_send defines skipApproval; packages and MCP servers cannot (their tools are built without it)', async () => {
   const named = (f: (t: (typeof BUILTIN)[number]['tools'][number]) => unknown) => BUILTIN.flatMap((p) => p.tools.filter(f).map((t) => `${p.id}.${t.name}`))
-  assert.deepEqual(named((t) => t.skipApproval), ['imessage.messages_send', 'chromectl.chrome']) // chromectl.chrome: gated by a server-computed site allowlist (prepareChrome overwrites _allowed/_sensitive)
+  assert.deepEqual(named((t) => t.skipApproval), ['imessage.messages_send', 'boathouse-browser.boathouse_browser']) // boathouse-browser: gated by a server-computed site allowlist (prepareBrowser overwrites _allowed/_sensitive)
   // `prepare` runs before the card: computer marks a sensitive click, agent_desktop classifies a send and picks the home Mac, host tools pick a device, messages_send resolves a recipient.
-  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'computer.agent_desktop', 'mac.host_shell', 'mac.host_read_file', 'mac.host_read_pdf', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_undo_write', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'routines.routine_create', 'routines.routine_update', 'imessage.messages_send', 'claude-code.claude_code_start', 'cursor.cursor_run', 'codex.codex_run', 'chromectl.chrome']) // routines: prepare only rejects vague prompts before the card; claude-code/cursor/codex: prepare rejects quick file tasks before the card
+  assert.deepEqual(named((t) => t.prepare), ['computer.computer', 'computer.agent_desktop', 'mac.host_shell', 'mac.host_read_file', 'mac.host_read_pdf', 'mac.host_list_directory', 'mac.host_write_file', 'mac.host_edit_file', 'mac.host_undo_write', 'mac.host_session_start', 'mac.host_session_send', 'mac.host_session_read', 'mac.host_session_stop', 'routines.routine_create', 'routines.routine_update', 'imessage.messages_send', 'claude-code.code', 'boathouse-browser.boathouse_browser']) // routines: prepare only rejects vague prompts before the card; claude-code: prepare rejects quick file tasks before the card
   const { manifestOf } = await import('./plugins/packages/store.js')
   const { manifestFor } = await import('./plugins/mcp/servers.js')
   const s = await mk()

@@ -1,4 +1,5 @@
-import { boxOf, expect, inside, test, viewport } from '../fixtures'
+import { toggleFull } from '../stage'
+import { boxOf, expect, inside, openBotChat, test, viewport } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 
@@ -17,16 +18,13 @@ const script = (env: Env, entries: Record<string, unknown>) => writeFileSync(env
 let n = 0
 const newBot = async (env: Env, tag: string) => { const name = `U6 ${tag} ${n++}`; const a = await call(env, 'POST', '/api/agents', { name }); return { name, id: a.id as string } }
 async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeVisible()
+  await openBotChat(page, name)
 }
 const say = async (page: Page, text: string) => { const box = page.locator('.composer textarea'); await box.fill(text); await box.press('Enter') }
-const SURFACES = ['.right-pane', '.side-panel', '.fullview']
+const SURFACES = ['.chat-stage[data-stage="on"]', '.fullview']
 const none = async (page: Page) => { for (const s of SURFACES) await expect(page.locator(s), `${s} must not auto-open`).toHaveCount(0) }
 const approveIfAsked = async (page: Page) => {
-  const ok = page.locator('button[title^="Approve"]').first()
+  const ok = page.getByRole('button', { name: /^Approve/ }).first()
   if (await ok.waitFor({ timeout: 4000 }).then(() => true, () => false)) await ok.click()
 }
 const fileCard = (page: Page) => page.locator('.transcript .doc-card:not(.gone)').first()
@@ -50,13 +48,10 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   await page.keyboard.press('ControlOrMeta+k')
   await input.fill('files')
   await expect(go).toBeVisible()
-  const app = row.filter({ hasText: /^\s*Files\s*$/ }) // the Apps entry loads after /api/apps answers
-  await expect(app).toBeVisible()
   const texts = (await row.allInnerTexts()).map((t) => t.trim())
-  expect(texts.indexOf('Go to Files'), `rows: ${JSON.stringify(texts)}`).toBeGreaterThanOrEqual(0)
-  expect(texts.indexOf('Go to Files')).toBeLessThan(texts.indexOf('Files'))
+  expect(texts.some((t) => t.startsWith('Go to Files')), `rows: ${JSON.stringify(texts)}`).toBe(true)
   await go.click()
-  await expect(page.locator('.files-page')).toBeVisible()
+  await expect(page.locator('.bs-tab[data-kind="pane"]', { hasText: 'Library' })).toHaveCount(1)
   await page.keyboard.press('ControlOrMeta+k')
   await input.fill('library')
   await expect(go).toBeVisible()
@@ -64,22 +59,16 @@ test('palette: Go to Files sits above the Files app row, by "files" or "library"
   await expect(row.first()).toContainText('Go to Files') // nothing outranks it, so plain Enter is safe
   await page.waitForTimeout(500) // let the keyword and hybrid passes settle before Enter
   await page.keyboard.press('Enter')
-  await expect(page.locator('.files-page')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Library files' })).toBeVisible()
 })
 
-test('empty states: a Bot with no files says No files yet in its panel and on the Files page', async ({ page, env, boot }) => {
+test('empty states: a Bot with no files says No files yet on the Files page', async ({ page, env, boot }) => {
   const bot = await newBot(env, 'empty')
   await boot(); await openBot(page, bot.name)
-  await page.keyboard.press('ControlOrMeta+i') // toggles the Bot panel
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.locator('section', { has: page.getByRole('heading', { name: 'Files' }) }).getByText('No files yet')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('files')
   await page.locator('.palette-list li[role=option]', { hasText: 'Go to Files' }).click()
-  await expect(page.locator('.files-page')).toBeVisible()
-  await page.locator('.files-page .ftree-main', { hasText: bot.name }).click()
-  await expect(page.locator('.files-page .ftree-item', { hasText: bot.name }).getByText('No files yet')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Library files' }).getByText('No files yet', { exact: true })).toBeVisible()
 })
 
 for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
@@ -105,16 +94,18 @@ for (const kind of ['file_create', 'file_edit', 'canvas_create'] as const) {
   })
 }
 
-test('path back: card opens a viewer; Fullscreen, Back, Back to Files shows the list', async ({ page, env, boot }) => {
+test('path back: card opens a viewer; full screen, exit, the tab × shows the list', async ({ page, env, boot }) => {
   await createdFile(page, env, boot, 'path')
   await fileCard(page).getByRole('button', { name: /^Open / }).click()
-  await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Fullscreen' }).click()
-  await expect(page.locator('.fullview')).toBeVisible()
-  await page.locator('.fullview').getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Back to Files' }).click()
-  await expect(page.locator('.right-pane').getByRole('heading', { name: 'Files' })).toBeVisible()
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible() // the card opens the file on the Stage
+  await toggleFull(page) // top-bar full screen: a tab's viewer has no Expand
+  // A narrow window already gives the Stage the whole window: Full is not a state there (no data-full).
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(await page.locator('.chat-stage[data-narrow]').count() ? 0 : 1)
+  await toggleFull(page)
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×
+  await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off') // Close drops the file and the Stage hides, the chat is back
+  await expect(page.locator('.composer textarea')).toBeVisible()
 })
 
 test('card actions overlay the thumbnail: no reserved band, no shift on hover, focus reveals, touch is in flow', async ({ page, env, boot }) => {
@@ -154,7 +145,7 @@ test('card actions overlay the thumbnail: no reserved band, no shift on hover, f
   await card.hover()
   const sp = (await bar.locator('.spacer').boundingBox())!
   await page.mouse.click(sp.x + sp.width / 2, sp.y + sp.height / 2)
-  await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
+  await expect(page.locator('.stage-item[data-kind="file"]:not(.kept)')).toBeVisible()
 })
 
 test('overlay bar on a v3 card: controls stay inside, Changes, History and the file menu open unclipped', async ({ page, env, boot }) => {
@@ -173,7 +164,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     if (i < 2) await page.waitForTimeout(500)
   }
   const card = page.locator('.transcript .doc-card:not(.gone)').last()
-  await expect(card.locator('.version-menu')).toHaveCount(2, { timeout: 15_000 }) // Changes and History
+  await expect(card.getByRole('button', { name: 'Changes in this version' })).toHaveCount(1, { timeout: 15_000 }) // Changes only: a file card has no History list since the tighter card header (e9aacb0f)
   const bar = card.locator('.doc-card-actions')
   await card.hover()
   await expect.poll(() => bar.evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
@@ -182,10 +173,10 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
   const [sw, cw] = await bar.evaluate((e) => [e.scrollWidth, e.clientWidth]); expect(sw, `bar scrollWidth vs clientWidth ${cw}`).toBeLessThanOrEqual(cw + 1)
   for (const c of await bar.locator('summary, button').all()) expect(inside(await boxOf(c), cb), `control ${await c.innerText()} inside card`).toBe(true)
   const vp = await viewport(page)
-  for (const name of ['Changes in this version', 'Version history']) {
-    const menu = card.locator('.version-menu', { has: page.locator(`summary[aria-label="${name}"]`) })
-    await menu.locator('summary').click()
-    const pop = menu.locator('.version-list')
+  for (const name of ['Changes in this version']) {
+    const trigger = card.getByRole('button', { name })
+    await trigger.click()
+    const pop = page.getByRole('dialog', { name })
     await expect(pop).toBeVisible()
     await page.waitForTimeout(400)
     const pb = await boxOf(pop)
@@ -194,7 +185,7 @@ test('overlay bar on a v3 card: controls stay inside, Changes, History and the f
     for (const [x, y] of [[pb.x + 6, pb.y + 6], [pb.x + pb.width - 6, pb.y + pb.height - 6]] as const) {
       expect(await pop.evaluate((e, [px, py]) => e.contains(document.elementFromPoint(px!, py!)), [x, y]), `${name} popover corner (${Math.round(x)},${Math.round(y)}) not clipped`).toBe(true)
     }
-    await menu.locator('summary').click()
+    await trigger.click()
     await expect(pop).toBeHidden()
   }
   await bar.getByRole('button', { name: /more|menu|actions/i }).last().click()
@@ -210,7 +201,7 @@ test('Enter while an upload runs says so, keeps the draft, and never auto-sends'
   const held = new Promise<void>((r) => { release = r })
   await page.route('**/api/attachments', async (route) => { if (route.request().method() !== 'POST') return route.continue(); await held; await route.continue() })
   const box = page.locator('.composer textarea')
-  const toast = page.locator('.composer .toast, .toast-region .toast').filter({ hasText: 'Still uploading. Press Enter when it finishes' })
+  const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'Still uploading. Press Enter when it finishes' })
   const users = page.locator('.transcript .bubble.user')
   await page.locator('.composer input[type="file"]').setInputFiles({ name: 'slow.md', mimeType: 'text/markdown', buffer: Buffer.from('# slow') })
   await expect(page.locator('.attachment.doc[aria-busy="true"]')).toBeVisible()

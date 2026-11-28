@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { roleLine } from '../lib/crew'
-import { Avatar, Field, Modal } from '../ui'
+import { Avatar, Field, Modal, Button } from '../ui'
 import { Icon } from './icons'
 
 /** New crew: name, starting Bots, optional purpose. `preselect` seeds the Bots (the "New crew…" menu on a Bot). */
@@ -34,8 +34,8 @@ export function NewCrew({ preselect, onClose }: { preselect: string[]; onClose()
     <Modal title="New crew" onClose={onClose} footer={
       <>
         <span className="spacer" />
-        <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="submit" form="new-crew" className="btn primary" disabled={busy || !name.trim()} aria-busy={busy}>Create</button>
+        <Button type="button" onClick={onClose}>Cancel</Button>
+        <Button type="submit" form="new-crew" disabled={busy || !name.trim()} loading={busy} variant="primary">Create</Button>
       </>
     }>
       <form id="new-crew" className="stack gap-4" onSubmit={create}>

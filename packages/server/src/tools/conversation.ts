@@ -11,7 +11,7 @@ export const conversationTools: ToolDef[] = [
     summary: (i) => `Search conversations: ${i.query}`,
     async run(i, c) {
       const days = optNum(i.days)
-      const hits = c.ctx.tx.search(c.t.tAgentId, str(i.query, 'query'), days ? Date.now() - days * 86_400_000 : 0)
+      const hits = c.ctx.tx.search(c.t.tAgentId, str(i.query, 'query'), days ? Date.now() - days * 86_400_000 : 0, 20, true)
       if (!hits.length) return 'No matching conversation history.'
       const tz = c.ctx.settings.timezone()
       const when = (ms: number) => {

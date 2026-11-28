@@ -70,3 +70,9 @@ export function registrableDomain(hostKey: string): string {
   const n = suffixLabels(l)
   return n >= l.length ? h : l.slice(-(n + 1)).join('.')
 }
+
+/** A cookie host belongs to `site` when it is the site or a subdomain of it (a leading dot is ignored). Never a substring: evil-example.com and example.com.evil.net are not example.com. */
+export const hostMatches = (host: string, site: string): boolean => {
+  const h = host.replace(/^\./, '').toLowerCase()
+  return h === site || h.endsWith(`.${site}`)
+}

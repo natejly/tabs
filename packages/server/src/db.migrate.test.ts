@@ -93,3 +93,24 @@ test('the pre-migration safety backup ignores low disk', () => {
   db.close()
   assert.match(backups(d)[0]!, /^server-pre-v\d+-/)
 })
+
+test('v4 renames only the main Bot named Boathouse to Tabby, once', () => {
+  const d = tmp()
+  let db = openDb(d)
+  const put = (id: string, name: string, isMain: boolean) => db.prepare('INSERT INTO agents(id, agent_id, data) VALUES(?,?,?)').run(id, id, JSON.stringify({ id, name, isMain }))
+  put('m', 'Boathouse', true); put('o', 'Boathouse', false); put('c', 'Schoolwork', true)
+  db.pragma('user_version = 3')
+  db.close()
+  for (let i = 0; i < 2; i++) { // second boot is a no-op
+    db = openDb(d)
+    const name = (id: string) => JSON.parse((db.prepare('SELECT data FROM agents WHERE id=?').get(id) as { data: string }).data).name
+    assert.deepEqual([name('m'), name('o'), name('c')], ['Tabby', 'Boathouse', 'Schoolwork'])
+    db.close()
+  }
+  db = openDb(d)
+  db.prepare("UPDATE agents SET data=json_set(data,'$.name','Boathouse') WHERE id='m'").run() // owner renamed it back: left alone
+  db.close()
+  db = openDb(d)
+  assert.equal(JSON.parse((db.prepare("SELECT data FROM agents WHERE id='m'").get() as { data: string }).data).name, 'Boathouse')
+  db.close()
+})

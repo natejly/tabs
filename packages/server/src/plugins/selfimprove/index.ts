@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
@@ -69,7 +70,7 @@ export function resolveGap(ctx: Ctx, id: string, resolved = true): GapRec | unde
   return g
 }
 
-const HEADER = 'The Boathouse app (an AI assistant app) hit the limits below while doing what its owner asked. Work out how to fix or extend the app so each of these works. Each section is one capability gap: what was wanted, what was tried, why it failed, and a suggested fix.\n\n'
+const HEADER = 'The Tabs app (an AI assistant app) hit the limits below while doing what its owner asked. Work out how to fix or extend the app so each of these works. Each section is one capability gap: what was wanted, what was tried, why it failed, and a suggested fix.\n\n'
 /** All open gaps as one prompt for a coding agent. */
 export function exportPrompt(ctx: Ctx): string {
   const open = gaps(ctx).filter(isOpen)
@@ -119,6 +120,7 @@ const selfimprove: PluginManifest = {
   suggestable: false,
   listed: true,
   defaultEnabled: true,
+  coreSection: 'Self-improvement', // listed under Core in Settings; keeps its own per-Bot switch
   // Once: existing Bots have an explicit plugin list, so defaultEnabled would never reach them. A later per-Bot disable sticks.
   migrate: (ctx) => {
     importOldGaps(ctx)
@@ -127,7 +129,7 @@ const selfimprove: PluginManifest = {
     kvSet(ctx.db, 'selfimprove.given', '1')
   },
   routes: (app, ctx) => {
-    const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('selfimprove') ? c.json({ error: 'off', message: 'Self-improvement is off in Settings > Plugins' }, 404) : next()
+    const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('selfimprove') ? c.json({ error: 'off', message: `Self-improvement is off in ${SETTINGS_PATHS.builtIn}` }, 404) : next()
     app.use('/api/selfimprove', guard)
     app.use('/api/selfimprove/*', guard)
     app.get('/api/selfimprove', (c) => c.json(gaps(ctx).map((g) => ({ id: g.id, path: g.id, title: g.title, status: g.status, count: g.count, last: g.last }))))

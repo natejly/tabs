@@ -1,7 +1,7 @@
 // Global SSE client for the main process: keeps `state` fresh and reports fresh entries.
-import type { Agent, Entry, PendingApproval, Task } from '@boathouse/protocol'
+import type { Agent, CodeNote, Entry, PendingApproval, Task } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
-import { SSE_STALL_MS } from '@boathouse/protocol'
+import { mateFor, SSE_STALL_MS } from '@boathouse/protocol'
 import { trackStatus, trackTool } from './runs'
 import { parseApprovals, parseSse, sseBackoffMs } from './logic'
 import { resolveApproval } from './notify'
@@ -20,6 +20,8 @@ export const taps = {
   /** The full pending list, on every (re)connect. */
   approvals: new Set<(list: PendingApproval[]) => void>(),
   entry: new Set<(e: Entry) => void>(),
+  /** A coding session changed to a state worth a note (already gated by Settings → Coding on the server). */
+  codenote: new Set<(n: CodeNote) => void>(),
 }
 /** The server only pays for the `activity` line while some stream asks for it, so ask only while a plugin wants it. */
 export const feedOptions = { activity: (): boolean => false }
@@ -36,7 +38,7 @@ function applyEntry(e: Entry, connectedAt: number): boolean {
   return true
 }
 
-export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entry) => void, onInbox?: (id: string) => void): void {
+export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entry) => void): void {
   void (async () => {
     let dog: NodeJS.Timeout | undefined
     for (let attempt = 0; !lifecycle.isQuitting; ) {
@@ -56,7 +58,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
         } catch { /* keep what SSE gives us */ }
         try { // seed bot names for notification titles
           const r = await fetch(`${serverUrl()}/api/agents`, { headers: { authorization: `Bearer ${serverToken()}` } })
-          for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status, color: a.color, blade: a.blade }); trackStatus(state.runs, a.id, a.status, Date.now()) }
+          for (const a of (await r.json()) as Agent[]) { state.agents.set(a.id, { name: a.name, status: a.status, mate: mateFor(a.id, a.avatar, a.isMain) }); trackStatus(state.runs, a.id, a.status, Date.now()) }
           emitState()
         } catch { /* names fall back to "Bot" */ }
         if (taps.task.size) { // running work started before this stream opened
@@ -79,7 +81,7 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             try { data = JSON.parse(f.data) } catch { continue }
             if (f.event === 'agent') {
               const a = data as Agent
-              state.agents.set(a.id, { name: a.name, status: a.status, color: a.color, blade: a.blade })
+              state.agents.set(a.id, { name: a.name, status: a.status, mate: mateFor(a.id, a.avatar, a.isMain) })
               trackStatus(state.runs, a.id, a.status, Date.now())
               emitState()
             } else if (f.event === 'entry') {
@@ -92,13 +94,10 @@ export function startEvents(onFreshEntry: (e: Entry) => void, onEntry?: (e: Entr
             } else if (f.event === 'activity') {
               const a = data as { agentId?: unknown; line?: unknown }
               if (typeof a.agentId === 'string') each(taps.activity, a.agentId, typeof a.line === 'string' ? a.line : null)
+            } else if (f.event === 'codenote') {
+              each(taps.codenote, data as CodeNote)
             } else if (f.event === 'task') {
               each(taps.task, data as Task)
-            } else if (f.event === 'inbox') {
-              // Read/archived/removed on any device retires the matching notification.
-              const ev = data as { type: 'upsert'; item: { id: string; read: boolean; archived: boolean } } | { type: 'remove'; id: string }
-              if (ev.type === 'remove') onInbox?.(ev.id)
-              else if (ev.item.read || ev.item.archived) onInbox?.(ev.item.id)
             }
           }
         }

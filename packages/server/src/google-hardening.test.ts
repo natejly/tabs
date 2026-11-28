@@ -356,7 +356,7 @@ test('isolation (composer From): the owner may pick any account in the draft com
 
 test('isolation (composer From): the model cannot name B; the refusal comes before any approval; the owner can pick B while approving, audited', async () => {
   const m = makeCtx(new FakeClaude([
-    [toolUse('u1', 'gmail_send', { to: 'p@y.com', subject: 'S', body: 'B', account: 'b@x.com' })], [text('x')],
+    [toolUse('u1', 'gmail_send', { to: 'p@y.com', subject: 'S', body: 'B', account: 'b@x.com' })], [text('x')], [text('x')], // the refused call earns one "do not end on a failure" retry
     [toolUse('u2', 'gmail_send', { to: 'p@y.com', subject: 'S', body: 'B', account: 'a@x.com' })], [text('done')],
   ]))
   const app = createApp(m.ctx, 'tok')

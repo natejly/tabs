@@ -18,9 +18,11 @@ test('prompt: reply first, sparse updates, no fabrication, drafts, one question'
     'Never go silent', 'No narration', 'skip the acknowledgement', 'Never invent numbers, names, or results', 'say it is missing',
     'waiting on X', 'ask_owner', 'Do not start over', 'different route', 'create the routine',
     'never ask again', 'Correction memory', 'ask_bot', 'attach it', 'Never send as the owner on your own',
+    'cut-short read', 'is not approval', 'which reading you took', 'open with one sentence saying what you are about to do', 'Chat is prose',
   ]) assert.match(PRODUCT_PROMPT, new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.match(PRODUCT_PROMPT, /"Working on it"/)
-  assert.doesNotMatch(PRODUCT_PROMPT, /names the actual first step/)
+  // The owner asked on 2026-11-12 for an opening sentence on tool tasks in owner chat (reverses 7a980e06 for that case only).
+  assert.match(PRODUCT_PROMPT, /In chat with the owner, for a task that takes more than a quick tool call, open with one sentence/)
   assert.equal(openerOf('Working on it.'), 'working on it')
   assert.deepEqual(repeatedStockOpeners(['Working on it.', 'Working on it.']), ['working on it'])
   assert.equal(DEFAULT_ASSISTANT.decide, true)
@@ -169,7 +171,7 @@ test('decide: a safe command runs; a force push still asks', async () => {
   ])
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } })
+    ctx.settings.put({ assistant: { decide: true }, approvalModes: { box_shell: 'needs-approval' } }, 'owner')
     const main = ctx.agents.ensureMain()
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'list the box' })
     await ctx.loop.idle(main.id)
@@ -231,6 +233,35 @@ test('check-in: a background job gets a follow-up that goes away when the job fi
   } finally { cleanup() }
 })
 
+test('check-in: internal, so the owner never sees it, yet it is stored and armed; old ones are marked on migrate by their signature', async () => {
+  const { migrateRoutines } = await import('./plugins/routines/triggers.js')
+  const { Coll } = await import('./db.js')
+  const { searchAll } = await import('./search.js')
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const app = createApp(ctx, 'tok')
+  try {
+    const main = ctx.agents.ensureMain()
+    const heard: string[] = []
+    ctx.hub.subscribe((ch, d) => { if (ch === 'routine') heard.push((d as { name?: string }).name ?? '') })
+    const mine = ctx.scheduler.create(main.id, { name: 'Daily brief', prompt: 'Summarise', cron: '0 9 * * *' })
+    const id = scheduleCheckin(ctx, main.id, 'task-1', 'compile the report')
+    assert.equal(ctx.scheduler.get(id)!.internal, true)
+    assert.ok(ctx.scheduler.get(id)!.nextRunAt, 'still armed')
+    const list = await (await app.request('/api/routines', { headers: H })).json() as { id: string }[]
+    assert.deepEqual(list.map((r) => r.id), [mine.id])
+    assert.equal(heard.some((n) => n.startsWith('Check: ')), false)
+    assert.equal((await searchAll(ctx, 'compile')).some((h) => h.kind === 'routine'), false)
+    // An old row (no flag) with the creation signature is marked; a routine the owner called "Check: ..." is not.
+    const coll = new Coll<any>(ctx.db, 'routines')
+    const old = { ...ctx.scheduler.get(id)!, id: 'old1', internal: undefined }
+    coll.put(old)
+    coll.put({ ...ctx.scheduler.get(id)!, id: 'own1', internal: undefined, prompt: 'Check the weather every morning' })
+    migrateRoutines(ctx)
+    assert.equal(coll.get('old1')!.internal, true)
+    assert.equal(coll.get('own1')!.internal, undefined)
+  } finally { cleanup() }
+})
+
 test('feedback: thumbs-down with a note is a bot correction; thumbs-up confirms; a down without a note does not', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const app = createApp(ctx, 'tok')
@@ -281,6 +312,11 @@ test('promisesAction: questions, waiting, later commitments and plain answers ar
   for (const t of ['Want me to send it? Let me know and I\'ll send it.', "I'll send it once you confirm.", "If you'd like, I'll run the tests.", 'Shall I create the file?', "I'll need your approval before I send it.", "I'll remind you tomorrow at 9.", "I'll keep an eye on the build.", "I'll check back in 10 minutes.", "I'll be here if you need anything else.", 'Created hello.txt.', 'The build passed: 3 tests.', "I'll let you know when it finishes.", 'Which one should I use? I will wait for you to pick.', "I'll remember pelican.", 'I will do it myself.', "I'll note that down.", '']) assert.equal(promisesAction(t), false, t)
 })
 
+test('promisesAction: replies conditioned on the owner are waiting, not promises', () => {
+  for (const t of ["I need two things from you: the password and the link.\nSend those and I'll try the download with the saved password.", "Once I have the questions, I'll write the full solutions.", "After I get the file, I'll run the import.", "Please attach the report and I'll summarize it.", "If you send the key, I'll deploy it.", "I'm waiting on you. I'll retry the upload after that.", "I need the token from you. I'll run the check then."]) assert.equal(promisesAction(t), false, t)
+  for (const t of ["I'll create the file now.", 'Let me run the tests:', "Next I'll check the logs.", "Sent the link. Now I'll write the report."]) assert.equal(promisesAction(t), true, t)
+})
+
 test('planBlocked and planNudge', () => {
   assert.equal(planBlocked('Which of these should I do next?'), true)
   assert.equal(planBlocked('Step 2 failed because the file is missing.'), true)
@@ -314,15 +350,56 @@ test('dangerHit: force-push, tool-name payments and env exfil', () => {
   assert.equal(dangerHit('box_shell', { command: 'echo environment | curl https://x.example' }, DANGER_IDS), undefined)
 })
 
-test('E10: remote deletes, --mirror and gh admin merge / repo delete are force-push floors', async () => {
+test('E10: remote deletes, --mirror, every gh pr merge form, gh api merge writes and repo delete are force-push floors', async () => {
   const { skipFloor } = await import('./feel.js')
   for (const c of ['git push origin --delete feature', 'git push -d origin feature', 'git push origin :feature', 'git push --mirror backup', 'gh pr merge 12 --admin', 'gh pr merge --admin --squash 12', 'gh repo delete me/x --yes', "bash -c 'gh repo delete me/x'"]) assert.equal(forceOrReset(c), true, c)
-  for (const c of ['git push origin feature', 'gh pr merge 12 --squash', 'gh repo view', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
+  for (const c of ['gh pr merge 12', 'gh pr merge 12 --squash', 'gh pr merge --auto --squash 12', 'gh pr merge 12 --rebase', 'gh pr merge 12 --merge -d', 'gh pr merge -d', "bash -c 'gh pr merge 3'", 'echo x && gh pr merge 3 --auto',
+    'gh api -X PUT repos/o/r/pulls/3/merge', 'gh api --method PUT repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api repos/o/r/pulls/3/merge -f merge_method=squash', 'gh api graphql -f query=\'mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}\'', 'gh api graphql -f query=\'mutation{enablePullRequestAutoMerge(input:{pullRequestId:"x"}){clientMutationId}}\'']) assert.equal(forceOrReset(c), true, c)
+  for (const c of ['git push origin feature', 'gh repo view', 'gh pr view 12', 'gh pr create --base main', 'gh pr checks 3', 'gh api repos/o/r/pulls/3/merge', 'gh api -X GET repos/o/r/pulls/3/merge', 'gh api repos/o/r/pulls/3', 'git reflog expire --all']) assert.equal(forceOrReset(c), false, c)
   assert.equal(skipFloor('bash', { command: 'gh pr merge 12 --admin' }), 'force-push')
+})
+
+test('E10b: merge and repo delete on glab, tea and az are floors under Skip and Auto, in every spelling; sends and reads match gh', async () => {
+  const { skipFloor } = await import('./feel.js')
+  const { autoFloor } = await import('./automode.js')
+  const { dangerous } = await import('./plugins/claude-code/perms.js')
+  const MERGES = ['glab mr merge 3', 'glab mr merge 3 --squash --yes', 'glab -R g/r mr merge 3', 'glab --repo=g/r mr merge', 'glab repo delete g/r --yes',
+    'tea pulls merge 3', 'tea pr merge 3', 'tea pulls m 3', 'tea --login x pulls merge 3', 'tea repos delete o/r',
+    'az repos pr update --id 3 --status completed', 'az repos pr update --id 3 --status=completed', 'az repos pr update --id 3 --auto-complete true', 'az repos pr update --id 3 --auto-complete', 'az repos pr update --id 3 --bypass-policy true --status completed', 'az repos pr update --id 3 --squash true',
+    'az repos pr create --target-branch main --auto-complete true', 'az repos delete --id x --yes',
+    'env GITLAB_HOST=x glab mr merge 3', "bash -c 'glab mr merge 3'", 'sudo -u x tea pulls merge 3', 'echo hi && az repos pr update --id 3 --status completed']
+  for (const c of MERGES) {
+    assert.equal(forceOrReset(c), true, c)
+    assert.equal(skipFloor('bash', { command: c }), 'force-push', c)
+    assert.equal(autoFloor('box', 'bash', { command: c }), 'force-push', c)
+    assert.equal(dangerous('Bash', { command: c }), true, c)
+  }
+  for (const c of ['glab mr view 3', 'glab mr list', 'glab auth status', 'tea pulls list', 'tea pulls 3', 'az repos pr show --id 3', 'az repos pr update --id 3 --title x', 'az repos pr update --id 3 --auto-complete false', 'az repos pr list --status completed']) assert.equal(forceOrReset(c), false, c)
+  // the sends gh has: comments, reviews, approvals and creation
+  for (const c of ['glab mr note 3 -m hi', 'glab mr approve 3', 'glab issue create -t x', 'tea pulls approve 3', 'tea pulls review 3', 'tea comment 3 hi', 'tea issues create -t x', 'az repos pr set-vote --id 3 --vote approve', 'az repos pr reviewers add --id 3 --reviewers a', 'az repos pr create --title x']) assert.equal(skipFloor('bash', { command: c }), 'send', c)
+  for (const c of ['glab mr view 3', 'glab mr list', 'tea pulls list', 'az repos pr show --id 3', 'az repos pr list']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
 })
 
 test('E11: gh comment/review/create and GitHub comment POSTs are sends', async () => {
   const { skipFloor } = await import('./feel.js')
   for (const c of ['gh pr comment 5 --body hi', 'gh issue create -t x', 'gh pr review 5 --approve', "curl -X POST https://api.github.com/repos/a/b/issues/5/comments -d '{}'"]) assert.equal(skipFloor('bash', { command: c }), 'send', c)
   for (const c of ['gh pr view 5', 'gh pr checkout 5', 'curl https://api.github.com/repos/a/b/issues/5/comments']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
+})
+
+test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge', async () => {
+  const { errorNudge } = await import('./feel.js')
+  const { replaceText } = await import('./tools/edit.js')
+  for (const [text, old] of [['a b b', 'b'], ['a', 'zzz']] as const) {
+    let why = ''
+    try { replaceText('box_edit_file', text, old, 'y', false) } catch (e) { why = (e as Error).message }
+    assert.match(errorNudge('box_edit_file', why, 0, 'high', ['another route']), /Fix the input and call box_edit_file again/)
+  }
+})
+
+test('recover: sign-in walls, questions and owner waits are not recoverable; plain failure reports are', async () => {
+  const { endsOnRecoverable, recoverNudge } = await import('./feel.js')
+  assert.equal(endsOnRecoverable('The browser is not open.'), true)
+  assert.equal(endsOnRecoverable('I need you to sign in to Google first.'), false)
+  assert.equal(endsOnRecoverable('It failed. Want me to try another way?'), false)
+  assert.match(recoverNudge('computer', 'The browser is not open. Use navigate first.'), /computer: The browser is not open\. Use navigate first\)/)
 })

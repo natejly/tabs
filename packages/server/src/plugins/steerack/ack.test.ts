@@ -10,10 +10,28 @@ const call = (name: string, createdAt: number) => entry({ kind: 'tool_call', too
 test('cleanAck: first line, strips quotes/emoji/markdown, rejects empty or long', () => {
   assert.equal(cleanAck('"On it, switching to B." 👍\nextra'), 'On it, switching to B.')
   assert.equal(cleanAck('**Sure**, `B` it is'), 'Sure, B it is')
-  assert.equal(cleanAck(''), undefined)
+  assert.equal(cleanAck("I'll take your question into account."), undefined)
+  assert.equal(cleanAck('Taking that into consideration.'), undefined)
+  assert.equal(cleanAck('Got it, adding biotech and patient care.'), 'Got it, adding biotech and patient care.')
+  assert.equal(cleanAck(''), undefined) // a question: no ack, the main turn answers
   assert.equal(cleanAck('   '), undefined)
   assert.equal(cleanAck(42), undefined)
   assert.equal(cleanAck(Array(25).fill('word').join(' ')), undefined) // too long: rejected, not cut
+})
+
+test('prompt: questions get no ack, the steered turn is told to answer; bans into account', () => {
+  assert.match(SYSTEM, /question[^.]*empty string/)
+  assert.match(SYSTEM, /Never write "take into account"/)
+})
+
+test('steer: the model sees an answer-the-question note after the steered text', async () => {
+  const { ctx, claude, main, cleanup, release } = await steerRun(() => ({ ack: '' }))
+  try {
+    release()
+    await ctx.loop.idle(main.id)
+    assert.match(JSON.stringify(claude.calls[1].messages.at(-1)), /answer it directly in your next message/)
+    assert.equal(acks(ctx, main.id).length, 0)
+  } finally { cleanup() }
 })
 
 test('prompt: constant system, user carries the message and the activity note', () => {
@@ -57,7 +75,7 @@ test('steer ack: cheap-model text lands as a reply to the steering message; the 
   } finally { cleanup() }
 })
 
-test('steer ack: direct ack() posts only while the turn runs; timeout, throw, junk and no-model post nothing', async () => {
+test('steer ack: direct ack() posts only while the turn runs; timeout, throw and junk post nothing', async () => {
   const { ctx, claude, main, cleanup, release } = await steerRun(() => ({ ack: 'Noted.' }))
   try {
     release()
@@ -69,7 +87,10 @@ test('steer ack: direct ack() posts only while the turn runs; timeout, throw, ju
     assert.equal(n(), before)
     ctx.agents.setStatus(main.id, 'working')
     claude.reviewer = () => new Promise(() => {})
+    let sig: AbortSignal | undefined
+    claude.reviewer = (r) => { sig = r.signal; return new Promise(() => {}) }
     await ack(ctx, t, 20) // never resolves
+    assert.equal(sig?.aborted, true) // the timed-out call is cancelled, not left billing
     claude.reviewer = () => { throw new Error('boom') }
     await ack(ctx, t)
     claude.reviewer = () => ({ ack: '' })
@@ -81,6 +102,7 @@ test('steer ack: direct ack() posts only while the turn runs; timeout, throw, ju
     const calls = claude.reviews.length
     ctx.agents.update(main.id, { model: 'local:x' })
     await ack(ctx, t)
-    assert.equal(claude.reviews.length, calls) // no cheap model: no call
+    assert.equal(claude.reviews.length, calls + 1) // a local Bot acks on its own model: the Background model resolves to it
+    assert.equal(claude.reviews.at(-1)!.model, 'local:x')
   } finally { cleanup() }
 })

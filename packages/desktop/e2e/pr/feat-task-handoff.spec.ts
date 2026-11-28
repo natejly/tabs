@@ -42,7 +42,7 @@ test.afterEach(async ({ env }) => {
 
 const freshBot = async (env: Env, name: string) => {
   const bot = (await api(env, 'POST', '/api/agents', { name: `${name} ${Date.now()}` })) as { id: string; name: string; currentSessionId: string }
-  await expect.poll(async () => ((await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=20`)).entries ?? []).some((e: { body: { kind: string } }) => e.body.kind === 'assistant_text'), { timeout: 30_000 }).toBe(true)
+  // A new Bot no longer opens with a setup turn (onboarding rebuild), so there is nothing to wait out before the first message.
   return bot
 }
 const open = async (page: Page, name: string) => {
@@ -59,23 +59,19 @@ const shot = async (page: Page, name: string, env: { theme: string; size: { widt
   await c.screenshot({ path: join(SHOTS, `${name}-${env.theme}-${env.size.width}.png`) })
 }
 
-test('a turn with open todos ends in one Partly done card under the reply; a blocked step gives Needs you', async ({ page, env, theme, size }) => {
+test('a turn with open todos ends with no status card; a blocked step gives Needs you', async ({ page, env, theme, size }) => {
   const bot = await freshBot(env, 'HO real')
   await open(page, bot.name)
   await say(page, 'ho partial')
-  await expect(card(page)).toHaveCount(1, { timeout: 30_000 })
-  await expect(card(page).locator('.wg-chip', { hasText: 'Partly done' })).toBeVisible()
-  await expect(card(page)).toContainText('Done: write the intro')
-  await expect(card(page)).toContainText('Not done: write the outro')
-  await expect(page.locator('.assistant .md').last()).toBeVisible() // the reply is still there
-  await shot(page, 'partial', { theme, size })
+  await expect(page.locator('.assistant .md').last()).toBeVisible({ timeout: 30_000 }) // the reply is there
+  await page.waitForTimeout(1500) // a card, if any, lands at turn end
+  await expect(card(page)).toHaveCount(0)
 
   await modes(env, 'blocked')
   await say(page, 'ho blocked')
   await expect(card(page).locator('.wg-chip', { hasText: 'Needs you' })).toBeVisible({ timeout: 30_000 })
   await expect(card(page).last()).toContainText('blocked by your approval settings')
   await expect(card(page).getByRole('button', { name: 'Approve and resume' })).toHaveCount(0) // only an expired card can be re-asked
-  // the earlier Partly done card was closed by the newer one; the transcript keeps the reply text untouched
   await expect(page.locator('.assistant .md').last()).toBeVisible()
   await shot(page, 'needs-you', { theme, size })
 })
@@ -88,10 +84,10 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   const entries = [
     entry(1, { kind: 'user_message', text: 'make the report', initiator: 'user' }),
     entry(2, { kind: 'assistant_text', text: 'The report is ready.', streaming: false }),
-    entry(3, { kind: 'widget', pluginId: 'handoff', type: 'handoff.summary', state: 'done', fallback: 'fallback done', data: { status: 'done', files: [{ id: file.id, name: 'handoff-report.md', size: 36, kind: 'md', version: file.version }], done: [], notDone: [], needs: [] } }),
+    entry(3, { kind: 'widget', pluginId: 'handoff', type: 'handoff.summary', state: 'done', fallback: 'fallback done', data: { status: 'done', files: [{ id: file.id, name: 'handoff-report.md', size: 36, kind: 'md', version: file.version }], needs: [] } }),
     entry(4, { kind: 'user_message', text: 'now publish it', initiator: 'user' }),
     entry(5, { kind: 'assistant_text', text: 'I could not publish it, the approval timed out.', streaming: false }),
-    entry(6, { kind: 'widget', pluginId: 'handoff', type: 'handoff.summary', state: 'active', fallback: 'fallback needs', data: { status: 'needs', files: [], done: ['wrote the report', 'checked the links'], notDone: [], needs: ['Write a file on Bot (the approval expired)'], resume: 'Write a file on Bot' } }),
+    entry(6, { kind: 'widget', pluginId: 'handoff', type: 'handoff.summary', state: 'active', fallback: 'fallback needs', data: { status: 'needs', files: [], needs: ['Write a file on Bot (the approval expired)'], resume: 'Write a file on Bot' } }),
   ]
   await page.addInitScript(({ id, entries, text }) => {
     const orig = window.fetch.bind(window)
@@ -118,11 +114,13 @@ test('a done turn with a deliverable shows just the file, Open works; Approve an
   await expect(page.locator('.assistant .md', { hasText: 'The report is ready.' })).toBeVisible() // the reply above is untouched
   await shot(page, 'done-file', { theme, size }, 'first')
   await done.getByRole('button', { name: 'Open' }).click()
-  await expect(page.locator('.side-panel')).toContainText('Hello from the Bot.')
+  const viewer = page.getByRole('group', { name: / (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane, not the Bot panel
+  await expect(viewer).toContainText('Hello from the Bot.')
+  await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close // the viewer tab covers the chat: close it to get the cards back
+  await expect(viewer).toHaveCount(0)
 
   const needs = card(page).last()
   await expect(needs.locator('.wg-chip', { hasText: 'Needs you' })).toBeVisible()
-  await expect(needs).toContainText('Done: wrote the report; checked the links')
   await expect(needs).toContainText('Needs you: Write a file on Bot (the approval expired)')
   await shot(page, 'needs-resume', { theme, size })
   await needs.getByRole('button', { name: 'Approve and resume' }).click()

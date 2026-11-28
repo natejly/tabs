@@ -68,8 +68,9 @@ function routes(app: Hono, ctx: Ctx): void {
       return { id: e.id, ts: e.ts, kind: e.kind, ...(e.agentId ? { agentId: e.agentId, agentName: ctx.agents.get(e.agentId)?.name } : {}), ...pick('name'), ...pick('tool'), ...pick('host'), ...pick('field'), ...pick('authorizedBy') }
     }))
   })
-  app.post('/api/vault/:id/reveal-challenge', (c) => c.json({ nonce: challenge(find(c.req.param('id')).id) }))
+  app.post('/api/vault/:id/reveal-challenge', (c) => denyNonOwner(c) ?? c.json({ nonce: challenge(find(c.req.param('id')).id) }))
   app.post('/api/vault/:id/reveal', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const s = find(c.req.param('id'))
     const { nonce, proof } = z.object({ nonce: z.string().max(100), proof: z.string().max(200) }).parse(await c.req.json())
     if (!redeem(ctx, s.id, nonce, proof)) throw new HttpError(403, 'Touch ID is needed to reveal a secret')

@@ -34,6 +34,8 @@ let authBad = false
 export function noteAuth(ok: boolean): void {
   if (ok) { seenOk = true; authBad = false } else authBad = true
 }
+/** Forget the cached answer (a sign-in just ended) so the next check asks the CLI again. */
+export function invalidateStatus(): void { raw = undefined; authBad = false }
 export function resetStatus(): void { raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
 
 const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w .-]{1,32}$/.test(v) ? v : undefined) // a plain label, never anything that could carry a token or address

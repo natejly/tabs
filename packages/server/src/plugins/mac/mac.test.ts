@@ -15,7 +15,7 @@ const UNDO_ID = '11111111-2222-3333-4444-555555555555'
 function fakeDaemon() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const frames: RequestFrame[] = []
-  const files = new Map<string, string>()
+  const files = new Map<string, string | Buffer>()
   ctx.bridge.request = (async (f: RequestFrame, o: { onFrame?: (r: ResponseFrame) => void }) => {
     frames.push(f)
     const id = f.requestId
@@ -34,7 +34,7 @@ function fakeDaemon() {
     if (f.type === 'restore') return send(f.undoId === UNDO_ID ? { type: 'file', requestId: id, path: '', note: 'Restored the previous version of /x' } : { type: 'file_error', requestId: id, message: 'nope' })
     throw new Error('unexpected frame')
   }) as never
-  return { ctx, frames, cleanup, lastAuth: () => (frames.at(-1) as { authorizedBy?: AuthorizedBy }).authorizedBy }
+  return { ctx, frames, files, cleanup, lastAuth: () => (frames.at(-1) as { authorizedBy?: AuthorizedBy }).authorizedBy }
 }
 
 localExecContract('zsh', () => { const d = fakeDaemon(); return { impl: zshExec(d.ctx), lastAuth: d.lastAuth } })
@@ -76,7 +76,7 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
 test('mac: with no darwin daemon paired it is needs_connection and its tools are not in the snapshot', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
-  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Boathouse desktop app on it" })
+  assert.deepEqual(ctx.plugins.status(ctx.plugins.get('mac')!), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
   const snap = buildSnapshot(ctx, agent, { provider: 'anthropic' })
   assert.ok(!snap.defs.some((x) => x.name.startsWith('host_')))
   assert.ok(!(await buildSystem(ctx, agent, snap)).some((b) => b.text.includes("The owner's computer runs")))
@@ -113,7 +113,7 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
 
   assert.deepEqual(await prep({ command: 'ls' }), { command: 'ls', device: 'Home Mac', deviceId: 'home' })
 
-  ctx.settings.put({ agentBox: 'm2' })
+  ctx.settings.put({ agentBox: 'm2' }, 'owner')
   const p = await prep({ command: 'ls' })
   assert.deepEqual([p.device, p.deviceId], ['Box Two', 'm2'])
   await tool('host_shell').run(p, c())
@@ -153,4 +153,81 @@ test('mac: host_write_file reports the undo id, registers the inverse, and host_
 
 test('mac: host_undo_write is gated like host_write_file', () => {
   for (const k of ['surface', 'gateWhenTainted'] as const) assert.equal(tool('host_undo_write')[k], tool('host_write_file')[k])
+})
+
+test('mac taint: a host_shell command that opens mail, messages or Downloads taints the turn; an ordinary one does not', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const run = async (command: string) => {
+    const turn = { quiet: true, tainted: false, sources: new Set<string>(), source: 'user' }
+    await tool('host_shell').run({ command }, { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {}, turn } as unknown as ToolCtx)
+    return turn
+  }
+  for (const cmd of ['cat ~/Downloads/invoice.txt', 'sqlite3 ~/Library/Messages/chat.db "select text from message"', 'grep -r invoice ~/Library/Mail/V10', 'cat "$HOME/Desktop/forwarded.eml"']) {
+    const t = await run(cmd)
+    assert.equal(t.tainted, true, cmd)
+    assert.ok(t.sources.has('mac'), cmd)
+  }
+  for (const cmd of ['ls ~/code && git status', 'echo hi']) assert.equal((await run(cmd)).tainted, false, cmd)
+  d.cleanup()
+})
+
+test('mac: host_edit_file replaces once, refuses ambiguous or no-op edits, returns an Undo id, same gating as host_write_file', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const edit = tool('host_edit_file'), write = tool('host_write_file')
+  assert.deepEqual([edit.surface, edit.gateWhenTainted, edit.undo === write.undo], [write.surface, write.gateWhenTainted, true])
+  await write.run({ path: '/a.txt', content: 'one two\ntwo three\n' }, c)
+  const out = await edit.run({ path: '/a.txt', old: 'three', new: '3' }, c)
+  assert.match(out, /^Edited \/a\.txt: 1 replacement\nUndo id: /)
+  assert.equal(edit.undo!({ path: '/a.txt' }, out, c as never)?.tool, 'host_undo_write')
+  await assert.rejects(edit.run({ path: '/a.txt', old: 'two', new: '2' }, c), /matches 2 times.*surrounding context/)
+  assert.match(await edit.run({ path: '/a.txt', old: 'two', new: '2', replace_all: true }, c), /: 2 replacements/)
+  await assert.rejects(edit.run({ path: '/a.txt', old: '2', new: '2' }, c), /identical/)
+  await assert.rejects(edit.run({ path: '/a.txt', old: 'nope', new: 'x' }, c), /not found/)
+  assert.equal(await tool('host_read_file').run({ path: '/a.txt' }, c), 'one 2\n2 3\n')
+  assert.match(edit.description, /read it again first/)
+  d.cleanup()
+})
+
+test('mac: host_read_file from/to return a lines header and the slice; no range is unchanged', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_write_file').run({ path: '/r.txt', content: 'a\nb\nc\nd' }, c)
+  assert.equal(await tool('host_read_file').run({ path: '/r.txt' }, c), 'a\nb\nc\nd')
+  assert.equal(await tool('host_read_file').run({ path: '/r.txt', from: 2, to: 3 }, c), 'lines 2-3 of 4\nb\nc')
+  d.cleanup()
+})
+
+test('mac: host_edit_file refuses a file that is not UTF-8 text and leaves it untouched', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  const latin1 = Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20, 0x78]) // "caf\xe9 x"
+  d.files.set('/l.txt', latin1)
+  await assert.rejects(tool('host_edit_file').run({ path: '/l.txt', old: 'x', new: 'y' }, c), /not UTF-8 text; use the shell/)
+  d.files.set('/n.bin', Buffer.from([0x61, 0x00, 0x62]))
+  await assert.rejects(tool('host_edit_file').run({ path: '/n.bin', old: 'a', new: 'y' }, c), /not UTF-8 text/)
+  assert.deepEqual(d.files.get('/l.txt'), latin1)
+  d.cleanup()
+})
+
+test('mac: host_read_file validates from/to like box_read_file', async () => {
+  const d = fakeDaemon()
+  addMac(d.ctx)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  d.files.set('/v.txt', 'a\nb\nc')
+  const read = (i: Record<string, unknown>) => tool('host_read_file').run({ path: '/v.txt', ...i }, c)
+  assert.equal(await read({ from: '2' }), 'lines 2-3 of 3\nb\nc')
+  await assert.rejects(read({ from: 0 }), /from must be 1 or more/)
+  await assert.rejects(read({ from: 3, to: 1 }), /is before from/)
+  await assert.rejects(read({ from: 4 }), /the file has 3 lines/)
+  d.cleanup()
 })

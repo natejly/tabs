@@ -2,7 +2,7 @@ import type { PluginInfo, Settings } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
-import type { Save } from '../pages/common'
+import { NumberInput, type Save } from '../pages/common'
 import { SettingRow } from '../pages/settingRow'
 import { Switch } from '../ui'
 import { fieldValue } from './schemaValue'
@@ -35,7 +35,7 @@ export function SchemaForm({ id, fields, settings, devMode, save, devOnly, setti
           <SettingRow key={f.key} setting={i === 0 ? setting : undefined} label={f.label} desc={f.desc} block={f.kind === 'text' && f.multiline}>
             {f.kind === 'toggle' ? <Switch checked={v === true} label={f.label} onChange={set} />
               : (htmlId) => f.kind === 'select' ? <select id={htmlId} value={String(v)} onChange={(e) => set(e.target.value)}>{f.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-              : f.kind === 'number' ? <input id={htmlId} type="number" min={f.min} max={f.max} value={Number(v)} onChange={(e) => { const n = e.target.valueAsNumber; if (Number.isFinite(n) && n >= f.min && n <= f.max) set(n) }} />
+              : f.kind === 'number' ? <NumberInput id={htmlId} value={Number(v)} min={f.min} max={f.max} int={Number.isInteger(f.min) && Number.isInteger(f.max) && Number.isInteger(f.default)} unit="" onCommit={set} />
               : <TextField f={f} value={String(v)} htmlId={htmlId} set={set} />}
           </SettingRow>
         )

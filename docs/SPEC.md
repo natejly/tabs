@@ -15,13 +15,13 @@ so they can be split later.
 
 ## 0. Ground rules
 
-- pnpm workspace, TypeScript (strict), Node 20 (no `node:sqlite`; use `better-sqlite3`). ESM everywhere.
+- pnpm workspace, TypeScript (strict), Node 22 (no `node:sqlite`; use `better-sqlite3`). ESM everywhere.
 - Packages: `packages/protocol`, `packages/server`, `packages/daemon`, `packages/desktop` (Electron main,
   preload and the React renderer, built with `electron-vite`). There is no standalone web app.
 - Data root: `~/.boathouse/` (mode 0700), override `BOATHOUSE_DATA_ROOT`. An existing `~/.grokbot-clone` is still used until `~/.boathouse` has data. **Never touch `~/.grokbot`** (another app's data directory on this machine).
 - Claude key: `ANTHROPIC_API_KEY`, falling back to `CLAUDE_KEY`. The server loads `.env` from the repo root and
   then from `../../.env` relative to the repo root is NOT assumed — document `cp ../.env .env` instead. Use
-  `dotenv` or `process.loadEnvFile` (Node 20.12+ has it).
+  `dotenv` or `process.loadEnvFile` (Node 22 has it).
 - Default model `claude-sonnet-5-5`; reviewer model `claude-haiku-5-5`. Use the official `@anthropic-ai/sdk`
   only. Before writing any Claude code read these skill docs (they override memory):
   `/private/tmp/claude-501/bundled-skills/2.1.305/662100b820e0a723a478b9a098fad9d8/claude-api/typescript/claude-api/README.md`,
@@ -77,7 +77,7 @@ attributed by `authorAgentId`.
   `machine` (Machine). On connect replay entries with `updatedSeq > since` for that agent (or all agents if no
   agentId, entries only for the last 200). Heartbeat comment every 15 s.
 - Agents: `GET /api/agents`, `POST /api/agents`, `PATCH /api/agents/:id`, `DELETE /api/agents/:id`,
-  `POST /api/agents/:id/fresh` (new session; old transcript stays visible, notice entry).
+  `POST /api/agents/:id/fresh` (Start fresh: same session, a `notice` entry with `fresh: true` as the divider; the model context starts after it).
 - `GET /api/agents/:id/transcript?before=<seq>&limit=100` (newest last).
 - `POST /api/sendPrompt {agentId, messageId, text, images?}` → `{dispatched: true, mode: 'started'|'queued'}`.
   If a run is active the message is queued and delivered when the current turn finishes.
@@ -221,7 +221,7 @@ Screens (left sidebar + main + optional right pane):
   tool cards — shell shows `$ command` + output tail, read/write/list show path; web search/fetch; approval card
   with **Approve / Deny / Always allow**, showing decidedBy for auto decisions; routine/task/document/notice/error
   cards). Composer: textarea (Enter sends, Shift+Enter newline), image paste/drop, Stop button for the whole time a reply is generating (it stays while the box has text),
-  "New conversation" action. A failed send's Retry resends that prompt once (same message id) and leaves whatever is typed in the box. Send failures and a chat that will not load show "Something went wrong. Try again."; Dev mode shows the raw error. Header shows Bot name/emoji and status.
+  "New conversation" action. A failed send's Retry resends that prompt once (same message id) and leaves whatever is typed in the box. Send failures and a chat that will not load show "Something went wrong."; Dev mode shows the raw error. Header shows Bot name/emoji and status.
   External http(s) links in markdown can show a 14px site icon. Known apps use a bundled SVG
   (`renderer/src/lib/linkicons/known.ts`; source and license per icon in `LICENSES.md` beside it). Anything else
   is `GET /api/favicon?domain=` (the renderer fetches it with the owner token and uses a blob URL, so img-src

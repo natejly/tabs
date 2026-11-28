@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 
 const STOCK = /^(on it|working on it|checking now|working on it in the main chat)[.!…]*$/i
 
@@ -28,18 +28,14 @@ async function watch(page: Page, done: (s: Sample) => boolean, ms = 25_000): Pro
 }
 
 test('normal chat shows the status line until the reply and no stock status line', async ({ page, env }) => {
-  // The first reply is the new-Bot greeting, so this needs a Bot nobody has written to: Bot 01 is shared, and specs that now run to the end (fix-qa-1026, skip-confirm) leave replies in it.
+  // A Bot nobody has written to: Bot 01 is shared, and specs that now run to the end (fix-qa-1026, skip-confirm) leave replies in it. A new Bot no longer opens with a greeting.
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
   const id = (await (await fetch(`${env.url}/api/agents`, { method: 'POST', headers: h, body: JSON.stringify({ name: 'Ackfix Bot' }) })).json() as { id: string }).id
   try {
     await page.evaluate(() => window.desktop.setDevMode(false))
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.locator('.palette input').fill('Ackfix Bot')
-    await page.keyboard.press('Enter')
-    await expect(page.locator('.composer textarea')).toBeVisible()
-    await expect(page.locator('.assistant')).toContainText('You were just', { timeout: 20_000 })
+    await openBotChat(page, 'Ackfix Bot')
     await expect(page.locator('.typing-row')).toHaveCount(0)
 
     const marker = 'ackfix-marker'

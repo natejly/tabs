@@ -34,7 +34,7 @@ test('approve: enrolls once, prompts, posts an HMAC proof of the nonce', async (
 test('unavailable (no sensor or remote server) fails closed with the Mac message, posting nothing', async () => {
   for (const s of [setup({ available: () => false, prompt: async () => {} }), setup(ok, false)]) {
     await assert.rejects(s.t.approve('a', 'n', 'r', 'h'), new RegExp(UNAVAILABLE))
-    assert.equal(s.t.available(), false)
+    assert.equal(await s.t.available(), false)
     assert.deepEqual(s.posts, [])
   }
 })

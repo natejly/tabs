@@ -11,8 +11,8 @@ import { captureSetup, getTranscriber, setTranscriber } from './plugins/meetings
 import { env, meetings, segments } from './plugins/meetings/store.js'
 import { flushNotesFile, limits, meetingFileName, notesFileEnv, resetNotesFiles } from './plugins/meetings/summarize.js'
 import { writeFile } from './plugins/files/tools.js'
-import { openAiTranscriber } from './plugins/voice/transcriber.js'
-import { setTools } from './plugins/voice/whisper.js'
+import { openAiTranscriber } from './plugins/transcription/transcriber.js'
+import { setTools } from './plugins/transcription/whisper.js'
 import type { Transcriber } from './slots.js'
 import { buildSnapshot } from './snapshot.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -527,17 +527,17 @@ test('slots: unpinned, the meetings transcriber is whatever the transcriber slot
   const prov: import('./plugins/types.js').PluginManifest = { id: 'faket', name: 'F', icon: 'x', version: '1', description: 'f', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, provides: [{ slot: 'transcriber', id: 'fake', label: 'Fake', impl: fake }] }
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [prov], { transcriber: 'fake' })
   assert.equal((await getTranscriber(ctx)!.transcribe({ bytes: Buffer.from('a'), mime: 'audio/webm' }, {})).text, 'from the slot')
-  ctx.settings.put({ capabilities: { transcriber: 'nope' } })
+  ctx.settings.put({ capabilities: { transcriber: 'nope' } }, 'owner')
   assert.equal(getTranscriber(ctx), undefined) // fails closed: never another provider
   cleanup()
 })
 
 test('off in Settings > Plugins: every /api/meetings route is 404, back on when cleared', async () => {
   const s = setup()
-  s.ctx.settings.put({ disabledPlugins: ['meetings'] })
+  s.ctx.settings.put({ disabledPlugins: ['meetings'] }, 'owner')
   assert.equal((await s.req('')).status, 404)
   assert.equal((await s.req('/setup')).status, 404)
-  s.ctx.settings.put({ disabledPlugins: [] })
+  s.ctx.settings.put({ disabledPlugins: [] }, 'owner')
   assert.equal((await s.req('')).status, 200)
   assert.equal((await s.req('/setup')).status, 200)
   s.cleanup()
@@ -610,11 +610,10 @@ test('linkTimes: bare times become links, linked ones are untouched, h:mm:ss wor
 test('prefs: defaults, partial PUT merges and persists, bad body is 400', async () => {
   const s = setup()
   assert.deepEqual(await (await s.req('/prefs')).json(), DEFAULT_MEETING_PREFS)
-  const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json()
-  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, notesModel: 'm-x', summary: false })
+  const p = await (await s.req('/prefs', 'PUT', { summary: false, notesModel: 'm-x', junk: 1 })).json() // the removed notesModel is dropped like any unknown key
+  assert.deepEqual(p, { ...DEFAULT_MEETING_PREFS, summary: false })
   assert.equal(((await (await s.req('/prefs')).json()) as { summary: boolean }).summary, false)
   assert.equal((await s.req('/prefs', 'PUT', { summary: 'no' })).status, 400)
-  assert.equal((await s.req('/prefs', 'PUT', { notesModel: 'x'.repeat(101) })).status, 400)
   s.cleanup()
 })
 

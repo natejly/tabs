@@ -1,17 +1,15 @@
 import { log } from '../../log.js';
 import { z } from 'zod'
 import type { InboxAction, InboxItem, Routine, Task } from '@boathouse/protocol'
-import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'
-import { kvGet, kvSet } from '../../db.js'
 import { clean } from '../../inbox.js'
-import { localMinutes, toMinutes } from '../../heartbeat.js'
 import { routineIntent } from '../../gateapi.js'
-import { promiseOf, followUp, digestBody } from './decide.js'
+import { promiseOf, followUp } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
 import { errMsg, HttpError, uid } from '../../util.js'
+import { greet } from './greet.js'
 import { transition, type Act } from './state.js'
-import { getConfig, HOURS, nudges, overlapOn, recordOwnerMessage, retireConflicts, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
+import { getConfig, HOURS, nudges, dropConflicts, dropRepeatOffers, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -45,7 +43,6 @@ export function onTask(ctx: Ctx, task: Task): void {
 }
 
 export function onRoutine(ctx: Ctx, r: Routine): void {
-  if (r.name.startsWith('Check: ')) return
   const id = `routine:${r.id}`
   const store = watches(ctx)
   if (r.state === 'done') {
@@ -85,56 +82,9 @@ export function sweep(ctx: Ctx, now = Date.now()): void {
   }
 }
 
-function dayKey(now: Date, tz: string): string {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now) } catch { return now.toISOString().slice(0, 10) }
-}
-
-function localEnd(now: number, tz: string): number {
-  try {
-    const p = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(now))
-    const n = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
-    return now + ((24 * 60) - (n('hour') * 60 + n('minute'))) * 60_000
-  } catch { return now + 12 * 3_600_000 }
-}
-
-export function digestDue(ctx: Ctx, now = new Date()): boolean {
-  const main = ctx.agents.list().find((a) => a.isMain)
-  if (!main) return false
-  const hm = proactivityOf(main).digestTime ?? '08:30'
-  const m = localMinutes(now, ctx.settings.timezone())
-  const start = toMinutes(hm)
-  if (m < start || m >= start + 60) return false
-  return kvGet(ctx.db, 'proactive:digest') !== dayKey(now, ctx.settings.timezone())
-}
-
-/** One inbox row: overnight runs, what's waiting on you, what's scheduled today. Nothing to say posts nothing. */
-export function postMorning(ctx: Ctx, now = new Date()): boolean {
-  if (!digestDue(ctx, now)) return false
-  const tz = ctx.settings.timezone()
-  kvSet(ctx.db, 'proactive:digest', dayKey(now, tz))
-  const main = ctx.agents.list().find((a) => a.isMain)
-  if (!main) return false
-  const t = now.getTime()
-  // ponytail: 14h lookback, not a calendar night. Widen if a late evening run gets missed.
-  const start = t - 14 * 3_600_000
-  const end = localEnd(t, tz)
-  const clip = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, 40)
-  const body = digestBody({
-    overnight: [
-      ...ctx.tasks.list().filter((task) => task.status !== 'running' && (task.endedAt ?? 0) >= start && (task.endedAt ?? 0) <= t).map((task) => clip(`${task.title} ${task.status}`)),
-      ...ctx.scheduler.list().filter((r) => (r.lastRunAt ?? 0) >= start && (r.lastRunAt ?? 0) <= t).map((r) => clip(r.name)),
-    ],
-    waiting: ctx.inbox.list().filter((i) => i.actionable && !i.id.startsWith('proactive:digest:')).map((i) => clip(i.title)),
-    today: ctx.scheduler.list().filter((r) => r.state === 'active' && r.nextRunAt != null && r.nextRunAt <= end).map((r) => clip(r.name)),
-  })
-  if (!body) return false
-  ctx.inbox.publish({ id: `proactive:digest:${dayKey(now, tz)}`, pluginId: 'proactive', agentId: main.id, kind: 'info', title: 'Morning digest', summary: body, actionable: false, href: `chat/${main.id}` })
-  return true
-}
-
 function onTurn(ctx: Ctx, e: TurnDone): void {
   if (e.source !== 'user') return
-  recordOwnerMessage(ctx, e.agentId, e.messageText)
+  recordOwnerMessage(ctx)
   if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
   const agent = ctx.agents.get(e.agentId)
   if (!agent) return
@@ -155,7 +105,7 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
     }
     return
   }
-  const offer = followUp(e.messageText, e.text)
+  const offer = followUp(e.messageText, e.text, e.tools)
   if (!offer) return
   try {
     ctx.suggestions.create(
@@ -201,7 +151,7 @@ const proactive: PluginManifest = {
   name: 'Proactive',
   icon: 'bell',
   version: '1.0.0',
-  description: 'Watches jobs and posts a morning digest',
+  description: 'Watches jobs and routines and surfaces what needs you',
   tools: [],
   hot: [],
   outbound: [],
@@ -209,10 +159,9 @@ const proactive: PluginManifest = {
   suggestable: false,
   defaultEnabled: false,
   collections: ['watches', 'nudges', 'proactive_config'],
-  settings: { fields: [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', desc: 'Leave a note in the Inbox when two events on your calendar overlap. Recurring events get one note for the whole series.', default: true }] },
   inbox: {
     act,
-    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open' && (n.kind !== 'conflict' || overlapOn(ctx))).map((n) => rowOf(ctx, n)),
+    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open').map((n) => rowOf(ctx, n)),
   },
   routes: (app, ctx) => {
     app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
@@ -224,17 +173,21 @@ const proactive: PluginManifest = {
     app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
   },
   turnDone: onTurn,
+  // A new Bot says hi in its own chat; fire and forget (the hook is not awaited by the request).
+  onAgentCreate: (ctx, a) => greet(ctx, a),
+  onOnboardingComplete: (ctx) => { const main = ctx.agents.list().find((a) => a.isMain); return main ? greet(ctx, main, true) : undefined },
+  migrate: dropRepeatOffers,
   start(ctx) {
+    dropConflicts(ctx)
     for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)
-    for (const r of ctx.scheduler.list()) if (r.state === 'active') onRoutine(ctx, r)
+    for (const r of ctx.scheduler.list()) if (r.state === 'active' && !r.internal) onRoutine(ctx, r)
     const off = ctx.hub.subscribe((ch, p) => {
       if (ch === 'task') onTask(ctx, p as Task)
       else if (ch === 'routine') onRoutine(ctx, p as Routine)
-      else if (ch === 'settings' && !overlapOn(ctx)) retireConflicts(ctx) // clears cards at once, even with check-ins off
     })
     if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
     const timer = setInterval(() => {
-      try { sweep(ctx); postMorning(ctx) } catch (e) { log.error('proactive', `[proactive] ${errMsg(e)}`) }
+      try { sweep(ctx) } catch (e) { log.error('proactive', `[proactive] ${errMsg(e)}`) }
       if (sweepDue(ctx, Date.now())) runSweep(ctx).catch((e) => log.error('proactive', `[proactive] sweep: ${errMsg(e)}`))
     }, 60_000)
     timer.unref()

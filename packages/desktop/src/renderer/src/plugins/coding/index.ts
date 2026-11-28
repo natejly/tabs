@@ -10,5 +10,5 @@ export const codingDesktop: DesktopPlugin = {
   more: { id: 'coding', label: 'Coding', to: 'settings:connections' },
 }
 
-const mod: PluginModule = { id: 'coding', desktop: codingDesktop, desktopOrder: 50 }
+const mod: PluginModule = { id: 'coding', desktop: codingDesktop, desktopOrder: 50, decisionWidgets: ['claude-code.import'] } // the import offer is a card the owner answers
 export default mod

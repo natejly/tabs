@@ -34,10 +34,11 @@ test('answerText: drops the card-answer prefix, leaves other text alone', () => 
 })
 
 test('showsQuote: only out of order replies or quotes of a Bot message', () => {
-  const es = [u('1'), a('a1', false, '1'), u('2'), a('a2', false, '2'), a('a3', false, '1'), a('a4', false, 'a1')]
+  const es = [u('1'), a('a1', false, '1'), u('2'), a('a2', false, '2'), a('a3', false, '2'), a('a5', false, '1'), a('a4', false, 'a1')]
   assert.equal(showsQuote(es, 'a1', '1'), false) // in order
   assert.equal(showsQuote(es, 'a2', '2'), false)
-  assert.equal(showsQuote(es, 'a3', '1'), true) // answering the earlier owner message
+  assert.equal(showsQuote(es, 'a3', '2'), false) // a second bubble of the same answer
+  assert.equal(showsQuote(es, 'a5', '1'), false) // 1 already has an answer: once per target
   assert.equal(showsQuote(es, 'a4', 'a1'), true) // quoting a Bot message
   assert.equal(showsQuote(es, 'a1', 'gone'), false) // target not loaded
   assert.equal(showsQuote(es, 'a1', undefined), false)
@@ -59,4 +60,14 @@ test('showsQuote: steered, queued and parallel turns', () => {
   const parallel = [u('1'), u('2'), a('y', false, '2'), a('x', false, '1')]
   assert.equal(showsQuote(parallel, 'x', '1'), true)
   assert.equal(showsQuote(parallel, 'y', '2'), false)
+})
+
+test('showsQuote: shown once, and not at all when the owner reply bubble already quotes it', () => {
+  const once = [u('1'), u('2'), a('x', false, '1'), a('y', false, '1'), a('z', false, '2')]
+  assert.equal(showsQuote(once, 'x', '1'), true)
+  assert.equal(showsQuote(once, 'y', '1'), false)
+  const r = { entryId: 'r', body: { kind: 'user_message', text: 'fill it', initiator: 'user', replyTo: '1' } } as unknown as Entry
+  const owned = [u('1'), r, a('x', false, '1'), a('w', false, 'r'), a('y', false, '1')]
+  assert.equal(showsQuote(owned, 'x', '1'), false)
+  assert.equal(showsQuote(owned, 'y', '1'), false)
 })

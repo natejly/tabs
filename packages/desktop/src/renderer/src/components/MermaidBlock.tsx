@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../api'
-import { Modal } from '../ui'
+import { Modal, Button } from '../ui'
 import { Icon } from './icons'
 
 /** Light/dark as the app has applied it (documentElement data-theme); re-renders the diagram on change. */
@@ -73,15 +73,15 @@ export function MermaidBlock({ code, pending, source }: { code: string; pending:
       <div className="codeblock-head">
         <span className="codeblock-lang">mermaid</span>
         <span className="row gap">
-          <button type="button" className="btn ghost sm" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)}>{showSource ? 'Diagram' : 'Source'}</button>
-          <button type="button" className="btn ghost sm" disabled={!drawn} onClick={() => setBig(true)}>Open larger</button>
-          <button type="button" className="btn ghost sm" onClick={copy} aria-label={copied ? 'Copied' : 'Copy source'}><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</button>
+          <Button type="button" aria-pressed={showSource} onClick={() => setShowSource((v) => !v)} variant="ghost" size="sm">{showSource ? 'Diagram' : 'Source'}</Button>
+          <Button type="button" disabled={!drawn} onClick={() => setBig(true)} variant="ghost" size="sm">Open larger</Button>
+          <Button type="button" onClick={copy} aria-label={copied ? 'Copied' : 'Copy source'} variant="ghost" size="sm"><Icon name={copied ? 'check' : 'copy'} size={13} /> {copied ? 'Copied' : 'Copy'}</Button>
         </span>
       </div>
       {showSource ? <pre tabIndex={0}><code>{code}</code></pre>
         : drawn ? <div className="mermaid-img"><img src={drawn.url} width={drawn.w} height={drawn.h} alt="Diagram" /></div>
         : <p className="hint mermaid-wait">Drawing diagram…</p>}
-      {big && drawn && <Modal title="Diagram" size="xl" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt="Diagram" /></div></Modal>}
+      {big && drawn && <Modal title="Diagram" size="lg" onClose={() => setBig(false)}><div className="mermaid-img big"><img src={drawn.url} alt="Diagram" /></div></Modal>}
     </div>
   )
 }

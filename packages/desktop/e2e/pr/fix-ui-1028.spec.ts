@@ -39,7 +39,7 @@ test.describe('recovery banner', () => {
     const banner = page.locator('.recovery-banner')
     await expect(banner).toContainText('2 items were interrupted.')
     await banner.getByRole('button', { name: 'Review' }).click()
-    await expect(page.locator('.recovery-panel')).toBeVisible()
+    await expect(page.locator('[data-setting="routines.recovery"]')).toBeVisible()
     await expect(page.locator('.recovery-row')).toHaveCount(2)
   })
 
@@ -91,8 +91,8 @@ test.describe('composer avatar', () => {
     await expect(pill).toBeVisible()
     await expect(pill.locator('.quick-bot-name')).not.toBeEmpty()
     expect(await pill.innerText()).not.toContain('🤖')
+    await expect(pill.locator('option').first()).toBeAttached() // the list arrives after the pill renders ('Bot' fallback name)
     const labels = await pill.locator('option').allInnerTexts()
-    expect(labels.length).toBeGreaterThan(0)
     for (const l of labels) expect(l).not.toContain('🤖')
     await page.evaluate(() => { location.hash = '' })
   })

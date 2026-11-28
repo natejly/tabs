@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { createApp } from '../http.js'
 import { FakeClaude, makeCtx } from '../testutil.js'
-import { forgetModels } from './keys.js'
+import { forgetModels, listAnthropic } from './keys.js'
 
 const auth = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const real = globalThis.fetch
@@ -29,7 +29,7 @@ test('PUT validates then stores encrypted; GET shows last4 only; DELETE removes'
     assert.deepEqual(info.models.map((m: any) => m.id), ['openai:gpt-5', 'openai:gpt-5-mini'])
     assert.ok(calls.every((c) => c.startsWith('https://api.openai.com/')))
     const list = (await (await app.request('/api/providers', { headers: auth })).json()) as any[]
-    assert.deepEqual(list.map((p) => [p.id, p.connected]), [['anthropic', false], ['openai', true], ['fireworks', false], ['local', false], ['claude-cli', false]])
+    assert.deepEqual(list.map((p) => [p.id, p.connected]), [['anthropic', false], ['openai', true], ['fireworks', false], ['local', false], ['claude-cli', false], ['opencode', false]])
     assert.ok(!JSON.stringify(list).includes('sk-secret'))
     const raw = JSON.stringify(ctx.db.prepare('SELECT data FROM provider_keys').all())
     assert.ok(!raw.includes('sk-secret'), 'stored encrypted')
@@ -73,19 +73,21 @@ test('.env key shows as env and models are cached', async () => {
 
 test('providers without a key list locked models separately, with a reason; `models` stays usable-only', async () => {
   clearEnv()
-  const { setCodexChatGpt, providerInfo, storeKey } = await import('./keys.js')
+  const { providerInfo, storeKey } = await import('./keys.js')
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    setCodexChatGpt(async () => false)
     const a = await providerInfo(ctx, 'anthropic'), o = await providerInfo(ctx, 'openai'), f = await providerInfo(ctx, 'fireworks'), l = await providerInfo(ctx, 'local')
     assert.deepEqual([a.models, o.models, f.models], [[], [], []])
     assert.ok(a.unavailable!.length > 0 && a.unavailable!.every((m) => m.unavailable === 'Needs an Anthropic API key' && m.id.startsWith('anthropic:')))
     assert.ok(o.unavailable!.some((m) => m.id === 'openai:gpt-6.1-sol') && o.unavailable!.every((m) => m.unavailable === 'Needs an OpenAI API key'))
     assert.ok(f.unavailable!.every((m) => m.unavailable === 'Needs a Fireworks API key') && f.unavailable!.length > 0)
     assert.equal(l.unavailable, undefined)
-    setCodexChatGpt(async () => true)
-    assert.ok((await providerInfo(ctx, 'openai')).unavailable!.every((m) => m.unavailable === 'Sign in with ChatGPT in Settings → Models'))
     storeKey(ctx, 'openai', 'sk-test-1234567890')
     await withFetch(async () => { assert.equal((await providerInfo(ctx, 'openai')).unavailable, undefined) })
-  } finally { setCodexChatGpt(async () => false); cleanup() }
+  } finally { cleanup() }
+})
+
+test('listAnthropic passes max_input_tokens through as the context window', async () => {
+  const f = (async () => new Response(JSON.stringify({ data: [{ id: 'claude-haiku-4-5', max_input_tokens: 200_000 }, { id: 'claude-opus-5-5', max_input_tokens: 1_000_000 }, { id: 'claude-x-1' }] }))) as unknown as typeof fetch
+  assert.deepEqual((await listAnthropic('k', f)).map((m) => [m.id, m.contextWindow]), [['anthropic:claude-haiku-4-5', 200_000], ['anthropic:claude-opus-5-5', 1_000_000], ['anthropic:claude-x-1', undefined]])
 })

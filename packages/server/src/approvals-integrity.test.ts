@@ -4,7 +4,6 @@ import { ATTENDED_APPROVAL_TTL_MS } from '@boathouse/protocol'
 import type { Entry } from '@boathouse/protocol'
 import { Approvals, EXPIRED_REASON, actionHash, canonicalJson } from './approvals.js'
 import { createApp } from './http.js'
-import { coreInbox } from './plugins/core/inbox.js'
 import type { Agent } from '@boathouse/protocol'
 import type { Target } from './tools/types.js'
 import { FakeClaude, makeCtx, waitFor } from './testutil.js'
@@ -87,17 +86,14 @@ test('input mutated while waiting: approving the original hash denies with "chan
   } finally { s.cleanup() }
 })
 
-test('replay: a settled id is gone (404 / false); inbox acts 409 after settle; nothing survives recover()', async () => {
+test('replay: a settled id is gone (404 / false); nothing survives recover()', async () => {
   const s = setup()
   try {
     const a = await s.ask(s.agent, { command: 'ls' })
-    const item = s.ctx.inbox.list().find((i) => i.id === `approval:${a.id}`)!
-    assert.equal(item.actionHash, a.hash)
     assert.equal((await s.resolve(a.id, 'allow-once', a.hash)).status, 200)
     await a.p
     assert.equal((await s.resolve(a.id, 'allow-once', a.hash)).status, 404)
     assert.equal(s.ctx.approvals.resolve(a.id, 'allow-once', undefined, undefined, a.hash), false)
-    await assert.rejects(coreInbox.act!(s.ctx, item, { id: 'allow-once', label: '' }), (e: unknown) => e instanceof HttpError && e.status === 409)
     // restart: a card still pending is denied and its id is dead
     const b = await s.ask(s.agent, { command: 'pwd' })
     const fresh = new Approvals(s.ctx) // a new process: no waiters
@@ -105,18 +101,6 @@ test('replay: a settled id is gone (404 / false); inbox acts 409 after settle; n
     assert.equal(s.lastBody(s.agent).status, 'denied')
     assert.equal(fresh.resolve(b.id, 'allow-once', undefined, undefined, b.hash), false)
     s.ctx.approvals.denyAll('cleanup'); await b.p
-  } finally { s.cleanup() }
-})
-
-test('inbox inline act enforces the stored hash', async () => {
-  const s = setup()
-  try {
-    const a = await s.ask(s.agent, { command: 'ls' })
-    const item = s.ctx.inbox.list().find((i) => i.id === `approval:${a.id}`)!
-    await assert.rejects(coreInbox.act!(s.ctx, { ...item, actionHash: 'f'.repeat(64) }, { id: 'allow-once', label: '' }), (e: unknown) => e instanceof HttpError && e.status === 409)
-    assert.equal(s.ctx.approvals.isPending(a.id), true)
-    await coreInbox.act!(s.ctx, item, { id: 'allow-once', label: '' })
-    assert.equal((await a.p).ok, true)
   } finally { s.cleanup() }
 })
 

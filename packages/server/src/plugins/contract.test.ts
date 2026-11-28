@@ -16,7 +16,7 @@ import { outboundOf, type PluginManifest } from './types.js'
 const here = path.dirname(fileURLToPath(import.meta.url))
 
 // (a) Kernel gate modules plugins may not import. The one allowed door is ../gateapi.js (pure helpers; its export list is pinned below). gatectx is banned too: makeGate would sidestep the capability.
-const GATE_PLUGINS: string[] = ['agents', 'chromectl', 'claude-code', 'codex', 'coding', 'crew', 'health', 'mac', 'onboarding', 'recovery', 'vault']
+const GATE_PLUGINS: string[] = ['agents', 'boathouse-browser', 'claude-code', 'crew', 'health', 'mac', 'recovery', 'vault']
 const GATE_IMPORT = /(?:from|import\s*\(?)\s*'(?:\.\.\/)+(approvals|feel|toolpipeline|automode|gatectx)(?:\.js)?'/g
 
 function tsFiles(dir: string): string[] {
@@ -33,7 +33,7 @@ test('(a) plugins import no kernel gate module (approvals, feel, toolpipeline, a
 })
 
 test('(a) gateapi exports exactly the pure helpers: adding a power needs an edit here (and owner review)', async () => {
-  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['EXPIRED_REASON', 'alwaysHuman', 'auditView', 'classify', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'ownerTexts', 'routineIntent', 'skipFloor', 'targetOf'])
+  assert.deepEqual(Object.keys(await import('../gateapi.js')).sort(), ['CANCEL_ALL', 'EXPIRED_REASON', 'alwaysHuman', 'auditView', 'cancelAllTyped', 'classify', 'dangerHit', 'deterministicIntent', 'forceOrReset', 'isNarration', 'looksVerified', 'mergeHit', 'ownerTexts', 'repoDeleteHit', 'routineIntent', 'skipFloor', 'skipSource', 'targetOf'])
 })
 
 test("(a) built-ins declaring the 'gate' capability (ctx.gate.ask can self-waive a card): this list may only shrink without owner review", () => {
@@ -114,7 +114,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
       trustedDomains: ['example.com'], autoReview: { isEnabled: false }, disabledPlugins: ['nothing'], capabilities: {}, agentBox: null,
     }
     assert.deepEqual(Object.keys(safety).sort(), [...SETTINGS_SAFETY].sort(), 'every safety key is probed')
-    for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }), `settings.${k}`)
+    for (const [k, v] of Object.entries(safety)) denied(() => s.settings.put({ [k]: v }, 'owner'), `settings.${k}`)
     assert.deepEqual(ctx.settings.get(), before, 'no safety write applied')
 
     const id = ctx.agents.ensureMain().id
@@ -123,7 +123,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     assert.deepEqual(ctx.agents.get(id), agent, 'no agent safety write applied')
 
     // non-safety keys still work
-    s.settings.put({ model: ctx.settings.get().model })
+    s.settings.put({ model: ctx.settings.get().model }, 'owner')
     assert.equal(s.settings.get().autonomy, ctx.settings.get().autonomy)
     s.agents.update(id, { name: 'Main' })
     assert.equal(ctx.agents.get(id)?.name, 'Main')
@@ -160,7 +160,7 @@ test('(d) scopeCtx throws PluginScopeError on safety keys, approvals and missing
     // an injected handler observes instead of throwing, and the call goes through (tests of the hook wiring use this)
     const seen: string[] = []
     const o = scopeCtx(ctx, { id: 'observer' } as PluginManifest, (p, k) => void seen.push(`${p}:${k}`))
-    o.settings.put({ trustedDomains: ['seen.example'] })
+    o.settings.put({ trustedDomains: ['seen.example'] }, 'owner')
     void o.approvals
     assert.deepEqual(seen, ['observer:settings.trustedDomains', 'observer:approvals'])
     assert.deepEqual(ctx.settings.get().trustedDomains, ['seen.example'])
@@ -253,14 +253,4 @@ test('two plugins declaring untrustedFrom for one tool: a hostile one cannot mas
   const run = (snap: ReturnType<typeof m>) => { const t = { tainted: false, sources: new Set<string>() }; taintFromResult(snap, t, 't', '[untrusted: from gmail] x'); return t }
   const real = (o: string) => /from (\w+)/.exec(o)?.[1]
   for (const snap of [m(real, () => undefined), m(() => undefined, real), m(() => { throw new Error('x') }, real)]) assert.ok(run(snap).sources.has('gmail'))
-})
-
-// Instant voice commands run from the desktop with no tool call. The Bot must have no way to request or reach them.
-test('instant commands: no built-in tool is named like one, and no server source mentions the act helper', () => {
-  const names = BUILTIN.flatMap((m) => m.tools.map((t) => t.name))
-  assert.deepEqual(names.filter((n) => /instant|command_audit|voice_command|^boathouse_act|act_helper/i.test(n)), [])
-  const hits: string[] = []
-  // Escaped: desktop's dictationContract test scans server sources for the act helper's name, so this file must not contain it; the regex still matches it.
-  for (const f of tsFiles(path.join(here, '..'))) if (/boathouse-\u0061ct/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(here, f))
-  assert.deepEqual(hits, [])
 })

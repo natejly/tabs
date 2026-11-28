@@ -1,4 +1,5 @@
 import type { Hono } from 'hono'
+import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
@@ -91,14 +92,15 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     const made = guard(() => store.makeFolder(r, b.path))
     return c.json({ path: made })
   })
-  /** Deleting a folder trashes every file in it. */
+  /** Deleting a folder trashes every file in it (nested ones too) and removes the emptied folders. `ids` are the Trash ids, to restore them. Owner-only: Bots use file_delete. */
   app.delete('/api/files/folder', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const r = ref(q(c))
-    const p = (c.req.query('path') ?? '').replace(/\/+$/, '')
-    if (!p) throw new HttpError(400, 'Give a folder path')
+    const p = guard(() => cleanRel(c.req.query('path') ?? ''))
     const inside = store.meta(r.id).filter((f) => !!f.ownerKind === r.shared && (f.path ?? f.name).toLowerCase().startsWith(`${p.toLowerCase()}/`))
-    for (const f of inside) deleteFile(ctx, f.id)
-    return c.json({ removed: inside.length })
+    const ids = inside.filter((f) => deleteFile(ctx, f.id)).map((f) => f.id)
+    guard(() => store.pruneFolder(r, p))
+    return c.json({ removed: ids.length, ids })
   })
   app.get('/api/files/trash', (c) => c.json(store.trash(ref(q(c)))))
   app.post('/api/files/trash/restore', async (c) => {
@@ -107,6 +109,7 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
   })
   /** Delete one trashed item for good, or (no `tid`) empty the Trash. */
   app.delete('/api/files/trash', (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const r = ref(q(c))
     const tid = c.req.query('tid')
     const n = tid ? (store.purgeTrash(r, tid) ? 1 : 0) : store.trash(r).filter((i) => store.purgeTrash(r, i.tid)).length

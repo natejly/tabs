@@ -24,5 +24,5 @@ export function migrateFold(ctx: Ctx): void {
     if (Object.keys(newlyOn).length || undisabled.length) ctx.audit.log('core_fold', undefined, { folded, newlyOn, undisabled })
     kvSet(ctx.db, FLAG, '1')
   }
-  if (undisabled.length) rawCtx(ctx).settings.put({ disabledPlugins: disabled.filter((i) => !folded.includes(i)) })
+  if (undisabled.length) rawCtx(ctx).settings.put({ disabledPlugins: disabled.filter((i) => !folded.includes(i)) }, 'owner')
 }

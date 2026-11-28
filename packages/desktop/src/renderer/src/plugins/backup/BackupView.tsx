@@ -1,8 +1,9 @@
 import type { AppRow } from '@boathouse/protocol'
+import { SettingRow } from '../../pages/settingRow'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
-import { Banner, Field, Spinner, Switch } from '../../ui'
+import { Banner, Field, Spinner, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 
 // Client types for /api/apps/backup. Kept in one place so they are easy to align with the server plugin.
@@ -46,7 +47,7 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
   if (!snaps?.length) return null
   const restore = async (s: BackupSnapshot) => {
     setBusy(true); setMsg(null)
-    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Boathouse, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
+    try { const r = await backupApi.restore({ target, snapshot: s.id, repo: s.repo, dest, ...(pp ? { passphrase: pp } : {}) }); setMsg({ ok: true, text: `Restored to ${r.dest}. To use it: quit Tabs, then start it with BOATHOUSE_DATA_ROOT pointed at that folder.` }); setPick(null) }
     catch (e) { setMsg({ ok: false, text: errText(e) }) } finally { setBusy(false); setPp('') }
   }
   return (
@@ -55,18 +56,18 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
       <ul className="stack">{snaps.map((s) => (
         <li key={`${s.repo}/${s.id}`} className="stack">
           <span className="row gap"><span>{new Date(s.at).toLocaleString()}</span>{!s.current && <span className="badge">From another install</span>}
-            <button className="btn sm" onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }}>Restore</button></span>
+            <Button onClick={() => { setPick(pick === s.id ? null : s.id); setDest(''); setPp('') }} size="sm">Restore</Button></span>
           {pick === s.id && (
             <div className="card stack">
               <Field label="Restore into a new folder (absolute path)">
-                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Boathouse Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
+                {(id) => <input id={id} className="input mono" value={dest} placeholder="/Users/you/Tabs Restore" spellCheck={false} onChange={(e) => setDest(e.target.value)} />}
               </Field>
               {(mode === 'passphrase' || !s.current) && (
                 <Field label="Passphrase (optional)">{(id) => <input id={id} type="password" className="input" autoComplete="off" value={pp} onChange={(e) => setPp(e.target.value)} />}</Field>
               )}
               <span className="row gap">
-                <button className="btn sm" onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})}>Choose folder</button>
-                <button className="btn primary sm" disabled={busy || !dest.startsWith('/')} aria-busy={busy} onClick={() => void restore(s)}>Restore here</button>
+                <Button onClick={() => void window.desktop.pickFolder().then((p) => { if (p) setDest(p) }).catch(() => {})} size="sm">Choose folder</Button>
+                <Button disabled={busy || !dest.startsWith('/')} loading={busy} onClick={() => void restore(s)} variant="primary" size="sm">Restore here</Button>
               </span>
               <span className="hint desc">The folder must be new or empty. Your live data is never overwritten.</span>
             </div>
@@ -111,26 +112,26 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
 
   return (
     <Sec title="Backups" setting={setting}>
-      <p className="hint desc">Encrypted, versioned copies of your Boathouse data (chats, memory, vault, files). Off by default.</p>
+      <p className="hint desc">Encrypted, versioned copies of your Tabs data (chats, memory, vault, files). Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      <div className="stack">
-        <Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} />
-        <Field label="Encryption key">
+      <div className="stack gap-3">
+        <SettingRow label="Back up my data"><Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
+        <Field label="Protect backups with">
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
             <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
         </Field>
-        {!pw && <Banner kind="warn">Keychain-mode backups are encrypted with a key stored in this Mac's keychain, so they cannot be opened if this Mac dies or is lost. Passphrase mode is recommended.</Banner>}
+        {!pw && <Banner kind="warn">With the keychain, you can't open these backups if this Mac is lost, so a passphrase is safer.</Banner>}
         {pw && (
           <>
             <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
             <Field label="Confirm passphrase" error={confirm && pass !== confirm ? 'Does not match' : undefined}>{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />}</Field>
-            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Boathouse does not store it.</p>
+            <p className="hint">Keep this passphrase safe. Without it, a restore on a new Mac cannot open the backup. Tabs does not store it.</p>
           </>
         )}
         <Field label="How often">
           {(id) => <select id={id} className="select" value={cfg.intervalHours} onChange={(e) => set({ intervalHours: Number(e.target.value) })}>{INTERVALS.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select>}
         </Field>
-        <Field label="Snapshots to keep">
+        <Field label="Backups to keep">
           {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
         </Field>
         <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
@@ -143,9 +144,9 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
             <option value="">None</option>{st.cloudFolders.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
         </Field>
         <span className="row gap">
-          <button className="btn primary" disabled={busy || !passOk} aria-busy={busy} onClick={() => void save()}>Save</button>
-          <button className="btn" disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</button>
-          <button className="btn" disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</button>
+          <Button disabled={busy || !passOk} loading={busy} onClick={() => void save()} variant="primary">Save</Button>
+          <Button disabled={busy || st.running || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.run(); setSt({ ...st, lastRuns: r.lastRuns }); setTick((t) => t + 1); return 'Backup finished.' })}>Back up now</Button>
+          <Button disabled={busy || !st.config.enabled} onClick={() => void act(async () => { const r = await backupApi.verify(); await load(); if (!r.ok) throw new Error(r.message); return r.message })}>Verify</Button>
         </span>
         {note && <span className="badge ok" role="status">{note}</span>}
       </div>

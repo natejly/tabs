@@ -20,3 +20,8 @@ test('ChatIdentity follows the active Bot', () => {
   assert.match(html, /Bea/)
   assert.doesNotMatch(html, /Ada/)
 })
+
+test('ChatIdentity has no status sub-text under the name', () => {
+  const html = render(agent('a', 'Ada'))
+  assert.doesNotMatch(html, /chat-id-call|ready when you are/)
+})

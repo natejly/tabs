@@ -3,8 +3,8 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import type { BillingSource, Effort, Initiator, PayReason, Settings } from '@boathouse/protocol'
-import { PlanStop } from './plugins/chatgpt/pay.js'
+import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, attendedOnlyModel, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
+import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
 import { ProviderError, StreamStall, TtftTimeout } from './providers/wire.js'
@@ -27,7 +27,7 @@ export interface TurnRequest {
   agentId?: string
   /** Chat (session) the call belongs to, for the usage ledger. */
   sessionId?: string
-  source?: Initiator | 'prewarm' | 'triage' | 'voice' | 'meetings'
+  source?: Initiator | 'prewarm' | 'triage' | 'meetings'
   /** Subagent model call (loop log only). */
   child?: boolean
   /** L6: `none` on the last allowed round so the model must answer in text. */
@@ -135,14 +135,21 @@ export function forAnthropic(msgs: Msg[]): Msg[] {
   })
 }
 
+/** Thinking blocks removed from a history, for the retry after a 400 says the history changed under them. */
+export function withoutThinking(msgs: Msg[]): Msg[] {
+  return forAnthropic(msgs.map((m) => (typeof m.content === 'string' ? m : { ...m, content: (m.content as { type: string }[]).filter((b) => b.type !== 'thinking' && b.type !== 'redacted_thinking') } as unknown as Msg)))
+}
+
 export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env'
 /** Owner-fixable setup problem (missing key): describeApiError shows the real text with code `config`. */
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
 export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|grammar compilation/
 export class ConfigError extends Error {}
+/** A subscription-only model (Claude plan, OpenCode) was asked to run background work. The UI keys off this code, not the words; it offers the API-key models to use instead. */
+export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UNATTENDED_MODEL }
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
-/** Boathouse is stopped: describeApiError shows the real text with code `halted`. */
+/** Tabs is stopped: describeApiError shows the real text with code `halted`. */
 export class HaltedError extends Error {}
 
 /** No stream event for this long = a dead connection; abort so the transient retry / error path runs. */
@@ -165,12 +172,16 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
   let contextEditOn = true
   let searchOn = true
   let strictOn = true
+  // Sessions whose history was edited after a thinking block was signed (image pruning etc.): the API 400s on replay, so their thinking stays out from then on.
+  const noThinking = new Set<string>()
+  const msgsFor = (req: TurnRequest, strip: boolean) => (strip || (req.sessionId && noThinking.has(req.sessionId)) ? withoutThinking(req.messages) : forAnthropic(req.messages))
   const toolsFor = (tools: ToolParam[]) => {
     const t = searchOn ? tools : withoutToolSearch(tools)
     return strictOn ? t : withoutStrict(t)
   }
 
   async function stream(req: TurnRequest, h: StreamHandlers): Promise<BetaMessage> {
+    let strip = false
     for (;;) {
       const useEdit = contextEditOn && req.contextEditing !== false
       const useCompact = compactOn && req.compaction === true
@@ -192,7 +203,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
             output_config: { effort: req.effort },
             cache_control: { type: 'ephemeral' },
             system: req.system,
-            messages: forAnthropic(req.messages),
+            messages: msgsFor(req, strip),
             tools: toolsFor(req.tools),
             ...(req.toolChoice === 'none' ? { tool_choice: { type: 'none' as const } } : {}),
             ...(betas.length ? { betas } : {}),
@@ -226,6 +237,13 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         if (stalled && !req.signal?.aborted) throw new StreamStall(stallMs())
         if (e instanceof Anthropic.BadRequestError) {
           const m = e.message.toLowerCase()
+          // Documented recovery: retry once without the thinking blocks, and keep them out for the session.
+          if (!strip && /bound to a different conversation/.test(m)) {
+            strip = true
+            if (req.sessionId) noThinking.add(req.sessionId)
+            log.warn('claude', '[claude] history changed under replayed thinking (400); retrying without thinking blocks')
+            continue
+          }
           if (fallbackOn && /fallback/.test(m)) {
             fallbackOn = false
             log.warn('claude', '[claude] server-side fallback beta rejected (400); continuing without it')
@@ -287,7 +305,7 @@ export function createClaude(apiKey: string | undefined): ClaudeClient {
         thinking: { type: 'adaptive', display: req.thinkingDisplay ?? 'summarized' },
         output_config: { effort: req.effort },
         system,
-        messages: forAnthropic(req.messages),
+        messages: msgsFor(req, false),
         tools: toolsFor(req.tools),
         ...(betas.length ? { betas } : {}),
       },
@@ -310,11 +328,19 @@ export interface Guards {
 }
 
 /** Calls that are background or cosmetic: a different model answering them would cost more than the line is worth. */
-const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-router', 'triage'])
+const NO_FALLBACK_SOURCES = new Set(['activity', 'botid', 'crew-floor', 'crew-novelty', 'triage', 'thread-title'])
 /** A failure the fallback model may answer: what retries already treat as transient, plus a rate limit that outlasted its backoff. Never auth, config, quota, refusal or invalid-request errors. */
 function fallbackWorthy(e: unknown): boolean {
   if (OUT_OF_QUOTA.test(`${(e as any)?.code ?? ''} ${bodyType(e) ?? ''} ${(e as any)?.message ?? ''}`)) return false
   return isTransient(e) || isProviderRateLimit(e) || (e instanceof Anthropic.APIError && e.status === 429)
+}
+/** The Claude plan ran out under a turn nobody is watching: the one case a PlanStop may be answered by another model (attended chats stop and tell the owner). */
+const planLimitInBackground = (e: unknown, model: string, source: string): boolean => e instanceof PlanStop && e.code === 'plan_limit' && model.startsWith('claude-cli:') && !['user', 'task', 'triage'].includes(source)
+const onPlan = (m: string | undefined): boolean => !!m?.startsWith('claude-cli:')
+/** The owner's Background model, else their fallback model; never a plan model (the plan just ran out), so a plan Background model goes straight to the fallback model. */
+const backgroundFallback = (s: Settings): string | undefined => {
+  const pick = s.reviewerModel !== REVIEWER_MODEL && !attendedOnlyModel(s.reviewerModel) && !onPlan(s.reviewerModel) ? s.reviewerModel : s.fallbackModel
+  return onPlan(pick) ? undefined : pick
 }
 /** The fallback model for a failed request, or undefined when it should not be used: none set, same model, or it cannot do what the request needs (tools, images, PDFs, size). */
 function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefined {
@@ -331,10 +357,10 @@ function fallbackFor(fb: string | undefined, req: TurnRequest): string | undefin
 /** H1 + H7: every model call goes through here. Refuses when halted or over a daily cap, records usage after. */
 export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
   const before = (agentId: string | undefined, source: string, model?: string): void => {
-    if (g.settings().halted) throw new HaltedError('Boathouse is stopped. Resume in Settings.')
+    if (g.settings().halted) throw new HaltedError('Tabs is stopped. Resume in Settings.')
     const over = g.usage.check(agentId, { source, model })
     if (!over) return
-    if (source === 'activity' || source === 'botid' || source === 'crew-router') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
+    if (source === 'activity' || source === 'botid' || source === 'crew-floor' || source === 'crew-novelty' || source === 'thread-title') throw new BudgetError(over.message) // a cosmetic line (activity, role label) or a crew router pick (no pick = the thread ends) never pauses a Bot or raises a budget alert
     g.audit('budget_refusal', agentId, { source, message: over.message, scope: over.scope, key: over.key })
     if (over.scope === 'total' || over.scope === 'bot') {
       g.usage.pause(over.scope === 'total' ? '' : agentId!)
@@ -390,7 +416,9 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
           if (delayMs === null) {
             if (!req.signal?.aborted && (e as Error)?.name !== 'AbortError') g.trace?.({ type: 'model_error', terminal: true, attempts: attempt, provider: d.provider, status: d.status, code: d.code, streamed: ttftMs !== undefined, model: req.model, agentId: req.agentId, source })
             // One more try on the owner's fallback model: transient failures only, before any output, never after a Stop. The fallback call never falls back again (it goes straight to the client).
-            const fb = req.signal?.aborted || (e as Error)?.name === 'AbortError' || ttftMs !== undefined || NO_FALLBACK_SOURCES.has(source) || !fallbackWorthy(e) ? undefined : fallbackFor(g.settings().fallbackModel, req)
+            const fb = req.signal?.aborted || (e as Error)?.name === 'AbortError' || ttftMs !== undefined || NO_FALLBACK_SOURCES.has(source) ? undefined
+              : planLimitInBackground(e, req.model, source) ? fallbackFor(backgroundFallback(g.settings()), req)
+              : !fallbackWorthy(e) ? undefined : fallbackFor(g.settings().fallbackModel, req)
             if (fb) {
               const fbReq: TurnRequest = { ...req, model: fb, paid: undefined }
               known = undefined
@@ -574,6 +602,7 @@ export function describeApiError(e: unknown): { message: string; code?: string }
     return { message: `${e.status ? `Model error (${e.status})` : 'Anthropic error'}${m ? `: ${m}` : ''}`, code: 'api_error' }
   }
   if (e instanceof TtftTimeout) return { message: `The model didn't start answering within ${e.capMs >= 60_000 ? `${+(e.capMs / 60_000).toFixed(1)} minutes` : `${Math.round(e.capMs / 1000)}s`}`, code: 'timeout' }
+  if (e instanceof NeedsUnattendedModel) return { message: e.message, code: e.code }
   if (e instanceof ConfigError) return { message: e.message, code: 'config' }
   if (e instanceof BudgetError) return { message: e.message, code: 'budget' }
   if (e instanceof HaltedError) return { message: e.message, code: 'halted' }
@@ -595,5 +624,6 @@ export function describeApiError(e: unknown): { message: string; code?: string }
 /** A 400 that blames an image block in the history (too large, bad dimensions, undecodable). */
 export function isImageError(e: unknown): boolean {
   const x = e as { status?: number; message?: string }
+  if (e instanceof PlanImageRejected) return true
   return x?.status === 400 && /image\.source|image dimensions|image exceeds|could not process image/i.test(x.message ?? '')
 }

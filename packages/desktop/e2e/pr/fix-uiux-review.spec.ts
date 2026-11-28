@@ -12,45 +12,31 @@ const call = async (env: Env, method: string, path: string, body?: unknown, retr
 async function openMemory(page: any, env: Env, text: string) {
   const agents = (await call(env, 'GET', '/api/agents')) as { id: string; name: string }[]
   await call(env, 'POST', '/api/memories', { agentId: agents.find((a) => a.name === 'Bot 01')!.id, text })
-  await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Memory')
-  await page.locator('.settings-page').getByLabel('Bot', { exact: true }).selectOption({ label: 'Bot 01' })
+  // per-Bot memory is the Memory tab of the Bot editor now
+  await page.locator(`.rail-bot[data-id="${agents.find((a) => a.name === 'Bot 01')!.id}"]`).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
+  await page.getByRole('tab', { name: 'Memory', exact: true }).click()
   await expect(page.getByText(text)).toBeVisible()
 }
 
-test('delete memory: styled dialog, Cancel keeps, Esc keeps, Delete removes', async ({ page, env }) => {
+test('delete memory: removes at once and Undo puts it back', async ({ page, env }) => {
   await openMemory(page, env, 'likes tea')
-  const del = page.getByRole('button', { name: 'Delete likes tea' })
-  const dlg = page.getByRole('dialog')
-
-  await del.click()
-  await expect(dlg).toBeVisible()
-  await dlg.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dlg).toHaveCount(0)
+  await page.getByRole('button', { name: 'Delete likes tea' }).click()
+  await expect(page.getByText('likes tea')).toHaveCount(0)
+  await page.locator('[data-sileo-button]', { hasText: 'Undo' }).last().dispatchEvent('click') // the Bot editor's scrim sits over the toast, so a real click would hit it
   await expect(page.getByText('likes tea')).toBeVisible()
-
-  await del.click()
-  await expect(dlg).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(dlg).toHaveCount(0)
-  await expect(page.getByText('likes tea')).toBeVisible()
-
-  await del.click()
-  await expect(dlg.getByRole('button', { name: 'Delete', exact: true })).toBeFocused()
-  await dlg.getByRole('button', { name: 'Delete', exact: true }).click()
+  await page.getByRole('button', { name: 'Delete likes tea' }).click()
   await expect(page.getByText('likes tea')).toHaveCount(0)
 })
 
 test('Usage: no Budget section, Limits present, hard-stop switch autosaves', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await page.getByRole('switch', { name: 'Dev mode' }).click()
-  await openSettingsPage(page, 'Usage') // a section of Bots & Models; the caps are its Spending caps
+  await openSettingsPage(page, 'Models') // the caps are in its Spending section
   const s = page.locator('.settings-page')
-  await expect(s.getByRole('heading', { name: 'Spending caps' })).toBeVisible()
+  await expect(s.getByRole('heading', { name: 'Spending' })).toBeVisible()
   await expect(s.getByRole('heading', { name: 'Budget', exact: true })).toHaveCount(0)
 
   const before = ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop as boolean
-  await s.getByRole('switch', { name: 'Stop calls at the limit' }).click()
+  await s.getByRole('switch', { name: 'Stop at the limit' }).click()
   await expect.poll(async () => ((await call(env, 'GET', '/api/settings')) as any).budget.hardStop).toBe(!before)
 })

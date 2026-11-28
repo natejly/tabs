@@ -1,4 +1,4 @@
-import type { UploadKind } from '@boathouse/protocol'
+import { libraryUploadError, type UploadKind } from '@boathouse/protocol'
 import type { Context, Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { assertRoom, discardStaged, readBlob, type Staged } from '../../uploads/blobs.js'
@@ -6,8 +6,9 @@ import { readUpload } from '../../uploads/multipart.js'
 import { byExt, cleanName } from '../../uploads/detect.js'
 import { docxView, grid, slides } from '../../uploads/extract.js'
 import { HttpError } from '../../util.js'
-import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize } from './attach.js'
+import { addAttachment, attachments, prepareStaged, serial, sweep, unmaterialize, webOf } from './attach.js'
 import { diskFiles } from './disk.js'
+import { isBotReadable, storeLibraryUpload } from './libupload.js'
 import { createFile, fileMeta, files, uploadFile } from './tools.js'
 
 /** `prepare` already stored the blob; when the row is then refused (file cap, image attachment) the blob must not linger. */
@@ -36,7 +37,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
       const ownerKind = crewOk && (b.ownerKind === 'crew' || b.ownerKind === 'section') ? ('crew' as const) : undefined
       if (ownerKind ? !ctx.store('crews').get(agentId) : !ctx.agents.get(agentId)) throw new HttpError(404, ownerKind ? 'No such crew' : 'No such Bot')
       if (!u.file) throw new HttpError(400, 'No file in the upload')
-      return { agentId, ownerKind, folder: b.folder?.trim() ? b.folder : undefined, name: u.file.name, staged: u.file.staged }
+      // `source` only ever marks content as untrusted (it makes a turn stricter, never looser), so the one label a client may set is the web tools' own.
+      return { agentId, ownerKind, folder: b.folder?.trim() ? b.folder : undefined, name: u.file.name, staged: u.file.staged, source: b.source === 'web' ? 'web' : undefined, web: b.source === 'web' ? webOf(b) : undefined }
     } catch (e) { if (staged) discardStaged(staged); throw e }
   }
   const file = (id: string) => files(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such file') })()
@@ -58,7 +60,12 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
 
   app.post('/api/files/upload', async (c) => {
     const { agentId, ownerKind, folder, name, staged } = await form(c, true)
-    try { return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) }))) } finally { discardStaged(staged) }
+    try {
+      const big = libraryUploadError('x.txt', staged.size) // the size cap applies to every type
+      if (big) throw new HttpError(400, big)
+      if (!isBotReadable(name)) return c.json(fileMeta(await serial(() => storeLibraryUpload(ctx, agentId, name, staged, ownerKind, folder).catch((e) => { sweep(ctx); throw e }))))
+      return c.json(fileMeta(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => uploadFile(ctx, agentId, p, ownerKind, folder ? { folder } : {})) })))
+    } finally { discardStaged(staged) }
   })
   app.get('/api/files/:id/blob', (c) => {
     const f = file(c.req.param('id'))
@@ -76,8 +83,8 @@ export function uploadRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/files/:id/docx', async (c) => { const f = file(c.req.param('id')); return c.json(await office(f.kind, 'docx', f, docxView)) })
 
   app.post('/api/attachments', async (c) => {
-    const { agentId, name, staged } = await form(c)
-    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p)) })) } finally { discardStaged(staged) }
+    const { agentId, name, staged, source, web } = await form(c)
+    try { return c.json(await serial(async () => { const p = await prepareStaged(ctx, agentId, name, staged); return guard(ctx, () => addAttachment(ctx, agentId, p, source ? { source, ...(web ? { web } : {}) } : {})) })) } finally { discardStaged(staged) }
   })
   app.get('/api/attachments/:id', (c) => c.json(att(c.req.param('id'))))
   app.delete('/api/attachments/:id', (c) => {

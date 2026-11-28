@@ -123,3 +123,56 @@ test('reply_to tool: the rest of the turn replies to the chosen message', async 
     assert.ok(reply.kind === 'assistant_text' && reply.replyTo === 'old')
   } finally { s.cleanup() }
 })
+
+test('react tool: an emoji-only text beside the reaction leaves no bubble; real text stays', async () => {
+  const shown = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim()).map((e) => (e.body as { text: string }).text)
+  // "👍" before the call (same message) and "👍" after it (next round)
+  const a = mk([[text('👍'), toolUse('r1', 'react', { emoji: '👍' })], [text('👍')]])
+  try {
+    await a.ctx.loop.sendPrompt({ agentId: a.main.id, messageId: 'm1', text: 'sounds good thanks' })
+    await a.ctx.loop.idle(a.main.id)
+    assert.deepEqual(a.reactions('m1')!.map((r) => r.emoji), ['👍'])
+    assert.deepEqual(shown(a), [])
+  } finally { a.cleanup() }
+  const b = mk([[toolUse('r1', 'react', { emoji: '👍' })], [text("Done, I've sent it.")]])
+  try {
+    await b.ctx.loop.sendPrompt({ agentId: b.main.id, messageId: 'm1', text: 'send it' })
+    await b.ctx.loop.idle(b.main.id)
+    assert.deepEqual(shown(b), ["Done, I've sent it."])
+  } finally { b.cleanup() }
+})
+
+test('hardening: react then a failing second round leaves one reaction and no reply; a later turn\'s own emoji reply is not swallowed', async () => {
+  const shown = (s: ReturnType<typeof mk>) => s.ctx.tx.page(s.main.id).filter((e) => e.body.kind === 'assistant_text' && e.body.text.trim()).map((e) => (e.body as { text: string }).text)
+  const boom = (): Block[] => { throw new Error('provider fell over') }
+  const s = mk([[toolUse('r1', 'react', { emoji: '👍' })], boom, [text('🎉')]])
+  try {
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'thanks!' })
+    await s.ctx.loop.idle(s.main.id)
+    assert.deepEqual(s.reactions('m1')!.map((r) => [r.emoji, r.by]), [['👍', 'bot']])
+    assert.deepEqual(shown(s), [])
+    // m2 has no bot reaction: its emoji-only answer is the answer
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm2', text: 'big news: we shipped' })
+    await s.ctx.loop.idle(s.main.id)
+    assert.deepEqual(shown(s), ['🎉'])
+    assert.equal(s.reactions('m1')!.length, 1)
+  } finally { s.cleanup() }
+})
+
+test('hardening: a chosen model whose provider is gone ends the turn with a readable notice, and the next turn on another model works', async () => {
+  const { ConfigError } = await import('./claude.js')
+  const s = mk([() => { throw new ConfigError('The model provider "ghost" isn\'t set up. Add it in Settings → Models, or pick another model.') }, [text('Back on a working model.')]])
+  try {
+    s.ctx.agents.update(s.main.id, { model: 'ghost:gone-model' })
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm1', text: 'hello' })
+    await s.ctx.loop.idle(s.main.id)
+    const body = s.ctx.tx.page(s.main.id).map((e) => e.body)
+    assert.ok(body.some((b) => JSON.stringify(b).includes("isn't set up")), 'the owner is told, in the provider\'s own words')
+    assert.equal(s.ctx.agents.get(s.main.id)!.status, 'idle')
+    s.ctx.agents.update(s.main.id, { model: 'anthropic:claude-sonnet-5-5' })
+    await s.ctx.loop.sendPrompt({ agentId: s.main.id, messageId: 'm2', text: 'again' })
+    await s.ctx.loop.idle(s.main.id)
+    assert.ok(body.length < s.ctx.tx.page(s.main.id).length)
+    assert.ok(s.ctx.tx.page(s.main.id).some((e) => e.body.kind === 'assistant_text' && e.body.text === 'Back on a working model.'))
+  } finally { s.cleanup() }
+})

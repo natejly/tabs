@@ -1,0 +1,210 @@
+import { type CodeAttachmentRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { visible } from './clean'
+
+/** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
+
+export type Approval = Extract<EntryBody, { kind: 'approval' }>
+
+/** The stored phase, else one derived from the process state (a record from before `phase` existed). */
+export function phaseOf(s: Pick<CodeSession, 'phase' | 'state' | 'live' | 'files'>): CodePhase {
+  if (s.phase) return s.phase
+  if (s.state === 'waiting') return 'needs_you'
+  if (s.state === 'failed') return 'failed'
+  if (s.state === 'stopped') return 'stopped'
+  if (s.state === 'queued' || s.state === 'running' || s.live) return 'running'
+  return s.files.length ? 'ready' : 'no_changes'
+}
+
+/** Only the generic ACP engine cannot force an agent to ask (docs/t3-parity.md); the others enforce Ask first themselves. Mirrors the server's `enforcesAsk` capability. */
+export const enforcesAsk = (s: Pick<CodeSession, 'engine'>): boolean => s.engine !== 'acp'
+
+/** A session is needs-you when it waits on an approval, a question or a post-restart resume. */
+export const needsYou = (s: Pick<CodeSession, 'waiting' | 'state'>): boolean => s.state === 'waiting' && !!s.waiting
+
+const EDIT_TOOLS = /^(Edit|Write|MultiEdit|NotebookEdit|apply_patch|edit|write|patch)$/i
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+
+/** The shell command of a tool call (Bash, or an engine's equivalent). */
+export function commandOf(name: string, input: unknown): string | undefined {
+  const i = obj(input)
+  const c = i.command ?? i.cmd
+  if (Array.isArray(c)) return c.map(String).join(' ')
+  return /^(bash|shell|exec|command)/i.test(name) || typeof c === 'string' ? str(c) : undefined
+}
+/** The file a write-type tool call edits, relative or absolute as the engine gave it. */
+export function editedFile(name: string, input: unknown): string | undefined {
+  if (!EDIT_TOOLS.test(name)) return undefined
+  const i = obj(input)
+  return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
+}
+
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string }
+/** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
+export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
+export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
+export type Row =
+  | { kind: 'text'; seq: number; text: string }
+  | ToolRow
+  | PlanRow
+  | ThoughtRow
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string }
+  | { kind: 'typed'; seq: number; text: string }
+  | { kind: 'imported'; seq: number; text: string }
+  | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
+  | { kind: 'note'; seq: number; text: string }
+  | { kind: 'turn'; seq: number; text: string; failed?: boolean }
+
+const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
+const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
+
+/** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
+export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
+  const rows: Row[] = []
+  const byId = new Map<string, ToolRow>()
+  const plans = new Map<string, PlanRow>()
+  let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
+  let busy = false // the session's last logged state is a turn in flight
+  const held: Extract<Row, { kind: 'owner' }>[] = [] // queued messages not yet started: one starts each time a turn ends
+  let seenStatus = false
+  let started = false // a turn end just released the head of `held`; the idle -> running flip that follows is that turn, not another message
+  for (const e of events) {
+    switch (e.kind) {
+      case 'text': {
+        rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
+        break
+      }
+      case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break
+      case 'tool_use': {
+        if (e.name === 'ExitPlanMode') {
+          const row: PlanRow = { kind: 'plan', seq: e.seq, id: e.id, text: str(obj(e.input).plan) ?? '', status: 'pending' }
+          plans.set(e.id, row); rows.push(row)
+          break
+        }
+        if (e.name === 'TodoWrite') { // the checklist above the composer shows it; ACP's first one per turn is also its plan
+          const todos = todosFrom(e.input)
+          if (o.engine === 'acp' && !e.agent && !shown && todos.length) { shown = true; rows.push({ kind: 'plan', seq: e.seq, id: e.id, text: todos.map((t) => `- [${t.status === 'completed' ? 'x' : ' '}] ${t.content}`).join('\n'), status: 'shown' }) }
+          break
+        }
+        const command = commandOf(e.name, e.input)
+        const file = editedFile(e.name, e.input)
+        const t = target(obj(e.input))
+        const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(e.input).subagent_type) : undefined
+        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input: e.input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }
+        byId.set(e.id, row)
+        rows.push(row)
+        break
+      }
+      case 'tool_result': {
+        const p = plans.get(e.toolUseId)
+        if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
+        const r = byId.get(e.toolUseId)
+        if (r) { r.status = e.isError ? 'error' : 'ok'; r.endSeq = e.seq; if (e.tail) r.tail = e.tail; if (e.cut !== undefined) r.cut = e.cut; if (e.partial) r.partial = true }
+        break
+      }
+      case 'note': {
+        // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
+        const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
+        if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here
+        else if (e.from === 'owner' && m) {
+          const steer = !m[1] && !e.first && busy
+          const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
+          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(cut ? { cut: short(cut.summary, 60) } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          if (row.queued) held.push(row)
+          rows.push(row)
+        }
+        else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
+        else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
+        else rows.push({ kind: 'note', seq: e.seq, text: e.text })
+        break
+      }
+      case 'result': {
+        shown = false
+        const h = e.steered ? undefined : held.shift(); if (h) { h.queued = false; started = true } // the turn it waited behind ended, so it has started (a steer's cut-short turn did not end the queue)
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : e.steered ? 'Cut short' : '', ...(e.failed ? { failed: true } : {}) }
+        const prev = rows.at(-1)
+        if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
+        rows.push(row)
+        break
+      }
+      case 'status': {
+        const was = busy; seenStatus = true
+        busy = e.state === 'running' || e.state === 'waiting' || e.state === 'queued'
+        // A message sent while idle (or starting) is the turn that now runs: it never waited behind a turn, so no `result` will release it.
+        if (busy && !was && e.state !== 'queued') { if (started) started = false; else { const h = held.shift(); if (h) h.queued = false } }
+        break
+      }
+    }
+  }
+  if (seenStatus && !busy) for (const h of held) h.queued = false // nothing stays queued once the session is not running: the next turn took it
+  // A plan an engine did not wait on is answered once the owner has written after it.
+  rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
+  return rows
+}
+
+/** One checklist item, in Claude's TodoWrite shape (Codex and ACP plans are mapped to it by the server). */
+export type Todo = { content: string; status: 'pending' | 'in_progress' | 'completed'; activeForm?: string }
+export function todosFrom(input: unknown): Todo[] {
+  const a = obj(input).todos
+  if (!Array.isArray(a)) return []
+  return a.slice(0, 50).flatMap((t): Todo[] => {
+    const x = obj(t)
+    const content = str(x.content)
+    return content ? [{ content, status: x.status === 'in_progress' || x.status === 'completed' ? x.status : 'pending', ...(str(x.activeForm) ? { activeForm: str(x.activeForm)! } : {}) }] : []
+  })
+}
+/** The live checklist: the session's own latest TodoWrite (a subagent's list is its own). */
+export function todosOf(events: CodeEvent[]): Todo[] {
+  for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'TodoWrite' && !e.agent) return todosFrom(e.input) }
+  return []
+}
+/** "2 of 5 done" plus the item in progress, for the checklist's collapsed line. */
+export function todoSummary(todos: Todo[]): { done: number; total: number; current?: string } {
+  const cur = todos.find((t) => t.status === 'in_progress')
+  return { done: todos.filter((t) => t.status === 'completed').length, total: todos.length, ...(cur ? { current: cur.activeForm ?? cur.content } : {}) }
+}
+
+/** The text of the latest plan an engine proposed (Claude's ExitPlanMode, Codex's plan item). */
+export function lastPlanText(events: CodeEvent[]): string | undefined {
+  for (let i = events.length - 1; i >= 0; i--) { const e = events[i]!; if (e.kind === 'tool_use' && e.name === 'ExitPlanMode') return str(obj(e.input).plan) }
+  return undefined
+}
+
+/** The rows the transcript draws: a pending plan row is hidden only while the session waits on that very plan (the ask at the foot of the tab shows it); one nobody waits on stays, as not answered. `waitingPlan` = the waiting call's id, or '*' when the id is unknown (the latest plan). */
+export function drawable(rows: Row[], waitingPlan: string | undefined): Row[] {
+  const last = rows.findLast((r): r is PlanRow => r.kind === 'plan')?.id
+  return rows.filter((r) => !(r.kind === 'plan' && r.status === 'pending' && waitingPlan !== undefined && (waitingPlan === '*' ? r.id === last : r.id === waitingPlan)))
+}
+
+/** The plan of the ExitPlanMode call `toolUseId` (the one the session waits on), not the newest: a later call must not stand in for it. */
+export function planTextFor(events: CodeEvent[], toolUseId: string | undefined): string | undefined {
+  if (!toolUseId) return undefined
+  const e = events.find((x) => x.kind === 'tool_use' && x.name === 'ExitPlanMode' && x.id === toolUseId)
+  return e && e.kind === 'tool_use' ? str(obj(e.input).plan) : undefined
+}
+
+/** The plan the session waits on (a Claude ExitPlanMode ask): its approval id, so an answer names the ask it saw. */
+export const planAskId = (s: Pick<CodeSession, 'waiting'>): string | undefined => (s.waiting?.kind === 'approval' && s.waiting.toolName === 'ExitPlanMode' ? s.waiting.approvalId : undefined)
+
+/** Queue count after new events: one queued message is consumed per finished turn; nothing stays queued once the run is not live. */
+export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boolean }): number => (ev.live ? Math.max(0, queued - ev.turnsEnded) : 0)
+
+/** The gate's own approval entry, as the tab's card shows it: the command or change is the card's inline preview (above the Details that hold the worker-written intent), bidi marks are visible. Nothing here comes from the shorter wait record. */
+export function approvalView(a: Approval): Approval {
+  // The raw command is the card's preview. The server's derived lines (where it runs, `Steps:`) are shown apart from it, under Details.
+  const command = visible(a.command ?? a.detail ?? '').trim()
+  const derived = a.command !== undefined ? visible(a.detail ?? '').trim() : ''
+  const summary = visible(a.summary)
+  const presentation = a.presentation ?? { title: visible(a.title), summary, ...(command || derived ? { fields: [...(command ? [{ label: /(^|\.)Bash$/.test(a.toolName ?? '') ? 'Command' : 'Change', value: command }] : []), ...(derived ? [{ label: 'Details', value: derived }] : [])] } : {}) }
+  return { ...a, title: visible(a.title), summary, ...(a.intent ? { intent: visible(a.intent) } : {}), detail: a.presentation ? a.detail : '', presentation } as Approval
+}
+
+/** A run of consecutive tool rows, for the collapsible "Ran 3 commands, edited 2 files" header. */
+export function summarize(tools: ToolRow[]): string {
+  const cmds = tools.filter((t) => t.command).length
+  const edits = new Set(tools.filter((t) => t.file).map((t) => t.file)).size
+  const other = tools.length - cmds - tools.filter((t) => t.file).length
+  const n = (k: number, one: string, many = `${one}s`) => `${k} ${k === 1 ? one : many}`
+  return [cmds && `Ran ${n(cmds, 'command')}`, edits && `${cmds ? 'edited' : 'Edited'} ${n(edits, 'file')}`, other > 0 && `${cmds || edits ? 'used' : 'Used'} ${n(other, 'other tool', 'other tools')}`].filter(Boolean).join(', ')
+}

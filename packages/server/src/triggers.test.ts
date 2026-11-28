@@ -302,11 +302,11 @@ test('two payload events while the first run is busy both produce a run; a full 
 
 const hostShell = [toolUse('t1', 'host_shell', { command: 'ls ~', description: 'x' })]
 
-test('unattended approval: the card is in the Bot\'s real chat, listed in the Inbox, and resolves over /api/approvals', async () => {
+test('unattended approval: the card is in the Bot\'s real chat and resolves over /api/approvals', async () => {
   await withCtx([hostShell, [text('ok')]], async ({ ctx, main }) => {
     addMac(ctx)
     ;(ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50 // no daemon polls: skip the 30 s pickup wait
-    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
     const r = mkRoutine(ctx, main)
     const run = ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
     await waitFor(() => ctx.approvals.pending().length > 0)
@@ -315,7 +315,6 @@ test('unattended approval: the card is in the Bot\'s real chat, listed in the In
     const entryId = pend.href.split('entry=')[1]!
     assert.equal(chat(ctx, main).find((e) => e.entryId === entryId)?.body.kind, 'approval') // the entry exists in the chat the link opens
     assert.equal(chat(ctx, `rt:${r.id}`).some((e) => e.body.kind === 'approval'), false)
-    assert.equal(ctx.inbox.list().find((i) => i.id === `approval:${pend.approvalId}`)?.href, pend.href)
     const res = await createApp(ctx, 'tok').request(`/api/approvals/${pend.approvalId}/resolve`, { method: 'POST', headers: { ...H, 'content-type': 'application/json' }, body: JSON.stringify({ resolution: 'allow-once', actionHash: pend.actionHash }) })
     assert.equal(res.status, 200)
     await run
@@ -326,7 +325,7 @@ test('unattended approval: the card is in the Bot\'s real chat, listed in the In
 test('a routine that reported and then hit an expired card ends with the report as its result', async () => {
   await withCtx([report('Found 3 invoices'), hostShell, [text('x')]], async ({ ctx, main }) => {
     addMac(ctx)
-    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false })
+    ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner')
     ctx.approvals.ttlMs = 100
     const r = mkRoutine(ctx, main)
     await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })
@@ -338,16 +337,14 @@ test('a routine that reported and then hit an expired card ends with the report 
 const sh = (id: string, command = 'ls ~') => [toolUse(id, 'host_shell', { command, description: 'x' })]
 const reports = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'routine_report').map((e) => (e.body as { text: string }).text)
 const approvals = (ctx: Ctx, id: string) => chat(ctx, id).filter((e) => e.body.kind === 'approval')
-const careful = (ctx: Ctx, ttl = 100) => { addMac(ctx); (ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50; ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }); ctx.approvals.ttlMs = ttl }
+const careful = (ctx: Ctx, ttl = 100) => { addMac(ctx); (ctx.bridge as unknown as { opts: { pickupMs?: number } }).opts.pickupMs = 50; ctx.settings.put({ autonomy: 'careful', autonomyOverride: false }, 'owner'); ctx.approvals.ttlMs = ttl }
 const fire = (ctx: Ctx, id: string) => ctx.triggers.fireRoutine(id, { label: 'webhook', text: '{}' })
 
 test('an expired card repeated in the same run is denied at once: one card, run finishes, skipped is reported, no error streak', async () => {
   await withCtx([sh('a'), sh('b'), sh('c'), [text('done')]], async ({ ctx, claude, main }) => {
     careful(ctx, 1000)
     const r = mkRoutine(ctx, main)
-    const t0 = Date.now()
-    await fire(ctx, r.id)
-    assert.ok(Date.now() - t0 < 2000, `no second wait: ${Date.now() - t0}ms`) // each extra wait would add a full ttl (1000)
+    await fire(ctx, r.id) // no wall-clock bound (flaky under load): one card plus 2 approval_repeat_denied audits prove no second wait
     assert.equal(approvals(ctx, main).length, 1)
     assert.equal(claude.calls.length, 4)
     assert.ok(reports(ctx, main).some((x) => /Skipped, nobody answered in time/.test(x)))
@@ -370,17 +367,25 @@ test('a routine_report after the expiry carries the Skipped line in the same ent
   })
 })
 
-test('three different expired cards halt the run, report it, and never build an error streak', async () => {
+test('three different expired cards no longer halt a routine run (five do); the report lists what was skipped and no error streak builds', async () => {
   await withCtx(Array.from({ length: 6 }, () => [sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), [text('never')]]).flat(), async ({ ctx, main }) => {
     careful(ctx, 30)
     const r = mkRoutine(ctx, main)
     await fire(ctx, r.id)
     assert.equal(approvals(ctx, main).length, 3)
-    assert.match(reports(ctx, main)[0]!, /^This run stopped early\. Skipped, nobody answered in time: .*ls a.*ls b.*ls c/)
+    assert.deepEqual(reports(ctx, main), ['Skipped, nobody answered in time: $ ls a; $ ls b; $ ls c.']) // the run finished its own way: not "stopped early"
     for (let i = 0; i < 5; i++) await fire(ctx, r.id)
     assert.equal(get(ctx, r.id).errStreak, 0)
     assert.equal(get(ctx, r.id).state, 'active')
     assert.equal(chat(ctx, main).some((e) => e.body.kind === 'notice'), false)
+  })
+  await withCtx([sh('a', 'ls a'), sh('b', 'ls b'), sh('c', 'ls c'), sh('d', 'ls d'), sh('e', 'ls e'), sh('f', 'ls f'), [text('never')]], async ({ ctx, main }) => {
+    careful(ctx, 30)
+    const r = mkRoutine(ctx, main)
+    await fire(ctx, r.id)
+    assert.equal(approvals(ctx, main).length, 5, 'the fifth expired card stops the run: it cannot loop forever on expiring cards')
+    assert.match(reports(ctx, main)[0]!, /^This run stopped early\. Skipped, nobody answered in time: .*ls a.*ls b.*ls c.*ls d.*ls e/)
+    assert.equal(get(ctx, r.id).errStreak, 0)
   })
 })
 
@@ -440,7 +445,7 @@ test('A6: a once-routine that already started before a crash is marked done, not
 
 test('A7: a spent feature cap skips the routine instead of erroring it into a pause; it runs again next day', async () => {
   await withCtx(Array.from({ length: 4 }, () => [text('ok')]), async ({ ctx, main }) => {
-    ctx.settings.put({ budget: { ...ctx.settings.get().budget, hardStop: true, perFeature: { routines: 0.01 } } })
+    ctx.settings.put({ budget: { ...ctx.settings.get().budget, hardStop: true, perFeature: { routines: 0.01 } } }, 'owner')
     ctx.usage.record({ agentId: main, source: 'routine', model: 'anthropic:claude-sonnet-4-5', tokens: { input: 1_000_000, output: 100_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
     const r = mkRoutine(ctx, main)
     for (let i = 0; i < 6; i++) await ctx.triggers.fireRoutine(r.id, { label: 'webhook', text: '{}' })

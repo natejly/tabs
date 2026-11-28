@@ -23,7 +23,7 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill(name)
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator(`.composer textarea[placeholder^="Message ${name}"]`) // since #828 a Main chat is already open after a reload: wait for this Bot's own composer
   await expect(box).toBeVisible()
   await page.evaluate(() => {
     const w = window as unknown as { __sawLive?: boolean }
@@ -34,9 +34,9 @@ async function ask(page: Page, env: { url: string; token: string }, id: string, 
   await box.press('Enter')
   const card = page.locator(FINAL).first().locator('xpath=ancestor::div[contains(@class,"gu-card-chat")]')
   await expect(card).toBeVisible({ timeout: 30_000 })
-  // The new artifact opens itself in the side panel (it would cover the chat at small sizes): close it so the card is what we look at.
-  const panel = page.locator('.side-panel')
-  if (await panel.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await panel.getByRole('button', { name: 'Close', exact: true }).click(); await expect(panel).toHaveCount(0) }
+  // The new artifact opens itself on the Stage (it would cover the chat at small sizes): close it so the card is what we look at.
+  const on = page.locator('.chat-stage[data-stage="on"]')
+  if (await on.waitFor({ timeout: 2500 }).then(() => true, () => false)) { await page.locator('.top-rail').getByRole('button', { name: /^Close / }).first().click(); await expect(on).toHaveCount(0) }
   return card
 }
 
@@ -88,10 +88,12 @@ for (const c of GOLDEN) {
     if (SHOWCASE.includes(c.id)) {
       if (testInfo.project.name.startsWith('large')) {
         await card.getByRole('button', { name: 'Open in panel' }).click()
-        const panel = page.locator('aside.right-pane')
+        const panel = page.locator('aside.stage')
         await expect(panel.locator('.genui')).toBeVisible()
         await expect(panel.locator('.gu-heavy')).toHaveCount(0)
         await panel.screenshot({ path: join(dir, `${c.id}-panel.png`) })
+        await page.keyboard.press('ControlOrMeta+w') // close the item: at 390px the Stage would hide the chat
+        await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
       }
       // narrow: 390px content width
       const size = win

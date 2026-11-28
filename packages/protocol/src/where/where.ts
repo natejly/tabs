@@ -2,7 +2,7 @@ export type Where = 'mac' | 'box'
 
 export const WHERE_LABEL: Record<Where, string> = { mac: 'Your Mac', box: "Bot's computer" }
 
-const MAC_TOOLS = /^(host_|claude_code_)|^(cursor_run|codex_run|chrome)$/
+const MAC_TOOLS = /^(host_|claude_code_|code(_status)?$)|^boathouse_browser$/
 const BOX_TOOLS = /^box_|^(computer|browser)$/
 
 /** Which machine a tool touches: the owner's Mac, the Bot's own box, or neither (memory, docs, web). */

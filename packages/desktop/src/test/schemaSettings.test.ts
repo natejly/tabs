@@ -21,7 +21,7 @@ test('each kind renders its control with the default', () => {
   const h = render({})
   assert.match(h, /role="switch"[^>]*aria-checked="false"|aria-checked="false"/)
   assert.match(h, /<select[^>]*><option value="a" selected="">Alpha<\/option>/)
-  assert.match(h, /type="number" min="1" max="9" value="3"/)
+  assert.match(h, /type="number"[^>]* min="1" max="9" step="1"[^>]* value="3"/)
   assert.match(h, /<input[^>]*value="dflt"/)
   assert.match(h, /<textarea[^>]*>nd<\/textarea>/)
 })
@@ -51,10 +51,10 @@ test('schemaPatch round-trips through the server merge', () => {
   }
 })
 
-test('the proactive calendarOverlap toggle renders on by default and saves under plugins.proactive', () => {
-  const fields: F[] = [{ key: 'calendarOverlap', kind: 'toggle', label: 'Flag overlapping calendar events', default: true }]
-  const h = renderToStaticMarkup(createElement(SchemaForm, { id: 'proactive', fields, settings: {} as never, devMode: false, save: async () => {} }))
-  assert.match(h, /Flag overlapping calendar events/)
+test('a plugin toggle renders on by default and saves under plugins.example', () => {
+  const fields: F[] = [{ key: 'exampleToggle', kind: 'toggle', label: 'Example toggle', default: true }]
+  const h = renderToStaticMarkup(createElement(SchemaForm, { id: 'example', fields, settings: {} as never, devMode: false, save: async () => {} }))
+  assert.match(h, /Example toggle/)
   assert.match(h, /aria-checked="true"/)
-  assert.deepEqual(schemaPatch('proactive', 'calendarOverlap', false), { plugins: { proactive: { calendarOverlap: false } } })
+  assert.deepEqual(schemaPatch('example', 'exampleToggle', false), { plugins: { example: { exampleToggle: false } } })
 })

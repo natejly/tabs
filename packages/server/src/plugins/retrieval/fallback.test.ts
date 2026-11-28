@@ -10,7 +10,7 @@ test('no key for the chosen embedding engine: status reports the local stand-in;
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     delete process.env.OPENAI_API_KEY
-    ctx.settings.put({ capabilities: { retrieval: 'openai' } })
+    ctx.settings.put({ capabilities: { retrieval: 'openai' } }, 'owner')
     const app = createApp(ctx, 'tok')
     const get = async () => (await (await app.request('/api/retrieval/status', { headers: { authorization: 'Bearer tok' } })).json()) as { provider: string; effective: string; fallback: boolean }
     const a = await get()
@@ -18,7 +18,7 @@ test('no key for the chosen embedding engine: status reports the local stand-in;
     storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     const b = await get()
     assert.deepEqual([b.provider, b.effective, b.fallback], ['openai', 'openai', false])
-    ctx.settings.put({ capabilities: { retrieval: 'keyword' } })
+    ctx.settings.put({ capabilities: { retrieval: 'keyword' } }, 'owner')
     assert.equal((await get()).fallback, false)
   } finally { cleanup() }
 })

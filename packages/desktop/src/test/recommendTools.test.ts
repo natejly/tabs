@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { applyToolChoices, recommendTools } from '../renderer/src/lib/recommendTools'
 
 test('recommendTools: default-on set, plus rules from the description and the template', () => {
-  assert.deepEqual(recommendTools(''), ['computer', 'mac', 'code']) // folded plugins (web, memory, files, ...) are always on, so never offered
+  assert.deepEqual(recommendTools(''), ['computer', 'mac', 'code', 'python', 'selfimprove']) // folded plugins (web, memory, files, ...) are always on, so never offered
   for (const id of ['google', 'meetings', 'imessage', 'vault']) assert.ok(!recommendTools('').includes(id), id) // outside-account access stays opt-in
   const c = recommendTools('Fix bugs in my repo and open a PR')
   for (const id of ['code', 'computer']) assert.ok(c.includes(id), id)

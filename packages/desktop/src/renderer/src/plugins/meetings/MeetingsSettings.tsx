@@ -1,13 +1,12 @@
-import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type VoiceInfo } from '@boathouse/protocol'
+import { DEFAULT_MEETING_PREFS, DEFAULT_OVERLAY_SETTINGS, type MeetingPrefs, type OverlaySettings, type OverlayShortcutKey, type TranscriptionInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
-import { api, errText, voiceInfo } from '../../api'
+import { api, errText, transcriptionInfo } from '../../api'
 import { useApp } from '../../context'
 import { audioInputs } from './lib/captureSlot'
 import { prefs } from './lib/prefs'
 import { Sec } from '../../pages/common'
 import { ShortcutField } from '../../pages/ShortcutField'
 import { Field, Switch } from '../../ui'
-import { ModelField } from '../../components/ModelSelect'
 import { TranscriberFields } from '../../components/TranscriberFields'
 
 const SWITCHES: { key: 'summary' | 'liveExpand' | 'liveAnswers' | 'diarize' | 'autoAnswer'; label: string; hint?: string }[] = [
@@ -32,8 +31,8 @@ export function MeetingsSettings() {
   const [suggest, setSuggest] = useState(prefs.suggest())
   const [devices, setDevices] = useState<{ id: string; label: string }[]>([])
   useEffect(() => { void audioInputs().then(setDevices) }, [])
-  const [info, setInfo] = useState<VoiceInfo | null>(null)
-  const refresh = useCallback(() => { voiceInfo().then(setInfo).catch(() => {}) }, [])
+  const [info, setInfo] = useState<TranscriptionInfo | null>(null)
+  const refresh = useCallback(() => { transcriptionInfo().then(setInfo).catch(() => {}) }, [])
   useEffect(refresh, [refresh])
   const [mp, setMp] = useState<MeetingPrefs>(DEFAULT_MEETING_PREFS)
   const [cls, setCls] = useState('')
@@ -66,9 +65,6 @@ export function MeetingsSettings() {
         {(id) => <select id={id} value={agent} onChange={(e) => { setAgent(e.target.value); prefs.set('meetings.defaultAgent', e.target.value) }}>{bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>}
       </Field>
       <TranscriberFields info={info} setInfo={setInfo} refresh={refresh} />
-      <Field label="Notes model" error={perr}>
-        {(id) => <ModelField id={id} value={mp.notesModel} none="Same as reviewer model" onChange={(v) => void savePrefs({ notesModel: v })} />}
-      </Field>
       {SWITCHES.map((s) => (
         <div className="field" key={s.key}>
           <div className="row gap-3">
@@ -94,14 +90,11 @@ export function MeetingsSettings() {
             <select id={id} value={mp.questionCheck} onChange={(e) => void savePrefs({ questionCheck: e.target.value as MeetingPrefs['questionCheck'] })}>
               <option value="off">Off</option>
               <option value="local">On this Mac</option>
-              <option value="openai">OpenAI (higher accuracy)</option>
+              <option value="openai">Background model (higher accuracy)</option>
             </select>
-            <span className="hint desc">{mp.questionCheck === 'openai' ? 'Sends the question line and the line before it to OpenAI. Needs an OpenAI key; without one, no check runs.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
+            <span className="hint desc">{mp.questionCheck === 'openai' ? 'Asks the Background model (Settings > Models) whether the line is a question for you.' : mp.questionCheck === 'local' ? 'Drops rhetorical questions and stray question marks, and catches indirect asks like "walk me through the plan". Nothing leaves this Mac.' + (cls ? ` ${cls}.` : '') : 'Every line that looks like a question gets an answer.'}</span>
           </>
         )}
-      </Field>
-      <Field label="Answer model">
-        {(id) => <ModelField id={id} value={mp.assistModel} none="Fastest" onChange={(v) => void savePrefs({ assistModel: v })} />}
       </Field>
       {os && SHORTCUTS.map((s, i) => (
         <Field key={s.key} label={`${s.label} shortcut`} error={i === SHORTCUTS.length - 1 ? oerr : null}>
@@ -121,7 +114,7 @@ export function MeetingsSettings() {
       )}
       <Field label="Microphone">{dev(mic, setMic, 'meetings.micDevice', 'Default microphone')}</Field>
       <Field label="System audio device">{dev(sys, setSys, 'meetings.systemDevice', 'None')}</Field>
-      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Boathouse installs nothing.</p>
+      <p className="hint desc">To hear the other side on a Mac without the audio helper, install a virtual audio device such as BlackHole or Loopback yourself, route your output through it, and pick it above. Tabs installs nothing.</p>
       <div className="field">
         <div className="row gap-3">
           <div className="grow stack">

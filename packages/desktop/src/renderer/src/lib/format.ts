@@ -25,6 +25,16 @@ export function formatRelative(ts: number, now: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(days > 300 ? { year: 'numeric' } : {}) })
 }
 
+/** Compact age for tight spots: now, 5m, 3h, Tue (within a week), else a short date. */
+export function formatShort(ts: number, now: number): string {
+  const diff = now - ts
+  if (diff < 45_000) return 'now'
+  if (diff < 3_600_000) return `${Math.max(1, Math.round(diff / 60_000))}m`
+  if (diff < DAY && startOfDay(ts) === startOfDay(now)) return `${Math.floor(diff / 3_600_000)}h`
+  const days = Math.round((startOfDay(now) - startOfDay(ts)) / DAY)
+  return new Date(ts).toLocaleDateString(undefined, days < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' })
+}
+
 export const isValidHHMM = (s: unknown): s is string =>
   typeof s === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(s)
 
@@ -60,7 +70,7 @@ export function budgetBar(spent: number, cap: number): BudgetBar {
   }
 }
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan (CLI)' }
+export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan', opencode: 'OpenCode' }
 export const FEATURE_LABELS: Record<BudgetFeature, string> = {
   chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
 }

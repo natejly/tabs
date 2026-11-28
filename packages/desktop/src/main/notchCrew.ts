@@ -1,8 +1,7 @@
 // Who is working, who needs the owner, who just finished. Pure: no electron, no clocks (callers pass `now`).
 // Never reads tool input or thread text. Phrases are plain words, never a raw tool id.
-import { stepPhrase, type AgentStatus, type NotchCrewMember, type NotchCrewState, type TaskKind, type TaskStatus } from '@boathouse/protocol'
+import { MATE_COLORS, mateFor, stepPhrase, type AgentStatus, type MateColor, type MateShape, type NotchCrewMember, type NotchCrewMood, type NotchCrewState, type TaskKind, type TaskStatus } from '@boathouse/protocol'
 import { MAX_CREW, MAX_PHRASE } from '../renderer/src/lib/notch'
-import { bladeFor, COLORS } from '../renderer/src/lib/bean'
 import type { RunTrack } from './runs'
 
 /** A "done" card shows for 2 minutes, after a run that lasted over 20 seconds. */
@@ -10,7 +9,7 @@ export const DONE_MS = 120_000
 export const MIN_RUN_MS = 20_000
 const WORKER_KINDS: readonly TaskKind[] = ['subagent', 'shell', 'cli']
 
-export interface CrewAgent { name: string; status: AgentStatus; color?: string; blade?: string }
+export interface CrewAgent { name: string; status: AgentStatus; /** The Bot's Crewmate; derived from its id when the feed has none. */ mate?: { shape: MateShape; color: MateColor } }
 export interface CrewTask { agentId: string; kind: TaskKind; status: TaskStatus; startedAt: number }
 export interface CrewApproval { agentId: string; title: string }
 
@@ -72,6 +71,9 @@ export function runPhrase(activity: string | undefined, tool: string | null, wor
   return !hasRun && workers > 0 ? 'Helpers are working' : 'Thinking'
 }
 
+/** Crewmate mood for a notch state: working, waiting for the owner, error, done. */
+export const MOOD: Record<NotchCrewState, NotchCrewMood> = { running: 'working', needs: 'waiting', error: 'error', done: 'done' }
+
 const ORDER: Record<NotchCrewState, number> = { needs: 0, error: 1, running: 2, done: 3 }
 
 export function deriveCrew(prev: CrewTrack, i: CrewInput): { crew: NotchCrewMember[]; track: CrewTrack } {
@@ -116,15 +118,17 @@ export function deriveCrew(prev: CrewTrack, i: CrewInput): { crew: NotchCrewMemb
     const fin = ended.get(id)
     const state: NotchCrewState | null = ask ? 'needs' : live ? 'running' : fin ? (fin.error ? 'error' : 'done') : null
     if (!state) continue
-    const phrase = state === 'needs' ? plain(ask!.title) || 'Needs your OK'
+    const phrase = state === 'needs' ? plain(ask!.title) || 'Needs you'
       : state === 'done' ? 'Finished'
       : state === 'error' ? 'Something went wrong'
       : runPhrase(i.activity.get(id), run?.tool ?? null, w?.n ?? 0, !!run)
-    const blade = bladeFor({ id, name: agent.name, color: agent.color, blade: agent.blade })
+    const mate = agent.mate ?? mateFor(id)
     members.push({
       id,
       name: plain(agent.name) || 'Bot',
-      avatar: { color: COLORS[blade.base], pattern: blade.pattern },
+      shape: mate.shape,
+      color: MATE_COLORS[mate.color],
+      mood: MOOD[state],
       state,
       phrase: phrase || 'Working',
       startedAt: live ? at : null,

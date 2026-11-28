@@ -1,5 +1,6 @@
 import { stripNoReply, type BotExchange, type BotFrom, type Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { skipSource } from '../../gateapi.js'
 import { kvGet, kvSet } from '../../db.js'
 import type { ToolCtx } from '../../tools/types.js'
 import { wakeRuns } from '../../errors.js'
@@ -36,7 +37,7 @@ export const mutedPairs = (ctx: Ctx): { from: string; to: string }[] => mutedLis
 
 /** Why `from` may not send another message right now, else undefined. */
 export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = Date.now()): string | undefined {
-  if (ctx.settings.get().halted) return 'Boathouse is stopped.'
+  if (ctx.settings.get().halted) return 'Tabs is stopped.'
   const sender = ctx.agents.get(from)
   if (sender?.pauseBotMessages) return 'The owner paused your outgoing Bot messages.'
   if (isMuted(ctx, from, to)) return 'The owner muted messages from you to that recipient.'
@@ -44,7 +45,7 @@ export function refusal(ctx: Ctx, from: string, to: string, hop: number, now = D
   if (!wakeRuns(ctx, to)) return "That Bot's model only runs chats the owner starts, so a message cannot wake it. Tell the owner instead."
   const sent = exchanges(ctx).list().filter((x) => x.status !== 'blocked' && x.status !== 'muted')
   if (sent.filter((x) => x.from === from && now - x.at < BOT_MSG.perBotMs).length >= BOT_MSG.perBot) return `You sent ${BOT_MSG.perBot} Bot messages in the last 10 minutes; wait before sending more.`
-  if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Boathouse already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
+  if (sent.filter((x) => now - x.at < BOT_MSG.totalMs).length >= BOT_MSG.total) return `Tabs already carried ${BOT_MSG.total} Bot messages this hour; wait before sending more.`
   return undefined
 }
 
@@ -69,7 +70,7 @@ export async function confirmRoute(c: ToolCtx, toolName: string, who: string, de
   if (!c.t.agent.isMain || c.ctx.settings.get().crew.concierge !== 'suggest' || c.trusted?.mention) return // an @mention is the owner's own request
   const g = await c.ctx.gate.ask({
     t: c.t, surface: 'subagent', toolName, toolUseId: c.toolUseId, toolEntryId: c.toolEntryId, input: { to: who, detail }, summary: `Route this to ${who}`, detail,
-    signal: c.signal, source: c.source, strict: true, skip: c.source === 'user' && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions, title: `Ask ${who}?`, // Skip permissions waives the routing card
+    signal: c.signal, source: c.source, strict: true, skip: skipSource(c.source) && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions, title: `Ask ${who}?`, // Skip permissions waives the routing card
   })
   if (!g.ok) throw new Error(`${toolName} failed because the owner declined routing this to ${who}. Do it yourself.`)
 }
@@ -80,8 +81,12 @@ export function pruneExchanges(ctx: Ctx): void {
   if (all.length > BOT_MSG.keep) for (const x of all.slice(0, all.length - BOT_MSG.keep)) exchanges(ctx).del(x.id)
 }
 
-/** The chat session an id names: a Bot's current one, or a crew thread's. */
-const sessionOf = (ctx: Ctx, chat: string): string | undefined => ctx.agents.get(chat)?.currentSessionId ?? ctx.store<Crew>('crews').get(chat)?.threadSessionId
+/** The session a reply goes to: the thread the sender asked from while it still exists, else the Bot's open one (a crew's thread session for a crew). */
+export const sessionOf = (ctx: Ctx, chat: string, asked?: string): string | undefined => {
+  const bot = ctx.agents.get(chat)
+  if (!bot) return ctx.store<Crew>('crews').get(chat)?.threadSessionId
+  return bot.currentSessionId // a Bot has one chat: an old thread is read-only, so a reply never goes back to one
+}
 
 /**
  * The replier's final text is in: close the exchange, and hand the reply back to the sender's chat when asked. 'me' arrives as a message
@@ -96,18 +101,19 @@ export function completeExchange(ctx: Ctx, from: BotFrom, replier: { id: string;
   if (!from.replyTo || !clean || ctx.settings.get().halted) return // the kill switch also stops replies in flight
   const chat = x.fromChat
   if (from.replyTo === 'chat' || !wakeRuns(ctx, chat)) { // a sender that cannot be woken gets the reply as a bubble too
-    const sid = sessionOf(ctx, chat)
+    const sid = sessionOf(ctx, chat, x.fromSession)
     if (sid) for (const p of parts ?? [{ id: replier.id, name: replier.name, text: clean }]) ctx.tx.add(chat, sid, { kind: 'assistant_text', text: p.text, streaming: false }, p.id)
     // A reply written after reading untrusted content is shown to the owner but not fed to the sender as a notice (notices carry no taint).
     ctx.suggestions.addNotice(x.from, sources.length || x.taint ? `${replier.name} answered your message in this chat (the owner can read it above).` : `${replier.name} answered your message in this chat: ${clean.slice(0, 1500)}`)
     return
   }
+  const sid = sessionOf(ctx, chat, x.fromSession)
   const crew = ctx.store<Crew>('crews').get(chat)
   const sender = ctx.agents.get(x.from)
   // In a crew thread the reply tags the sender, so the floor gives it the turn.
   const body = crew && sender ? `@${sender.name} ${clean}` : clean
   void ctx.loop.sendPrompt({
-    agentId: chat, messageId: uid(), text: body, initiator: 'agent',
+    agentId: chat, messageId: uid(), text: body, initiator: 'agent', ...(sid && !crew ? { sessionId: sid } : {}),
     from: { agentId: replier.id, name: replier.name, hop: from.hop + 1, exchangeId: x.id },
     ...(x.taint || sources.length ? { inheritSources: [...new Set([...(x.taint ? ['bot-message'] : []), ...sources])] } : {}), // the replier's taint reaches the sender
   }).catch((e) => ctx.audit.log('bot_message_reply_failed', replier.id, { exchangeId: x.id, error: String(e) }))

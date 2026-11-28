@@ -9,3 +9,10 @@ export function watchOffscreen(el: Element | null): () => void {
   o.observe(el)
   return () => o.unobserve(el)
 }
+
+// A hidden window gets no frames; mark the root so CSS can pause loops instead of resuming mid-animation.
+if (typeof document !== 'undefined') {
+  const sync = () => document.documentElement.toggleAttribute('data-win-hidden', document.hidden)
+  document.addEventListener('visibilitychange', sync)
+  sync()
+}

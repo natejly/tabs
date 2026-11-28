@@ -17,7 +17,7 @@ const stageBody = z
   .object({ url: z.string().max(2000).optional(), catalogId: z.string().max(64).optional(), expectedSha256: hex.optional(), files: z.record(z.string()).optional(), name: z.string().max(200).optional() })
   .strict()
 const guard = <T>(fn: () => T): T => { try { return fn() } catch (e) { throw e instanceof PkgError ? new HttpError(400, e.message) : e } }
-const infoOf = (ctx: Ctx, r: Installed): PackageInfo => ({ origin: r.origin, sha256: r.sha256, installedAt: r.installedAt, ...(intact(ctx, r) ? {} : { needsReview: true }) })
+const infoOf = (ctx: Ctx, r: Installed): PackageInfo => ({ origin: r.origin, sha256: r.sha256, installedAt: r.installedAt, signed: !!r.signature, ...(intact(ctx, r) ? {} : { needsReview: true }) })
 const rowOf = (ctx: Ctx, id: string): Installed => installed(ctx).get(id) ?? (() => { throw new HttpError(404, 'No such package') })()
 
 /** Fetch (owner-triggered) and stage a package from its origin. */
@@ -31,7 +31,7 @@ async function stageOrigin(ctx: Ctx, origin: PackageOrigin, mustBe?: string, exp
     url = e.url; expected = e.sha256; from = 'catalog'
   }
   const zip = await downloadZip(url)
-  return stage(ctx, { files: guard(() => unzip(zip)), origin, expectedSha256: expected, expectedFrom: from, mustBe })
+  return stage(ctx, { files: guard(() => unzip(zip, true)), origin, expectedSha256: expected, expectedFrom: from, mustBe })
 }
 
 function routes(app: Hono, ctx: Ctx): void {
@@ -57,9 +57,10 @@ function routes(app: Hono, ctx: Ctx): void {
   // ---- catalog (declared before the :id routes) ----
   app.get('/api/pkgs/catalog', (c) => c.json({ repo: ctx.settings.get().pluginCatalog }))
   app.put('/api/pkgs/catalog', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { repo } = z.object({ repo: z.string().max(300) }).parse(await c.req.json())
     if (repo.trim()) parseRepo(repo)
-    ctx.settings.put({ pluginCatalog: repo.trim() })
+    ctx.settings.put({ pluginCatalog: repo.trim() }, 'owner')
     ctx.audit.log('pkg_catalog_set', undefined, { repo: repo.trim() })
     return c.json({ repo: repo.trim() })
   })
@@ -67,23 +68,25 @@ function routes(app: Hono, ctx: Ctx): void {
 
   // ---- stage / install ----
   app.post('/api/pkgs/stage', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     if ((c.req.header('content-type') ?? '').startsWith('application/zip')) {
       if (Number(c.req.header('content-length') ?? 0) > LIMITS.zip) throw new HttpError(400, 'The zip is larger than 5 MB.')
       const buf = Buffer.from(await c.req.arrayBuffer())
-      return c.json(stage(ctx, { files: guard(() => unzip(buf)), origin: { kind: 'local', value: (c.req.query('name') ?? 'zip').slice(0, 200) } }))
+      return c.json(stage(ctx, { files: guard(() => unzip(buf, true)), origin: { kind: 'local', value: (c.req.query('name') ?? 'zip').slice(0, 200) } }))
     }
     const b = stageBody.parse(await c.req.json())
-    if (b.files) return c.json(stage(ctx, { files: guard(() => fromFolder(b.files!)), origin: { kind: 'local', value: (b.name ?? 'folder').slice(0, 200) } }))
+    if (b.files) return c.json(stage(ctx, { files: guard(() => fromFolder(b.files!, true)), origin: { kind: 'local', value: (b.name ?? 'folder').slice(0, 200) } }))
     if (b.catalogId) return c.json(await stageOrigin(ctx, { kind: 'catalog', value: b.catalogId }))
     if (b.url) return c.json(await stageOrigin(ctx, { kind: 'url', value: b.url }, undefined, b.expectedSha256))
     throw new HttpError(400, 'Give a link, a catalog entry, a folder or a zip.')
   })
   app.post('/api/pkgs/stage/:token/install', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { sha256 } = z.object({ sha256: z.string() }).parse(await c.req.json())
     const row = await install(ctx, c.req.param('token'), sha256)
     return c.json({ ...appRows(ctx).find((r) => r.id === `pkg:${row.id}`)!, package: infoOf(ctx, row) }, 201)
   })
-  app.delete('/api/pkgs/stage/:token', (c) => (cancel(ctx, c.req.param('token')), c.json({ ok: true })))
+  app.delete('/api/pkgs/stage/:token', (c) => denyNonOwner(c) ?? (cancel(ctx, c.req.param('token')), c.json({ ok: true })))
 
   // ---- one package ----
   app.get('/api/pkgs/:id', (c) => {
@@ -92,6 +95,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ ...infoOf(ctx, row), version: row.version, preview: disk ? previewOf(disk) : null })
   })
   app.post('/api/pkgs/:id/check', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const row = rowOf(ctx, c.req.param('id'))
     if (row.origin.kind === 'local') throw new HttpError(400, 'This package was installed from your computer. Pick the folder or zip again to compare it.')
     return c.json(await stageOrigin(ctx, row.origin, row.id))

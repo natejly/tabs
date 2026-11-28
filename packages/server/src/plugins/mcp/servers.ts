@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { presentMcp } from './present.js'
 import { createHash } from 'node:crypto'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -14,6 +15,8 @@ import { assertStartable, commandLine, crashed, forgetSup, stdioStatus, idleStdi
 
 /** Tunable for tests. */
 export const limits = { connectMs: 10_000, callMs: 60_000, perMinute: 30 }
+/** Tunable for tests: the default time a package hook gets. */
+export const hookLimits = { defaultMs: 10_000 }
 const MAX_RESULT = 100_000
 const MAX_TOOLS = 100
 const MAX_SCHEMA = 20_000
@@ -39,10 +42,12 @@ export interface McpServer {
   /** The server's tools differ from the approved ones: held here for the owner to review. */
   pending?: { hash: string; tools: McpTool[] }
   lastConnectedAt?: number
-  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed in Settings > Plugins, not removable here. */
+  /** Owning plugin (`pkg:<id>`) when a package declared this server: managed under Engines & Macs (Dev mode), not removable here. */
   source?: string
   /** Package-declared servers only: whether the owner must enter a bearer token on first connect. */
   auth?: 'none' | 'bearer'
+  /** Package-declared servers only: `.mcp.json` knobs the package asked for. */
+  knobs?: { enabledTools?: string[]; startupMs?: number; outputTokens?: Record<string, number> }
 }
 export const servers = (ctx: Ctx) => ctx.store<McpServer>('mcp_servers')
 export const pluginId = (id: string): string => `mcp:${id}`
@@ -78,11 +83,11 @@ const withTimeout = <T>(p: Promise<T>, ms: number, what: string): Promise<T> => 
   return Promise.race([p, new Promise<never>((_, rej) => { t = setTimeout(() => rej(new Error(`${what} timed out after ${Math.round(ms / 1000)} s`)), ms) })]).finally(() => clearTimeout(t))
 }
 
-export async function connectClient(target: string | Transport, token?: string): Promise<Client> {
+export async function connectClient(target: string | Transport, token?: string, ms = limits.connectMs): Promise<Client> {
   const client = new Client({ name: 'boathouse', version: '1.0.0' }, {})
   const transport = typeof target === 'string' ? new StreamableHTTPClientTransport(new URL(target), { requestInit: token ? { headers: { Authorization: `Bearer ${token}` } } : {} }) : target
   try {
-    await withTimeout(client.connect(transport), limits.connectMs, 'Connecting')
+    await withTimeout(client.connect(transport), ms, 'Connecting')
   } catch (e) {
     void client.close().catch(() => {})
     throw e
@@ -116,11 +121,11 @@ export function schemaProblem(n: unknown, path = 'inputSchema', depth = 0): stri
 export const sendLike = (t: { name: string; description?: string; write?: boolean }): boolean => t.write === true && /\b(send|post|reply|message|email|tweet|publish)\b/i.test(`${t.name.replace(/[_-]/g, ' ')} ${t.description ?? ''}`)
 
 /** `skipped` collects "name: reason" for each tool dropped as malformed; the rest are still listed. */
-export async function listTools(client: Client, skipped: string[] = []): Promise<McpTool[]> {
+export async function listTools(client: Client, skipped: string[] = [], ms = limits.connectMs): Promise<McpTool[]> {
   const out: McpTool[] = []
   let cursor: string | undefined
   for (let page = 0; page < 10; page++) {
-    const r = await withTimeout(client.listTools(cursor ? { cursor } : {}), limits.connectMs, 'Listing tools')
+    const r = await withTimeout(client.listTools(cursor ? { cursor } : {}), ms, 'Listing tools')
     for (const t of r.tools) {
       const bad = schemaProblem(t.inputSchema ?? {})
       if (bad) {
@@ -193,8 +198,8 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
           throw e
         }
       } else {
-        client = await connectClient(r.url, tokenOf(ctx, r))
-        tools = await listTools(client, skipped)
+        client = await connectClient(r.url, tokenOf(ctx, r), r.knobs?.startupMs)
+        tools = await listTools(client, skipped, r.knobs?.startupMs)
       }
       const hash = hashTools(tools)
       const cur = servers(ctx).get(id) ?? r
@@ -211,6 +216,22 @@ export function session(ctx: Ctx, id: string): Promise<Client> {
     s.catch(() => { l.sessions.delete(id) }) // a failed connect is retried by the next call; the error surfaces there, not in the plugin state
   }
   return s
+}
+
+/** A package hook's call: same session, rate limit and approval pin as a model call; the result is the caller's to discard. */
+export async function callHook(ctx: Ctx, id: string, tool: string, args: Record<string, unknown>, ms: number): Promise<{ isError: boolean; text: string }> {
+  const run = async () => {
+    allow(ctx, id)
+    const client = await session(ctx, id)
+    try {
+      const r = await client.callTool({ name: tool, arguments: args }, undefined, { timeout: ms, signal: AbortSignal.timeout(ms) })
+      return { isError: !!r.isError, text: resultText(r as never) }
+    } catch (e) {
+      if (!(e instanceof Error && e.name === 'AbortError')) void closeSession(ctx, id)
+      throw e
+    }
+  }
+  return withTimeout(run(), ms, 'Hook')
 }
 
 export async function closeSession(ctx: Ctx, id: string): Promise<void> {
@@ -264,7 +285,7 @@ function resultText(r: { content?: unknown; isError?: boolean; structuredContent
 export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
   const id = rec.id
   const names = toolNames(id, rec.tools)
-  const tools: ToolDef[] = rec.tools.map((t) => ({
+  const tools: ToolDef[] = rec.tools.filter((t) => !rec.knobs?.enabledTools || rec.knobs.enabledTools.includes(t.name)).map((t) => ({
     name: names.get(t.name)!,
     description: `(third-party) ${t.description}`.slice(0, MAX_DESC),
     properties: {},
@@ -282,7 +303,8 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       try { client = await session(ctx, id) } catch (e) { throw new Error(errMsg(e)) }
       try {
         const r = await client.callTool({ name: t.name, arguments: input }, undefined, { timeout: limits.callMs, signal: c.signal })
-        const wrapped = wrapResult(rec.name, resultText(r as never))
+        const lim = rec.knobs?.outputTokens?.[t.name]
+        const wrapped = wrapResult(rec.name, lim ? cap(resultText(r as never), Math.min(lim * 4, MAX_RESULT)) : resultText(r as never))
         if (r.isError) { failed = new Error(wrapped); throw failed } // the server's error text is third-party data too
         return wrapped
       } catch (e) {
@@ -301,7 +323,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
       const cur = servers(ctx).get(id)
       if (!cur) return { state: 'error', error: 'Removed' }
       const owner = cur.source ? ctx.plugins.get(cur.source) : undefined
-      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? 'Turn it on in Settings > Plugins.' : 'Review the package in Settings > Plugins.' }
+      if (cur.source && (!owner || ctx.plugins.status(owner).state !== 'ready')) return { state: 'needs_connection', hint: ctx.plugins.isOff(cur.source) ? `Turn it on in ${SETTINGS_PATHS.builtIn}.` : `Review the package in ${SETTINGS_PATHS.builtIn}.` }
       if (!cur.hash) return { state: 'needs_connection', hint: 'Connect this server with its URL.' }
       if (cur.stdio) { const st = stdioStatus(ctx, id); if (st.state === 'stopped') return { state: 'error', error: `Stopped${st.reason ? `: ${st.reason}` : ''}` } }
       if (cur.pending) return { state: 'needs_review' }
@@ -320,7 +342,7 @@ export function manifestFor(ctx: Ctx, rec: McpServer): PluginManifest {
     },
     async disconnect() {
       const cur = servers(ctx).get(id)
-      if (cur?.source) throw new HttpError(400, 'This server belongs to a plugin package. Remove the package in Settings > Plugins.')
+      if (cur?.source) throw new HttpError(400, `This server belongs to a plugin package. Remove the package in ${SETTINGS_PATHS.builtIn}.`)
       await forget(ctx, id)
     },
   }
@@ -376,7 +398,7 @@ export async function forget(ctx: Ctx, id: string): Promise<void> {
   if (gone?.stdio) { forgetSup(ctx, id); removeScratch(ctx, id) }
   const pol = ctx.settings.get().toolPolicy // the slug may be reused: a new server must not inherit this one's Allow/Block
   const keep = Object.fromEntries(Object.entries(pol).filter(([k]) => !k.startsWith(`mcp_${sane(id)}_`)))
-  if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }) // kernel write; forget is also reached by the ungated package install route
+  if (Object.keys(keep).length !== Object.keys(pol).length) rawCtx(ctx).settings.put({ toolPolicy: keep }, 'owner') // kernel write; forget is also reached by the ungated package install route
   ctx.plugins.unregister(pluginId(id))
   for (const a of ctx.agents.list()) if (a.plugins?.includes(pluginId(id))) ctx.agents.update(a.id, { plugins: a.plugins.filter((p) => p !== pluginId(id)) })
 }

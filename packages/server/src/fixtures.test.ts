@@ -31,11 +31,11 @@ const entry = (kind: EntryBody['kind'], i: number): Entry => ({ seq: i + 1, upda
 const agent: Agent = {
   id: 'a-1', name: 'Scout', emoji: '🚣', color: '#3b82f6', instructions: 'Help with trips.', model: 'claude-sonnet-4-5', kind: 'bot', isMain: false, status: 'idle', currentSessionId: 'sess-1',
   approvalModes: { host_shell: 'needs-approval' }, proactivity: { heartbeat: { enabled: true, everyMinutes: 120 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: '08:30' },
-  plugins: ['core', 'google'], homeCrewId: 'crew-1', lastActiveAt: 1_760_000_000_000, role: 'Trip planner', roleBy: 'auto', createdAt: 1_759_000_000_000,
+  plugins: ['core', 'google'], lastActiveAt: 1_760_000_000_000, role: 'Trip planner', roleBy: 'auto', createdAt: 1_759_000_000_000,
 }
 const crews: CrewsState = {
   crews: [{ id: 'crew-1', name: 'Trip', color: 'green', collapsed: false, memberIds: ['a-1', 'a-2'], instructions: 'Plan the trip together.', threadSessionId: 'sess-crew', createdAt: 1_759_000_000_000 }],
-  layout: { order: ['crew-1', 'a-3'], pins: ['a-1'], members: { 'crew-1': ['a-1', 'a-2'] } },
+  layout: { order: ['crew-1', 'a-3'], pins: ['a-1'] },
 }
 
 test('protocol fixtures: one JSON sample per EntryBody kind, plus Agent, crews and an SSE entry frame', () => {

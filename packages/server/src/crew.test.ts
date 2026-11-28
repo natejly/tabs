@@ -5,13 +5,11 @@ import type { Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import { pairExtensionToken } from './plugins/capture/index.js'
 import { diskFiles } from './plugins/files/disk.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 function withCtx(fn: (x: { ctx: Ctx; main: string; app: ReturnType<typeof createApp>; api(method: string, path: string, body?: unknown): Promise<{ status: number; json: any }> }) => Promise<void>): Promise<void> {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   const app = createApp(ctx, 'tok')
   const api = async (method: string, path: string, body?: unknown) => {
     const r = await app.request(path, { method, headers: H, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -26,36 +24,27 @@ const sys = async (ctx: Ctx, id: string, chat?: string) => {
 const call = (ctx: Ctx, agentId: string, name: string, input: Record<string, unknown>, chatId = agentId) =>
   ctx.plugins.get('files')!.tools.find((x) => x.name === name)!.run(input, { ctx, t: { agent: ctx.agents.get(agentId)!, tAgentId: chatId, tSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set(), source: 'user' } } as never) as Promise<string>
 
-test('create, rename, layout, membership; unknown ids and double homes are rejected', () => withCtx(async ({ ctx, api }) => {
+test('create, rename, layout; members keep their own rail entries; unknown ids are rejected', () => withCtx(async ({ ctx, api }) => {
   const a = ctx.agents.create({ name: 'A' }).id, b = ctx.agents.create({ name: 'B' }).id, c = ctx.agents.create({ name: 'C' }).id
+  const before = ((await api('GET', '/api/crews')).json as CrewsState).layout.order
   const made = await api('POST', '/api/crews', { memberIds: [a, b] })
   assert.equal(made.status, 201)
   const sid = (made.json as Crew).id
-  assert.equal(ctx.agents.get(a)!.homeCrewId, sid)
   let st = (await api('GET', '/api/crews')).json as CrewsState
-  assert.deepEqual(st.layout.order, [sid, c]) // the crew took the first member's place
-  assert.deepEqual(st.layout.members[sid], [a, b])
+  assert.deepEqual(st.layout.order, [...before, sid]) // the crew is one more entry; A and B stay where they were
+  assert.ok([a, b, c].every((id) => st.layout.order.includes(id)))
   assert.equal((await api('PATCH', `/api/crews/${sid}`, { name: 'Trip', color: 'green' })).json.name, 'Trip')
   assert.equal((await api('PATCH', `/api/crews/${sid}`, { instructions: 'x'.repeat(8001) })).status, 400)
   assert.equal((await api('PATCH', '/api/crews/nope', { name: 'q' })).status, 404)
 
-  assert.equal((await api('PUT', '/api/crews/layout', { order: [sid, c], pins: ['ghost'], members: { [sid]: [a, b] } })).status, 400)
-  assert.equal((await api('PUT', '/api/crews/layout', { order: [sid, c, a], pins: [], members: { [sid]: [a, b] } })).status, 400)
-  assert.equal((await api('PUT', '/api/crews/layout', { order: [sid, c], pins: [], members: { [sid]: [a, b, b] } })).status, 400)
-  const ok = await api('PUT', '/api/crews/layout', { order: [c, sid], pins: [b], members: { [sid]: [b, a] } })
+  assert.equal((await api('PUT', '/api/crews/layout', { order: [sid, c], pins: ['ghost'] })).status, 400)
+  assert.equal((await api('PUT', '/api/crews/layout', { order: ['ghost'], pins: [] })).status, 400)
+  const ok = await api('PUT', '/api/crews/layout', { order: [c, sid, a, b], pins: [b] })
   assert.equal(ok.status, 200)
-  assert.deepEqual(ok.json.layout, { order: [c, sid], pins: [b], members: { [sid]: [b, a] } })
-  // moving c in and a out through layout changes membership
-  await api('PUT', '/api/crews/layout', { order: [a, sid], pins: [], members: { [sid]: [c, b] } })
-  assert.equal(ctx.agents.get(a)!.homeCrewId, undefined)
-  assert.equal(ctx.agents.get(c)!.homeCrewId, sid)
+  assert.deepEqual(ok.json.layout, { order: [c, sid, a, b], pins: [b] })
   // the main Bot is the rail mark, never in the layout
-  assert.equal((await api('PUT', '/api/crews/layout', { order: [ctx.agents.ensureMain().id, sid], pins: [], members: { [sid]: [c, b] } })).status, 400)
-  // a plain agent patch is reflected in the derived layout
-  await api('PATCH', `/api/agents/${c}`, { homeCrewId: null, hidden: true, markedUnread: true })
-  st = (await api('GET', '/api/crews')).json
-  assert.deepEqual(st.layout.members[sid], [b])
-  assert.ok(st.layout.order.includes(c))
+  assert.equal((await api('PUT', '/api/crews/layout', { order: [ctx.agents.ensureMain().id, sid], pins: [] })).status, 400)
+  await api('PATCH', `/api/agents/${c}`, { hidden: true, markedUnread: true })
   assert.deepEqual([ctx.agents.get(c)!.hidden, ctx.agents.get(c)!.markedUnread], [true, true])
   await api('PATCH', `/api/agents/${c}`, { hidden: false, markedUnread: false })
   assert.deepEqual([ctx.agents.get(c)!.hidden, ctx.agents.get(c)!.markedUnread], [undefined, undefined])
@@ -123,7 +112,6 @@ test('crews: crew files: shared by members, tools work on both kinds, budget is 
   assert.equal((await api('POST', '/api/files', { agentId: 'nope', ownerKind: 'crew', name: 'up.md', text: 'u' })).status, 404)
   // taking a Bot out of the crew removes the crew files from its context and copies nothing
   await api('PATCH', `/api/crews/${s.id}`, { memberIds: [a] })
-  assert.equal(ctx.agents.get(b)!.homeCrewId, undefined)
   assert.ok(!(await sys(ctx, b)).join('\n').includes('SHARED-PLAN'))
   assert.equal(diskFiles(ctx).list(b).length, 0)
   // delete: members return in place, files go with it
@@ -151,7 +139,6 @@ test('crews: ungroup keeps the files (moved to the main Bot); only files=delete 
   const f = diskFiles(ctx).get(id)!
   assert.deepEqual([f.agentId, f.ownerKind, f.text, f.version], [main, undefined, 'KEEP-ME v2', 2]) // same id, history intact
   assert.equal(diskFiles(ctx).versions.list(id).length, 2)
-  assert.equal(ctx.agents.get(a)!.homeCrewId, undefined)
   assert.deepEqual((await api('GET', '/api/crews')).json.crews, [])
   // a crew with no files: nothing moved, no movedTo
   const s2 = (await api('POST', '/api/crews', { memberIds: [a] })).json as Crew
@@ -165,6 +152,17 @@ test('crews: ungroup keeps the files (moved to the main Bot); only files=delete 
   assert.equal(diskFiles(ctx).list(s3.id).length, 0)
   assert.equal(diskFiles(ctx).list(main).length, 1)
   assert.equal((await api('DELETE', `/api/crews/${s3.id}`)).status, 404)
+}))
+
+test('crews: ungrouping avoids every existing destination file name', () => withCtx(async ({ ctx, api, main }) => {
+  const a = ctx.agents.create({ name: 'A' }).id
+  const s = (await api('POST', '/api/crews', { memberIds: [a] })).json as Crew
+  await call(ctx, main, 'file_create', { name: 'brief.md', text: 'MAIN' })
+  await call(ctx, main, 'file_create', { name: 'brief (moved).md', text: 'MAIN-MOVED' })
+  await call(ctx, a, 'file_create', { name: 'brief.md', text: 'CREW', scope: 'crew' })
+  assert.equal((await api('DELETE', `/api/crews/${s.id}`)).status, 200)
+  const moved = diskFiles(ctx).list(main).map((f) => [f.name, f.text]).sort(([a], [b]) => a.localeCompare(b))
+  assert.deepEqual(moved, [['brief (moved) (moved).md', 'CREW'], ['brief (moved).md', 'MAIN-MOVED'], ['brief.md', 'MAIN']])
 }))
 
 test('crews: a Bot cannot read or write another crew\'s files or another Bot\'s files, in either direction', () => withCtx(async ({ ctx, api }) => {
@@ -182,7 +180,7 @@ test('crews: a Bot cannot read or write another crew\'s files or another Bot\'s 
   assert.doesNotMatch(listed, /S2-SECRET|B-SECRET|theirs\.md|bfile\.md/)
   assert.equal(diskFiles(ctx).get(other)!.text, 'S2-SECRET')
   // a Bot's scope:'crew' file lands in its own crew only, never one named by the model
-  await call(ctx, a, 'file_create', { name: 'mine.md', text: 'x', scope: 'crew', homeCrewId: s2.id, agentId: s2.id })
+  await call(ctx, a, 'file_create', { name: 'mine.md', text: 'x', scope: 'crew' })
   assert.equal(diskFiles(ctx).list(s1.id).length, 1)
   assert.equal(diskFiles(ctx).list(s2.id).length, 1)
   // id spoofing, direction 1: a Bot-id file flagged as a crew file is not a crew file of anyone

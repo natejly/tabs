@@ -24,7 +24,6 @@ extension AppState {
         look(1, "envelope", "cap", "round", "scarf", "blue"); look(2, "terminal", "headphones", "goggles", "none", "green"); look(3, "cursor", "beanie", "shades", "mug", "purple")
         look(4, "star", "crown", "monocle", "bowtie", "gold"); look(5, "calendar", "tophat", "square", "tie", "red")
         agents[3].markedUnread = true
-        agents[2].homeCrewId = "c1"; agents[3].homeCrewId = "c1"
         crews = decode(#"{"crews":[{"id":"c1","name":"coding","memberIds":["cc","cursor"]}],"layout":{"order":["c1"],"pins":["inbox"],"members":{"c1":["cc","cursor"]}}}"#)
         previews = [
             "main": "Morning. Two things need you today.",
@@ -68,6 +67,10 @@ extension AppState {
             crewFloors["c1"] = decode(#"{"crewId":"c1","running":true,"thinking":["cc","cursor"]}"#)
         }
         if ProcessInfo.processInfo.arguments.contains("-uiPreviewAttachOnly") { entries["recruit"] = Array(entries["recruit"]!.suffix(1)) }
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewApproval") {
+            let sensitive = ProcessInfo.processInfo.arguments.contains("-uiPreviewApprovalSensitive")
+            entries["recruit"]! += [entry(20, #"{"kind":"approval","approvalId":"ap1","surface":"\#(sensitive ? "host_write" : "web")","title":"Download 3 PDFs to your Mac?","summary":"Save files to Downloads","intent":"Saves to Downloads on your Mac. One of them needs your publisher login.","status":"pending","actionHash":"h1","expiresAt":\#(now + 43_200_000)}"#)]
+        }
         unreadAgents = ["cursor"]
         phase = .ready; locked = false
     }

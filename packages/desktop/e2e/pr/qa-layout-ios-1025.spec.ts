@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
 import { openSettingsPage } from '../settingsNav'
+import { viewerMenu } from '../viewerMenu'
+import { PANE, openStagePanel } from '../stage'
 
 type Env = { url: string; token: string }
 const api = async (env: Env, method: string, path: string, body?: unknown) => {
@@ -10,16 +13,7 @@ const api = async (env: Env, method: string, path: string, body?: unknown) => {
 }
 const bot01 = async (env: Env) => (await api(env, 'GET', '/api/agents')).agents?.find?.((a: any) => a.name === 'Bot 01')?.id ?? ((await api(env, 'GET', '/api/agents')) as any[]).find((a) => a.name === 'Bot 01').id
 
-async function openFile(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const fileBtn = tree.getByRole('button', { name, exact: true })
-  if (!(await fileBtn.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await fileBtn.click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
-  return full
-}
+const openFile = (page: Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
 
 test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / New routine', async ({ page, env }) => {
   const id = await bot01(env)
@@ -27,20 +21,22 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator('.rail-tile[aria-label="Bot 01"]').click()
-  await page.keyboard.press('ControlOrMeta+i')
-  const pane = page.locator('.right-pane')
+  await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible() // the click swaps the open Main chat (#828): ⌘I before that lands on the old one
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Daily rowing log')
   await page.keyboard.press('ControlOrMeta+i')
-  await page.keyboard.press('ControlOrMeta+Shift+t') // crews are Dev mode only
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill('>')
   const list = page.locator('.palette-list')
   for (const t of ['Routines', 'New routine', 'New bot', 'New crew']) await expect(list.getByText(t, { exact: true }).first()).toBeVisible()
   await page.keyboard.press('Escape')
 })
 
-test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Routines', async ({ page }) => {
+test('crew Details (right-click, Dev mode) shows Members, Purpose and Files; Routines only when it has some', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
   const sw = page.getByRole('switch', { name: 'Dev mode' })
@@ -51,22 +47,23 @@ test('crew Details (right-click, Dev mode) shows Members, Purpose, Files and Rou
   // Details from the menu while another chat is showing must still open the pane (the request used to go to the outgoing chat).
   await page.locator('.rail-folder').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Details', exact: true }).click()
-  const pane = page.locator('.right-pane')
-  for (const h of ['Members', 'Purpose', 'Files', 'Routines']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
+  const pane = page.locator(PANE)
+  for (const h of ['Members', 'Purpose', 'Files']) await expect(pane.getByRole('heading', { name: h })).toBeVisible()
+  await expect(pane.getByRole('heading', { name: 'Routines' })).toHaveCount(0) // empty: no heading, no empty text
+  await expect(pane.getByText('No routines')).toHaveCount(0)
 })
 
-test('fullscreen: Source switch edits, back arrow and Esc return to the list, X goes to the library', async ({ page }) => {
+test('fullscreen: the Edit toggle edits, the tab × closes the viewer', async ({ page }) => {
   let full = await openFile(page, 'notes.txt')
-  await expect(full.getByRole('button', { name: 'Back', exact: true })).toBeVisible()
-  await full.getByRole('button', { name: 'Source', exact: true }).click() // plain text has a View/Source switch, no Edit button
+  await expect(full.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // the tab has the ×
+  await full.getByRole('radio', { name: 'Edit' }).click() // View | Edit segmented toggle
   await expect(full.locator('.cm-editor, textarea').first()).toBeVisible()
-  await full.getByRole('button', { name: 'Back', exact: true }).click()
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('navigation', { name: 'All files' })).toBeVisible()
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toHaveCount(0)
   full = await openFile(page, 'notes.md')
-  await full.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(page.locator('.fullview')).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Library' }).or(page.getByRole('navigation', { name: 'All files' })).first()).toBeVisible() // back on the library page, nothing auto-opened
+  await page.keyboard.press('Escape') // Esc leaves full screen
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible()
 })
 
 test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', async ({ page, env }) => {
@@ -76,10 +73,10 @@ test('HTML file renders in a sandboxed canvas://f frame; Edit source toggles', a
   await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
   await expect(frame).toHaveAttribute('sandbox', /allow-scripts/)
   await expect(frame).not.toHaveAttribute('sandbox', /allow-same-origin/)
-  await expect(page.frameLocator('.fullview iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
-  await full.getByRole('button', { name: 'Edit source' }).click()
+  await expect(full.frameLocator('iframe.viewer-frame').locator('#x')).toHaveText('Hello html')
+  await full.getByRole('radio', { name: 'Edit' }).click()
   await expect(full.locator('iframe.viewer-frame')).toHaveCount(0)
-  await full.getByRole('button', { name: 'Rendered' }).click()
+  await full.getByRole('radio', { name: 'View' }).click()
   await expect(full.locator('iframe.viewer-frame')).toBeVisible()
 })
 
@@ -88,5 +85,5 @@ test('agent file writes do not auto-open a side panel or viewer', async ({ page,
   await expect(page.locator('.composer textarea')).toBeVisible()
   await api(env, 'POST', '/api/files', { agentId: await bot01(env), name: 'autoopen.md', text: '# new' })
   await page.waitForTimeout(1500)
-  await expect(page.locator('.fullview, .right-pane, .side-panel')).toHaveCount(0)
+  await expect(page.locator('.fullview, .chat-stage[data-stage="on"]')).toHaveCount(0)
 })

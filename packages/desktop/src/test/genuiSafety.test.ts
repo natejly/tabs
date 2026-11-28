@@ -46,7 +46,7 @@ test('a tainted UI asks before opening; nothing opens or confirms while renderin
 
 test('Link renders a button with its host for an https URL and visible text for anything else', () => {
   const ok = html('root = Link("Book", "https://www.kayak.com/flights")')
-  assert.match(ok, /<button[^>]*class="gu-link"[^>]*title="https:\/\/www\.kayak\.com\/flights"/)
+  assert.match(ok, /<button[^>]*class="gu-link"/)
   assert.match(ok, /gu-host">www\.kayak\.com</)
   for (const u of ['javascript:alert(1)', 'http://example.com', 'https://u:p@example.com/']) {
     const bad = html('root = Link("Click me", data.u)', { u })

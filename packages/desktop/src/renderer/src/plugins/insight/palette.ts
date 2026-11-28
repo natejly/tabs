@@ -2,7 +2,7 @@ import { emit } from '../../lib/bus'
 import type { PaletteAction } from '../../lib/pluginActions'
 import { insightApi } from './api'
 
-/** ⌘K: mark the last reply, save a job, run a saved job, open the friction report. Read each time the palette opens. */
+/** ⌘K commands: mark the last reply, save a job, run a saved job, open the friction report. Read each time ⌘K opens. */
 export async function paletteActions(): Promise<PaletteAction[]> {
   const jobs = await insightApi.jobs().catch(() => [])
   return [

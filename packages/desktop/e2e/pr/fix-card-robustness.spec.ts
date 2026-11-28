@@ -27,6 +27,7 @@ async function openWith(page: import('@playwright/test').Page, env: { url: strin
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
 }
 const base = (sessionId: string, agentId: string, seq: number, at: number, entryId: string, body: unknown) => ({ seq, updatedSeq: seq, entryId, agentId, sessionId, createdAt: at + seq, body })
 
@@ -44,7 +45,7 @@ test('a throwing entry and an unknown kind leave the chat and composer working',
   await expect(page.getByText('after the bad ones')).toBeVisible()
   await expect(page.getByText('This item could not be shown.')).toHaveCount(1)
   await expect(page.getByText('items.map is not a function')).toHaveCount(0) // the error text is Dev mode only
-  await expect(page.getByText('This item needs a newer version of Boathouse.')).toHaveCount(0) // plain mode's whitelist hides unknown kinds
+  await expect(page.getByText('This item needs a newer version of Tabs.')).toHaveCount(0) // plain mode's whitelist hides unknown kinds
   await expect(page.getByText('Something went wrong')).toHaveCount(0)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('still typing')
@@ -56,7 +57,8 @@ test('a throwing entry and an unknown kind leave the chat and composer working',
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await expect(page.getByText('This item needs a newer version of Boathouse.')).toHaveCount(1)
+  await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
+  await expect(page.getByText('This item needs a newer version of Tabs.')).toHaveCount(1)
   await expect(page.getByText(/This item could not be shown\. .*items\.map/)).toHaveCount(1)
 })
 
@@ -69,6 +71,7 @@ test('a short canvas card is sized to its content, not 70% of the window', async
   try {
     await boot()
     await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+    await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828): act only once the Throwaway composer is there
     const box = page.getByRole('textbox', { name: 'Message' })
     await box.fill('make the tiny canvas')
     await box.press('Enter')
@@ -94,9 +97,9 @@ test('approval with no presentation: plain words up front, raw detail one click 
   await expect(card.getByText('Write notes.txt in the Bot computer')).toBeVisible()
   await expect(card.getByText('RAW-DETAIL-MARKER')).toBeHidden()
   await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
-  await expect(card.getByRole('button', { name: /^Deny/ })).toBeVisible()
+  await expect(card.getByRole('button', { name: /^Not now/ })).toBeVisible()
   await shot(card, 'approval', theme)
-  await card.getByText('Technical details').click()
+  await card.locator('.approval-details > .approval-details-toggle').click() // one Details disclosure holds the raw detail
   await expect(card.getByText('RAW-DETAIL-MARKER')).toBeVisible()
   await shot(card, 'approval-open', theme)
 })

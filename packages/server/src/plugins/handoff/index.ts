@@ -1,4 +1,4 @@
-import type { PlanItem, WidgetState } from '@boathouse/protocol'
+import { approvalTitle, type PlanItem, type WidgetState } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import type { Target, TurnState } from '../../tools/types.js'
 import { redactSecrets } from '../../redact.js'
@@ -17,12 +17,12 @@ const parse = (v: unknown): HandoffData => {
     if (!f || typeof f.id !== 'string' || typeof f.name !== 'string' || typeof f.size !== 'number' || typeof f.kind !== 'string' || typeof f.version !== 'number') throw new Error('Invalid file')
     return { id: f.id.slice(0, 100), name: f.name.slice(0, 400), size: f.size, kind: f.kind.slice(0, 20), version: f.version }
   })
-  return { status: d.status as HandoffStatus, files, done: strs(d.done), notDone: strs(d.notDone), needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
+  return { status: d.status as HandoffStatus, files, needs: strs(d.needs), ...(typeof d.resume === 'string' && d.resume ? { resume: d.resume.slice(0, 120) } : {}), ...(d.resuming ? { resuming: true as const } : {}) }
 }
 
 const fallback = (d: HandoffData): string => [STATUS_CHIP[d.status], ...lines(d), ...(d.files.length ? [`Files: ${d.files.map((f) => f.name).join(', ')}`] : [])].join('\n').slice(0, 590)
-/** Needs-you and partial cards stay live (a button or a note to act on); the rest are history. */
-const stateOf = (d: HandoffData): WidgetState => (d.status === 'needs' || d.status === 'partial' ? 'active' : 'done')
+/** Needs-you cards stay live (a button or a note to act on); file cards are history. */
+const stateOf = (d: HandoffData): WidgetState => (d.status === 'needs' ? 'active' : 'done')
 
 /** This turn's entries, oldest first. */
 const since = (ctx: Ctx, t: Target, at: number) => ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e) => e.createdAt >= at).sort((a, b) => a.createdAt - b.createdAt)
@@ -32,12 +32,9 @@ const planOf = (ctx: Ctx, turn: TurnState): PlanItem[] => {
   return e?.body.kind === 'plan' ? e.body.todos : []
 }
 
-/** A turn's deliverables: the files its `deliver` calls handed over. */
-const delivered = (entries: ReturnType<typeof since>): HandoffFile[] => {
-  const seen = new Map<string, HandoffFile>()
-  for (const e of entries) if (e.body.kind === 'widget' && e.body.type === 'computer.delivered') for (const f of ((e.body.data as { files?: HandoffFile[] }).files ?? [])) seen.set(f.id, f)
-  return [...seen.values()]
-}
+/** The turn posted an ask_owner card: the card is the question, and a "Needs you: your answer" card beside it would repeat it. */
+const ASK_CARDS = new Set(['core.questions', 'core.choice', 'core.confirm'])
+const postedAsk = (entries: ReturnType<typeof since>): boolean => entries.some((e) => e.body.kind === 'widget' && ASK_CARDS.has(e.body.type))
 
 const handoff: PluginManifest = {
   id: 'handoff',
@@ -91,36 +88,32 @@ const handoff: PluginManifest = {
   async turnEnd(ctx, t, turn, { startedAt, outcome, outcomeReasons }) {
     if (!outcome) return
     const entries = since(ctx, t, startedAt)
-    const files = delivered(entries)
+    const files: HandoffFile[] = [] // delivered files already show their own card (files.delivered); listing them again was a second card
     // The chat's earlier card: an Approve-and-resume continuation updates it; any other new card closes what is still open.
     const cards = ctx.tx.page(t.tAgentId, undefined, 200, t.tSessionId).filter((e): e is WidgetEntry => e.body.kind === 'widget' && e.body.type === TYPE).sort((a, b) => a.createdAt - b.createdAt)
     const last = cards.at(-1)
     const prev = last && (last.body.data as HandoffData).resuming ? last : undefined
-    if (!files.length && !prev && outcome !== 'partial' && outcome !== 'blocked') return // done and unverified turns only get a card for their files
-    const failed = outcomeReasons?.filter((r) => r.startsWith('failed:')).flatMap((r) => {
-      const name = r.slice(7)
-      const call = [...entries].reverse().find((e) => e.body.kind === 'tool_call' && e.body.name === name && e.body.status === 'error')
-      return [{ name, input: call?.body.kind === 'tool_call' ? call.body.input : undefined }]
-    }) ?? []
-    const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: e.body.presentation?.title || e.body.title, by: e.body.decidedBy }] : []))
-    const data = buildHandoff({ outcome, reasons: outcomeReasons ?? [], files, todos: planOf(ctx, turn), failed, asks })
+    if (!files.length && !prev && outcome !== 'blocked') return // only something that needs the owner earns a card
+    const asks = entries.flatMap((e) => (e.body.kind === 'approval' && (e.body.status === 'expired' || e.body.status === 'denied') ? [{ status: e.body.status as string, title: approvalTitle({ title: e.body.presentation?.title || e.body.title, toolName: e.body.toolName, surface: e.body.surface }, t.agent.name), by: e.body.decidedBy }] : []))
+    const data = buildHandoff({ outcome, reasons: (outcomeReasons ?? []).filter((r) => r !== 'question' || !postedAsk(entries)), files, asks })
+    if (!files.length && !prev && !data.needs.length) return // a denial the owner made needs no card
     let entryId: string
     if (prev) {
       const old = prev.body.data as HandoffData
-      const merged: HandoffData = { ...data, files: [...new Map([...old.files, ...data.files].map((f) => [f.id, f])).values()], done: [...new Set([...old.done, ...data.done])] }
+      const merged: HandoffData = { ...data, files: [...new Map([...old.files, ...data.files].map((f) => [f.id, f])).values()] }
       entryId = prev.entryId
-      ctx.tx.update(entryId, { data: merged, fallback: fallback(merged), state: stateOf(merged), ...(merged.status === 'done' ? { note: 'Finished after you approved it' } : {}) } as never)
+      ctx.tx.update(entryId, { data: merged, fallback: fallback(merged), state: stateOf(merged), ...(merged.status === 'done' && outcome !== 'partial' ? { note: 'Finished after you approved it' } : {}) } as never)
     } else {
       for (const c of cards) if (c.body.state === 'active') { ctx.tx.update(c.entryId, { state: 'done', note: 'Continued below' } as never); ctx.inbox.retract(`handoff:${c.entryId}`) }
       entryId = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'widget', pluginId: 'handoff', type: TYPE, data, fallback: fallback(data), state: stateOf(data) }, t.author).entryId
     }
     // Only a run nobody is watching, and only when the owner has something to do or read.
     const id = `handoff:${entryId}`
-    if (turn.source !== 'user' && (data.status === 'needs' || data.status === 'partial')) {
+    if (turn.source !== 'user' && data.status === 'needs') {
       ctx.inbox.publish({
-        id, pluginId: 'handoff', agentId: t.agent.id, kind: data.status === 'needs' ? 'question' : 'result',
-        title: `${t.agent.name} ${data.status === 'needs' ? 'needs you' : 'stopped partway'}`, summary: lines(data).filter((l) => !l.startsWith('Done:'))[0] ?? STATUS_CHIP[data.status],
-        actionable: data.status === 'needs', href: `chat/${t.tAgentId}?entry=${entryId}`,
+        id, pluginId: 'handoff', agentId: t.agent.id, kind: 'question',
+        title: `${t.agent.name} needs you`, summary: lines(data)[0] ?? STATUS_CHIP[data.status],
+        actionable: true, href: `chat/${t.tAgentId}?entry=${entryId}`,
       })
     } else ctx.inbox.retract(id)
   },

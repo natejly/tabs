@@ -157,6 +157,31 @@ test('supervisor reattaches a live pid, closes a dead one, and wakes once on a s
   }
 })
 
+test('recover closes a job idle between turns as done, but a waiting or working one as failed', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const agent = ctx.agents.ensureMain().id
+  try {
+    const mk = (handle: string, opts?: { idle?: boolean; waiting?: boolean }) => {
+      const { task } = ctx.tasks.start(agent, 'cli', handle, undefined, { handle, logPath: path.join(ctx.cfg.dataRoot, 'jobs', `${handle}.log`), where: 'host', watchPid: false })
+      fs.mkdirSync(path.join(ctx.cfg.dataRoot, 'jobs'), { recursive: true })
+      if (opts) ctx.tasks.touchHandle(handle, 'x', opts)
+      return task.id
+    }
+    const idle = mk('claude-code:a', { idle: true })
+    const waiting = mk('claude-code:b', { idle: true, waiting: true })
+    const working = mk('claude-code:c')
+    ctx.tasks.recover()
+    assert.equal(ctx.tasks.get(idle)?.status, 'done')
+    assert.match(ctx.tasks.get(idle)?.result ?? '', /between turns/)
+    assert.equal(ctx.tasks.get(waiting)?.status, 'failed')
+    assert.equal(ctx.tasks.get(waiting)?.result, 'server restarted')
+    assert.equal(ctx.tasks.get(working)?.status, 'failed')
+    assert.equal(ctx.tasks.get(working)?.result, 'server restarted')
+  } finally {
+    cleanup()
+  }
+})
+
 test('an owned child exit is the process event, not a name search', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   ctx.loop.sendPrompt = async () => ({ dispatched: true, mode: 'queued' }) as SendPromptResponse
@@ -237,7 +262,7 @@ test('a worker finishing after its routine run ended leaves a passive notice: no
     assert.equal(it.agentId, homeId)
     assert.equal(it.actionable, false)
     assert.ok(!it.actions?.length)
-    assert.equal(it.href, `chat/${homeId}`)
+    assert.match(it.href!, new RegExp(`^chat/${homeId}(\\?entry=.+)?$`))
     assert.match(it.summary, /Finished after its run ended\. board v7/)
     assert.equal(audits(ctx, 'wake_noticed'), 1)
     assert.equal(ctx.tasks.get(task.id)?.status, 'done')

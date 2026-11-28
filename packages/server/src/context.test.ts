@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { contextWindow } from './context.js'
 import { createApp } from './http.js'
+import { PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX } from './prompt.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 test('GET /api/agents/:id/context: real last-request size + estimated breakdown', async () => {
@@ -22,6 +23,28 @@ test('GET /api/agents/:id/context: real last-request size + estimated breakdown'
     assert.equal(r.breakdown.reduce((n: number, b: any) => n + b.tokens, 0), 100_000) // conversation = the remainder (used must exceed the estimated prompt, which grows as plugins are added)
     assert.equal((await app.request('/api/agents/nope/context', { headers: h })).status, 404)
     assert.equal(contextWindow('claude-opus[1m]'), 1_000_000)
+  } finally {
+    cleanup()
+  }
+})
+
+test('GET /api/agents/:id/context/system: the blocks the loop would send, behind auth', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const a = ctx.agents.ensureMain()
+    const app = createApp(ctx, 'tok'.repeat(20))
+    const h = { Authorization: `Bearer ${'tok'.repeat(20)}` }
+    assert.equal((await app.request(`/api/agents/${a.id}/context/system`)).status, 401)
+    assert.equal((await app.request('/api/agents/nope/context/system', { headers: h })).status, 404)
+    const r = await (await app.request(`/api/agents/${a.id}/context/system`, { headers: h })).json() as { blocks: { text: string; cached: boolean }[]; chars: number }
+    assert.ok([PRODUCT_PROMPT, PRODUCT_PROMPT_NO_BOX].includes(r.blocks[0]!.text))
+    assert.ok(r.blocks[1]!.text.startsWith(`Your name is ${a.name}.`) && r.blocks[1]!.cached)
+    assert.equal(r.chars, r.blocks.reduce((n, b) => n + b.text.length, 0))
+    // A secret-looking value in the Bot's instructions comes back scrubbed.
+    ctx.agents.update(a.id, { instructions: 'Use ghp_SuperSecretValue1234567890 for the repo.' })
+    const r2 = await (await app.request(`/api/agents/${a.id}/context/system`, { headers: h })).json() as { blocks: { text: string }[] }
+    const all = r2.blocks.map((b) => b.text).join('\n')
+    assert.ok(all.includes('Use ') && !all.includes('ghp_SuperSecret'))
   } finally {
     cleanup()
   }

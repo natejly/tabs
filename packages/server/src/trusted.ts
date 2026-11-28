@@ -16,8 +16,8 @@ export const normDomains = (l: readonly string[]): string[] => [...new Set(l.map
 export const domainTrusted = (host: string, list: readonly string[]): boolean => { const h = host.toLowerCase().replace(/\.$/, ''); return list.some((e) => h === e || h.endsWith(`.${e}`)) }
 
 /** Kernel-only: add one site to the owner's trustedDomains. Called by the loop only after the owner picked "Always" on an approval card. */
-export function addTrustedSite(ctx: { settings: { get(): { trustedDomains: string[] }; put(p: { trustedDomains: string[] }): unknown } }, site: string): void {
+export function addTrustedSite(ctx: { settings: { get(): { trustedDomains: string[] }; put(p: { trustedDomains: string[] }, by: 'owner'): unknown } }, site: string): void {
   const d = normDomain(site)
   const cur = ctx.settings.get().trustedDomains
-  if (d && !cur.includes(d)) ctx.settings.put({ trustedDomains: [...cur, d] })
+  if (d && !cur.includes(d)) ctx.settings.put({ trustedDomains: [...cur, d] }, 'owner')
 }

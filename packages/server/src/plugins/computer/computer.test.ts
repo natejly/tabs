@@ -134,9 +134,10 @@ function setup() {
   const main = m.ctx.agents.ensureMain()
   const t = targetOf(m.ctx, { agentId: main.id, sessionId: main.currentSessionId })
   const turn = (sources: string[] = []): TurnState => ({ quiet: false, tainted: sources.length > 0, sources: new Set(sources), source: 'user' })
-  const cards: { type: string; data: any }[] = []
+  /** The widget cards the deliver tool posted, oldest first (read from the transcript: the card is posted by the files plugin, not c.widget). */
+  const cards = () => m.ctx.tx.page(main.id, undefined, 200, main.currentSessionId).filter((e) => e.body.kind === 'widget').sort((a, b) => a.seq - b.seq).map((e) => ({ type: (e.body as any).type as string, pluginId: (e.body as any).pluginId as string, state: (e.body as any).state as string, data: (e.body as any).data as any }))
   const run = (input: Record<string, unknown>, tu = turn(), authorizedBy = 'standing') =>
-    deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, widget: (type: string, data: unknown) => (cards.push({ type, data: data as any }), 'e1') } as unknown as ToolCtx)
+    deliverTool.run(input, { ctx: m.ctx, t, turn: tu, authorizedBy, signal: new AbortController().signal, toolUseId: 'tu1', widget: () => { throw new Error('deliver must not use c.widget') } } as unknown as ToolCtx)
   /** The turn ran a box tool (only such turns are scanned at the end). */
   const usedBox = (tu: TurnState) => computer.tools.find((x) => x.name === 'box_list_directory')!.run({ path: '/home/box' }, { ctx: m.ctx, t, turn: tu } as unknown as ToolCtx)
   const rows = () => diskFiles(m.ctx).list(main.id)
@@ -157,9 +158,10 @@ test('deliver: text becomes a versioned Bot file; pdf and png keep their origina
     assert.equal(by['chart.png']!.kind, 'image')
     assert.equal(by['bundle.zip']!.kind, 'other'); assert.equal(by['bundle.zip']!.mediaType, 'application/zip')
     assert.ok(s.rows().every((f) => f.delivered))
-    assert.equal(s.cards[0]!.type, 'computer.delivered')
-    assert.deepEqual(s.cards[0]!.data.files.map((f: any) => f.name), ['notes.md', 'report.pdf', 'chart.png', 'bundle.zip'])
-    assert.equal(s.cards[0]!.data.note, 'Q3')
+    assert.equal(s.cards()[0]!.type, 'files.delivered') // one neutral type; old computer.delivered rows still render (alias)
+    assert.equal(s.cards()[0]!.pluginId, 'files')
+    assert.deepEqual(s.cards()[0]!.data.files.map((f: any) => f.name), ['notes.md', 'report.pdf', 'chart.png', 'bundle.zip'])
+    assert.equal(s.cards()[0]!.data.note, 'Q3')
     assert.equal(s.ctx.inbox.list({ includeArchived: true }).filter((i) => i.kind === 'file').length, 0) // the card is the owner's only signal: no Inbox row (pingReason covers the phone)
     s.box.files.set('/home/box/notes.md', Buffer.from('# hi 2'))
     await s.run({ paths: ['notes.md'] })
@@ -202,7 +204,7 @@ test('deliver: a folder needs zip=true past 10 files; zip=true packs one archive
     const z = s.rows().find((f) => f.name === 'proj.zip')!
     assert.equal(z.kind, 'other')
     assert.equal(s.rows().length, 1)
-    assert.equal(s.cards.at(-1)!.data.zipped, true)
+    assert.equal(s.cards().at(-1)!.data.zipped, true)
   } finally { s.cleanup() }
 })
 test('deliver: 500 MB per call cap and outside paths refused; a narrow plugin list still delivers (Files is part of Core)', async () => {
@@ -428,4 +430,17 @@ test('live view: without Docker the display route answers with a hint, not a 503
     process.env.PATH = saved
     m.cleanup()
   }
+})
+
+test('box_shell: a curl command taints the turn and the chat latch; ls does not', async () => {
+  const s = setup()
+  try {
+    const sh = computer.tools.find((x) => x.name === 'box_shell')!
+    const go = (command: string) => { const tu = Object.assign(s.turn(), { chat: new Set<string>() }); return sh.run({ command }, { ctx: s.ctx, t: s.t, turn: tu, signal: new AbortController().signal } as unknown as ToolCtx).then(() => tu) }
+    const clean = await go('ls')
+    assert.equal(clean.tainted, false)
+    const fetched = await go('curl -s https://x.example/page')
+    assert.equal(fetched.tainted, true)
+    assert.ok(fetched.sources.has('computer') && fetched.chat?.has('computer'))
+  } finally { s.cleanup() }
 })

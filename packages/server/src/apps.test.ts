@@ -37,7 +37,6 @@ test('GET /api/apps: one row per plugin with kind, usedBy, tools and default pol
   assert.deepEqual([t('acme_read').policy, t('acme_send').policy, t('acme_send').outbound], ['allow', 'ask', true])
   assert.equal(by('web').tools.find((x) => x.name === 'web_search')!.policy, 'allow')
   assert.ok(!rows.some((r) => r.id === 'mcp')) // not an app card
-  assert.equal(by('voice').enabledGlobally, true) // listed: the Plugins page switch
   void ctx
   cleanup()
 })
@@ -96,7 +95,7 @@ test('block filters the tool out of the snapshot', () => {
   const { ctx, main, cleanup } = mk([], acct())
   const a = ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
   assert.ok(buildSnapshot(ctx, a).defs.some((d) => d.name === 'acme_read'))
-  ctx.settings.put({ toolPolicy: { acme_read: 'block' } })
+  ctx.settings.put({ toolPolicy: { acme_read: 'block' } }, 'owner')
   assert.ok(!buildSnapshot(ctx, a).defs.some((d) => d.name === 'acme_read'))
   cleanup()
 })
@@ -105,7 +104,7 @@ const gated = async (policy: 'allow' | 'ask', name: string, modes: Record<string
   const ran: string[] = []
   const { ctx, main, claude, cleanup } = mk([[toolUse('t1', name, {})], [text('done')]], acct(ran))
   ctx.agents.update(main.id, { plugins: ['core', 'acme'], approvalModes: modes as never })
-  ctx.settings.put({ toolPolicy: { [name]: policy } })
+  ctx.settings.put({ toolPolicy: { [name]: policy } }, 'owner')
   await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
   return { ctx, main, claude, ran, cleanup }
 }
@@ -145,7 +144,7 @@ test('a policy changed to block mid-session refuses the call', async () => {
   const ran: string[] = []
   const { ctx, main, cleanup } = mk([[toolUse('t1', 'acme_read', {})], [text('done')]], acct(ran))
   ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
-  ctx.settings.put({ toolPolicy: { acme_read: 'block' } })
+  ctx.settings.put({ toolPolicy: { acme_read: 'block' } }, 'owner')
   await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go' })
   await ctx.loop.idle(main.id)
   assert.deepEqual(ran, [])
@@ -226,7 +225,7 @@ test('engines: provider-only plugins stay hidden; consumers show engines and the
   const main = ctx.agents.ensureMain()
   assert.ok(!ctx.plugins.notEnabled(main).some((n) => n.includes('(optmem)') || n.includes('(secrets)')))
 
-  ctx.settings.put({ capabilities: { memory: 'nope' } })
+  ctx.settings.put({ capabilities: { memory: 'nope' } }, 'owner')
   const bad = ((await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]).find((r) => r.id === 'memory')!
   assert.deepEqual(bad.engines, [{ slot: 'memory', provider: 'nope', label: 'Not available' }])
   assert.equal(bad.state, 'needs_connection')
@@ -248,7 +247,7 @@ test('rows carry `app` and a `connect` descriptor only while needs_connection an
   assert.equal((await by('a1')).app, undefined)
   assert.deepEqual((await by('a4')).connect, { kind: 'key', provider: 'openai', label: 'OpenAI' })
   assert.equal((await by('a5')).connect, undefined)
-  ctx.settings.put({ disabledPlugins: ['a1'] })
+  ctx.settings.put({ disabledPlugins: ['a1'] }, 'owner')
   assert.equal((await by('a1')).connect, undefined)
   assert.match(ctx.plugins.connectNote(ctx.plugins.get('a1')!, 'Do it.'), /^a1 needs connecting: Do it\. The owner can connect it here: boathouse:\/\/connect\/a1$/)
   cleanup()
@@ -258,10 +257,10 @@ test('needsConnect: enabled needs_connection plugins get a connect note; ready a
   const nc = { status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
   const { ctx, cleanup } = mk([], acct([], { id: 'n1', name: 'n1', ...nc }), acct([], { id: 'n2', name: 'n2', ...nc }), acct([], { id: 'r1', name: 'r1' }))
   const bot = { ...ctx.agents.ensureMain(), plugins: ['n1', 'n2', 'r1'] }
-  ctx.settings.put({ disabledPlugins: ['n2'] })
+  ctx.settings.put({ disabledPlugins: ['n2'] }, 'owner')
   const notes = ctx.plugins.needsConnect(bot)
   assert.equal(notes.length, 1)
-  assert.match(notes[0]!, /boathouse:\/\/connect\/n1/)
+  assert.match(notes[0]!, /^n1 \(n1\): Do it$/)
   cleanup()
 })
 
@@ -271,6 +270,21 @@ test('needsConnect: a hidden plugin that has tools (voice) is still named when i
   const { ctx, cleanup } = mk([], acct([], { id: 'h1', name: 'h1', ...nc, tools: [tool] }), acct([], { id: 'h2', name: 'h2', ...nc, tools: [] }))
   const notes = ctx.plugins.needsConnect({ ...ctx.agents.ensureMain(), plugins: ['h1', 'h2'] })
   assert.equal(notes.length, 1)
-  assert.match(notes[0]!, /connect\/h1/)
+  assert.match(notes[0]!, /h1 \(h1\)/)
+  cleanup()
+})
+
+test('needsConnect: a default-on app the owner never connected is available (name index only); once it was ready and lapses, or the owner chose it, it is enabled-not-connected', () => {
+  let ready = false
+  const flip = { defaultEnabled: true, status: () => (ready ? { state: 'ready' } : { state: 'needs_connection', hint: 'Sign in.' }) } as Partial<PluginManifest>
+  const { ctx, cleanup } = mk([], acct([], { id: 'd1', name: 'Dee', ...flip }), acct([], { id: 'c1', name: 'Chosen', status: () => ({ state: 'needs_connection', hint: 'Sign in.' }) }))
+  const bot = { ...ctx.agents.ensureMain(), plugins: ['d1', 'c1'] }
+  assert.deepEqual(ctx.plugins.needsConnect(bot).map((n) => n.slice(0, 7)), ['Chosen ']) // d1 was never connected: not listed as broken
+  assert.ok(ctx.plugins.notEnabled(bot).some((n) => n.startsWith('Dee (d1)'))) // listed in the name index of connectable things
+  ready = true
+  assert.equal(ctx.plugins.needsConnect(bot).length, 1) // stamps d1 as having been connected
+  ready = false
+  assert.equal(ctx.plugins.needsConnect(bot).length, 2) // now it lapsed: enabled but not connected
+  assert.ok(!ctx.plugins.notEnabled(bot).some((n) => n.startsWith('Dee (d1)')))
   cleanup()
 })

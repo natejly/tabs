@@ -7,15 +7,13 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => {
   signal?.addEventListener('abort', () => { clearTimeout(t); res() }, { once: true })
 })
 
-/** A scripted model and router for crew tests: each Bot (by id) plays its steps in order; a Bot with no step passes. */
+/** A scripted model for crew tests: each Bot (by id) plays its steps in order; a Bot with no step passes. */
 export class Cast implements ClaudeClient {
   steps = new Map<string, Step[]>()
   calls: TurnRequest[] = []
   reviews: ReviewRequest[] = []
   active = 0
   maxActive = 0
-  /** Router answer per review call. */
-  route: (r: ReviewRequest) => { id: string; confidence: number }[] = () => []
   say(id: string, ...s: Step[]): this {
     this.steps.set(id, [...(this.steps.get(id) ?? []), ...s])
     return this
@@ -37,7 +35,9 @@ export class Cast implements ClaudeClient {
     return { id: 'm', type: 'message', role: 'assistant', model: req.model, content, stop_reason: step.pass || step.tool ? 'tool_use' : 'end_turn', usage: step.usage ?? { input_tokens: 1, output_tokens: 1 } } as unknown as BetaMessage
   }
   async review(r: ReviewRequest): Promise<unknown> {
+    const props = (r.schema as { properties?: Record<string, unknown> }).properties ?? {}
+    if (props.answer) return {} // a quick-check yes/no: not scripted
     this.reviews.push(r)
-    return { picks: this.route(r) }
+    return {}
   }
 }

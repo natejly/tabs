@@ -1,10 +1,14 @@
 import { scrubSecrets, toolLabel, toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
 import { Icon, type IconName } from '../icons'
+import { SiteIcon } from '../LinkIcon'
 import { toolIcon } from './toolIcon'
+import { toolAddonOf } from '../../lib/toolAddons'
+import { Button } from '../../ui'
+import { Collapse } from './Collapse'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -32,9 +36,11 @@ function describeRaw(t: Tool): { label: string; preview: string; mono: boolean }
     case 'host_shell': return { label: 'Your computer', preview: `$ ${str(i.command)}`, mono: true }
     case 'box_read_file': return { label: "Read (Bot's computer)", preview: str(i.path), mono: true }
     case 'box_write_file': return { label: "Write (Bot's computer)", preview: str(i.path), mono: true }
+    case 'box_edit_file': return { label: "Edit (Bot's computer)", preview: str(i.path), mono: true }
     case 'box_list_directory': return { label: "List (Bot's computer)", preview: str(i.path), mono: true }
     case 'host_read_file': return { label: 'Read (your computer)', preview: str(i.path), mono: true }
     case 'host_write_file': return { label: 'Write (your computer)', preview: str(i.path), mono: true }
+    case 'host_edit_file': return { label: 'Edit (your computer)', preview: str(i.path), mono: true }
     case 'host_session_start': return { label: 'Terminal session (your computer)', preview: `${str(i.name)}: ${str(i.command)}`, mono: true }
     case 'host_session_send': return { label: 'Terminal session (your computer)', preview: `${str(i.name)} <- ${str(i.input) || str(i.key)}`, mono: true }
     case 'host_session_read': return { label: 'Terminal session (your computer)', preview: str(i.name), mono: true }
@@ -73,7 +79,7 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   done: 'Done',
   error: 'Error',
   denied: 'Denied',
-  cancelled: 'Cancelled',
+  cancelled: 'Stopped',
 }
 
 export function StatusGlyph({ status }: { status: Tool['status'] }) {
@@ -95,25 +101,24 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
   if (tool.undo?.done || state === 'done') return <span className="hint">Undone</span>
   if (!undoOpen(tool)) return null
   return (
-    <button
-      type="button" className="btn sm" aria-busy={state === 'busy'} title={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label}
-      onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }}
-    >{state === 'failed' ? 'Retry undo' : 'Undo'}</button>
+    <Button type="button" loading={state === 'busy'} tip={state === 'failed' ? 'Could not undo; try again' : tool.undo!.label} onClick={(e) => { e.stopPropagation(); if (state !== 'busy') { setState('busy'); api.undo(entryId).then(() => setState('done'), () => setState('failed')) } }} size="sm">{state === 'failed' ? 'Retry undo' : 'Undo'}</Button>
   )
 }
 
 /** Compact, expandable one-line tool row. */
-export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
+export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: string; agentId?: string }) {
   const [open, setOpen] = useState(false)
+  const bodyId = useId()
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
   const where = toolWhere(tool.name)
   const device = str((tool.input as Record<string, unknown> | undefined)?.device)
+  const Addon = toolAddonOf(tool.name)
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
-      <button type="button" className="tool-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        <span className="tool-ico"><Icon name={toolIcon(tool.name)} size={14} /></span>
+      <button type="button" className="tool-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
+        <span className="row-lead swap"><span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span><span className={`chev lead-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
         {where && <span className="hint">{WHERE_LABEL[where]}</span>}
@@ -121,18 +126,18 @@ export function ToolCard({ tool, entryId }: { tool: Tool; entryId?: string }) {
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
         <StatusGlyph status={tool.status} />
-        <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
       </button>
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
+      {Addon && !open && <Addon tool={tool} agentId={agentId} />}
       {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
-      {open && (
+      <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
           <div className="tool-sect">Input</div>
           <pre>{scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')}</pre>
           {out ? (<><div className="tool-sect">Output</div><pre>{scrubSecrets(out)}</pre></>) : null}
         </div>
-      )}
+      </Collapse>
     </div>
   )
 }

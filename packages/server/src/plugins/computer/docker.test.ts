@@ -202,6 +202,8 @@ test('isolation: with box-provision in the image the Bot runs as `box`, only ser
   await box.exec('a1', 'whoami')
   assert.deepEqual(ex('whoami').slice(0, 3), ['exec', '-u', 'box'])
   assert.deepEqual(ex('ls').slice(0, 3), ['exec', '-u', 'chrome'])
+  await box.readFile('a1', '~/x')
+  assert.ok(calls.some((c) => c.includes('head') && c.at(-1) === '/home/box/x'), 'a ~/ read path is normalised like the write path')
   await box.readFile('a1', '/home/box/x'); await box.writeFile('a1', '/home/box/y', 'z'); await box.list('a1', '/home/box')
   for (const c of calls.filter((c) => c[0] === 'exec' && c[1] === '-i')) assert.deepEqual(c.slice(2, 4), ['-u', 'box'], `file tools run as box: ${c.join(' ')}`)
   const prov = calls.find((c) => c[0] === 'exec' && c.at(-1)!.includes('box-provision'))!.at(-1)!

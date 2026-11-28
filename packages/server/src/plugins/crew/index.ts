@@ -1,14 +1,15 @@
-import { CREW_COLORS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
+import { CREW_COLORS, DEFAULT_CREW_SETTINGS, MAX_CREW_INSTRUCTIONS, type Crew } from '@boathouse/protocol'
 import { z } from 'zod'
+import { denyNonApp } from '../../auth.js'
 import { HttpError, uid } from '../../util.js'
 import { diskFiles } from '../files/disk.js'
 import { files, purgeFile } from '../files/tools.js'
 import type { PluginManifest } from '../types.js'
 import { benchRoutes } from './bench.js'
 import { conciergeBlock } from './concierge.js'
-import { crewThreads, floorOf } from './driver.js'
+import { crewThreads, roomOf } from './driver.js'
 import { inviteFromTurn } from './invite.js'
-import { backfillActivity, migrateCrews } from './migrate.js'
+import { backfillActivity, dropFloorFields, migrateCrews } from './migrate.js'
 import { routeNote } from './route.js'
 import { announce, createCrew, crews, crewsOf, state, writeLayout } from './store.js'
 
@@ -21,15 +22,24 @@ const fields = {
 }
 const ids = z.array(z.string().max(64)).max(500)
 
+const CONCIERGE = ['off', 'suggest', 'auto']
+
 const plugin: PluginManifest = {
   id: 'crew',
+  // a paired device may lower the crew spend caps and the concierge level, never raise them (a missing stored value is the default)
+  deviceLoosens: {
+    crew: (rc, bc) => {
+      for (const k of ['costCapUsd', 'botHourlyUsd', 'botGlobalHourlyUsd'] as const) if (typeof rc[k] === 'number' && (rc[k] as number) > (typeof bc[k] === 'number' ? (bc[k] as number) : DEFAULT_CREW_SETTINGS[k])) return true
+      return rc.concierge !== undefined && CONCIERGE.indexOf(rc.concierge as string) > CONCIERGE.indexOf((bc.concierge as string | undefined) ?? DEFAULT_CREW_SETTINGS.concierge)
+    },
+  },
   capabilities: ['gate'],
   performSuggestion: (ctx, { payload: p, memberIds }) => {
     if (p.kind !== 'crew' && p.kind !== 'group_chat') return undefined
     const crew = createCrew(ctx, { name: p.name, memberIds })
     return { result: { crewId: crew.id, memberIds }, detail: `Created crew "${crew.name}" (id ${crew.id}).` }
   },
-  halt: () => 0, // threads.interruptAll (called by the kernel on Stop all) already stops every floor; crew has no other in-flight work
+  halt: () => 0, // threads.interruptAll (called by the kernel on Stop all) already stops every room; crew has no other in-flight work
   name: 'Crews',
   icon: 'folder',
   version: '1.0.0',
@@ -50,7 +60,7 @@ const plugin: PluginManifest = {
     return door || blocks.length ? [...blocks, ...(door ? [door] : [])] : undefined
   },
   notes: async (ctx, agent, m) => routeNote(ctx, agent, m),
-  migrate: (ctx) => { migrateCrews(ctx); backfillActivity(ctx) },
+  migrate: (ctx) => { migrateCrews(ctx); dropFloorFields(ctx); backfillActivity(ctx) },
   threads: crewThreads,
   turnDone: inviteFromTurn,
   onAgentDelete: (ctx, id) => {
@@ -76,42 +86,19 @@ const plugin: PluginManifest = {
 
     // Registered before /:id so "layout" is never read as an id.
     app.put('/api/crews/layout', async (c) => {
-      const b = z.object({ order: ids, pins: ids, members: z.record(ids) }).parse(await c.req.json())
+      const b = z.object({ order: ids, pins: ids }).parse(await c.req.json())
       const ok = bots(), secs = new Set(crews(ctx).list().map((s) => s.id))
-      const unknown = [...b.pins, ...Object.values(b.members).flat()].find((i) => !ok.has(i)) ?? b.order.find((i) => !ok.has(i) && !secs.has(i)) ?? Object.keys(b.members).find((i) => !secs.has(i))
+      const unknown = b.pins.find((i) => !ok.has(i)) ?? b.order.find((i) => !ok.has(i) && !secs.has(i))
       if (unknown) throw new HttpError(400, `Unknown id ${unknown}`)
-      const member = Object.values(b.members).flat()
-      const dup = member.find((id, i) => member.indexOf(id) !== i) ?? member.find((id) => b.order.includes(id))
-      if (dup) throw new HttpError(400, `${dup} is in two places`)
-      const home = new Map(Object.entries(b.members).flatMap(([sid, l]) => l.map((id) => [id, sid] as const)))
-      for (const a of ctx.agents.list()) {
-        if (a.isMain) continue
-        const want = home.get(a.id)
-        if (want !== a.homeCrewId) ctx.agents.update(a.id, { homeCrewId: want ?? null })
-      }
-      // Putting a Bot in a folder makes it a member too; taking it out of the folder leaves membership alone.
-      for (const [sid, l] of Object.entries(b.members)) {
-        const s = crews(ctx).get(sid)!
-        const add = l.filter((id) => !s.memberIds.includes(id))
-        if (add.length) crews(ctx).put({ ...s, memberIds: [...s.memberIds, ...add] })
-      }
-      writeLayout(ctx, { order: b.order, pins: b.pins, members: b.members })
+      writeLayout(ctx, { order: b.order, pins: b.pins })
       return c.json(announce(ctx))
     })
 
-    app.get('/api/crews/:id/floor', (c) => c.json(floorOf(ctx, crew(c.req.param('id')).id)?.state() ?? { crewId: c.req.param('id'), running: false, thinking: [] }))
-    app.post('/api/crews/:id/stop', (c) => c.json({ hadActiveRun: ctx.loop.interrupt(crew(c.req.param('id')).id) }))
-
-    // A fresh conversation: a new thread session (the old transcript stays visible, like a Bot's).
-    app.post('/api/crews/:id/fresh', (c) => {
+    app.get('/api/crews/:id/floor', (c) => {
       const s = crew(c.req.param('id'))
-      ctx.loop.interrupt(s.id)
-      const next: Crew = { ...s, threadSessionId: uid() }
-      crews(ctx).put(next)
-      ctx.tx.add(next.id, next.threadSessionId, { kind: 'notice', text: 'Started a fresh conversation' })
-      announce(ctx)
-      return c.json(next)
+      return c.json(roomOf(ctx, s.id)?.state() ?? { crewId: s.id, running: false, thinking: [] })
     })
+    app.post('/api/crews/:id/stop', (c) => c.json({ hadActiveRun: ctx.loop.interrupt(crew(c.req.param('id')).id) }))
 
     app.patch('/api/crews/:id', async (c) => {
       const s = crew(c.req.param('id'))
@@ -120,16 +107,13 @@ const plugin: PluginManifest = {
       const memberIds = b.memberIds ? [...new Set(b.memberIds)] : s.memberIds
       const next: Crew = { ...s, ...b, memberIds }
       crews(ctx).put(next)
-      // A Bot that leaves the crew leaves its folder too.
-      for (const m of s.memberIds) if (!memberIds.includes(m) && ctx.agents.get(m)?.homeCrewId === s.id) ctx.agents.update(m, { homeCrewId: null })
       announce(ctx)
       return c.json(next)
     })
 
     app.delete('/api/crews/:id', (c) => {
+      if (c.req.query('files') === 'delete') { const no = denyNonApp(c); if (no) return no } // purges the crew's files for good
       const s = crew(c.req.param('id'))
-      const lay = state(ctx).layout
-      const mine = lay.members[s.id] ?? []
       // Ungroup (default) keeps the crew's files: they move to the main Bot, else the first member Bot. Only ?files=delete deletes them.
       let deletedFiles = 0, movedFiles = 0
       let movedTo: { id: string; name: string } | undefined
@@ -147,13 +131,12 @@ const plugin: PluginManifest = {
           movedTo = { id: bot.id, name: bot.name }
         }
       }
-      for (const m of mine) ctx.agents.update(m, { homeCrewId: null })
+      for (const r of ctx.scheduler.list(s.id)) ctx.scheduler.remove(r.id)
       crews(ctx).del(s.id)
       diskFiles(ctx).purgeOwner({ id: s.id, shared: true }) // the shared folder goes with the crew (its files were moved or deleted above)
       ctx.loop.interrupt(s.id)
       ctx.tx.removeAgent(s.id)
-      // Members take the crew's place in the rail.
-      writeLayout(ctx, { ...lay, order: lay.order.flatMap((id) => (id === s.id ? mine : [id])) })
+      writeLayout(ctx, { ...state(ctx).layout, order: state(ctx).layout.order.filter((id) => id !== s.id) })
       announce(ctx)
       return c.json({ ok: true, deletedFiles, movedFiles, ...(movedTo ? { movedTo } : {}) })
     })

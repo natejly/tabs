@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
-import { Field, Segmented, Switch } from '../ui'
+import { Field, Segmented, Switch, Button } from '../ui'
 import { SchemaSettings } from '../plugins/SchemaSettings'
 import { SettingRow } from './settingRow'
 import { Sec, type Save } from './common'
@@ -105,11 +105,12 @@ export function ContextPage({ save }: { save: Save }) {
   const [botId, setBotId] = useState(bots.find((a) => a.isMain)?.id ?? bots[0]?.id ?? '')
   const [err, setErr] = useState<string | null>(null)
   const global = resolvedGlobal(settings)
+  const treeDefault = !/^anthropic:|^[^:]*$/.test(settings.model) // unset: on unless the main model is Anthropic's (server plugins/ctxtree/tree.ts enabled())
   const reset = (id: string) => api.updateAgent(id, { context: {} }).then(refreshAgents).catch((e) => setErr(errText(e)))
   return (
     <Sec title="Context">
       <SettingRow setting="context.tree" label="Conversation tree" desc="Older messages fold into summaries the Bot writes. On by default for non-Anthropic models; set it here to override.">
-        <Switch checked={settings.loop.ctxtree ?? false} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
+        <Switch checked={settings.loop.ctxtree ?? treeDefault} label="Conversation tree" onChange={(v) => save({ loop: { ...settings.loop, ctxtree: v } })} />
       </SettingRow>
       <ContextFields tagged value={global} onChange={(v) => save(toPatch(settings, v))} />
       <SchemaSettings id="retrieval" save={save} setting="context.retrieval" />
@@ -131,7 +132,7 @@ export function ContextPage({ save }: { save: Save }) {
                 <tr key={a.id}>
                   <td>{a.name}</td>
                   <td>{n ? `${n} custom setting${n === 1 ? '' : 's'}` : 'Uses the settings above'}</td>
-                  <td>{n > 0 && <button className="btn sm ghost" onClick={() => reset(a.id)}>Reset</button>}</td>
+                  <td>{n > 0 && <Button onClick={() => reset(a.id)} variant="ghost" size="sm">Reset</Button>}</td>
                 </tr>
               )
             })}

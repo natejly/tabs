@@ -1,9 +1,10 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeeting } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { trackSession } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { calendars, rangeEvents, visible } from '../google/calendar.js'
@@ -14,6 +15,8 @@ import { assist, clearAssist } from './assist.js'
 import { stampSegs } from '../../overlayLatency.js'
 import { clearSpeakers, diarizeChunk, diarizeOn } from './diarize.js'
 import { expandNotes } from './expand.js'
+import { clearLive, liveBrief } from './live.js'
+import { notesView, saveBrief } from './notesView.js'
 import { clearHints, delHints, hints, maybeHint } from './hints.js'
 import { mergeSegments } from './merge.js'
 import { classifierStatus, isQuestion } from './qcheck.js'
@@ -73,7 +76,7 @@ export function finish(ctx: Ctx, id: string, wait = true): Promise<void> {
       await Promise.race([Promise.allSettled(pending), new Promise((r) => (t = setTimeout(r, env.endWaitMs)))]).finally(() => clearTimeout(t))
     }
     await summarize(ctx, id)
-  })().catch((e) => log.error('meetings', '[meetings] summary job failed:', { extra: errMsg(e) })).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id) })
+  })().catch((e) => log.error('meetings', '[meetings] summary job failed:', { extra: errMsg(e) })).finally(() => { jobs.delete(id); clearSpeakers(id); clearHints(id); clearAssist(id); clearLive(id) })
   jobs.set(id, job)
   return job
 }
@@ -110,7 +113,7 @@ async function upcoming(ctx: Ctx): Promise<UpcomingMeeting[]> {
 }
 
 export function meetingRoutes(app: Hono, ctx: Ctx): void {
-  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('meetings') ? c.json({ error: 'off', message: 'Meetings is off in Settings > Plugins' }, 404) : next()
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('meetings') ? c.json({ error: 'off', message: `Meetings is off. Turn it on in ${SETTINGS_PATHS.meetings}.` }, 404) : next()
   app.use('/api/meetings', guard)
   app.use('/api/meetings/*', guard)
   app.get('/api/meetings/upcoming', async (c) => c.json(await upcoming(ctx)))
@@ -146,7 +149,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
 
   app.get('/api/meetings/prefs', (c) => c.json(meetingPrefs(ctx)))
   app.get('/api/meetings/classifier', (c) => c.json(classifierStatus()))
-  app.put('/api/meetings/prefs', async (c) => c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
+  app.put('/api/meetings/prefs', async (c) => denyNonOwner(c) ?? c.json(setMeetingPrefs(ctx, await c.req.json().catch(() => null))))
   app.post('/api/meetings/ask', async (c) => {
     const b = z.object({ q: z.string().trim().min(1).max(1000), meetingIds: z.array(z.string().max(100)).max(50).optional(), agentId: z.string().max(100).optional() }).parse(await c.req.json().catch(() => ({})))
     return c.json(await askMeetings(ctx, b))
@@ -166,6 +169,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     clearSpeakers(m.id)
     clearHints(m.id)
     clearAssist(m.id)
+    clearLive(m.id)
     delHints(ctx, m.id)
     inflight.delete(m.id)
     return c.json({ ok: true })
@@ -252,6 +256,31 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
       stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
       await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
     })
+  })
+  // The live screen: typed suggestion cards and running notes in one cheap Background-model call, rate limited per meeting (live.ts).
+  app.post('/api/meetings/:id/live', async (c) => {
+    const m = get(ctx, c.req.param('id'))
+    if (m.state !== 'recording') throw new HttpError(409, 'This meeting is not recording')
+    try {
+      return c.json(await liveBrief(ctx, m))
+    } catch (e) {
+      return c.json({ error: 'provider', message: errMsg(e) }, 502)
+    }
+  })
+  // The end-of-meeting notes as sections, read from the notes file.
+  app.get('/api/meetings/:id/notes-view', (c) => {
+    const v = notesView(ctx, get(ctx, c.req.param('id')))
+    if (!v) throw new HttpError(409, 'The notes are not ready yet')
+    return c.json(v)
+  })
+  // Save the sections as a short markdown file in the Bot's library.
+  app.post('/api/meetings/:id/brief', (c) => {
+    const m = get(ctx, c.req.param('id'))
+    const v = notesView(ctx, m)
+    if (!v) throw new HttpError(409, 'The notes are not ready yet')
+    const { fileId: _f, ...sections } = v
+    const f = saveBrief(ctx, m, sections)
+    return c.json({ fileId: f.id, path: f.path ?? f.name })
   })
   // Local only (nothing leaves the Mac, whatever questionCheck says). Falls back to the regex detector while the embedder is cold or broken.
   app.post('/api/meetings/:id/classify', async (c) => {

@@ -20,30 +20,10 @@ final class ChromeLoginsTests: XCTestCase {
         XCTAssertEqual(LoginsModel.status(login(status: "missing"), now: now), "Signed out")
         XCTAssertEqual(LoginsModel.status(login(expires: now + 3 * 3_600_000), now: now), "Expires in 3 hours")
         XCTAssertEqual(LoginsModel.status(login(expires: now - 1), now: now), "Expired")
-        XCTAssertEqual([login(), login(status: "expired"), login(status: "missing"), login(status: "revoking")].map(LoginsModel.needsRenew), [false, true, true, false])
     }
     func testGroupsByBotThenSite() {
         let g = LoginsModel.groups([login("z.com", bot: "b", name: "Bo"), login(), login("a.com"), login("m.com", bot: "b", name: "Bo")])
         XCTAssertEqual(g.map(\.agentName), ["Ada", "Bo"])
         XCTAssertEqual(g.map { $0.rows.map(\.site) }, [["a.com", "github.com"], ["m.com", "z.com"]])
-    }
-    func testSensitiveSitesNeedTheirNameTyped() {
-        XCTAssertTrue(LoginsModel.isSensitive("chase.com"))
-        XCTAssertTrue(LoginsModel.isSensitive("login.okta.com"))
-        XCTAssertTrue(LoginsModel.isSensitive("mybank.example.org"))
-        XCTAssertFalse(LoginsModel.isSensitive("github.com"))
-        XCTAssertFalse(LoginsModel.isSensitive("google.com"))
-        XCTAssertFalse(LoginsModel.canImport(chosen: [], typed: [:]))
-        XCTAssertTrue(LoginsModel.canImport(chosen: ["github.com"], typed: [:]))
-        XCTAssertFalse(LoginsModel.canImport(chosen: ["github.com", "chase.com"], typed: ["chase.com": "chas"]))
-        XCTAssertTrue(LoginsModel.canImport(chosen: ["github.com", "chase.com"], typed: ["chase.com": " chase.com "]))
-    }
-    func testImportCopyAndExpiryChoices() {
-        XCTAssertEqual(ChromeExpiry.default, .week)
-        XCTAssertEqual(ChromeExpiry.allCases.map(\.title), ["1 day", "7 days", "30 days", "Until the cookies expire"])
-        XCTAssertEqual(ChromeExpiry.allCases.map(\.rawValue), ["1d", "7d", "30d", "cookies"])
-        XCTAssertEqual(LoginsModel.importLabel(2, waiting: false), "Import 2 sites")
-        XCTAssertEqual(LoginsModel.importLabel(2, waiting: true), "Approve on your Mac")
-        XCTAssertEqual(LoginsModel.resultLines(ChromeImportResult(imported: ["github.com": 1], skipped: ["github.com": 2, "x.com": 0])), ["github.com: 1 cookie copied", "github.com: 2 could not be read and was left out"])
     }
 }

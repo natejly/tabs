@@ -5,7 +5,7 @@ test('attachment cards are compact, side by side, and open the document', async 
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
-  const box = page.locator('.composer textarea')
+  const box = page.locator('.composer textarea[placeholder^="Message Bot 01"]') // a Main chat (#828) is already open: wait for Bot 01's own composer
   await expect(box).toBeVisible()
   await page.locator('.composer input[type="file"]').setInputFiles([
     { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\nhello') },
@@ -23,5 +23,5 @@ test('attachment cards are compact, side by side, and open the document', async 
   await expect(cards.first().getByRole('button', { name: /^Open / })).toBeVisible()
   await cards.first().getByRole('button', { name: /^Open / }).focus()
   await page.keyboard.press('Enter')
-  await expect(page.locator('.right-pane, .side-panel').first()).toBeVisible()
+  await expect(page.locator('.top-rail .bs-tab.on [role="tab"]')).toHaveAttribute('aria-label', /^notes\.md/) // the document opens on the Stage
 })

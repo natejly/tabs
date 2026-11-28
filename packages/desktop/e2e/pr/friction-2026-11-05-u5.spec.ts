@@ -1,6 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { boxOf, expect, test, type Box } from '../fixtures'
+import { boxOf, expect, openBotChat, test, type Box } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 type Env = { url: string; token: string; fakeScript: string; app: import('@playwright/test').ElectronApplication }
@@ -11,13 +11,9 @@ const call = (env: Env, method: string, path: string, body?: unknown) =>
   })
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const openBot = async (page: Page, name: string) => {
-  await page.keyboard.press('ControlOrMeta+k')
-  await page.locator('.palette input').fill(name)
-  await page.keyboard.press('Enter')
-  await expect(composer(page)).toBeVisible()
+  await openBotChat(page, name)
 }
 const hit = (a: Box, b: Box) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
-const badge = (page: Page) => page.locator('.rail-bell .rail-badge, .rail-inbox .rail-badge')
 const FILLER = 'filler line\n\n'.repeat(40)
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
 const HINT = 'Replying will skip the pending card'
@@ -60,13 +56,11 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     return { card, top0 }
   }
 
-  test('hint above the composer, only with a draft, opaque, composer never moves; card stays clear; Inbox badge intact', async ({ page, env }) => {
+  test('hint above the composer, only with a draft, opaque, composer never moves; card stays clear', async ({ page, env }) => {
     const { card, top0 } = await pendingCard(page, env, 'Bot 20')
     const hint = page.locator('.slash-hint').filter({ hasText: HINT })
     expect(await compTop(page) - top0, 'card shown, empty draft').toBe(0)
     await expect(hint).toHaveCount(0)
-    expect(await badge(page).count(), 'Inbox badge shows').toBeGreaterThan(0)
-    expect(Number(await badge(page).first().innerText())).toBeGreaterThan(0)
 
     await composer(page).pressSequentially('hello')
     await expect(hint).toBeVisible()
@@ -84,7 +78,7 @@ test.describe('C5 hint never moves the composer; S3 Settings dots are gone', () 
     await expect(hint).toHaveCount(0)
     expect(await compTop(page) - top0, 'hint cleared').toBe(0)
 
-    await card.getByRole('button', { name: /^Deny/ }).first().click()
+    await card.getByRole('button', { name: /^Not now/ }).first().click()
     await expect(card).toHaveCount(0)
     expect(await compTop(page) - top0, 'card resolved').toBe(0)
   })

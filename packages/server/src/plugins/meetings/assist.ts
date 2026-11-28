@@ -5,8 +5,8 @@ import { getRetrieval } from '../retrieval/filesearch.js'
 import { errMsg } from '../../util.js'
 import { lineOf, mergeSegments } from './merge.js'
 import { data, lastChars } from './model.js'
-import { assistModel, meetingPrefs } from './prefs.js'
-import { quickChecksActive, triage } from '../../decisions.js'
+import { meetingPrefs } from './prefs.js'
+import { triage } from '../../decisions.js'
 import { VETO, classify } from './qcheck.js'
 import { logLatency } from '../../overlayLatency.js'
 import { segsOf, speakerNames, type Rec } from './store.js'
@@ -24,16 +24,16 @@ export const clearAssist = (id: string): void => { running.get(id)?.abort(); run
 const OPENAI_MIN = 0.5 // ponytail: the eval showed no threshold effect (probabilities are near 0 or 1)
 const ASK = 'Is this a question or request addressed to the listener that they may need to answer now? Rhetorical questions and statements are not.'
 /** Should this auto-detected question be dropped? Any error, refusal, cold embedder or missing key means no. */
-async function vetoes(ctx: Ctx, q: string, signal: AbortSignal): Promise<boolean> {
+async function vetoes(ctx: Ctx, q: string, signal: AbortSignal, agentId: string): Promise<boolean> {
   try {
     const mode = meetingPrefs(ctx).questionCheck
     if (mode === 'local') { const s = await classify(q, { signal }); return s !== null && s < VETO }
-    if (mode === 'openai' && quickChecksActive(ctx)) { const p = await triage(ctx, ASK, q, { signal, source: 'triage' }); return p !== null && p < OPENAI_MIN }
+    if (mode === 'openai') { const p = await triage(ctx, ASK, q, { signal, source: 'triage', agentId }); return p !== null && p < OPENAI_MIN }
   } catch { /* no veto */ }
   return false
 }
 
-const block = (tag: string, t: string) => `<${tag}>\n${t.replace(/<\/?\s*(notes|documents)/gi, '< $1')}\n</${tag}>` // same defang as data()
+export const block = (tag: string, t: string) => `<${tag}>\n${t.replace(/<\/?\s*(notes|documents)/gi, '< $1')}\n</${tag}>` // same defang as data()
 
 /** Stream a live answer for a recording meeting through `write`. A newer call for the same meeting aborts this one. Never throws. */
 export async function assist(ctx: Ctx, m: Rec, b: AssistBody, out: (ev: MeetingAssistEvent) => void | Promise<unknown>, outer?: AbortSignal): Promise<void> {
@@ -45,7 +45,7 @@ export async function assist(ctx: Ctx, m: Rec, b: AssistBody, out: (ev: MeetingA
   running.set(m.id, ac)
   outer?.addEventListener('abort', () => ac.abort())
   // Auto-detected questions only (segId; the owner's typed ones are never second-guessed). Runs beside retrieval and generation, never in front of them.
-  const check = b.kind === 'question' && b.segId && b.q ? vetoes(ctx, b.q, ac.signal).then((v) => { if (v && !ac.signal.aborted) { vetoed = true; void out({ veto: true }); ac.abort() } }) : undefined
+  const check = b.kind === 'question' && b.segId && b.q ? vetoes(ctx, b.q, ac.signal, m.agentId).then((v) => { if (v && !ac.signal.aborted) { vetoed = true; void out({ veto: true }); ac.abort() } }) : undefined
   try {
     const merged = mergeSegments(segsOf(ctx, m.id))
     const them = merged.filter((s) => s.track === 'them').slice(-2).map((s) => s.text).join(' ')
@@ -59,9 +59,9 @@ export async function assist(ctx: Ctx, m: Rec, b: AssistBody, out: (ev: MeetingA
     const content = b.kind === 'screen' && b.image
       ? [{ type: 'image' as const, source: { type: 'base64' as const, media_type: b.image.mediaType, data: b.image.data } }, { type: 'text' as const, text }]
       : text
-    const model = assistModel(ctx, m.agentId)
+    const model = ctx.settings.lowModel(ctx.agents.get(m.agentId))
     await ctx.claude.stream({ model, system: [{ type: 'text', text: `${SYSTEM}\n${NO_DASHES}` + (b.kind === 'say' ? SAY : '') }], messages: [{ role: 'user', content }], tools: [], effort: 'low', thinkingDisplay: 'omitted', agentId: m.agentId, source: 'meetings', signal: ac.signal }, { start() {}, delta(kind, t) { if (kind === 'text' && !ac.signal.aborted) { if (!first && b.segId) { first = true; logLatency(ctx, b.segId, askAt, Date.now()) } write({ t }) } } })
-    await check // ponytail: a slow check (OpenAI, up to its 3 s timeout) holds back only the final done event
+    await check // ponytail: a slow check (Background model, up to its timeout) holds back only the final done event
     if (!ac.signal.aborted) await write({ done: true, model })
   } catch (e) {
     if (!ac.signal.aborted) await write({ error: errMsg(e) }) // an abort (newer request, client gone) just ends

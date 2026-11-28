@@ -40,7 +40,7 @@ final class VisibilityTests: XCTestCase {
         XCTAssertTrue(Visibility.isShown(entry(widget("core.choice"))))
         XCTAssertTrue(Visibility.isShown(entry(widget("shop.Checkout"))))
         XCTAssertFalse(Visibility.isShown(entry(widget("canvas.preview"))))
-        XCTAssertFalse(Visibility.isShown(entry(widget("claude-code.session"))))
+        XCTAssertTrue(Visibility.isShown(entry(widget("claude-code.session")))) // the one living task card: approve, stop, resume and the PR link are on it
         XCTAssertFalse(Visibility.isShown(entry(text("On it."))))
         XCTAssertFalse(Visibility.isShown(entry(text("Working on it! On it"))))
         XCTAssertFalse(Visibility.isShown(entry(text("  "))))
@@ -48,7 +48,7 @@ final class VisibilityTests: XCTestCase {
         XCTAssertTrue(Visibility.isShown(entry(text("On it, then I will email Sam."))))
         XCTAssertNil(Visibility.presenceLine("Working on it"))
         XCTAssertEqual(Visibility.presenceLine(" Running tests "), "Running tests")
-        XCTAssertEqual(Visibility.surfaceError("HTTP 500 boom"), "Something went wrong. Try again.")
+        XCTAssertEqual(Visibility.surfaceError("HTTP 500 boom"), "Something went wrong.")
         XCTAssertEqual(Visibility.surfaceError("Stopped by you"), "Stopped by you")
     }
 
@@ -62,9 +62,9 @@ final class VisibilityTests: XCTestCase {
 
     func testErrorText() {
         XCTAssertEqual(Visibility.errorText("Out of credit"), "Out of credit")
-        XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong. Try again.")
-        XCTAssertEqual(Visibility.errorText("request failed: HTTP 500"), "Something went wrong. Try again.")
-        let plain = "Something went wrong. Try again."
+        XCTAssertEqual(Visibility.errorText("{\"error\":1}"), "Something went wrong.")
+        XCTAssertEqual(Visibility.errorText("request failed: HTTP 500"), "Something went wrong.")
+        let plain = "Something went wrong."
         for raw in [
             "Model error (400): messages.0.content: invalid_request_error", "Anthropic error: Connection error. (api_error)", "openai error: bad gateway",
             "overloaded_error", "TypeError: Cannot read properties of undefined (reading 'x')", "Error: boom", "SyntaxError: Unexpected token < in JSON",
@@ -81,26 +81,42 @@ final class VisibilityTests: XCTestCase {
     }
 
     func testAPIErrorSanitizes() {
-        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").errorDescription, "Something went wrong.")
         XCTAssertEqual(APIError.server(status: 500, message: "Model error (500): boom").detail, "Model error (500): boom")
         XCTAssertEqual(APIError.transport("The Internet connection appears to be offline.").errorDescription, "The Internet connection appears to be offline.")
-        XCTAssertEqual(APIError.notFound("ENOENT x").errorDescription, "Something went wrong. Try again.")
+        XCTAssertEqual(APIError.notFound("ENOENT x").errorDescription, "Something went wrong.")
         XCTAssertEqual(APIError.unauthorized.errorDescription, "This phone was unpaired.")
     }
 
     func testRailModel() {
-        func agent(_ id: String, last: Double, archived: Bool = false, home: String? = nil) -> Agent {
-            try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","lastActiveAt":\#(last),"archived":\#(archived),"isMain":false\#(home.map { ",\"homeCrewId\":\"\($0)\"" } ?? "")}"#.utf8))
+        func agent(_ id: String, last: Double, archived: Bool = false) -> Agent {
+            try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","lastActiveAt":\#(last),"archived":\#(archived),"isMain":false}"#.utf8))
         }
         let now = 100.0 * 86_400_000
         let st = CrewsState(crews: [try! JSONDecoder().decode(Crew.self, from: Data(#"{"id":"c","name":"C","memberIds":["m"]}"#.utf8))],
-                            layout: CrewLayout(order: ["c"], pins: ["p"], members: ["c": ["m"]]))
-        let m = Rail.model(agents: [agent("p", last: now), agent("m", last: now, home: "c"), agent("r", last: now - 1), agent("old", last: 1), agent("arc", last: now, archived: true)], crewsState: st, nowMs: now)
+                            layout: CrewLayout(order: ["c"], pins: ["p"]))
+        let m = Rail.model(agents: [agent("p", last: now), agent("m", last: now), agent("r", last: now - 1), agent("old", last: 1), agent("arc", last: now, archived: true)], crewsState: st, nowMs: now)
         XCTAssertEqual(m.pinned, ["p"])
-        XCTAssertEqual(m.crews.first?.homeMembers, ["m"])
-        XCTAssertEqual(m.recent, ["r"])
+        XCTAssertEqual(m.crews.map(\.crew.id), ["c"])
+        XCTAssertEqual(m.recent, ["m", "r"]) // a crew member keeps its own row
         XCTAssertEqual(m.bench, ["old", "arc"])
         let u = Rail.unlisted(agents: ["arc", "h", "o", "v"].map { id in try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"\#(id)","name":"\#(id)","kind":"bot","isMain":false,"archived":\#(id == "arc"),"hidden":\#(id == "h" || id == "o")}"#.utf8)) }, keep: "o")
         XCTAssertEqual(u.map(\.id), ["h", "arc"])
+    }
+
+    func testRailModelKeepsArchivedCrewMemberOnTheBench() {
+        let member = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"member","name":"Member","kind":"bot","archived":true,"isMain":false}"#.utf8))
+        let crew = try! JSONDecoder().decode(Crew.self, from: Data(#"{"id":"crew","name":"Crew","memberIds":["member"]}"#.utf8))
+        let model = Rail.model(agents: [member], crewsState: CrewsState(crews: [crew], layout: CrewLayout(order: ["crew"])), nowMs: 0)
+        XCTAssertEqual(model.crews.map(\.crew.id), ["crew"])
+        XCTAssertEqual(model.bench, ["member"])
+        XCTAssertEqual(Rail.unlisted(agents: [member]).map(\.id), ["member"])
+    }
+
+    func testRailModelMovesArchivedPinnedBotToBench() {
+        let archived = try! JSONDecoder().decode(Agent.self, from: Data(#"{"id":"archived","name":"Archived","archived":true,"isMain":false,"lastActiveAt":8640000000}"#.utf8))
+        let model = Rail.model(agents: [archived], crewsState: CrewsState(crews: [], layout: CrewLayout(order: [], pins: ["archived"])), nowMs: 8640000000)
+        XCTAssertEqual(model.pinned, [])
+        XCTAssertEqual(model.bench, ["archived"])
     }
 }

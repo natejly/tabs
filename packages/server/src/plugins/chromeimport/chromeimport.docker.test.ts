@@ -5,7 +5,7 @@ import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { boxName, createDockerBox, dockerCli } from '../computer/docker.js'
 import { createDockerDisplay } from '../computer/docker-display.js'
-import { browserFor } from '../computer/browser.js'
+import { boxBrowserFor as browserFor } from '../computer/browser.js'
 import { liveFor } from './cookies.js'
 
 // Needs a running Docker and the display image: BOATHOUSE_DOCKER_TESTS=1 BOATHOUSE_BOX_IMAGE=boathouse-box-display:2 pnpm test

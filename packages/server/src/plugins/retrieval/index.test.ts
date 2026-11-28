@@ -121,7 +121,7 @@ test('rerank on without a model still returns the fusion hit', async () => {
   delete process.env.BOATHOUSE_LLAMA_RERANKER
   const m = setup()
   try {
-    m.ctx.settings.put({ rerank: true })
+    m.ctx.settings.put({ rerank: true }, 'owner')
     const f = createFile(m.ctx, m.main.id, 'notes.md', 'The harbor migration cutoff is March.', 'owner')
     await sweep(m.ctx)
     await m.rag().idle()

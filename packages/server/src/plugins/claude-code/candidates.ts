@@ -18,11 +18,11 @@ function cwdOf(file: string): string | undefined {
 }
 
 /** Main checkouts of git repos recent Claude Code sessions ran in, newest first, minus `exclude` paths. */
-export async function candidates(exclude: string[], limit = 8): Promise<Candidate[]> {
-  const root = path.join(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects')
+export async function candidates(exclude: string[], limit = 8, configDirs: (string | undefined)[] = [undefined]): Promise<Candidate[]> { // configDirs: the default and each engine account's folder
+  const roots = [...new Set(configDirs.map((d) => path.join(d ?? process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'), 'projects')))]
   const real = (p: string): string | undefined => { try { return fs.realpathSync(p) } catch { return undefined } }
   const found: { cwd: string; at: number }[] = []
-  try {
+  for (const root of roots) try {
     for (const d of fs.readdirSync(root)) {
       try {
         const dir = path.join(root, d)
@@ -36,7 +36,7 @@ export async function candidates(exclude: string[], limit = 8): Promise<Candidat
         if (cwd && path.isAbsolute(cwd)) found.push({ cwd, at: best!.at })
       } catch { /* unreadable project dir: skip */ }
     }
-  } catch { return [] }
+  } catch { /* no projects folder here */ }
   const skip = new Set(exclude.map(real).filter((x): x is string => !!x))
   const mains = await Promise.all(found.sort((a, b) => b.at - a.at).slice(0, 40).map(async ({ cwd, at }) => {
     if (!fs.existsSync(cwd)) return

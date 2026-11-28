@@ -1,7 +1,7 @@
 import { evalAction, evalExpr, makeEnv, MAX_DEPTH, parseBui, TooHeavy, type ElNode, type Expr } from '@boathouse/protocol'
 import { errText } from '../../api'
 import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from 'react'
-import { Combobox, Switch } from '../../ui'
+import { Combobox, Switch, Button as UiButton, Checkbox as UiCheckbox, Tabs as UiTabs } from '../../ui'
 import { Image, Link, useOpen } from './safe'
 import { Chart, Code, Diagram, MathBlock, Stat, Table } from './data'
 import { bag, cleanData, coerceBind, seedState, sendPayload, show, type BindKind, type Vars } from './logic'
@@ -119,9 +119,7 @@ function Tabs({ items, ctx, depth }: CP) {
   if (!tabs.length) return items.some((x) => 'skel' in x) ? <Skel tall /> : null
   return (
     <div className="gu-tabs">
-      <div className="gu-tabbar" role="tablist">
-        {tabs.map((t, n) => <button key={t.key ?? n} type="button" role="tab" aria-selected={t === cur} className={t === cur ? 'on' : ''} onClick={() => setI(n)}>{label(t)}</button>)}
-      </div>
+      <UiTabs className="gu-tabbar" label="Tabs" value={String(Math.min(i, tabs.length - 1))} onChange={(v) => setI(Number(v))} tabs={tabs.map((t, n) => ({ value: String(n), label: label(t) }))} />
       <div className="gu-tabpanel" role="tabpanel">{cur && <Node el={cur} ctx={ctx} depth={depth + 1} />}</div>
     </div>
   )
@@ -171,7 +169,7 @@ const Slider = ({ el, p, ctx }: CP) => {
 }
 const Checkbox = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')
-  return <label className="check gu-check"><input type="checkbox" checked={b.value === true} disabled={!b.bound} onChange={(e) => b.set(e.target.checked)} /><span>{show(p.label)}</span></label>
+  return <UiCheckbox disabled={!b.bound} className="gu-check" checked={b.value === true} onChange={(v) => b.set(v)} label={<><span>{show(p.label)}</span></>} />
 }
 const SwitchC = ({ el, p, ctx }: CP) => {
   const b = useBind(el, ctx, 'bool')
@@ -201,10 +199,9 @@ function Button({ el, p, ctx }: CP) {
       try { await ctx.send(label, state) } catch (e) { if (alive.current) setErr(errText(e)) } finally { if (alive.current) setBusy(false) }
     }
   }
-  const v = p.variant === 'primary' ? ' primary' : p.variant === 'danger' ? ' danger' : ''
   return (
     <span className="gu-button">
-      <button type="button" className={`btn${v}`} aria-busy={busy} disabled={busy} onClick={() => void click()}>{show(p.label)}</button>
+      <UiButton type="button" loading={busy} disabled={busy} onClick={() => void click()} variant={p.variant === 'primary' ? 'primary' : p.variant === 'danger' ? 'danger' : undefined}>{show(p.label)}</UiButton>
       {err && <span className="gu-err" role="alert">{err}</span>}
       {o.confirm}
     </span>

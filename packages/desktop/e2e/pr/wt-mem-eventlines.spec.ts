@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 
 test('a new routine shows a centered line in normal chat and opens it', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
@@ -12,9 +12,7 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
   try {
     await page.reload()
     await page.locator('.rail').waitFor()
-    await page.keyboard.press('ControlOrMeta+k')
-    await page.locator('.palette input').fill('Eventline Bot')
-    await page.keyboard.press('Enter')
+    await openBotChat(page, 'Eventline Bot')
     const box = page.locator('.composer textarea')
     await box.fill('eventline morning digest')
     await box.press('Enter')
@@ -23,8 +21,8 @@ test('a new routine shows a centered line in normal chat and opens it', async ({
     // filter+count, not not.toContainText: the greeting and the "Done." reply are separate .assistant nodes, and a negated text check on several nodes is a strict-mode violation
     await expect(page.locator('.transcript .assistant').filter({ hasText: 'New routine' })).toHaveCount(0)
     await line.click()
-    await expect(page.getByRole('heading', { name: 'Routines' })).toBeVisible()
-    await expect(page.getByText('Morning digest', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('bot-settings').getByRole('heading', { name: 'Routines' })).toBeVisible() // Details also has a Routines status heading
+    await expect(page.getByTestId('bot-settings').getByText('Morning digest', { exact: true })).toBeVisible()
   } finally {
     writeFileSync(env.fakeScript, raw)
     await fetch(`${env.url}/api/agents/${id}`, { method: 'DELETE', headers: h })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { buildPrompt, clip, cleanLine, describe, fallbackLabel, Narrator, pickModel, scrub, scrubInput } from './narrator.js'
+import { buildPrompt, clip, cleanLine, describe, fallbackLabel, Narrator, scrub, scrubInput } from './narrator.js'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const rig = (summarize: (p: string) => Promise<string | undefined>, throttleMs = 40) => {
@@ -52,15 +52,6 @@ test('summarizer input is scrubbed: secrets, sensitive keys, long values; tool o
   assert.ok(p.length <= 6000)
   assert.equal(scrub('token AKIAIOSFODNN7EXAMPLE1'), 'token [hidden]')
   assert.ok(scrubInput({ q: 'z'.repeat(1000) }).length <= 300)
-})
-
-test('model pick: owner choice, Haiku on Anthropic, nano on OpenAI, none elsewhere', () => {
-  const auto = { enabled: true, model: '' }
-  assert.equal(pickModel({ ...auto, model: 'openai:gpt-5-mini' }, 'anthropic:x', 'anthropic:claude-haiku-5-5'), 'openai:gpt-5-mini')
-  assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-5-5'), 'anthropic:claude-haiku-5-5')
-  assert.equal(pickModel(auto, 'anthropic:claude-sonnet-5-5', 'openai:gpt-5-nano'), 'anthropic:claude-haiku-5-5')
-  assert.equal(pickModel(auto, 'openai:gpt-5', 'anthropic:claude-haiku-5-5'), 'openai:gpt-6-luna')
-  assert.equal(pickModel(auto, 'fireworks:llama', 'anthropic:claude-haiku-5-5'), undefined)
 })
 
 test('throttle: a tool call shows its label at once; summaries come at most once per window and only with new activity', async () => {
@@ -120,14 +111,15 @@ test('a tool call publishes the phrase, not the command or path', async () => {
 
 test('shimmer is static text under prefers-reduced-motion', () => {
   const css = readFileSync(new URL('../../../../desktop/src/renderer/src/styles.css', import.meta.url), 'utf8')
-  const m = /@media \(prefers-reduced-motion: reduce\) \{ \.shimmer \{([^}]*)\}/.exec(css)
+  // the rule now also lists .status-flip: `.status-flip, .status-flip.shimmer, .shimmer { animation: none; } .shimmer { background: none; ...currentColor }`
+  const m = /@media \(prefers-reduced-motion: reduce\) \{[^{}]*\.shimmer \{ animation: none; \} \.shimmer \{([^}]*)\}/.exec(css)
   assert.ok(m, 'reduced-motion rule for .shimmer')
-  assert.match(m![1]!, /animation: none/)
+  assert.match(m![1]!, /background: none/)
   assert.match(m![1]!, /text-fill-color: currentColor/)
 })
 
 test('describe: browser steps show host only, never typed text, query or credentials', () => {
-  assert.equal(describe('chrome', { action: 'navigate', url: 'https://user:pass@www.x.com/a?token=abc123' }), 'Opening x.com')
+  assert.equal(describe('boathouse_browser', { action: 'navigate', url: 'https://user:pass@www.x.com/a?token=abc123' }), 'Opening x.com')
   assert.equal(describe('browser_navigate', { url: 'ftp://x.com' }), 'Opening a page')
   assert.equal(describe('browser_new_tab', { url: 'http://flights.google.com/x' }), 'Opening flights.google.com')
   assert.equal(describe('browser_navigate', { url: 'nonsense' }), 'Opening a page')
@@ -137,17 +129,16 @@ test('describe: browser steps show host only, never typed text, query or credent
   for (const _label of ['a@b.co', 'order 12345', 'a/b', 'x'.repeat(31), 'sk-ant-api03-ABCDEFGHIJKLMNOP', '', 5, 'a\nb\u0001'])
     assert.equal(describe('browser_click', { _label, _site: 'x.com' }), 'Clicking on x.com', String(_label))
   assert.equal(describe('browser_type', { text: 'my secret plan', target: 'e1', _site: 'x.com' }), 'Typing on x.com')
-  assert.equal(describe('chrome', { action: 'type', text: 'hunter2' }), 'Typing')
+  assert.equal(describe('boathouse_browser', { action: 'type', text: 'hunter2' }), 'Typing')
   assert.equal(describe('browser_key', { keys: ['Enter'] }), 'Pressing Enter')
-  assert.equal(describe('chrome', { action: 'key', keys: 'ctrl+a' }), 'Pressing a key')
+  assert.equal(describe('boathouse_browser', { action: 'key', keys: 'ctrl+a' }), 'Pressing a key')
   assert.equal(describe('browser_scroll', { _site: 'x.com' }), 'Scrolling x.com')
-  assert.equal(describe('chrome', { action: 'scroll' }), 'Scrolling the page')
+  assert.equal(describe('boathouse_browser', { action: 'scroll' }), 'Scrolling the page')
   assert.equal(describe('browser_read_page', { _site: 'x.com' }), 'Reading x.com')
-  assert.equal(describe('chrome', { action: 'get_text' }), 'Reading the page')
+  assert.equal(describe('boathouse_browser', { action: 'get_text' }), 'Reading the page')
   assert.equal(describe('browser_switch_tab', {}), 'Switching tabs')
-  assert.equal(describe('chrome', { action: 'tabs_list' }), 'Switching tabs')
+  assert.equal(describe('boathouse_browser', { action: 'tabs_list' }), 'Switching tabs')
   assert.equal(describe('browser_wait_for', { text: 'private' }), 'Waiting for the page')
-  assert.equal(describe('browse', { task: 'find my bank balance' }), 'Browsing the web')
   assert.equal(describe('web_fetch', { url: 'https://www.a.com/p?q=1' }), 'Reading a.com')
   assert.equal(describe('web_fetch', { url: 'bad' }), 'Reading a page')
 })
@@ -169,7 +160,7 @@ test('describe: computer, shell, gmail, files, garbage', () => {
   assert.equal(describe('gmail_read', {}), 'Reading an email')
   assert.equal(describe('messages_read', {}), 'Reading an email')
   assert.equal(describe('file_read', { path: '/etc/passwd' }), 'Reading a file')
-  for (const [n, i] of [['mystery', {}], ['chrome', null], ['chrome', 'x'], ['browser_click', 5]] as [string, unknown][]) assert.ok(!/[/\\]/.test(describe(n, i)))
+  for (const [n, i] of [['mystery', {}], ['boathouse_browser', null], ['boathouse_browser', 'x'], ['browser_click', 5]] as [string, unknown][]) assert.ok(!/[/\\]/.test(describe(n, i)))
   assert.equal(describe('mystery', 'garbage'), 'Thinking')
   assert.equal(describe('web_fetch', undefined), 'Reading a page')
 })

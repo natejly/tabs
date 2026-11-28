@@ -1,14 +1,43 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Hono, MiddlewareHandler } from 'hono'
 import type { Ctx } from '../../ctx.js'
-import { mergeRoutes } from './merge.js'
+import { attachRoutes } from './routes.attach.js'
+import { detailsRoutes } from './routes.details.js'
+import { gitRoutes } from './routes.git.js'
+import { checkpointRoutes } from './routes.checkpoints.js'
+import { rewindRoutes } from './rewind.js'
+import { handoffRoutes } from './routes.handoff.js'
+import { profileRoutes } from './routes.profiles.js'
+import { importRoutes } from './routes.import.js'
+import { planRoutes } from './routes.plan.js'
+import { reviewRoutes } from './routes.review.js'
+import { scratchRoutes } from './routes.scratch.js'
 import { sessionRoutes } from './routes.sessions.js'
+import { ownerStartRoutes } from './ownerstart.js'
+import { commandRoutes } from './commands.js'
 import { termRoutes } from './termroutes.js'
+import { viewRoutes } from './viewroutes.js'
+import { outsideRoutes } from './outside.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
-  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: 'Claude Code is off. Turn it on from the Apps page' }, 404) : next()
+  const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
+  viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
+  ownerStartRoutes(app, ctx)
+  commandRoutes(app, ctx)
+  attachRoutes(app, ctx)
+  importRoutes(app, ctx)
+  checkpointRoutes(app, ctx)
+  rewindRoutes(app, ctx)
+  handoffRoutes(app, ctx)
+  planRoutes(app, ctx)
+  profileRoutes(app, ctx)
+  gitRoutes(app, ctx)
+  detailsRoutes(app, ctx)
+  reviewRoutes(app, ctx)
+  scratchRoutes(app, ctx)
   termRoutes(app, ctx)
-  mergeRoutes(app, ctx)
+  outsideRoutes(app, ctx)
 }

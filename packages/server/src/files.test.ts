@@ -5,14 +5,12 @@ import { recover, type Ctx } from './ctx.js'
 import { createApp } from './http.js'
 import { buildSnapshot, buildSystem } from './snapshot.js'
 import { FakeClaude, makeCtx } from './testutil.js'
-import { pairExtensionToken } from './plugins/capture/index.js'
 import { caps, diskFiles } from './plugins/files/disk.js'
 import { ragPlugin } from './ragtest.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
 
 function withCtx(fn: (x: { ctx: Ctx; a: string }) => Promise<void> | void): Promise<void> | void {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  pairExtensionToken(ctx) // chromectl's not-paired context line would otherwise join the blocks these tests count
   const done = () => (ctx.scheduler.stop(), cleanup())
   const r = fn({ ctx, a: ctx.agents.ensureMain().id })
   return r instanceof Promise ? r.finally(done) : done()
@@ -155,7 +153,7 @@ test('cleanup: onAgentDelete and purgeSource', () => withCtx(async ({ ctx, a }) 
 test('migration adds files to existing Bots once', () => withCtx(async ({ ctx, a }) => {
   ctx.agents.update(a, { plugins: ['core', 'docs'] })
   await recover(ctx)
-  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'chromectl', 'coding', 'ownerprofile', 'selfimprove'])
+  assert.deepEqual(ctx.agents.get(a)!.plugins, ['core', 'docs', 'memory', 'canvas', 'files', 'code', 'ownerprofile', 'selfimprove', 'python'])
   ctx.agents.update(a, { plugins: ['core'] })
   await recover(ctx)
   assert.deepEqual(ctx.agents.get(a)!.plugins, ['core'])

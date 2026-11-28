@@ -1,6 +1,6 @@
 # Claude plan backend: implementation notes
 
-Provider `claude-cli`: the owner's own `claude` CLI, signed in on their plan, used as a model for attended chats. Code: `packages/server/src/plugins/claude-plan/`. Off by default; the switches live in a plugin kv row, not in Settings, so `PUT /api/settings` cannot turn it on.
+Provider `claude-cli`: the owner's own `claude` CLI, signed in on their plan, used as a model for chats, routines and other background work (all sources; a usage limit falls back to the Background model for background runs). Code: `packages/server/src/plugins/claude-plan/`. Off by default; the switches live in a plugin kv row, not in Settings, so `PUT /api/settings` cannot turn it on.
 
 ## Parked-call design
 

@@ -23,7 +23,7 @@ test('a fake-provider server with a Claude Code session on file starts no runtim
   const repo = join(tmp, 'repo')
   execFileSync('git', ['init', '-q', '-b', 'main', repo]); execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'seed'])
   const script = join(tmp, 'script.json')
-  writeFileSync(script, JSON.stringify({ code: { match: 'zzcode', tool: 'claude_code_start', input: { repo: 'r1', prompt: 'work on it', worktree: 'none', title: 'Sealed' } } }))
+  writeFileSync(script, JSON.stringify({ code: { match: 'zzcode', tool: 'code', input: { action: 'start', repo: 'r1', prompt: 'work on it', worktree: 'none', title: 'Sealed' } } }))
   const { log, env } = sealed()
   const s = new ChaosServer({ fakeScript: script, env })
   try {

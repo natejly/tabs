@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
 import { AsyncLocalStorage } from 'node:async_hooks'
 import crypto from 'node:crypto'
@@ -187,7 +188,7 @@ export const ctxTools: ToolDef[] = [
     properties: { q: S('Words to look for'), kind: { type: 'string', enum: [...KINDS], description: 'Only this kind of item' } },
     required: ['q'],
     when: on,
-    whenNot: 'the context index is turned off in Settings › Context (Dev mode)',
+    whenNot: 'the context index is turned off in ' + SETTINGS_PATHS.context,
     summary: (i) => `Search the index: ${String(i.q ?? '')}`,
     async run(i, c) {
       const q = str(i.q, 'q')

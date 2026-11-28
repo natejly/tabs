@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import type { BotExchange, Entry } from '@boathouse/protocol'
 import { makeCtx, waitFor, FakeBox } from '../../testutil.js'
 import { Cast } from '../crew/testcast.js'
+import { mainThread } from '../botthreads/threads.js'
+import { botMessageTools } from './botmsg.js'
 import { BOT_MSG, completeExchange, exchanges, refusal, saveExchange, setMuted } from './exchange.js'
 
 function setup(n = 3, refuse: number[] = []) {
@@ -47,6 +49,9 @@ test('message_bot: lands in the target chat as a message from the sender, wakes 
   const card = s.log(a.id).find((e) => e.body.kind === 'tool_call' && e.body.name === 'message_bot')!
   assert.equal(x[0]!.fromEntryId, card.entryId)
   assert.ok(s.ctx.audit.list({ agentId: a.id, limit: 50 }).some((r) => r.kind === 'bot_message'))
+  // the owner already sees Ben's reply as a bubble, so the sender is told to add only what is new
+  assert.match((card.body as { output?: string }).output ?? '', /owner already sees that reply.*add only what is new/s)
+  assert.match(botMessageTools[0]!.description, /already sees it.*only what is new/s)
 }))
 
 test('message_bot without replyTo: no reply is delivered back', run(async (s) => {
@@ -168,14 +173,13 @@ test('exchanges API: list for a Bot, mute and unmute a pair, read the ask side s
 test('message_bot to a crew: lands in the thread, the crew floor answers, and the reply goes back to the sender when asked', run(async (s) => {
   const [a, b, c] = s.bots as [S['bots'][0], S['bots'][0], S['bots'][0]]
   const { createCrew } = await import('../crew/store.js')
-  const { floorIdle } = await import('../crew/driver.js')
+  const { roomIdle } = await import('../crew/driver.js')
   const crew = createCrew(s.ctx, { name: 'Trip', memberIds: [b.id, c.id] })
   let n = 0
-  s.cast.route = () => (++n === 1 ? [{ id: b.id, confidence: 0.9 }] : [])
   s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Trip', text: 'Any hotel ideas?', replyTo: 'me' } } }, { text: 'Asked the crew.' }, { text: 'Thanks crew.' }).say(b.id, { text: 'Try the harbour hotel.' })
   await s.owner(a.id, 'ask the trip crew')
   await waitFor(() => ex(s)[0]?.status === 'replied')
-  await floorIdle(s.ctx, crew.id)
+  await roomIdle(s.ctx, crew.id)
   await s.idleAll()
   const thread = s.ctx.tx.page(crew.id).map((e) => e.body)
   assert.ok(thread.some((x) => x.kind === 'user_message' && x.from?.name === 'Ann' && x.text === 'Any hotel ideas?'))
@@ -237,3 +241,78 @@ test('a tainted exchange reply into a refusing chat is shown but its text is wit
   assert.match(n, /Ben answered your message/)
   assert.doesNotMatch(n, /evil/)
 }, 3, [0]))
+
+// ---- threads: a Bot has several chats; which one does a Bot message land in, and which does the reply return to ----
+const inThread = (s: S, id: string, sid: string): Entry[] => s.ctx.tx.page(id, undefined, 200, sid)
+const userMsgs = (es: Entry[]) => es.flatMap((e) => (e.body.kind === 'user_message' ? [e.body] : []))
+const fromOf = (es: Entry[], name: string) => userMsgs(es).filter((b) => b.from?.name === name)
+
+test('message_bot lands in the target Bot\'s Main chat, queued behind its run, even when the owner has another thread open', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  const B1 = s.ctx.agents.get(b.id)!.currentSessionId
+  assert.equal(mainThread(s.ctx, s.ctx.agents.get(b.id)!)!.id, B1) // the first thread is Main and carries the flag
+  s.cast.say(b.id, { text: 'owner answer', delay: 300 }, { text: 'colleague answer' }).say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'sent' })
+  await s.owner(b.id, 'long job') // Main is running
+  await waitFor(() => s.ctx.loop.chatLoad(b.id).running.includes(B1))
+  await s.owner(a.id, 'tell Ben')
+  await waitFor(() => fromOf(inThread(s, b.id, B1), 'Ann').length === 1)
+  assert.ok(s.ctx.loop.chatLoad(b.id).queued.includes(B1) || s.ctx.loop.chatLoad(b.id).running.includes(B1))
+  assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 1, 'no second turn started while Main was running')
+  await s.idleAll()
+  assert.equal(s.cast.calls.filter((c) => c.agentId === b.id).length, 2)
+}))
+
+test('concierge relay (delegate): the answer comes back as the tool result of the asking turn, nothing is written into another thread', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  s.ctx.agents.update(a.id, { isMain: true } as never)
+  const A1 = s.ctx.agents.get(a.id)!.currentSessionId
+  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'total?' } } }, { text: 'Ben says 42' }).say(b.id, { text: 'The total is 42.', delay: 200 })
+  await s.owner(a.id, 'ask Ben for the total')
+  await s.idleAll()
+  assert.equal(fromOf(inThread(s, a.id, A1), 'Ben').length, 0, 'a no-replyTo message never writes a reply into the sender')
+  assert.equal(ex(s)[0]!.fromSession, A1)
+}))
+
+test('ask_bot is a persona task: it writes nothing into the target\'s threads', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  const B1 = s.ctx.agents.get(b.id)!.currentSessionId
+  s.cast.say(a.id, { tool: { name: 'ask_bot', input: { bot: 'Ben', question: 'total?' } } }, { text: 'done' }).say(b.id, { text: '42' })
+  await s.owner(a.id, 'ask Ben quietly')
+  await s.idleAll()
+  assert.equal(inThread(s, b.id, B1).length, 0)
+}))
+
+test('the Bot roster marks a Bot whose model refuses background turns, and only that one', run(async (s) => {
+  const { default: agents } = await import('./index.js')
+  const [a, b, c] = s.bots as [S['bots'][0], S['bots'][0], S['bots'][0]]
+  const roster = agents.context!(s.ctx, a, () => true) as string
+  const line = (id: string) => roster.split('\n').find((l) => l.includes(`[${id}]`))!
+  assert.match(line(b.id), /can't be asked or messaged/)
+  assert.doesNotMatch(line(c.id), /can't be asked/)
+}, 3, [1]))
+
+test('message_bot: not marked delivered until the recipient accepts; a failed send fails the exchange and the sender is told', run(async (s) => {
+  const [a, b] = s.bots as [S['bots'][0], S['bots'][0]]
+  const real = s.ctx.loop.sendPrompt.bind(s.ctx.loop)
+  const during: string[] = []
+  let boom = true
+  s.ctx.loop.sendPrompt = (async (req: Parameters<typeof real>[0]) => {
+    if (req.agentId === b.id && req.from) {
+      during.push(exchanges(s.ctx).get(req.from.exchangeId)!.status)
+      if (boom) throw new Error('Bot is gone')
+    }
+    return real(req)
+  }) as typeof real
+  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping' } } }, { text: 'It failed.' })
+  await s.owner(a.id, 'tell Ben')
+  await s.idleAll()
+  assert.notEqual(during[0], 'delivered') // not claimed before the send
+  assert.equal(ex(s)[0]!.status, 'failed')
+  const result = s.log(a.id).find((e) => e.body.kind === 'tool_call' && e.body.name === 'message_bot')!.body
+  assert.match(result.kind === 'tool_call' && result.output || '', /message_bot failed.*Bot is gone/s)
+  boom = false
+  s.cast.say(a.id, { tool: { name: 'message_bot', input: { to: 'Ben', text: 'ping again' } } }, { text: 'Sent.' }).say(b.id, { text: 'ok' })
+  await s.owner(a.id, 'tell Ben again')
+  await s.idleAll()
+  assert.equal(ex(s).find((x) => x.text === 'ping again')!.status, 'replied') // success path still ends in the normal states
+}))

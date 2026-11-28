@@ -7,6 +7,7 @@ import { attachDecision, isServerCommand, pidAlive, rotateLog, sseBackoffMs } fr
 import { app } from 'electron'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
+import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { lifecycle } from './state'
@@ -45,7 +46,7 @@ async function healthy(): Promise<boolean> {
   const served = ((await res.json().catch(() => null)) as { dataRootId?: unknown } | null)?.dataRootId
   const verdict = attachDecision(dataRootId(dataRoot()), typeof served === 'string' ? served : undefined)
   if (verdict === 'refuse') {
-    const msg = `port ${new URL(serverUrl()).port} is held by another Boathouse server using a different data folder. Quit it, or free the port, then restart the app.`
+    const msg = `port ${new URL(serverUrl()).port} is held by another Tabs server using a different data folder. Quit it, or free the port, then restart the app.`
     console.error('[desktop]', msg)
     throw new Error(msg[0]!.toUpperCase() + msg.slice(1))
   }
@@ -57,7 +58,7 @@ let warnedUnverified = false
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   if (await healthy()) return
-  if (process.env.BOATHOUSE_E2E === '1') {
+  if (process.env.BOATHOUSE_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
     while (Date.now() < deadline) {
       if (await healthy()) return

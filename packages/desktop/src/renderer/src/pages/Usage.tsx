@@ -1,21 +1,24 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
-import type { Budget, UsageGroup, UsageResponse } from '@boathouse/protocol'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import type { Agent, Budget, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
+import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
-import { isMock, mockUsage } from '../lib/mock'
-import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS, spendLabel, summarizeUsage } from '../lib/format'
-import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch } from '../ui'
+import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
+import { RANGE_DAYS, RANGE_HEAD, RANGE_OPTIONS, FEATURE_NAMES, bucketLabel, chartSummary, deltaText, niceTop, routeName, share } from '../lib/usageView'
+import { botColorOf } from '../lib/botColor'
+import { ProviderLogo } from '../components/ProviderLogo'
+import { Icon } from '../components/icons'
+import { modelName, useProviders } from '../components/ModelSelect'
+import { budgetBar, budgetRows, FEATURE_LABELS, formatTokens, formatUsd, PROVIDER_LABELS } from '../lib/format'
+import { Avatar, Banner, EmptyState, Field, Segmented, Skeleton, SkeletonList, Switch, Button, Select } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { ErrorBanner, Sec } from './common'
 
-const DAY_OPTIONS = [{ value: '7', label: '7 days' }, { value: '14', label: '14 days' }, { value: '30', label: '30 days' }]
-
 const GROUPS: { value: UsageGroup; label: string }[] = [
-  { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Who paid' },
+  { value: 'day', label: 'Day' }, { value: 'model', label: 'Model' }, { value: 'payer', label: 'Paid with' },
   { value: 'bot', label: 'Bot' }, { value: 'feature', label: 'Feature' }, { value: 'chat', label: 'Chat' },
 ]
-const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', claude_plan: 'Claude plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local' }
+const PAYERS: Record<string, string> = { chatgpt_plan: 'ChatGPT plan', claude_plan: 'Claude plan', openai_key: 'OpenAI API key', anthropic_key: 'Anthropic API key', fireworks_key: 'Fireworks API key', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local', opencode_key: 'OpenCode' }
 const REASONS: Record<string, string> = { image: 'Image in message', not_on_plan: 'Model not on plan', plan_limit: 'Plan limit reached', plan_signed_out: 'Plan signed out', no_plan: 'No plan signed in' }
 
 function Details({ data }: { data: UsageResponse }) {
@@ -32,7 +35,7 @@ function Details({ data }: { data: UsageResponse }) {
   return (
     <div className="stack">
       <Field label="Group by">
-        {(id) => <select id={id} value={group} onChange={(e) => setGroup(e.target.value as UsageGroup)}>{GROUPS.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}</select>}
+        {(id) => <Select id={id} label="Group by" value={group} options={GROUPS} onChange={(v) => setGroup(v as UsageGroup)} />}
       </Field>
       {rows.length === 0 ? <EmptyState title="No calls recorded in this range" /> : (
         <table className="table">
@@ -66,37 +69,49 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
   )
 }
 
-export function Usage() {
-  const { agents, settings, devMode } = useApp()
-  const [days, setDays] = useState('7')
+/** Chart colour of a Bot id is its Crewmate colour (lib/botColor.ts); unknown ids (deleted Bots, '' = no Bot) are grey. */
+const OTHER = '#8c8ca0'
+
+/** The "See usage" view: spend by day, Bot, model and plan. The limits themselves are in Models > Spending. */
+export function Usage({ onBack }: { onBack?(): void } = {}) {
+  const { agents, settings } = useApp()
+  const { list } = useProviders()
+  const [range, setRange] = useState<UsageRange>('7d')
+  const [rep, setRep] = useState<UsageRangeResponse | null>(null)
   const [data, setData] = useState<UsageResponse | null>(null)
   const [error, setError] = useState<unknown>(null)
+  const ids = agents.map((a) => a.id)
 
   const load = useCallback(async () => {
     setError(null)
-    try { setData(isMock() ? mockUsage(agents.map((a) => a.id)) : await api.usage(Number(days))) } catch (e) { setError(e) }
-  }, [days, agents])
-  useEffect(() => { setData(null); void load() }, [load])
+    try {
+      if (isMock()) { setRep(mockUsageRange(ids, range)); setData(mockUsage(ids)); return }
+      const [r, d] = await Promise.all([api.usageRange(range), api.usage(RANGE_DAYS[range])])
+      setRep(r); setData(d)
+    } catch (e) { setError(e) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [range, ids.join(',')])
+  useEffect(() => { setRep(null); void load() }, [load])
 
-  const unavailable = error != null && !data
-  const summary = useMemo(() => summarizeUsage(data?.rows ?? [], agents), [data, agents])
+  const name = (id: string) => (id ? agents.find((a) => a.id === id)?.name ?? 'Removed Bot' : 'No Bot')
+  const colorOf = (id: string) => { const a = agents.find((x) => x.id === id); return a ? botColorOf(a) : OTHER }
   const budget = data?.budget ?? settings.budget
   const total = data?.today.total ?? 0
   const perBot = data?.today.perBot ?? {}
-  const rows = agents.filter((a) => a.kind === 'bot' || (perBot[a.id] ?? 0) > 0)
-  const capped = budget.dailyUsdPerBot > 0 ? rows.filter((a) => (perBot[a.id] ?? 0) >= budget.dailyUsdPerBot) : []
-  const totalCapped = budget.dailyUsdTotal > 0 && total >= budget.dailyUsdTotal
   const limitRows = data ? budgetRows(data.today, budget) : []
   const reached = limitRows.filter((r) => r.cap > 0 && r.spent >= r.cap).map((r) => r.name)
-  const maxDay = Math.max(0.0001, ...summary.byDay.map((d) => d.usd))
+  const capped = budget.dailyUsdPerBot > 0 ? agents.filter((a) => (perBot[a.id] ?? 0) >= budget.dailyUsdPerBot) : []
+  const totalCapped = budget.dailyUsdTotal > 0 && total >= budget.dailyUsdTotal
+  const unavailable = error != null && !rep
 
   return (
     <>
+      {onBack && <Button type="button" onClick={onBack} variant="ghost" size="sm" className="back"><span className="chev chev-back"><Icon name="chevron" size={11} /></span> Models</Button>}
       <div className="page-head">
         <h2 className="sec-title">Usage</h2>
         <div className="page-actions">
-          <Segmented setting="usage.range" label="Range" value={days} options={DAY_OPTIONS} onChange={setDays} />
-          <button className="btn" onClick={() => { setData(null); void load() }}>Refresh</button>
+          <Segmented label="Period" value={range} options={RANGE_OPTIONS} onChange={setRange} />
+          <Button onClick={() => { setRep(null); void load() }}>Refresh</Button>
         </div>
       </div>
 
@@ -110,105 +125,142 @@ export function Usage() {
         </Banner>
       )}
 
-      {!unavailable && (<>
-      <Sec title="Today" setting="usage.today">
-        {!data && !error ? <SkeletonList rows={3} /> : data && (
-          <div className="stack gap-1">
-            <div className="stack gap-1">
-              <div className="row"><span className="grow">All Bots</span><span className="hint">Daily total cap {budget.dailyUsdTotal > 0 ? formatUsd(budget.dailyUsdTotal) : 'off'}</span></div>
-              <Bar spent={total} cap={budget.dailyUsdTotal} />
-            </div>
-            {rows.length === 0 ? (
-              <EmptyState title="No Bots yet" />
-            ) : (
-              <div className="usage-rows">
-                {rows.map((a) => (
-                  <div key={a.id} className="usage-row">
-                    <div className="row gap usage-who"><Avatar agent={a} size="sm" /><span className="truncate">{a.name}</span></div>
-                    <Bar spent={perBot[a.id] ?? 0} cap={budget.dailyUsdPerBot} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-      </Sec>
-
-      <section className="sec" data-setting="usage.chart">
-        <h2 className="sec-title">Last {days} days{data && <span className="hint tnum"> · {formatUsd(summary.totalUsd)} total</span>}</h2>
-        {!data && !error ? <Skeleton height={140} /> : data && (summary.byDay.length === 0 ? (
-          <EmptyState title="No usage yet" />
-        ) : (
-          <div className="stack">
-            <div className="day-chart" role="img" aria-label={`Daily spend, ${summary.byDay.length} days`}>
-              {summary.byDay.map((d) => {
-                const lvl = budgetBar(d.usd, budget.dailyUsdTotal).level
+      {!unavailable && (!rep ? <SkeletonList rows={4} /> : (
+        <>
+          <Headline rep={rep} agents={agents} colorOf={colorOf} name={name} />
+          <div className="u-cols">
+            <section className="sec u-card" aria-label="By Bot">
+              <h2 className="sec-title">By Bot</h2>
+              {rep.bots.length === 0 ? <EmptyState title="No usage in this period" /> : rep.bots.map((b) => {
+                const a = agents.find((x) => x.id === b.id)
                 return (
-                  <div key={d.day} className="day-col" title={`${d.day}: ${formatUsd(d.usd)}`}>
-                    <span className="day-val tnum">{formatUsd(d.usd)}</span>
-                    <div className="day-track"><div className={`day-fill ${lvl}`} style={{ height: `${Math.max(2, (d.usd / maxDay) * 100)}%` }} /></div>
-                    <span className="day-label">{d.day.slice(5)}</span>
+                  <div key={b.id} className="u-row">
+                    {a ? <Avatar agent={a} size={20} /> : <span className="u-dot" style={{ background: OTHER }} aria-hidden="true" />}
+                    <span className="u-name truncate">{name(b.id)}</span>
+                    <span className="u-num tnum">{formatUsd(b.usd)}</span>
+                    <span className="u-track" aria-hidden="true"><span style={{ width: `${(b.usd / (rep.bots[0]!.usd || 1)) * 100}%`, background: colorOf(b.id) }} /></span>
+                    <span className="u-share muted">{share(b.usd, rep.total)}</span>
+                    <span className="u-aside muted truncate">{b.topModel && list ? modelName(list)(b.topModel) : b.topModel?.slice(b.topModel.indexOf(':') + 1)}</span>
                   </div>
                 )
               })}
-            </div>
-            <BreakdownTable setting="usage.by-bot" title="Bot" rows={summary.byBot.map((b) => ({ ...b, key: b.agentId }))} />
-            {rowShown('usage.by-source', devMode) && <BreakdownTable setting="usage.by-source" title="Source" rows={summary.bySource.map((s) => ({ key: s.source, name: s.source, ...s }))} />}
-            {data.rows.some((r) => r.priced === false) && <p className="hint desc">Some models have no known price: their tokens are counted, their cost shows as —, and daily caps only count models with a known price.</p>}
+            </section>
+            <section className="sec u-card" aria-label="By model">
+              <h2 className="sec-title">By model <span className="u-legend muted"><i className="u-key main" />Main <i className="u-key bg" />Background</span></h2>
+              {rep.models.length === 0 ? <EmptyState title="No usage in this period" /> : rep.models.map((m) => {
+                const max = rep.models[0]!.usd || 1
+                const plan = m.usd === 0 && m.calls > 0
+                return (
+                  <div key={m.model} className="u-row model">
+                    <ProviderLogo model={m.model} size={16} fallback={<span className="u-dot" aria-hidden="true" />} />
+                    <span className="grow u-model">
+                      <span className="u-name truncate">{list ? modelName(list)(m.model) : m.model.slice(m.model.indexOf(':') + 1)}</span>
+                      <span className="muted">{plan ? `${m.calls} calls · not priced` : `Main ${formatUsd(m.mainUsd)} · Background ${formatUsd(m.backgroundUsd)}`}</span>
+                    </span>
+                    <span className="u-track short" aria-hidden="true"><span className="main" style={{ width: `${(m.mainUsd / max) * 100}%` }} /><span className="bg" style={{ width: `${(m.backgroundUsd / max) * 100}%` }} /></span>
+                    <span className="u-num tnum">{plan ? 'Included' : formatUsd(m.usd)}</span>
+                  </div>
+                )
+              })}
+            </section>
           </div>
-        ))}
-      </section>
-      </>)}
+          <div className="u-cols">
+            <section className="sec u-card" aria-label="Where it goes">
+              <h2 className="sec-title">Where it goes</h2>
+              {rep.features.map((f) => (
+                <div key={f.key} className="u-row feat">
+                  <span className="u-name">{FEATURE_NAMES[f.key]}</span>
+                  <span className="u-track" aria-hidden="true"><span style={{ width: `${(f.usd / (rep.features[0]!.usd || 1)) * 100}%` }} /></span>
+                  <span className="u-num tnum">{formatUsd(f.usd)}</span>
+                  <span className="u-share muted">{share(f.usd, rep.total)}</span>
+                </div>
+              ))}
+              {rep.features.length === 0 && <EmptyState title="Nothing yet" />}
+            </section>
+            <section className="sec u-card" aria-label="Paid with">
+              <h2 className="sec-title">Paid with</h2>
+              {rep.routes.map((r) => (
+                <div key={r.route} className="u-row route">
+                  <span className="badge u-chip">{routeName(r.route)}</span>
+                  <span className="grow muted">{r.calls.toLocaleString()} {r.calls === 1 ? 'call' : 'calls'}</span>
+                  <span className={r.included ? 'muted' : 'u-num tnum'}>{r.included ? 'Included' : formatUsd(r.usd)}</span>
+                </div>
+              ))}
+              {rep.routes.length === 0 && <EmptyState title="Nothing yet" />}
+              {rep.unpriced && <p className="hint desc">Some models have no known price: their calls are counted, their cost shows as $0, and daily caps only count models with a known price.</p>}
+            </section>
+          </div>
+        </>
+      ))}
 
-      {data?.breakdown && <Sec title="Details" setting="usage.details"><Details data={data} /></Sec>}
+      {data?.breakdown && <Sec title="Details"><Details data={data} /></Sec>}
 
-      <BudgetEditor spend={limitRows} />
     </>
   )
 }
 
-function BreakdownTable({ setting, title, rows }: { setting: string; title: string; rows: { key: string; name: string; usd: number; inputTokens: number; outputTokens: number; cacheTokens: number; priced: number; unpriced: number }[] }) {
+/** Headline total, change vs the previous period, and the stacked-by-Bot bars (plain divs; the label and the hidden table carry the numbers). */
+function Headline({ rep, agents, colorOf, name }: { rep: UsageRangeResponse; agents: Agent[]; colorOf(id: string): string; name(id: string): string }) {
+  const head = RANGE_HEAD[rep.range]
+  const delta = deltaText(rep.total, rep.prevTotal, head.prev, formatUsd)
+  const top = niceTop(Math.max(0, ...rep.buckets.map((b) => b.usd)))
+  const n = rep.buckets.length
+  const tick = n <= 12 ? 1 : n <= 24 ? 4 : 5
+  const label = chartSummary(rep, name, formatUsd)
+  const botIds = [...new Set(rep.buckets.flatMap((b) => Object.keys(b.byBot)))]
+  const legend = agents.filter((a) => botIds.includes(a.id))
+  const days = rep.range === 'today' ? 1 : n
   return (
-    <table className="table" data-setting={setting}>
-      <thead><tr><th>{title}</th><th className="num">Input</th><th className="num">Output</th><th className="num">Cache</th><th className="num">Spend</th></tr></thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.key}>
-            <td>{r.name}</td>
-            <td className="num">{formatTokens(r.inputTokens)}</td>
-            <td className="num">{formatTokens(r.outputTokens)}</td>
-            <td className="num">{formatTokens(r.cacheTokens)}</td>
-            <td className="num">{spendLabel(r)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <section className="sec u-card u-head" aria-label="Spend">
+      <div className="u-total">
+        <span className="muted">{head.head}</span>
+        <span className="u-big tnum">{formatUsd(rep.total)}</span>
+        {delta && <span className={`badge ${delta.up ? 'warn' : 'ok'}`}>{delta.text}</span>}
+        <span className="muted u-sub">{rep.range === 'today' ? 'Day in progress' : `${formatUsd(rep.total / days)} per day on average`}<br />{rep.calls.toLocaleString()} calls</span>
+      </div>
+      <div className="u-chartwrap">
+        {legend.length > 0 && <div className="u-legend-row">{legend.map((a) => <span key={a.id}><i className="u-dot" style={{ background: colorOf(a.id) }} />{a.name}</span>)}</div>}
+        <div className="u-plot">
+          <div className="u-y" aria-hidden="true"><span style={{ bottom: '100%' }}>{formatUsd(top)}</span><span style={{ bottom: '50%' }}>{formatUsd(top / 2)}</span><span style={{ bottom: 0 }}>$0</span></div>
+          <div className="u-bars" role="img" aria-label={label}>
+            {rep.buckets.map((b, k) => (
+              <div key={b.key} className="u-col" title={`${bucketLabel(b.key)}: ${formatUsd(b.usd)}`}>
+                <div className="u-stack">
+                  {Object.entries(b.byBot).filter(([, v]) => v > 0).sort(([a], [c]) => a.localeCompare(c)).map(([id, v]) => <span key={id} style={{ height: `${Math.max(1, (v / top) * 100)}%`, background: colorOf(id) }} />)}
+                </div>
+                <span className="u-x" aria-hidden="true">{k % tick === (n - 1) % tick ? bucketLabel(b.key) : ''}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+      <div className="sr-only"><table>
+        <caption>{label}</caption>
+        <thead><tr><th>{rep.range === 'today' ? 'Hour' : 'Day'}</th><th>Total</th><th>By Bot</th></tr></thead>
+        <tbody>{rep.buckets.map((b) => <tr key={b.key}><td>{bucketLabel(b.key)}</td><td>{formatUsd(b.usd)}</td><td>{Object.entries(b.byBot).filter(([, v]) => v > 0).map(([id, v]) => `${name(id)} ${formatUsd(v)}`).join(', ')}</td></tr>)}</tbody>
+      </table></div> {/* a table ignores overflow:hidden, so the clip lives on a div */}
+    </section>
   )
 }
 
 const cleaned = (rec: Record<string, string>) => Object.fromEntries(Object.entries(rec).map(([k, v]) => [k, Number(v)]).filter(([, n]) => n !== 0))
 const toStr = (r: Record<string, number | undefined> | undefined, ids: readonly string[]) => Object.fromEntries(ids.map((k) => [k, String(r?.[k] ?? 0)]))
 
-function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
-  const { settings, patchSettings, devMode } = useApp()
+/** Dev mode, Agent tuning: per-provider and per-feature daily caps. The everyday limits are in Models > Spending. */
+export function DevCaps() {
+  const { settings, patchSettings } = useApp()
   const sb = settings.budget
-  const [perBot, setPerBot] = useState(String(sb.dailyUsdPerBot))
-  const [totalCap, setTotalCap] = useState(String(sb.dailyUsdTotal))
+  const [spend, setSpend] = useState<ReturnType<typeof budgetRows>>([])
+  useEffect(() => { api.usage(1).then((d) => setSpend(budgetRows(d.today, d.budget ?? settings.budget))).catch(() => {}) }, [settings.budget])
   const [prov, setProv] = useState(() => toStr(sb.perProvider, PROVIDER_IDS))
   const [feat, setFeat] = useState(() => toStr(sb.perFeature, BUDGET_FEATURES))
-  const hardStop = sb.hardStop
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
-
-  const bad = (s: string) => s.trim() === '' || !Number.isFinite(Number(s)) || Number(s) < 0
-  const invalid = [perBot, totalCap, ...Object.values(prov), ...Object.values(feat)].some(bad)
-  const next: Budget = {
-    dailyUsdPerBot: Number(perBot), dailyUsdTotal: Number(totalCap),
-    perProvider: cleaned(prov), perFeature: cleaned(feat), hardStop, ntfy: sb.ntfy,
-  }
+  const bad = (v: string) => v.trim() === '' || !Number.isFinite(Number(v)) || Number(v) < 0
+  const invalid = [...Object.values(prov), ...Object.values(feat)].some(bad)
+  const next: Budget = { ...sb, perProvider: cleaned(prov), perFeature: cleaned(feat) }
   const dirty = JSON.stringify(next) !== JSON.stringify({ ...sb, perProvider: cleaned(toStr(sb.perProvider, PROVIDER_IDS)), perFeature: cleaned(toStr(sb.perFeature, BUDGET_FEATURES)) })
-
   const save = async () => {
     if (invalid) { setErr('Enter amounts of $0 or more'); return }
     setBusy(true); setErr(null)
@@ -216,48 +268,34 @@ function BudgetEditor({ spend }: { spend: ReturnType<typeof budgetRows> }) {
     catch (e) { setErr(errText(e)) }
     finally { setBusy(false) }
   }
-  const setHardStop = async (v: boolean) => {
-    setErr(null)
-    try { await patchSettings({ budget: { ...sb, hardStop: v } }) } catch (e) { setErr(errText(e)) }
-  }
   const row = (kind: string, id: string) => spend.find((r) => r.kind === kind && r.id === id)
-  const num = (label: string, value: string, set: (v: string) => void, r?: ReturnType<typeof row>, setting?: string) => (
+  const num = (label: string, value: string, set: (v: string) => void, r?: ReturnType<typeof row>) => (
     <div key={label} className="stack gap-1">
-      <Field setting={setting} label={label}>
-        {(id) => <input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} />}
+      <Field label={label}>
+        {(id) => <span className="row gap-1"><span aria-hidden="true">$</span><input id={id} type="number" min={0} step={0.5} inputMode="decimal" value={value} aria-invalid={bad(value)} onChange={(e) => { set(e.target.value); setErr(null) }} /></span>}
       </Field>
       {r && <Bar spent={r.spent} cap={r.cap} />}
     </div>
   )
-
   return (
     <Sec title="Spending caps">
       <div className="stack">
-        <div className="budget-grid">
-          {num('Per Bot (USD)', perBot, setPerBot, undefined, 'usage.cap-per-bot')}
-          {num('All Bots (USD)', totalCap, setTotalCap, undefined, 'usage.cap-total')}
+        <span className="hint">Per provider, USD per day (0 = off)</span>
+        <div className="budget-grid cols-4" data-setting="usage.cap-provider">
+          {PROVIDER_IDS.filter((id) => id !== 'local' && id !== 'claude-cli').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
         </div>
-        {rowShown('usage.cap-provider', devMode) && <>
-          <span className="hint">Per provider, USD per day (0 = off)</span>
-          <div className="budget-grid cols-4" data-setting="usage.cap-provider">
-            {PROVIDER_IDS.filter((id) => id !== 'local' && id !== 'claude-cli').map((id) => num(PROVIDER_LABELS[id], prov[id], (v) => setProv((p) => ({ ...p, [id]: v })), row('provider', id)))}
-          </div>
-          <span className="hint">Per feature, USD per day (0 = off)</span>
-          <div className="budget-grid cols-4" data-setting="usage.cap-feature">
-            {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v })), row('feature', id)))}
-          </div>
-          {spend.filter((r) => r.kind === 'provider' && r.id === 'local').map((r) => (
-            <div key={r.id} className="usage-row"><div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">Provider</span></div><Bar spent={r.spent} cap={r.cap} /></div>
-          ))}
-        </>}
-        <SettingRow setting="usage.hard-stop" label="Stop calls at the limit" desc="Stops model calls once a daily limit is reached.">
-          <Switch checked={hardStop} onChange={setHardStop} label="Stop calls at the limit" />
-        </SettingRow>
+        <span className="hint">Per feature, USD per day (0 = off)</span>
+        <div className="budget-grid cols-4" data-setting="usage.cap-feature">
+          {BUDGET_FEATURES.map((id) => num(FEATURE_LABELS[id], feat[id], (v) => setFeat((p) => ({ ...p, [id]: v })), row('feature', id)))}
+        </div>
+        {spend.filter((r) => r.kind === 'provider' && r.id === 'local').map((r) => (
+          <div key={r.id} className="usage-row"><div className="row gap usage-who"><span className="truncate">{r.name}</span><span className="hint">Provider</span></div><Bar spent={r.spent} cap={r.cap} /></div>
+        ))}
         {err && <div className="error-text" role="alert">{err}</div>}
         <div className="row gap">
           <span className="grow" />
           {saved && <span className="hint">Saved</span>}
-          <button className="btn primary" onClick={save} disabled={busy || !dirty} aria-busy={busy}>Save limits</button>
+          <Button onClick={save} disabled={busy || !dirty} loading={busy} variant="primary">Save caps</Button>
         </div>
       </div>
     </Sec>

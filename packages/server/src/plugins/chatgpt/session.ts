@@ -46,7 +46,7 @@ export function clientFor(ctx: Ctx): ChatGPTClient {
   let c = clients.get(dir)
   if (!c) {
     c = createChatGPT({
-      appName: 'Boathouse',
+      appName: 'Tabs',
       appId: 'boathouse',
       redirectPort: 0,
       storageDir: dir,
@@ -108,8 +108,10 @@ export async function planModels(ctx: Ctx): Promise<ModelInfo[]> {
     listed.set(ctx.cfg.dataRoot, { at: Date.now(), models })
     return models
   } catch {
-    listed.set(ctx.cfg.dataRoot, { at: Date.now(), models: [], error: true })
-    return []
+    // Stale-if-error: a failed check (network not up after wake) keeps the last good list.
+    const models = hit?.models ?? []
+    listed.set(ctx.cfg.dataRoot, { at: Date.now(), models, error: true })
+    return models
   }
 }
 
@@ -149,7 +151,13 @@ export const planFor = (ctx: Ctx): PlanSource | undefined => bound?.(ctx)
 
 export function planHooks(ctx: Ctx): PlanSource {
   return {
-    serves: async (modelId) => (await planModels(ctx)).some((m) => m.id === `openai:${modelId}`),
+    serves: async (modelId) => {
+      const models = await planModels(ctx)
+      if (models.some((m) => m.id === `openai:${modelId}`)) return true
+      // The check itself failed and there is no earlier list: unknown, not "not on the plan". Try the plan; its own error handling reports the real failure.
+      const l = listed.get(ctx.cfg.dataRoot)
+      return !!l?.error && !models.length
+    },
     async token(force) {
       const session = await refreshFlag(ctx)
       if (session.status === 'disconnected') return {}

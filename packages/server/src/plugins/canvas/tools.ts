@@ -8,11 +8,12 @@ import { uid } from '../../util.js'
 import { parseFrontmatter } from '../../skills.js'
 import { resourcePath } from '../../resources.js'
 import { compiledFor, compileCanvas } from './compile.js'
+import { clearRefresh } from './live.js'
 import { changeField, unavailable } from '../files/change.js'
 import { MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_HTML = 1_048_576
-const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id) } })
+const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
 export const canvases = V.items, versions = V.versions, deleteCanvas = V.remove, restoreVersion = V.restore, writeVersion = V.write, canvasRoutes = V.routes
 export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: 'set_title'; title: string } | { op: 'replace_all'; html?: string; tsx?: string }
 /** replace_all takes {tsx} (or legacy {html}); the body lives in `html` either way. */

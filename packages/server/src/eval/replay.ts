@@ -89,11 +89,11 @@ export async function runCase(c: ReplayCase, o: { client: ClaudeClient; real: bo
   const { ctx, cleanup } = makeCtx(o.client)
   const res: CaseResult = { id: c.id, steps: [], ok: true }
   try {
-    ctx.settings.put((c.settings ?? {}) as never)
-    if (o.model) ctx.settings.put({ model: o.model })
+    ctx.settings.put((c.settings ?? {}) as never, 'owner')
+    if (o.model) ctx.settings.put({ model: o.model }, 'owner')
     if (o.real) {
       const graded = c.steps.some((s) => s.grade)
-      const models = [ctx.settings.get().model, ...c.steps.map((s) => s.model), ...(graded ? [o.grader ?? ctx.settings.get().reviewerModel] : [])].filter(Boolean) as string[]
+      const models = [ctx.settings.get().model, ...c.steps.map((s) => s.model), ...(graded ? [o.grader ?? ctx.settings.lowModel()] : [])].filter(Boolean) as string[]
       const miss = [...new Set(models.map(providerOf))].find((p) => !(o.hasKey ?? (() => true))(p))
       if (miss) return { id: c.id, skipped: `no key for ${miss}`, steps: [], ok: true }
     }
@@ -123,7 +123,7 @@ export async function runCase(c: ReplayCase, o: { client: ClaudeClient; real: bo
         convo.push(`Owner: ${step.user}\nBot: ${reply}`)
         if (o.real && step.grade) {
           const user = `Conversation so far:\n${convo.join('\n\n')}\n\n${step.recorded ? `Recorded reference reply:\n${step.recorded}\n\n` : ''}Rubric: ${step.grade}`
-          grade = (await o.client.review({ model: o.grader ?? ctx.settings.get().reviewerModel, system: GRADER, user, schema: SCHEMA })) as { pass: boolean; reason: string }
+          grade = (await o.client.review({ model: o.grader ?? ctx.settings.lowModel(), system: GRADER, user, schema: SCHEMA })) as { pass: boolean; reason: string }
           if (!grade.pass) failures.push(`grade: ${grade.reason}`)
         }
       } catch (e) { failures.push(`error: ${e instanceof Error ? e.message : e}`) }

@@ -19,7 +19,7 @@ test('plan rows show dependency names and waiting status', () => {
   assert.match(h, /Waiting/)
   assert.doesNotMatch(h, /Blocked/)
   assert.match(h, /after: Root/)
-  assert.match(h, /waiting on a/)
+  assert.doesNotMatch(h, /waiting on/) // the after: line already says it
   assert.match(h, /Failed/)
   assert.match(h, /blocked by b \(failed\)/)
   assert.equal(h.includes('plan-graph'), false)

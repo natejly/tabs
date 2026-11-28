@@ -1,11 +1,17 @@
 import { isNoReply, OUTCOME_NOISE, type CardModel, type Entry, type EntryBody } from '@boathouse/protocol'
-import type { DB } from './db.js'
+import { kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import type { Msg } from './claude.js'
 import { errMsg, uid } from './util.js'
 import { log } from './log.js'
 
 const row = (r: unknown): Entry => JSON.parse((r as { data: string }).data) as Entry
+
+/** The entries after the latest Start fresh divider (all of them when there is none). For any page of a chat that feeds a model. */
+export function afterFresh(entries: Entry[]): Entry[] {
+  const at = entries.map((e) => e.body.kind === 'notice' && e.body.fresh === true).lastIndexOf(true)
+  return at < 0 ? entries : entries.slice(at + 1)
+}
 
 /**
  * The only output channel. `seq` is per-agent monotonic and fixed at creation;
@@ -82,13 +88,17 @@ export class Transcript {
     return rows.map(row).reverse()
   }
 
-  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. */
-  since(since: number, agentId?: string): Entry[] {
+  /** Entries touched after `since`, oldest update first. Without agentId only the newest 200. ponytail: per-agent replay capped at 1000. `truncated`: older matches were dropped, so the caller must tell the client to refetch. */
+  replay(since: number, agentId?: string): { entries: Entry[]; truncated: boolean } {
+    const cap = agentId ? 1000 : 200
     const rows = agentId
-      ? this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND updated_seq>? ORDER BY updated_seq DESC LIMIT 1000').all(agentId, since)
-      : this.db.prepare('SELECT data FROM entries WHERE updated_seq>? ORDER BY updated_seq DESC LIMIT 200').all(since)
-    return rows.map(row).reverse()
+      ? this.db.prepare('SELECT data FROM entries WHERE agent_id=? AND updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(agentId, since, cap + 1)
+      : this.db.prepare('SELECT data FROM entries WHERE updated_seq>? ORDER BY updated_seq DESC LIMIT ?').all(since, cap + 1)
+    const truncated = rows.length > cap
+    return { entries: rows.slice(0, cap).map(row).reverse(), truncated }
   }
+
+  since(since: number, agentId?: string): Entry[] { return this.replay(since, agentId).entries }
 
   /** Entries of an agent after a seq, oldest first (thread context). */
   after(agentId: string, seq: number): Entry[] {
@@ -126,8 +136,15 @@ export class Transcript {
     return r ? row(r) : undefined
   }
 
+  /** Seq of the latest Start fresh divider in a chat; 0 when it has none. */
+  freshSeq(agentId: string, sessionId: string): number {
+    return (this.db.prepare("SELECT MAX(seq) AS q FROM entries WHERE agent_id=? AND session_id=? AND kind='notice' AND json_extract(data,'$.body.fresh')=1").get(agentId, sessionId) as { q: number | null }).q ?? 0
+  }
+
   /** P7: past user/assistant text containing any query word, best match then newest first. ponytail: LIKE scan of the newest 3000 rows, FTS5 if this gets slow. */
-  search(agentId: string, query: string, sinceMs: number, limit = 20): Entry[] {
+  search(agentId: string, query: string, sinceMs: number, limit = 20, modelFacing = false): Entry[] {
+    // modelFacing: text above a chat's latest Start fresh divider must not reach a model through search
+    const cut = new Map(modelFacing ? (this.db.prepare("SELECT session_id AS s, MAX(seq) AS q FROM entries WHERE agent_id=? AND kind='notice' AND json_extract(data,'$.body.fresh')=1 GROUP BY session_id").all(agentId) as { s: string; q: number }[]).map((r) => [r.s, r.q] as const) : [])
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     const rows = this.db
       .prepare("SELECT data FROM entries WHERE agent_id=? AND kind IN ('user_message','assistant_text') ORDER BY seq DESC LIMIT 3000")
@@ -135,7 +152,7 @@ export class Transcript {
       .map(row)
     const textOf = (e: Entry) => (e.body.kind === 'user_message' || e.body.kind === 'assistant_text' ? e.body.text.toLowerCase() : '')
     return rows
-      .filter((e) => e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))))
+      .filter((e) => e.seq > (cut.get(e.sessionId) ?? 0) && e.createdAt >= sinceMs && !(e.body.kind === 'assistant_text' && (e.body.streaming || isNoReply(e.body.text))))
       .map((e) => ({ e, n: words.filter((w) => textOf(e).includes(w)).length }))
       .filter((x) => x.n > 0)
       .sort((a, b) => b.n - a.n) // stable: newest first within equal scores
@@ -195,6 +212,9 @@ export class Transcript {
 }
 
 export const IMAGE_STUB = '[image removed: it was too large or unreadable for the model]'
+/** Replace every image block (incl. inside tool results) with a text stub. */
+export const stubImages = (c: unknown): unknown =>
+  Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? { type: 'text', text: IMAGE_STUB } : b?.type === 'tool_result' ? { ...b, content: stubImages(b.content) } : b)) : c
 
 /** Append-only Claude MessageParams per session. Earlier turns are never rewritten. */
 export const SCREENSHOT_STUB = '[screenshot omitted]'
@@ -238,27 +258,61 @@ export function pruneImages(msgs: Msg[], keep = 2, isDocTool?: (toolName: string
   })
 }
 
+/**
+ * A tool that reports the current state of something (`ToolDef.observation`: a page, a file) makes its older results stale once a
+ * newer one for the same key exists. Replace the older ones with a short note; the newest per key stays whole. Pure and idempotent
+ * (a stub is never re-stubbed), tool_use/tool_result pairing is untouched, errors are neither stubbed nor count as newer.
+ */
+export const SUPERSEDED_STUB = '[older result omitted: a newer one for the same target follows. Call the tool again if you need it.]'
+export function stubSuperseded(msgs: Msg[], keyOf: (toolName: string, input: Record<string, unknown>) => string | undefined): Msg[] {
+  const uses = new Map<string, string>() // tool_use id -> observation key
+  const seen: { id: string; key: string }[] = []
+  for (const m of msgs) {
+    if (!Array.isArray(m.content)) continue
+    for (const b of m.content) {
+      if (b.type === 'tool_use') { const k = keyOf(b.name, (b.input ?? {}) as Record<string, unknown>); if (k !== undefined) uses.set(b.id, `${b.name}\0${k}`) }
+      else if (b.type === 'tool_result' && !b.is_error && b.content !== SUPERSEDED_STUB && uses.has(b.tool_use_id)) seen.push({ id: b.tool_use_id, key: uses.get(b.tool_use_id)! })
+    }
+  }
+  const newest = new Map(seen.map((x) => [x.key, x.id]))
+  const stale = new Set(seen.filter((x) => newest.get(x.key) !== x.id).map((x) => x.id))
+  if (!stale.size) return msgs
+  return msgs.map((m) => {
+    if (!Array.isArray(m.content) || !m.content.some((b) => b.type === 'tool_result' && stale.has(b.tool_use_id))) return m
+    return { ...m, content: m.content.map((b) => (b.type === 'tool_result' && stale.has(b.tool_use_id) ? { ...b, content: SUPERSEDED_STUB } : b)) } as Msg
+  })
+}
+
 export class Messages {
   constructor(private db: DB) {}
   append(sessionId: string, msg: Msg): void {
     this.db.prepare('INSERT INTO messages(session_id,data) VALUES(?,?)').run(sessionId, JSON.stringify(msg))
   }
+  /** Rows at or below this id are before the session's latest Start fresh: the model never sees them. 0 = no cut. */
+  private floor(sessionId: string): number {
+    return Number(kvGet(this.db, `ctxfloor:${sessionId}`) ?? 0)
+  }
+  /** Start fresh: every later `load` begins after the messages stored now. The rows stay (the transcript is separate and untouched). */
+  cut(sessionId: string): void {
+    const top = (this.db.prepare('SELECT MAX(id) AS id FROM messages WHERE session_id=?').get(sessionId) as { id: number | null }).id ?? 0
+    kvSet(this.db, `ctxfloor:${sessionId}`, String(top))
+  }
   load(sessionId: string): Msg[] {
     return this.db
-      .prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id')
-      .all(sessionId)
+      .prepare('SELECT data FROM messages WHERE session_id=? AND id>? ORDER BY id')
+      .all(sessionId, this.floor(sessionId))
       .map((r) => JSON.parse((r as { data: string }).data) as Msg)
   }
   clear(sessionId: string): void {
     this.db.prepare('DELETE FROM messages WHERE session_id=?').run(sessionId)
   }
   last(sessionId: string): Msg | undefined {
-    const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId)
+    const r = this.db.prepare('SELECT data FROM messages WHERE session_id=? AND id>? ORDER BY id DESC LIMIT 1').get(sessionId, this.floor(sessionId))
     return r ? (JSON.parse((r as { data: string }).data) as Msg) : undefined
   }
   /** Add a note to the last user message, or append one. A second `<resume>` note is ignored. */
   appendNote(sessionId: string, text: string): void {
-    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id DESC LIMIT 1').get(sessionId) as { id: number; data: string } | undefined
+    const row = this.db.prepare('SELECT id, data FROM messages WHERE session_id=? AND id>? ORDER BY id DESC LIMIT 1').get(sessionId, this.floor(sessionId)) as { id: number; data: string } | undefined
     if (row) {
       const m = JSON.parse(row.data) as Msg
       if (m.role === 'user') {
@@ -290,9 +344,7 @@ export class Messages {
   }
   /** Replace every image block in the session (incl. inside tool results) with a text stub. Returns whether any changed. */
   stripImages(sessionId: string): boolean {
-    const stub = { type: 'text', text: IMAGE_STUB }
-    const walk = (c: unknown): unknown =>
-      Array.isArray(c) ? c.map((b) => (b?.type === 'image' ? stub : b?.type === 'tool_result' ? { ...b, content: walk(b.content) } : b)) : c
+    const walk = stubImages
     let changed = false
     const upd = this.db.prepare('UPDATE messages SET data=? WHERE id=?')
     for (const r of this.db.prepare('SELECT id, data FROM messages WHERE session_id=? ORDER BY id').all(sessionId) as { id: number; data: string }[]) {

@@ -128,3 +128,59 @@ test('request_handoff: an attended handoff that times out tells the Bot and clos
     assert.equal(ctl.blocksBot(s.agent.id), false)
   } finally { notify.send = orig; s.cleanup() }
 })
+
+const cardState = (s: ReturnType<typeof setup>) => { const e = s.ctx.tx.page(s.agent.id).find((x) => x.body.kind === 'widget')!; return e.body.kind === 'widget' ? e.body.state : undefined }
+
+test('request_handoff: a hand-back and Stop settle the card, not only timeout and Cancel', async () => {
+  const orig = notify.send
+  notify.send = async () => 'unconfigured'
+  try {
+    const s = setup()
+    const p = tool.run({ reason: 'help', message: 'x' }, s.c)
+    await waitFor(() => s.ctx.tx.page(s.agent.id).some((e) => e.body.kind === 'widget'))
+    assert.equal(cardState(s), 'active')
+    controlFor(s.ctx).start(s.agent.id); controlFor(s.ctx).stop(s.agent.id)
+    await p
+    assert.equal(cardState(s), 'done', 'hand-back')
+    s.cleanup()
+    const s2 = setup()
+    const ac = new AbortController()
+    const p2 = tool.run({ reason: 'help', message: 'x' }, { ...s2.c, signal: ac.signal } as ToolCtx)
+    await waitFor(() => s2.ctx.tx.page(s2.agent.id).some((e) => e.body.kind === 'widget'))
+    ac.abort()
+    await p2
+    assert.equal(cardState(s2), 'done', 'Stop')
+    s2.cleanup()
+  } finally { notify.send = orig }
+})
+
+test('boot closes a handoff card left active by a restart', () => {
+  const s = setup()
+  try {
+    s.c.widget('computer.handoff', { agentId: s.agent.id, reason: 'help', message: 'x' }, 'x')
+    assert.equal(cardState(s), 'active')
+    computer.start!(s.ctx)
+    assert.equal(cardState(s), 'done')
+  } finally { s.cleanup() }
+})
+
+test('an owner hold with no input lapses like a hand-back; touch and a live viewer keep it; no idleMs means never', () => {
+  let t = 0
+  const mk = (idleMs?: number) => { const c = new Control(idleMs); c.now = () => t; return c }
+  const lapsed: string[] = []
+  const c = mk(1000); c.onLapse = (id) => lapsed.push(id)
+  c.start('a'); t += 900; c.touch('a'); t += 900
+  assert.equal(c.active('a'), true, 'touched inside the window')
+  t += 1000
+  assert.equal(c.blocksBot('a'), true, 'released, but the hand-back grace still holds the Bot')
+  assert.equal(c.active('a'), false)
+  assert.deepEqual(lapsed, ['a'])
+  t += 11_000
+  assert.equal(c.blocksBot('a'), false)
+  c.start('b'); const unpin = c.pin('b'); t += 5000
+  assert.equal(c.active('b'), true, 'a live viewer socket keeps the hold')
+  unpin(); t += 500
+  assert.equal(c.active('b'), true)
+  const k = mk(); k.start('tab'); t += 3_600_000
+  assert.equal(k.active('tab'), true, 'take-over (no idleMs) never expires')
+})

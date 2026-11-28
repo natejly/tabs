@@ -1,5 +1,6 @@
 import type { EntryBody, Presentation } from '@boathouse/protocol'
 import { ApprovalCardView } from './entries/ApprovalCardView'
+import './entries/approval-fidelity.css'
 
 type A = Extract<EntryBody, { kind: 'approval' }>
 const card = (i: number, surface: A['surface'], p: Presentation | undefined, extra: Partial<A> = {}): A => ({

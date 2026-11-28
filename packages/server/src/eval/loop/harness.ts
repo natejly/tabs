@@ -107,7 +107,7 @@ export async function runScenario(s: Scenario): Promise<Result> {
   try {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: ['core', 'harness'], ...(s.model ? { model: s.model } : {}) })
-    if (s.settings) ctx.settings.put(s.settings as never)
+    if (s.settings) ctx.settings.put(s.settings as never, 'owner')
     s.setup?.(ctx, main.id, world)
     const send = (text: string, id: string) => ctx.loop.sendPrompt({ agentId: main.id, messageId: id, text })
     const idle = () => ctx.loop.idle(main.id)

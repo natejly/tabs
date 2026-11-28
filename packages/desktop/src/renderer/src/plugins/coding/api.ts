@@ -12,7 +12,13 @@ export const terminalsApi = {
   socket: async (id: string): Promise<WebSocket> => {
     const c = await getConnection()
     const ws = new WebSocket(wsUrl(c.url, `/api/coding/terminals/${encodeURIComponent(id)}/ws`), [bearerProtocol(c.token)])
-    await new Promise<void>((ok, no) => { ws.onopen = () => ok(); ws.onerror = () => no(new Error('ws')) })
+    // A socket that never opens (a black-holed connect, a close with no error) must not leave the terminal blank: after 5 s the caller polls instead.
+    await new Promise<void>((ok, no) => {
+      const t = setTimeout(() => { ws.close(); no(new Error('ws timeout')) }, 5000)
+      ws.onopen = () => { clearTimeout(t); ok() }
+      ws.onerror = ws.onclose = () => { clearTimeout(t); no(new Error('ws')) }
+    })
+    ws.onerror = ws.onclose = null
     return ws
   },
 }

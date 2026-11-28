@@ -17,6 +17,8 @@ export class FakeQuery {
   pushed: SDKUserMessage[] = []
   closed = false
   interrupts = 0
+  models: (string | undefined)[] = []
+  flags: unknown[] = []
   private onClose!: () => void
   private closedP = new Promise<void>((r) => (this.onClose = r))
   constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
@@ -25,6 +27,8 @@ export class FakeQuery {
   }
   close(): void { this.closed = true; this.onClose() }
   interrupt = async (): Promise<undefined> => { this.interrupts++; return undefined }
+  setModel = async (m?: string): Promise<void> => { this.models.push(m) }
+  applyFlagSettings = async (f: unknown): Promise<void> => { this.flags.push(f) }
   async *run(): AsyncGenerator<SDKMessage, void> {
     for (const st of this.script) {
       if ('wait' in st) await Promise.race([st.wait, this.closedP])
@@ -38,7 +42,7 @@ export class FakeQuery {
   }
   asQuery() {
     const g = this.run()
-    return Object.assign(g, { interrupt: this.interrupt, close: () => this.close() })
+    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close() })
   }
 }
 
@@ -72,7 +76,7 @@ export const done = (o: { cost?: number; turns?: number; models?: Record<string,
 
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
-  saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main' }], ...over })
+  saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
   if (key) storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
 }
 let n = 0

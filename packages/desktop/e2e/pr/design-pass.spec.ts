@@ -42,7 +42,7 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
     await expect(page.locator('.assistant .md').filter({ hasText: 'Mock reply' }).last()).toBeVisible()
   })
   await screen('chat-empty', async () => { await openBot(page, 'Bot 10') })
-  await screen('files', async () => { await page.getByRole('button', { name: 'Files', exact: true }).click() })
+  await screen('files', async () => { await page.getByRole('button', { name: 'Library', exact: true }).click() })
   await screen('files-empty', async () => { await openBot(page, 'Bot 11'); await page.keyboard.press('ControlOrMeta+i') })
   await screen('routines', async () => { await settingsTab(page, 'Routines') })
   await screen('settings-general', async () => { await settingsTab(page, 'General') })
@@ -52,17 +52,17 @@ test('design-pass screenshots', async ({ page, env, theme, boot }) => {
   await screen('details', async () => { await openBot(page, 'Bot 01'); await page.keyboard.press('ControlOrMeta+i') })
   await screen('onboarding-1', async () => {
     await settingsTab(page, 'General')
-    await page.getByRole('button', { name: 'Set up again' }).click()
-    await expect(page.getByRole('dialog').getByText('Welcome to Boathouse')).toBeVisible()
+    await page.getByRole('button', { name: 'Run setup again' }).click()
+    await expect(page.getByRole('dialog').getByText('Welcome to Tabs')).toBeVisible()
   })
-  await fetch(`${env.url}/api/onboarding/complete`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } }) // 'Set up again' left it incomplete
+  await fetch(`${env.url}/api/onboarding/complete`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } }) // 'Run setup again' left it incomplete
   await screen('onboarding-2', async () => {
     await settingsTab(page, 'General')
-    await page.getByRole('button', { name: 'Set up again' }).click()
+    await page.getByRole('button', { name: 'Run setup again' }).click()
     const dlg = page.getByRole('dialog')
-    await expect(dlg.getByText('Welcome to Boathouse')).toBeVisible()
-    await dlg.getByRole('button', { name: 'Skip step', exact: true }).click()
-    await expect(dlg.getByText('Welcome to Boathouse')).toHaveCount(0)
+    await expect(dlg.getByText('Welcome to Tabs')).toBeVisible()
+    await dlg.getByRole('button', { name: 'Skip setup', exact: true }).click()
+    await expect(dlg).toHaveCount(0)
   })
   // leave the shared worker app as seeded
   await fetch(`${env.url}/api/onboarding/complete`, { method: 'POST', headers: { authorization: `Bearer ${env.token}` } })

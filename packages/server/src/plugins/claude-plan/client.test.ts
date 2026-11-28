@@ -6,7 +6,7 @@ import os from 'node:os'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
-import { ConfigError } from '../../claude.js'
+import { ConfigError, NeedsUnattendedModel, describeApiError } from '../../claude.js'
 import { resolveKey } from '../../providers/keys.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
@@ -14,7 +14,8 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { S, type ToolDef } from '../../tools/types.js'
 import { PlanStop } from '../chatgpt/pay.js'
 import type { PluginManifest } from '../types.js'
-import { buildArgs, cliEnv, flatten, fp, reviewArgs } from './client.js'
+import { buildArgs, cliEnv, COMPACT_AT, flatten, fp, reviewArgs } from './client.js'
+import { contextWindow } from '../../context.js'
 import { initLog } from '../../log.js'
 import { handlers, req, rig, T, U } from './rig.js'
 import { noteAuth, resetStatus, claudeStatus } from './status.js'
@@ -37,7 +38,7 @@ function gp(counts: Record<string, number>): PluginManifest {
 function loopRig(script: Record<string, unknown>, counts: Record<string, number>) {
   const r = rig(script)
   const m = makeCtx(r.client, undefined, [gp(counts)])
-  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+  m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'gp'] })
   const ask = (text: string) => m.ctx.loop.sendPrompt({ agentId: main.id, messageId: `m${Math.random()}`, text })
@@ -160,7 +161,7 @@ test('3. taint: an untrusted read followed by an outbound tool raises the card o
 
 // 4 ------------------------------------------------------------------------------------------------------------------------------
 
-test('4. the permission prompt tool denies non-Boathouse and unlisted tools, allows listed ones, never widens permissions; a same-named Boathouse tool is dropped', async () => {
+test('4. the permission prompt tool denies non-Tabs and unlisted tools, allows listed ones, never widens permissions; a same-named Tabs tool is dropped', async () => {
   const prompts = [
     { tool_name: 'mcp__boathouse__peek', input: { x: 1 } },
     { tool_name: 'Bash', input: { command: 'ls' } },
@@ -369,33 +370,37 @@ test('9. tool continuation keeps one process even when earlier result content wa
 
 // 10 -----------------------------------------------------------------------------------------------------------------------------
 
-test('10. only attended sources run; everything else and a disabled backend are refused with no spawn', async () => {
-  const r = rig({ turns: [[T('hi')]] })
+test('10. every source runs on the plan; a disabled backend is refused with no spawn', async () => {
+  const sources = ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'meetings'] as const
+  const r = rig({ turns: sources.map(() => [T('hi')]) })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', undefined, 'prewarm'] as const) {
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), (e) => e instanceof ConfigError && /attended/.test((e as Error).message), String(source))
-    }
+    for (const source of sources) assert.equal((await r.client.stream(req({ source }), handlers().h)).content.length, 1, source)
     r.state.enabled = false
     await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError)
-    await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {} }), (e) => e instanceof ConfigError)
-    r.state.enabled = true
     await assert.rejects(r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: {}, source: 'routine' }), (e) => e instanceof ConfigError)
-    assert.equal(r.of('start').length, 0, 'nothing was spawned')
-    const mm = await r.client.stream(req({ source: 'task' }), handlers().h)
-    assert.equal(mm.content.length, 1)
   } finally { r.cleanup() }
 })
 
-test('10. runsUnattended agrees with the gate: false wherever stream refuses, true only for attended sources', async () => {
-  const r = rig({ turns: [[T('hi')]] })
+test('10. a routine in the same chat session gets its own process; the owner chat process keeps serving its tail', async () => {
+  const r = rig({ turns: [[T('chat')], [T('routine')], [T('chat again')]] })
   try {
-    for (const source of ['routine', 'heartbeat', 'agent', 'voice', 'meetings', 'prewarm', '']) {
-      assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
-      await assert.rejects(r.client.stream(req({ source: source as never }), handlers().h), /attended/, source)
-    }
-    for (const source of ['user', 'task', 'triage']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
+    const hist: Msg[] = [{ role: 'user', content: 'hi' }]
+    const m1 = await r.client.stream(req({ messages: hist, source: 'user' }), handlers().h)
+    await r.client.stream(req({ messages: [{ role: 'user', content: 'nightly' }], source: 'routine' }), handlers().h)
+    assert.equal(r.of('start').length, 2, 'the routine did not borrow the chat process')
+    hist.push({ role: 'assistant', content: m1.content as never }, { role: 'user', content: 'again' })
+    await r.client.stream(req({ messages: hist, source: 'user' }), handlers().h)
+    assert.equal(r.of('start').length, 2, 'the owner chat continued in its own process, not respawned')
+    assert.equal(r.of('sigint').length, 0)
+  } finally { r.cleanup() }
+})
+
+test('10. runsUnattended agrees with the gate: true for every source while enabled, false when disabled', async () => {
+  const r = rig({ turns: [] })
+  try {
+    for (const source of ['user', 'task', 'triage', 'routine', 'heartbeat', 'agent', 'voice', 'meetings', '']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), true, source)
     r.state.enabled = false
-    for (const source of ['user', 'task', 'triage', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
+    for (const source of ['user', 'routine', 'agent']) assert.equal(r.client.runsUnattended?.('claude-cli:x', source), false, source)
     assert.equal(r.of('start').length, 0)
   } finally { r.cleanup() }
 })
@@ -424,7 +429,7 @@ test('11. authentication_failed raises ConfigError and marks the sign-in expired
   const r = rig({ auth: { loggedIn: true, authMethod: 'claude.ai', subscriptionType: 'max' }, turns: [[{ authFail: true }], [T('fine again')]] }, { onAuth: noteAuth })
   try {
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'signed_in')
-    await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError && /claude auth login/.test((e as Error).message))
+    await assert.rejects(r.client.stream(req(), handlers().h), (e) => e instanceof ConfigError && /Sign in with Claude/.test((e as Error).message))
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'expired')
     await r.client.stream(req(), handlers().h)
     assert.equal((await claudeStatus(ctxm.ctx, FAKE)).state, 'signed_in')
@@ -521,6 +526,19 @@ test('review: one-shot structured output, no MCP, usage reported', async () => {
   } finally { r.cleanup() }
 })
 
+test('a helper review on the plan runs in its own process, never the chat session\'s CLI', async () => {
+  const r = rig({ turns: [[T('hello')]], review: { out: { ok: true } } })
+  try {
+    await r.client.stream(req(), handlers().h)
+    const chatPid = r.of('start')[0]!.pid
+    assert.deepEqual(await r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: { type: 'object' }, agentId: 'a1', sessionId: 's1', source: 'steer_ack' }), { ok: true })
+    assert.deepEqual(await r.client.review({ model: 'claude-cli:claude-haiku-5-5', system: 's', user: 'u', schema: { type: 'object' }, agentId: 'a1', sessionId: 's1', source: 'bot-greeting' }), { ok: true })
+    const rp = r.of('review').map((e) => e.pid)
+    assert.equal(rp.length, 2)
+    assert.ok(rp.every((p) => p !== chatPid) && rp[0] !== rp[1])
+  } finally { r.cleanup() }
+})
+
 test('a CLI error result before any message is a retryable ProviderError, or a PlanStop when it names a limit', async () => {
   const r = rig({ turns: [[{ resultError: 'Something odd happened' }], [{ resultError: 'Claude usage limit reached' }]] })
   try {
@@ -591,6 +609,27 @@ test('turn: adopting a pooled process counts against the live-session cap', asyn
     await r.client.prewarm!(req({ tools }))
     await assert.rejects(r.client.stream(req({ tools, sessionId: 'extra' }), handlers().h), (e) => e instanceof ConfigError && /Too many/.test((e as Error).message))
   } finally { r.cleanup() }
+})
+
+test('compact: a big last request respawns the CLI once from the seed; a small one keeps the process', async () => {
+  const run = async (inTok: number) => {
+    const r = rig({ turns: [[{ ...T('one'), usage: { input_tokens: inTok, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }], [T('two')], [T('three')]] })
+    try {
+      const h: Msg[] = [{ role: 'user', content: 'hi' }]
+      for (const next of ['again', 'third']) {
+        const m = await r.client.stream(req({ messages: h }), handlers().h)
+        h.push({ role: 'assistant', content: m.content as never }, { role: 'user', content: next })
+      }
+      return { starts: r.of('start').length, last: JSON.stringify(r.of('stdin').at(-1)!.content) }
+    } finally { r.cleanup() }
+  }
+  const window = contextWindow(req().model)
+  const small = await run(Math.floor(window * 0.3))
+  assert.equal(small.starts, 1, 'below the threshold: no respawn')
+  assert.doesNotMatch(small.last, /prior_conversation/)
+  const big = await run(Math.ceil(window * COMPACT_AT) + 1)
+  assert.equal(big.starts, 2, 'above it: one respawn')
+  assert.match(big.last, /prior_conversation/, 'seeded from the server history')
 })
 
 test('tools: a changed tool set between turns spawns a new process and seeds; an unchanged one reuses it', async () => {
@@ -723,7 +762,7 @@ test('Stop all over a real busy run counts it once (run, not run plus child)', a
   const r = rig({ turns: [[{ blocks: [], hang: true }]] })
   const m = makeCtx(r.client, undefined, [{ id: 'cp-halt', name: 'cp', icon: 'x', version: '1', description: '', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: false, halt: () => r.client.stopAll() }])
   try {
-    m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' })
+    m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
     const main = m.ctx.agents.ensureMain()
     await m.ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => r.of('stdin').length === 1)

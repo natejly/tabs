@@ -6,7 +6,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
 import { canvases } from '../canvas/tools.js'
-import { createThumbs, textSvg, thumbItem, type Out } from './thumb.js'
+import { createThumbs, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
 const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
@@ -52,7 +52,7 @@ test('svg escapes text and caps the lines', () => {
   const s = textSvg('<b>&"t"', '<script>alert(1)</script>\n' + 'l\n'.repeat(40))
   assert.ok(!s.includes('<script>') && !s.includes('<b>'))
   assert.match(s, /&lt;script&gt;/)
-  assert.equal((s.match(/<text /g) ?? []).length, 15)
+  assert.equal((s.match(/<text /g) ?? []).length, 14)
 })
 
 test('a throwing render never crashes and a new version is retried', async () => {
@@ -102,4 +102,73 @@ test('withRenderCsp keeps a leading doctype first, CSP before everything else', 
   assert.ok(a.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"') && a.endsWith('<p>x</p>'))
   assert.ok(withRenderCsp('  <!DOCTYPE html>\n<script>1</script>').indexOf('Content-Security-Policy') < 40)
   assert.ok(withRenderCsp('<p>x</p>').startsWith('<meta http-equiv="Content-Security-Policy"'))
+})
+
+const FX = path.join(import.meta.dirname, '../../uploads/fixtures')
+const text = (n: string, t: string) => renderThumb({ name: n, bytes: Buffer.from(t) })
+
+test('markdown thumbnails show plain text: no table rules, fence languages, task boxes or link syntax', () => {
+  const src = ['| a | b |', '|---|---|', '| 1 | 2 |', '- [ ] todo', '- [x] done', '```js', 'let x = 1', '```', 'See [docs](http://x.y) and `code` and **bold**', '---', '> quoted'].join('\n')
+  assert.deepEqual(mdPlainLines(src).map((l) => l.text), ['a   b', '1   2', '• todo', '• done', 'let x = 1', 'See docs and code and bold', 'quoted'])
+  const out = textSvg('n.md', src)
+  for (const raw of ['|---|', '```', 'js<', '[ ]', '](http']) assert.ok(!out.includes(raw), raw)
+  assert.deepEqual(mdPlainLines('# T\n\n\n').map((l) => [l.text, l.heading]), [['T', true]])
+})
+
+test('a short file makes a short tile with no fade; a long one is taller and faded', () => {
+  const h = (x: string) => Number(/viewBox="0 0 256 (\d+)"/.exec(x)![1])
+  const one = textSvg('a.md', 'one line'), many = textSvg('a.md', 'l\n'.repeat(40))
+  assert.ok(h(one) < h(many) && h(one) <= 80)
+  assert.ok(!one.includes('linearGradient') && !one.includes('a.md') && many.includes('linearGradient'))
+})
+
+test('text kinds from stored bytes: markdown, csv table, code, each a faded paper svg', async () => {
+  const md = (await text('n.md', '# Title\n\n- **one**\n- two'))!
+  const csv = (await text('d.csv', 'a,b,c\n1,2,3\n4,5,6'))!
+  const code = (await text('x.py', 'def f():\n    return 1'))!
+  for (const o of [md, csv, code]) assert.equal(o.type, 'image/svg+xml')
+  assert.match(md.bytes.toString(), /font-weight="700"[^>]*>Title</) // heading
+  assert.match(md.bytes.toString(), />• one</) // bullet, bold markers stripped
+  assert.equal((csv.bytes.toString().match(/<rect x="16"/g) ?? []).length, 3) // one row rect per line
+  assert.match(code.bytes.toString(), /return 1/)
+})
+
+test('svg passes through; binary bytes under a text name are not drawn as text', async () => {
+  assert.equal((await text('a.svg', '<svg/>'))!.type, 'image/svg+xml')
+  const bin = await renderThumb({ name: 'x.py', bytes: Buffer.from([1, 0, 2]) })
+  assert.equal(bin, undefined)
+  assert.equal(await text('a.zip', 'PK'), undefined) // unknown: the client keeps the badge
+})
+
+test('thumb cache serves the second request from disk (file with a blob)', async () => {
+  const dir = tmp()
+  let n = 0
+  const t = createThumbs({ dir, cap: 1e6, render: async (s) => { n++; return renderThumb(s) } })
+  const src = () => ({ name: 'n.md', bytes: Buffer.from('# Hi') })
+  const a = await t.get('file-f1-1-ab', src)
+  const b = await t.get('file-f1-1-ab', src)
+  assert.equal(a!.bytes.toString(), b!.bytes.toString())
+  assert.equal(n, 1)
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('pdf and docx first page via Quick Look (macOS only)', { skip: process.platform !== 'darwin' }, async () => {
+  for (const f of ['hello.pdf', 'memo.docx', 'book.xlsx']) {
+    const o = await renderThumb({ name: f, bytes: fs.readFileSync(path.join(FX, f)) })
+    assert.equal(o?.type, 'image/png', f)
+    assert.ok(o!.bytes.length > 200, f)
+  }
+})
+
+test('run SIGKILLs a tool that ignores SIGTERM after the timeout', async () => {
+  const dir = tmp(), pidFile = path.join(dir, 'pid'), script = path.join(dir, 'hang.js')
+  fs.writeFileSync(script, `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`)
+  fs.chmodSync(script, 0o755)
+  const t0 = Date.now()
+  await assert.rejects(run(process.execPath, [script], 300))
+  assert.ok(Date.now() - t0 < 5000)
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+  await new Promise((r) => setTimeout(r, 100))
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  fs.rmSync(dir, { recursive: true })
 })

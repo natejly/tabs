@@ -138,5 +138,37 @@
  [
   "req_short",
   "req_short"
+ ],
+ [
+  "postgres://admin:pw@db/app",
+  "postgres://[secret hidden]@db/app"
+ ],
+ [
+  "redis://default:hunter2xyz@cache:6379",
+  "redis://[secret hidden]@cache:6379"
+ ],
+ [
+  "mongodb+srv://u:p@cluster0.x.net/db",
+  "mongodb+srv://[secret hidden]@cluster0.x.net/db"
+ ],
+ [
+  "jdbc:mysql://u:pw@h/db",
+  "jdbc:mysql://[secret hidden]@h/db"
+ ],
+ [
+  "https://bob:hunter22@example.com/x",
+  "https://[secret hidden]@example.com/x"
+ ],
+ [
+  "https://uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu:pw12345@h/x",
+  "https://[secret hidden]@h/x"
+ ],
+ [
+  "https://u:pa'ss\"word@h/x",
+  "https://[secret hidden]@h/x"
+ ],
+ [
+  "see https://example.com:8080/a and ssh://git@github.com:22/x",
+  "see https://example.com:8080/a and ssh://git@github.com:22/x"
  ]
 ]

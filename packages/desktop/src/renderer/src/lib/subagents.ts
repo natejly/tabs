@@ -2,7 +2,7 @@ import type { Entry, EntryBody, Task } from '@boathouse/protocol'
 import { toolLabel } from './groupEntries'
 import { visibleTasks } from './tasks'
 
-const RECENT = 8
+const RECENT = 5
 
 /** Running subagents, then the newest finished ones. */
 export function subagentRows<T extends Pick<Task, 'id' | 'kind' | 'status' | 'startedAt'>>(tasks: T[], recent = RECENT): T[] {
@@ -12,6 +12,18 @@ export function subagentRows<T extends Pick<Task, 'id' | 'kind' | 'status' | 'st
   const done = mine.filter((t) => t.status !== 'running').sort(byNew).slice(0, recent)
   return [...running, ...done]
 }
+
+/** Running subagents first, then the newest finished; the finished tail is capped unless `all`. `hidden` is how many the cap left out. */
+export function subagentCards<T extends Pick<Task, 'id' | 'kind' | 'status' | 'startedAt' | 'sessionId'>>(tasks: T[], sessionId?: string, all = false): { rows: T[]; hidden: number } {
+  const mine = tasks.filter((t) => !(sessionId && t.sessionId && t.sessionId !== sessionId)) // another chat of the same Bot keeps its own
+  const full = subagentRows(mine, Infinity)
+  const rows = all ? full : subagentRows(mine)
+  return { rows, hidden: full.length - rows.length }
+}
+
+/** The card's status word and the one-line step: the last line the subagent reported while it runs. */
+export const subagentState = (t: Pick<Task, 'status'>): 'running' | 'done' | 'failed' => t.status === 'running' ? 'running' : t.status === 'failed' ? 'failed' : 'done'
+export const subagentStep = (t: Pick<Task, 'status' | 'result'>): string => t.status === 'running' ? (t.result?.split('\n').filter((l) => l.trim()).at(-1)?.trim() ?? '') : ''
 
 const BRIEF_TOOLS = new Set(['task', 'spawn_subagent', 'run_in_background', 'ask_bot'])
 

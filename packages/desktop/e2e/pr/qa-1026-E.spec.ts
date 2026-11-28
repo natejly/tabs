@@ -1,4 +1,6 @@
 import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
+import { openViewerMenu, viewerMenu } from '../viewerMenu'
 
 type Env = { url: string; token: string }
 const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
@@ -7,54 +9,40 @@ const api = (env: Env) => async (method: string, path: string, body?: unknown) =
   return r.json() as Promise<any>
 }
 const bot01 = async (call: ReturnType<typeof api>) => ((await call('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
-const openFull = async (page: import('@playwright/test').Page, name: string) => {
-  await page.getByRole('button', { name: 'Files', exact: true }).click()
-  const tree = page.getByRole('navigation', { name: 'All files' })
-  const f = tree.getByRole('button', { name, exact: true })
-  if (!(await f.isVisible())) await tree.getByRole('button', { name: 'Bot 01' }).click()
-  await f.click()
-  const full = page.locator('.fullview')
-  await full.waitFor()
-  return full
-}
+const openFull = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
 const buttons = async (loc: import('@playwright/test').Locator) => (await loc.getByRole('button').allInnerTexts()).map((s) => s.trim()).filter(Boolean)
 
 test('md fullscreen: view switch, live preview edit, file menu export, no Source button', async ({ page, env }) => {
   const call = api(env)
-  await call('POST', '/api/files', { agentId: await bot01(call), name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](data:image/gif;base64,R0lGODlhAQABAAAAACw=)\n' })
+  // data: images are stripped by the url transform, so the sized image is a real file in the Bot's files (as in friction-2026-11-05-m5)
+  const botId = await bot01(call)
+  { const fd = new FormData(); fd.set('agentId', botId); fd.set('file', new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==', 'base64')], { type: 'image/png' }), 'qa-size.png'); await fetch(env.url + '/api/files/upload', { method: 'POST', headers: { authorization: `Bearer ${env.token}` }, body: fd }) } // a document's relative image resolves in the Bot's files
+  await call('POST', '/api/files', { agentId: botId, name: 'q.md', text: '# Title\n\nhello <b>raw</b> <script>window.__x=1</script>\n\n![a|120](qa-size.png)\n' })
   const full = await openFull(page, 'q.md')
   const mdButtons = await buttons(full)
-  for (const b of ['Live preview', 'Side by side', 'History']) expect(mdButtons).toContain(b)
-  for (const b of ['Source', 'View source', 'Edit']) expect(mdButtons).not.toContain(b)
-  await expect(full.getByRole('group', { name: 'Document view' })).toBeVisible()
+  for (const b of ['Live preview', 'Side by side', 'History', 'Source', 'View source']) expect(mdButtons).not.toContain(b) // View | Edit is a segmented toggle (radios), the rest is in the Share menu
+  await expect(full.getByRole('radio', { name: 'Edit' })).toBeVisible()
+  await openViewerMenu(full)
+  const mdItems = await page.getByRole('menuitem').or(page.getByRole('menuitemcheckbox')).allInnerTexts() // Side by side is a menuitemcheckbox
+  for (const b of ['Side by side', 'Rename', 'Download']) expect(mdItems.map((t) => t.trim())).toContain(b)
+  for (const b of ['Live preview', 'History', 'Source', 'View source', 'Edit']) expect(mdItems.map((t) => t.trim())).not.toContain(b) // history is the version chip
+  await page.keyboard.press('Escape')
   expect(await page.evaluate(() => (window as any).__x)).toBeUndefined()
   await expect(full.locator('b', { hasText: 'raw' }).first()).toBeVisible()
   const img = full.locator('img').first()
   await expect(img).toHaveCSS('width', '120px') // |120 sizing syntax
   // file menu
-  const more = full.getByRole('button', { name: /more|⋯|File menu/i }).first()
+  const more = full.getByRole('button', { name: /^(Share|More$)/ }) // a Stage tab's header calls it More
   await expect(more).toHaveCount(1)
 })
 
-test('html file panel: buttons', async ({ page, env }) => {
-  const call = api(env)
-  await call('POST', '/api/files', { agentId: await bot01(call), name: 'side.html', text: '<p>Side QA</p>' })
-  await page.locator('.rail').getByRole('button', { name: 'Bot 01' }).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.locator('.right-pane')
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await pane.getByRole('button', { name: 'side.html', exact: true }).click()
-  await expect(pane.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  const paneButtons = await buttons(pane)
-  for (const b of ['Edit source', 'History', 'Fullscreen']) expect(paneButtons).toContain(b)
-})
 
 test('html fullscreen: Edit source toggles', async ({ page, env }) => {
   const call = api(env)
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'page.html', text: '<h1>Hello QA</h1>' })
   const full = await openFull(page, 'page.html')
   await expect(full.locator('iframe.viewer-frame')).toHaveAttribute('src', /^canvas:\/\/f\//)
-  await full.getByRole('button', { name: 'Edit source', exact: true }).click()
+  await full.getByRole('radio', { name: 'Edit' }).click()
   await expect(page.getByLabel('Edit page.html')).toContainText('<h1>Hello QA</h1>')
 })
 
@@ -62,9 +50,10 @@ test('file menu opens with export + file actions (md)', async ({ page, env }) =>
   const call = api(env)
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'm.md', text: '# M\n' })
   const full = await openFull(page, 'm.md')
-  await full.getByRole('button', { name: /more|⋯|File menu/i }).first().click()
+  await openViewerMenu(full) // the header's one Share menu carries export and the file actions
   const items = (await page.getByRole('menuitem').allInnerTexts()).map((s) => s.trim())
-  for (const m of ['Rename', 'Duplicate', 'Download', 'Export', 'Version history', 'Move to Trash']) expect(items).toContain(m)
+  for (const m of ['Rename', 'Duplicate', 'Download', 'Export', 'Move to Trash']) expect(items).toContain(m)
+  expect(items).not.toContain('Version history') // history is the version chip
 })
 
 test('live preview typing makes one version per session; agent edit refreshes open file', async ({ page, env }) => {
@@ -73,6 +62,8 @@ test('live preview typing makes one version per session; agent edit refreshes op
   const find = async () => ((await call('GET', `/api/files?agentId=${await bot01(call)}`)) as any[]).find((f) => f.name === 'v.md')
   const v0 = (await find()).version
   const full = await openFull(page, 'v.md')
+  await full.getByRole('radio', { name: 'Edit' }).click() // View and Edit are one page; Edit makes the blocks editable in place
+  await page.evaluate(() => getSelection()?.removeAllRanges()) // the card double-click left a selection over the page; a block ignores a click while text is selected
   await full.locator('.lp-block', { hasText: 'base' }).click()
   await full.locator('.cm-content').first().click()
   await page.keyboard.type('abc')

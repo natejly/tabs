@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, test, openBotChat } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 
@@ -8,7 +8,7 @@ const DAYS = Array.from({ length: 6 }, (_, i) => `Day ${i + 1}`).join('\n')
 const TALL = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`).join('\n')
 
 async function say(page: Page, text: string, bot?: string) {
-  if (bot) { await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(bot); await page.keyboard.press('Enter') }
+  if (bot) await openBotChat(page, bot)
   await expect(page.locator('.composer')).toBeVisible()
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill(text); await box.press('Enter')
@@ -38,22 +38,28 @@ async function withCards(env: Env, script: Record<string, unknown>, fn: (call: (
 
 const write = (key: string, content: string) => ({ [key]: { match: key, tool: 'box_write_file', input: { path: `${key.replace(/\W/g, '')}.txt`, content } } })
 const resize = (env: Env, w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [cw, ch]) => { BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.setContentSize(cw!, ch!) }, [w, h])
-const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: /^Deny/ }).click()
+const deny = (page: Page) => page.locator('.approval.pending').getByRole('button', { name: /^Not now/ }).click()
+
+/** Open the pending card's Details until `field` shows (a just-denied card can still match for a moment). */
+const openDetails = (page: import('@playwright/test').Page, field: import('@playwright/test').Locator) => expect(async () => {
+  if (!(await field.isVisible())) await page.locator('.approval.pending .approval-details:not(.open) > .approval-details-toggle').first().click({ timeout: 1000 })
+  await expect(field).toBeVisible({ timeout: 1000 })
+}).toPass({ timeout: 30_000 })
 
 test('write card: Content keeps its line breaks, clamps, and Show more reveals the rest', async ({ page, env }) => {
   mkdirSync(SHOTS, { recursive: true })
   await withCards(env, { ...write('u7 two', 'Day 1\nDay 2'), ...write('u7 six', DAYS) }, async () => {
     await say(page, 'u7 two', BOT)
     const val = page.locator('.approval.pending .pres-field', { hasText: 'Content' }).locator('.pres-value')
-    await expect(val).toBeVisible({ timeout: 30_000 })
+    await openDetails(page, val) // the fields sit behind the card's one Details disclosure
     expect(await val.evaluate((e) => (e as HTMLElement).innerText)).toContain('Day 1\nDay 2')
     expect(await val.evaluate((e) => getComputedStyle(e).whiteSpace)).toBe('pre-wrap')
     const lineH = await val.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))
     expect((await val.boundingBox())!.height).toBeGreaterThan(lineH * 1.5)
     await deny(page)
     await say(page, 'u7 six')
-    const six = page.locator('.approval.pending .pres-field', { hasText: 'Content' }).locator('.pres-value')
-    await expect(six).toBeVisible({ timeout: 30_000 })
+    const six = page.locator('.approval.pending .pres-field', { hasText: 'Day 6' }).locator('.pres-value') // not the just-denied card's field
+    await openDetails(page, six)
     await expect(six).toHaveClass(/clamp/)
     const lh = await six.evaluate((e) => parseFloat(getComputedStyle(e).lineHeight))
     const clamped = (await six.boundingBox())!.height
@@ -135,7 +141,8 @@ test('delegate card says helper everywhere', async ({ page, env }) => {
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card.locator('.approval-title')).toHaveText('Hand a job to a helper?')
     expect(await card.innerText()).not.toMatch(/subagent/i)
-    await expect(card.locator('.approval-hint', { hasText: 'starting helpers' })).toBeVisible()
+    await card.locator('.approval-more summary').click() // the grant sentence lives in the More menu (#1178)
+    await expect(card.locator('.menu-hint', { hasText: 'starting helpers' })).toBeVisible()
     await deny(page)
   })
 })

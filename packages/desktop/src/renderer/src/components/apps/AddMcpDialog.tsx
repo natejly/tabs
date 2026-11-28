@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError } from '../../lib/apps'
 import { parseMcpJson, type Pasted } from '../../lib/mcpJson'
-import { Banner, Field, Modal, Segmented } from '../../ui'
+import { Banner, Field, Modal, Segmented, Button, Checkbox } from '../../ui'
 
 interface Review { tools: { name: string; description: string }[]; hash: string }
 type Kind = 'url' | 'local'
@@ -63,10 +63,10 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
   return (
     <Modal title="Add MCP server" onClose={onClose} footer={
       <>
-        <button className="btn" onClick={onClose}>Cancel</button>
+        <Button onClick={onClose}>Cancel</Button>
         {review || local
-          ? <button className="btn primary" disabled={busy} aria-busy={busy} onClick={add}>Add</button>
-          : <button className="btn primary" disabled={busy || !ready} aria-busy={busy} onClick={connect}>Connect</button>}
+          ? <Button disabled={busy} loading={busy} onClick={add} variant="primary">Add</Button>
+          : <Button disabled={busy || !ready} loading={busy} onClick={connect} variant="primary">Connect</Button>}
       </>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
@@ -77,7 +77,7 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
             <summary>Paste a server block</summary>
             <p className="hint">The <span className="mono">mcpServers</span> JSON from Claude Desktop, Cursor or a <span className="mono">.mcp.json</span> file. It only fills the form below; nothing starts until you press Connect.</p>
             <textarea className="textarea mono" aria-label="Server block" rows={5} value={paste} placeholder={'{ "mcpServers": { "name": { "command": "npx", "args": ["-y", "some-server"] } } }'} onChange={(e) => setPaste(e.target.value)} />
-            <div className="row gap"><button type="button" className="btn sm" disabled={!paste.trim()} onClick={parse}>Fill the form</button></div>
+            <div className="row gap"><Button type="button" disabled={!paste.trim()} onClick={parse} size="sm">Fill the form</Button></div>
             {pasted.length > 1 && (
               <Field label="Which server">{(id) => <select id={id} className="select" defaultValue="" onChange={(e) => { const p = pasted.find((x) => x.name === e.target.value); if (p) fill(p) }}><option value="" disabled>Choose one…</option>{pasted.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}</select>}</Field>
             )}
@@ -102,11 +102,11 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
               <div key={i} className="row gap">
                 <input className="input mono" aria-label="Variable name" placeholder="NAME" value={e.name} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, name: ev.target.value } : x)))} />
                 <input className="input mono" type="password" autoComplete="off" aria-label="Variable value" placeholder="value" value={e.value} disabled={locked} onChange={(ev) => setEnv(env.map((x, j) => (j === i ? { ...x, value: ev.target.value } : x)))} />
-                {!locked && <button type="button" className="btn sm" aria-label="Remove variable" onClick={() => setEnv(env.filter((_, j) => j !== i))}>Remove</button>}
+                {!locked && <Button type="button" aria-label="Remove variable" onClick={() => setEnv(env.filter((_, j) => j !== i))} size="sm">Remove</Button>}
               </div>
             ))}
-            {!locked && <div><button type="button" className="btn sm" onClick={() => setEnv([...env, { name: '', value: '' }])}>Add variable</button></div>}
-            <p className="hint">Only these variables reach the program, stored encrypted. Boathouse's own keys never do.</p>
+            {!locked && <div><Button type="button" onClick={() => setEnv([...env, { name: '', value: '' }])} size="sm">Add variable</Button></div>}
+            <p className="hint">Only these variables reach the program, stored encrypted. Tabs's own keys never do.</p>
           </section>
           <section aria-label="Folder access">
             <strong>Folder access</strong>
@@ -115,15 +115,15 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
               <div key={f.path} className="stack">
                 <span className="mono pre-wrap">{f.path}</span>
                 <div className="row gap"><select className="select" aria-label={`Access to ${f.path}`} value={f.write ? 'rw' : 'ro'} disabled={locked} onChange={(e) => setFolders(folders.map((x, j) => (j === i ? { ...x, write: e.target.value === 'rw' } : x)))}><option value="ro">Read only</option><option value="rw">Read and write</option></select>
-                {!locked && <button type="button" className="btn sm" aria-label={`Remove ${f.path}`} onClick={() => setFolders(folders.filter((_, j) => j !== i))}>Remove</button>}</div>
+                {!locked && <Button type="button" aria-label={`Remove ${f.path}`} onClick={() => setFolders(folders.filter((_, j) => j !== i))} size="sm">Remove</Button>}</div>
               </div>
             ))}
-            {!locked && <div><button type="button" className="btn sm" onClick={() => void pick()}>Choose folder…</button></div>}
+            {!locked && <div><Button type="button" onClick={() => void pick()} size="sm">Choose folder…</Button></div>}
           </section>
           <section aria-label="Where it runs">
             <strong>Where it runs</strong>
             <p className="hint">On this Mac, {unsandboxed ? 'with no sandbox.' : 'inside a sandbox: no access to your other files, passwords or apps.'}</p>
-            <label className="row gap"><input type="checkbox" checked={unsandboxed} disabled={locked} onChange={(e) => setUnsandboxed(e.target.checked)} /> Run without sandbox on this Mac</label>
+            <Checkbox disabled={locked} className="row gap" checked={unsandboxed} onChange={(v) => setUnsandboxed(v)} label="Run without sandbox on this Mac" />
             {unsandboxed && <Banner kind="warn">This program will run on your Mac with your user's access.</Banner>}
           </section>
           {command.trim() && <p className="hint">It will run: <span className="mono pre-wrap">{[command.trim(), ...args].join(' ')}</span></p>}

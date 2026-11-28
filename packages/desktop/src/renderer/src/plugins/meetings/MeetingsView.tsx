@@ -1,3 +1,4 @@
+import { BriefingsView } from '../briefings/BriefingsView'
 import type { AppRow, Meeting, MeetingSetup } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
@@ -6,7 +7,7 @@ import { useDesktopPlugins } from '../../lib/useDesktopPlugins'
 import { clientPlatform } from './lib/captureSlot'
 import { recorder } from './lib/recorder'
 import { ErrorBanner, Sec } from '../../pages/common'
-import { Banner } from '../../ui'
+import { Banner, Button } from '../../ui'
 import { LiveStatus } from './LiveStatus'
 import { useRecorder } from './hooks'
 import { MeetingsSettings } from './MeetingsSettings'
@@ -27,10 +28,10 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
   const live = r.phase === 'recording' || r.phase === 'processing'
   return (
     <>
-      <Sec title="Meetings" actions={live ? <LiveStatus /> : <button className="btn primary" onClick={() => recorder.openDialog({ title: '' })}>Start meeting</button>}>
+      <Sec title="Meetings" actions={live ? <LiveStatus /> : <Button onClick={() => recorder.openDialog({ title: '' })} variant="primary">Start meeting</Button>}>
         <ErrorBanner error={err} onRetry={load} />
         {setup && !setup.transcriber.ready && (
-          <Banner kind="warn">{setup.transcriber.hint} <button className="btn sm" onClick={() => navigate('settings')}>Open Settings</button></Banner>
+          <Banner kind="warn">{setup.transcriber.hint} <Button onClick={() => navigate('settings')} size="sm">Open Settings</Button></Banner>
         )}
         {rows && rows.length === 0 && <p className="hint">No meetings yet.</p>}
         {rows && rows.length > 0 && (
@@ -46,6 +47,7 @@ export function MeetingsView({ plugin }: { plugin: AppRow }) {
         )}
       </Sec>
       <MeetingsSettings />
+      <BriefingsView />
     </>
   )
 }

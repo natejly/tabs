@@ -1,18 +1,14 @@
 import Foundation
 
-/// Features running on a local stand-in because no cloud key is saved. Mirrors `localFallbacks` in packages/protocol/src/voice/localFallbacks.ts: keep the text identical.
+/// Features running on a local stand-in because no cloud key is saved. Mirrors `localFallbacks` in packages/protocol: keep the text identical.
 public struct LocalFallback: Equatable, Sendable {
-    public enum Feature: String, Sendable { case voice, dictation, search, quickChecks = "quick-checks", background, speech }
+    public enum Feature: String, Sendable { case search, quickChecks = "quick-checks", background }
     public var feature: Feature
     public var title: String
     public var note: String
 
-    public static func list(openaiKey: Bool, fireworksKey: Bool = false, retrieval: String? = nil, anthropicKey: Bool = false, chatgptPlan: Bool = false, quickModel: String? = nil, backgroundModel: String? = nil, localRuntime: Bool = false, quickLocal: Bool = false, speech: Bool = false) -> [LocalFallback] {
+    public static func list(openaiKey: Bool, fireworksKey: Bool = false, retrieval: String? = nil, anthropicKey: Bool = false, chatgptPlan: Bool = false, quickModel: String? = nil, backgroundModel: String? = nil, localRuntime: Bool = false, quickLocal: Bool = false) -> [LocalFallback] {
         var out: [LocalFallback] = []
-        if !openaiKey {
-            out.append(LocalFallback(feature: .voice, title: "Hands-free voice", note: "Without an OpenAI key there is no live Realtime voice. Hands-free talk uses local speech recognition, one turn at a time, so replies start later."))
-            out.append(LocalFallback(feature: .dictation, title: "Dictation", note: "Dictation runs on this computer with a small whisper model. It is less accurate than OpenAI, especially with accents and noise."))
-        }
         let engine = retrieval ?? "local"
         let noEmbedKey = engine == "local" ? (!openaiKey && !fireworksKey) : engine == "openai" ? !openaiKey : engine == "fireworks" ? !fireworksKey : false
         if noEmbedKey {
@@ -32,15 +28,6 @@ public struct LocalFallback: Equatable, Sendable {
                     : "Without a key for the background model, background jobs (memory capture, summaries, approval reviews) will not run until you add a key or start a local model runtime."))
             }
         }
-        if speech && !openaiKey {
-            out.append(LocalFallback(feature: .speech, title: "Read aloud", note: "Without an OpenAI key, replies are read aloud with the macOS voice instead of an OpenAI voice, which sounds less natural."))
-        }
         return out
-    }
-
-    /// From the Mac's `/api/voice`. Nothing until the Mac has answered.
-    public static func list(for info: VoiceInfo?) -> [LocalFallback] {
-        guard let ready = info?.transcriber.openaiReady else { return [] }
-        return list(openaiKey: ready)
     }
 }

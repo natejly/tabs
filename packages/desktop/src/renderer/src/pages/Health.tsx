@@ -1,14 +1,15 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '../lib/health'
 import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
-import { Switch } from '../ui'
+import { Switch, Button } from '../ui'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
-/** Recent errors grouped by surface; shared by Logs (Dev mode) and the plain-mode "Needs attention" block. */
+/** Recent errors grouped by surface; shared by Logs (Dev mode). */
 function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
   return (
     <>
@@ -25,25 +26,6 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
           </div>
       ))}
     </>
-  )
-}
-
-/** General, plain mode: what went wrong lately, where health links land. Renders nothing while there is nothing to show. */
-export function NeedsAttention() {
-  const [s, setS] = useState<HealthSummary | null>(null)
-  useEffect(() => {
-    const load = () => { if (!document.hidden) api.healthSummary().then(setS).catch(() => {}) }
-    load()
-    const t = setInterval(load, 10_000)
-    return () => clearInterval(t)
-  }, [])
-  if (!s || (!s.recent.length && !s.stuckJobs.length && !s.googleInvalid?.length)) return null
-  return (
-    <Sec title="Needs attention" setting="health.attention">
-      {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it under Connections.</p>)}
-      {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
-      <ErrorGroups recent={s.recent} />
-    </Sec>
   )
 }
 
@@ -64,7 +46,7 @@ export function HealthPage({ save }: { save: Save }) {
   )
   return (
     <>
-      <Sec title="Raw health" setting="rawhealth.summary" actions={<button className="btn sm" onClick={load}>Refresh</button>}>
+      <Sec title="Raw health" setting="rawhealth.summary" actions={<Button onClick={load} size="sm">Refresh</Button>}>
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {s && (
           <>
@@ -75,7 +57,7 @@ export function HealthPage({ save }: { save: Save }) {
             {stat('Failed pushes', s.failedPushes)}
             {stat('Reconnects since start', s.reconnects, false)}
             <SettingRow label="Server up for"><span className="badge">{formatUptime(s.uptimeMs)}</span></SettingRow>
-            {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in Apps → Google Workspace.</p>)}
+            {s.googleInvalid?.map((e) => <p key={e} className="hint">Google needs a sign-in for {e}. Reconnect it in {SETTINGS_PATHS.google}.</p>)}
             {s.stuckJobs.map((j) => <p key={j.id} className="hint">Stuck {j.kind}: {j.title} (since {new Date(j.since).toLocaleString()})</p>)}
           </>
         )}
@@ -85,7 +67,7 @@ export function HealthPage({ save }: { save: Save }) {
         {s && <ErrorGroups recent={s.recent} />}
       </Sec>
       <Sec title="Daily digest">
-        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One inbox item a day when failures in the last 24 hours reach the threshold.">
+        <SettingRow setting="rawhealth.digest" label="Tell me when things keep failing" desc="One message a day in the main Bot's chat when failures in the last 24 hours reach the threshold.">
           <Switch label="Daily digest" checked={digest.enabled} onChange={(v) => void save({ healthDigest: { ...digest, enabled: v } })} />
         </SettingRow>
         <SettingRow setting="rawhealth.digest-threshold" label="Failures needed">

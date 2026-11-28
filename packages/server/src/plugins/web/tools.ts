@@ -53,6 +53,42 @@ function v6Words(ip: string): number[] | null {
   return w.length === 8 && w.every((n) => n >= 0 && n <= 0xffff) ? w : null
 }
 
+/** Host suffixes whose RFC1918/CGNAT/ULA DNS answers are treated as campus or VPN split-DNS, not SSRF. Exact suffix only (`yale.edu` and `*.yale.edu`, not `notyale.edu`). IP literals never match. */
+export const PRIVATE_DNS_ALLOWLIST = ['yale.edu'] as const
+
+/** True for an exact allowlist suffix (`yale.edu`, `cs.yale.edu`). IP literals and empty hosts never match. */
+export function hostOnPrivateDnsAllowlist(host: string, allowlist: readonly string[] = PRIVATE_DNS_ALLOWLIST): boolean {
+  const h = host.replace(/^\[|\]$/g, '').toLowerCase().replace(/\.$/, '')
+  if (!h || net.isIP(h)) return false
+  return allowlist.some((d) => {
+    const s = d.toLowerCase().replace(/^\*\./, '').replace(/\.$/, '')
+    return !!s && (h === s || h.endsWith(`.${s}`))
+  })
+}
+
+/** RFC1918, CGNAT and IPv6 ULA (typical campus/VPN answers). Not loopback, link-local, metadata, multicast, unspecified or 6to4. */
+export function isCampusPrivateIp(ip: string): boolean {
+  if (net.isIPv4(ip)) {
+    const [a, b] = ip.split('.').map(Number) as [number, number]
+    return a === 10 || (a === 100 && b >= 64 && b <= 127) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)
+  }
+  const w = v6Words(ip)
+  if (w) {
+    if (w[0] === 0x2002) return false
+    const v4 = (): string => `${w[6]! >> 8}.${w[6]! & 255}.${w[7]! >> 8}.${w[7]! & 255}`
+    const lead = w.slice(0, 5).every((n) => n === 0) && w[5] === 0xffff
+    if (lead || w.slice(0, 6).every((n) => n === 0) || (w[0] === 0x64 && w[1] === 0xff9b && w.slice(2, 6).every((n) => n === 0))) return isCampusPrivateIp(v4())
+  }
+  return /^f[cd]/i.test(ip)
+}
+
+/** Whether a resolved hop should be refused. Allowlisted hosts may use campus-private answers; a loopback, link-local or metadata answer still blocks, as do IP-literal URLs. */
+export function privateDnsBlocked(host: string, addrs: { address: string }[], allowlist: readonly string[] = PRIVATE_DNS_ALLOWLIST): boolean {
+  if (!addrs.some((a) => isBlockedIp(a.address))) return false
+  if (hostOnPrivateDnsAllowlist(host, allowlist) && addrs.every((a) => !isBlockedIp(a.address) || isCampusPrivateIp(a.address))) return false
+  return true
+}
+
 export function htmlToText(h: string): string {
   const ent: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&nbsp;': ' ' }
   return h
@@ -94,7 +130,7 @@ export async function fetchPage(url: string, o: FetchOpts = {}): Promise<string>
     const resolve = o.resolve ?? ((h) => dns.promises.lookup(h, { all: true }))
     const addrs = net.isIP(host) ? [{ address: host, family: net.isIP(host) }] : await Promise.race([resolve(host), new Promise<never>((_, no) => { if (sig.aborted) no(stopped()); else sig.addEventListener('abort', () => no(stopped()), { once: true }) })])
     if (!addrs.length) throw new Error(`Could not resolve ${host}`)
-    if (addrs.some((a) => isBlockedIp(a.address)) && !(o.allowPrivateForTest && hop === 0)) throw new Error('Blocked: that address is private or local')
+    if (privateDnsBlocked(host, addrs) && !(o.allowPrivateForTest && hop === 0)) throw new Error(`Blocked: ${host} resolves to a private or local address on this network (campus or VPN DNS can do this), so web_fetch will not read it. You have not read this page: do not describe its contents. If the owner has it open in a tab, read that tab instead, or ask them to paste or attach it.`)
     const pinned = addrs[0]!
     const res = await new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer; cut: boolean }>((resolveP, reject) => {
       const lib = u.protocol === 'https:' ? https : http
@@ -179,6 +215,7 @@ export const webFetchTool: ToolDef = {
   properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
+  observation: (i) => `${String(i.url ?? '')}|${String(i.page ?? i.pages ?? '')}|${String(i.offset ?? '')}`,
   taintGate: (i, c) => !(c && trustedUrl(String(i.url ?? ''), getSites(c.ctx))) && fetchNeedsAsk(String(i.url ?? ''), { seen: c?.turn.seen }), // a trusted host never asks; see fetchNeedsAsk for the ceiling
   prepare: async (i) => ({ ...i, url: cleanUrl(String(i.url ?? '')) }), // the card and audit show what is fetched
   rememberLabel: (i) => { const s = siteOfUrl(String(i.url ?? '')); return s ? `Always allow ${s}` : undefined },

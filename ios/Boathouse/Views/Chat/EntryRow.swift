@@ -8,11 +8,14 @@ struct ReplyDraft: Equatable { var entryId: String; var quote: String }
 /// Rows take only value inputs (`quote`, `tag`, `stop` are precomputed by ChatView) and compare by entryId + updatedSeq,
 /// so a streamed token elsewhere in the transcript does not re-run every row's body.
 struct EntryRow: View, Equatable {
+    @Environment(AppState.self) private var state
     let entry: Entry
     let agentId: String
     var quote: String?
     var tag: String?
     var stop = false
+    /// Bot chats draw the Bot's small Crewmate beside its prose; crew chats put it on the speaker row instead.
+    var mate = false
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void = { _ in }
@@ -29,7 +32,7 @@ struct EntryRow: View, Equatable {
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !NoReply.strip(m.text).isEmpty {
-                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), reply: $reply, scrollTo: scrollTo)
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), mate: mate, reply: $reply, scrollTo: scrollTo)
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
@@ -44,8 +47,13 @@ struct EntryRow: View, Equatable {
                     Text(i.preview).font(.subheadline); if let w = i.why { Text(w).font(.caption).foregroundStyle(Theme.text3) }
                 } }
             } }
-        case .notice(let n): Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity)
+        case .notice(let n):
+            if n.fresh == true {
+                HStack(spacing: 8) { Rectangle().fill(Theme.text3.opacity(0.35)).frame(height: 1); Text(n.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true); Rectangle().fill(Theme.text3.opacity(0.35)).frame(height: 1) }
+                    .accessibilityIdentifier("fresh-divider")
+            } else { Text(n.text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity) }
         case .eventLine(let e): EventLineRow(line: e)
+        case .crewEvent(let e): CrewEventRow(event: e, bot: state.agent(e.botId))
         case .error(let e):
             Text(Visibility.errorText(e.message)).font(.subheadline).foregroundStyle(Theme.bad)
                 .padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.bad.opacity(Theme.statusTint), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
@@ -86,6 +94,17 @@ struct EntryRow: View, Equatable {
         case .taskEvent(let t): if t.event == "failed" { FailedTaskCard(event: t, agentId: agentId) }
         case .thinking, .routineEvent: EmptyView()
         }
+    }
+}
+
+private struct CrewEventRow: View {
+    let event: CrewEventBody
+    let bot: Agent?
+
+    var body: some View {
+        let name = bot?.name ?? "Bot"
+        let text = event.type == "handoff" ? "Floor → \(name)\(event.text.isEmpty ? "" : ": \(event.text)")" : "\(name) \(event.type)"
+        Text(text).font(.caption).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -221,12 +240,6 @@ struct UserBubble: View {
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void
-    /// Owner bubble in the Bot's color, toned per system appearance (cream is also light).
-    private static func tint(_ hex: String?) -> (bg: Color, fg: Color)? {
-        guard let l = AgentBubble.tone(hex, dark: false), let d = AgentBubble.tone(hex, dark: true) else { return nil }
-        func ui(_ v: UInt32) -> UIColor { UIColor(red: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1) }
-        return (Color(UIColor { $0.userInterfaceStyle == .dark ? ui(d.bg) : ui(l.bg) }), Color(UIColor { $0.userInterfaceStyle == .dark ? ui(d.fg) : ui(l.fg) }))
-    }
     var body: some View {
         let fromBot = m.from
         VStack(alignment: fromBot == nil ? .trailing : .leading, spacing: 8) {
@@ -241,10 +254,12 @@ struct UserBubble: View {
                 }.buttonStyle(.plain)
             }
             if !m.text.isEmpty {
-                let tint = fromBot == nil ? Self.tint(state.agent(entry.agentId)?.color) : nil
-                Text(m.text).font(.system(size: 17)).padding(.horizontal, 16).padding(.vertical, 8)
-                    .foregroundStyle(tint?.fg ?? Theme.text)
-                    .background(tint?.bg ?? (fromBot == nil ? Theme.userBubble : Theme.surface2), in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
+                // Owner bubbles are neutral (card + hairline) with a small tail corner at bottom right; a message from another Bot sits left on surface2.
+                let shape = UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: fromBot == nil ? 18 : 4, bottomTrailingRadius: fromBot == nil ? 4 : 18, topTrailingRadius: 18, style: .continuous)
+                Text(m.text).font(.system(size: 15)).lineSpacing(3).padding(.horizontal, 14).padding(.vertical, 10)
+                    .foregroundStyle(Theme.text)
+                    .background(fromBot == nil ? Theme.card : Theme.surface2, in: shape)
+                    .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
             }
             if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
@@ -283,20 +298,23 @@ struct AssistantBubble: View {
     @Environment(AppState.self) private var state
     let entry: Entry
     let m: AssistantTextBody
+    var mate = false
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
-            Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
-                .font(.system(size: 17))
-            ReactionPills(entry: entry, reactions: m.reactions)
+        // Prose, not a bubble: the Bot's small Crewmate at the top left, the reply running to the right edge.
+        HStack(alignment: .top, spacing: 10) {
+            if mate { BotCrewmate(agent: state.agent(entry.agentId), size: 22).padding(.top, 2) }
+            VStack(alignment: .leading, spacing: 8) {
+                if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
+                Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
+                    .font(.system(size: 15)).lineSpacing(4)
+                ReactionPills(entry: entry, reactions: m.reactions)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 16).padding(.vertical, 8)
-        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusBubble))
-        .overlay(RoundedRectangle(cornerRadius: Theme.radiusBubble).strokeBorder(Theme.border, lineWidth: 0.5))
+        .padding(.leading, mate ? 0 : 4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.trailing, 32)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
 

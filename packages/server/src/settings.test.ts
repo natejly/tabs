@@ -20,7 +20,7 @@ test('legacy stuck UTC is reset once; an explicit UTC afterwards sticks', () => 
   kvSet(ctx.db, 'settings', JSON.stringify({ timezone: 'UTC' }))
   assert.equal(new SettingsStore(ctx.db).get().timezone, '')
   const s = new SettingsStore(ctx.db)
-  s.put({ timezone: 'UTC' })
+  s.put({ timezone: 'UTC' }, 'owner')
   assert.equal(new SettingsStore(ctx.db).get().timezone, 'UTC')
   assert.equal(new SettingsStore(ctx.db).timezone(), 'UTC')
   cleanup()
@@ -28,7 +28,7 @@ test('legacy stuck UTC is reset once; an explicit UTC afterwards sticks', () => 
 
 test('an explicit zone resolves to itself', () => {
   const { ctx, cleanup } = mk()
-  ctx.settings.put({ timezone: 'Pacific/Auckland' })
+  ctx.settings.put({ timezone: 'Pacific/Auckland' }, 'owner')
   assert.equal(ctx.settings.timezone(), 'Pacific/Auckland')
   cleanup()
 })
@@ -37,37 +37,66 @@ test('an explicit zone resolves to itself', () => {
 // Found by /qa on 2026-10-21
 test('an unknown timezone is rejected and the old zone is kept; "" still follows the system', () => {
   const { ctx, cleanup } = mk()
-  ctx.settings.put({ timezone: 'Pacific/Auckland' })
-  assert.throws(() => ctx.settings.put({ timezone: 'Mars/Base' }), /Unknown timezone/)
+  ctx.settings.put({ timezone: 'Pacific/Auckland' }, 'owner')
+  assert.throws(() => ctx.settings.put({ timezone: 'Mars/Base' }, 'owner'), /Unknown timezone/)
   assert.equal(ctx.settings.timezone(), 'Pacific/Auckland')
-  ctx.settings.put({ timezone: '' })
+  ctx.settings.put({ timezone: '' }, 'owner')
   assert.equal(ctx.settings.timezone(), systemTimezone())
   cleanup()
 })
 
-test('theme: every theme id and "system" are accepted, unknown ids rejected', () => {
+test('theme: only dark, light and midnight are accepted', () => {
   const { ctx, cleanup } = mk()
-  for (const theme of ['system', ...THEME_IDS]) assert.equal(ctx.settings.put({ theme }).theme, theme)
-  assert.throws(() => ctx.settings.put({ theme: 'neon' as never }))
-  assert.equal(ctx.settings.get().theme, THEME_IDS.at(-1))
-  assert.throws(() => ctx.settings.put({ accent: 'teal' as never }))
+  assert.deepEqual(THEME_IDS, ['dark', 'light', 'midnight'])
+  for (const theme of THEME_IDS) assert.equal(ctx.settings.put({ theme: theme as 'dark' }, 'owner').theme, theme)
+  assert.throws(() => ctx.settings.put({ theme: 'neon' as never }, 'owner'))
+  assert.equal(ctx.settings.get().theme, 'midnight')
+  assert.throws(() => ctx.settings.put({ accent: 'teal' as never }, 'owner'))
   cleanup()
+})
+
+test('theme migration: dark-based -> dark, light-based -> light, system -> the OS at migration time, once', () => {
+  const { ctx, cleanup } = mk()
+  const run = (theme: string | undefined, osDark: boolean): string => {
+    kvSet(ctx.db, 'settings_theme_two_migrated', '')
+    kvSet(ctx.db, 'settings', JSON.stringify(theme === undefined ? {} : { theme }))
+    return new SettingsStore(ctx.db, () => osDark).get().theme
+  }
+  for (const t of ['dark', 'solarized-dark', 'nord', 'rose-pine', 'catppuccin-mocha', 'high-contrast']) assert.equal(run(t, false), 'dark', t)
+  for (const t of ['light', 'cream', 'solarized-light', 'catppuccin-latte']) assert.equal(run(t, true), 'light', t)
+  assert.equal(run('midnight', false), 'midnight')
+  assert.equal(run('system', true), 'dark')
+  assert.equal(run('system', false), 'light')
+  assert.equal(run(undefined, false), 'dark') // fresh install default
+  // saved once: a later boot with the opposite OS appearance leaves it alone
+  run('system', false)
+  assert.equal(new SettingsStore(ctx.db, () => true).get().theme, 'light')
+  cleanup()
+})
+
+test('Midnight is a saveable theme and a bogus one is rejected', () => {
+  const { ctx, cleanup } = mk()
+  try {
+    assert.equal(ctx.settings.put({ theme: 'midnight' }, 'owner').theme, 'midnight')
+    assert.equal(ctx.settings.get().theme, 'midnight')
+    assert.throws(() => ctx.settings.put({ theme: 'neon' }, 'owner'))
+  } finally { cleanup() }
 })
 
 test('budget patch: partial merge, records replaced whole, bad input rejected', () => {
   const { ctx, cleanup } = mk()
   try {
-    ctx.settings.put({ budget: { perProvider: { openai: 3 }, perFeature: { chat: 2 } } })
-    ctx.settings.put({ budget: { dailyUsdTotal: 7 } })
+    ctx.settings.put({ budget: { perProvider: { openai: 3 }, perFeature: { chat: 2 } } }, 'owner')
+    ctx.settings.put({ budget: { dailyUsdTotal: 7 } }, 'owner')
     let b = ctx.settings.get().budget
     assert.equal(b.dailyUsdTotal, 7)
     assert.deepEqual(b.perProvider, { openai: 3 })
-    ctx.settings.put({ budget: { perProvider: { anthropic: 1 } } })
+    ctx.settings.put({ budget: { perProvider: { anthropic: 1 } } }, 'owner')
     b = ctx.settings.get().budget
     assert.deepEqual(b.perProvider, { anthropic: 1 }) // nested record replaced, not merged
     assert.deepEqual(b.perFeature, { chat: 2 })
     for (const bad of [{ dailyUsdTotal: -1 }, { bogus: 1 }, { perProvider: { nope: 1 } }, { perFeature: { chat: -2 } }])
-      assert.throws(() => ctx.settings.put({ budget: bad }), /./)
+      assert.throws(() => ctx.settings.put({ budget: bad }, 'owner'), /./)
     assert.equal(ctx.settings.get().budget.dailyUsdTotal, 7)
   } finally { cleanup() }
 })
@@ -83,9 +112,9 @@ test('lowModel: no key on the Bot provider falls back to a local model only when
     assert.equal(ctx.settings.lowModel(), low)
     usable = 'local:default'
     assert.equal(ctx.settings.lowModel(), 'local:default')
-    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }) // an explicit pick is never replaced
+    ctx.settings.put({ reviewerModel: 'openai:gpt-6-luna' }, 'owner') // an explicit pick is never replaced
     assert.equal(ctx.settings.lowModel(), 'openai:gpt-6-luna')
-    ctx.settings.put({ model: 'local:phi' })
+    ctx.settings.put({ model: 'local:phi' }, 'owner')
     assert.equal(ctx.settings.modelFor({ id: 'x', model: '' } as never), 'local:phi') // the main model is untouched
   } finally { cleanup() }
 })
@@ -95,12 +124,12 @@ test('a Bot follows the live default until it has its own model; turn overrides 
   try {
     const main = ctx.agents.list().find((a) => a.kind === 'bot')!
     const bot = ctx.agents.update(main.id, { model: '' })
-    ctx.settings.put({ model: 'openai:gpt-6.1-sol' })
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner')
     assert.equal(ctx.settings.modelFor(bot), 'openai:gpt-6.1-sol')
-    ctx.settings.put({ model: 'local:phi' })
+    ctx.settings.put({ model: 'local:phi' }, 'owner')
     assert.equal(ctx.settings.modelFor(ctx.agents.get(main.id)!), 'local:phi')
     const own = ctx.agents.update(main.id, { model: 'openai:gpt-6.1-sol' })
-    ctx.settings.put({ model: 'local:other' })
+    ctx.settings.put({ model: 'local:other' }, 'owner')
     assert.equal(ctx.settings.modelFor(own), 'openai:gpt-6.1-sol')
     const cleared = ctx.agents.update(main.id, { model: '' })
     assert.equal(ctx.settings.modelFor(cleared), 'local:other')
@@ -109,4 +138,18 @@ test('a Bot follows the live default until it has its own model; turn overrides 
     ctx.settings.setTurnModel(main.id, null)
     assert.equal(ctx.settings.modelFor(cleared), 'local:other')
   } finally { cleanup() }
+})
+
+test('an older client PUTting a removed theme or system keeps the whole save', () => {
+  const { ctx, cleanup } = mk()
+  ctx.settings.put({ theme: 'light' }, 'owner')
+  const whole = { ...ctx.settings.get(), effort: 'high' as const, density: 'compact' as const }
+  assert.equal(ctx.settings.put({ ...whole, theme: 'nord' as never }, 'owner').theme, 'dark')
+  assert.equal(ctx.settings.get().effort, 'high')
+  assert.equal(ctx.settings.get().density, 'compact')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'cream' as never }, 'owner').theme, 'light')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }, 'owner').theme, 'light', 'system keeps the current theme')
+  ctx.settings.put({ theme: 'dark' }, 'owner')
+  assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }, 'owner').theme, 'dark')
+  cleanup()
 })

@@ -64,7 +64,8 @@ test('a plan-Bot report notice renders its body as sanitized markdown; head and 
   await load(page, env, [{ kind: 'notice', text: REPORT }])
   const n = page.locator('.notice-block')
   await expect(n).toBeVisible()
-  await expect(n.locator('> div').first()).toHaveText('Claude Code session "Add greeting" finished its turn.')
+  await expect(n.locator('summary')).toHaveText('Claude Code session "Add greeting" finished its turn.') // the head is the folded line
+  await n.locator('summary').click()
   const body = n.locator('.notice-body')
   await expect(body.locator('h2')).toHaveText('Summary of changes')
   await expect(body.locator('li')).toHaveCount(2)
@@ -74,41 +75,4 @@ test('a plan-Bot report notice renders its body as sanitized markdown; head and 
   await expect(n.locator('script')).toHaveCount(0)
   await expect(body.locator('img[src^="https://evil"]')).toHaveCount(0) // remote images are a chip, as in chat replies
   await page.screenshot({ path: shotPath(`coding-session-wins-notice-${info.project.name}.png`) })
-})
-
-test('the session card shows Stop only while live or queued; Stop posts the action; Open opens the session on Summary', async ({ page, env }, info) => {
-  await load(page, env, [
-    { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'live card', data: card('a', {}) },
-    { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'done', fallback: 'ended card', data: card('b', { title: 'Ended one', sessionId: 's2', state: 'stopped', live: false }) },
-    { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'queued card', data: card('c', { title: 'Queued one', sessionId: 's3', state: 'queued', live: false }) },
-  ], [session(env.throwaway), session(env.throwaway, { id: 's2', title: 'Ended one', state: 'stopped', live: false }), session(env.throwaway, { id: 's3', title: 'Queued one', state: 'queued', live: false })])
-  const cards = page.locator('.wg-card')
-  await expect(cards).toHaveCount(3)
-  const live = cards.filter({ hasText: 'Add greeting' }), ended = cards.filter({ hasText: 'Ended one' }), queued = cards.filter({ hasText: 'Queued one' })
-  await expect(live.getByRole('button', { name: 'Stop' })).toBeVisible()
-  await expect(queued.getByRole('button', { name: 'Stop' })).toBeVisible()
-  await expect(ended.getByRole('button', { name: 'Stop' })).toHaveCount(0)
-  await expect(ended.getByRole('button', { name: 'Open' })).toBeEnabled()
-  await expect(live.getByRole('button', { name: 'Open' })).toHaveClass(/primary/)
-  await expect(live.getByRole('button', { name: 'Stop' })).not.toHaveClass(/primary/)
-  await page.screenshot({ path: shotPath(`coding-session-wins-card-${info.project.name}.png`) })
-
-  await live.getByRole('button', { name: 'Stop' }).click()
-  await expect(live.getByRole('button', { name: 'Open' })).toBeDisabled() // in flight
-  await expect.poll(() => page.evaluate(() => (window as any).__acts)).toEqual([{ id: 'csw0', body: { action: 'stop' } }])
-  await expect(live.getByRole('button', { name: 'Open' })).toBeEnabled()
-
-  await live.getByRole('button', { name: 'Open' }).click()
-  const view = page.getByRole('radiogroup', { name: 'Coding session view' })
-  await expect(view).toBeVisible()
-  await expect(view.getByRole('radio', { name: 'Summary' })).toHaveAttribute('aria-checked', 'true')
-})
-
-test('a session whose stored choice is Terminal opens on Terminal', async ({ page, env }) => {
-  await page.evaluate(() => localStorage.setItem('boathouse.codingView.s1', 'terminal'))
-  await load(page, env, [{ kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'live card', data: card('a', {}) }], [session(env.throwaway)])
-  await page.locator('.wg-card').getByRole('button', { name: 'Open' }).click()
-  const view = page.getByRole('radiogroup', { name: 'Coding session view' })
-  await expect(view.getByRole('radio', { name: 'Terminal' })).toHaveAttribute('aria-checked', 'true')
-  await page.evaluate(() => localStorage.removeItem('boathouse.codingView.s1'))
 })

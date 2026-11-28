@@ -1,4 +1,5 @@
-import { test, expect, boxOf, setMainSize } from './fixtures'
+// The Stage divider (ratio-based, no min/max) is covered by e2e/pr/feat-stage-shell.spec.ts.
+import { test, expect, boxOf } from './fixtures'
 import type { Page } from '@playwright/test'
 
 async function go(page: Page, label: string) {
@@ -10,22 +11,6 @@ async function go(page: Page, label: string) {
   await page.locator('.palette input').fill(label)
   await page.getByRole('option', { name: label, exact: true }).click()
   await expect(page.locator('.palette')).toHaveCount(0)
-}
-
-async function openPanel(page: Page) {
-  // Files opens a file in a fullscreen overlay now; the side-panel viewer is the Library tab of the Bot panel (#290).
-  await page.keyboard.press('ControlOrMeta+k') // Bot 01 owns notes.md
-  await page.locator('.palette input').fill('Bot 01')
-  await page.keyboard.press('Enter')
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  if (!(await pane.isVisible())) await page.getByRole('button', { name: 'Show side panel' }).click()
-  const back = pane.getByRole('button', { name: 'Back to Files' })
-  await back.or(pane.getByRole('tab', { name: 'Library' })).first().waitFor()
-  if (!(await back.isVisible())) { // the pane remembers an open file across reloads
-    await pane.getByRole('tab', { name: 'Library' }).click()
-    await pane.getByText('notes.md', { exact: true }).first().click()
-  }
-  await expect(pane.getByRole('button', { name: 'Back to Files' })).toBeVisible()
 }
 
 interface Spec {
@@ -42,17 +27,9 @@ interface Spec {
 
 const SPECS: Spec[] = [
   { name: 'sidebar rail', label: 'Resize sidebar', pane: '.rail', axis: 'x', grow: 1, snap: 150, open: async () => {} },
-  { name: 'Settings sidebar', label: 'Resize settings sidebar', pane: '.set-nav-wrap', axis: 'x', grow: 1, open: (p) => go(p, 'Settings') },
-  {
-    name: 'Bot details pane', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1,
-    open: async (p) => { await p.locator('.rail-bot').first().click(); await p.getByRole('button', { name: 'Show side panel' }).click() },
-  },
-  { name: 'viewer side panel', label: 'Resize Bot panel', pane: '.right-pane', axis: 'x', grow: -1, open: openPanel },
+  // The Settings sidebar has a fixed width (styles.css hides its handle), so only the rail resizes.
   // 'editor preview' (Resize preview) is gone: the file editor has no resizable preview pane since acf457e9, and its split view is a fixed Side by side.
 ]
-
-/** At <=1000 px the Bot panel is a fixed 300 px (styles.css) and its handle is hidden: nothing to drag. */
-const fixedWidth = async (page: Page, s: Spec) => s.pane === '.right-pane' && (await page.evaluate(() => innerWidth)) <= 1000
 
 const size = async (page: Page, s: Spec) => {
   const b = await boxOf(page.locator(s.pane))
@@ -73,16 +50,10 @@ async function drag(page: Page, s: Spec, delta: number) {
 
 for (const s of SPECS) {
   test.describe(`splitter: ${s.name}`, () => {
-    test.beforeEach(async ({ page }) => { await s.open(page); if (!(await fixedWidth(page, s))) await expect(sep(page, s)).toBeVisible() })
+    test.beforeEach(async ({ page }) => { await s.open(page); await expect(sep(page, s)).toBeVisible() })
 
-    test('narrow window: fixed width, no handle', async ({ page }) => {
-      test.skip(!(await fixedWidth(page, s)), 'only below 1000 px')
-      await expect(sep(page, s)).toBeHidden()
-      expect(await size(page, s)).toBeLessThanOrEqual(300)
-    })
 
     test('has separator semantics and a 1px line inside an 8px hit area', async ({ page }) => {
-      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const el = sep(page, s)
       await expect(el).toHaveAttribute('aria-orientation', s.axis === 'x' ? 'vertical' : 'horizontal')
       const [min, max, now] = await Promise.all([num(page, s, 'aria-valuemin'), num(page, s, 'aria-valuemax'), num(page, s, 'aria-valuenow')])
@@ -96,7 +67,6 @@ for (const s of SPECS) {
     })
 
     test('drag +120 / -120 changes the pane within min/max, persists and resets on double-click', async ({ page, boot }) => {
-      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
       expect(await size(page, s), 'pane starts at its default size').toBeCloseTo(def, -1)
       await drag(page, s, 120 * s.grow)
@@ -126,7 +96,6 @@ for (const s of SPECS) {
     })
 
     test('keyboard: arrows step, Home/End jump to min/max', async ({ page }) => {
-      test.skip(await fixedWidth(page, s), 'no handle below 1000 px; see the narrow-window test')
       const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
       const el = sep(page, s)
       await el.focus()
@@ -145,27 +114,3 @@ for (const s of SPECS) {
     })
   })
 }
-
-test('panes are re-clamped when the window shrinks and stay on screen', async ({ page, env, size }) => {
-  const s = SPECS[3]!
-  await setMainSize(env.app, page, size.width, size.height) // an earlier test may have left the window at another size
-  test.skip(await fixedWidth(page, s), 'the Bot panel has no handle and a fixed width below 1000 px')
-  await s.open(page)
-  await sep(page, s).focus()
-  await page.keyboard.press('End')
-  const before = await num(page, s, 'aria-valuenow')
-  const win = await page.evaluate(() => ({ w: innerWidth, h: innerHeight }))
-  const small = Math.max(780, Math.round(win.w * 0.7))
-  await setMainSize(env.app, page, small, win.h)
-  if (small <= 1000) { // below 1000 px the panel is a fixed 300 px with no handle
-    await expect(sep(page, s)).toBeHidden()
-    await expect.poll(async () => (await boxOf(page.locator(s.pane))).width).toBeLessThanOrEqual(300)
-  } else {
-    await expect.poll(() => num(page, s, 'aria-valuenow')).toBeLessThanOrEqual(Math.round(small * 0.7))
-  }
-  const b = await boxOf(page.locator(s.pane))
-  expect(b.x).toBeGreaterThanOrEqual(0)
-  expect(b.x + b.width).toBeLessThanOrEqual(small + 2) // sub-pixel layout
-  await setMainSize(env.app, page, win.w, win.h)
-  expect(before).toBeGreaterThan(0)
-})

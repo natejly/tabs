@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { BUDGET_ALERT_PCTS, featureOf, resolveTimezone } from '@boathouse/protocol'
 import type { BillingSource, BudgetFeature, PayReason, ProviderId, UsageBreakdownRow, UsageGroup, Settings, UsageResponse, UsageRow } from '@boathouse/protocol'
 import type { BetaMessage } from './claude.js'
@@ -16,7 +17,9 @@ export interface Tokens {
 
 /** Unknown models cost $0 (tokens are still recorded); `isPriced` tells the UI to show "—". `capped` charges them FALLBACK_PRICE: used only by cap accounting (spentToday), never the recorded cost. */
 export function estimateUsd(model: string, t: Tokens, capped = false): number {
-  const p = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
+  const base = priceOf(model) ?? (capped ? FALLBACK_PRICE : undefined)
+  // ponytail: `t` is one call everywhere except Claude Code's per-result totals, which can cross `over` as a sum and price high; pass per-call tokens there if that ever matters
+  const p = base?.long && t.input + t.cacheRead + t.cacheWrite > base.long.over ? { ...base, ...base.long } : base
   return p ? ((t.input + t.cacheRead * p.cr + t.cacheWrite * p.cw) * p.in + t.output * p.out) / 1e6 + t.serverTools * WEB_REQUEST_USD : 0
 }
 export const isPriced = (model: string): boolean => !!priceOf(model)
@@ -229,4 +232,4 @@ export class Usage {
 }
 
 const refusal = (spent: number, cap: number, what = '') =>
-  `Daily ${what}spend limit reached (${usd(spent)} of ${usd(cap)}). Raise it in Settings → Usage or wait until tomorrow.`
+  `Daily ${what}spend limit reached (${usd(spent)} of ${usd(cap)}). Raise it in ${SETTINGS_PATHS.spending} or wait until tomorrow.`

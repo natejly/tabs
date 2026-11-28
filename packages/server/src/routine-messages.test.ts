@@ -23,7 +23,7 @@ const bodies = (ctx: Ctx, id: string) => ctx.tx.page(id).map((e: Entry) => e.bod
 test('reminder: fires with no model run, one tagged Bot message, same text as the push, even outside active hours', async () => {
   await withCtx([], async ({ ctx, claude, main, pushes }) => {
     const pro = proactivityOf(ctx.agents.get(main)!)
-    ctx.settings.put({ timezone: 'UTC' })
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
     // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
     const base = new Date()
     const h = base.getUTCHours()
@@ -188,7 +188,7 @@ test('untrusted reminder: tainted tool call stores prompt "Reminder", delivers p
 
 test('quiet hours: two held work reports make exactly one digest entry listing both', async () => {
   await withCtx([[toolUse('a', 'routine_report', { message: 'First news.' })], [text('ok')], [toolUse('b', 'routine_report', { message: 'Second news.' })], [text('ok')]], async ({ ctx, main }) => {
-    ctx.settings.put({ timezone: 'UTC' })
+    ctx.settings.put({ timezone: 'UTC' }, 'owner')
     // proactiveExtras() decides "held" from the real clock, so anchor everything to it: the window starts 2h after the real now, never containing it
     const base = new Date()
     const h = base.getUTCHours()

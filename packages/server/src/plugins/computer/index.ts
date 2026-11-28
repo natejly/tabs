@@ -1,5 +1,8 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
-import type { BoxResponse } from '@boathouse/protocol'
+import { denyNonOwner, isLoopback } from '../../auth.js'
+import { z } from 'zod'
+import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
@@ -18,8 +21,12 @@ import { desktopTool, haltDesktop, haltDesktopAgent } from './desktop.js'
 import { deliveredIn, deliverTool } from './deliver.js'
 import { offer, parseScan, scanScript } from './detect.js'
 import { boxTools, shellWithoutComputer } from './tools.js'
+import { jobTools } from './jobs.js'
 import { boxLimits, boxRoutes, reapplyDock } from './boxes.js'
-import { computerWidgets, plainName } from './widgets.js'
+import { clearedOnReset, exposed, guarded } from './exposure.js'
+import { diskFiles } from '../files/disk.js'
+import { computerWidgets } from './widgets.js'
+import { plainName } from '../files/widgets.js'
 
 const mounts = (ctx: Ctx) => (id: string) => ctx.plugins.list().flatMap((p) => { try { return p.boxMounts?.(ctx, id) ?? [] } catch (e) { log.error('plugin', `[plugin ${p.id}] boxMounts failed: ${(e as Error).message}`); return [] } })
 
@@ -32,18 +39,18 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   // The screen and the byte pipe to the box's loopback ports (VNC, DevTools) ride on the same container. No host ports are published.
   const display = createDockerDisplay({ box, run: wrapBackend(backend, raw), name: boxName, image: ctx.cfg.boxImage, bin: backend.bin, onReady: reapplyDock(ctx, box) })
   void box.adoptRunning?.().catch(() => {})
-  return Object.assign(box, { display, pipe: display.openPipe })
+  return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
 
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
-const SETUP = 'Open Settings › General › Setup to set up Bot computers.'
+const SETUP = `Open ${SETTINGS_PATHS.botComputerSetup} to set up Bot computers.`
 const APPLE_MISSING = `Apple containers aren't installed. ${SETUP}`
 
 /** Turns that ran a box tool: only those can have left files behind, so only those pay for the end-of-turn scan. */
 const usedBox = new WeakSet<TurnState>()
-const marked = (t: ToolDef): ToolDef => ({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
+const marked = (t: ToolDef): ToolDef => guarded({ ...t, run: (i, c) => (usedBox.add(c.turn), t.run(i, c)) })
 
 const base = [...boxTools, deliverTool].map(marked)
 const SHORT = (names: string[]) => (names.length > 4 ? `${names.slice(0, 4).join(', ')} and ${names.length - 4} more` : names.join(', '))
@@ -55,15 +62,16 @@ const computer: PluginManifest = {
   icon: 'terminal',
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
-  tools: [...base, computerTool, handoffTool, desktopTool],
+  tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
   // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools only.
-  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), desktopTool] }),
-  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_list_directory', 'deliver'],
+  forProvider: (provider) => (provider === 'anthropic' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), desktopTool] }),
+  hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
   // Screenshots show web pages: reading one taints the turn like web_fetch does.
   untrusted: ['computer', 'agent_desktop'],
   // Off by default: no container runtime, image build or box tools until the owner turns it on (per Bot, Settings › Connections). Saved Bot lists are never rewritten, so Bots that already have it keep it.
   defaultEnabled: false,
+  coreSection: 'Computers', // listed under Core in Settings; keeps its own per-Bot switch
   requires: 'box',
   collections: ['computer_boxes'],
   consumes: ['sandbox'],
@@ -81,6 +89,9 @@ const computer: PluginManifest = {
   ],
   // First run: start the runtime and build the box image without a terminal. Skipped under tests, like the health check.
   start: (ctx) => {
+    // The wait is in memory and gone after a restart; its card would stay active (and polled) forever.
+    for (const r of ctx.db.prepare("SELECT entry_id FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')='computer.handoff' AND json_extract(data,'$.body.state')='active'").all() as { entry_id: string }[]) ctx.tx.update(r.entry_id, { state: 'done' })
+    diskFiles(ctx).ambient = (ref) => (ref.shared ? undefined : exposed(ctx, ref.id)[0]) // files the box writes with no turn running carry what it has been exposed to
     if (underTest()) return () => {}
     const t = setTimeout(() => { if (computerWanted(ctx)) void runSetup(ctx) }, 5_000) // checked at fire time: nothing starts while no Bot has computers on
     t.unref()
@@ -110,6 +121,16 @@ const computer: PluginManifest = {
     displayRoutes(app, ctx)
     setupRoutes(app, ctx)
     boxRoutes(app, ctx)
+    // Paired computers (the bridge): list them, and mint daemon credentials.
+    app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
+    /** A paired computer mints only its own daemon credential; the owner may mint any. */
+    app.post('/api/uc/credential', async (c) => {
+      const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
+      const who = c.get('principal' as never) as Principal
+      if (who.kind !== 'owner' && (who.platform === 'ios' || b.machineId !== who.deviceId)) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      // Home status is a property of the stored credential: only the owner minting on the Mac itself (direct loopback) makes one, never the connection a daemon later says hello from.
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, who.kind === 'owner' && isLoopback(c)) } satisfies CredentialResponse)
+    })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
       const provider = ctx.slots.chosen('sandbox', agent)
@@ -133,8 +154,8 @@ const computer: PluginManifest = {
       return { state: await box.state(id), provider, label: box.label(id) }
     }
     app.get('/api/agents/:id/box', async (c) => c.json(await answer(c.req.param('id'))))
-    app.post('/api/agents/:id/box/reset', async (c) => c.json(await answer(c.req.param('id'), 'reset')))
-    app.post('/api/agents/:id/box/stop', async (c) => c.json(await answer(c.req.param('id'), 'stop')))
+    app.post('/api/agents/:id/box/reset', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'reset')))
+    app.post('/api/agents/:id/box/stop', async (c) => denyNonOwner(c) ?? c.json(await answer(c.req.param('id'), 'stop')))
   },
   widgets: computerWidgets,
   guide: "Your files folder is also /home/box/files (~/files) in your computer, so shell and code see what the file tools see; crew files are not there, use the file tools. Attachments the owner sent are copied to ~/files/.attachments/<id>/ in your computer, never on the owner's Mac. Files you make in your computer are invisible to the owner until you call deliver. When you finish something the owner asked for, deliver it. Don't just say where it is.",

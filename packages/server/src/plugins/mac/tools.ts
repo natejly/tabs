@@ -1,6 +1,5 @@
 import { presentShell } from '../computer/present.js'
-import { blockDelegatedCli, hasCodingSkill } from '../coding/gate.js'
-import { isDestructive } from '../../destructive.js'
+import { FETCHES_OUTSIDE, clobbersFiles, isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
 import { parsePid } from '../../jobs.js'
@@ -10,6 +9,8 @@ import { renderPdfPage } from '../../uploads/render.js'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { EDIT_PROPS, replaceText, requireUtf8 } from '../../tools/edit.js'
+import { LINE_PROPS, readRaw } from '../../tools/range.js'
 import { optNum, S, SHELL_FG_MAX_SEC, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 
 /** H5: approval cards show the raw parameters exactly as the model sent them, never a model-written summary. */
@@ -19,6 +20,11 @@ const raw = (i: Record<string, unknown>): string =>
     .join('\n')
 
 const UNDO_ID = /^Undo id: ([0-9a-f-]{36})/m
+
+const undoWrite: NonNullable<ToolDef['undo']> = (i, output) => {
+  const id = UNDO_ID.exec(output)?.[1]
+  return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
+}
 
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 
@@ -37,6 +43,10 @@ const prepare: NonNullable<ToolDef['prepare']> = async (input, c) => {
   }
   return { ...input, device: fallbackFrom ? `${machine.label} (agent box ${fallbackFrom.label} is offline)` : machine.label, deviceId: machine.machineId }
 }
+
+/** Stores of other people's words (mail, messages, browser downloads): a shell command that opens one hands untrusted bytes back, like host_read_file. */
+// ponytail: path-name heuristic; a copy kept elsewhere or a path built in a script slips past. Tainting every host_shell instead would card most Mac flows.
+export const UNTRUSTED_STORES = /Library\/(Mail|Messages|Safari)|chat\.db|\/Downloads\b|\.(eml|emlx|mbox)\b/i
 
 export const hostTools: ToolDef[] = [
   {
@@ -58,9 +68,10 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     present: presentShell('Run a command on your Mac?'),
     destructive: (i) => isDestructive(String(i.command ?? '')),
+    askFirstDestructive: (i) => clobbersFiles(String(i.command ?? '')),
     async run(i, c) {
       const command = str(i.command, 'command')
-      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
+      if (c.turn && (UNTRUSTED_STORES.test(command) || FETCHES_OUTSIDE.test(command))) (c.turn.tainted = true, c.turn.sources.add('mac'), c.turn.chat?.add('mac'))
       const out = new Capture()
       const r = await exec(c).exec(command, {
         cwd: typeof i.cwd === 'string' ? i.cwd : undefined, timeoutSec: Math.min(optNum(i.timeoutSec) ?? 120, SHELL_FG_MAX_SEC), signal: c.signal, authorizedBy: c.authorizedBy, ...mid(i),
@@ -71,15 +82,15 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_file',
-    description: "Read a text file on the OWNER's computer. Needs their approval.",
-    properties: { path: S('Path on the owner computer') },
+    description: "Read a text file on the OWNER's computer. Needs their approval. from/to (1-based lines) read part of it.",
+    properties: { path: S('Path on the owner computer'), ...LINE_PROPS },
     required: ['path'],
     surface: 'host_read',
     prepare,
     summary: (i) => `Read ${i.path}`,
     detail: raw,
     async run(i, c) {
-      return exec(c).read(str(i.path, 'path'), c.authorizedBy, mid(i))
+      return readRaw('host_read_file', (await exec(c).readBytes(str(i.path, 'path'), c.authorizedBy, mid(i))).toString('utf8'), i)
     },
   },
   {
@@ -160,10 +171,7 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     // Same contract as routine_delete: the inverse is a tool the owner's Undo click or the model can run. The loop offers the button only
     // for calls that ran without a human approval card; an approved write is undone by the model calling host_undo_write with the id.
-    undo(i, output) {
-      const id = UNDO_ID.exec(output)?.[1]
-      return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
-    },
+    undo: undoWrite,
     async run(i, c) {
       const content = str(i.content, 'content')
       const r = await exec(c).write(str(i.path, 'path'), content, c.authorizedBy, mid(i))
@@ -172,9 +180,30 @@ export const hostTools: ToolDef[] = [
     },
   },
   {
+    name: 'host_edit_file',
+    description: "Change part of a text file on the OWNER's computer: use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. If the file may have changed since you read it, read it again first. Needs their approval; the result has an Undo id for host_undo_write.",
+    properties: { path: S('Path on the owner computer'), ...EDIT_PROPS },
+    required: ['path', 'old', 'new'],
+    surface: 'host_write',
+    gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
+    prepare,
+    summary: (i) => `Edit ${i.path}`,
+    detail: raw,
+    undo: undoWrite,
+    async run(i, c) {
+      const path = str(i.path, 'path')
+      const bytes = await exec(c).readBytes(path, c.authorizedBy, mid(i))
+      requireUtf8('host_edit_file', bytes)
+      const r = replaceText('host_edit_file', bytes.toString('utf8'), str(i.old, 'old'), str(i.new, 'new'), i.replace_all === true)
+      const w = await exec(c).write(path, r.text, c.authorizedBy, mid(i))
+      const tail = w && w.undoId ? `\nUndo id: ${w.undoId} (host_undo_write puts the previous version back)` : w && w.note ? `\n(${w.note})` : ''
+      return `Edited ${path}: ${r.n} replacement${r.n === 1 ? '' : 's'}${tail}`
+    },
+  },
+  {
     name: 'host_undo_write',
-    description: "Put back the file that a host_write_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
-    properties: { undoId: S('The Undo id from the host_write_file result') },
+    description: "Put back the file that a host_write_file or host_edit_file call replaced (or delete it if that call created it), using the Undo id from that call's result. Refuses if the file changed since. Needs their approval, like the write.",
+    properties: { undoId: S('The Undo id from the host_write_file or host_edit_file result') },
     required: ['undoId'],
     surface: 'host_write',
     gateWhenTainted: true,
@@ -183,13 +212,13 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     async run(i, c) {
       const e = exec(c)
-      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Boathouse on it')
+      if (!e.restore) throw new Error('This computer cannot undo file writes yet; update Tabs on it')
       return e.restore(str(i.undoId, 'undoId'), c.authorizedBy, mid(i))
     },
   },
   {
     name: 'host_session_start',
-    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for cursor-agent or codex; use cursor_run / codex_run. Then host_session_send and host_session_read; stop with host_session_stop.",
+    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for a coding CLI; use Claude Code. Then host_session_send and host_session_read; stop with host_session_stop.",
     properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
@@ -199,7 +228,6 @@ export const hostTools: ToolDef[] = [
     detail: raw,
     async run(i, c) {
       const command = str(i.command, 'command')
-      blockDelegatedCli(command, hasCodingSkill(c.t.agent))
       const cwd = typeof i.cwd === 'string' && i.cwd ? i.cwd : undefined
       const target = sessionTarget(i.name)
       const log = `/tmp/bh-tmux-${target}.log`

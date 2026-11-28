@@ -6,7 +6,8 @@ import { asPresentation, presentationLine } from '../lib/presentation'
 import { AUDIT_BADGE, AUDIT_CATEGORIES, auditCategory, filterAudit, summarizeAudit, undoableEntry, type AuditCategory } from '../lib/audit'
 import { formatRelative } from '../lib/format'
 import { isMock, mockAudit } from '../lib/mock'
-import { Avatar, EmptyState, SkeletonList, Switch, useNow } from '../ui'
+import { useDevMode } from '../lib/devMode'
+import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button, Select, Tip } from '../ui'
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
 import { takeAutomated } from '../lib/tour'
@@ -19,6 +20,7 @@ const auditLine = (ev: AuditEvent) => { const p = ev.kind.startsWith('approval')
 
 export function Activity() {
   const { agents } = useApp()
+  const dev = useDevMode()
   const [events, setEvents] = useState<AuditEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -95,7 +97,7 @@ export function Activity() {
 
   return (
     <>
-    <Sec title="Bot messages" setting="activity.bot-messages"><BotMessages /></Sec>
+    <Sec title="Bot messages"><BotMessages /></Sec>
     <section className="sec" data-setting="activity.feed">
       <div className="page-head">
         <h2 className="sec-title">Activity</h2>
@@ -103,22 +105,19 @@ export function Activity() {
           <label className="check" title="Refresh every 10 seconds">
             <Switch checked={auto} onChange={setAuto} label="Auto-refresh" /> Auto-refresh
           </label>
-          <button className="btn" onClick={() => { setLoading(true); void load(false) }} disabled={loading}>Refresh</button>
+          <Button onClick={() => { setLoading(true); void load(false) }} disabled={loading}>Refresh</Button>
         </div>
       </div>
 
       {!unavailable && (
       <div className="activity-filters">
         <div className="activity-toolbar">
-        <select aria-label="Bot" value={agentId} onChange={(e) => setAgentId(e.target.value)}>
-          <option value="">All Bots</option>
-          {agents.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        <Select label="Bot" className="inline" value={agentId} onChange={setAgentId} options={[{ value: '', label: 'All Bots' }, ...agents.map((a) => ({ value: a.id, label: a.name }))]} />
         <input type="search" aria-label="Search activity" placeholder="Search activity…" value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         <div className="chip-row" role="group" aria-label="Kind">
           <button className={`chip ${category === 'all' ? 'active' : ''}`} aria-pressed={category === 'all'} onClick={() => setCategory('all')}>All</button>
-          <button className={`chip ${automated ? 'active' : ''}`} aria-pressed={automated} onClick={() => setAutomated((v) => !v)} title="Changes the Bot made on its own, without asking">Automated</button>
+          <Tip label="Changes the Bot made on its own, without asking"><button className={`chip ${automated ? 'active' : ''}`} aria-pressed={automated} onClick={() => setAutomated((v) => !v)}>Automated</button></Tip>
           {chips.map((c) => (
             <button key={c} className={`chip ${category === c ? 'active' : ''}`} aria-pressed={category === c} onClick={() => setCategory(c)}>{c}</button>
           ))}
@@ -153,12 +152,12 @@ export function Activity() {
                         {a ? <span className="row gap"><Avatar agent={a} size="sm" /><span className="truncate">{a.name}</span></span>
                           : <span className="muted">{ev.agentId ? 'Deleted Bot' : 'System'}</span>}
                       </td>
-                      <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{ev.kind}</span></td>
+                      <td><span className={`badge ${AUDIT_BADGE[cat]}`} title={ev.kind}>{dev ? ev.kind : (ev.kind.charAt(0).toUpperCase() + ev.kind.slice(1)).replace(/_/g, ' ')}</span></td>
                       <td className="activity-summary">
                         <button className="row-btn" aria-expanded={isOpen} onClick={(e) => { e.stopPropagation(); setOpen(isOpen ? null : ev.id) }}>
                           {auditLine(ev) || <span className="muted">—</span>}
                         </button>
-                        {undoId && (undone.has(undoId) ? <span className="hint"> Undone</span> : <button className="btn sm" onClick={(e) => { e.stopPropagation(); void undo(undoId) }}>Undo</button>)}
+                        {undoId && (undone.has(undoId) ? <span className="hint"> Undone</span> : <Button onClick={(e) => { e.stopPropagation(); void undo(undoId) }} size="sm">Undo</Button>)}
                       </td>
                       <td className="muted" aria-hidden="true">{isOpen ? '▾' : '▸'}</td>
                     </tr>
@@ -168,7 +167,7 @@ export function Activity() {
                           <div className="row gap activity-detail-head">
                             <span className="hint mono">{ev.id}</span>
                             <span className="spacer" />
-                            <button className="btn sm" onClick={() => copy(ev)}>{copied === ev.id ? 'Copied' : 'Copy JSON'}</button>
+                            <Button onClick={() => copy(ev)} size="sm">{copied === ev.id ? 'Copied' : 'Copy JSON'}</Button>
                           </div>
                           <pre className="json">{JSON.stringify(ev, null, 2)}</pre>
                         </td>
@@ -181,7 +180,7 @@ export function Activity() {
           </table>
           <div className="row gap center-row">
             <span className="hint">{shown.length} of {events.length} loaded</span>
-            {more && <button className="btn" onClick={loadMore} aria-busy={loadingMore} disabled={loadingMore}>Load more</button>}
+            {more && <Button onClick={loadMore} loading={loadingMore} disabled={loadingMore}>Load more</Button>}
           </div>
         </>
       )}

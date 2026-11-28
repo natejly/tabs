@@ -10,8 +10,10 @@ function textStateMap(entries: TypingEntry[], sessionId?: string): Map<string, T
     if (sessionId && e.sessionId && e.sessionId !== sessionId) continue
     // The owner's new message starts a new turn: earlier finished replies don't count.
     if (e.body.kind === 'user_message' && !e.body.from) { state.clear(); continue }
-    if (e.body.kind !== 'assistant_text') continue
     const id = e.authorAgentId ?? e.agentId
+    // Work after a finished reply ("I'll build X…" then minutes of tools) brings the status row back until the next text streams.
+    if (e.body.kind === 'tool_call' || e.body.kind === 'thinking') { if (state.get(id) === 'done') state.delete(id); continue }
+    if (e.body.kind !== 'assistant_text') continue
     if (e.body.streaming) {
       state.set(id, e.body.text ? 'streaming' : 'empty')
     } else {

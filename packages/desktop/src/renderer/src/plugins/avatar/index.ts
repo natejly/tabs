@@ -5,7 +5,6 @@ import type { PluginModule } from '../registry'
 export const avatarDesktop: DesktopPlugin = {
   id: 'avatar',
   screens: [{ id: 'rail', kind: 'panel', slot: 'rail-avatar' }, { id: 'mini', kind: 'panel', slot: 'chat-status' }],
-  settings: [{ id: 'presence', title: 'Avatar', place: 'appearance' }],
 }
 
 const mod: PluginModule = { id: 'avatar', desktop: avatarDesktop }

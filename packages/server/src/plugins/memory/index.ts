@@ -1,4 +1,5 @@
 import { log } from '../../log.js';
+import { denyNonOwner } from '../../auth.js'
 import { z } from 'zod'
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -6,6 +7,7 @@ import { searchHow, SlotError, type MemoryStore } from '../../slots.js'
 import { kvGet, kvSet } from '../../db.js'
 import { offline } from '../../offline.js'
 import { errMsg, HttpError } from '../../util.js'
+import { Tombstones } from '../../tombstone.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
@@ -52,7 +54,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
 const tools: ToolDef[] = [
   {
     name: 'memory_note',
-    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action.',
+    description: 'Record one permanent memory: one line, max 280 bytes. Use whenever you learn something new or something worth keeping happens. A duplicate is skipped; a contradiction supersedes the old line. If the result asks for a compression, do it (memory_nap) before your next action. Never store passwords, keys, or card, bank or ID numbers.',
     properties: { text: S('One line, max 280 bytes'), scope: SCOPE },
     required: ['text'],
     parentOnly: true,
@@ -61,7 +63,7 @@ const tools: ToolDef[] = [
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
       if (scope === 'owner' && !cleanOwnerTurn(c)) return OWNER_REFUSAL
-      const source = [...c.turn.sources][0] // ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
+      const source = [...c.turn.sources][0] ?? [...(c.turn.chat ?? [])][0] // the chat latch counts: a note from a latched chat is purged with its source; ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
@@ -168,17 +170,30 @@ const memory: PluginManifest = {
     app.post('/api/memories', async (c) => {
       const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
       if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
-      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: 'owner' }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? 'owner' : 'device' } /* a paired device's note is labelled unverified to Bots, not the owner's words */) } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
     // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
     const unindex = (id: string) => { try { ctx.slots.get('retrieval').remove(`memory:${id}`) } catch (e) { if (!(e instanceof SlotError)) throw e } }
+    // The deleted line stays here (source and all) for Undo: the client gets a one-time token, never a payload to re-send.
+    const undone = new Tombstones<{ agentId: string; scope: MemoryScope; text: string; createdAt: number; source?: string }>()
     app.delete('/api/memories/:id', async (c) => {
-      if (!(await provider().remove(c.req.param('id')))) throw new HttpError(404, 'No such memory')
-      unindex(c.req.param('id'))
-      return c.json({ ok: true })
+      const id = c.req.param('id')
+      const was = (await provider().list()).find((x) => x.id === id)
+      if (!(await provider().remove(id))) throw new HttpError(404, 'No such memory')
+      unindex(id)
+      return c.json({ ok: true, ...(was ? { undo: undone.put({ agentId: was.agentId, scope: was.scope, text: was.text, createdAt: was.createdAt, ...(was.source ? { source: was.source } : {}) }) } : {}) })
+    })
+    app.post('/api/memories/restore', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // the line comes back with its original source, so only the owner may trigger it
+      const { token } = z.object({ token: z.string() }).parse(await c.req.json())
+      const l = undone.take(token)
+      if (!l) throw new HttpError(404, 'Nothing to restore')
+      try { await provider(l.scope === 'bot' ? l.agentId : undefined).note(l.agentId, l.text, { scope: l.scope, ...(l.source ? { source: l.source } : {}), at: l.createdAt }) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      return c.json({ ok: true }, 201)
     })
     app.patch('/api/memories/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // an edit would keep the owner's source on a device's words
       const { text } = z.object({ text: z.string() }).parse(await c.req.json())
       const m = provider()
       if (!m.edit) throw new HttpError(400, 'Not available yet')
@@ -197,6 +212,7 @@ const memory: PluginManifest = {
       return c.body(body, 200, { 'content-type': 'text/plain; charset=utf-8' })
     })
     app.post('/api/memories/import', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // lines carry their own `source`
       const raw = await c.req.text()
       if (raw.length > IMPORT_MAX) throw new HttpError(413, 'Import is over 5 MB')
       const rows = raw.split('\n').filter((l) => l.trim()).map((l, n) => {

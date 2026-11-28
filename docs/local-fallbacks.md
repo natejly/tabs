@@ -1,17 +1,16 @@
 # Local fallbacks (no OpenAI key)
 
-Boathouse works with only a ChatGPT or Codex sign-in. Without an OpenAI API key these features run on this computer.
+Boathouse works with only a ChatGPT sign-in. Without an OpenAI API key these features run on this computer.
 
 | Feature | Runs with no key | Lower quality than the cloud |
 |---|---|---|
-| Dictation (hold fn) and meeting transcription | whisper.cpp, `base.en` model | Less accurate with accents and noise; English-only model |
-| Hands-free talk | Local whisper per turn, then the normal chat turn, spoken with the macOS voice | No Realtime voice: turn by turn, replies start later |
+| Meeting transcription | whisper.cpp, `base.en` model | Less accurate with accents and noise; English-only model |
 | Memory and file search | EmbeddingGemma 2 (270M, Q8_0) through llama-server | Smaller embedder than a cloud model; fewer loosely worded matches |
-| Chat models | ChatGPT plan models, or Codex sign-in | n/a |
+| Chat models | ChatGPT plan models | n/a |
 
-Users see this in a one-time dismissible banner, inline hints in Settings > Voice and Settings > Memory (each with an "Add API key" button that opens Settings > Models), and the iOS Voice settings (text only; the phone has no Models page). The text comes from `localFallbacks()` in `packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/.../LocalFallbacks.swift`. Change both together.
+Users see this in a one-time dismissible banner, inline hints in Settings > Memory (each with an "Add API key" button that opens Settings > Models), and the iOS Voice settings (text only; the phone has no Models page). The text comes from `localFallbacks()` in `packages/protocol/src/voice/localFallbacks.ts`, mirrored in `ios/BoathouseKit/.../LocalFallbacks.swift`. Change both together.
 
-The model picker lists models a key would unlock as disabled rows in a last group, "Needs an API key" (`ProviderInfo.unavailable`, separate from `models`, so no router or validator can pick one). OpenAI rows say "Sign in with ChatGPT in Settings → Models" when Codex is already signed in with ChatGPT.
+The model picker lists models a key would unlock as disabled rows in a last group, "Needs an API key" (`ProviderInfo.unavailable`, separate from `models`, so no router or validator can pick one). OpenAI rows say "Needs an OpenAI API key".
 
 ## Bundle vs download
 
@@ -19,7 +18,7 @@ The model picker lists models a key would unlock as disabled rows in a last grou
 |---|---|---|
 | whisper-cli, whisper-server (static, Metal embedded) | about 16 MB | Bundled in `Resources/bin` |
 | llama-server and its dylibs | about 30 MB | Bundled in `Resources/bin` |
-| whisper `base.en` model | 148 MB | Downloaded on first use (Settings > Voice shows a Download button and progress) |
+| whisper `base.en` model | 148 MB | Downloaded on first use (the Meetings page shows a Download button and progress) |
 | EmbeddingGemma 2 Q8_0 GGUF | 310 MB | Downloaded on first use of search (progress in Settings > Memory), kept in `<data>/models/` |
 
 Binaries are small, so they are bundled and work offline right after install. The models would roughly triple the DMG, so they are downloaded once, with a SHA-256 check, a `.part` file and an atomic rename (`packages/server/src/download.ts`). Until the embedding model arrives, search is keyword-only.
@@ -35,7 +34,7 @@ Update these together with the sha256 values, then re-run `node scripts/local-bi
 
 - llama.cpp `b11889`, `llama-b11889-bin-macos-arm64.tar.gz`, sha256 `4a3aa4a1e6425d6e0709dc3752943f5e58f4fde6ccb9cebdf0f5de8d1d694f57` (constants in `scripts/local-bins.mjs`; needs build 11799 or newer for EmbeddingGemma 2).
 - whisper.cpp `v1.9.5`, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037`, built with cmake from source (no macOS CLI release exists): Metal embedded, static libraries.
-- whisper models: Hugging Face `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`. `MODEL_SHA256` in `plugins/voice/whisper.ts` holds base.en `a03779c8…c6d002`, plus tiny.en, small.en, medium.en and large-v3-turbo. The tdrz model is not pinned and downloads unchecked.
+- whisper models: Hugging Face `ggerganov/whisper.cpp` at commit `5359861c739e955e79d9a303bcbc70fb988958b1`. `MODEL_SHA256` in `plugins/transcription/whisper.ts` holds base.en `a03779c8…c6d002`, plus tiny.en, small.en, medium.en and large-v3-turbo. The tdrz model is not pinned and downloads unchecked.
 - Embedding model: `ggml-org/embeddinggemma-2-GGUF` at commit `58faf90940886df2d62be555c8765d00dac362c5`, `embeddinggemma-2-Q8_0.gguf`, sha256 `2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135` (`MODEL_FILE` in `plugins/retrieval/llama.ts`).
 
 To update: get the new sha with `curl -s https://huggingface.co/api/models/<repo>/tree/<commit>` (`lfs.oid` is the sha256) or from the release digest, change the constants, and run the tests.

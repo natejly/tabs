@@ -1,8 +1,9 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 // Copy and tiny formatters for the meetings UI (pure).
-export const MIC_ONLY_NOTE = 'Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in Apps > Meetings.'
+export const MIC_ONLY_NOTE = 'Recording your microphone only. Others are heard only if your speakers are audible to the mic; use headphones and you will miss them. Set up system audio in ' + SETTINGS_PATHS.meetings + '.'
 export const CONSENT_TEXT = "Tell the people on the call you are recording and transcribing. The law in many places requires everyone's consent."
 export const CONSENT_LINE = "Heads up, I'm recording and transcribing this call for my notes. Is everyone okay with that?"
-export const NO_KEY_HINT = 'Set up transcription in Settings (Voice)'
+export const NO_KEY_HINT = 'Set up transcription on the Meetings page'
 export const LOST_AUDIO = 'Some audio could not be transcribed'
 
 /** 725000 -> "12:05"; an hour or more -> "1:02:05". */

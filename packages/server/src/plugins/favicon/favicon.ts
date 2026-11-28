@@ -7,6 +7,8 @@ import { BlockList, isIP } from 'node:net'
 import path from 'node:path'
 import { domainToASCII } from 'node:url'
 import type { Hono } from 'hono'
+import { denyNonOwner } from '../../auth.js'
+import { visitedStore } from './visited.js'
 
 export const HTML_MAX = 64 * 1024
 export const ICON_MAX = 100 * 1024
@@ -53,7 +55,7 @@ export interface FaviconNet {
 }
 
 type Hit = { status: 200; type: string; body: Buffer }
-type Result = Hit | { status: 400 } | { status: 404 }
+type Result = Hit | { status: 400 } | { status: 404; unknown?: true }
 
 const cacheFile = (dir: string, domain: string) => path.join(dir, 'favicons', createHash('sha1').update(domain).digest('hex'))
 
@@ -192,21 +194,36 @@ async function load(domain: string, net: FaviconNet, ddg: boolean): Promise<Hit 
   return { status: 404 }
 }
 
-export async function resolveFavicon(raw: string, o: { dir: string; now: number; ddg: boolean; net: FaviconNet }): Promise<Result> {
+/** Owner-known sites only: the icon is fetched server-side, so an unknown domain (which model text can name at will) must cost no DNS and no GET. */
+export type Known = (domain: string) => boolean
+
+export async function resolveFavicon(raw: string, o: { dir: string; now: number; ddg: boolean; net: FaviconNet; known: Known }): Promise<Result> {
   const domain = normalizeDomain(raw)
   if (!domain) return { status: 400 }
   const cached = readCache(o.dir, domain, o.now)
   if (cached) return cached
+  if (!o.known(domain)) return { status: 404, unknown: true } // not cached: it may become known on a click
   const res = await load(domain, o.net, o.ddg)
   writeCache(o.dir, domain, o.now, res)
   return res
 }
 
-export function mountFavicon(app: Hono, dir: string, net: FaviconNet, ddg: boolean): void {
+export function mountFavicon(app: Hono, dir: string, net: FaviconNet, ddg: boolean, known: Known = () => false): void {
+  const visits = visitedStore(dir)
+  // The owner opened this site (a link click or a page in their browser): from now on its icon may be fetched. The renderer reports it.
+  app.post('/api/favicon/visit', async (c) => {
+    const no = denyNonOwner(c); if (no) return no // a paired phone must not re-enable fetches
+    let host: string | null = null
+    try { const u = new URL(String(((await c.req.json()) as { url?: unknown }).url ?? '')); host = u.protocol === 'https:' || u.protocol === 'http:' ? normalizeDomain(u.hostname) : null } catch { /* bad body or url */ }
+    if (!host) return c.body(null, 400)
+    visits.add(host)
+    return c.body(null, 204)
+  })
   app.get('/api/favicon', async (c) => {
-    const res = await resolveFavicon(c.req.query('domain') ?? '', { dir, now: Date.now(), ddg, net })
+    const res = await resolveFavicon(c.req.query('domain') ?? '', { dir, now: Date.now(), ddg, net, known: (d) => visits.has(d) || known(d) })
     if (res.status === 400) return c.body(null, 400)
     const headers: Record<string, string> = { 'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff' }
+    if (res.status === 404 && res.unknown) return c.body(null, 204, { ...headers, 'cache-control': 'no-store' }) // a later visit must not meet a cached "none"
     if (res.status === 404) return c.body(null, 204, headers) // 204 not 404: Chromium logs a 404 resource as a console error
     if (res.type === 'image/svg+xml') headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'"
     headers['content-type'] = res.type
@@ -243,7 +260,7 @@ function httpGet(urlStr: string, pin: string, max: number, truncate: boolean): P
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: `${url.pathname}${url.search}` || '/',
       method: 'GET',
-      headers: { 'user-agent': 'Boathouse', accept: '*/*', 'accept-encoding': 'identity' },
+      headers: { 'user-agent': 'Tabs', accept: '*/*', 'accept-encoding': 'identity' },
       lookup: (_hostname, options, callback) => {
         const all = typeof options === 'object' && !!options && 'all' in options && options.all
         if (all) (callback as (err: null, addresses: { address: string; family: number }[]) => void)(null, [{ address: pin, family }])

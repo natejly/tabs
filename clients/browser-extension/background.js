@@ -24,13 +24,13 @@ function extract() {
   return { title: document.title, url: location.href, selection: String(getSelection()), text };
 }
 
-async function sendTab(tab, mode, note) {
+async function sendTab(tab, mode, note, agentId) {
   const [{ result }] = await api.scripting.executeScript({ target: { tabId: tab.id }, func: extract });
   if (mode === 'selection') {
     if (!result.selection.trim()) throw new Error('Nothing selected.');
-    return post({ kind: 'selection', url: result.url, title: result.title, text: result.selection, note });
+    return post({ kind: 'selection', url: result.url, title: result.title, text: result.selection, note, agentId });
   }
-  return post({ kind: 'page', url: result.url, title: result.title, text: result.text, note });
+  return post({ kind: 'page', url: result.url, title: result.title, text: result.text, note, agentId }); // agentId: the Bot whose Library gets it (the panel's Save to Library); the server falls back to the capture target
 }
 
 async function activeTab() {
@@ -44,7 +44,7 @@ api.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     const c = controlMessage(msg, sender);
     if (c) return c;
-    if (msg.type === 'send') return sendTab(await activeTab(), msg.mode, msg.note);
+    if (msg.type === 'send') return sendTab(await activeTab(), msg.mode, msg.note, msg.agentId);
     // Empty body: valid token -> 400, bad token -> 401.
     if (msg.type === 'test') return post({ __test: true, kind: 'bad' });
     throw new Error('unknown message');

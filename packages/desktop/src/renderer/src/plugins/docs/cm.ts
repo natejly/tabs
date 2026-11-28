@@ -18,14 +18,14 @@ export const theme = EditorView.theme({
   '.cm-scroller': { overflow: 'auto', lineHeight: '1.55' },
   ...findTheme(),
 })
-/** A live-preview block: reads like the page around it, no frame. */
+/** A live-preview block: reads like the page around it (same font and size), no frame. */
 export const blockTheme = EditorView.theme({
   '&': { color: 'var(--text)', backgroundColor: 'transparent', fontSize: 'inherit' },
-  '.cm-content': { fontFamily: 'var(--mono)', fontSize: '0.92em', padding: '2px 0', caretColor: 'var(--accent)' },
+  '.cm-content': { fontFamily: 'inherit', fontSize: 'inherit', padding: '2px 0', caretColor: 'var(--accent)' }, // the page's own type, not a monospace source block
   '.cm-line': { padding: '0' },
   '&.cm-focused': { outline: 'none' },
   '.cm-selectionBackground, &.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--accent-soft)' },
-  '.cm-scroller': { overflow: 'visible', lineHeight: '1.55' },
+  '.cm-scroller': { overflow: 'visible', lineHeight: '1.55', fontFamily: 'inherit' }, // CodeMirror's base theme sets monospace on the scroller, which .cm-content's inherit would otherwise pick up
   ...findTheme(),
 })
 function findTheme() {

@@ -4,12 +4,17 @@ export interface Pane { size: number; set(n: number): void; min: number; max: nu
 
 /** Sizes in (min, at) snap down to min, so a pane is either collapsed or at least `at` wide. */
 export const snapSize = (n: number, min: number, at: number) => (n < at ? min : n)
+/** A persisted pane size is usable only when it is finite and above the caller's floor. */
+export const savedSize = (raw: string | null, fallback: number, min: number) => {
+  const n = Number(raw)
+  return Number.isFinite(n) && n >= min ? n : fallback
+}
 
 /** A pane size persisted in localStorage (try/catch) and re-clamped when the window resizes. `max` may depend on the window. */
 export function usePane(key: string, def: number, min: number, max: () => number, snapAt = 0): Pane {
   const clamp = useCallback((n: number) => snapSize(Math.round(Math.min(Math.max(min, max()), Math.max(min, n))), min, snapAt), [min, max, snapAt])
   const [size, setSize] = useState(() => {
-    try { const n = Number(localStorage.getItem(key)); return n ? clamp(n) : clamp(def) } catch { return clamp(def) }
+    try { return clamp(savedSize(localStorage.getItem(key), def, min)) } catch { return clamp(def) }
   })
   const [, tick] = useState(0)
   useEffect(() => { try { localStorage.setItem(key, String(size)) } catch { /* private mode etc. */ } }, [key, size])

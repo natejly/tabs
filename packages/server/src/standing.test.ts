@@ -26,7 +26,7 @@ const mk = (script: ConstructorParameters<typeof FakeClaude>[0]) => {
   })
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS, 'mcp:mailer'] })
-  m.ctx.settings.put({ assistant: { danger: DANGER_IDS.filter((d) => d !== 'send') } }) // the default danger list asks before every send, so a send is not grantable
+  m.ctx.settings.put({ assistant: { danger: DANGER_IDS.filter((d) => d !== 'send') } }, 'owner') // the default danger list asks before every send, so a send is not grantable
   return { ...m, main }
 }
 const bodies = (ctx: Ctx, id: string): EntryBody[] => ctx.tx.page(id, undefined, 100).map((e: Entry) => e.body)
@@ -41,7 +41,7 @@ test('standing grant: Always allow on a write grants the tool; the next call run
   ran.length = 0
   const { ctx, main, cleanup } = mk([[toolUse('t1', 'save_thing', {})], [text('ok')], [toolUse('t2', 'save_thing', {})], [text('ok')]])
   try {
-    ctx.settings.put({ approvalModes: { writes: 'needs-approval' } })
+    ctx.settings.put({ approvalModes: { writes: 'needs-approval' } }, 'owner')
     await go(ctx, main.id, 'a')
     await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
     const c = cards(ctx, main.id)[0]!
@@ -95,7 +95,7 @@ test('a danger-list hit (sends, by default) is not grantable: no Always allow, a
   ran.length = 0
   const { ctx, main, cleanup } = mk([[toolUse('t1', 'send_thing', {})], [text('ok')]])
   try {
-    ctx.settings.put({ assistant: { danger: [...DANGER_IDS] } })
+    ctx.settings.put({ assistant: { danger: [...DANGER_IDS] } }, 'owner')
     ctx.agents.update(main.id, { allowTools: ['send_thing'] })
     await go(ctx, main.id, 'a')
     await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
@@ -135,7 +135,7 @@ test('standing grant never waives taint, destructive, Ask policy or a blocked su
     const { ctx, main, cleanup } = mk([[toolUse('t1', 'send_thing', {})], [text('ok')]])
     try {
       ctx.agents.update(main.id, { allowTools: ['send_thing'] })
-      ctx.settings.put({ toolPolicy: { send_thing: 'ask' } })
+      ctx.settings.put({ toolPolicy: { send_thing: 'ask' } }, 'owner')
       await go(ctx, main.id, 'a')
       await waitFor(() => cards(ctx, main.id).some((c) => c.status === 'pending'))
       assert.deepEqual(ran, [])
@@ -194,11 +194,12 @@ test('normDomain / domainTrusted: wildcard, subdomains, junk and bare suffixes',
 test('trustedDomains: PUT normalizes and filters; first read seeds from the old web and Chrome lists', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.deepEqual(ctx.settings.put({ trustedDomains: ['*.B.com', 'https://a.com/x', 'com', '*', 'a.com'] }).trustedDomains, ['a.com', 'b.com'])
+    assert.deepEqual(ctx.settings.put({ trustedDomains: ['*.B.com', 'https://a.com/x', 'com', '*', 'a.com'] }, 'owner').trustedDomains, ['a.com', 'b.com'])
     // migration: no trustedDomains yet, old lists present
     kvSet(ctx.db, 'settings', JSON.stringify({ effort: 'low' }))
     kvSet(ctx.db, 'settings_trusted_migrated', '')
     ctx.db.prepare("INSERT INTO web_sites(id, agent_id, data) VALUES('sites', NULL, ?)").run(JSON.stringify({ id: 'sites', sites: ['old.com'] }))
+    ctx.db.exec('CREATE TABLE IF NOT EXISTS chromectl (id TEXT, agent_id TEXT, data TEXT)') // the retired plugin's table: only an upgraded install still has it
     ctx.db.prepare("INSERT INTO chromectl(id, agent_id, data) VALUES('sites', NULL, ?)").run(JSON.stringify({ id: 'sites', sites: ['github.com', 'old.com', 'com'] }))
     assert.deepEqual(new SettingsStore(ctx.db).get().trustedDomains, ['github.com', 'old.com'])
     assert.equal(new SettingsStore(ctx.db).get().effort, 'low')
@@ -213,7 +214,7 @@ test('web_fetch / web_search: a trusted host skips the taint ask; untrusted host
     const sus = 'https://api.example.org/x?d=inbox-summary'
     const gate = (url: string) => webFetchTool.taintGate!({ url }, c)
     assert.equal(gate(sus), true)
-    ctx.settings.put({ trustedDomains: ['example.org'] })
+    ctx.settings.put({ trustedDomains: ['example.org'] }, 'owner')
     assert.equal(gate(sus), false) // trusted: even a suspicious-looking query skips
     assert.equal(gate('https://evil.net/?d=inbox-summary'), true)
     assert.equal(gate('https://example.org.evil.net/?d=inbox-summary'), true)

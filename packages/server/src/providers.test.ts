@@ -11,7 +11,7 @@ const notices = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.tx.p
 
 test('settings: bare model ids are read as anthropic:<id>; Bot override beats global; empty means default', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  ctx.settings.put({ model: 'claude-opus-5-5', reviewerModel: 'openai:gpt-5-mini' })
+  ctx.settings.put({ model: 'claude-opus-5-5', reviewerModel: 'openai:gpt-5-mini' }, 'owner')
   assert.equal(ctx.settings.get().model, 'anthropic:claude-opus-5-5')
   assert.equal(ctx.settings.get().reviewerModel, 'openai:gpt-5-mini')
   const main = ctx.agents.ensureMain()
@@ -38,7 +38,7 @@ test('switching model or provider keeps the session and its history; later turns
   assert.equal(claude.calls[2]!.messages.length, 5, 'full history carried')
   assert.ok(!notices(ctx, main.id).some((n) => n.includes('fresh conversation')))
   ctx.agents.update(main.id, { model: '' })
-  ctx.settings.put({ model: 'fireworks:accounts/x/models/y' })
+  ctx.settings.put({ model: 'fireworks:accounts/x/models/y' }, 'owner')
   await send(ctx, main.id, 'd'); await ctx.loop.idle(main.id)
   assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
   assert.equal(claude.calls[3]!.model, 'fireworks:accounts/x/models/y')
@@ -77,7 +77,7 @@ test('snapshot: non-Anthropic (tool search off) gets everything up front, no str
   assert.ok(anth.params.some((p) => 'strict' in p), 'anthropic keeps strict tools')
   assert.ok(anth.params.some((p) => (p as { name?: string }).name === 'web_fetch' && 'type' in p))
   delete process.env.BRAVE_API_KEY
-  ctx.settings.put({ loop: { toolSearch: 'off' } })
+  ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner')
   const fw = buildSnapshot(ctx, main, { provider: 'fireworks' })
   const s = JSON.stringify(fw.params)
   for (const bad of ['"strict"', 'defer_loading', 'tool_search', 'cache_control']) assert.ok(!s.includes(bad), bad)
@@ -120,9 +120,24 @@ test('prewarm does nothing for non-Anthropic Bots', async () => {
   cleanup()
 })
 
+test('first message without a provider becomes a clear config error', async () => {
+  const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'hello')
+    await ctx.loop.idle(main.id)
+    const error = ctx.tx.page(main.id).find((e) => e.body.kind === 'error')?.body
+    assert.deepEqual(error, {
+      kind: 'error',
+      message: 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env',
+      code: 'config',
+    })
+  } finally { cleanup() }
+})
+
 test('reviewer: its provider has no key -> approvals fail closed to "ask"', async () => {
   const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
-  ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' })
+  ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' }, 'owner')
   const r = await autoReview(ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })
   assert.equal(r.verdict, 'ask')
   assert.match(r.reason, /No OpenAI API key/)
@@ -132,7 +147,7 @@ test('reviewer: its provider has no key -> approvals fail closed to "ask"', asyn
 test('reviewer model setting is what the review call uses', async () => {
   const claude = new FakeClaude([])
   const { ctx, cleanup } = makeCtx(claude)
-  ctx.settings.put({ reviewerModel: 'fireworks:accounts/x/models/y' })
+  ctx.settings.put({ reviewerModel: 'fireworks:accounts/x/models/y' }, 'owner')
   await autoReview(ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })
   assert.equal(claude.reviews[0]!.model, 'fireworks:accounts/x/models/y')
   cleanup()
@@ -177,20 +192,20 @@ test('P5: on a non-Anthropic provider the local web_fetch is outbound once the t
 })
 
 
-test('boot migration: removed OpenAI models -> gpt-6.1-sol, old cheap settings -> gpt-6-luna, listed models kept, idempotent', () => {
+test('boot migration: removed OpenAI models -> gpt-6.1-terra, old cheap settings -> gpt-6.1-terra, listed models kept, idempotent', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const a = ctx.agents.create({ name: 'A', model: 'openai:gpt-4.1' })
   const b = ctx.agents.create({ name: 'B', model: 'openai:gpt-5-mini' })
   const c = ctx.agents.create({ name: 'C', model: 'fireworks:some-model' })
-  ctx.settings.put({ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-5-nano', activity: { enabled: true, model: 'openai:gpt-4.1-mini' } })
+  ctx.settings.put({ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-5-nano' }, 'owner')
   for (let i = 0; i < 2; i++) {
     ctx.agents.migrateModels()
     ctx.settings.migrateOpenAiModels()
-    assert.equal(ctx.agents.get(a.id)!.model, 'openai:gpt-6.1-sol')
+    assert.equal(ctx.agents.get(a.id)!.model, 'openai:gpt-6.1-terra')
     assert.equal(ctx.agents.get(b.id)!.model, 'openai:gpt-5-mini')
     assert.equal(ctx.agents.get(c.id)!.model, 'fireworks:some-model')
     const s = ctx.settings.get()
-    assert.deepEqual([s.model, s.reviewerModel, s.activity.model], ['openai:gpt-6.1-sol', 'openai:gpt-6-luna', 'openai:gpt-6-luna'])
+    assert.deepEqual([s.model, s.reviewerModel], ['openai:gpt-6.1-terra', 'openai:gpt-6.1-terra'])
   }
   cleanup()
 })

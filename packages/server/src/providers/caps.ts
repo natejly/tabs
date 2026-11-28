@@ -31,7 +31,7 @@ export interface ModelCaps {
 
 export const DEFAULT_WINDOW = 200_000
 /** Context window by model family on the full `provider:id`; first match wins. */
-const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
+const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^anthropic:claude-(?:(?:fable|mythos)-5|opus-(?:4-[6-9]|[5-9])|sonnet-(?:4-[6-9]|[5-9])|haiku-5-5)/, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 /** Custom endpoints serve anything, so the name guess is wider; the owner can correct it per model. */
 const CUSTOM_VISION = /vl|vision|llava|maverick|scout|gemma-3|gpt-4o|gpt-4\.1|gpt-5|gpt-6|claude|gemini|pixtral|llama-?4|omni/i
@@ -44,6 +44,8 @@ function base(provider: AnyProviderId, id: string): Base {
   switch (provider) {
     case 'anthropic': return { vision: true, documents: true, tools: true, parallelTools: true, reasoning: true, promptCache: true, contextEditing: true, cacheBreakpoints: true, toolSearch: true }
     case 'claude-cli': return { vision: true, documents: false, tools: true, parallelTools: true, reasoning: true, promptCache: true, ...WIRE_OFF }
+    // Text only: images and files are not forwarded through `opencode serve`'s prompt. Prices and windows come from the CLI's own model list.
+    case 'opencode': return { vision: false, documents: false, tools: true, parallelTools: true, reasoning: false, promptCache: false, ...WIRE_OFF }
     case 'openai': return { vision: true, documents: false, tools: true, parallelTools: true, reasoning: REASONING.test(id), promptCache: true, ...WIRE_OFF }
     case 'fireworks': return { vision: VISION.test(id), documents: false, tools: true, parallelTools: true, reasoning: true, promptCache: false, ...WIRE_OFF }
     case 'local': return { vision: VISION.test(id), documents: false, tools: true, parallelTools: false, reasoning: false, promptCache: false, ...WIRE_OFF }

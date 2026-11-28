@@ -22,7 +22,7 @@ const BY_EXT: Record<string, Detected> = {
 export const byExt = (name: string): Detected | undefined => BY_EXT[extOf(name)]
 export const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
 /** Source and config files a Bot may keep next to its notes; stored as plain text. */
-export const CODE_EXT = new Set(['py', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'sh', 'bash', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'h', 'cpp', 'rb', 'php', 'sql', 'html', 'css', 'yaml', 'yml', 'toml', 'xml'])
+export const CODE_EXT = new Set(['py', 'ts', 'tsx', 'js', 'jsx', 'mjs', 'sh', 'bash', 'go', 'rs', 'java', 'kt', 'swift', 'c', 'h', 'cpp', 'rb', 'php', 'sql', 'html', 'css', 'yaml', 'yml', 'toml', 'xml', 'tsv', 'ini', 'log', 'cc', 'hpp'])
 /** md/txt/csv/json (the kinds a text body can hold), else undefined. */
 export const textKindOf = (name: string): 'md' | 'txt' | 'csv' | 'json' | undefined => {
   const d = BY_EXT[extOf(name)]

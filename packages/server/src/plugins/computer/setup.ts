@@ -43,7 +43,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
   return (running ??= (async () => {
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
-    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }) // kernel write; only reached from the owner-only /api/setup/box routes (and boot)
+    if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }, 'owner') // kernel write; only reached from the owner-only /api/setup/box routes (and boot)
     const id = ctx.slots.chosen('sandbox')
     const r = rs.find((x) => x.id === id)
     if (!r?.installed) return

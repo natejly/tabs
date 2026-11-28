@@ -11,12 +11,12 @@ test('groupApps splits by kind and keeps order', () => {
   assert.deepEqual([g.accounts, g.mcp, g.builtin].map((l) => l.map((r) => r.id)), [['b', 'e'], ['a', 'd'], ['c']])
 })
 
-test('pillOf: no pill when ready, Connect, Error, Review changes, Off', () => {
-  assert.equal(pillOf(row({})).label, '')
+test('pillOf: On when ready, Needs setup, Error, Review changes, Off', () => {
+  assert.equal(pillOf(row({})).label, 'On')
   assert.equal(pillOf(row({ usedBy: [] })).label, 'Off')
   assert.equal(pillOf(row({ enabledGlobally: false })).label, 'Off')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Connect')
-  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Connect')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'account' })).label, 'Needs setup')
+  assert.equal(pillOf(row({ state: 'needs_connection', kind: 'builtin' })).label, 'Needs setup')
   assert.equal(pillOf(row({ state: 'error' })).tone, 'bad')
   assert.equal(pillOf(row({ state: 'needs_review', kind: 'mcp' })).label, 'Review changes')
 })
@@ -42,7 +42,7 @@ test('outboxLabel counts down while held', () => {
 test('suggestionText is the expandable full text', () => {
   assert.equal(suggestionText({ kind: 'skill', name: 'n', description: 'd', body: 'BODY' }), 'BODY')
   assert.equal(suggestionText({ kind: 'agent', name: 'n', instructions: 'I' }), 'I')
-  assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '0 9 * * *' }), /P[\s\S]*0 9/)
+  assert.match(suggestionText({ kind: 'routine', name: 'n', prompt: 'P', cron: '0 9 * * *' }), /P[\s\S]*Daily at 9:00 AM/)
   assert.equal(suggestionText({ kind: 'integration', pluginId: 'g' }), '')
 })
 
@@ -67,22 +67,23 @@ test('runOAuth does not finish when sign-in fails', async () => {
 })
 
 test('defaultBadge: exact copy, none for always-on rows or when the server did not say', () => {
-  assert.equal(defaultBadge(row({ defaultOn: true })), 'Default on')
-  assert.equal(defaultBadge(row({ defaultOn: false })), 'Off by default')
+  assert.equal(defaultBadge(row({ defaultOn: true })), 'On for new Bots')
+  assert.equal(defaultBadge(row({ defaultOn: false })), 'Off for new Bots')
   assert.equal(defaultBadge(row({})), null)
   assert.equal(defaultBadge(row({ alwaysOn: true, defaultOn: true })), null)
   assert.equal(defaultBadge(row({ alwaysOn: true, partOfCore: true })), null)
 })
 
 test('pluginCards: folded plugins have no card; a search that matches one shows Core; groupPage and the More menu still carry Memory', () => {
-  const core = row({ id: 'core', name: 'Core', alwaysOn: true, includes: [{ id: 'memory', name: 'Memory', description: 'm', state: 'ready' }, { id: 'web', name: 'Web', description: 'w', state: 'ready' }] })
-  const rows = [core, row({ id: 'memory', name: 'Memory', alwaysOn: true, partOfCore: true }), row({ id: 'web', name: 'Web', alwaysOn: true, partOfCore: true }), row({ id: 'mac', name: 'Your computer', defaultOn: true })]
+  const core = row({ id: 'core', name: 'Core', alwaysOn: true, includes: [{ id: 'memory', name: 'Memory', description: 'm', state: 'ready', section: 'Basics' }, { id: 'web', name: 'Web', description: 'w', state: 'ready', section: 'Basics' }] })
+  const rows = [core, row({ id: 'memory', name: 'Memory', alwaysOn: true, partOfCore: true }), row({ id: 'web', name: 'Web', alwaysOn: true, partOfCore: true }), row({ id: 'mac', name: 'Your computer', defaultOn: true, coreSection: 'Computers' }), row({ id: 'google', name: 'Google', defaultOn: true })]
   const ids = (l: AppRow[]) => l.map((r) => r.id)
   const g = groupPage(rows, '').plugins
-  assert.deepEqual(ids(pluginCards(rows, g, '')), ['core', 'mac'])
+  assert.deepEqual(ids(pluginCards(rows, g, '')), ['core', 'google']) // mac is a Core section member: no card of its own
   const q = groupPage(rows, 'web').plugins // the folded Web row matches; Core itself does not
   assert.deepEqual(ids(pluginCards(rows, q, 'web')), ['core'])
   assert.deepEqual(ids(pluginCards(rows, groupPage(rows, 'zzz').plugins, 'zzz')), [])
-  assert.deepEqual(ids(g), ['core', 'memory', 'web', 'mac']) // groupPage itself is unchanged
+  assert.deepEqual(ids(pluginCards(rows, groupPage(rows, 'computer').plugins, 'computer')), ['core'])
+  assert.deepEqual(ids(g), ['core', 'memory', 'web', 'mac', 'google']) // groupPage itself is unchanged
   assert.ok(moreEntries(rows).some((e) => e.id === 'memory')) // the More menu still lists Memory
 })

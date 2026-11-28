@@ -2,10 +2,10 @@ import type { Task } from '@boathouse/protocol'
 import { presenceLine } from './visibility'
 
 /** The shimmer line for work still running after the main turn ended: newest child's status, "· +N more" when several run.
- *  Null when nothing is running. Tasks from another chat of the same Bot are skipped. */
+ *  Coding sessions (kind 'cli') are delegated, not the Bot working. Null when nothing is running. Tasks from another chat of the same Bot are skipped. */
 export function childStatus(tasks: Task[], agentId: string, sessionId?: string): string | null {
   const run = tasks
-    .filter((t) => t.agentId === agentId && t.status === 'running' && !(sessionId && t.sessionId && t.sessionId !== sessionId))
+    .filter((t) => t.agentId === agentId && t.status === 'running' && t.kind !== 'cli' && !(sessionId && t.sessionId && t.sessionId !== sessionId))
     .sort((a, b) => b.startedAt - a.startedAt)
   if (run.length === 0) return null
   const t = run[0]

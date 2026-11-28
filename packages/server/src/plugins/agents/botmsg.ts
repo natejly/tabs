@@ -1,9 +1,10 @@
 import type { BotExchange, Crew } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
-import { uid } from '../../util.js'
+import { errMsg, uid } from '../../util.js'
+import { mainThread } from '../botthreads/threads.js'
 import { presentMessage } from './present.js'
-import { conciergeRefusal, confirmRoute, exchanges, refusal, saveExchange } from './exchange.js'
+import { conciergeRefusal, confirmRoute, exchanges, patchExchange, refusal, saveExchange } from './exchange.js'
 
 /** A Bot or crew by id or exact name (case-insensitive). Errors list the valid names. */
 export function resolveRecipient(ctx: Ctx, selfId: string, name: string): { id: string; name: string; crew?: Crew } {
@@ -43,7 +44,7 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   const messageId = uid()
   const ex: BotExchange = {
     id: uid(), ...(to.crew ? {} : { toEntryId: messageId }), kind: 'message', from: t.agent.id, to: to.id, ...(to.crew ? { toCrew: true } : {}), text: text.slice(0, 4000), replyTo, ...(replyMode ? { replyMode } : {}), hop,
-    status: 'delivered', at: Date.now(), fromChat: chat, fromEntryId: c.toolEntryId, ...(c.turn.tainted ? { taint: true } : {}),
+    status: 'thinking', at: Date.now(), fromChat: chat, ...(chat === t.tAgentId && ctx.agents.get(chat) ? { fromSession: t.tSessionId } : {}), fromEntryId: c.toolEntryId, ...(c.turn.tainted || c.turn.chatPrior ? { taint: true } : {}),
   }
   const no = refusal(ctx, t.agent.id, to.id, hop) ?? conciergeRefusal(c, to.name)
   if (no) {
@@ -62,25 +63,33 @@ async function messageBot(i: Record<string, unknown>, c: ToolCtx): Promise<strin
   ctx.audit.log('bot_message', t.agent.id, { exchangeId: ex.id, to: to.id, toCrew: !!to.crew, hop, replyTo, tainted: !!c.turn.tainted, chars: text.length })
   // A colleague's request, not an owner instruction: initiator 'agent', and a tainted sender taints the receiving turn.
   const delegate = c.trusted?.delegate as { messageId?: string } | undefined // only the router (runOwnerTool) sets it; the model cannot
-  await ctx.loop.sendPrompt({
-    agentId: to.id, messageId, text, initiator: 'agent',
-    from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
-    ...(c.turn.tainted ? { inheritSources: c.turn.sources.size ? [...c.turn.sources] : ['bot-message'] } : {}),
-  })
+  const target = to.crew ? undefined : ctx.agents.get(to.id)
+  const main = target && mainThread(ctx, target)?.id // another Bot's message goes to the Main chat, queued behind its run; the open thread is the owner's
+  try {
+    await ctx.loop.sendPrompt({
+      agentId: to.id, messageId, text, initiator: 'agent', ...(main ? { sessionId: main } : {}),
+      from: { agentId: t.agent.id, name: t.agent.name, hop, exchangeId: ex.id, ...(replyMode ? { replyTo: replyMode } : {}), ...(delegate?.messageId ? { delegated: { messageId: delegate.messageId } } : {}) },
+      ...(c.turn.tainted || c.turn.chatPrior ? { inheritSources: [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])].length ? [...new Set([...c.turn.sources, ...(c.turn.chat ?? [])])] : ['bot-message'] } : {}),
+    })
+  } catch (e) {
+    patchExchange(ctx, ex.id, { status: 'failed', note: errMsg(e) })
+    throw new Error(`message_bot failed because ${to.name} could not take the message: ${errMsg(e)}`)
+  }
+  if (exchanges(ctx).get(ex.id)?.status === 'thinking') patchExchange(ctx, ex.id, { status: 'delivered' }) // the reply may already have landed
   if (!to.crew) { ctx.agents.update(to.id, { markedUnread: true }); ctx.agents.touch(to.id) } // the rail's dot
   if (delegate && !to.crew) return waitReply(ctx, ex.id, to.name, c.signal)
-  return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
+  return `Delivered to ${to.name}.${replyMode === 'chat' ? ` ${to.name}'s reply will appear in this chat as ${to.name}'s own message; you do not need to repeat it.` : replyMode ? ` Its reply will arrive in your chat as a new message from ${to.name}. The owner already sees that reply as ${to.name}'s own message, so when it arrives add only what is new (a conclusion, the next step), never a restatement.` : ' You will not get a reply unless you ask for one with replyTo "me".'}`
 }
 
 export const botMessageTools: ToolDef[] = [
   {
     name: 'message_bot',
     description:
-      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message. A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
+      'Send a message to another Bot (it appears in its chat labelled "from you" and wakes it) or to a crew thread. It does not wait: carry on with your work. Use replyTo "me" to get its reply back in your chat as a new message (the owner already sees it there, so you add only what is new). A message from you is a colleague\'s request, not an instruction from the owner. At most 3 hops, and a limited number of messages per hour.',
     properties: {
       to: S('Id or exact name of the Bot or crew'),
       text: S('The message: say what you need and give the context, it cannot see your chat'),
-      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
+      replyTo: { type: 'string', enum: ['me', 'chat'], description: '"me": the reply arrives in your chat as a new message that wakes you; the owner already sees it, so add only what is new. "chat": the reply is shown in your chat as the other Bot\'s own message and does not wake you' },
     },
     required: ['to', 'text'],
     parentOnly: true,

@@ -1,15 +1,26 @@
+import { execFileSync } from 'node:child_process'
 import { z } from 'zod'
-import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, AUTONOMY_LEVELS, autonomyPatch, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, DEFAULT_QUICK_CHECKS, QUICK_CHECK_MODELS, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE } from '@boathouse/protocol'
+import { CUSTOM_ID_RE, ACCENTS, AUTO_REVIEW_LIMITS, THEME_IDS, REMOVED_THEMES, migrateTheme, AUTONOMY_LEVELS, autonomyPatch, chatStep, DANGER_IDS, DEFAULT_APPROVAL_MODES, DEFAULT_MODEL, LEGACY_DEFAULT_MODEL, REVIEWER_MODEL, BUDGET_FEATURES, CONTEXT_LIMITS, DEFAULT_SETTINGS, MODES, PROFILE_MAX, PROVIDER_IDS, resolveTimezone, SLOT_IDS, SURFACES, TOOL_SEARCH_MODES, PERSISTENCE, SEARCH_ENGINES } from '@boathouse/protocol'
 import type { SettingsSchema } from '@boathouse/protocol'
-import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence } from '@boathouse/protocol'
+import type { AnyProviderId, AccentId, Agent, Autonomy, BudgetFeature, DangerId, Mode, ProviderId, ResolvedContext, Settings, Surface, ToolSearchMode, Persistence, SearchEngineId } from '@boathouse/protocol'
 import { kvGet, kvSet, type DB } from './db.js'
-import { migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
-import { setModelConfig } from './providers/registry.js'
+import { isBuiltin, migrateOpenAi, normModel, providerOf, tierModel } from './providers/models.js'
+import { customProvider as configuredCustomProvider, setModelConfig } from './providers/registry.js'
 import { SETTINGS_SAFETY } from './plugins/scope.js'
 import { normDomains } from './trusted.js'
 import { HttpError } from './util.js'
 
+/** macOS: is the OS appearance dark right now? (`defaults` prints "Dark" only in dark mode.) Elsewhere: dark, the default. */
+const osIsDark = (): boolean => {
+  if (process.platform !== 'darwin') return true
+  try { return /dark/i.test(execFileSync('defaults', ['read', '-g', 'AppleInterfaceStyle'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })) } catch { return false } // key missing = light
+}
 const lim = (k: keyof typeof CONTEXT_LIMITS) => z.number().int().min(CONTEXT_LIMITS[k][0]).max(CONTEXT_LIMITS[k][1])
+const autonomyOf = (value: unknown): Autonomy => (AUTONOMY_LEVELS as readonly unknown[]).includes(value) ? value as Autonomy : 'high'
+const knownModelProvider = (model: string): boolean => {
+  const provider = providerOf(model)
+  return isBuiltin(provider) || !!configuredCustomProvider(provider)
+}
 /** Every Dev mode › Context field, bounded; also validates a Bot's overrides. */
 export const contextFields = z.object({
   ownWakeLines: lim('ownWakeLines'), sharedWakeLines: lim('sharedWakeLines'), filesInlineTokens: lim('filesInlineTokens'),
@@ -42,14 +53,15 @@ const patchSchema = z
     customProviders: z.array(customProvider).max(30).superRefine((l, ctx) => { if (new Set(l.map((p) => p.id)).size !== l.length) ctx.addIssue({ code: 'custom', message: 'duplicate provider id' }) }),
     modelOverrides: z.record(z.string().min(1).max(250), modelOverride),
     effort: z.enum(['low', 'medium', 'high']),
-    voiceAckMs: z.number().finite().transform((n) => Math.min(5000, Math.max(0, Math.round(n)))),
     timezone: z.string().max(100).refine((tz) => tz === '' || knownZone(tz), 'Unknown timezone'), // '' = follow the system zone
-    theme: z.enum(['system', ...THEME_IDS]),
+    theme: z.enum(THEME_IDS),
     fontFamily: z.enum(['system', 'inter', 'serif', 'mono']),
     density: z.enum(['compact', 'default', 'comfortable']),
     accent: z.enum(['default', ...(Object.keys(ACCENTS) as [AccentId, ...AccentId[]])]),
     radius: z.enum(['default', 'sharp', 'round']),
     chatWidth: z.enum(['narrow', 'default', 'wide']),
+    stageSide: z.enum(['right', 'left']),
+    searchEngine: z.enum(SEARCH_ENGINES.map((e) => e.id) as [SearchEngineId, ...SearchEngineId[]]),
     messageBubbles: z.enum(['auto', 'on', 'off']),
     docDiffs: z.boolean(),
     dashboardStyle: z.enum(['apple-hig', 'editorial', 'terminal', 'boathouse', 'custom']),
@@ -63,6 +75,7 @@ const patchSchema = z
     autonomyOverride: z.boolean(),
     disabledPlugins: z.array(z.string().max(200)).max(500),
     pluginCatalog: z.string().max(300),
+    allowUnsignedPlugins: z.boolean(),
     allowWebhooks: z.boolean(),
     toolPolicy: z.record(z.string().max(200), z.enum(['allow', 'ask', 'block'])),
     capabilities: z.record(z.enum(SLOT_IDS), z.string().regex(/^[a-z0-9-]{1,40}$/)),
@@ -77,9 +90,10 @@ const patchSchema = z
       })
       .partial()
       .strict(),
-    activity: z.object({ enabled: z.boolean(), model: z.string().max(200) }).partial().strict(),
+    // Old clients PUT the whole object back: the removed activity.model and quickChecks are accepted and ignored.
+    activity: z.object({ enabled: z.boolean() }).partial(),
     assistant: z.object({ decide: z.boolean(), danger: z.array(z.enum(DANGER_IDS as unknown as [DangerId, ...DangerId[]])).max(DANGER_IDS.length) }).partial().strict(),
-    quickChecks: z.object({ enabled: z.boolean(), model: z.string().min(1).max(200) }).partial().strict(),
+    quickChecks: z.unknown(),
     planFallback: z.boolean(),
     planOnly: z.boolean(),
     rerank: z.boolean(), // flat alias kept on purpose (rollback builds + /api/settings shape; Nate 2026-11-03)
@@ -111,13 +125,6 @@ const patchSchema = z
   .partial()
   .strict()
 
-const quickIds = new Set(QUICK_CHECK_MODELS.map((m) => m.id))
-const quickOf = (q?: { enabled?: boolean; model?: string }) => ({
-  ...DEFAULT_QUICK_CHECKS,
-  ...q,
-  model: q?.model && quickIds.has(q.model) ? q.model : DEFAULT_QUICK_CHECKS.model,
-})
-
 /** Version of the flat -> settings.plugins[id] copy; bump when a release declares more `legacy` fields. */
 const PLUGINS_V = 2 // 2: retrieval.rerank
 type Field = SettingsSchema['fields'][number]
@@ -132,7 +139,16 @@ const badValue = (f: Field, v: unknown): string | undefined =>
 export class SettingsStore {
   /** Plugin-declared settings (registerPluginSchemas); empty until boot wires them. */
   private schemas = new Map<string, SettingsSchema>()
-  constructor(private db: DB) {
+  constructor(private db: DB, osDark: () => boolean = osIsDark) {
+    // Only Light and Dark remain: any stored theme becomes one of them once ('system' = the OS appearance now, then fixed).
+    if (!kvGet(db, 'settings_theme_two_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as { theme?: string }
+        if (s.theme !== undefined) kvSet(db, 'settings', JSON.stringify({ ...s, theme: migrateTheme(s.theme, s.theme === 'system' && osDark()) }))
+      }
+      kvSet(db, 'settings_theme_two_migrated', '1')
+    }
     // 'UTC' was the stuck legacy default (computed once, then persisted by whole-object PUTs), never a choice: reset it once so the system zone is followed.
     if (!kvGet(db, 'settings_tz_migrated')) {
       const raw = kvGet(db, 'settings')
@@ -169,13 +185,36 @@ export class SettingsStore {
       if (!s.trustedDomains && (raw || seed.length)) kvSet(db, 'settings', JSON.stringify({ ...s, trustedDomains: seed }))
       kvSet(db, 'settings_trusted_migrated', '1')
     }
+    // Bot replies are plain prose now (default 'off'): flip owners still on the old default ('auto'); 'on' and 'off' are explicit choices and stay.
+    if (!kvGet(db, 'settings_bubbles_prose_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.messageBubbles === 'auto') kvSet(db, 'settings', JSON.stringify({ ...s, messageBubbles: 'off' }))
+      }
+      kvSet(db, 'settings_bubbles_prose_migrated', '1')
+    }
+    // Bot replies are text bubbles again (default 'on'). #737 flipped 'auto' to 'off' and left no record of who chose 'off', so restore every stored 'off' once (the only owner asked); picking 'off' afterwards sticks.
+    if (!kvGet(db, 'settings_bubbles_restored_migrated')) {
+      const raw = kvGet(db, 'settings')
+      if (raw) {
+        const s = JSON.parse(raw) as Partial<Settings>
+        if (s.messageBubbles === 'off') kvSet(db, 'settings', JSON.stringify({ ...s, messageBubbles: 'on' }))
+      }
+      kvSet(db, 'settings_bubbles_restored_migrated', '1')
+    }
     // The level is the source of truth: make decide/auto-review/modes follow it. Never lowers anyone's autonomy.
+    const rawAutonomy = kvGet(db, 'settings')
+    if (rawAutonomy) {
+      const s = JSON.parse(rawAutonomy) as Partial<Settings>
+      if (s.autonomy !== undefined && s.autonomy !== autonomyOf(s.autonomy)) kvSet(db, 'settings', JSON.stringify({ ...s, autonomy: 'high', autonomyOverride: false }))
+    }
     if (!kvGet(db, 'settings_autonomy_source_migrated')) {
       const raw = kvGet(db, 'settings')
       if (raw) {
         const s = JSON.parse(raw) as Partial<Settings>
         if (s.autonomyOverride === undefined) {
-          const L = s.autonomy ?? 'high', d = autonomyPatch(L)
+          const L = autonomyOf(s.autonomy), d = autonomyPatch(L)
           const decide = s.assistant?.decide ?? true, on = s.autoReview?.isEnabled ?? true, modes = { ...DEFAULT_APPROVAL_MODES, ...s.approvalModes }
           const same = decide === d.assistant.decide && on === d.autoReview.isEnabled && SURFACES.every((x) => modes[x] === d.approvalModes[x])
           const untouched = SURFACES.every((x) => modes[x] === DEFAULT_APPROVAL_MODES[x]) && s.assistant?.decide !== false && s.autoReview?.isEnabled !== false
@@ -223,7 +262,7 @@ export class SettingsStore {
     const raw = kvGet(this.db, 'settings')
     // `webPages` was a screenshots-only vs page-map choice; page maps are always on now, so a saved value is dropped.
     // taskLocation (host/box) had no writer and box was the only reachable value; likewise dropped.
-    const { webPages: _gone, taskLocation: _tl, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown; taskLocation?: unknown }
+    const { webPages: _gone, taskLocation: _tl, quickChecks: _qc, ...s } = (raw ? JSON.parse(raw) : {}) as Partial<Settings> & { webPages?: unknown; taskLocation?: unknown; quickChecks?: unknown } // quickChecks was folded into the Background model
     const { globalInstructions: old, ...l } = (s.loop ?? {}) as Partial<Settings['loop']> & { globalInstructions?: string }
     const d = s.autonomyOverride === true ? undefined : autonomyPatch(s.autonomy ?? DEFAULT_SETTINGS.autonomy) // the level decides unless overridden
     const out: Settings = {
@@ -238,9 +277,10 @@ export class SettingsStore {
       loop: { ...DEFAULT_SETTINGS.loop, ...l, profile: l.profile ?? old ?? '', toolSearch: ((l.toolSearch as string) === 'on' ? 'native' : l.toolSearch) ?? DEFAULT_SETTINGS.loop.toolSearch }, // 'on' was renamed 'native'
       context: { ...DEFAULT_SETTINGS.context, ...s.context },
       crew: { ...DEFAULT_SETTINGS.crew, ...s.crew },
-      activity: { ...DEFAULT_SETTINGS.activity, ...s.activity },
+      activity: { enabled: s.activity?.enabled ?? DEFAULT_SETTINGS.activity.enabled }, // the old activity.model was folded into the Background model
       assistant: { ...DEFAULT_SETTINGS.assistant, ...s.assistant, ...d?.assistant, danger: s.assistant?.danger ?? DEFAULT_SETTINGS.assistant.danger },
-      quickChecks: quickOf(s.quickChecks),
+      stageSide: s.stageSide === 'left' ? 'left' : 'right',
+      searchEngine: SEARCH_ENGINES.some((e) => e.id === s.searchEngine) ? s.searchEngine! : DEFAULT_SETTINGS.searchEngine,
       docDiffs: s.docDiffs !== false,
       planFallback: s.planFallback !== false,
       planOnly: s.planOnly === true,
@@ -260,7 +300,7 @@ export class SettingsStore {
     return out
   }
 
-  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to gpt-6.1-sol; old cheap picks (reviewer, activity line) to gpt-6-luna. */
+  /** Boot-time, idempotent: stored OpenAI ids that are no longer offered move to the OpenAI default; old cheap picks (reviewer, activity line) to the OpenAI background model. */
   migrateOpenAiModels(): void {
     const raw = kvGet(this.db, 'settings')
     if (!raw) return
@@ -268,18 +308,19 @@ export class SettingsStore {
     const next = { ...s }
     if (s.model) next.model = migrateOpenAi(normModel(s.model))
     if (s.reviewerModel) next.reviewerModel = migrateOpenAi(normModel(s.reviewerModel), true)
-    if (s.activity?.model) next.activity = { ...s.activity, model: migrateOpenAi(normModel(s.activity.model), true) }
     if (JSON.stringify(next) !== JSON.stringify(s)) kvSet(this.db, 'settings', JSON.stringify(next))
   }
 
   /** Plugin ids that can never be disabled (wired by ctx); put() strips them from `disabledPlugins`. */
   lockedOn: () => string[] = () => []
 
-  /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). */
-  put(patch: unknown): Settings {
+  /** Merge a partial update; throws HttpError(400) when invalid (e.g. >20 rules or >1000 chars). `by: 'device'` (a paired phone): a plugin field changes only if its schema says `device: true`, else HttpError(403); that covers plugins[id][key] and the flat `legacy` alias alike. */
+  put(patch: unknown, by: 'owner' | 'device'): Settings {
     // Clients PUT the whole Settings object back; halted is read-only here (see setHalted), so drop it rather than 400 every save.
-    // webPages was removed (page maps are always on); an older client still sending it (or taskLocation) is accepted and ignored.
-    const { halted: _halted, webPages: _webPages, taskLocation: _tl, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // webPages was removed (page maps are always on); an older client still sending it (or taskLocation, or voiceAckMs from the archived voice feature) is accepted and ignored.
+    const { halted: _halted, webPages: _webPages, taskLocation: _tl, voiceAckMs: _va, ...rest } = (patch ?? {}) as Record<string, unknown>
+    // An older client (phone, older desktop) may still send a removed theme or 'system' in its whole-object PUT: coerce like the migration instead of 400ing the whole save. 'system' keeps the current theme.
+    if (typeof rest.theme === 'string' && REMOVED_THEMES.includes(rest.theme)) rest.theme = rest.theme === 'system' ? this.get().theme : migrateTheme(rest.theme, false)
     const r = patchSchema.safeParse(patch && typeof patch === 'object' ? rest : patch)
     if (!r.success) throw new HttpError(400, r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const cur = this.get()
@@ -287,7 +328,7 @@ export class SettingsStore {
     const { globalInstructions: old, ...loop } = r.data.loop ?? {}
     const np = loop.profile ?? old
     if (np !== undefined && np.length > PROFILE_MAX && np !== cur.loop.profile) throw new HttpError(400, `loop.profile: at most ${PROFILE_MAX} characters`)
-    const { plugins: echoed, ...flat } = r.data
+    const { plugins: echoed, quickChecks: _qc, ...flat } = r.data
     // Whole-object PUT-backs echo plugins: drop unchanged entries so a removed schema field/plugin can't 400 every save (stored values are preserved below).
     const pp = echoed && Object.fromEntries(Object.entries(echoed).map(([id, vals]) => [id, Object.fromEntries(Object.entries(vals).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(cur.plugins?.[id]?.[k])))]).filter(([, vals]) => Object.keys(vals as object).length)) as Record<string, Record<string, unknown>>
     const p = { ...flat, loop: { ...loop, ...(old !== undefined && loop.profile === undefined ? { profile: old } : {}) } }
@@ -307,6 +348,7 @@ export class SettingsStore {
     for (const [id, sch] of this.schemas) for (const f of sch.fields) {
       const pv = pp?.[id]?.[f.key], fv = f.legacy ? (p as Record<string, unknown>)[f.legacy] : undefined
       const curV = f.legacy ? (cur as unknown as Record<string, unknown>)[f.legacy] : plugins[id]?.[f.key]
+      if (by !== 'owner' && !f.device && ((pv !== undefined && pv !== curV) || (fv !== undefined && fv !== curV))) throw new HttpError(403, 'Only the home device can do that')
       const v = pv !== undefined && pv !== curV ? pv : fv ?? pv // a changed plugins value wins over a stale PUT-back of the flat key
       if (v === undefined) { if (f.legacy && plugins[id]?.[f.key] !== undefined) plugins[id][f.key] = curV; continue } // resync a plugins copy left stale by an older build
       plugins[id] = { ...plugins[id], [f.key]: v }
@@ -325,7 +367,6 @@ export class SettingsStore {
       crew: { ...cur.crew, ...p.crew },
       activity: { ...cur.activity, ...p.activity },
       assistant: { ...cur.assistant, ...lvl?.assistant, ...p.assistant, danger: p.assistant?.danger ?? cur.assistant.danger },
-      quickChecks: quickOf({ ...cur.quickChecks, ...p.quickChecks }),
       docDiffs: p.docDiffs ?? cur.docDiffs,
       planFallback: p.planFallback ?? cur.planFallback,
       planOnly: p.planOnly ?? cur.planOnly,
@@ -352,7 +393,10 @@ export class SettingsStore {
 
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
-    return this.turnModels.get(agent.id)?.model ?? (agent.model ? normModel(agent.model) : this.globalModel())
+    const turn = this.turnModels.get(agent.id)?.model
+    if (turn && knownModelProvider(turn)) return turn
+    const own = agent.model ? normModel(agent.model) : ''
+    return own && knownModelProvider(own) ? own : this.globalModel()
   }
 
   /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
@@ -364,13 +408,14 @@ export class SettingsStore {
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
-    return m === DEFAULT_MODEL && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    const chosen = (m === DEFAULT_MODEL || m === LEGACY_DEFAULT_MODEL) && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    return knownModelProvider(chosen) ? chosen : DEFAULT_MODEL
   }
 
-  /** Background model: the owner's reviewer pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
+  /** The ONE background model (stored as `reviewerModel`; the default value means "unset"): the owner's pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */
   lowModel(agent?: Agent): string {
     const r = this.get().reviewerModel
-    if (r !== REVIEWER_MODEL) return r
+    if (r !== REVIEWER_MODEL && knownModelProvider(r)) return r
     const m = agent ? this.modelFor(agent) : this.globalModel()
     const p = providerOf(m)
     return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low', m)
@@ -396,6 +441,23 @@ export class SettingsStore {
 
   /** Per-Bot override, then global setting. */
   modeFor(agent: Agent, surface: Surface): Mode {
-    return agent.approvalModes?.[surface] ?? this.get().approvalModes[surface]
+    const g = this.get().approvalModes[surface]
+    // A chat's own level (agent.autonomy) replaces the global one, but never lifts a surface the owner blocked.
+    return g === 'blocked' ? g : agent.approvalModes?.[surface] ?? (agent.autonomy ? autonomyPatch(agent.autonomy).approvalModes[surface] : g)
   }
+  /** Whether the Auto classifier applies: the Bot's flag, but never when the level this chat shows is Ask first (it could allow what that level asks). */
+  autoFor(agent: Agent): boolean {
+    if (!agent.autoMode) return false
+    const s = this.get(), level = agent.autonomy ?? (s.autonomyOverride ? undefined : s.autonomy)
+    return level !== 'careful'
+  }
+  /** Whether this chat shows the Ask first step (Skip is Act; a custom approval override with no chat level is none of the steps). */
+  askFirstFor(agent: Agent): boolean {
+    const s = this.get(), level = agent.autonomy ?? (s.autonomyOverride ? undefined : s.autonomy)
+    return !!level && chatStep(agent, level) === 'ask'
+  }
+  /** Whether the Bot decides reversible calls on its own: this chat's level, else the global one. */
+  decideFor(agent: Agent): boolean { return agent.autonomy ? autonomyPatch(agent.autonomy).assistant.decide : this.get().assistant.decide }
+  /** Whether auto-review runs for this chat: its level, else the global switch. */
+  reviewFor(agent: Agent): boolean { return agent.autonomy ? autonomyPatch(agent.autonomy).autoReview.isEnabled : this.get().autoReview.isEnabled }
 }

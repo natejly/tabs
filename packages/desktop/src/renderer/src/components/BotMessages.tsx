@@ -4,7 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { exchangeStatus, filterExchanges, mutedFor } from '../lib/exchanges'
 import { formatRelative } from '../lib/format'
-import { Avatar, EmptyState, useNow } from '../ui'
+import { Avatar, EmptyState, useNow, Button, Select } from '../ui'
 import { Icon } from './icons'
 
 /**
@@ -32,10 +32,7 @@ export function BotMessages({ crewId }: { crewId?: string }) {
   return (
     <div className="bm">
       <div className="bm-toolbar">
-        <select aria-label="Bot" value={botId} onChange={(e) => setBotId(e.target.value)}>
-          <option value="">All Bots</option>
-          {bots.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-        </select>
+        <Select label="Bot" className="inline" value={botId} onChange={setBotId} options={[{ value: '', label: 'All Bots' }, ...bots.map((a) => ({ value: a.id, label: a.name }))]} />
         <span className="hint">{rows.length} message{rows.length === 1 ? '' : 's'}</span>
       </div>
       {err && <div className="error-text" role="alert">{err}</div>}
@@ -49,7 +46,7 @@ export function BotMessages({ crewId }: { crewId?: string }) {
                 <Icon name="chevron" size={11} />
                 {avatar(p.to)}<span className="truncate">{who(p.to)?.name ?? 'Deleted Bot'}</span>
                 <span className="spacer" />
-                <button type="button" className="btn sm" onClick={() => unmute(p.from, p.to)}>Unmute</button>
+                <Button type="button" onClick={() => unmute(p.from, p.to)} size="sm">Unmute</Button>
               </li>
             ))}
           </ul>

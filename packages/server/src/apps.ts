@@ -1,3 +1,4 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { CORE_PLUGIN } from '@boathouse/protocol'
 import type { AppRow } from '@boathouse/protocol'
 import type { Hono } from 'hono'
@@ -37,8 +38,25 @@ export function row(ctx: Ctx, m: PluginManifest): AppRow {
     ...(m.id === CORE_PLUGIN || m.partOfCore ? { alwaysOn: true } : {}),
     ...(m.partOfCore ? { partOfCore: true } : {}),
     ...(m.id === CORE_PLUGIN || m.alwaysOn || m.partOfCore ? {} : { defaultOn: defaultOn(m) }),
-    ...(m.id === CORE_PLUGIN ? { includes: ctx.plugins.list().filter((p) => p.partOfCore).map((p) => ({ id: p.id, name: p.name, description: p.description, state: ctx.plugins.status(p).state })) } : {}),
+    ...(m.coreSection ? { coreSection: m.coreSection } : {}),
+    ...(m.id === CORE_PLUGIN ? { includes: coreIncludes(ctx) } : {}),
   }
+}
+
+/** Core's own sections, in display order. A plugin with no `coreSection` that is part of Core (memory, web, files...) is a basic. */
+export const CORE_SECTIONS = ['Basics', 'Generative UI', 'Code', 'Computers', 'Self-improvement']
+const sectionOf = (m: PluginManifest): string => m.coreSection ?? 'Basics'
+
+function coreIncludes(ctx: Ctx): NonNullable<AppRow['includes']> {
+  const members = ctx.plugins.list().filter((p) => p.partOfCore || p.coreSection)
+  const rank = (m: PluginManifest) => { const i = CORE_SECTIONS.indexOf(sectionOf(m)); return i < 0 ? CORE_SECTIONS.length : i }
+  return members.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || a.i - b.i).map(({ m: p }) => ({
+    id: p.id, name: p.name, description: p.description, state: ctx.plugins.status(p).state, section: sectionOf(p),
+    ...(p.partOfCore ? {} : {
+      optional: true, defaultOn: defaultOn(p), enabledGlobally: !ctx.plugins.isOff(p.id),
+      usedBy: ctx.agents.list().filter((a) => a.kind === 'bot' && ctx.plugins.idsFor(a).includes(p.id)).map((a) => a.id),
+    }),
+  }))
 }
 
 export const appRows = (ctx: Ctx): AppRow[] => ctx.plugins.list().filter((m) => m.listed || !isHidden(m)).map((m) => row(ctx, m))
@@ -50,6 +68,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/apps', (c) => c.json(appRows(ctx)))
 
   app.put('/api/apps/:id/agents/:agentId', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const { enabled } = z.object({ enabled: z.boolean() }).parse(await c.req.json())
     const m = plugin(c.req.param('id'))
     const a = ctx.agents.get(c.req.param('agentId'))
@@ -57,7 +76,7 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     if (m.id === CORE_PLUGIN) throw new HttpError(400, 'Core cannot be turned off')
     if (m.partOfCore) throw new HttpError(400, `${m.name} is part of Core and cannot be turned off`)
     if (a.kind !== 'bot') throw new HttpError(400, 'Only Bots have apps')
-    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? 'from the Apps page' : 'in Settings > Plugins'} first.`)
+    if (enabled && ctx.plugins.isOff(m.id)) throw new HttpError(400, `${m.name} is off for the whole app. Turn it on ${m.app || m.connection ? `from ${SETTINGS_PATHS.apps}` : `in ${SETTINGS_PATHS.builtIn}`} first.`)
     const cur = ctx.plugins.idsFor(a)
     const b = m.bundle?.(ctx) ?? {}
     const ids = [m.id, ...(b.plugins ?? [])]
@@ -78,12 +97,13 @@ export function appRoutes(app: Hono, ctx: Ctx): void {
     const next = { ...ctx.settings.get().toolPolicy }
     delete next[tool]
     if (ctx.plugins.defaultPolicy((via ?? m).id, tool) !== policy) next[tool] = policy // only differences from the default are stored
-    ctx.settings.put({ toolPolicy: next })
+    ctx.settings.put({ toolPolicy: next }, 'owner')
     ctx.audit.log('tool_policy', undefined, { pluginId: (via ?? m).id, tool, policy })
     return c.json({ ok: true })
   })
 
   app.post('/api/apps/:id/connect', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
     const m = plugin(c.req.param('id'))
     if (!m.connect) throw new HttpError(400, 'This app has nothing to connect')
     const body = z.record(z.unknown()).parse(await c.req.json().catch(() => ({})))

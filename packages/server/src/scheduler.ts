@@ -6,9 +6,9 @@ import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
 import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
-import { HttpError, uid } from './util.js'
+import { errMsg, HttpError, uid } from './util.js'
 
-type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean }
+type RoutineInput = { name: string; prompt: string; reminder?: string; reminderUntrusted?: boolean; cron?: string; timezone?: string; trigger?: RoutineTrigger; until?: boolean; isolated?: boolean; feed?: string; /** No "New routine" line in the chat: the owner did not make this one. */ silent?: boolean; /** See Stored.internal. */ internal?: boolean }
 
 const CATCH_UP_MS = 12 * 3_600_000
 
@@ -95,11 +95,11 @@ export class Scheduler {
     checkTrigger(this.ctx, trigger, timezone)
     const r: Stored = {
       id: uid(), agentId, name: i.name, prompt: i.prompt, ...(i.reminder ? { reminder: i.reminder } : {}), ...(i.reminder && i.reminderUntrusted ? { reminderUntrusted: true } : {}), cron: trigger.kind === 'cron' ? trigger.cron : '', timezone, paused: false, lastRunAt: null, nextRunAt: null,
-      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(),
+      trigger, until: !!i.until, ...(i.isolated ? { isolated: true } : {}), ...(i.feed ? { feed: i.feed } : {}), ...(i.internal ? { internal: true } : {}), state: 'active', lastResult: null, runs: 0, createdAt: Date.now(), promptBy: by ? 'owner' : 'bot', // `by` is only passed by the owner's HTTP routes
       ...(trigger.kind === 'webhook' ? newSecret(this.ctx) : {}),
     }
     this.save(r)
-    this.event(r, 'created')
+    if (!i.silent) this.event(r, 'created')
     this.ctx.audit.log('routine_created', agentId, { routineId: r.id, name: r.name, trigger: trigger.kind, cron: r.cron, timezone, ...by })
     return r
   }
@@ -109,6 +109,7 @@ export class Scheduler {
     if (!r) throw new HttpError(404, 'No such routine')
     const { paused, trigger, cron, pausedBy, ...rest } = patch
     const next: Stored = { ...r, ...Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined)) }
+    if (rest.prompt !== undefined) next.promptBy = by ? 'owner' : 'bot' // whoever wrote the prompt last; a schedule, name or pause change leaves it
     const t: RoutineTrigger | undefined = trigger ?? (cron !== undefined && r.trigger.kind === 'cron' ? { kind: 'cron', cron } : undefined)
     if (t) {
       next.trigger = t
@@ -140,6 +141,7 @@ export class Scheduler {
     this.jobs.delete(id)
     this.ctx.triggers.disarm(id)
     this.coll.del(id)
+    for (const p of this.ctx.plugins?.list() ?? []) { try { p.onRoutineRemove?.(this.ctx, id) } catch (e) { log.error('plugin', `[plugin ${p.id}] onRoutineRemove failed: ${errMsg(e)}`) } }
     this.event(r, 'deleted')
   }
 
@@ -168,7 +170,7 @@ export class Scheduler {
     this.jobs.delete(r.id)
     this.arm(r)
     this.coll.put(r)
-    this.ctx.hub.publish('routine', pub(this.ctx, r))
+    if (!r.internal) this.ctx.hub.publish('routine', pub(this.ctx, r)) // owner-facing views (renderer, iOS) only hear about routines the owner can see
   }
 
   /** Arm the trigger (unless paused or done) and record nextRunAt. */
@@ -180,7 +182,7 @@ export class Scheduler {
       r.nextRunAt = r.trigger.at
       this.ctx.triggers.armOnce(r)
     } else if (r.trigger.kind === 'cron') {
-      const job = new Cron(r.trigger.cron, { timezone: r.timezone }, () => this.fire(r.id))
+      const job = new Cron(r.trigger.cron, { timezone: r.timezone, unref: true }, () => this.fire(r.id))
       this.jobs.set(r.id, job)
       r.nextRunAt = job.nextRun()?.getTime() ?? null
     }
@@ -188,13 +190,13 @@ export class Scheduler {
 
   private fire(id: string, manual = false): void {
     const r = this.get(id)
-    const agent = r && this.ctx.agents.get(r.agentId)
-    if (!r || !agent) return
-    // Every routine (cron, once, webhook, plugin, reminder) runs as an isolated quiet run; overlap, budget, halt and errors are handled in fireRoutine/admit.
+    if (!r || (!this.ctx.agents.get(r.agentId) && !this.ctx.plugins.threadDriver(r.agentId))) return
+    // Bot routines run isolated; thread routines hand their prompt to the owning driver. fireRoutine handles overlap, budget, halt and errors.
     void this.ctx.triggers.fireRoutine(id, undefined, { manual })
   }
 
   private event(r: Routine, event: 'created' | 'fired' | 'paused' | 'resumed' | 'deleted' | 'done'): void {
+    if ((r as Stored).internal && (event === 'created' || event === 'deleted')) return
     const a = this.ctx.agents.get(r.agentId)
     if (a) this.ctx.tx.add(a.id, a.currentSessionId, { kind: 'routine_event', routineId: r.id, name: r.name, event })
   }

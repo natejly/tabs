@@ -1,7 +1,8 @@
 import { expect, test } from '../fixtures'
 
 /** Red unread dots must go once the owner has the chat in front of them. Two real causes: a server-set markedUnread that lands while the chat is already open, and a split-screen tile that is visible but not the focused one. */
-const rail = (page: import('@playwright/test').Page, id: string) => page.locator(`.rail [data-id="${id}"] .unread-dot`)
+/** Wide rows wear .unread-dot; the narrow rail's tiles wear the count bubble in its plain-dot form. */
+const rail = (page: import('@playwright/test').Page, id: string) => page.locator(`.rail [data-id="${id}"]`).locator('.unread-dot, .rail-count.dot')
 
 test('markedUnread set while the chat is already open clears, so no dot appears after leaving', async ({ page, env }) => {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
@@ -16,25 +17,11 @@ test('markedUnread set while the chat is already open clears, so no dot appears 
   await expect(rail(page, a.id)).toHaveCount(0)
 })
 
-test('a reply in a visible split-screen tile that is not focused raises no dot', async ({ page, env }) => {
-  const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  const bots = (await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]
-  const a = bots.find((b) => b.name === 'Bot 01')!, b = bots.find((x) => x.name === 'Bot 02')!
-  await page.evaluate(([x, y]) => { localStorage.setItem('tiles.layout', JSON.stringify({ dir: 'row', a: { bot: x }, b: { bot: y }, ratio: 0.5 })); localStorage.setItem('tiles.focus', x!) }, [a.id, b.id])
-  await page.reload()
-  await page.locator('.rail').waitFor()
-  await page.locator(`.rail [data-id="${a.id}"]`).click()
-  await expect(page.locator(`.tile[data-bot="${b.id}"]`)).toBeVisible()
-  await fetch(`${env.url}/api/sendPrompt`, { method: 'POST', headers: h, body: JSON.stringify({ agentId: b.id, text: 'unread-tile-probe', messageId: crypto.randomUUID() }) })
-  await expect(page.locator(`.tile[data-bot="${b.id}"] .assistant .md`).filter({ hasText: 'unread-tile-probe' })).toBeVisible({ timeout: 30_000 })
-  await expect(rail(page, b.id)).toHaveCount(0)
-  await page.evaluate(() => { localStorage.removeItem('tiles.layout'); localStorage.removeItem('tiles.focus') })
-})
 
 /** Crew thread entries are filed under the crew id (members' turns post there), so a crew reply flags the crew, never a member Bot. */
 async function crewSetup(page: import('@playwright/test').Page, env: { url: string; token: string }, devMode: boolean) {
   const h = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
-  if (devMode) { await page.keyboard.press('ControlOrMeta+Shift+t'); await expect(page.getByText('Dev mode on')).toBeVisible() } // crews show in the rail in Dev mode only
+  if (devMode) { await page.keyboard.press('ControlOrMeta+Alt+Shift+d'); await expect(page.getByText('Dev mode on')).toBeVisible() } // crews show in the rail in Dev mode only
   const { crews } = (await (await fetch(`${env.url}/api/crews`, { headers: h })).json()) as { crews: { id: string; name: string; memberIds: string[] }[] }
   const crew = crews.find((c) => c.name === 'Crew')!
   const other = ((await (await fetch(`${env.url}/api/agents`, { headers: h })).json()) as { id: string; name: string }[]).find((b) => b.name === 'Bot 01')!

@@ -1,18 +1,17 @@
 import type { Agent } from '@boathouse/protocol'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAppOptional } from '../context'
-import { Avatar } from '../ui'
+import { botStyleOf } from '../lib/botColor'
 import { presenceLine } from '../lib/visibility'
 import { CLOCK_TICK_MS, statusClock, type ClockOut } from '../lib/statusClock'
 
 /** Three dots while a Bot is actively streaming output tokens. `showAvatar` in crew chats. */
-export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row (the chat-status slot), so it stays put between tool calls and streaming. Crew rows keep their sender avatar. */ lead?: ReactNode }) {
+export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row (the chat-status slot), so it stays put between tool calls and streaming. Crew rows put it left of the name label. */ lead?: ReactNode }) {
   const bubble = <div className="typing-bubble" role="status" aria-label={`${agent.name} is typing`}><i /><i /><i /></div>
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
-        <span className="sender-avatar"><Avatar agent={agent} size="sm" /></span>
-        <div className="sender-body">{bubble}</div>
+        {lead}<div className="sender-body"><div className="sender-name bot-scope" style={botStyleOf(agent)}>{agent.name}</div>{bubble}</div>
       </div>
     )
   }
@@ -50,8 +49,7 @@ export function StatusIndicator({ agent, activity, label: given, onClick, showAv
   if (showAvatar) {
     return (
       <div className="sender-run" data-bot={agent.id}>
-        <span className="sender-avatar"><Avatar agent={agent} size="sm" /></span>
-        <div className="sender-body">{content}</div>
+        {lead}<div className="sender-body"><div className="sender-name bot-scope" style={botStyleOf(agent)}>{agent.name}</div>{content}</div>
       </div>
     )
   }

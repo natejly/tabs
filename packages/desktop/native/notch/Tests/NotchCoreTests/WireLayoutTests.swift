@@ -5,7 +5,7 @@ import XCTest
 final class WireLayoutTests: XCTestCase {
   func member(_ id: String, _ state: String = "running", extra: String = "") -> String {
     let card = state == "needs" ? "\"approvalId\":\"ap_\(id)\",\"approvals\":2" : "\"approvalId\":null,\"approvals\":0"
-    return "{\"id\":\"\(id)\",\"name\":\"Name \(id)\",\"avatar\":{\"color\":\"#6fa8dc\",\"pattern\":\"solid\"},\"state\":\"\(state)\",\"phrase\":\"Reading the web\",\"startedAt\":1700000000000,\"endedAt\":null,\"workers\":1,\(card)\(extra)}"
+    return "{\"id\":\"\(id)\",\"name\":\"Name \(id)\",\"shape\":\"drop\",\"color\":\"#5DB4F6\",\"mood\":\"working\",\"state\":\"\(state)\",\"phrase\":\"Reading the web\",\"startedAt\":1700000000000,\"endedAt\":null,\"workers\":1,\(card)\(extra)}"
   }
   func state(crew: [String] = [], voice: String = "{\"mode\":\"off\"}", v: Int = 2) -> String {
     "{\"v\":\(v),\"op\":\"state\",\"voice\":\(voice),\"meeting\":{\"recording\":false,\"transcribing\":false,\"startedAt\":null},\"crew\":[\(crew.joined(separator: ","))]}"
@@ -18,6 +18,23 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(s.crew[1].approvalId, "ap_b")
     XCTAssertEqual(s.crew[0].workers, 1)
     XCTAssertEqual(s.voice, VoiceInfo(mode: .call, muted: true, level: 0.4, partial: "turn it up"))
+  }
+
+  func testCrewmateFieldsDecodeWithDefaults() {
+    guard case .state(let s)? = Wire.decode(state(crew: [member("a"), member("b").replacingOccurrences(of: "\"shape\":\"drop\",\"color\":\"#5DB4F6\",\"mood\":\"working\",", with: ""), member("c", "needs").replacingOccurrences(of: "\"mood\":\"working\"", with: "\"mood\":\"warp\"").replacingOccurrences(of: "\"drop\"", with: "\"cube\""), member("d").replacingOccurrences(of: "\"shape\":\"drop\",\"color\":\"#5DB4F6\",\"mood\":\"working\",", with: "\"avatar\":{\"color\":\"#f08a7e\",\"pattern\":\"chevron\"},")])) else { return XCTFail("did not decode") }
+    XCTAssertEqual(s.crew[0].shape, .drop)
+    XCTAssertEqual(s.crew[0].mood, .working)
+    XCTAssertEqual(s.crew[0].color, "#5DB4F6")
+    // an old sender: lavender squircle, mood from state
+    XCTAssertEqual(s.crew[1].shape, .squircle)
+    XCTAssertEqual(s.crew[1].mood, .working)
+    XCTAssertEqual(s.crew[1].color, CrewMember.defaultColor)
+    // unknown shape and mood from a newer sender fall back instead of dropping the Bot
+    XCTAssertEqual(s.crew[2].shape, .squircle)
+    XCTAssertEqual(s.crew[2].mood, .waiting)
+    // the v1 avatar color still colors the character
+    XCTAssertEqual(s.crew[3].color, "#f08a7e")
+    XCTAssertNil(Wire.decode(state(crew: [member("a").replacingOccurrences(of: "\"mood\":\"working\"", with: "\"mood\":\"working\",\"x\":1").replacingOccurrences(of: "#5DB4F6", with: "blue")])))
   }
 
   func testEveryVoiceModeDecodes() {
@@ -42,7 +59,7 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertNil(Wire.decode(state(crew: [member("a", "napping")])))
     XCTAssertNil(Wire.decode(state(crew: [member("a"), member("a")])))
     XCTAssertNil(Wire.decode(state(crew: (0..<7).map { member("b\($0)") })))
-    XCTAssertNil(Wire.decode(state(crew: [member("a").replacingOccurrences(of: "#6fa8dc", with: "red")])))
+    XCTAssertNil(Wire.decode(state(crew: [member("a").replacingOccurrences(of: "#5DB4F6", with: "red")])))
     XCTAssertNil(Wire.decode(state(crew: [member("a").replacingOccurrences(of: "\"phrase\":\"Reading the web\"", with: "\"phrase\":\"\"")])))
     XCTAssertNil(Wire.decode(state(crew: [member("a", "needs").replacingOccurrences(of: "\"approvals\":2", with: "\"approvals\":0")])))
     XCTAssertNil(Wire.decode("{\"v\":2,\"op\":\"state\",\"voice\":{\"mode\":\"off\"},\"meeting\":{\"recording\":false,\"transcribing\":false,\"startedAt\":null}}")) // v1-shaped: no crew
@@ -90,8 +107,14 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(CrewLayout.rightIndicator(crew: [], voice: VoiceInfo(), meeting: MeetingInfo(), status: "Listening"), .text("Listening", dot: true))
     XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.running]), voice: live, meeting: meet), .voice(level: 0.3, live: true))
     XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.running]), voice: VoiceInfo(), meeting: meet), .meeting(startedAt: 5))
-    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.running]), voice: VoiceInfo(mode: .wakeArmed), meeting: MeetingInfo()), .work(workers: 0, startedAt: 1000))
-    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.done]), voice: VoiceInfo(), meeting: MeetingInfo()), .none)
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.running]), voice: VoiceInfo(mode: .wakeArmed), meeting: MeetingInfo()), .work(bots: 1))
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.running, .running, .done]), voice: VoiceInfo(), meeting: MeetingInfo()), .work(bots: 2))
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.done]), voice: VoiceInfo(), meeting: MeetingInfo()), .finished(error: false))
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.error]), voice: VoiceInfo(), meeting: MeetingInfo()), .finished(error: true))
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: crew([.error, .done]), voice: VoiceInfo(), meeting: MeetingInfo()), .finished(error: false))
+    XCTAssertEqual(CrewLayout.rightIndicator(crew: [], voice: VoiceInfo(), meeting: MeetingInfo()), .none)
+    XCTAssertEqual(EarLayout.words(.needs(2)), "Needs you")
+    XCTAssertEqual(EarLayout.words(.work(bots: 3)), "Working 3")
   }
 
   func testNothingToShowMeansHidden() {
@@ -101,7 +124,7 @@ final class WireLayoutTests: XCTestCase {
 
   func testEars() {
     XCTAssertEqual(EarLayout.leftWidth([]), 0)
-    XCTAssertEqual(EarLayout.leftWidth(crew([.running])), EarLayout.rowerWidth)
+    XCTAssertEqual(EarLayout.leftWidth(crew([.running])), EarLayout.mateSize)
     XCTAssertGreaterThan(EarLayout.leftWidth(crew([.running, .running, .running, .running])), EarLayout.leftWidth(crew([.running, .running, .running])))
     XCTAssertEqual(EarLayout.shown(crew([.running, .running, .running, .running, .running])).more, 2)
   }
@@ -112,6 +135,9 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(Words.clock(startedAtMs: nil, now: now), "0:00")
     XCTAssertEqual(Words.ago(endedAtMs: 1_700_000_014_000, now: now), "2m ago")
     XCTAssertEqual(Words.ago(endedAtMs: 1_700_000_100_000, now: now), "just now")
+    XCTAssertEqual(Words.since(endedAtMs: 1_700_000_014_000, now: now), "2m")
+    XCTAssertEqual(Words.since(endedAtMs: 1_700_000_120_000, now: now), "now")
+    XCTAssertEqual(Words.since(endedAtMs: 1_699_990_000_000, now: now), "2h")
   }
 
   func testPillRectIsOnlyThePill() {
@@ -122,5 +148,27 @@ final class WireLayoutTests: XCTestCase {
     XCTAssertEqual(p.width, 200 + 58 + 48 + 12)
     XCTAssertEqual(p.maxY, frame.maxY)
     XCTAssertLessThan(p.width, 340) // not a wide strip of the menu bar
+  }
+
+  func testCallFieldsDecodeAndMapToMoods() {
+    let call = "{\"mode\":\"speaking\",\"phase\":\"speaking\",\"name\":\"Drip\",\"shape\":\"drop\",\"color\":\"#FF8A6B\",\"caption\":\"Dana at 2:00.\",\"startedAt\":1700000000000,\"level\":0.5}"
+    guard case .state(let s)? = Wire.decode(state(voice: call)) else { return XCTFail("did not decode") }
+    XCTAssertTrue(s.voice.showsMate)
+    XCTAssertEqual(CallLook.mood(s.voice), .happy)
+    XCTAssertEqual(CallLook.line(s.voice), "Dana at 2:00.")
+    XCTAssertEqual(EarLayout.leftWidth([], voice: s.voice), EarLayout.callSize)
+    var v = s.voice
+    v.phase = .thinking; XCTAssertEqual(CallLook.mood(v), .thinking)
+    v.muted = true; XCTAssertEqual(CallLook.mood(v), .sleepy); XCTAssertEqual(CallLook.status(v), "Muted")
+    v.phase = .ended; XCTAssertEqual(CallLook.mood(v), .done)
+    // an old sender (no call fields) stays the plain voice block
+    guard case .state(let o)? = Wire.decode(state(voice: "{\"mode\":\"call\",\"level\":0.2}")) else { return XCTFail("did not decode") }
+    XCTAssertFalse(o.voice.showsMate)
+    XCTAssertEqual(CallLook.mood(o.voice), .thinking)
+    // unknown phase and shape fall back; a bad color or an over-long caption drops the state
+    guard case .state(let u)? = Wire.decode(state(voice: "{\"mode\":\"call\",\"phase\":\"warp\",\"shape\":\"cube\"}")) else { return XCTFail("did not decode") }
+    XCTAssertNil(u.voice.phase); XCTAssertNil(u.voice.shape)
+    XCTAssertNil(Wire.decode(state(voice: "{\"mode\":\"call\",\"color\":\"red\"}")))
+    XCTAssertNil(Wire.decode(state(voice: "{\"mode\":\"call\",\"caption\":\"\(String(repeating: "x", count: 81))\"}")))
   }
 }

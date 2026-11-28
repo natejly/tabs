@@ -5,7 +5,7 @@ import { api, ApiError, errText } from '../../api'
 import { heldView, sentView } from '../../lib/composer'
 import { outboxLabel } from '../../lib/apps'
 import { colorVar } from '../../plugins/google/accountsLib'
-import { useNow } from '../../ui'
+import { useNow, Button } from '../../ui'
 import { Icon } from '../icons'
 
 type Outbox = Extract<EntryBody, { kind: 'outbox' }>
@@ -46,7 +46,7 @@ export function OutboxCard({ o }: { o: Outbox }) {
         <strong className="truncate">{o.summary}</strong>
         <span className="hint" role={held ? 'timer' : 'status'}>{outboxLabel(o, now)}</span>
         <span className="spacer" />
-        {held && <button className="btn sm" disabled={busy} onClick={() => void cancel()}>Cancel</button>}
+        {held && <Button disabled={busy} onClick={() => void cancel()} size="sm">Cancel</Button>}
         {err && <span className="error-text" role="alert">{err}</span>}
       </div>
     )
@@ -72,10 +72,10 @@ export function OutboxCard({ o }: { o: Outbox }) {
       <div className="cmp-row ro"><span className="cmp-label">Subject</span><strong className="om-val">{o.subject || '(no subject)'}</strong></div>
       {o.preview && <p className="om-preview">{o.preview}</p>}
       <div className="cmp-foot">
-        {v.sendNow && <button type="button" className="btn primary sm" disabled={busy} onClick={() => void sendNow()}>Send now</button>}
-        {v.undo && <button type="button" className="btn sm" disabled={busy} onClick={() => void cancel()}>Undo</button>}
-        {v.edit && <button type="button" className="btn sm" disabled={busy} onClick={() => void edit()}>Edit</button>}
-        {v.sentLink && isWidgetUrl(o.url) && <button type="button" className="btn sm" title={o.url} onClick={() => void window.desktop.openWidgetUrl(o.url!)}>Open in Gmail</button>}
+        {v.sendNow && <Button type="button" disabled={busy} onClick={() => void sendNow()} variant="primary" size="sm">Send now</Button>}
+        {v.undo && <Button type="button" disabled={busy} onClick={() => void cancel()} size="sm">Undo</Button>}
+        {v.edit && <Button type="button" disabled={busy} onClick={() => void edit()} size="sm">Edit</Button>}
+        {v.sentLink && isWidgetUrl(o.url) && <Button type="button" tip={o.url} onClick={() => void window.desktop.openWidgetUrl(o.url!)} size="sm">Open in Gmail</Button>}
       </div>
       {sent && sent.diffs.length > 0 && (
         <details className="om-notes-wrap"><summary className="om-note">What differs</summary><ul className="om-notes">{sent.diffs.map((d, i) => <li key={i}>{d}</li>)}</ul></details>

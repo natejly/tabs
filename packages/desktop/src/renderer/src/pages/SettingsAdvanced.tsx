@@ -1,173 +1,149 @@
-import { PERSISTENCE, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, attendedOnlyModel, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
+import { BackgroundModelFix } from '../components/BackgroundModelFix'
 import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
-import { groupModels, ModelSelect, useProviders } from '../components/ModelSelect'
+import { ExtLink } from '../components/ExtLink'
+import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, Field, Segmented, Skeleton, Switch } from '../ui'
-import { QuickChecks } from './SettingsVoice'
+import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
+import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
-import { Sec, type Save } from './common'
+import { backgroundGroups } from '../lib/backgroundModel'
+import { NumberInput, Sec, type Save } from './common'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high']
 const cap = (s: string) => s[0]!.toUpperCase() + s.slice(1)
 
-/** Default model, with the Bots that differ from it. Every model choice comes from the server's provider list. */
+/** Default model. Every model choice comes from the server's provider list. */
 export function ModelDefaults({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, agents, devMode } = useApp()
   const { list } = useProviders()
+  const own = agents.filter((a) => a.model && !a.archived).length
+  const usable = list ? modelOptions(list) : []
+  const cur = settings.model.includes(':') ? settings.model : `anthropic:${settings.model}`
+  const label = (id: string) => (list ? modelName(list)(id) : undefined) ?? id.slice(id.indexOf(':') + 1)
+  const nameOfModel = label
   return (
-    <Sec title="Defaults">
-      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Default model', settings.model], ['Reviewer model', settings.reviewerModel]] as const).map(([name, id]) => (
-        id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} {id.slice(7)} is not on your ChatGPT plan, so it is billed to your API key.</Banner>
+    <Sec title="Models">
+      {list && usable.length > 0 && !usable.some((o) => o.id === cur) && <Banner kind="warn">Your main model is not connected. Pick another, or connect its provider below.</Banner>}
+      {list && list.some((p) => p.models.some((m) => m.pays === 'plan')) && ([['Your main model', settings.model], ['Your background model', settings.reviewerModel]] as const).map(([name, id]) => (
+        id.startsWith('openai:') && list.some((p) => p.models.some((m) => m.id === id && m.pays === 'key') && !p.models.some((m) => m.id === id && m.pays === 'plan')) && <Banner key={name} kind="warn">{name} ({label(id)}) is not on your ChatGPT plan, so it is billed to your API key.</Banner>
       ))}
-      <SettingRow setting="models.default" label="Default model" desc="Used by every Bot that has no model of its own.">
-        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Default model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
+      <SettingRow setting="models.default" label="Main model" desc="Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.">
+        {(id) => (list ? <ModelSelect id={id} list={list} value={settings.model} label="Main model" onChange={(v) => save({ model: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
+      {own > 0 && <p className="hint">{own === 1 ? '1 Bot uses its own model.' : `${own} Bots use their own model.`}</p>}
+      <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
+        {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
+      </SettingRow>
+      {attendedOnlyModel(settings.reviewerModel) && <BackgroundModelFix lead={`${nameOfModel(settings.reviewerModel)} only runs chats you are watching, so it can't be your Background model.`} />}
+      <LocalFallbackHint feature="background" />
     </Sec>
   )
 }
 
-/** One overrides list for the Bots: each Bot's own model with a per-row Reset, and a link to its schedule in the Bot editor. */
-export function BotOverrides() {
-  const { agents, refreshAgents } = useApp()
-  const { list } = useProviders()
-  const [err, setErr] = useState<string | null>(null)
-  const over = agents.filter((a) => a.kind === 'bot' && a.model)
-  const setBot = (a: Agent, model: string) => {
-    setErr(null)
-    api.updateAgent(a.id, { model }).then(refreshAgents).catch((e) => setErr(errText(e)))
-  }
-  return (
-    <Sec title="Per Bot" setting="models.per-bot">
-      {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {over.length === 0 && <p className="hint">Every Bot uses the default model.</p>}
-      {over.map((a) => (
-        <SettingRow key={a.id} label={a.name}>
-          <span className="row gap">
-            {list
-              ? <ModelSelect list={list} value={a.model ?? ''} none="Use default" label={`${a.name} model`} onChange={(v) => setBot(a, v)} />
-              : <span className="hint">{a.model}</span>}
-            <button type="button" className="btn sm ghost" aria-label={`Reset ${a.name} to the default model`} onClick={() => setBot(a, '')}>Reset</button>
-          </span>
-        </SettingRow>
-      ))}
-      <p className="hint">Heartbeat, active hours and digest are set per Bot in its editor.</p>
-    </Sec>
-  )
-}
-
-/** Rows for the Bots & Models "More" group: background model, live activity line, effort and quick checks. */
-export function ModelsMore({ save }: { save: Save }) {
-  const { settings, devMode } = useApp()
-  const { list } = useProviders()
+/** Advanced: thinking effort. */
+export function ModelsAdvanced({ save }: { save: Save }) {
+  const { settings } = useApp()
   return (
     <>
-      <SettingRow setting="models.reviewer" label="Reviewer model" desc="A second model checks risky actions before they run.">
-        {(id) => (list ? <ModelPicker id={id} label="Reviewer model" value={settings.reviewerModel} options={[]} groups={groupModels(list, true)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
-      </SettingRow>
-      <SettingRow setting="models.fallback" label="Fallback model" desc="If the chosen model is down or overloaded, a reply is retried once on this one.">
-        {(id) => (list ? <ModelPicker id={id} label="Fallback model" value={settings.fallbackModel ?? ''} options={[{ id: '', label: 'None' }]} groups={groupModels(list, true)} onChange={(v) => save({ fallbackModel: v })} /> : <Skeleton lines={1} />)}
-      </SettingRow>
-      {rowShown('models.model-details', devMode) && <ModelDetails list={list} save={save} />}
-      <LocalFallbackHint feature="background" />
-      <SettingRow setting="models.activity" label="Live activity line" desc="A short line while a Bot works, using a small extra model when one is available.">
-        <Switch label="Live activity line" checked={settings.activity.enabled} onChange={(v) => save({ activity: { ...settings.activity, enabled: v } })} />
-      </SettingRow>
-      {settings.activity.enabled && (
-        <SettingRow setting="models.activity-model" label="Activity line model" desc="Which model writes that line.">
-          {(id) => (list
-            ? <ModelPicker id={id} label="Activity line model" value={settings.activity.model} options={[{ id: '', label: 'Automatic' }]} groups={groupModels(list, true)} onChange={(v) => save({ activity: { ...settings.activity, model: v } })} />
-            : <Skeleton lines={1} />)}
-        </SettingRow>
-      )}
-      <SettingRow setting="models.effort" label="Effort" desc="Higher effort costs more and thinks longer.">
+      <SettingRow setting="models.effort" label="Thinking effort" desc="Higher thinks longer and costs more.">
         {(id) => (
           <select id={id} value={settings.effort} onChange={(e) => save({ effort: e.target.value as Effort })}>
             {EFFORTS.map((x) => <option key={x} value={x}>{cap(x)}</option>)}
           </select>
         )}
       </SettingRow>
-      <QuickChecks save={save} part="switch" setting="models.quick-checks" />
-      <QuickChecks save={save} part="model" setting="models.quick-model" />
     </>
   )
 }
 
-/** ChatGPT plan, API keys, and (Dev mode) the local backend. */
-export function ProvidersSec() {
-  const { devMode } = useApp()
+/** Dev, Engines & plugins: per-model overrides and the local model server. */
+export function ModelEngines({ save }: { save: Save }) {
   const { list, reload } = useProviders()
   return (
-    <Sec title="Providers" setting="models.providers">
-      <div className="stack gap">
-        <p className="hint">API keys are stored encrypted and are not shown again.</p>
-        <ChatGptPlan />
-        <PluginSettings place="models" />
-        {!list ? <Skeleton lines={3} /> : list.filter((p) => p.id !== 'local' && p.id !== 'claude-cli').map((p) => (p.custom ? <CustomProviderCard key={p.id} p={p} reload={reload} /> : <ProviderCard key={p.id} p={p} reload={reload} />))}
-        {list && <AddProvider reload={reload} />}
-        {rowShown('models.local-backend', devMode) && <LocalBackends reload={reload} />}
-      </div>
-      {list && !list.some((p) => p.connected) && <Banner kind="warn">No provider is connected. Add an API key above.</Banner>}
-    </Sec>
+    <section className="sec" aria-label="Models">
+      <h2 className="sec-title">Models</h2>
+      <ModelDetails list={list} save={save} />
+      <LocalBackends reload={reload} />
+    </section>
   )
 }
 
-/** Long replies kept as files. */
-export function SaveLongReplies() {
-  const [on, setOn] = useState<boolean | null>(null)
-  useEffect(() => { api.libraryAutoSave().then((s) => setOn(s.autoSave)).catch(() => setOn(null)) }, [])
-  if (on === null) return null
-  const set = (v: boolean) => { setOn(v); api.setLibraryAutoSave(v).catch(() => setOn(!v)) }
+/** Connect: Claude plan, ChatGPT plan and API keys, then (Dev mode) models on this Mac. */
+export function ProvidersSec() {
+  const { devMode } = useApp()
+  const { list, reload } = useProviders()
+  const empty = !!list && modelOptions(list).length === 0
+  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli' && p.id !== 'opencode') ?? []
   return (
-    <SettingRow setting="models.save-long-replies" label="Save long replies as files">
-      <Switch checked={on} label="Save long replies as files" onChange={set} />
-    </SettingRow>
+    <Sec title="Connect" setting="models.providers">
+      {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}
+      <p className="hint">Connect at least one. A plan costs a flat monthly fee and is the easy start; an API key pays per use and works with every model. Your Bots can use any model from what you connect.</p>
+      <div className="stack provider-routes">
+        <div className="card" role="group" aria-label="API keys">
+          <strong>API keys</strong>
+          <p className="hint">Pay for what you use with a key from a provider.</p>
+          {!list ? <Skeleton lines={3} /> : (
+            <div className="key-rows">
+              {keys.map((p) => (p.custom ? <CustomProviderCard key={p.id} p={p} reload={reload} /> : <KeyRow key={p.id} p={p} reload={reload} dev={devMode} />))}
+            </div>
+          )}
+          {list && <AddProvider reload={reload} />}
+          <p className="hint">Keys are stored encrypted on this computer and never shown again.</p>
+        </div>
+        <ChatGptPlan openaiKey={!!list?.find((p) => p.id === 'openai')?.source} />
+        <PluginSettings place="models" />
+      </div>
+    </Sec>
   )
 }
 
 const USAGE_URL = 'https://chatgpt.com/settings/usage'
 
-/** ChatGPT subscription. The token is not an API key. Remaining usage is shown only when the API provides it. */
-function ChatGptPlan() {
+/** ChatGPT subscription. The token is not an API key. */
+function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
   const { settings, patchSettings, devMode } = useApp()
-  const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; usage: number | null; usageNote: string; manageUrl: string } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; manageUrl: string } | null>(null)
+  const [busy, setBusy] = useState<'in' | 'out' | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const load = useCallback(() => api.chatgpt().then(setRow).catch(() => setRow(null)), [])
   useEffect(() => { void load() }, [load])
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setNote(null)
-    try { await fn(); await load() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(false) }
+  const run = async (kind: 'in' | 'out', fn: () => Promise<unknown>) => {
+    setBusy(kind); setNote(null)
+    try { await fn(); await load(); providersChanged() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(null) }
   }
-  const on = row?.status === 'connected' && row.sharing
-  const again = row?.status === 'reauth_required'
+  const st = chatgptState(row, busy === 'in')
   return (
     <div className="card" role="group" aria-label="ChatGPT plan" data-setting="models.chatgpt-plan">
       <div className="row gap">
         <strong className="grow">ChatGPT plan</strong>
-        {on ? <span className="badge ok">Connected</span> : <span className="badge">{again ? 'Needs sign-in' : 'Not connected'}</span>}
+        <span className={`badge ${st.badge.cls}`.trim()}>{st.badge.text}</span>
       </div>
-      {on && <p className="hint">Using ChatGPT plan{row?.email ? ` · ${row.email}` : ''}</p>}
-      {on && row?.usage == null && <p className="hint">{row.usageNote}</p>}
-      {on && typeof row?.usage === 'number' && <p className="hint">{row.usage} left this week</p>}
-      {on && <a href={row?.manageUrl || USAGE_URL} onClick={(e) => { e.preventDefault(); void window.desktop.openExternal(row?.manageUrl || USAGE_URL).catch(() => {}) }}>Manage usage</a>}
-      {again && <p className="hint">Sign in again to keep using your plan.</p>}
+      <p className="hint">Use your ChatGPT subscription.</p>
+      {st.line && <p className="hint">{st.line}</p>}
+      {st.pending && <p className="hint" role="status">{st.pending}</p>}
       <div className="row gap">
-        {!on && <button className="btn sm primary" disabled={busy} aria-busy={busy} onClick={() => void run(() => api.connectApp('chatgpt', { step: 'start' }))}>Sign in with ChatGPT</button>}
-        {on && <button className="btn sm ghost danger" disabled={busy} onClick={() => void run(() => api.disconnectApp('chatgpt'))}>Sign out</button>}
+        {st.primary && <Button disabled={!!busy} loading={busy === 'in'} onClick={() => void run('in', () => api.connectApp('chatgpt', { step: 'start' }))} variant="primary" size="sm">{st.primary}</Button>}
+        {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>Manage usage</ExtLink>}
+        {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
       </div>
-      <SettingRow setting="models.plan-fallback" label="Plan fallback" desc="When the ChatGPT plan runs out, use the API key.">
-        <Switch label="When my ChatGPT plan runs out, use my API key" checked={settings.planFallback !== false} onChange={(v) => void patchSettings({ planFallback: v })} />
-      </SettingRow>
-      <SettingRow setting="models.plan-only" label="ChatGPT plan only" desc="Never bill your API key while signed in. Messages the plan can't take stop with a note instead.">
-        <Switch label="ChatGPT plan only" checked={settings.planOnly === true} onChange={(v) => void patchSettings({ planOnly: v })} />
-      </SettingRow>
+      {billingShown(st, openaiKey) && (
+        <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
+          {(id) => (
+            <select id={id} value={settings.planOnly === true || settings.planFallback === false ? 'stop' : 'key'} onChange={(e) => { setNote(null); patchSettings(e.target.value === 'stop' ? { planFallback: false, planOnly: true } : { planFallback: true, planOnly: false }).catch((x) => setNote(shownError(errText(x), devMode))) }}>
+              <option value="key">Use my API key</option>
+              <option value="stop">Stop</option>
+            </select>
+          )}
+        </SettingRow>
+      )}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
   )
@@ -192,10 +168,10 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
-    <Field setting="models.local-backend" label="Local backend">
+    <Field setting="models.local-backend" label="Models on this Mac">
       {(id) => (
         <>
-          <select id={id} aria-label="Local backend" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+          <select id={id} aria-label="Models on this Mac" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
             {!rows && <option value="">Checking…</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
@@ -204,7 +180,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
               <input aria-label="Server key" type="password" autoComplete="off" placeholder="Key, if it asks" value={key} onChange={(e) => setKey(e.target.value)} />
-              <button className="btn sm" onClick={saveUrl}>Save</button>
+              <Button onClick={saveUrl} size="sm">Save</Button>
             </div>
           )}
           {err && <div className="error-text" role="alert">{err}</div>}
@@ -214,9 +190,9 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   )
 }
 
-/** One card per provider. Keys live encrypted on the server; the app only ever sees the last 4 characters. */
-function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknown> }) {
-  const [editing, setEditing] = useState(!p.last4 && !p.connected)
+/** One compact row per key provider. Keys live encrypted on the server; the app only ever sees the last 4 characters. */
+function KeyRow({ p, reload, dev }: { p: ProviderInfo; reload(): Promise<unknown>; dev: boolean }) {
+  const [editing, setEditing] = useState(false)
   const [key, setKey] = useState('')
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
@@ -228,33 +204,35 @@ function ProviderCard({ p, reload }: { p: ProviderInfo; reload(): Promise<unknow
     const fresh = (await api.providers()).find((x) => x.id === p.id)
     if (!fresh?.connected) throw new Error(fresh?.error ?? 'Not connected')
   }, 'Connection OK')
-  const title = p.id === 'openai' ? 'OpenAI (API key)' : p.name
-  const pill = p.connected ? <span className="badge ok">Connected</span> : p.error ? <span className="badge bad">Not working</span> : <span className="badge">Not connected</span>
+  const k = keyState(p, dev)
+  const link = KEY_LINKS[p.id]
+  const origin = k.origin ?? (p.source === 'settings' ? 'Saved in Tabs' : null)
+  const meta = [k.line && <>Key ending in <span className="mono">{p.last4}</span></>, origin].filter(Boolean)
+    .flatMap((x, i) => (i ? [' · ', x] : [x]))
   return (
-    <div className="card" role="group" aria-label={title}>
+    <div className="key-row" role="group" aria-label={p.name}>
       <div className="row gap">
-        <strong className="grow">{title}</strong>
-        {pill}
+        <strong className="grow">{p.name}</strong>
+        <span className={`badge ${k.badge.cls}`.trim()}>{k.badge.text}</span>
       </div>
-      <div className="hint">
-        {p.last4 ? <>Key <span className="mono">•••• {p.last4}</span> · {p.source === 'env' ? 'From server .env' : 'Saved in Boathouse'}</> : 'No key'}
-        {p.connected && <> · {p.models.length} models</>}
-      </div>
-      {p.error && <div className="error-text" role="alert">{errText(p.error)}</div>}
+      {k.error && <div className="error-text" role="alert">{errText(k.error)}</div>}
       {editing ? (
         <div className="row gap">
           <input aria-label={`${p.name} API key`} type="password" autoComplete="off" className="grow" placeholder="Paste API key" value={key} onChange={(e) => setKey(e.target.value)} />
-          <button className="btn sm primary" disabled={busy || key.trim().length < 8} aria-busy={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()), 'Key saved')}>Save</button>
-          {(p.last4 || p.connected) && <button className="btn sm ghost" onClick={() => { setEditing(false); setKey('') }}>Cancel</button>}
+          <Button disabled={busy || key.trim().length < 8} loading={busy} onClick={() => run(() => api.setProviderKey(p.id, key.trim()), 'Key saved')} variant="primary" size="sm">Save</Button>
+          <Button onClick={() => { setEditing(false); setKey('') }} variant="ghost" size="sm">Cancel</Button>
         </div>
       ) : (
-        <div className="row gap">
-          <button className="btn sm" disabled={busy || !p.last4} aria-busy={busy} onClick={test}>Test</button>
-          <button className="btn sm" disabled={busy} onClick={() => setEditing(true)}>{p.last4 ? 'Replace key' : 'Add key'}</button>
-          {p.source === 'settings' && <button className="btn sm ghost danger" disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')}>Remove</button>}
+        <div className="key-line">
+          {meta && <div className="hint key-meta">{meta}</div>}
+          <div className="key-actions">
+            {!k.hasKey && link && <ExtLink href={link}>Get a key</ExtLink>}
+            <Button disabled={busy} onClick={() => setEditing(true)} size="sm">{k.primary}</Button>
+            {k.hasKey && k.canRemove && <Button disabled={busy} onClick={() => run(() => api.removeProvider(p.id), 'Key removed')} variant="danger" size="sm">Remove</Button>}
+            {k.hasKey && <Button disabled={busy} loading={busy} onClick={test} size="sm">Test</Button>}
+          </div>
         </div>
       )}
-      {p.source === 'env' && !editing && <span className="hint">This key comes from the server environment, and a saved key overrides it.</span>}
       {note && <div className={note.ok ? 'hint' : 'error-text'} role={note.ok ? 'status' : 'alert'}>{note.text}</div>}
     </div>
   )
@@ -266,7 +244,7 @@ const CONCIERGE: { id: ConciergeMode; label: string; hint: string }[] = [
   { id: 'auto', label: 'Auto', hint: 'The main Bot hands requests to the best Bot or crew and shows an "→ Asked Budget" card.' },
 ]
 
-/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Bots & Models › Spending caps. */
+/** Advanced › Agent loop: per-turn round limits and the crew cost brakes. Daily spend caps live in Usage › Daily limits. */
 export function LimitsPage({ save }: { save: Save }) {
   const { settings } = useApp()
   const l = settings.loop, c = settings.crew
@@ -339,22 +317,6 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
   )
 }
 
-/** Number field that commits on blur / Enter and refuses out-of-range values. */
-function NumberInput({ id, value, min, max, int, unit, onCommit }: { id: string; value: number; min: number; max: number; int: boolean; unit: string; onCommit(n: number): void }) {
-  const [draft, setDraft] = useState(String(value))
-  useEffect(() => setDraft(String(value)), [value])
-  const n = Number(draft)
-  const bad = draft.trim() === '' || !Number.isFinite(n) || n < min || n > max || (int && !Number.isInteger(n))
-  const commit = () => { if (bad) setDraft(String(value)); else if (n !== value) onCommit(n) }
-  return (
-    <div className="row gap">
-      {unit && <span className="muted">{unit}</span>}
-      <input id={id} type="number" inputMode="decimal" min={min} max={max} step={int ? 1 : 0.5} value={draft} aria-invalid={bad}
-        onChange={(e) => setDraft(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }} />
-    </div>
-  )
-}
-
 /** Local vs remote server, with a live connection check against the server this app is using now. */
 export function ServerSection({ setting }: { setting?: string }) {
   const [remote, setRemote] = useState(false)
@@ -387,32 +349,30 @@ export function ServerSection({ setting }: { setting?: string }) {
   const saveIt = () => run(async () => {
     await window.desktop.setRemoteServer(remote ? { url, token } : null)
     const warning = remote && /^http:\/\//i.test(url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim()) ? ' Warning: plain http to a non-local host is not encrypted.' : ''
-    return { kind: 'ok', text: 'Saved. Restart Boathouse to switch servers.' + warning }
+    return { kind: 'ok', text: 'Saved. Restart Tabs to switch servers.' + warning }
   })
   return (
     <>
-      <div className="field" data-setting={setting}>
-        <span className="item-title">Current server</span>
+      <SettingRow setting={setting} label="Current server">
         {!cur ? <Skeleton lines={1} /> : cur.error
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
-          : <div className="row gap"><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></div>}
-        <div><button className="btn sm" onClick={() => void check()}>Re-check</button></div>
-      </div>
-      <div className="field">
-        <span className="item-title">Mode</span>
+          : <><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></>}
+        <Button onClick={() => void check()} size="sm">Re-check</Button>
+      </SettingRow>
+      <SettingRow label="Mode">
         <Segmented label="Server mode" value={remote ? 'remote' : 'local'} options={[{ value: 'local', label: 'Local (this computer)' }, { value: 'remote', label: 'Remote' }]} onChange={(v) => setRemote(v === 'remote')} />
-        {remote && (
-          <>
-            <input aria-label="Server URL" placeholder="https://host.tailnet.ts.net" value={url} onChange={(e) => setUrl(e.target.value)} />
-            <input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
-          </>
-        )}
-        <div className="row gap-3">
-          {remote && <button className="btn" disabled={busy || !url || !token} onClick={test}>Test connection</button>}
-          <button className="btn primary" disabled={busy || (remote && (!url || !token))} onClick={saveIt}>Save</button>
-        </div>
-        {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
+      </SettingRow>
+      {remote && (
+        <>
+          <SettingRow label="Server address"><input aria-label="Server URL" placeholder="https://my-server.example.com" value={url} onChange={(e) => setUrl(e.target.value)} /></SettingRow>
+          <SettingRow label="Owner token"><input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></SettingRow>
+        </>
+      )}
+      <div className="row gap-3">
+        {remote && <Button disabled={busy || !url || !token} onClick={test}>Test connection</Button>}
+        <Button disabled={busy || (remote && (!url || !token))} onClick={saveIt} variant="primary">Save</Button>
       </div>
+      {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
     </>
   )
 }

@@ -1,6 +1,6 @@
 import { emit } from './bus'
 import { pluginCommands } from './pluginCommands'
-import type { PaneTab } from './paneTabs'
+import type { PanelName as PaneTab } from './stage'
 export type { PaneTab }
 /** What a command may do; Composer/Chat supply the real implementations. */
 export interface CommandEnv {
@@ -16,38 +16,15 @@ export interface CommandEnv {
   openGuide(): void
   /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
   meeting(args: string): Promise<void> | void
-  /** `/code` arguments; the UI decides (open the panel, stop, hint). */
-  code(args: string): Promise<void> | void
-  toggleTalk(): void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
-  /** `/skip`: turn Skip permissions on (asks to confirm first, like the Shift+Tab cycle). */
-  skip(): Promise<void> | void
-  /** `/auto`: turn Auto mode on (a classifier allows, asks or denies each gated call). */
-  auto(): Promise<void> | void
   notify(msg: string): void
   /** The Bot whose chat the command was typed in. */
   agentId: string
 }
-/** The Skip confirm dialog; names the four floors the gate still asks for (P14). */
-export const SKIP_COPY = 'The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask.'
-
-/** Per-chat composer mode. Shift+Tab / Mod+Shift+M in the composer cycles Auto -> Plan -> Skip permissions -> Normal -> Auto. Both the cycle and /skip ask to confirm before turning Skip on. */
-export type ComposerMode = 'normal' | 'auto' | 'plan' | 'skip'
-export const composerMode = (a?: { planMode?: boolean; skipPermissions?: boolean; autoMode?: boolean }): ComposerMode => (a?.planMode ? 'plan' : a?.skipPermissions ? 'skip' : a?.autoMode ? 'auto' : 'normal')
-export const nextComposerMode = (m: ComposerMode): ComposerMode => (m === 'auto' ? 'plan' : m === 'plan' ? 'skip' : m === 'skip' ? 'normal' : 'auto')
-/** Plain Shift+Tab or Mod+Shift+M cycles the mode. Only wired on the composer textarea, so Shift+Tab elsewhere is normal reverse focus. */
-export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
-  e.shiftKey && !e.altKey && (e.key === 'Tab' ? !e.metaKey && !e.ctrlKey : e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey))
-export const modePatch = (m: ComposerMode): { planMode: boolean; skipPermissions: boolean; autoMode: boolean } => ({ planMode: m === 'plan', skipPermissions: m === 'skip', autoMode: m === 'auto' })
-export const MODE_LABEL: Record<ComposerMode, string> = { normal: 'Ask', auto: 'Auto', plan: 'Plan', skip: 'Skip permissions' }
-const POSTURE = { high: 'Act on its own, asks before risky things', balanced: 'A reviewer checks writes and sends', careful: 'Asks before every write', custom: 'Set by hand' } as const
-/** Composer mode label + tooltip. Normal reads "Ask": the Bot asks per the Autonomy setting, unlike Plan/Skip. */
-export function modeLabel(mode: ComposerMode, autonomy: keyof typeof POSTURE, mac: boolean): { text: string; title: string } {
-  const text = MODE_LABEL[mode]
-  const cycle = `Shift+Tab or ${mac ? '⌘⇧M' : 'Ctrl+Shift+M'} cycles Auto, Plan, Skip permissions, Normal`
-  return { text, title: mode === 'normal' ? `${text} · Autonomy: ${POSTURE[autonomy]}. ${cycle}` : cycle }
-}
+/** Mod+Shift+P toggles Plan (composer only). */
+export const isPlanKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
+  e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 export interface Command {
   name: string
   aliases?: string[]
@@ -64,7 +41,7 @@ export interface Command {
 const pane = (name: string, tab: PaneTab, description: string): Command => ({ name, description, run: (_, e) => e.openPane(tab) })
 
 export const COMMANDS: Command[] = [
-  { name: 'clear', aliases: ['new'], description: 'Start a new chat', run: (_, e) => e.newChat() },
+  { name: 'clear', aliases: ['fresh', 'new'], description: 'Start fresh: a new topic with a clean slate', run: (_, e) => e.newChat() },
   { name: 'stop', description: "Stop the Bot's current work", run: async (_, e) => { await e.stop() } },
   {
     name: 'remember', args: '<text>', description: 'Save a memory without a model turn',
@@ -97,14 +74,10 @@ export const COMMANDS: Command[] = [
       await e.setModel(m.id); e.notify(`Model: ${m.label}`)
     },
   },
-  { name: 'talk', description: 'Start or end a hands-free voice conversation', run: (_, e) => e.toggleTalk() },
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
-  { name: 'code', description: 'Open Coding', advancedOnly: true, run: (a, e) => e.code(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
-  { name: 'skip', description: 'Skip permissions in this chat (asks to confirm)', run: (_, e) => e.skip() },
-  { name: 'auto', description: 'Auto mode: a safety check allows, asks or blocks each action', run: (_, e) => e.auto() },
-  { name: 'dev', description: 'Toggle Dev mode (⌘⇧T)', run: () => emit('toggle-dev') },
+  { name: 'dev', description: 'Toggle Dev mode (⌘⌥⇧D)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
   ...pluginCommands,
 ]
@@ -144,6 +117,6 @@ export function meetingCommand(args: string, s: { recording: boolean; transcribe
   const a = args.trim()
   if (a.toLowerCase() === 'stop') return s.recording ? { kind: 'stop' } : { kind: 'hint', text: 'No meeting is recording' }
   if (s.recording) return { kind: 'show' }
-  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Set up transcription in Settings (Voice)' }
+  if (s.transcriberReady === false) return { kind: 'hint', text: s.hint || 'Set up transcription on the Meetings page' }
   return { kind: 'start', title: a }
 }

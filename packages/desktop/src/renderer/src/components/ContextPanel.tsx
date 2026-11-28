@@ -1,4 +1,5 @@
 import type { Agent, ContextKind, ContextResponse, CtxPanelResponse, ExactRequest, ToolSearchMode } from '@boathouse/protocol'
+import { ProviderLogo } from './ProviderLogo'
 import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
@@ -7,8 +8,9 @@ import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows,
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
 import { ErrorBanner } from '../pages/common'
-import { EmptyState, Skeleton, Switch } from '../ui'
-import type { Tab } from './RightPane'
+import { EmptyState, Skeleton, Switch, Button, Select, Tip } from '../ui'
+import { SystemPromptView } from './SystemPromptView'
+import type { PanelName as Tab } from '../lib/stage'
 
 type ActiveTab = ContextKind | 'manifest' | 'request' | 'scope'
 
@@ -22,6 +24,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   const [ctxErr, setCtxErr] = useState<unknown>(null)
   const [panelErr, setPanelErr] = useState<unknown>(null)
   const [active, setActive] = useState<ActiveTab>('chat')
+  const [sysOpen, setSysOpen] = useState(false) // the system prompt is only fetched once opened
   const load = useCallback(() => {
     setCtxErr(null); setPanelErr(null)
     api.context(agent.id).then(setCtx).catch((e) => { setCtxErr(e); setCtx(null) })
@@ -112,6 +115,15 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
         <ExactRequestView agentId={agent.id} ready={panel?.hasRequest ?? false} turnKey={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} />
       )}
 
+      {active !== 'manifest' && active !== 'request' && active !== 'scope' && (
+        <section className="pane-section">
+          <details open={sysOpen} onToggle={(e) => setSysOpen(e.currentTarget.open)}>
+            <summary className="pane-title">System prompt</summary>
+            {sysOpen && <SystemPromptView key={`${agent.currentSessionId}:${ctx?.lastTurnAt ?? 0}`} agentId={agent.id} />}
+          </details>
+        </section>
+      )}
+
       {active === 'scope' && (
         <Scope agentId={agent.id} panel={panel} base={ctx} onChange={(p) => { setPanel(p); api.context(agent.id).then(setCtx).catch(() => {}) }} onError={setPanelErr} />
       )}
@@ -142,7 +154,7 @@ export function ContextMeter({ ctx }: { ctx: ContextResponse | null }) {
           </li>
         ))}
       </ul>
-      <p className="hint">{ctx.model}</p>
+      <p className="hint row gap"><ProviderLogo model={ctx.model} size={12} />{ctx.model}</p>
       {ctx.compaction && <p className="hint tnum">Summarized {ctx.compaction.turns} turns: {tok(ctx.compaction.before)} {'->'} {tok(ctx.compaction.after)}</p>}
     </section>
   )
@@ -162,9 +174,9 @@ function ManifestTab({ panel, open }: { panel: CtxPanelResponse | null; open(i: 
             {g.items.map((i) => (
               <li key={`${i.how}:${i.kind}:${i.id}`}>
                 {targetOf(i) ? (
-                  <button data-nav-item="" className="pane-row" onClick={() => open(i)} title={`Open ${i.kind}`}>
+                  <Tip label={`Open ${i.kind}`}><button data-nav-item="" className="pane-row" onClick={() => open(i)}>
                     <span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span><span className="hint">open</span>
-                  </button>
+                  </button></Tip>
                 ) : <span className="row gap"><span className="badge">{i.kind}</span><span className="grow truncate">{i.label}</span></span>}
               </li>
             ))}
@@ -202,9 +214,9 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
       <p className="hint">The last request sent to the model, with secrets and tokens removed. Vault values show as placeholders.</p>
       <ErrorBanner error={err} onDismiss={() => setErr(null)} />
       <div className="row gap wrap">
-        <button className="btn sm" disabled={!ready || busy} aria-busy={busy} onClick={() => get(false)}>{req ? 'Refresh' : 'View'}</button>
-        <button className="btn sm" disabled={!ready || busy} onClick={copy}>{copied ? 'Copied' : 'Copy'}</button>
-        <button className="btn sm" disabled={!ready || busy} onClick={download}>Download</button>
+        <Button disabled={!ready || busy} loading={busy} onClick={() => get(false)} size="sm">{req ? 'Refresh' : 'View'}</Button>
+        <Button disabled={!ready || busy} onClick={copy} size="sm">{copied ? 'Copied' : 'Copy'}</Button>
+        <Button disabled={!ready || busy} onClick={download} size="sm">Download</Button>
       </div>
       {!ready && <p className="hint">Send a message in this chat first.</p>}
       {req && (
@@ -213,7 +225,7 @@ function ExactRequestView({ agentId, ready, turnKey }: { agentId: string; ready:
           {block('System blocks', req.system, req.system.length)}
           {block('Tools', req.tools, req.tools.length)}
           {block('Messages', req.messages, req.messages.length)}
-          {req.truncated > 0 && !full && <button className="btn sm ghost" onClick={() => get(true)}>Show all ({req.truncated} shortened)</button>}
+          {req.truncated > 0 && !full && <Button onClick={() => get(true)} variant="ghost" size="sm">Show all ({req.truncated} shortened)</Button>}
         </div>
       )}
     </section>
@@ -237,7 +249,7 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
   return (
     <section className="pane-section">
       <div className="row gap"><h3 className="pane-title grow">Scope for this chat</h3>
-        {customised && <button className="btn sm ghost" disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))}>Reset</button>}
+        {customised && <Button disabled={busy} onClick={() => set(Object.fromEntries(Object.keys(panel.scope).map((k) => [k, null])))} variant="ghost" size="sm">Reset</Button>}
       </div>
       <p className="hint">Applies to this chat only, from the next message. {base ? 'The Bot\'s own settings are not changed.' : ''}</p>
       <ul className="list compact">
@@ -250,9 +262,7 @@ function Scope({ agentId, panel, base, onChange, onError }: { agentId: string; p
         </li>
         <li className="cp-scope col">
           <div className="stack"><label htmlFor="cp-ts">Tool search</label><span className="hint">How rarely-used tools are loaded</span></div>
-          <select id="cp-ts" className="input sm" value={panel.effective.toolSearch} disabled={busy} onChange={(e) => set({ toolSearch: e.target.value as ToolSearchMode })}>
-            {TOOL_SEARCH_MODES.map((m) => <option key={m} value={m}>{TOOL_SEARCH_LABELS[m]}</option>)}
-          </select>
+          <Select id="cp-ts" label="Tool search" className="inline" value={panel.effective.toolSearch} disabled={busy} onChange={(v) => set({ toolSearch: v as ToolSearchMode })} options={TOOL_SEARCH_MODES.map((m) => ({ value: m, label: TOOL_SEARCH_LABELS[m] }))} />
         </li>
       </ul>
     </section>

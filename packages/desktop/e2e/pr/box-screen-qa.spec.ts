@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures'
+import { openStagePanel } from '../stage'
 
 test('the app page may go full screen (permission handler used to deny it)', async ({ page }) => {
   await page.evaluate(() => {
@@ -20,11 +21,22 @@ test('the app page may go full screen (permission handler used to deny it)', asy
 })
 
 test("the Computer tab's Bot's computer card keeps polling /box", async ({ page, env }) => {
-  const hits: string[] = []
-  page.on('request', (r) => { if (r.method() === 'GET' && /\/api\/agents\/[^/]+\/box(\?|$)/.test(r.url())) hits.push(r.url()) })
+  // The e2e fixture stubs GET /box inside the page (fetch is patched, so no request leaves it): count the calls at that layer, wrapping the fixture's stub.
+  await page.evaluate(() => {
+    const w = window as unknown as { __boxHits: number }
+    w.__boxHits = 0
+    const orig = window.fetch.bind(window)
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : (input as Request).url
+      if ((init?.method ?? 'GET').toUpperCase() === 'GET' && /^\/api\/agents\/[^/]+\/box$/.test(new URL(url, location.href).pathname)) w.__boxHits++
+      return orig(input, init)
+    }
+  })
+  const hits = () => page.evaluate(() => (window as unknown as { __boxHits: number }).__boxHits)
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  await page.getByRole('tab', { name: 'Computer' }).click()
-  await expect(page.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
-  await expect.poll(() => hits.length, { timeout: 12_000 }).toBeGreaterThanOrEqual(2)
+  await expect(page.getByRole('region', { name: 'Chat with Throwaway' })).toBeVisible() // the click swaps the open Main chat (#828)
+  await openStagePanel(page, 'Details')
+  await openStagePanel(page, 'Computer')
+  await expect(page.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
+  await expect.poll(hits, { timeout: 12_000 }).toBeGreaterThanOrEqual(2)
 })

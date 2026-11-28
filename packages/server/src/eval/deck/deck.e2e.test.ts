@@ -113,7 +113,7 @@ test('deck plugin: build, render, check, view without approval cards', { skip: !
     const plugins = ctx.plugins.defaultIds().filter((p) => p !== 'computer')
     const bot = await (await api('/api/agents', { method: 'POST', body: JSON.stringify({ name: 'School', emoji: '🎓', role: 'Yale CS coursework helper', plugins }) })).json() as { id: string }
     assert.ok(!ctx.plugins.idsFor(ctx.agents.get(bot.id)!).includes('computer'))
-    assert.ok(ctx.plugins.idsFor(ctx.agents.get(bot.id)!).includes('deck'))
+    assert.ok(ctx.plugins.idsFor(ctx.agents.get(bot.id)!).includes('genui'))
 
     const seen = new Set<string>()
     await api('/api/sendPrompt', { method: 'POST', body: JSON.stringify({ agentId: bot.id, messageId: 'm1', text: 'Make my CPSC 490 senior project progress deck' }) })

@@ -1,6 +1,6 @@
 import Foundation
 
-/// A coding CLI session (Claude Code, Cursor...) running in a pty/tmux on the Mac. Same list the desktop terminal view reads.
+/// A coding CLI session (Claude Code) running in a pty/tmux on the Mac. Same list the desktop terminal view reads.
 public struct CodingTerminal: Codable, Equatable, Identifiable, Sendable {
     public var id: String
     public var agentId: String

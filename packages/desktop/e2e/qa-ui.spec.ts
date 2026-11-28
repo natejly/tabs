@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { deleteBotsItCreates, expect, test } from './fixtures'
 import { openSettingsPage } from './settingsNav'
+import { openSessionTab, openStagePanel, panelNames } from './stage'
 
 deleteBotsItCreates()
 
@@ -57,7 +58,7 @@ const call = (env: { url: string; token: string }, method: string, path: string,
     return r.json() as Promise<any>
   })
 
-test('Claude Code sessions open as a read-only transcript, not under Code', async ({ page, env }) => {
+test('a Claude Code task opens from the Sessions panel, with no Coding tab', async ({ page, env }) => {
   const repo = join(env.root, 'code-repo')
   mkdirSync(repo, { recursive: true })
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
@@ -71,27 +72,18 @@ test('Claude Code sessions open as a read-only transcript, not under Code', asyn
   await page.locator('.rail').waitFor()
   await openBot(page, 'Code Bot')
   const restore = script(env.fakeScript, {
-    code: { match: 'start a coding session', tool: 'claude_code_start', input: { repo, prompt: 'Add a greeting file', title: 'Add greeting', worktree: 'none', confirm: 'yes' } },
+    code: { match: 'start a coding session', tool: 'code', input: { action: 'start', repo, prompt: 'Add a greeting file', title: 'Add greeting', worktree: 'none', confirm: 'yes' } },
   })
   try {
     await send(page, 'please start a coding session')
     await expect(page.getByRole('group', { name: 'Code', exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Show side panel' }).click()
-    await page.getByRole('tab', { name: 'Coding' }).click()
-    const row = page.locator('.pane-body').getByRole('button', { name: /Add greeting/ })
-    await expect(row).toBeVisible({ timeout: 30_000 })
-    await row.click()
-    const panel = page.locator('.side-panel')
-    await expect(panel).toBeVisible()
-    await expect(panel.getByRole('heading', { name: 'Add greeting' })).toBeVisible()
-    await panel.getByRole('radio', { name: 'Summary' }).click() // sessions open in Terminal by default (live CLI); the read-only transcript is the Summary view
-    await expect(panel.locator('.code-activity')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Resume' })).toHaveCount(0)
-    await expect(panel.getByRole('button', { name: 'Queue merge' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Changes' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Tests' })).toHaveCount(0)
-    await expect(panel.getByRole('tab', { name: 'Activity' })).toHaveCount(0)
+    // No chat card (#1149) and no Coding tab: the session opens from the Sessions panel.
+    let id = ''
+    await expect.poll(async () => { id = (await call(env, 'GET', '/api/claude-code/sessions')).find((x: { title: string }) => x.title === 'Add greeting')?.id ?? ''; return id }, { timeout: 30_000 }).not.toBe('')
+    await openSessionTab(page, id)
+    await expect(page.getByTestId('code-session').getByText('Add greeting').first()).toBeVisible()
+    await openStagePanel(page, 'Details')
+    expect(await panelNames(page)).not.toContain('Coding')
     expect(a.id).toBeTruthy()
   } finally { restore() }
 })
@@ -110,10 +102,13 @@ function grew(samples: Sample[], prior: Set<string>): string[] {
   return [...new Set(bad)]
 }
 
-test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page }) => {
+test('simple mode shows the working mark and each bubble arrives complete, one at a time', async ({ page, env }) => {
   await simple(page)
   await openBot(page, 'Bot 01')
-  await expect(page.locator('.assistant').first()).toContainText('You were just', { timeout: 20_000 })
+  // An earlier spec's turn on this shared Bot can still be finishing: its late reply would be mistaken for a partial bubble of this one. Let the Bot go idle before taking the baseline.
+  await expect.poll(async () => ((await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as { name: string; status: string }[]).find((a) => a.name === 'Bot 01')?.status, { timeout: 60_000 }).toBe('idle')
+  await page.waitForTimeout(1500) // its last reply reaches the transcript a beat after the status
+  // A new Bot opens with no greeting any more (#828, starter cards), so there is nothing to wait for before `prior` is read.
   await expect(page.locator('.typing-row')).toHaveCount(0)
   await expect(page.locator('.tool-line')).toHaveCount(0)
   const prior = new Set(await page.evaluate(() => [...document.querySelectorAll('.assistant .md')].map((el) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)))
@@ -149,13 +144,12 @@ test('replies have no thumbs bar', async ({ page }) => {
 })
 
 // The danger list lives on the Autonomy page, which is in the plain Settings nav since the autonomy work (it replaced Dev-only "Approvals & review").
-test('The Autonomy page shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
+test('Approvals & privacy shows the danger list, and a dangerous action still asks first', async ({ page, env }) => {
   await simple(page)
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Approvals & review' })).toHaveCount(0)
-  await openSettingsPage(page, 'Autonomy')
-  await page.locator('.settings-page .more-toggle[aria-expanded=false]').evaluateAll((els) => els.forEach((e) => (e as HTMLElement).click()))
-  await expect(page.getByRole('switch', { name: 'Let the Bot decide' })).toHaveAttribute('aria-checked', 'true')
+  await openSettingsPage(page, 'Safety')
+  await expect(page.getByRole('radiogroup', { name: 'Autonomy level' }).getByRole('radio', { name: 'Act on its own' })).toHaveAttribute('aria-checked', 'true') // the default level ('high'); "Let the Bot decide" is part of the level now
   const payment = page.getByRole('checkbox', { name: 'Money and payments' })
   await payment.scrollIntoViewIfNeeded()
   await expect(payment).toBeChecked()
@@ -175,15 +169,16 @@ test('The Autonomy page shows the danger list, and a dangerous action still asks
     await send(page, 'please run the dangerous push')
     const card = page.locator('.approval.pending') // earlier specs on this Bot may have left resolved cards
     await expect(card).toBeVisible({ timeout: 20_000 })
-    await expect(card).toContainText('Needs your OK')
+    await expect(card).toContainText("Run a command on Bot 02's computer?") // the card is titled by what it asks (#957); the chat's "Needs you" wording is gone
+    await expect(card).toContainText('Force-pushes (overwrites remote history)')
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
-    await card.getByRole('button', { name: /^Deny/ }).click()
+    await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)
     await expect(page.locator('.approval.bad.resolved').last()).toContainText('Denied') // resolved approval cards collapse to one muted line (d01de616)
   } finally { restore() }
 })
 
-test('hover controls, Save to Files, no chat-header menu, side panel tabs', async ({ page }) => {
+test('hover controls, Save to Files, no chat-header menu, side panel tabs', async ({ page, env }) => {
   await simple(page)
   await openBot(page, 'Bot 03')
   await expect(page.locator('.chat-head').getByRole('button', { name: /more/i })).toHaveCount(0)
@@ -197,29 +192,21 @@ test('hover controls, Save to Files, no chat-header menu, side panel tabs', asyn
   const bar = reply.locator('.reaction-bar')
   await expect(bar).toBeVisible()
   await bar.getByRole('button', { name: 'Add reaction' }).click()
-  await bar.getByRole('button', { name: /^React / }).first().click()
+  await page.getByRole('button', { name: /^React / }).first().click()
   await expect(reply.locator('.reaction-pill.mine')).toHaveCount(1)
   await reply.hover()
   await bar.getByRole('button', { name: 'More actions' }).click()
-  await bar.getByRole('menuitem', { name: 'Save to Files' }).click()
+  await page.getByRole('menuitem', { name: 'Save to Files' }).click()
   await expect(page.getByRole('menuitem', { name: 'Saved' })).toBeVisible()
-  await page.getByRole('button', { name: 'Show side panel' }).click()
-  const pane = page.getByRole('complementary', { name: 'Bot panel' })
-  await expect(pane.getByRole('tab', { name: 'Details' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Subagents' })).toHaveCount(0)
-  await expect(pane.getByRole('tab', { name: 'Coding' })).toHaveCount(0) // Coding appears only while a session is active
-  await expect(pane.getByRole('tab', { name: 'Library' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Computer' })).toBeVisible()
-  await expect(pane.getByRole('tab', { name: 'Context' })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.getByRole('heading', { name: 'Files' })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Computer' }).click()
-  await expect(pane.getByRole('heading', { name: "Bot's computer" })).toBeVisible()
-  await pane.getByRole('tab', { name: 'Details' }).click()
+  const pane = await openStagePanel(page, 'Details')
+  const names = await panelNames(page)
+  expect(names).toContain('Details')
+  expect(names).not.toContain('Computer') // the Computer pin shows only when the Bot has a box or a session (#920, #956); Bot 03 has neither
+  for (const n of ['Subagents', 'Coding', 'Context']) expect(names).not.toContain(n) // Coding appears only while a session is active; Context is Dev mode only
   await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
   await expect(pane.getByRole('form', { name: 'Add routine' })).toHaveCount(0) // the Details routines list (#216) only links to the Routines page; no inline form
-  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await pane.getByRole('tab', { name: 'Library' }).click()
-  await expect(pane.getByRole('button', { name: 'New folder' })).toHaveCount(0)
-  await expect(pane.getByRole('button', { name: 'Upload' })).toHaveCount(0)
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click() // the Throwaway Bot has a (stubbed) box: its Computer pin is there
+  await expect.poll(() => panelNames(page)).toContain('Computer') // at 900px the Stage covers the chat, so wait on the pins, not the chat region
+  const computer = await openStagePanel(page, 'Computer')
+  await expect(computer.getByRole('heading', { name: /'s computer$/ })).toBeVisible()
 })

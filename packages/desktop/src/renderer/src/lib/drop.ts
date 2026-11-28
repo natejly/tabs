@@ -17,3 +17,14 @@ export const chipState = (docs: readonly Chip[]) => {
 /** Retry clears the error and restarts progress; every other chip is untouched. */
 export const retrying = <T extends Chip & { key: string; progress: number }>(docs: readonly T[], key: string): T[] =>
   docs.map((d) => (d.key === key && d.error ? { ...d, error: undefined, progress: 0 } : d))
+
+/** Where a drop or the Upload button sends files, given the Library's selection: a Bot, ask which, or nowhere (Deleted agents). */
+export type UploadTarget = { kind: 'bot'; id: string } | { kind: 'ask' } | { kind: 'none' }
+export function uploadTarget(selected: string, bots: readonly { id: string }[]): UploadTarget {
+  if (selected === 'deleted') return { kind: 'none' }
+  if (selected === 'all') return bots.length === 1 ? { kind: 'bot', id: bots[0]!.id } : bots.length ? { kind: 'ask' } : { kind: 'none' }
+  return bots.some((b) => b.id === selected) ? { kind: 'bot', id: selected } : { kind: 'none' }
+}
+/** Only real files count (a dragged link or text does not light the drop zone). */
+export const hasFiles = (dt: { types: readonly string[] } | null | undefined): boolean => !!dt?.types.includes('Files')
+
