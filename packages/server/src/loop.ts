@@ -1421,7 +1421,7 @@ export class Loop {
   private async converse(o: ConversationOpts, seen: Seen): Promise<string> {
     const { ctx } = this
     o.t = { ...o.t, agent: agentForTurn(ctx, o.t.agent, o.t.tSessionId) } // per-chat overrides (plugin hook)
-    o.t = { ...o.t, agent: unattendedAgent(ctx, o.t.agent, o.source ?? 'user') } // a plan/OpenCode Bot's background runs use the Background model
+    o.t = { ...o.t, agent: unattendedAgent(ctx, o.t.agent, o.source ?? 'user') } // a plan Bot's background runs use the Background model
     // A Bot left in Plan mode: its routines and wakes are not a planning chat, so they get its normal tools (the owner's turns and workers stay read-only).
     if ((o.source ?? 'user') !== 'user' && !o.child && o.t.agent.planMode) o.t = { ...o.t, agent: { ...o.t.agent, planMode: undefined } }
     const { t, signal } = o

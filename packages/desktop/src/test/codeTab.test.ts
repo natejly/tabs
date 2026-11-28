@@ -25,7 +25,7 @@ test('rows: results fold into calls, each text event is its own row, edits and c
 test('phase, ask enforcement and queue', () => {
   assert.equal(phaseOf(s({ state: 'waiting' })), 'needs_you')
   assert.equal(phaseOf(s({ state: 'idle', live: false, files: ['a'] })), 'ready')
-  assert.equal(enforcesAsk({ engine: 'acp' }), false); assert.equal(enforcesAsk({}), true)
+  assert.equal(enforcesAsk({}), true)
   assert.equal(queueAfter(2, { turnsEnded: 1, live: true }), 1); assert.equal(queueAfter(2, { turnsEnded: 0, live: false }), 0)
 })
 

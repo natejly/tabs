@@ -14,14 +14,13 @@ import { noteModels } from './registry.js'
 import { listOpenAI } from './openai.js'
 import { failure, ProviderError } from './wire.js'
 
-export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan', opencode: 'OpenCode' }
+export const NAMES: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
 const ENV: Record<ProviderId, () => string | undefined> = {
   anthropic: () => apiKey(),
   openai: () => process.env.OPENAI_API_KEY || undefined,
   fireworks: () => process.env.FIREWORKS_API_KEY || undefined,
   local: () => undefined,
   'claude-cli': () => undefined,
-  opencode: () => undefined,
 }
 interface Rec { id: string; enc: string; last4: string }
 /** Sealed record id: the built-in id, or `custom:<slug>` (the `keyRef` of a custom provider). */
@@ -44,7 +43,6 @@ export const storeKey = (ctx: Ctx, p: AnyProviderId, key: string): void => {
 }
 export const removeKey = (ctx: Ctx, p: AnyProviderId): void => {
   if (p === 'claude-cli') throw new HttpError(400, 'Claude plan has no key to remove. Turn it off in Settings → Models.')
-  if (p === 'opencode') throw new HttpError(400, 'OpenCode has no key here. Sign in with `opencode auth login`; turn the models off in Settings → Models.')
   void recs(ctx).del(recId(p))
 }
 
@@ -55,7 +53,7 @@ export async function listAnthropic(key: string, f: typeof fetch = fetch): Promi
   return (j.data ?? []).flatMap((m) => describeModel('anthropic', m.id, m.max_input_tokens) ?? [])
 }
 const LIST: Record<ProviderId, (key: string, f?: typeof fetch) => Promise<ModelInfo[]>> = {
-  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [], 'claude-cli': async () => [], opencode: async () => [],
+  anthropic: listAnthropic, openai: listOpenAI, fireworks: listFireworks, local: async () => [], 'claude-cli': async () => [],
 }
 
 /** Plain-language reason a key check failed. */
@@ -84,9 +82,6 @@ async function lockedModels(ctx: Ctx, p: ProviderId, have: Set<string>): Promise
 /** Filled by the Claude plan plugin when it loads: its switch and the CLI's sign-in state, from a cache (never blocks long). */
 let cliProvider: (ctx: Ctx) => Promise<{ enabled: boolean; state: ClaudePlanStatus['state'] }> = async () => ({ enabled: false, state: 'not_installed' })
 export const setCliProvider = (fn: typeof cliProvider): void => { cliProvider = fn }
-/** Filled by the OpenCode plugin when it loads: its own row (the models come from the owner's CLI, so there is no static list). Without it OpenCode is off. */
-let openCodeProvider: ((ctx: Ctx) => Promise<ProviderInfo>) | undefined
-export const setOpenCodeProvider = (fn: typeof openCodeProvider): void => { openCodeProvider = fn }
 const CLI_MODELS = ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']
 const CLI_WHY = { off: `Turn on Claude plan in ${SETTINGS_PATHS.claudePlan}`, not_installed: 'Install the claude CLI', signed_out: `Go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude`, expired: `Claude sign-in expired: go to ${SETTINGS_PATHS.claudePlan} and choose Sign in with Claude` }
 /** Filled by the ChatGPT plugin when it loads. Empty until then. */
@@ -115,7 +110,6 @@ export async function providerInfo(ctx: Ctx, p: AnyProviderId, f?: typeof fetch)
     const why = !st.enabled ? CLI_WHY.off : st.state === 'signed_in' ? CLI_WHY.off : CLI_WHY[st.state]
     return { id: p, name: NAMES[p], connected: false, source: null, models: [], unavailable: rows.map((m) => ({ ...m, unavailable: why })) }
   }
-  if (p === 'opencode') return (await openCodeProvider?.(ctx).catch(() => undefined)) ?? { id: p, name: NAMES[p], connected: false, source: null, models: [] }
   const k = resolveKey(ctx, p)
   const base = { id: p, name: NAMES[p] }
   if (!k) {
@@ -169,7 +163,6 @@ export const forgetModels = (ctx: Ctx, p: AnyProviderId): boolean => { const had
 
 /** PUT: check the key against the provider first; only a working key is stored. */
 export async function connect(ctx: Ctx, p: ProviderId, key: string, f?: typeof fetch): Promise<ProviderInfo> {
-  if (p === 'opencode') throw new HttpError(400, 'OpenCode uses its own sign-in, not a key. Run `opencode auth login` in Terminal, then turn it on in Settings → Models.')
   if (p === 'claude-cli') throw new HttpError(400, 'Claude plan uses your claude CLI sign-in, not a key. Turn it on in Settings → Models.')
   if (p === 'local') { saveEndpoint(ctx, endpointOf(ctx), key); forgetModels(ctx, p); return providerInfo(ctx, p, f) }
   try { await LIST[p](key, f) } catch (e) { throw new HttpError(400, keyProblem(p, e)) }

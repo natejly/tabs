@@ -114,10 +114,10 @@ t('create: a fresh git folder under the scratch root (outside the data root), it
 })
 
 t('create: engines other than Claude Code go through the same path; an engine that is not available is a plain 409 and leaves no folder', hold, async (x) => {
-  registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'OpenCode is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
-  const r = await x.http('/scratch', 'POST', { prompt: 'x', engine: 'opencode' })
+  registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'Codex is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
+  const r = await x.http('/scratch', 'POST', { prompt: 'x', engine: 'codex' })
   assert.equal(r.status, 409)
-  assert.match(r.j.error, /OpenCode is not installed/)
+  assert.match(r.j.error, /Codex is not installed/)
   assert.equal(sessions(x.ctx).list().length, 0)
   assert.ok(!fs.existsSync(scratchRoot(x.ctx)) || fs.readdirSync(scratchRoot(x.ctx)).length === 0)
   assert.equal((await x.http('/scratch', 'POST', { prompt: '   ' })).status, 400)

@@ -20,14 +20,6 @@ test('plan rows: a Codex plan is proposed until the owner or a Bot writes after 
   assert.equal(plans(ev(...e))[0]!.status, 'proposed')
   assert.equal(plans(ev(...e, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
 })
-test('plan rows: an ACP progress plan draws one read-only card per turn, and the other engines draw none from a todo list', () => {
-  const todo = (n: number) => ({ kind: 'tool_use', id: `t${n}`, name: 'TodoWrite', input: { todos: [{ content: 'one', status: 'completed' }, { content: 'two', status: 'pending' }] } })
-  const e = ev(todo(1), todo(2), { kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success' }, todo(3))
-  const acp = plans(e, 'acp')
-  assert.deepEqual(acp.map((p) => [p.status, p.text]), [['shown', '- [x] one\n- [ ] two'], ['shown', '- [x] one\n- [ ] two']])
-  assert.equal(plans(e, 'claude-code').length, 0)
-  assert.equal(buildRows(e).length, 1) // only the turn divider: a TodoWrite is never a tool row
-})
 test('todos: the latest list of the session itself, normalised; a subagent list is its own; summary names the item in progress', () => {
   const e = ev(
     { kind: 'tool_use', id: 'a', name: 'TodoWrite', input: { todos: [{ content: 'old', status: 'pending' }] } },

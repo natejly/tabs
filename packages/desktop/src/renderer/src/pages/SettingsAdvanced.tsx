@@ -1,4 +1,4 @@
-import { PERSISTENCE, REVIEWER_MODEL, attendedOnlyModel, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
+import { PERSISTENCE, REVIEWER_MODEL, type Agent, type ConciergeMode, type Effort, type Persistence, type ProviderInfo } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../api'
 import { AddProvider, CustomProviderCard } from '../components/CustomProviders'
@@ -42,7 +42,6 @@ export function ModelDefaults({ save }: { save: Save }) {
       <SettingRow setting="models.reviewer" label="Background model" desc="Does small jobs: titles, safety checks and the status line.">
         {(id) => (list ? <ModelPicker id={id} label="Background model" value={settings.reviewerModel} options={[{ id: REVIEWER_MODEL, label: "Automatic (matches your provider)" }]} groups={backgroundGroups(groupModels(list, devMode).map((g) => ({ ...g, options: g.options.filter((o) => o.id !== REVIEWER_MODEL) })))} nameOf={modelName(list)} onChange={(v) => save({ reviewerModel: v })} /> : <Skeleton lines={1} />)}
       </SettingRow>
-      {attendedOnlyModel(settings.reviewerModel) && <BackgroundModelFix lead={`${nameOfModel(settings.reviewerModel)} only runs chats you are watching, so it can't be your Background model.`} />}
       <LocalFallbackHint feature="background" />
     </Sec>
   )
@@ -81,7 +80,7 @@ export function ProvidersSec() {
   const { devMode } = useApp()
   const { list, reload } = useProviders()
   const empty = !!list && modelOptions(list).length === 0
-  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli' && p.id !== 'opencode') ?? []
+  const keys = list?.filter((p) => p.id !== 'local' && p.id !== 'claude-cli') ?? []
   return (
     <Sec title="Connect" setting="models.providers">
       {empty && <Banner kind="warn">Nothing is connected yet, so your Bots can't reply. Connect a plan or add a key below.</Banner>}

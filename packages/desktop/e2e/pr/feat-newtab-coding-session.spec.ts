@@ -26,8 +26,6 @@ const call = async (env: { url: string; token: string }, method: string, path: s
 const ENGINES: any[] = [
   { id: 'claude-code', label: 'Claude Code', ready: true, decides: false, defaultWorkspace: 'current', models: [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }] },
   { id: 'codex', label: 'Codex', ready: true, decides: false, defaultWorkspace: 'new', models: [{ id: 'gpt-5-codex', label: 'GPT-5 Codex', isDefault: true }, { id: 'gpt-5-mini', label: 'GPT-5 Mini' }] },
-  { id: 'cursor', label: 'Cursor', ready: false, hint: 'Sign in to Cursor in Settings.', preview: true, decides: true, defaultWorkspace: 'new', models: [] },
-  { id: 'opencode', label: 'OpenCode', ready: false, hint: 'OpenCode is not installed.', decides: false, defaultWorkspace: 'new', models: [] },
 ]
 const stubEngines = (page: Page, engines: unknown[]) => page.addInitScript((list) => {
   const orig = window.fetch.bind(window)
@@ -62,8 +60,6 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   const chip = ncs.getByRole('button', { name: /^Engine and model/ })
   await chip.click()
   const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
-  await expect(card.getByRole('button', { name: 'Cursor, set up in Settings' })).toHaveAttribute('data-ready', 'false')
-  await expect(card.getByRole('button', { name: 'OpenCode, set up in Settings' })).toHaveAttribute('data-ready', 'false')
   await shot('2-engines')
   await card.getByRole('button', { name: 'Codex', exact: true }).click()
   await expect(card.getByRole('option', { name: 'GPT-5 Mini' })).toBeVisible() // the model list follows the rail
@@ -176,33 +172,6 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await expect(done).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
-})
-
-test('an engine that decides shows why, warns on the current checkout, and the composer says where approvals go', async ({ page, theme, size }) => {
-  mkdirSync(SHOTS, { recursive: true })
-  const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
-  await stubEngines(page, ENGINES.map((e) => (e.id === 'cursor' ? { ...e, ready: true, models: [{ id: 'm', label: 'Composer', isDefault: true }] } : e)))
-  await page.reload(); await page.locator('.rail').waitFor()
-  await page.locator('.rail .rail-bot').nth(1).click()
-  await openComposer(page)
-  const ncs = page.getByTestId('ncs')
-  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
-  const card = page.getByRole('dialog', { name: 'Choose an engine and model' })
-  await card.getByRole('button', { name: 'Cursor', exact: true }).click()
-  await card.getByRole('option', { name: 'Composer' }).click()
-  await expect(ncs.getByTestId('ncs-decides')).toBeVisible()
-  await expect(ncs.getByRole('button', { name: /^Mode:/ })).toHaveCount(0) // no mode to promise
-  await expect(ncs.getByRole('button', { name: 'Workspace: New worktree' })).toBeVisible() // an engine that cannot EnterWorktree defaults to its own worktree
-  await expect(ncs.getByTestId('ncs-warn')).toHaveCount(0) // a new worktree: no warning
-  await ncs.getByRole('button', { name: /^Workspace:/ }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Current checkout' }).click() // an explicit pick wins
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('decides what it asks')
-  await expect(ncs.getByTestId('ncs-warn')).toContainText('current checkout')
-  await page.screenshot({ path: `${SHOTS}/7-decides-${tag}.png` })
-  await ncs.getByRole('button', { name: /^Engine and model/ }).click()
-  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('button', { name: 'Claude Code', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Choose an engine and model' }).getByRole('option', { name: 'Sonnet' }).click()
-  await expect(ncs.getByRole('button', { name: /^Mode:/ }).first()).toBeVisible() // a Claude Code session has one
 })
 
 test('Scratch in the project select starts a scratch session (no repo), with the picked mode', async ({ page, env, theme, size }) => {
