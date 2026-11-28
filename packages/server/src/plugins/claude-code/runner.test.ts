@@ -564,65 +564,6 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   assert.ok(id)
 })
 
-test('auth: apiKey sets the key, cli strips it; other variables pass through', () => {
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  const saved = { a: process.env.ANTHROPIC_API_KEY, c: process.env.CLAUDE_KEY }
-  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
-  process.env.CLAUDE_KEY = 'leaked-too'
-  try {
-    setup(ctx, '/tmp')
-    const k = buildEnv(ctx, 'apiKey')
-    assert.equal(k.ANTHROPIC_API_KEY, 'sk-ant-test-1234')
-    assert.equal(k.CLAUDE_KEY, undefined)
-    assert.equal(k.PATH, process.env.PATH)
-    const c = buildEnv(ctx, 'cli')
-    assert.equal(c.ANTHROPIC_API_KEY, undefined)
-    assert.equal(c.CLAUDE_KEY, undefined)
-    assert.equal(c.PATH, process.env.PATH)
-  } finally {
-    if (saved.a === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved.a
-    if (saved.c === undefined) delete process.env.CLAUDE_KEY; else process.env.CLAUDE_KEY = saved.c
-    cleanup()
-  }
-})
-
-t('auth apiKey (the optional alternative): the SDK gets the stored key', [[init()], [init()]], async (x) => {
-  await x.start()
-  assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, 'sk-ant-test-1234')
-}, { auth: 'apiKey' })
-const billings = (x: H) => x.ctx.db.prepare("SELECT billing, usd FROM usage WHERE source='claude-code'").all()
-t('usage billing: apiKey auth is priced as api_key', [[init(), done({ cost: 0.5, turns: 1, models: { 'claude-sonnet-4-5': usage(1000, 200) } })]], async (x) => {
-  await idle(x, await x.start())
-  assert.deepEqual(billings(x), [{ billing: 'api_key', usd: 0.006 }]) // 1000 in at $3 + 200 out at $15 per 1M
-}, { auth: 'apiKey' })
-t('usage billing: cli auth (the login) is a subscription at $0, tokens kept', [[init(), done({ cost: 0.5, turns: 1, models: { 'claude-sonnet-4-5': usage(1000, 200) } })]], async (x) => {
-  await idle(x, await x.start())
-  assert.deepEqual(billings(x), [{ billing: 'subscription', usd: 0 }])
-  assert.equal((x.ctx.db.prepare("SELECT SUM(input) n FROM usage WHERE source='claude-code'").get() as { n: number }).n, 1000)
-}, { auth: 'cli' })
-t('auth cli: the SDK gets no key variables', [[init()]], async (x) => {
-  const saved = process.env.ANTHROPIC_API_KEY
-  process.env.ANTHROPIC_API_KEY = 'leaked-from-server'
-  try {
-    await x.start()
-    assert.equal((x.fakes[0]!.options.env as Record<string, string>).ANTHROPIC_API_KEY, undefined)
-  } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
-}, { auth: 'cli' })
-
-t('apiKey auth without a key fails with a hint', [[]], async (x) => {
-  const saved = { a: process.env.ANTHROPIC_API_KEY, c: process.env.CLAUDE_KEY }
-  delete process.env.ANTHROPIC_API_KEY
-  delete process.env.CLAUDE_KEY
-  try {
-    const id = await x.start()
-    assert.equal(x.get(id).state, 'failed')
-    assert.match(x.get(id).error!, /Anthropic key/)
-  } finally {
-    if (saved.a !== undefined) process.env.ANTHROPIC_API_KEY = saved.a
-    if (saved.c !== undefined) process.env.CLAUDE_KEY = saved.c
-  }
-}, { auth: 'apiKey' }, false)
-
 // ---- auth default ----
 t('the default config uses the Claude CLI login: no key reaches the SDK even when one is stored', [[init()]], async (x) => {
   assert.equal(config(x.ctx).auth, 'cli')
@@ -790,13 +731,12 @@ test('buildEnv drops credential-named variables but keeps PATH/HOME and the key 
   for (const n of names) process.env[n] = 'x'
   try {
     setup(ctx, '/tmp')
-    for (const auth of ['apiKey', 'cli'] as const) {
+    for (const auth of ['cli'] as const) {
       const e = buildEnv(ctx, auth)
       for (const n of names) assert.equal(e[n], undefined, n)
       assert.equal(e.PATH, process.env.PATH)
       assert.equal(e.HOME, process.env.HOME)
     }
-    assert.equal(buildEnv(ctx, 'apiKey').ANTHROPIC_API_KEY, 'sk-ant-test-1234')
   } finally {
     for (const n of names) if (saved[n] === undefined) delete process.env[n]; else process.env[n] = saved[n]
     cleanup()

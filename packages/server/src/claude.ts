@@ -3,7 +3,7 @@ import { log } from './log.js';
 import { redact } from './redact.js'
 import { HttpError } from './util.js'
 import Anthropic from '@anthropic-ai/sdk'
-import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, attendedOnlyModel, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
+import { NEEDS_UNATTENDED_MODEL, REVIEWER_MODEL, type BillingSource, type Effort, type Initiator, type PayReason, type Settings } from '@boathouse/protocol'
 import { PlanImageRejected, PlanStop } from './plugins/chatgpt/pay.js'
 import { capsOf } from './providers/caps.js'
 import { normModel } from './providers/models.js'
@@ -85,6 +85,8 @@ export interface ClaudeClient {
   prewarm?(req: TurnRequest): Promise<BetaMessage>
   /** False when this client would refuse a turn of this source on this model. Optional so fakes can omit it. */
   runsUnattended?(model: string, source: string): boolean
+  /** Stop only the model step now in flight for this chat, keeping its session and history, so the loop can deliver an owner steer next. False when nothing is in flight or the client cannot. Optional. */
+  interrupt?(agentId: string, sessionId: string): boolean
 }
 
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01'
@@ -143,7 +145,7 @@ export const NO_KEY_MESSAGE = 'No Claude API key: add one in Settings → Models
 /** A 400 that blames strict tool use. A bare `tools.N` (some other tool schema problem) must not switch strict off for every tool. */
 export const STRICT_REJECTED = /strict|additionalproperties|optional parameters|grammar compilation/
 export class ConfigError extends Error {}
-/** A subscription-only model (Claude plan, OpenCode) was asked to run background work. The UI keys off this code, not the words; it offers the API-key models to use instead. */
+/** A subscription-only model (Claude plan) was asked to run background work. The UI keys off this code, not the words; it offers the API-key models to use instead. */
 export class NeedsUnattendedModel extends ConfigError { readonly code = NEEDS_UNATTENDED_MODEL }
 /** Spend cap reached: describeApiError shows the real text with code `budget`. */
 export class BudgetError extends Error {}
@@ -337,7 +339,7 @@ const planLimitInBackground = (e: unknown, model: string, source: string): boole
 const onPlan = (m: string | undefined): boolean => !!m?.startsWith('claude-cli:')
 /** The owner's Background model, else their fallback model; never a plan model (the plan just ran out), so a plan Background model goes straight to the fallback model. */
 const backgroundFallback = (s: Settings): string | undefined => {
-  const pick = s.reviewerModel !== REVIEWER_MODEL && !attendedOnlyModel(s.reviewerModel) && !onPlan(s.reviewerModel) ? s.reviewerModel : s.fallbackModel
+  const pick = s.reviewerModel !== REVIEWER_MODEL && !onPlan(s.reviewerModel) ? s.reviewerModel : s.fallbackModel
   return onPlan(pick) ? undefined : pick
 }
 /** The fallback model for a failed request, or undefined when it should not be used: none set, same model, or it cannot do what the request needs (tools, images, PDFs, size). */
@@ -450,6 +452,7 @@ export function withGuards(inner: ClaudeClient, g: Guards): ClaudeClient {
       record(req.agentId, source, sent.model, m, latencyMs, req.child === true, ttftMs ?? latencyMs, billingOf(sent.model, sent.paid), { sessionId: req.sessionId, ...why(sent.paid) })
       return m
     },
+    interrupt: (agentId, sessionId) => inner.interrupt?.(agentId, sessionId) ?? false,
     async review(req) {
       const source = req.source ?? 'reviewer'
       before(req.agentId, source, req.model)

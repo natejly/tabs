@@ -27,8 +27,8 @@ import './details.css'
 const SERVER_PAGE = 4
 const PANEL_KEY = 'boathouse.cc.details'
 
-/** Open unless the owner closed it (their choice is saved); a window under 1100px starts it closed (it would squeeze the transcript), and the toggle opens it as an overlay there. */
-export const detailsOpen = (): boolean => { try { return localStorage.getItem(PANEL_KEY) !== '0' && window.innerWidth >= 1100 } catch { return window.innerWidth >= 1100 } }
+/** Open unless the owner closed it (their choice is saved). Whether the frame has room for it beside the transcript is the tab's layout rule (DETAILS_MIN), not the window's: a 1000px window with a roomy tab still shows it. */
+export const detailsOpen = (): boolean => { try { return localStorage.getItem(PANEL_KEY) !== '0' } catch { return true } }
 export const setDetailsOpen = (on: boolean): void => { try { localStorage.setItem(PANEL_KEY, on ? '1' : '0') } catch { /* no storage: it just starts closed next time */ } }
 
 const GithubMark = () => <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false" style={{ flex: 'none' }}><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" /></svg>
@@ -168,7 +168,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             <ul className="dp-servers" data-testid="dp-servers">
               {shown.map((v) => (
                 <li key={`${v.pid}:${v.port}`}>
-                  <Button variant="ghost" className="dp-srv" title="Open in the preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
+                  <Button variant="ghost" className="dp-srv" data-testid="dp-server" aria-label={`Open preview: localhost:${v.port}`} title="Open preview" onClick={() => { const url = `http://localhost:${v.port}`; openItem(itemFor({ type: 'preview', id: url, kind: 'url', title: previewLabel(url) }, s.agentId)) }}>
                     <Icon name="globe" />
                     <span className="dp-srv-text"><span className="dp-srv-title truncate">localhost:{v.port}</span><span className="dp-srv-sub truncate">Agent · {v.process}</span></span>
                   </Button>

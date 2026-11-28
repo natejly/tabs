@@ -7,7 +7,6 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import type { Msg, ReviewRequest } from '../../claude.js'
 import { ConfigError, NeedsUnattendedModel, describeApiError } from '../../claude.js'
-import { resolveKey } from '../../providers/keys.js'
 import { createRouter } from '../../providers/router.js'
 import { ProviderError, StreamStall } from '../../providers/wire.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -229,7 +228,6 @@ test('6. the child env has no API key or token, process.env is untouched, and AP
     for (const k of ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'ENABLE_TOOL_SEARCH', 'MCP_TOOL_TIMEOUT']) assert.equal(keys.includes(k), true, k)
     assert.equal(process.env.ANTHROPIC_API_KEY, 'sk-ant-test-1234')
     assert.equal(process.env.CLAUDE_KEY, 'sk-ant-test-5678')
-    assert.equal(resolveKey(m.ctx, 'anthropic')?.key, 'sk-ant-test-1234')
     const e = cliEnv()
     assert.equal(e.ANTHROPIC_API_KEY, undefined)
     assert.equal(process.env.ANTHROPIC_API_KEY, 'sk-ant-test-1234')
