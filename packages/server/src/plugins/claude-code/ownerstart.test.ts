@@ -7,7 +7,6 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Hono } from 'hono'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { storeKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
@@ -44,7 +43,6 @@ async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof 
   mem.level = () => 50
   try {
     saveConfig(ctx, { ...DEFAULT_CONFIG, auth, repos: [{ id: 'r1', label: 'r1', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const as = (kind: string | undefined): Hono => {
       const app = new Hono()
       app.onError((e, c) => c.json({ error: e.message }, ((e as HttpError).status ?? 500) as 400))

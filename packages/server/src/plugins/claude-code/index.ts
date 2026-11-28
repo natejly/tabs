@@ -1,5 +1,4 @@
 import { CODE_SESSION_STATES, OPEN_SESSION_TO_APPROVE, wholeCommandShown, type CodeCardData } from '@boathouse/protocol'
-import { resolveKey } from '../../providers/keys.js'
 import { HttpError } from '../../util.js'
 import { dropAll } from './attach.js'
 import type { PluginManifest, WidgetAction } from '../types.js'
@@ -103,9 +102,7 @@ const plugin: PluginManifest = {
     },
   },
   status: (ctx) =>
-    config(ctx).auth === 'apiKey' && !resolveKey(ctx, 'anthropic') ? { state: 'needs_connection', hint: 'Claude Code is set to use an Anthropic API key and none is saved. Add one, or switch Claude Code back to your Claude login.' }
-    : { state: 'ready' },
-  connectVia: () => ({ kind: 'key', provider: 'anthropic', label: 'Anthropic API key' }),
+    ({ state: 'ready' }),
   migrate: (ctx) => {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)

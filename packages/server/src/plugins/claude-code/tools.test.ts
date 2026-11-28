@@ -8,7 +8,6 @@ import type { CodeEvent, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
@@ -44,7 +43,6 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(scripts())
     const orig = mem.level
     mem.level = () => 50

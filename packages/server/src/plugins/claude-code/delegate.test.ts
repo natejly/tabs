@@ -6,7 +6,6 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-cfg-')) // owner sessions read the owner's user-level MCP servers: not the real ones
 import { callOrch, LIMIT, noteChild, orchTools, WAKE, wakeText } from './delegate.js'
@@ -38,7 +37,6 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
   g(repo, 'init', '-q', '-b', 'main')
   g(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }], ...o.config })
-  storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
   const bot = ctx.agents.ensureMain()
   if (o.browserOff) ctx.agents.update(bot.id, { plugins: (bot.plugins ?? []).filter((p) => p !== 'boathouse-browser') })
   const fake = installFake(o.scripts ?? hold())

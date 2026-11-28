@@ -8,7 +8,6 @@ import { parseGoal, SCRATCH_REPO } from '@boathouse/protocol'
 import { mentionable } from './routes.attach.js'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { Gate, init, installFake, newRec, say, done } from './fakesdk.js'
@@ -38,7 +37,6 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1\n'); fs.writeFileSync(path.join(repo, '.env'), 'KEY=sekrit\n')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(gate ? [[init(), { wait: gate.promise }, done()]] : [[init(), say('hi'), done()], [init(), say('hi'), done()]])
     const orig = mem.level, pollMs = WAIT.pollMs
     mem.level = () => 50
