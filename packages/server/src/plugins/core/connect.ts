@@ -85,13 +85,13 @@ export const connectCards: NonNullable<PluginManifest['cards']> = {
 }
 
 /**
- * `suggest {integration}` for an app that still needs connecting (not on for this Bot yet, or on but lapsed): one Connect card instead of
- * a two-step suggestion. Returns the tool result, or undefined when the app needs no connecting (the normal suggestion applies).
+ * The core plugin's `connectPrompt`: an app that still needs connecting (not on for this Bot yet, or on but lapsed) gets one Connect card instead of
+ * a two-step suggestion. Returns the text for the model, or undefined when the app needs no connecting (the normal path applies).
  */
-export function offerConnect(ctx: Ctx, t: Target, pluginId: string, source: string): string | undefined {
-  if (source !== 'user') return undefined // nothing unprompted: a routine or heartbeat never puts a Connect card in front of the owner
-  const m = ctx.plugins.get(pluginId)
-  if (!m || m.id === CORE_PLUGIN || m.suggestable === false || ctx.plugins.status(m).state !== 'needs_connection') return undefined
-  postConnectCard(ctx, t, m, !ctx.plugins.idsFor(t.agent).includes(m.id))
+export function offerConnect(ctx: Ctx, t: Target, m: PluginManifest, o: { source: string; suggest?: boolean }): string | undefined {
+  if (o.source !== 'user') return undefined // nothing unprompted: a routine or heartbeat never puts a Connect card in front of the owner
+  const enable = !ctx.plugins.idsFor(t.agent).includes(m.id)
+  if (m.id === CORE_PLUGIN || (o.suggest && m.suggestable === false) || ctx.plugins.status(m).state !== 'needs_connection') return undefined
+  postConnectCard(ctx, t, m, enable)
   return SHOWN(m.name)
 }

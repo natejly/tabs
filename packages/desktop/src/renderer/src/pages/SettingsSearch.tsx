@@ -53,8 +53,9 @@ export function SettingsSearch() {
   }
   const showing = open && !!q.trim()
   const optId = (i: number) => `${list}-${i}`
+  // Focus leaving by keyboard must release the open layer, or Settings' own Esc stays blocked (hasOpenLayer).
   return (
-    <div className="set-search" role="search" ref={box}>
+    <div className="set-search" role="search" ref={box} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false) }}>
       <Icon name="search" size={14} />
       <input type="search" role="combobox" aria-label="Search settings" aria-autocomplete="list" aria-expanded={showing} aria-controls={list} aria-activedescendant={showing && hits[active] ? optId(active) : undefined}
         placeholder={onApps ? 'Search settings, apps and skills' : 'Search settings'} value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)}

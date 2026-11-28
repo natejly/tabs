@@ -591,7 +591,7 @@ test("migration: #637's lists (code only with computer) get Code back exactly on
   } finally { s.cleanup() }
 })
 
-test('no ready sandbox: execute is not offered and the Bot is told Code mode needs connecting', () => {
+test('no ready sandbox: execute is not offered; a never-connected Code mode is listed as available, not as broken', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, undefined, { sandbox: 'missing' })
   const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
   Object.defineProperty(process, 'platform', { value: 'linux' }) // This Mac is unavailable, so only a Bot's computer could run it
@@ -599,7 +599,8 @@ test('no ready sandbox: execute is not offered and the Bot is told Code mode nee
     const a = ctx.agents.ensureMain()
     assert.equal(ctx.plugins.status(codePlugin).state, 'needs_connection')
     assert.ok(!buildSnapshot(ctx, a, { all: true }).defs.some((t) => t.name === 'execute'))
-    assert.ok(ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode')))
+    assert.ok(!ctx.plugins.needsConnect(a).some((n) => n.includes('Code mode'))) // on by default and never ready: not a lapse
+    assert.ok(ctx.plugins.notEnabled(a).some((n) => n.startsWith('Code mode (code)'))) // it is offered with the apps still to connect
   } finally { Object.defineProperty(process, 'platform', platform); cleanup() }
 })
 

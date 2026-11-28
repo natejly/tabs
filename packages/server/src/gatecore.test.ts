@@ -144,13 +144,13 @@ test('E12: a standing grant applies on an attended clean owner turn only', async
   assert.equal((await run({ command: 'git push --force origin main' })).pending, 1)
 })
 
-test('E23: an unattended denial or expiry returns a denied result and continues; the third halts; a generic push whenever the run has nothing else pending', async () => {
+test('E23: an unattended expiry returns a not-run result and continues; the fifth expired card halts; a generic push whenever the run has nothing else pending', async () => {
   const pushes: { title?: string; message: string; id?: string }[] = []
   const orig = ntfyNotifier.push
   ntfyNotifier.push = (async (_c: unknown, _a: string, m: { title?: string; message: string }) => (pushes.push(m), 'sent')) as never
   const call = (i: number) => [toolUse('h' + i, 'host_shell', { command: 'ls secret-' + i })]
   const { ctx, main, claude, cleanup } = setup([call(1), call(2), [text('finished')]], { mac: 'always' })
-  const two = setup([call(1), call(2), call(3), call(4), [text('never')]], { mac: 'always' })
+  const two = setup([call(1), call(2), call(3), call(4), call(5), call(6), [text('never')]], { mac: 'always' })
   try {
     for (const x of [ctx, two.ctx]) x.approvals.ttlMs = 30 // nobody answers: every card expires
     const removed: string[] = []
@@ -158,8 +158,8 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm', text: 'go', initiator: 'task' })
     await ctx.loop.idle(main.id)
     const results = JSON.stringify(claude.calls.at(-1)!.messages) // what the model was told
-    assert.match(results, /nobody can approve this; do not retry or work around it/)
-    assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two denials: the run went on
+    assert.match(results, /\{\\"denied\\":false,\\"expired\\":true,\\"reason\\":\\"nobody answered the approval card in time, so this did not run\. Do not retry it or work around it; carry on with your other steps and say in your report that it was skipped\.\\"\}/) // an expiry is not a denial
+    assert.match(JSON.stringify(ctx.tx.page(main.id).map((e) => e.body)), /finished/) // two expired cards: the run went on
     assert.equal(pushes.length, 2, 'each expiry emptied the run, so the next approval buzzes again')
     const firstId = cards(ctx, main.id)[0]!.approvalId
     assert.deepEqual(pushes[0], { title: 'Tabs needs you', message: 'Tabs needs you', urgent: true, click: `boathouse://chat/${main.id}`, id: pushes[0]!.id })
@@ -168,8 +168,8 @@ test('E23: an unattended denial or expiry returns a denied result and continues;
     await two.ctx.loop.sendPrompt({ agentId: two.main.id, messageId: 'm', text: 'go', initiator: 'task' })
     await two.ctx.loop.idle(two.main.id)
     const calls = two.ctx.tx.page(two.main.id).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'host_shell')
-    assert.equal(calls.length, 3, 'halted after the third denial')
-    assert.equal(pushes.length, 5, 'one more per card of the second run')
+    assert.equal(calls.length, 5, 'halted after the fifth expired card (expiry is not a denial, so not after three)')
+    assert.equal(pushes.length, 7, 'one more per card of the second run')
   } finally { ntfyNotifier.push = orig; cleanup(); two.cleanup() }
 })
 
@@ -225,7 +225,7 @@ test('a main-session routine reuses its session, but each run starts with a clea
   } finally { cleanup() }
 })
 
-test('E30: an auto-resumed owner turn runs as task; the owner\'s Resume click keeps user', async () => {
+test('E30: an auto-resumed owner turn runs as task (auto is the default); a held one resumed by the owner\'s click keeps user', async () => {
   const mk = () => {
     const s = setup([[toolUse('p', 'probe', {})], [text('done')]])
     const sid = s.main.currentSessionId
@@ -242,9 +242,17 @@ test('E30: an auto-resumed owner turn runs as task; the owner\'s Resume click ke
     assert.deepEqual(seenSources, ['task'])
   } finally { auto.cleanup() }
   seenSources.length = 0
+  const dflt = mk() // nothing stored: recovery auto-resume defaults to auto
+  try {
+    dflt.ctx.loop.resume()
+    await dflt.ctx.loop.idle(dflt.main.id)
+    assert.deepEqual(seenSources, ['task'])
+  } finally { dflt.cleanup() }
+  seenSources.length = 0
   const owner = mk()
   try {
-    owner.ctx.loop.resume() // default 'ask' holds it
+    owner.ctx.store<{ id: string; autoResume: string }>('recovery_settings').put({ id: 'main', autoResume: 'ask' })
+    owner.ctx.loop.resume() // 'ask' holds it
     await resumeEntry(owner.ctx, stateOf(owner.ctx).j, `turn:${owner.main.id}`, { resumedBy: 'owner' })
     await owner.ctx.loop.idle(owner.main.id)
     assert.deepEqual(seenSources, ['user'])
