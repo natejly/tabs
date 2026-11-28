@@ -7,7 +7,7 @@ import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { redactSecrets } from '../../redact.js'
 import { browser, clientFor, planModels, readFlag, signIn, signOut } from './session.js'
-import { planHooks } from './session.js'
+import { forgetPlan, planHooks } from './session.js'
 
 const ISSUER = 'https://auth.openai.com'
 const CLIENT = 'boathouse-test-client'
@@ -119,6 +119,34 @@ test('sign-in is PKCE on 127.0.0.1, tokens stay encrypted, refresh fails once', 
   } finally {
     browser.open = undefined
     globalThis.fetch = real
+    cleanup()
+  }
+})
+
+test('a failed model-list check is unknown, not "not on the plan"; a good list that omits the model still is', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const c = clientFor(ctx) as unknown as { getSession: () => Promise<unknown>; listModels: () => Promise<unknown> }
+  const real = { getSession: c.getSession, listModels: c.listModels }
+  try {
+    c.getSession = async () => ({ status: 'connected', sharing: true })
+    c.listModels = async () => { throw new Error('network down') }
+    assert.equal(await planHooks(ctx).serves('gpt-5'), true)
+    forgetPlan(ctx)
+    c.listModels = async () => [{ slug: 'gpt-5', displayName: 'GPT-5' }]
+    assert.equal(await planHooks(ctx).serves('gpt-5'), true)
+    assert.equal(await planHooks(ctx).serves('gpt-other'), false)
+    // later failure keeps the last good list (stale-if-error), and still says no to an unlisted model
+    forgetPlan(ctx)
+    await planModels(ctx)
+    c.listModels = async () => { throw new Error('network down') }
+    const realNow = Date.now
+    Date.now = () => realNow() + 700_000
+    try {
+      assert.deepEqual((await planModels(ctx)).map((m) => m.id), ['openai:gpt-5'])
+      assert.equal(await planHooks(ctx).serves('gpt-other'), false)
+    } finally { Date.now = realNow }
+  } finally {
+    Object.assign(c, real)
     cleanup()
   }
 })
