@@ -94,7 +94,7 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   })
 })
 
-test('waiting: a toast with Open and a rail list when a Bot you are not looking at needs you', async ({ page, env }) => {
+test('waiting: a rail list (no in-app toast) when a Bot you are not looking at needs you', async ({ page, env }) => {
   const call = api(env)
   const a = await call('POST', '/api/agents', { name: 'Needy Bot' })
   await call('PATCH', `/api/agents/${a.id}`, { plugins: ['computer'] })
@@ -102,8 +102,8 @@ test('waiting: a toast with Open and a rail list when a Bot you are not looking 
   await openBot(page, 'Calm Bot')
   await call('POST', '/api/sendPrompt', { agentId: a.id, messageId: crypto.randomUUID(), text: 'rwr3 need' })
 
-  const toast = page.locator('[data-sileo-toast]').filter({ hasText: 'Needy Bot needs you' })
-  await expect(toast).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0)
 
   await test.step('the rail bell lists each ask with Bot, what, age and Open', async () => {
     const bell = page.locator('.rail').getByRole('button', { name: /Waiting for you, 1/ })
