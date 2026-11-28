@@ -159,6 +159,8 @@ class Run {
   lateNoted?: string
   /** The queued message whose turn is executing now (a preempted routine/task is re-queued). */
   turnQ?: Queued
+  /** Messages in the queue already waited out a turn (or a restart): they are all pending, so owner messages merge into one turn however far apart they arrived. */
+  waited = false
 }
 
 /** Where the owner can look for a worker result the Stop dropped. Only the Coding tab is there outside Dev mode (Cursor and Codex runs, last line); the Bot cannot fetch a finished job's result, so the notice does not promise that. */
@@ -782,14 +784,18 @@ export class Loop {
     if (m) this.unsteer(m)
     if (m?.initiator === 'user') {
       let prev = m
-      while (run.queue[0]?.initiator === 'user' && run.queue[0].sid === m.sid && run.queue[0].at - prev.at < this.batchMs) { // one chat per merged turn
+      const parts = [m.text]
+      while (run.queue[0]?.initiator === 'user' && run.queue[0].sid === m.sid && (run.waited || run.queue[0].at - prev.at < this.batchMs)) { // one chat per merged turn
         const n = run.queue.shift() as Queued
         this.unsteer(n)
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
+        parts.push(n.text)
         m = { ...m, text: `${m.text}\n\n${n.text}`, images: images.length ? images : undefined, attachments: atts.length ? atts : undefined, viewing: n.viewing, mentions: [...(m.mentions ?? []), ...(n.mentions ?? [])] }
         prev = n
       }
+      // Messages that waited behind a turn: each ask stays distinct so none is skipped.
+      if (run.waited && parts.length > 1) m = { ...m, text: `The owner sent ${parts.length} messages while you were busy. Do every one of them:\n\n${parts.map((x, i) => `Message ${i + 1}:\n${x}`).join('\n\n')}` }
     }
     this.save(agentId, run)
     return m
@@ -976,6 +982,7 @@ export class Loop {
       if (!queue.length && (!left || held)) continue
       const run = new Run()
       run.queue = queue
+      run.waited = true // restored messages are all pending
       if (left && !held) run.resume = { source: resumeSource(left.source, false) }
       this.runs.set(agent.id, run)
       ctx.audit.log('resume', agent.id, { queued: queue.length, inflight: left?.kind === 'turn', held })
@@ -1067,6 +1074,7 @@ export class Loop {
           this.steerRead(sid)
           if (run.turn) this.answering(agentId, run.turn.messageId, false)
           run.current = run.turn = run.turnStartLen = run.turnQ = undefined
+          run.waited = true
           this.flushMerges(run)
           if (!detached()) ctx.settings.setTurnModel(agentId, null)
         }

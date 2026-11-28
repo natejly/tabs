@@ -22,7 +22,7 @@ function sp(ev: string[]): PluginManifest {
     tools: [
       t('slow', async (i) => { ev.push('slow:start'); await sleep(Number(i.ms ?? 300)); ev.push('slow:end'); return 'slow done' }, { write: true }),
       t('wait', async (i, c) => { ev.push('wait:start'); const r = await waits(c, Number(i.ms ?? 3000)); ev.push(`wait:${r}`); return r }, { write: true }),
-      t('wait2', async (i, c) => { ev.push('wait2:start'); const r = await waits(c, Number(i.ms ?? 3000)); ev.push(`wait2:${r}`); return r }),
+      t('wait2', async (i, c) => { ev.push('wait2:start'); const r = await waits(c, Number(i.ms ?? 3000)); ev.push(`wait2:${r}`); return r }, { write: true }),
       t('quick', async () => 'quick'),
     ],
   }
@@ -63,7 +63,7 @@ test('(b) a steer during a long tool that ignores steerSignal: marked steered, r
 })
 
 test('(c) a steer during a parallel round of waiting tools: every one that honors steerSignal detaches', async () => {
-  const r = steerRig({ turns: [[{ blocks: [U('t1', 'wait'), U('t2', 'wait2')] }, T('ok')]] })
+  const r = steerRig({ turns: [[{ blocks: [U('t1', 'wait', { path: 'a' }), U('t2', 'wait2', { path: 'b' })] }, T('ok')]] })
   try {
     await r.send('m1', 'start both')
     await waitFor(() => r.ev.includes('wait:start') && r.ev.includes('wait2:start'))
@@ -75,16 +75,134 @@ test('(c) a steer during a parallel round of waiting tools: every one that honor
 })
 
 test('(c2) a call that only starts after the steer landed (queued behind a lock) still detaches at once', async () => {
-  // Both tools are writes on one lock: `slow` holds it, `wait` starts after the steer. Before the fix its steerSignal was fresh and it waited out its full 3s.
-  const r = steerRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '300', path: 'f' }), U('t2', 'wait', { path: 'f' })] }, T('ok')]] })
+  // Both tools are writes on one lock, so one runs when the steer lands and the other starts after it. Before the fix the later one had a fresh steerSignal and waited out its full 3s.
+  const r = steerRig({ turns: [[{ blocks: [U('t1', 'wait', { path: 'f' }), U('t2', 'wait2', { path: 'f' })] }, T('ok')]] })
   try {
-    r.ctx.loop.toolDeadlineMs = 10_000
     await r.send('m1', 'start both')
-    await waitFor(() => r.ev.includes('slow:start'))
+    await waitFor(() => r.ev.some((e) => /:start$/.test(e)))
     assert.equal((await r.send('m2', 'change of plan')).mode, 'steered')
     const t0 = Date.now()
     await r.ctx.loop.idle(r.main.id)
-    assert.ok(r.ev.includes('wait:detached'), `wait ran to its end instead of detaching: ${r.ev.join(',')}`)
+    assert.deepEqual(r.ev.filter((e) => /detached|finished/.test(e)).sort(), ['wait2:detached', 'wait:detached'], r.ev.join(','))
     assert.ok(Date.now() - t0 < 2000)
+  } finally { r.cleanup() }
+})
+
+test('(a) a steer during a stuck model step: after the grace only that step is interrupted, the process lives, the steer is the next user content, once', async () => {
+  const r = steerRig({ turns: [[{ hold: 60_000, partial: 'working on it', blocks: [] }], [T('blue it is')]] })
+  try {
+    r.ctx.loop.steerGraceMs = 150
+    assert.equal((await r.send('m1', 'paint it')).mode, 'started')
+    await waitFor(() => r.of('stdin').length === 1)
+    await sleep(100)
+    assert.equal((await r.send('m2', 'make it blue')).mode, 'steered')
+    assert.equal(r.steering('m2'), true)
+    await r.ctx.loop.idle(r.main.id)
+    const ctl = r.of('control')
+    assert.equal(ctl.length, 1)
+    assert.equal(ctl[0]!.request.type, 'control_request')
+    assert.deepEqual(ctl[0]!.request.request, { subtype: 'interrupt' })
+    assert.equal(r.of('start').length, 1, 'same process: nothing was killed or respawned')
+    assert.equal(r.of('sigint').length, 0)
+    const stdin = r.of('stdin')
+    assert.equal(stdin.length, 2)
+    assert.match(JSON.stringify(stdin[1]!.content), /make it blue/)
+    assert.doesNotMatch(JSON.stringify(stdin[1]!.content), /paint it/, 'a live session is not replayed')
+    assert.equal(r.steering('m2'), false)
+    assert.equal(r.userTexts().filter((x) => x === 'make it blue').length, 1)
+    assert.equal(r.ctx.loop.hasActiveRun(r.main.id), false, 'no turn left behind')
+  } finally { r.cleanup() }
+})
+
+test('(a2) a steer that the step answers before the grace is never interrupted', async () => {
+  const r = steerRig({ turns: [[{ hold: 200, partial: 'x', blocks: [{ type: 'text', text: 'done' }] }], [T('again')]] })
+  try {
+    r.ctx.loop.steerGraceMs = 5000
+    await r.send('m1', 'go')
+    await waitFor(() => r.of('stdin').length === 1)
+    assert.equal((await r.send('m2', 'also this')).mode, 'steered')
+    await r.ctx.loop.idle(r.main.id)
+    assert.equal(r.of('control').length, 0)
+    assert.equal(r.steering('m2'), false)
+    assert.equal(r.userTexts().filter((x) => x === 'also this').length, 1)
+  } finally { r.cleanup() }
+})
+
+// ---- pending messages (requirement: nothing queued behind a turn is dropped)
+
+const queuedRig = (script: Record<string, unknown>) => {
+  const r = steerRig(script)
+  r.ctx.loop.batchMs = 20
+  return r
+}
+const stdinText = (r: { of(e: string): any[] }) => r.of('stdin').map((e) => JSON.stringify(e.content))
+
+test('pending: Alt+Enter messages queued behind a CLI turn run after it, together as ONE turn with each ask kept apart', async () => {
+  const r = queuedRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '300' })] }, T('first done')], [T('both done')]] })
+  try {
+    await r.send('m1', 'do the first thing')
+    await waitFor(() => r.ev.includes('slow:start'))
+    assert.equal((await r.send('m2', 'then check the logs', true)).mode, 'queued')
+    await sleep(120) // further apart than the burst window
+    assert.equal((await r.send('m3', 'and email Sam', true)).mode, 'queued')
+    await r.ctx.loop.idle(r.main.id)
+    const stdin = stdinText(r)
+    assert.equal(stdin.length, 2, 'one follow-up turn for both messages')
+    assert.match(stdin[1]!, /then check the logs/)
+    assert.match(stdin[1]!, /and email Sam/)
+    assert.match(stdin[1]!, /Message 1/)
+    assert.match(stdin[1]!, /Message 2/)
+  } finally { r.cleanup() }
+})
+
+test('pending: a steered message is never replayed as a turn', async () => {
+  const r = queuedRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '300' })] }, T('done')], [T('replayed?')]] })
+  try {
+    await r.send('m1', 'go')
+    await waitFor(() => r.ev.includes('slow:start'))
+    assert.equal((await r.send('m2', 'use blue')).mode, 'steered')
+    await r.ctx.loop.idle(r.main.id)
+    await sleep(200)
+    assert.equal(r.of('stdin').length, 1)
+    assert.equal(r.userTexts().filter((x) => x === 'use blue').length, 1)
+  } finally { r.cleanup() }
+})
+
+test('pending: the CLI dying mid-turn does not drop the queued message; it runs as the next turn', async () => {
+  const r = queuedRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '300' })] }, { exit: true }], [T('picked up')]] })
+  try {
+    await r.send('m1', 'go')
+    await waitFor(() => r.ev.includes('slow:start'))
+    assert.equal((await r.send('m2', 'remember the milk', true)).mode, 'queued')
+    await r.ctx.loop.idle(r.main.id)
+    assert.ok(stdinText(r).some((x) => /remember the milk/.test(x)), `never reached the CLI: ${stdinText(r).join(' || ')}`)
+  } finally { r.cleanup() }
+})
+
+test('pending: a steer the dead CLI never read is not lost either', async () => {
+  const r = queuedRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '300' })] }, { exit: true }], [T('picked up')]] })
+  try {
+    await r.send('m1', 'go')
+    await waitFor(() => r.ev.includes('slow:start'))
+    assert.equal((await r.send('m2', 'also remember the milk')).mode, 'steered')
+    await r.ctx.loop.idle(r.main.id)
+    await sleep(100)
+    const seen = stdinText(r).join(' || ') + JSON.stringify(r.of('call'))
+    assert.match(seen, /also remember the milk/)
+  } finally { r.cleanup() }
+})
+
+test('pending: Stop drops nothing from the transcript and starts nothing', async () => {
+  const r = queuedRig({ turns: [[{ blocks: [U('t1', 'slow', { ms: '600' })] }, T('done')], [T('should not run')]] })
+  try {
+    await r.send('m1', 'go')
+    await waitFor(() => r.ev.includes('slow:start'))
+    await r.send('m2', 'queued one', true)
+    r.ctx.loop.interrupt(r.main.id)
+    await r.ctx.loop.idle(r.main.id)
+    await sleep(200)
+    assert.ok(r.ctx.tx.get('m2'), 'still in the transcript')
+    assert.equal(r.of('stdin').length, 1)
+    assert.equal(r.ctx.loop.hasActiveRun(r.main.id), false)
   } finally { r.cleanup() }
 })
