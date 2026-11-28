@@ -7,7 +7,7 @@ import { openSessions } from '../stage'
 // SHOT_TAG=before captures the screenshots only (run against origin/build); the default 'after' also asserts.
 const TAG = process.env.SHOT_TAG ?? 'after'
 const SHOTS = process.env.SHOT_DIR ?? '/private/tmp/shots'
-const T0 = 1_700_000_000_000
+const T0 = Date.now() - 100_000
 const ev = (seq: number, o: object) => ({ seq, at: T0 + seq * 1000, ...o })
 const SKIP = 'Skip permissions: Run 5 commands: python3, sed, sed (`cd /Users/me/feature-cut/packages/server`)'
 const EVENTS = (() => {
