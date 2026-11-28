@@ -12,7 +12,7 @@ export interface CodeNote {
   approvalId?: string
   /** The session's title, cleaned: one line, no control, hidden or bidi characters, at most CODE_NOTE_TITLE_MAX. Never worker output beyond this. */
   title: string
-  /** Headline the banner, toast and phone push show: fixed words plus the title. */
+  /** Headline the banner and phone push show: fixed words plus the title. */
   text: string
 }
 export const CODE_NOTE_TITLE_MAX = 80
@@ -35,12 +35,11 @@ export function codeNoteText(kind: CodeNoteKind, ask: CodeNoteAsk | undefined, t
   return title ? `${head}: ${title}` : head
 }
 
-export type CodeDelivery = 'native' | 'toast' | 'none'
+export type CodeDelivery = 'native' | 'none'
 /**
  * Where a note goes on the desktop. The owner looking at that session's tab (window focused and shown, the tab on screen) hears nothing.
- * Focused but looking elsewhere: an in-app toast. Not focused, hidden or minimized: a system banner.
+ * Anywhere else, in the app or away, it is the system banner: there is no in-app toast to fall back on.
  */
 export function codeDelivery(o: { focused: boolean; visible: boolean; viewing: boolean }): CodeDelivery {
-  if (o.focused && o.visible) return o.viewing ? 'none' : 'toast'
-  return 'native'
+  return o.focused && o.visible && o.viewing ? 'none' : 'native'
 }
