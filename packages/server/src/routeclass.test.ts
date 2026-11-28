@@ -489,8 +489,7 @@ test('packages, meetings prefs, capabilities, local endpoint, providers, Claude 
     assert.equal((await dev('PUT', '/api/capabilities/sandbox', { provider: 'fake' })).status, 403)
     assert.notEqual((await own('PUT', '/api/capabilities/sandbox', { provider: 'fake' })).status, 403)
     assert.equal((await dev('PUT', '/api/local-endpoint', { url: 'http://127.0.0.1:9' })).status, 403)
-    assert.equal((await dev('PUT', '/api/providers/openai', { key: 'sk-12345678901234' })).status, 403)
-    assert.equal((await dev('DELETE', '/api/providers/openai')).status, 403)
+    assert.equal((await own('PUT', '/api/providers/openai', { key: 'sk-12345678901234' })).status, 404) // pasted keys were cut: no route to classify
     assert.equal((await dev('POST', '/api/claude-code/repos', { path: '/tmp' })).status, 403)
     assert.equal(((await (await own('GET', '/api/claude-code/config')).json()) as { repos: unknown[] }).repos.length, 0)
     assert.notEqual((await own('POST', '/api/claude-code/repos', { path: '/definitely/not/here' })).status, 403)
