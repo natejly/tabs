@@ -1,0 +1,26 @@
+// Main-process view of the world, fed by the global SSE client. No electron imports.
+import type { AgentStatus, MateColor, MateShape } from '@boathouse/protocol'
+import type { RunTrack } from './runs'
+
+export const lifecycle = { isQuitting: false }
+
+export const state = {
+  halted: false,
+  /** Settings › Notifications (`budget.ntfy`). On until the server says otherwise. */
+  notify: true,
+  agents: new Map<string, { name: string; status: AgentStatus; mate?: { shape: MateShape; color: MateColor } }>(),
+  approvals: new Set<string>(), // pending approvalIds
+  /** agentId → the turn in progress (tool name and step only). */
+  runs: new Map<string, RunTrack>(),
+  /** SSE connected. */
+  live: false,
+  /** Bot whose chat the renderer is showing, or null (other view / hidden). */
+  visibleChat: null as string | null,
+  /** Coding sessions whose tab is on screen (the renderer reports it). */
+  viewingCode: [] as string[],
+}
+
+const listeners = new Set<() => void>()
+export const onStateChange = (fn: () => void): (() => void) => { listeners.add(fn); return () => { listeners.delete(fn) } }
+export const emitState = (): void => listeners.forEach((fn) => fn())
+export const agentName = (id: string): string => state.agents.get(id)?.name ?? 'Bot'
