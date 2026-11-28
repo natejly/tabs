@@ -3,7 +3,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { SlotError } from '../../slots.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { transcriberFor } from './index.js'
@@ -39,7 +38,6 @@ test('STT: OpenAI chosen, no key, local ready -> local whisper (billing local); 
 test('STT: with a key OpenAI is used and recorded; 429 / outage / offline fall back to local', async () => {
   const { ctx, cleanup } = mk()
   try {
-    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     let mode: 'ok' | '429' | 'down' | 'offline' = 'ok'
     const fetch = (async () => {
       if (mode === 'offline') throw new Error('ENOTFOUND')
@@ -59,7 +57,6 @@ test('STT: with a key OpenAI is used and recorded; 429 / outage / offline fall b
 test('STT: a rejected key (401/403) is surfaced, not hidden by local whisper', async () => {
   const { ctx, cleanup } = mk()
   try {
-    storeKey(ctx, 'openai', 'sk-test-SECRETKEY1234')
     for (const status of [401, 403]) {
       const t = transcriberFor(ctx, { ...exec, fetch: (async () => new Response('{}', { status })) as typeof globalThis.fetch })
       await assert.rejects(t.transcribe(wav), (e: Error) => /didn't accept the key/.test(e.message))

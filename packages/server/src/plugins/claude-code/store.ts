@@ -31,7 +31,7 @@ export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
 export const SCALAR = {
   maxBudgetUsd: z.number().positive().max(1000),
-  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
+  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']).transform(() => 'cli' as const), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
   maxSessions: z.number().int().min(1).max(20).optional(),
 }
 type Key = keyof typeof SCALAR
@@ -45,7 +45,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'stallMin', kind: 'number', label: 'Stop a silent session after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.stallMin! },
   { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', min: 1, max: 1440, default: DEFAULT_CONFIG.turnCapMin! },
   { key: 'maxSessions', kind: 'number', label: 'Max concurrent sessions', min: 1, max: 20, default: MAX_SESSIONS },
-  { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }, { value: 'apiKey', label: 'Anthropic API key (optional)' }], default: 'cli' },
+  { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }], default: 'cli' },
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },

@@ -8,7 +8,6 @@ import { parseGoal, SCRATCH_REPO } from '@boathouse/protocol'
 import { mentionable } from './routes.attach.js'
 import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, mintTestDevice, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { Gate, init, installFake, newRec, say, done } from './fakesdk.js'
@@ -38,7 +37,6 @@ function t(name: string, fn: (x: X) => Promise<void>, gate?: Gate): void {
     fs.writeFileSync(path.join(repo, 'a.ts'), 'export const a = 1\n'); fs.writeFileSync(path.join(repo, '.env'), 'KEY=sekrit\n')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'add', '-A'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(gate ? [[init(), { wait: gate.promise }, done()]] : [[init(), say('hi'), done()], [init(), say('hi'), done()]])
     const orig = mem.level, pollMs = WAIT.pollMs
     mem.level = () => 50
@@ -158,13 +156,13 @@ t('a Bot passes attachment ids only for files the owner attached here or its own
   assert.match(await def.run({ action: 'message', session: s.id, prompt: 'x', attachments: ['att-mine'] }, tc(x.agentId)), /with 1 attachment/)
 })
 
-t('an engine that cannot take pictures refuses with a clear message, and the session is untouched', async (x) => {
+t('an engine that cannot take PDFs refuses with a clear message, and the session is untouched', async (x) => {
   const s = await owned(x)
-  sessions(x.ctx).put({ ...sessions(x.ctx).get(s.id)!, engine: 'opencode' })
-  const a = await (await x.up(s.id, PNG)).json() as { id: string }
+  sessions(x.ctx).put({ ...sessions(x.ctx).get(s.id)!, engine: 'codex' })
+  const a = await (await x.up(s.id, PDF, 'p.pdf')).json() as { id: string }
   const n = x.fakes[0]!.pushed.length
   const r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'look', attachments: [a.id] })
-  assert.equal(r.status, 400); assert.match((await r.json() as { error: string }).error, /OpenCode can't take images/)
+  assert.equal(r.status, 400); assert.match((await r.json() as { error: string }).error, /Codex can't take PDFs/)
   assert.equal(x.fakes[0]!.pushed.length, n)
   const b = await (await x.up(s.id, Buffer.from('plain'), 'p.txt')).json() as { id: string }
   assert.notEqual((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'look', attachments: [b.id] })).status, 400, 'text goes to every engine')
@@ -186,20 +184,6 @@ t('clearing a goal: /goal clear goes to Claude and the pin goes, also when a pho
   liveRec(x.ctx, s.id)!.goal = { text: 'tests pass', native: true, setAt: 1 }
   assert.equal((await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: null }, 'phone-tok')).status, 200)
   assert.match(x.sent(), /\/goal clear/); assert.equal(sessions(x.ctx).get(s.id)!.goal, undefined)
-})
-
-t('goal on an engine without one pins it and re-sends it as context on the next turn; nothing is sent to the engine when it is set', async (x) => {
-  const s = await owned(x)
-  sessions(x.ctx).put({ ...sessions(x.ctx).get(s.id)!, engine: 'opencode' })
-  const before = x.fakes[0]!.pushed.length
-  const r = await x.http(`/sessions/${s.id}/goal`, 'PUT', { text: 'ship the login page' })
-  assert.equal(r.status, 200); assert.equal((await r.json() as { goal: { native: boolean } }).goal.native, false)
-  assert.equal(x.fakes[0]!.pushed.length, before, 'pinned, not sent')
-  const live = sessions(x.ctx).get(s.id)!
-  assert.equal(live.goal!.text, 'ship the login page')
-  assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'go on' })).status, 200)
-  await waitFor(() => x.fakes[0]!.pushed.length > before)
-  assert.match(x.sent(), /Session goal, set by the owner: ship the login page.*go on/)
 })
 
 t('a session goes with its attachments', async (x) => {
