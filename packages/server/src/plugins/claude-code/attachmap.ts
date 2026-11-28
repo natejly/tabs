@@ -10,6 +10,9 @@ export interface Extra { blocks: Block[]; tail: string; refs: CodeAttachmentRef[
 const esc = (s: string, tag: string): string => s.replace(new RegExp(`</${tag}`, 'gi'), `<\\/${tag}`) // content can never close its own fence
 const nm = (s: string): string => s.replace(/["<>\n\r]/g, '_')
 
+/** The block a picture or PDF rides as (undefined for text files, which ride as `tail`). */
+export const blockOf = (meta: Loaded['meta'], bytes: Buffer): Block | undefined => (meta.kind === 'image' ? { type: 'image', source: { type: 'base64', media_type: meta.mime, data: bytes.toString('base64') } } : meta.kind === 'pdf' ? { type: 'document', title: nm(meta.name), source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } } : undefined)
+
 /** The message's extras from stored files and @file reads. Throws a plain refusal when the engine cannot take a kind (the chip the composer shows). */
 export function assemble(engine: CodeEngineId | undefined, items: readonly Loaded[], files: readonly { path: string; text: string; cut: boolean }[], from = 'The owner'): Extra | undefined {
   if (!items.length && !files.length) return undefined
@@ -18,8 +21,8 @@ export function assemble(engine: CodeEngineId | undefined, items: readonly Loade
   const blocks: Block[] = []
   let tail = ''
   for (const { meta, bytes } of items) {
-    if (meta.kind === 'image') blocks.push({ type: 'image', source: { type: 'base64', media_type: meta.mime, data: bytes.toString('base64') } })
-    else if (meta.kind === 'pdf') blocks.push({ type: 'document', title: nm(meta.name), source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } })
+    const b = blockOf(meta, bytes)
+    if (b) blocks.push(b)
     else tail += `\n\n<attachment name="${nm(meta.name)}">\n${esc(bytes.toString('utf8'), 'attachment')}\n</attachment>`
   }
   for (const f of files) tail += `\n\n<file path="${nm(f.path)}"${f.cut ? ' truncated="true"' : ''}>\n${esc(f.text, 'file')}\n</file>`

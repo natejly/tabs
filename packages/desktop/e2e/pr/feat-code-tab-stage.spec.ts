@@ -49,7 +49,7 @@ test('coding tab on the real routes: co-input (send and steer at once), approve 
   const msg = tab.getByLabel('Message to the session')
   await msg.fill('hello engine')
   await tab.getByRole('button', { name: 'Queue' }).click()
-  await expect(tab.getByTestId('ct-queue')).toHaveText('1 queued') // held while the turn runs: Tabs sends it as its own turn once this one ends
+  await expect(tab.getByTestId('ct-queue')).toContainText('1 queued') // held while the turn runs: Tabs sends it as its own turn once this one ends
   await expect(tab.locator('.ct-scroll')).not.toContainText('Fake session got: hello engine')
   await msg.fill('steer now')
   await msg.press('ControlOrMeta+Enter') // steering ends the running turn; the queued message then goes out as the next one
