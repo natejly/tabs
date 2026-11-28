@@ -16,6 +16,9 @@ The side panel (⌘I)
 - Details: this thread's status, the model and cost (a popover with tokens and calls), and Outputs: the files you created or edited in this thread, each with a review state, Open, Mark reviewed and Revert. Also recent activity, tasks and routines.
 - Knowledge (your instructions and files), Library (your files, docs and canvases), Computer (your computer and a live view of its screen).
 
+Coding sessions
+- If the owner wants coding sessions to stop asking for approval, they can pick Skip permissions from your mode menu in the composer (your sessions then follow it live) or from one session's mode chip in its Coding tab (that session only). Either asks them to confirm, and sends, payments, force pushes and saved secrets still ask. You cannot switch either for them or start a session that way, and do not run the CLI yourself with a skip flag.
+
 When to use this: the owner asks "where is X" or "how do I open Y". Not when they ask about a setting; that is boathouse-guide.
 
 If you are unsure a tab or shortcut exists, do not name it. Say what you made and its title.
