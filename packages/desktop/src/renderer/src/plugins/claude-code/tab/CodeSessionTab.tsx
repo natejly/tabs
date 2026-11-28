@@ -186,15 +186,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   idNow.current = id
   const [up, setUp] = useState(false) // the live stream is connected: the GET below is then only the initial load and gap catch-up
   const force = useRef(false)
-  const liveNow = useRef(false)
-  liveNow.current = live
   const take = useCallback((b: CodeEvent[], mine: string) => { // stream frames and GET pages meet here: dupes drop, a gap asks for a GET catch-up
     if (idNow.current !== mine) return
     const r = ingest(after.current, b)
     if (r.take.length) {
       after.current = r.after
       setEvents((e) => [...e, ...r.take])
-      setQueued((q) => queueAfter(q, { turnsEnded: r.take.filter((x) => x.kind === 'result' && !x.steered).length, live: liveNow.current }))
+      setQueued((q) => queueAfter(q, r.take))
     }
     if (r.gap) { force.current = true; setTick((n) => n + 1) }
   }, [])
@@ -229,8 +227,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     })
   }, [id, hasS, gone, front, visible, take])
   useEffect(() => { if (s?.queued !== undefined) setQueued(s.queued) }, [s]) // the server's count is the truth after every read (a reload, a second window); the local bump only covers the gap between reads
-  const idleNow = s?.state === 'idle'
-  useEffect(() => { if (!live || idleNow) setQueued(0) }, [live, idleNow]) // a queued message starts the moment its turn ends, so nothing is queued while idle
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
@@ -251,6 +247,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
   const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) })
+  const sendNow = () => act(() => tabApi.sendHeld(id)) // the chip's "Send now": held messages go in as a steer
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
   const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
@@ -312,7 +309,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
-        : <CodeComposer s={s} queued={queued} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+        : <CodeComposer s={s} queued={queued} onSendNow={sendNow} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
