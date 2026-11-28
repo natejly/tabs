@@ -26,9 +26,9 @@ test('Settings: a switch row on Advanced sits inline with its text', async ({ pa
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'), row)
 })
 
-test('Advanced: the Dev mode switch sits inline with its text', async ({ page }) => {
+test('General: the Dev mode switch sits inline with its text', async ({ page }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
-  await openSettingsPage(page, 'Advanced') // the live activity switch was removed (always on); Dev mode is a switch row with a hint
+  await openSettingsPage(page, 'General') // Dev mode moved from Advanced to its own section on General (#1250)
   const row = page.locator('.set-row', { hasText: 'Dev mode' })
   await expect(row).toBeVisible()
   await sameLine(row.getByRole('switch'), row.locator('.set-row-label'), row)

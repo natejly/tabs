@@ -38,7 +38,7 @@ export function SettingsSearch() {
   const gone = useMemo(() => searchRemoved(q), [q])
   useEffect(() => setActive(0), [q])
   // Close on a press outside, not on blur: a click on a result must land first. Escape and Tab are handled on the input.
-  useDismiss({ active: open, onDismiss: () => setOpen(false), inside: [box], escape: false })
+  useDismiss({ active: open && !!q.trim(), onDismiss: () => setOpen(false), inside: [box], escape: false })
   const go = (x: SettingsEntry) => {
     setOpen(false); setQ('')
     if (x.section.startsWith('bot/')) {

@@ -93,7 +93,7 @@ class Browsers {
   sessions = new Map<string, Session>()
   starting = new Map<string, Promise<Session>>()
   proxy?: Promise<{ port: number; close(): void }>
-  listeners = new Map<string, Set<() => void>>()
+  listeners = new Map<string, Set<() => unknown>>()
   /** Bots whose desktop tab was lost: their next browser is headless, and tool.ts says so. Consumed by the next start. */
   headless = new Set<string>()
 
@@ -127,7 +127,8 @@ class Browsers {
     const s: Session = { agentId, l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
     l.onExit(() => { if (this.sessions.get(agentId) === s) this.drop(agentId) })
     this.sessions.set(agentId, s)
-    for (const cb of [...(this.listeners.get(agentId) ?? [])]) try { cb() } catch { /* listener */ }
+    // Awaited: a pending revoke lands before the first tool call can navigate. The session is already registered, so the listener's cdp() reaches it.
+    await Promise.all([...(this.listeners.get(agentId) ?? [])].map(async (cb) => { try { await cb() } catch { /* listener */ } }))
     return s
   }
 
@@ -157,8 +158,16 @@ export const browsersOf = (ctx: Ctx): Browsers => per.get(ctx) ?? per.set(ctx, n
 export function hostBrowser(ctx: Ctx): Browser {
   const b = browsersOf(ctx)
   return {
+    hostBound: true,
     async ensure(id) { try { await b.get(ctx, id); return 'ready' } catch { return 'unavailable' } },
-    async cdp(id) { const s = b.sessions.get(id); return s ? { send: (m, p, sid) => s.cdp.send(m, p, sid), close() {} } : null },
+    async cdp(id) {
+      const s = b.sessions.get(id)
+      if (s) return { send: (m, p, sid) => s.cdp.send(m, p, sid), close() {} }
+      // No session, but the app's `persist:bot-<id>` jar is still there: reach it through the relay so a revoke needn't wait for the next browse.
+      // A headless profile on disk holds cookies the relay cannot reach: that Bot waits for its next start.
+      if (backendAuto(ctx) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return launcher.launchDesktop(ctx, id).cdp
+      return null
+    },
     onStart(id, cb) { const set = b.listeners.get(id) ?? b.listeners.set(id, new Set()).get(id)!; set.add(cb); return () => void set.delete(cb) },
   }
 }

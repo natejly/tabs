@@ -67,6 +67,8 @@ test('routines: Add routine from Details, own dialog, detail view, Run now feedb
   })
 
   const rem = await call('POST', '/api/routines', { agentId: bot.id, name: 'Stretch', reminder: 'Stand up and stretch.', trigger: { kind: 'cron', cron: '0 9 * * *' } })
+  await page.reload(); await page.locator('.rail').waitFor() // the app reads routines at load: a routine made through the API shows after a reload (r6 does the same)
+  if (!(await page.getByRole('region', { name: 'Details' }).isVisible().catch(() => false))) { await openBot(page, 'Routine Bot'); await openDetails(page) } // the Details pane and the open Bot survive a reload; at the small width the pane covers the composer
 
   await test.step('#1 Run now shows Running, then a toast with Open that lands on the message', async () => {
     await pane.getByRole('button', { name: 'More for Stretch' }).first().click()
