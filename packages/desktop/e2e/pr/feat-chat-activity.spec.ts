@@ -1,4 +1,4 @@
-import { expect, test } from '../fixtures'
+import { expect, openBotChat, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { openSettingsPage } from '../settingsNav'
@@ -23,10 +23,7 @@ test.afterEach(async ({ page, env }) => { // the page is shared by the worker
 })
 
 const bot = () => `Bot ${String(5 + (nextBot++ % 20)).padStart(2, '0')}`
-async function openBot(page: Page, name: string) {
-  await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator(`.composer textarea[placeholder^="Message ${name}"]`)).toBeVisible() // a Main chat (#828) is already open: wait for this Bot's own composer, or the text lands in the old one
-}
+const openBot = (page: Page, name: string) => openBotChat(page, name) // the Bot's own row: Enter takes the first hit, and chat text other specs left can outrank it (also waits for that Bot's own composer)
 async function ask(page: Page, text: string, name = bot()) {
   await openBot(page, name)
   const box = page.getByRole('textbox', { name: 'Message' })

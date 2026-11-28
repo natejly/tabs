@@ -45,7 +45,7 @@ test('Models: Claude plan, ChatGPT plan and API keys in order, one badge each; M
 
   await expect(s.getByText('Nothing is connected yet')).toHaveCount(0)
   await expect(s.getByText('Your main model is not connected')).toHaveCount(0)
-  await expect(s.getByRole('heading', { name: 'Models', exact: true })).toBeVisible()
+  await expect(s.getByRole('heading', { name: 'Models', exact: true, level: 2 })).toBeVisible()
   await expect(s.getByText("Used by every Bot that doesn't have its own model. Change a Bot's own model in its settings.")).toBeVisible()
   await expect(s.getByRole('combobox', { name: 'Main model', exact: true })).toBeVisible()
 

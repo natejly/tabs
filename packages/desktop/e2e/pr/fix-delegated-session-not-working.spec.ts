@@ -33,7 +33,7 @@ test('a running delegated session: no inline session card, and the Bot is not sh
     await page.locator('.rail').waitFor()
     await page.locator(`.rail [data-id="${env.throwaway}"]`).click()
     await page.waitForTimeout(2500) // let the transcript and tasks land
-    await expect(page.locator('.wg')).toHaveCount(0) // (a) no inline session card
+    await expect(page.locator(`.transcript[data-agent="${env.throwaway}"] .wg`)).toHaveCount(0) // (a) no inline session card in this Bot's chat (other cards on the page, a morning or Connect card, are not it)
     await expect(page.getByRole('textbox', { name: 'Tell it something' })).toHaveCount(0)
     await expect(page.locator('.activity-line')).toHaveCount(0) // (b) no status line / "Working in the background"
   } finally {
