@@ -1,0 +1,67 @@
+# Architecture
+
+Boathouse is an agent server with an Electron desktop app, an iOS app and a local-exec daemon as clients. Core is only the chat loop; everything else is a plugin (rule in `CLAUDE.md`).
+
+## Packages
+
+pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
+
+| Path | Package | What it is |
+|---|---|---|
+| `packages/protocol` | `@boathouse/protocol` | Types and pure logic shared by every client: entries, settings and API types, slot ids, data-root resolution (`dataroot.ts`), Bot id, avatar, voice and `where` helpers. No runtime dependencies on the others. |
+| `packages/server` | `@boathouse/server` | The agent server (Hono on Node, SQLite). Agent loop, transcript, approvals, audit, plugin registry, HTTP + SSE API, model providers, all built-in plugins. |
+| `packages/daemon` | `@boathouse/daemon` | Local-exec daemon: runs shell, file, Chrome and iMessage requests from the server on the owner's Mac, behind a per-surface permission check and its own audit log. |
+| `packages/desktop` | `@boathouse/desktop` | Electron app: main process, preload, React renderer (electron-vite), Swift helpers in `native/`, Playwright e2e in `e2e/`, packaging config. |
+| `packages/siwc` | `@siwc/local` | ChatGPT sign-in (OAuth) and Responses client used by the `chatgpt` plugin. Typecheck only. |
+| `ios/` | | SwiftUI app (`Boathouse.xcodeproj`) and the `BoathouseKit` Swift package (pairing, deep links, talk/terminal logic) with its tests. |
+| `clients/` | | Capture clients that post to `POST /capture`: a Chrome extension (deprecated, no longer used for browsing; see docs/internal-browser-only.md) and a macOS Quick Action installer. |
+| `mobile-ref/` | | Currently one reference screenshot. Not built. |
+| `scripts/` | | `package.mjs`, `test-scoped.mjs`, `local-bins.mjs` (whisper/llama binaries), QA and perf scripts. |
+
+## Processes at runtime
+
+```
+  renderer (React) --IPC--> Electron main --spawns--> server (Node, 127.0.0.1:4000) --spawns--> Bot computers
+        |                        |                          ^   ^
+        +---- HTTP + SSE --------|--------------------------+   +-- HTTP + SSE -- iOS app
+                                 +--spawns--> daemon --- dials out (/uc/*) ---+
+```
+
+- **Electron main** (`packages/desktop/src/main/`): windows, tray, global shortcuts, permissions, updater, and supervision of the server and daemon. The renderer is sandboxed React and talks to the server directly over HTTP and SSE with the owner token; the preload exposes IPC only for what needs the OS (screenshots, permissions, files, windows).
+- **Server**: `ensureServer()` (`src/main/server.ts`) checks `/health` first and spawns only if nothing answers. Dev: `node --import tsx src/main.ts` in `packages/server`, output in `<dataRoot>/logs/server.log`. Packaged: the esbuild bundle `Resources/server/server.mjs` is run as an Electron `utilityProcess` (`forkPackaged` in `paths.ts`), so it dies with the app and needs no RunAsNode fuse; output goes to `logs/server.log`. It listens on `127.0.0.1` (port `PORT`, default 4000); extra bind addresses (for Tailscale) come from `bind.ts`. E2E never spawns one; Playwright starts its own. A remote server can be configured in Settings, and then nothing is spawned.
+- **Daemon**: same dev/packaged split (`daemon.ts`; dev is a detached child, packaged is a `utilityProcess`). The desktop mints a credential from the server and passes it over IPC; the daemon dials out (`/uc/hello`, `/uc/watch` SSE, `/uc/poll`, `/uc/submit`). The server never connects in.
+- **Native helpers** (`packages/desktop/native/`, compiled to `resources/native/` by `scripts/build-*.mjs`, copied to `Resources/bin` when packaged): `sck` (system audio / screen capture), `ptt` (push to talk), `notch`, and the `wake` and `stt` app bundles (wake phrase and Apple speech). Spawned by main-process modules (`sck.ts`, `ptt.ts`, `notchProc.ts`, `wake.ts`, `appleStt.ts`).
+- **Bot computers ("boxes")**: per-Bot Linux containers with a display, driven by the `computer` plugin (`plugins/computer/`) through a `ComputerBackend` that is either Docker or Apple's `container` CLI. The image is built from `packages/server/docker/box-display` (`pnpm box:build`, or in-app).
+- **iOS**: SwiftUI client of the same HTTP + SSE API. It pairs with a server over Tailscale (`BoathouseKit/Pairing.swift`) and uses a device token. It runs no agent code.
+
+## Data and flow
+
+- **Data root**: `resolveDataRoot()` in `packages/protocol/src/dataroot.ts`: `BOATHOUSE_DATA_ROOT`, else `GROKBOT_DATA_ROOT`, else `~/.boathouse`; an existing `~/.grokbot-clone` is used while `~/.boathouse` has no data. Created `0700`. Holds `server.db`, `server.json` (owner token), `settings.json`, `audit.jsonl`, `logs/`, `backups/`, and `.env` (loaded last by `loadEnvFiles`).
+- **Transcript**: `Transcript` (`transcript.ts`) is the only output channel. Each `Entry` has a per-Bot monotonic `seq` and a global `updatedSeq` that is bumped on every add or update; entries are rows in `entries` (`data` is the JSON). Every write is also published on the in-process `Hub` (`events.ts`).
+- **Clients**: `GET /events?agentId=&since=` (SSE, `http.ts`) subscribes to the hub and first replays entries with `updatedSeq > since` (per-Bot replay capped at 1000), then streams `entry` and other channels, with a periodic heartbeat that also re-checks the token. Clients reconnect with their last `updatedSeq`. Everything else is `/api/*` JSON over HTTP with `Authorization: Bearer <token>`; `/events` also accepts `?token=` for EventSource. History pages come from `Transcript.page`.
+- **Turns**: a prompt goes in through the API, `loop.ts` runs the turn against a provider (`providers/`), tools run through the pipeline with approvals and audit, and results land as entries. Server tools run in-process or in the Bot's box; tools that touch the owner's machine go through the `local-exec` slot to the daemon.
+- **Storage**: SQLite (`better-sqlite3`, WAL) at `<dataRoot>/server.db`. Fixed tables plus JSON-document collections (`Coll`, `COLLS` in `db.ts` plus whatever plugins declare).
+
+## Plugins
+
+- A plugin is `packages/server/src/plugins/<id>/index.ts` with a default-exported `PluginManifest` (`plugins/types.ts`). Core calls only manifest hooks: `tools`, `routes`, `collections`/`schema` (tables, collision-checked in `registry.ts` before the DB opens), `context` blocks, `migrate`, `start`, `booted`, `onAgentDelete`, `onAgentCreate`, `turnDone`, `turnEnd`, `inbox`, `library`, `index`, `connect`/`disconnect`, and others. Read `types.ts` for the list; it is the contract.
+- **Registry**: `plugins/registry.ts` holds built-ins and runtime `mcp:<id>` plugins (`register`, `addFactory`). **Built-ins** are listed in `BUILTIN` in `plugins/builtin.ts`; add a plugin there. Bots turn plugins on and off; `LEGACY_PLUGINS` is what pre-v3 Bots had.
+- **`partOfCore`**: a manifest flag for plugins folded into Core (memory, web, routines, agents, docs, canvas, genui, files). They stay plugins but are always on: `idsFor` unions them in at read time (stored Bot lists are never rewritten) and `isOff` ignores `disabledPlugins` for them.
+- **Slots** (`slots.ts`, ids in `protocol`): swappable capabilities such as `sandbox`, `browser`, `memory`, `search`, `transcriber`, `notify`, `credential-store`, `retrieval`, `local-runtime`, `local-exec`. A plugin offers one with `provides` and depends on one with `consumes`; `SLOT_DEFAULTS` and `SLOT_DYNAMIC` in `builtin.ts` choose the default, and settings or a Bot override it.
+- **Desktop UI**: the renderer never imports a plugin's UI directly. It gets plugin info and widget entries from the server snapshot and renders them through registries: settings pages and views in `renderer/src/lib/nav.ts`, the command palette (`lib/palette.ts`), widget renderers under `renderer/src/widgets/<plugin>/` (entry kind `widget`, selected by `pluginId`), and desktop-only contributions through `lib/pluginHost.ts` (screens, settings sections, More rows, IPC, shortcuts, windows; see `docs/PLUGINS.md`).
+
+## Database migrations and backups
+
+Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
+
+## Where to read more
+
+- `CLAUDE.md`: the plugin rule, UI rules, workflow, dev commands.
+- `docs/SPEC.md`: original build spec (older than the plugin architecture; the code wins).
+- `docs/PLUGINS.md`: desktop plugin host and the plugin/MCP/skills design.
+- `docs/testing.md`: scoped QA, smoke, nightly full suite, CI.
+- `docs/shipping.md`: signing, notarization and update channels.
+- `docs/HARDENING.md`, `docs/autonomy-audit.md`: security and approval model.
+- `docs/ui-rules.md`, `docs/guide/`, `docs/skills/`: UI rules; the in-app guide and skills shipped with the app.
+- `docs/ios-parity.md`, `ios/SETUP.md`: iOS status and device setup.
+- `docs/local-fallbacks.md`: bundled whisper and llama.cpp fallbacks.

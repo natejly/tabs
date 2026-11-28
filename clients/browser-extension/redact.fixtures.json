@@ -1,0 +1,174 @@
+[
+ [
+  "k sk-ant-api03-abcdefghijklmnopqrstuvwx z",
+  "k [secret hidden] z"
+ ],
+ [
+  "sk-proj-abcdefghijklmnopqrstuvwx",
+  "[secret hidden]"
+ ],
+ [
+  "sk-ant-admin01-abcdefghijklmnopqrstuvwx",
+  "[secret hidden]"
+ ],
+ [
+  "task-abcdefghijklmnopqrstuvwxyz",
+  "task-abcdefghijklmnopqrstuvwxyz"
+ ],
+ [
+  "sk_live_a1B2a1B2a1B2a1B2a1B2",
+  "[secret hidden]"
+ ],
+ [
+  "rk_test_a1B2a1B2a1B2a1B2a1B2",
+  "[secret hidden]"
+ ],
+ [
+  "pk_live_a1B2a1B2a1B2a1B2a1B2",
+  "[secret hidden]"
+ ],
+ [
+  "xapp-1-A0123456789-abcdef",
+  "[secret hidden]"
+ ],
+ [
+  "xoxe-1234567890-abcdef",
+  "[secret hidden]"
+ ],
+ [
+  "xoxb-1234567890-abcdef",
+  "[secret hidden]"
+ ],
+ [
+  "npm_a1B2c3a1B2c3a1B2c3a1B2c3a1B2c3",
+  "[secret hidden]"
+ ],
+ [
+  "AKIAABCDEFGHIJKLMNOP",
+  "[secret hidden]"
+ ],
+ [
+  "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "[secret hidden]"
+ ],
+ [
+  "curl https://bob:hunter22@example.com/x",
+  "curl https://[secret hidden]@example.com/x"
+ ],
+ [
+  "https://example.com:8080/a@b",
+  "https://example.com:8080/a@b"
+ ],
+ [
+  "https://x.com/cb?code=abcdef123&state=1",
+  "https://x.com/cb?code=[secret hidden]&state=1"
+ ],
+ [
+  "https://x.com/a?token=abcdefgh&k=zzzzzzzz",
+  "https://x.com/a?token=[secret hidden]&k=[secret hidden]"
+ ],
+ [
+  "https://x.com/a?page=abcdefgh1",
+  "https://x.com/a?page=abcdefgh1"
+ ],
+ [
+  "https://x.com/a?code=123",
+  "https://x.com/a?code=123"
+ ],
+ [
+  "AWS_SECRET_ACCESS_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "AWS_SECRET_ACCESS_KEY=[secret hidden]"
+ ],
+ [
+  "aws_secret_access_key = \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"",
+  "aws_secret_access_key = \"[secret hidden]\""
+ ],
+ [
+  "Authorization: Bearer abcdefghijklmnopqrstuvwxyz",
+  "Authorization: Bearer [secret hidden]"
+ ],
+ [
+  "password=hunter2hunter2",
+  "password=[secret hidden]"
+ ],
+ [
+  "token count: 12",
+  "token count: 12"
+ ],
+ [
+  "secret: short",
+  "secret: short"
+ ],
+ [
+  "The quick brown fox jumps.",
+  "The quick brown fox jumps."
+ ],
+ [
+  "/Users/alice/x/y.txt",
+  "~/x/y.txt"
+ ],
+ [
+  "see /home/bob/.config and \"/Users/carol\"",
+  "see ~/.config and \"~\""
+ ],
+ [
+  "/Users/Shared/x",
+  "/Users/Shared/x"
+ ],
+ [
+  "/Users/Shared",
+  "/Users/Shared"
+ ],
+ [
+  "failed req_abcdef12345 now",
+  "failed [request id hidden] now"
+ ],
+ [
+  "request-id: abc123",
+  "[request id hidden]"
+ ],
+ [
+  "x-request-id: abc-123-def",
+  "[request id hidden]"
+ ],
+ [
+  "{\"request_id\":\"req_x1y2z3w4v5\"}",
+  "{\"[request id hidden]\"}"
+ ],
+ [
+  "req_short",
+  "req_short"
+ ],
+ [
+  "postgres://admin:pw@db/app",
+  "postgres://[secret hidden]@db/app"
+ ],
+ [
+  "redis://default:hunter2xyz@cache:6379",
+  "redis://[secret hidden]@cache:6379"
+ ],
+ [
+  "mongodb+srv://u:p@cluster0.x.net/db",
+  "mongodb+srv://[secret hidden]@cluster0.x.net/db"
+ ],
+ [
+  "jdbc:mysql://u:pw@h/db",
+  "jdbc:mysql://[secret hidden]@h/db"
+ ],
+ [
+  "https://bob:hunter22@example.com/x",
+  "https://[secret hidden]@example.com/x"
+ ],
+ [
+  "https://uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu:pw12345@h/x",
+  "https://[secret hidden]@h/x"
+ ],
+ [
+  "https://u:pa'ss\"word@h/x",
+  "https://[secret hidden]@h/x"
+ ],
+ [
+  "see https://example.com:8080/a and ssh://git@github.com:22/x",
+  "see https://example.com:8080/a and ssh://git@github.com:22/x"
+ ]
+]

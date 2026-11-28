@@ -1,0 +1,128 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { NATIVE_ENGINES, type NativeEngine, type NativeListing, type NativeSession, type NativeTranscript } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { HttpError, uid } from '../../util.js'
+import { engineFor } from './engines.js'
+import { worktrees } from './git.js'
+import { findTranscript, listNative, readNative, validId } from './nativesessions.js'
+import { env as watchEnv } from './watch.js'
+import { matchRepo } from './repos.js'
+import { config, env as clock, addEvent, sessions, type Rec } from './store.js'
+import { resolveShip } from './ship.js'
+import { save } from './runner.js'
+
+const real = (p: string): string => { try { return fs.realpathSync(p) } catch { return p } }
+const engineOk = (ctx: Ctx, e: NativeEngine): boolean => {
+  if (e === 'claude-code') return true
+  try { engineFor({ engine: 'codex' })?.admit(ctx); return !!engineFor({ engine: 'codex' }) } catch { return false }
+}
+export const isNativeEngine = (v: unknown): v is NativeEngine => NATIVE_ENGINES.includes(v as NativeEngine)
+
+/** A native session another Boathouse record already continues (by the id it was adopted from, or the id its first resume forked to), keyed `engine:id` in lower case (a disk may spell an id in any case). */
+const adoptedMap = (ctx: Ctx): Map<string, string> => {
+  const m = new Map<string, string>()
+  for (const s of sessions(ctx).list()) {
+    if (s.discardedAt) continue
+    const e = s.engine ?? 'claude-code'
+    if (s.importedFrom) m.set(`${s.importedFrom.engine}:${s.importedFrom.id.toLowerCase()}`, s.id)
+    if (s.sdkSessionId) m.set(`${e}:${s.sdkSessionId.toLowerCase()}`, s.id)
+  }
+  return m
+}
+const RECENT_MS = 120_000
+
+/** The owner's own CLI sessions for an approved repo (its folder and its worktrees), each marked when a Boathouse session already resumes it, or when it was written to in the last two minutes. */
+export async function listFor(ctx: Ctx, repoQuery: string): Promise<NativeListing> {
+  const repo = matchRepo(ctx, repoQuery)
+  if (!repo) throw new HttpError(404, 'No such approved repo. Approve the folder first.')
+  const wts = await worktrees(repo.path).then((w) => w.map((x) => x.path)).catch(() => [])
+  const have = adoptedMap(ctx)
+  const now = clock.now()
+  const list = (await listNative(repo.path, wts)).map((s): NativeSession => ({ ...s, ...(now - s.updatedAt < RECENT_MS ? { recent: true as const } : {}), ...(have.has(`${s.engine}:${s.id.toLowerCase()}`) ? { adopted: have.get(`${s.engine}:${s.id.toLowerCase()}`) } : {}) }))
+  return { repo: { id: repo.id, label: repo.label, path: repo.path }, sessions: list, engines: { 'claude-code': true, codex: engineOk(ctx, 'codex') } }
+}
+
+/** The approved repo a session folder belongs to: the repo, a subfolder, or one of its worktrees. */
+async function repoOfCwd(ctx: Ctx, cwd: string): Promise<{ repo: ReturnType<typeof matchRepo>; hit?: { path: string; branch?: string } } | undefined> {
+  const c = real(cwd)
+  for (const repo of config(ctx).repos) {
+    const base = real(repo.path)
+    if (c === base || c.startsWith(base + path.sep)) return { repo }
+    const hit = (await worktrees(repo.path).catch(() => [])).find((w) => real(w.path) === c)
+    if (hit) return { repo, hit }
+  }
+  return undefined
+}
+
+/** A transcript preview: only for a session that ran in an approved repo (or one of its worktrees). Another project's history is not shown, even to the owner's own panel. */
+export async function previewFor(ctx: Ctx, engine: NativeEngine, id: string): Promise<NativeTranscript> {
+  if (!findTranscript(engine, id)) throw new HttpError(404, 'That session is not in the CLI\'s transcript folder.')
+  const t = await readNative(engine, id)
+  if (!t) throw new HttpError(404, 'That transcript could not be read.')
+  if (!(await repoOfCwd(ctx, t.session.cwd))) throw new HttpError(404, 'That session did not run in an approved repo.')
+  return t
+}
+
+/** Seeded into the new session's log so its tab and the search show the history; the CLI keeps the real one. */
+const SEED = 60
+
+const inflight = new Map<string, Promise<{ session: Rec; already: boolean; warning?: string }>>()
+
+/**
+ * Adopt: a Boathouse session record that continues a native session, in its worktree or the repo. Nothing runs here: the first message (or Resume) does, and that first
+ * resume FORKS the native session (a new id), so the owner's original history is never appended to and a terminal still running it is never raced.
+ * Owner paths only (the route and the card's action); the caller names the Bot the session belongs to. The owner alone has it (`bots: []`): no Bot can message it until the owner hands it to one.
+ * Imported text is untrusted: the record is tainted (its shell commands always ask, Skip permissions or not), the history is stored as data with a sender the server sets
+ * (`imported`, never the owner's), and the record is not stamped as started by the user.
+ */
+export function adopt(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: string; agentId: string }): Promise<{ session: Rec; already: boolean; warning?: string }> {
+  const key = `${o.engine}:${String(o.id).toLowerCase()}`
+  const run = inflight.get(key)
+  if (run) return run.then((r) => ({ ...r, already: true })) // a double click or a second window: one record
+  const p = adoptNow(ctx, o).finally(() => inflight.delete(key))
+  inflight.set(key, p)
+  return p
+}
+
+async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: string; agentId: string }): Promise<{ session: Rec; already: boolean; warning?: string }> {
+  if (!isNativeEngine(o.engine) || !validId(o.id)) throw new HttpError(400, 'Not a session id')
+  const repo = matchRepo(ctx, o.repo)
+  if (!repo) throw new HttpError(404, 'No such approved repo. Approve the folder first.')
+  const bot = ctx.agents.get(o.agentId)
+  if (!bot) throw new HttpError(404, 'No such Bot')
+  if (o.engine === 'codex') { const e = engineFor({ engine: 'codex' }); if (!e) throw new HttpError(409, 'The Codex engine is not available.'); e.admit(ctx) }
+  if (!findTranscript(o.engine, o.id)) throw new HttpError(404, 'That session is not in the CLI\'s transcript folder.')
+  const t = await readNative(o.engine, o.id)
+  if (!t) throw new HttpError(404, 'That transcript could not be read.')
+  const id = t.session.id // the file's own spelling
+  const key = `${o.engine}:${id.toLowerCase()}`
+  const dup = (): Rec | undefined => { const d = adoptedMap(ctx).get(key); return d ? sessions(ctx).get(d) : undefined }
+  const first0 = dup(); if (first0) return { session: first0, already: true }
+  const wts = await worktrees(repo.path).catch(() => [])
+  const cwd = real(t.session.cwd)
+  const hit = wts.find((w) => real(w.path) === cwd)
+  const within = cwd === real(repo.path) || cwd.startsWith(real(repo.path) + path.sep)
+  if (!hit && !within) throw new HttpError(400, 'That session ran outside this repo.')
+  const where = fs.existsSync(cwd) ? (hit?.path ?? cwd) : repo.path // a folder that has since gone: continue in the repo
+  const live = o.engine === 'claude-code' && process.env.BOATHOUSE_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
+  const warning = live || clock.now() - t.session.updatedAt < RECENT_MS ? 'This session was active in the last two minutes, so it may still be running in a terminal. It continues as a copy (a fork), so the original is not touched, but the two will not see each other\'s new messages.' : undefined
+  const now = clock.now()
+  const first = t.messages.find((m) => m.role === 'user')?.text ?? ''
+  const ship = await resolveShip({ freshBranch: false, hasOrigin: false })
+  const rec: Rec = {
+    id: uid(), agentId: bot.id, repoId: repo.id, cwd: where, ...(hit?.branch || t.session.branch ? { branch: hit?.branch ?? t.session.branch } : {}), madeWt: '', title: t.session.title, prompt: first.slice(0, 2000) || 'Imported session',
+    source: 'agent', origin: 'user', ...(o.engine !== 'claude-code' ? { engine: o.engine } : {}), sdkSessionId: id, forkOnResume: true, importedFrom: { engine: o.engine, id }, state: 'stopped', live: false, parent: { agentId: 'owner' }, files: [], costUsd: 0, turns: 0,
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: t.session.startedAt ?? now, endedAt: t.session.updatedAt, ship, tainted: true, taintSources: ['import'],
+    bots: [], // owner only: no Bot takes part until the owner hands it to one (co-input)
+  }
+  const again = dup(); if (again) return { session: again, already: true } // re-checked right before the write: no await between this and put
+  sessions(ctx).put(rec)
+  addEvent(ctx, rec.id, { kind: 'note', text: `Imported from ${o.engine === 'codex' ? 'Codex' : 'Claude Code'} (${id}): ${t.session.messages}${t.session.approx ? '+' : ''} messages${t.hidden ? `, the last ${t.messages.length} shown here` : ''}. The first message continues it as a copy; your original session is not changed.` })
+  for (const m of t.messages.slice(-SEED)) {
+    if (m.role === 'user') addEvent(ctx, rec.id, { kind: 'note', text: m.text.slice(0, 4000), from: 'imported' })
+    else addEvent(ctx, rec.id, { kind: 'text', text: m.text.slice(0, 4000) })
+  }
+  save(ctx, rec, true) // phase, inbox and the Bot's card
+  return { session: sessions(ctx).get(rec.id) ?? rec, already: false, ...(warning ? { warning } : {}) }
+}

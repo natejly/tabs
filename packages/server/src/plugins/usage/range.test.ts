@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { USAGE_FEATURES } from '@boathouse/protocol'
+import { usageRangeReport } from './index.js'
+import { featureGroup, foldRows, isBackground, rangeDays } from './range.js'
+import { makeCtx } from '../../testutil.js'
+
+test('every raw source maps to one feature, and main vs background follows it', () => {
+  const cases: [string, string, boolean][] = [
+    ['user', 'chat', false], ['voice', 'voice', false], ['tts', 'voice', false], ['routine', 'routines', false], ['heartbeat', 'routines', false],
+    ['agent', 'workers', false], ['claude-code', 'code', false], ['thread-title', 'titles', true], ['optmem', 'memory', true], ['memory-capture', 'memory', true],
+    ['reviewer', 'checks', true], ['triage', 'checks', true], ['mystery', 'other', true],
+  ]
+  for (const [src, feat, bg] of cases) { assert.equal(featureGroup(src), feat, src); assert.equal(isBackground(src), bg, src) }
+  for (const src of ['user', 'x', 'memory', 'stt']) assert.ok((USAGE_FEATURES as readonly string[]).includes(featureGroup(src)))
+})
+
+test('periods and the one before them', () => {
+  assert.deepEqual(rangeDays('today', '2026-11-12'), { from: '2026-11-12', to: '2026-11-12', prevFrom: '2026-11-11', prevTo: '2026-11-11' })
+  assert.deepEqual(rangeDays('7d', '2026-11-12'), { from: '2026-11-06', to: '2026-11-12', prevFrom: '2026-10-30', prevTo: '2026-11-05' })
+  assert.deepEqual(rangeDays('30d', '2026-03-01'), { from: '2026-01-31', to: '2026-03-01', prevFrom: '2026-01-01', prevTo: '2026-01-30' })
+  assert.deepEqual(rangeDays('month', '2026-11-12'), { from: '2026-11-01', to: '2026-11-12', prevFrom: '2026-10-01', prevTo: '2026-10-12' })
+})
+
+test('fold: buckets, top model, main/background split, plan calls are included', () => {
+  const r = (bucket: string, agent_id: string, source: string, model: string, billing: 'api_key' | 'subscription' | 'local', n: number, usd: number) => ({ bucket, agent_id, source, model, billing, n, usd, tokens: 10 })
+  const f = foldRows([
+    r('d1', 'a', 'user', 'anthropic:claude-sonnet-5-5', 'api_key', 2, 3),
+    r('d1', 'a', 'thread-title', 'anthropic:claude-haiku-5', 'api_key', 1, 0.5),
+    r('d2', 'b', 'user', 'openai:gpt-6.1-sol', 'subscription', 4, 0),
+  ], ['d1', 'd2', 'd3'])
+  assert.equal(f.total, 3.5); assert.equal(f.calls, 7)
+  assert.deepEqual(f.buckets.map((b) => b.usd), [3.5, 0, 0]); assert.equal(f.buckets[0]!.byBot.a, 3.5)
+  assert.equal(f.bots[0]!.id, 'a'); assert.equal(f.bots[0]!.topModel, 'anthropic:claude-sonnet-5-5')
+  const sonnet = f.models.find((m) => m.model.endsWith('sonnet-5-5'))!
+  assert.equal(sonnet.mainUsd, 3); assert.equal(sonnet.backgroundUsd, 0)
+  assert.equal(f.models.find((m) => m.model.endsWith('haiku-5'))!.backgroundUsd, 0.5)
+  const plan = f.routes.find((x) => x.route === 'chatgpt_plan')!
+  assert.deepEqual([plan.included, plan.calls, plan.usd], [true, 4, 0])
+  assert.equal(f.features[0]!.key, 'chat')
+})
+
+test('rangeReport reads the ledger: today by hour, previous period totals', () => {
+  const { ctx } = makeCtx({ async stream() { throw new Error('no') }, async review() { return { verdict: 'allow', reason: '' } as never } } as never)
+  const tok = (n: number) => ({ input: n, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
+  ctx.usage.now = () => Date.parse('2026-11-11T12:00:00Z')
+  ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(1e6) })
+  ctx.usage.now = () => Date.parse('2026-11-12T12:30:00Z')
+  ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(2e6) })
+  const rep = usageRangeReport(ctx, 'today')
+  assert.equal(rep.buckets.length, 24)
+  assert.ok(rep.total > rep.prevTotal && rep.prevTotal > 0, `${rep.total} vs ${rep.prevTotal}`)
+  assert.equal(rep.buckets.filter((b) => b.usd > 0).length, 1)
+  assert.equal(usageRangeReport(ctx, '7d').buckets.length, 7)
+  assert.equal(usageRangeReport(ctx, 'month').calls, 2)
+})
