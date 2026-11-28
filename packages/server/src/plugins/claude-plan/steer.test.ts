@@ -84,7 +84,6 @@ test('(c2) a call that only starts after the steer landed (queued behind a lock)
     assert.equal((await r.send('m2', 'change of plan')).mode, 'steered')
     const t0 = Date.now()
     await r.ctx.loop.idle(r.main.id)
-    console.log('EV', r.ev.join(','))
     assert.ok(r.ev.includes('wait:detached'), `wait ran to its end instead of detaching: ${r.ev.join(',')}`)
     assert.ok(Date.now() - t0 < 2000)
   } finally { r.cleanup() }

@@ -3,7 +3,7 @@
 // endpoint over HTTP like the real CLI. FAKECLI_SCRIPT = path to a JSON script, FAKECLI_OUT = path of a JSONL log the test reads.
 // Script: { init?: {...overrides}, noMcp?, auth?: {...}, review?: {...}, turns: Step[][] }; each stdin user line plays the next turn (the last repeats).
 // review: { out?, raw?, extra?, exit?, hang?, ignoreTerm? }; hang = stay alive after stdin ends and never answer (logs review-hang), ignoreTerm = also ignore SIGTERM.
-// Step: { blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
+// Step: { hold?: ms to stall mid-message (interruptible by a stream-json control_request interrupt), partial?: text streamed before the stall, blocks: [{type:'text',text}|{type:'thinking',text}|{type:'tool_use',id,name,input,callAs?}], stop?, usage?, rate?, authFail?, resultError?, exit?, delayCallMs?, probe? }
 import fs from 'node:fs'
 import http from 'node:http'
 import readline from 'node:readline'
@@ -78,6 +78,12 @@ function main() {
 
   async function playMessage(step, n) {
     se({ type: 'message_start', message: { id: `msg_${n}`, usage: { input_tokens: 5, output_tokens: 1, ...step.usage0 } } })
+    if (step.hold) {
+      if (step.partial) { se({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }); se({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: step.partial } }) }
+      await new Promise((r) => { wake = r; setTimeout(r, step.hold) })
+      wake = undefined
+      if (interrupted) { interrupted = false; return 'interrupted' }
+    }
     step.blocks.forEach((b, i) => {
       if (b.type === 'text') { se({ type: 'content_block_start', index: i, content_block: { type: 'text', text: '' } }); se({ type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: b.text } }) }
       else if (b.type === 'thinking') { se({ type: 'content_block_start', index: i, content_block: { type: 'thinking', thinking: '', signature: '' } }); se({ type: 'content_block_delta', index: i, delta: { type: 'thinking_delta', thinking: b.text } }); se({ type: 'content_block_delta', index: i, delta: { type: 'signature_delta', signature: 'SIG' } }) }
@@ -123,6 +129,8 @@ function main() {
   }
 
   let turn = -1
+  let wake
+  let interrupted = false
   const q = []
   let busy = false
   async function drain() {
@@ -143,7 +151,7 @@ function main() {
         if (step.hang) await new Promise(() => {})
         if (step.authFail) { emit({ type: 'assistant', error: 'authentication_failed', message: { content: [] } }); emit({ type: 'result', subtype: 'success', is_error: true, result: 'Not logged in · Please run /login' }); errored = true; break }
         if (step.resultError) { emit({ type: 'result', subtype: 'error', is_error: true, result: step.resultError }); errored = true; break }
-        await playMessage(step, ++n)
+        if (await playMessage(step, ++n) === 'interrupted') { emit({ type: 'result', subtype: 'error_during_execution', is_error: true, result: 'interrupted' }); errored = true; break }
       }
       if (!errored) emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', num_turns: n, permission_denials: [] })
     }
@@ -152,6 +160,12 @@ function main() {
   readline.createInterface({ input: process.stdin }).on('line', (l) => {
     let j
     try { j = JSON.parse(l) } catch { return }
+    if (j.type === 'control_request') {
+      log({ ev: 'control', request: j })
+      if (j.request?.subtype === 'interrupt' && wake) { interrupted = true; wake() }
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: {} } })
+      return
+    }
     if (j.type !== 'user') return
     q.push(j)
     void drain()

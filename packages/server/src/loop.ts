@@ -81,6 +81,8 @@ function raceRun<T>(p: Promise<T>, signal: AbortSignal, ms: number, onTimeout?: 
 
 const MAX_LIVE = 3 // owner turns per Bot at once: main + 2 side turns
 const TRIAGE_MS = 1500
+/** A steer waits at the model step's boundary; past this the step in flight is interrupted (client permitting) so the owner is not left behind a long generation. */
+const STEER_GRACE_MS = 12_000
 const CORRECTION = /^\s*(no|wait|actually|instead|also|and|stop|nvm|not that)\b/i
 const TRIAGE_SYSTEM = 'You route a chat message that arrived while the assistant is already working on other requests. Reply with JSON only: {"verdict":"steer|parallel|both","target":"<id>","long":false}. The message may hold several messages sent back to back: read them together. steer = a follow-up or correction to one request (target = its id). parallel = an independent new request. both = corrects one request (target) AND asks something new. long = true only when the new ask is long-running (research, multi-step, tool-heavy) rather than a quick question.'
 
@@ -429,6 +431,11 @@ export class Loop {
   private live = new Map<string, number>()
   /** L11: one controller per running tool call, by model session; a steer landing aborts them so waiting tools return early. */
   private steerAcs = new Map<string, Set<AbortController>>()
+  /** Sessions with a steer not yet read by the model: a tool call that starts now (queued behind a lock, past a card) must see the steer too, not only calls running when it landed. */
+  private steerPending = new Set<string>()
+  private steerTimers = new Map<string, NodeJS.Timeout>()
+  /** Grace before an unread steer interrupts the model step in flight (tests shrink it). */
+  steerGraceMs = STEER_GRACE_MS
   /** P2 window in ms (tests shrink it). */
   batchMs = BATCH_MS
   /** L10 / T2 limits in ms (tests shrink them). */
@@ -506,7 +513,7 @@ export class Loop {
     const run = active ?? new Run()
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
     if (q.steer) {
-      this.abortSteer(agent.currentSessionId)
+      this.abortSteer(agent.currentSessionId, agent.id)
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
       ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text }, agent.currentSessionId) // the main turn's own cards only; a worker's, routine's or hook's keep waiting
       this.onSteer(agent, active!.turnAt, q)
@@ -541,8 +548,25 @@ export class Loop {
   }
 
   /** L11: tell tools waiting on the owner's turn that a message arrived. */
-  private abortSteer(sessionId: string): void {
+  private abortSteer(sessionId: string, agentId?: string): void {
+    this.steerPending.add(sessionId)
     for (const ac of this.steerAcs.get(sessionId) ?? []) ac.abort()
+    // Still unread after the grace: ask the client to cut the model step now in flight (a no-op for clients without one, or when no step runs). Tools are never aborted this way.
+    if (agentId && !this.steerTimers.has(sessionId)) {
+      const tm = setTimeout(() => {
+        this.steerTimers.delete(sessionId)
+        if (!this.steerPending.has(sessionId)) return
+        try { if (this.ctx.claude.interrupt?.(agentId, sessionId)) this.ctx.audit.log('steer_interrupt', agentId, { sessionId }) } catch (e) { log.error('loop', `[steer] interrupt failed: ${errMsg(e)}`) }
+      }, this.steerGraceMs)
+      tm.unref()
+      this.steerTimers.set(sessionId, tm)
+    }
+  }
+  /** The steer was read (or can no longer be): tool calls starting later run normally again. */
+  private steerRead(sessionId: string): void {
+    this.steerPending.delete(sessionId)
+    clearTimeout(this.steerTimers.get(sessionId))
+    this.steerTimers.delete(sessionId)
   }
 
   private onSteer(agent: Agent, since: number, q?: { messageId: string; text: string }): void {
@@ -612,7 +636,7 @@ export class Loop {
       for (const x of qs) {
         x.steer = true
         ctx.tx.update(x.messageId, { steering: true })
-        if (side) { side.steers.push(x); this.abortSteer(side.sid); ctx.approvals.steer(agent.id, { id: x.messageId, text: x.text }, side.sid) } // decline the side turn's own cards
+        if (side) { side.steers.push(x); this.abortSteer(side.sid, agent.id); ctx.approvals.steer(agent.id, { id: x.messageId, text: x.text }, side.sid) } // decline the side turn's own cards
         else res = await this.place(agent, x, [])
       }
       if (side) { this.onSteer(agent, side.startedAt, qs.at(-1)); res = { dispatched: true, mode: 'steered' } } // the newest message stands for the burst
@@ -690,6 +714,7 @@ export class Loop {
         this.answering(agent.id, q.messageId, false)
         if (!set.size) this.sides.delete(agent.id)
         if (user) this.fold(agent.id, { sid: agent.currentSessionId, msgs: [user, { role: 'assistant', content: [{ type: 'text', text: final.trim() ? final : '(no reply)' }] as never }] })
+        this.steerRead(side.sid)
         for (const s of side.steers.splice(0)) { this.unsteer(s); void this.place(agent, s, []) } // never delivered: an ordinary queued message now
         if (!this.runs.has(agent.id) && !this.sides.has(agent.id)) ctx.agents.setStatus(agent.id, 'idle')
       }
@@ -788,6 +813,7 @@ export class Loop {
   }
   private async steerContent(t: Target, mine: Queued[]): Promise<Content | undefined> {
     if (!mine.length) return undefined
+    this.steerRead(t.mSessionId)
     const out: Content = []
     for (const q of mine) {
       this.unsteer(q)
@@ -1016,6 +1042,7 @@ export class Loop {
         else run.abort.signal.addEventListener('abort', link, { once: true })
         const sid = m.initiator === 'user' && m.sid ? m.sid : agent.currentSessionId // an owner message runs in the chat it was sent in
         ctx.approvals.clearSteers(agentId, sid) // a steer that missed its turn is this message now; it must not decline this turn's own cards
+        this.steerRead(sid)
         if (m.initiator === 'user') {
           run.turn = { messageId: m.messageId, text: m.text, ac, sid }
           run.turnStartLen = ctx.msgs.load(sid).length
@@ -1037,6 +1064,7 @@ export class Loop {
           }
         } finally {
           run.abort.signal.removeEventListener('abort', link)
+          this.steerRead(sid)
           if (run.turn) this.answering(agentId, run.turn.messageId, false)
           run.current = run.turn = run.turnStartLen = run.turnQ = undefined
           this.flushMerges(run)
@@ -1837,6 +1865,7 @@ export class Loop {
         const cac = new AbortController() // aborts this call alone at the deadline; the lock is released then (ponytail: a tool that ignores the signal can still finish, the timeout text warns the model)
         const sset = this.steerAcs.get(t.mSessionId) ?? this.steerAcs.set(t.mSessionId, new Set()).get(t.mSessionId)!
         sset.add(sac)
+        if (this.steerPending.has(t.mSessionId)) sac.abort() // the owner already spoke: a wait that honors steers returns now
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
         ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,

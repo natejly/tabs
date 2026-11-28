@@ -199,6 +199,8 @@ interface Session {
   failed: boolean
   outcome?: Outcome
   waiter?: (o: Outcome) => void
+  /** An interrupt control request is out: the CLI's next `result` (error or not) ends the step it was asked to stop, and is not a failure. */
+  interrupting?: boolean
   h?: StreamHandlers
   streamTools?: string[]
   reqModel: string
@@ -455,6 +457,18 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     }
   }
 
+  /** The CLI stopped a step on our interrupt: hand the loop what streamed so far as a finished reply (text only, never a half-built tool call), so it can deliver the owner's message next in the same session. */
+  function interrupted(s: Session): void {
+    if (!s.waiter) return // the step had already ended on its own
+    const m = s.msg
+    s.msg = undefined
+    const content: any[] = []
+    for (const [, b] of [...(m?.blocks ?? [])].sort((x, y) => x[0] - y[0])) if (b.type === 'text' && b.text) content.push({ type: 'text', text: b.text, citations: null })
+    if (!content.length) content.push({ type: 'text', text: '(Interrupted: the owner sent a new message.)', citations: null })
+    const u = m?.usage ?? {}
+    settle(s, { message: { id: m?.id ?? `msg_${randomUUID()}`, type: 'message', role: 'assistant', model: s.reqModel, content, stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, cache_read_input_tokens: u.cache_read_input_tokens ?? 0, cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0, server_tool_use: { web_search_requests: 0, web_fetch_requests: 0 } } } as unknown as BetaMessage })
+  }
+
   function ingest(s: Session, line: string): void {
     let ev: any
     try { ev = JSON.parse(line) } catch { return } // never logged: it may hold the owner's content
@@ -466,6 +480,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
       else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
+        if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure
         if (!ev.is_error) { s.idle = true; return }
         const raw = String(ev.result ?? '')
         if (/not logged in|\/login|authentication/i.test(raw)) { deps.onAuth(false); return fail(s, new ConfigError(SIGNED_OUT)) }
@@ -739,6 +754,14 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     },
     review,
     prewarm,
+    // Stops only the model step now in flight (the CLI's own interrupt control request); the process and its history stay. False when no step is running.
+    interrupt(agentId, sessionId) {
+      const s = sessions.get(`${agentId}\0${sessionId}`)
+      if (!s || s.dead || !s.busy || !s.waiter || s.interrupting) return false
+      s.interrupting = true
+      try { s.proc.stdin!.write(`${JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } })}\n`) } catch { s.interrupting = false; return false }
+      return true
+    },
     runsUnattended: (_model, source) => deps.enabled() && ATTENDED.has(source), // must agree with gate()
     stopAll() {
       let n = 0
