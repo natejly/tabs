@@ -80,10 +80,8 @@ test('worker text: no favicon or remote fetch, no markup, bidi marks visible, hu
   const r = await tab.evaluate((el) => ({ img: el.querySelectorAll('img,script,iframe,a').length, pwn: (window as any).__pwn ?? null, sums: [...el.querySelectorAll('.tl-entry .tl-label')].map((x) => x.textContent), text: el.querySelector('.ct-scroll')!.textContent!, domBig: Math.max(...[...el.querySelectorAll('.ct-text')].map((n) => n.textContent!.length)) }))
   expect(reqs).toEqual([]) // nothing asked for a favicon or the worker's domain
   expect(r.img).toBe(0)
-  // a loopback address in worker text becomes one plain chip that shows what it would open (the query included), and loads nothing
-  await expect(tab.locator('.preview-card')).toHaveCount(1)
-  await expect(tab.locator('.preview-card')).toContainText('127.0.0.1:5173?k=secret') // the card's label: host, path, query
-  expect(await tab.locator('.preview-card img').count()).toBe(0)
+  // a loopback address in worker text stays plain text: no card in the transcript (servers are listed in Details), and nothing loads
+  await expect(tab.locator('.preview-card')).toHaveCount(0)
   expect(r.pwn).toBeNull()
   expect(r.sums.join(' ')).toContain('‹U+202E›')
   expect(r.sums.join(' ')).not.toContain('‮')
