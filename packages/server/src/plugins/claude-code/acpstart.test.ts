@@ -62,8 +62,8 @@ async function world(fn: (w: W) => Promise<void>, agent: Record<string, unknown>
 const opts = { skip: gitOk ? false : 'git is not installed' }
 const code = () => codeTools.find((d) => d.name === 'code')!
 
-// An engine whose agent decides what it asks (ACP): registered here under its real id, never started.
-registerEngine({ id: 'acp' as never, hint: '', enforcesAsk: false, admit: () => undefined, query: (() => { throw new Error('the agent is not run in this test') }) as never, isProcess: () => false })
+// An engine whose agent decides what it asks (stubbed as codex), never started.
+registerEngine({ id: 'codex', hint: '', enforcesAsk: false, admit: () => undefined, query: (() => { throw new Error('the agent is not run in this test') }) as never, isProcess: () => false })
 
 const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine'; inheritSources?: string[] }][] = [
   ['default modes', {}, {}],
@@ -76,7 +76,7 @@ const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine';
 ]
 for (const [label, agent, o] of MODES) {
   test(`start card (${label}): through the loop a Bot cannot start an other-agent session without one owner card that names the limit`, opts, () => world(async (w) => {
-    const r = await w.say('use the other agent', ['code', { action: 'start', repo: 'r1', prompt: 'add a test', engine: 'other agent', worktree: 'none' }], o)
+    const r = await w.say('use the other agent', ['code', { action: 'start', repo: 'r1', prompt: 'add a test', engine: 'codex', worktree: 'none' }], o)
     assert.equal(sessions(w.ctx).list().length, 0, `no session before the card is answered (out: ${r.out.join(' | ')})`)
     assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
     const card = JSON.stringify(r.approvals[0]!.body)
@@ -85,22 +85,22 @@ for (const [label, agent, o] of MODES) {
 }
 
 test('start card: approving it starts the session on the other-agent engine', opts, () => world(async (w) => {
-  const r = await w.say('use gemini', ['code', { action: 'start', repo: 'r1', prompt: 'add a test', engine: 'gemini', worktree: 'none' }])
+  const r = await w.say('use codex', ['code', { action: 'start', repo: 'r1', prompt: 'add a test', engine: 'codex', worktree: 'none' }])
   assert.equal(r.approvals.length, 1)
-  assert.match(JSON.stringify(r.approvals[0]!.body), /gemini decides what it asks/) // the agent's own name
+  assert.match(JSON.stringify(r.approvals[0]!.body), /Codex decides what it asks/) // the agent's own name
   w.ctx.approvals.resolve((r.approvals[0]!.body as unknown as { approvalId: string }).approvalId, 'allow-once')
-  await waitFor(() => sessions(w.ctx).list().some((s) => s.engine === ('acp' as never)))
+  await waitFor(() => sessions(w.ctx).list().some((s) => s.engine === 'codex'))
 }))
 
 test('start card: run itself refuses a start on such an engine unless the loop says a card was approved', opts, () => world(async (w) => {
   const tc = (authorizedBy?: string) => ({ ctx: w.ctx, source: 'user', signal: new AbortController().signal, widget: () => {}, t: { agent: w.ctx.agents.get(w.id)!, tAgentId: w.id, tSessionId: w.ctx.agents.get(w.id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' }, authorizedBy } as never)
-  for (const a of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'start', repo: 'r1', prompt: 'x', engine: 'acp', worktree: 'none' }, tc(a)), /Not started: .*decides what it asks.*approval card/)
+  for (const a of ['standing', 'skip', 'auto', undefined]) assert.match(await code().run({ action: 'start', repo: 'r1', prompt: 'x', engine: 'codex', worktree: 'none' }, tc(a)), /Not started: .*decides what it asks.*approval card/)
   assert.equal(sessions(w.ctx).list().length, 0)
 }))
 
 test('start card: the model cannot supply or strip the class, and other engines are unchanged (no card forced)', opts, () => world(async (w) => {
   const tc = { ctx: w.ctx, source: 'user', signal: new AbortController().signal, widget: () => {}, t: { agent: w.ctx.agents.get(w.id)!, tAgentId: w.id, tSessionId: w.ctx.agents.get(w.id)!.currentSessionId, mSessionId: 's' }, turn: { quiet: false, tainted: false, sources: new Set<string>(), source: 'user' } } as never
-  const p = await code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', engine: 'other agent', worktree: 'none', _agentDecides: false }, tc)
+  const p = await code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', engine: 'codex', worktree: 'none', _agentDecides: false }, tc)
   assert.equal(p._agentDecides, true)
   const q = await code().prepare!({ action: 'start', repo: 'r1', prompt: 'x', engine: 'claude', worktree: 'none', _agentDecides: true }, tc)
   assert.equal(code().destructive!({ ...q, _agentDecides: undefined }), false)

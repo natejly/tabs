@@ -220,15 +220,11 @@ t('settings routes: owner only, the token is shown once and stored hashed, renam
   assert.equal((await x.api('DELETE', `/api/claude-code/outside-agents/${made.agent.id}`)).status, 404)
 })
 
-t('engines: an attended-only engine refuses an outside start; one whose agent decides what it asks still gets the owner card under start-without-asking', async (x) => {
+t('engines: an engine whose agent decides what it asks still gets the owner card under start-without-asking', async (x) => {
   const { agent } = mint(x.ctx, { name: 'Term', client: 'claude', scopes: { repos: 'all', start: 'auto', message: true, finish: true, stop: true } })
   const stub = { hint: '', admit: () => {}, query: (() => { throw new Error('unused') }) as never, isProcess: () => false }
-  registerEngine({ ...stub, id: 'cursor', enforcesAsk: true, attendedOnly: true })
-  registerEngine({ ...stub, id: 'acp', enforcesAsk: false })
-  const r = await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go', engine: 'cursor' })
-  assert.ok(r.isError); assert.match(r.text, /only you can send it work/)
-  assert.equal(x.ctx.approvals.pending().length, 0)
-  const p = x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go', engine: 'acp' })
+  registerEngine({ ...stub, id: 'codex', enforcesAsk: false })
+  const p = x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go', engine: 'codex' })
   await waitFor(() => x.ctx.approvals.pending().length === 1)
   await x.ctx.approvals.resolve(x.ctx.approvals.pending()[0]!.approvalId, 'deny')
   assert.match((await p).text, /Not started/)
@@ -343,7 +339,7 @@ const gate = new Gate()
 t('an open Codex-style plan refuses outside (and Bot) messages until the owner answers it', async (x) => {
   const { agent } = mint(x.ctx, { name: 'Term', client: 'claude', scopes: { ...AUTO } })
   const id = idOf((await x.call(agent.id, 'start_session', { repo: 'r1', prompt: 'Go' })).text)
-  liveRec(x.ctx, id)!.engine = 'opencode' // any engine whose plan is answered by a message
+  liveRec(x.ctx, id)!.engine = 'codex' // any engine whose plan is answered by a message
   addEvent(x.ctx, id, { kind: 'tool_use', id: 'plan-1', name: 'ExitPlanMode', input: { plan: 'do x' } })
   assert.match((await x.call(agent.id, 'send_message', { session: id, prompt: 'accept the plan' })).text, /owner must answer the plan first/)
   await ownerSend(x.ctx, id, 'Rejected: revise it', false)
@@ -396,7 +392,7 @@ t('a plan-held Bot piece keeps its own picture; the owner\'s flush carries none 
   const pic = { type: 'image' as const, source: { type: 'base64' as const, media_type: 'image/png', data: 'AAAA' } }
   await steer(x.ctx, id, 'bot words', 'next', undefined, undefined, { from: 'bot', botId: x.mainId }, { blocks: [pic], tail: '', refs: [] })
   await steer(x.ctx, id, 'owner words', 'next')
-  liveRec(x.ctx, id)!.engine = 'opencode' // a plan answered by a message
+  liveRec(x.ctx, id)!.engine = 'codex' // a plan answered by a message
   addEvent(x.ctx, id, { kind: 'tool_use', id: 'plan-1', name: 'ExitPlanMode', input: { plan: 'do x' } })
   planGate.open()
   await waitFor(() => x.fakes[0]!.pushed.length >= 2)

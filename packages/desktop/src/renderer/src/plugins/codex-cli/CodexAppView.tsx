@@ -70,7 +70,7 @@ export function CodexAppView({ plugin }: { plugin: { enabledGlobally: boolean };
   const [note, setNote] = useState<string | null>(null)
   const load = useCallback(async (fresh = false) => {
     setBusy(true); setNote(null)
-    try { const [c, d] = await Promise.all([codexApi.status(fresh), api.opencodeStatus()]); setSt(c); setDefault(d.defaultEngine) } catch (e) { setNote(errText(e)) } finally { setBusy(false) }
+    try { const [c, d] = await Promise.all([codexApi.status(fresh), api.defaultCodingEngine()]); setSt(c); setDefault(d.engine) } catch (e) { setNote(errText(e)) } finally { setBusy(false) }
   }, [])
   useEffect(() => { void load() }, [load])
   if (!plugin.enabledGlobally) return null

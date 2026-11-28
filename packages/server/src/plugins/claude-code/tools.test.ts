@@ -629,7 +629,7 @@ t('prepare maps the owner\'s words: effort and model words resolve, an unknown w
   const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
   assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
   assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
-  registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'OpenCode is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
-  await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'opencode' }), /Not started: OpenCode is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
+  registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'Codex is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
+  await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'codex' }), /Not started: Codex is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
   await assert.rejects(prep(x, { action: 'message', prompt: 'x' }), /No session is running|no coding sessions/i) // nothing to talk to
 })

@@ -233,7 +233,7 @@ export const codeTools: ToolDef[] = [
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S("start: repo name, or an absolute folder path (omit for the repo used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
       title: S('start: short title (default: first line of the brief)'),
-      engine: S("start: the coding engine in the owner's words, e.g. codex, cursor, opencode, claude (default: the Bot's setting)"),
+      engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),
