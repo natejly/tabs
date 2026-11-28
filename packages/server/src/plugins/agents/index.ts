@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import type { Crew } from '@boathouse/protocol'
+import { knownEngine, type Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
 import { HttpError } from '../../util.js'
@@ -43,14 +43,15 @@ const agents: PluginManifest = {
   // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
   migrate: (ctx) => {
     migrateIdentity(ctx); pruneExchanges(ctx)
-    const gone = new Set(['cursor', 'codex', 'coding'])
+    const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'acp-engine', 'voice']) // voice: archived earlier, never listed here
     const mine = ctx.skills.get('coding')?.source
     if (mine === 'builtin') ctx.skills.remove('coding')
     const dropSkill = mine === 'builtin' || mine === undefined
     for (const a of ctx.agents.list()) {
       const plugins = a.plugins?.some((p) => gone.has(p)) ? a.plugins.filter((p) => !gone.has(p)) : undefined
       const skills = dropSkill && a.skills?.includes('coding') ? a.skills.filter((k) => k !== 'coding') : undefined
-      if (plugins || skills) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}) })
+      const codingEngine = a.codingEngine && !knownEngine(a.codingEngine) ? ('' as const) : undefined // a removed engine (opencode, cursor, acp) reads as unset
+      if (plugins || skills || codingEngine !== undefined) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) })
     }
   },
   routes: (app, ctx) => {

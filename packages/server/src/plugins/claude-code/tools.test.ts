@@ -8,7 +8,6 @@ import type { CodeEvent, CodeSession } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
-import { storeKey } from '../../providers/keys.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import type { PluginManifest } from '../types.js'
 import { done, Gate, init, installFake, newRec, say } from './fakesdk.js'
@@ -44,7 +43,6 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     g(repo, 'init', '-q', '-b', 'main')
     g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
     saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: repo, base: 'main' }] })
-    storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
     const fake = installFake(scripts())
     const orig = mem.level
     mem.level = () => 50
@@ -435,25 +433,11 @@ t('routes: GET /repos/candidates lists main checkouts from recent Claude session
 })
 
 // ---- app status + choose-repo card ----
-t('status: ready with zero repos; apiKey without a key needs a key (connectVia key)', () => [], async (x) => {
+t('status: ready with zero repos', () => [], async (x) => {
   saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
   const m = x.ctx.plugins.get('claude-code')!
   assert.equal(m.app, true)
   assert.equal(x.ctx.plugins.status(m).state, 'ready')
-  const keys = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].map((k) => [k, process.env[k]] as const)
-  for (const [k] of keys) delete process.env[k]
-  try {
-    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-    try {
-      saveConfig(ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
-      const st = ctx.plugins.status(ctx.plugins.get('claude-code')!)
-      assert.equal(st.state, 'needs_connection')
-      assert.match(st.hint ?? '', /Anthropic API key/)
-      assert.deepEqual(m.connectVia?.(ctx), { kind: 'key', provider: 'anthropic', label: 'Anthropic API key' })
-    } finally { cleanup() }
-  } finally { for (const [k, v] of keys) if (v !== undefined) process.env[k] = v }
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
-  assert.equal(x.ctx.plugins.status(m).state, 'ready') // x.ctx has a saved key
 })
 
 
@@ -629,7 +613,7 @@ t('prepare maps the owner\'s words: effort and model words resolve, an unknown w
   const cx = await prep(x, { action: 'start', repo: 'r1', prompt: 'add a dark mode toggle', engine: 'codex', effort: 'go hard', model: 'opus', worktree: 'none' })
   assert.deepEqual([cx.effort, cx.model], [undefined, undefined]) // Codex has no effort and its own models
   assert.match(String(cx.notes), /Codex has no effort setting.*Codex picks its own model/)
-  registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'OpenCode is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
-  await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'opencode' }), /Not started: OpenCode is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
+  registerEngine({ id: 'codex', hint: '', enforcesAsk: true, admit: () => { throw new HttpError(409, 'Codex is not installed.') }, query: (() => { throw new Error('unused') }) as never, isProcess: () => false })
+  await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'codex' }), /Not started: Codex is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
   await assert.rejects(prep(x, { action: 'message', prompt: 'x' }), /No session is running|no coding sessions/i) // nothing to talk to
 })

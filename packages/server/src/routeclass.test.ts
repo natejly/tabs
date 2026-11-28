@@ -20,7 +20,7 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
-  'PUT /api/acp/agents': 'owner',
+  'PUT /api/claude-code/default-engine': 'owner',
   'POST /api/claude-code/profiles': 'owner',
   'PATCH /api/claude-code/profiles/:id': 'owner',
   'DELETE /api/claude-code/profiles/:id': 'owner',
@@ -29,6 +29,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/profile-login/code': 'owner',
   'POST /api/claude-code/sessions/:id/interrupt': 'owner', // denyNonOwner
   'POST /api/claude-code/sessions/:id/resume-now': 'owner', // denyNonOwner
+  'POST /api/claude-code/sessions/:id/send-held': 'owner', // denyNonOwner
   'PATCH /api/claude-code/sessions/:id': 'owner', // rename (denyNonOwner)
   'POST /api/claude-code/sessions/:id/plan': 'owner',
   'POST /api/claude-code/sessions/:id/question': 'owner',
@@ -110,6 +111,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-code/sessions/:id/fork': 'owner',
   'POST /api/claude-code/sessions/:id/resume': 'owner',
   'POST /api/claude-code/sessions/:id/steer': 'owner',
+  'PUT /api/claude-code/sessions/:id/file': 'owner', // the owner saves an edit of a worktree file (viewroutes.ts): contained, capped, refused if the file changed since it was opened
   'POST /api/claude-code/sessions/:id/shells': 'owner', // the owner's own terminal in the worktree (viewroutes.ts)
   'DELETE /api/claude-code/sessions/:id/shells/:sid': 'owner',
   'PUT /api/claude-plan/config': 'owner',
@@ -119,9 +121,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/claude-plan/signin/open': 'owner',
   'POST /api/codex/login': 'owner',
   'POST /api/codex/login/cancel': 'owner',
-  'POST /api/cursor/login': 'owner',
-  'POST /api/cursor/login/cancel': 'owner',
-  'POST /api/cursor/logout': 'owner',
   'POST /api/coding/terminals/:id/input': 'owner',
   'POST /api/coding/terminals/:id/resize': 'owner',
   'POST /api/computer/cleanup-orphans': 'owner',
@@ -146,9 +145,6 @@ const CLASS: Record<string, Class> = {
   'POST /api/missions/:id/review': 'owner',
   'POST /api/missions/:id/start': 'owner',
   'POST /api/missions/:id/stop': 'owner',
-  'PUT /api/opencode/bot-models': 'owner',
-  'POST /api/opencode/clear-saved-approvals': 'owner',
-  'PUT /api/opencode/default-engine': 'owner',
   'DELETE /api/pkgs/:id': 'owner',
   'POST /api/pkgs/:id/check': 'owner',
   'PUT /api/pkgs/catalog': 'owner',
@@ -494,8 +490,7 @@ test('packages, meetings prefs, capabilities, local endpoint, providers, Claude 
     assert.equal((await dev('PUT', '/api/capabilities/sandbox', { provider: 'fake' })).status, 403)
     assert.notEqual((await own('PUT', '/api/capabilities/sandbox', { provider: 'fake' })).status, 403)
     assert.equal((await dev('PUT', '/api/local-endpoint', { url: 'http://127.0.0.1:9' })).status, 403)
-    assert.equal((await dev('PUT', '/api/providers/openai', { key: 'sk-12345678901234' })).status, 403)
-    assert.equal((await dev('DELETE', '/api/providers/openai')).status, 403)
+    assert.equal((await own('PUT', '/api/providers/openai', { key: 'sk-12345678901234' })).status, 404) // pasted keys were cut: no route to classify
     assert.equal((await dev('POST', '/api/claude-code/repos', { path: '/tmp' })).status, 403)
     assert.equal(((await (await own('GET', '/api/claude-code/config')).json()) as { repos: unknown[] }).repos.length, 0)
     assert.notEqual((await own('POST', '/api/claude-code/repos', { path: '/definitely/not/here' })).status, 403)

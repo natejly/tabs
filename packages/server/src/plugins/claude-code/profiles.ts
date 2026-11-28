@@ -8,7 +8,7 @@ import { sessions, type Rec } from './store.js'
 
 /**
  * Engine accounts (profiles), row 5. A stored profile is a name plus a private folder `<dataRoot>/engine-profiles/<engine>/<id>` (mode 0700) that the CLI uses as its own
- * config and sign-in home: CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex, and (Cursor's SDK keeps its sign-in under `$HOME/.cursor/sdk`) a home folder for Cursor.
+ * config and sign-in home: CLAUDE_CONFIG_DIR for Claude Code, CODEX_HOME for Codex.
  * Boathouse only ever creates, lists and deletes the folder; it never opens a file in it. The folder is under the data root, so the secret-folder policy already refuses a worker's
  * read of it (policy.ts secretRoots). The Default profile is the CLI's normal location and is never stored.
  */
@@ -36,7 +36,7 @@ const DEFAULT = (engine: ProfileEngine): EngineProfile => ({ id: DEFAULT_PROFILE
 const view = (s: StoredProfile): EngineProfile => ({ id: s.id, engine: s.engine, name: s.name, createdAt: s.createdAt })
 const norm = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 
-/** The profiles of an engine, Default first. For an engine without profiles (OpenCode, other agents) there is only the Default. This is the API the session composer and "Continue on..." call. */
+/** The profiles of an engine, Default first. For an engine without profiles (other agents) there is only the Default. This is the API the session composer and "Continue on..." call. */
 export function listProfiles(ctx: Ctx, engine: string): EngineProfile[] {
   if (!isProfileEngine(engine)) return []
   return [DEFAULT(engine), ...coll(ctx).list().filter((s) => s.engine === engine).map(view)]
@@ -149,17 +149,7 @@ export function profileEnv(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>): Reco
   const dir = ensureDir(ctx, p)
   if (p.engine === 'claude-code') return { CLAUDE_CONFIG_DIR: dir }
   if (p.engine === 'codex') return { CODEX_HOME: dir }
-  return undefined // Cursor: a home folder, see cursorProfileHome
-}
-/** Cursor keeps its sign-in at `$HOME/.cursor/sdk`; a profile's home is the folder that holds a `.cursor/sdk` of its own. The session's private HOME links to it. */
-export function cursorProfileHome(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>): string | undefined {
-  const p = profileOf(ctx, rec)
-  return p && p.engine === 'cursor' ? cursorHome(ctx, p) : undefined
-}
-export function cursorHome(ctx: Ctx, p: StoredProfile): string {
-  const home = path.join(ensureDir(ctx, p), 'home')
-  for (const d of [home, path.join(home, '.cursor')]) { fs.mkdirSync(d, { recursive: true, mode: 0o700 }); fs.chmodSync(d, 0o700) }
-  return home
+  return undefined
 }
 /** Where Claude Code's transcripts for this session live (`<config dir>/projects/...`): its profile folder, else CLAUDE_CONFIG_DIR, else ~/.claude. */
 export function claudeConfigRoot(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>, home: string): string {

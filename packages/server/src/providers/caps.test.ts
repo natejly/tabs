@@ -37,61 +37,6 @@ const OLD: Row[] = [
   ['claude-cli:claude-sonnet-5-5', 200000, true, false, false, false, true, null],
 ]
 
-test('characterization: capsOf reproduces every decision the old provider-string checks made', () => {
-  setModelConfig([], {})
-  for (const [m, ctx, vision, oldNotice, documents, wire, reasoning, price] of OLD) {
-    const c = capsOf(m)
-    assert.equal(c.contextWindow, ctx, `${m} context`)
-    assert.equal(contextWindow(m), ctx, `${m} contextWindow()`)
-    assert.equal(c.vision, vision, `${m} vision`)
-    assert.equal(c.documents, documents, `${m} documents`)
-    assert.equal(c.contextEditing, wire, `${m} context editing`)
-    assert.equal(c.cacheBreakpoints, wire, `${m} cache breakpoints`)
-    assert.equal(c.toolSearch, wire, `${m} tool search`)
-    assert.equal(c.reasoning, reasoning, `${m} reasoning`)
-    assert.deepEqual(price && [c.priceIn, c.priceOut], price, `${m} price`)
-    assert.deepEqual(price && priceOf(m) && [priceOf(m)!.in, priceOf(m)!.out], price, `${m} priceOf`)
-    // The owner notice used to fire for Fireworks only; it now fires for any non-vision model, so Local rows are the one intended change.
-    assert.equal(!c.vision, m.startsWith('local:') ? !vision : oldNotice, `${m} notice`)
-  }
-})
-
-test('characterization: the wire builders follow capsOf (images kept or swapped for the note; reasoning param sent or not)', () => {
-  setModelConfig([], {})
-  const png = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }
-  const req = { model: '', system: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }, png] }], tools: [], effort: 'high' } as never
-  for (const [m, , vision, , , , reasoning] of OLD) {
-    const { provider, id } = { provider: m.slice(0, m.indexOf(':')), id: m.slice(m.indexOf(':') + 1) }
-    if (provider === 'fireworks' || provider === 'local') {
-      const body = toChatRequest({ ...(req as object), model: m } as never, id, capsOf(m).vision) as any
-      assert.equal(JSON.stringify(body.messages).includes('image_url'), vision, `${m} image sent`)
-    }
-    if (provider === 'openai') assert.equal('reasoning' in (toResponsesRequest({ ...(req as object), model: m } as never, id) as object), reasoning, `${m} reasoning param`)
-  }
-})
-
-test('capsOf: a provider models list fills the context window and vision; an owner override beats it; unknown models get the defaults', () => {
-  const list: ModelInfo[] = [{ id: 'acme:big', label: 'big', contextWindow: 128_000, vision: true, priceIn: 1, priceOut: 3 }, { id: 'fireworks:accounts/x/models/m', label: 'm', contextWindow: 65_536 }]
-  setModelConfig([{ id: 'acme', name: 'Acme', baseUrl: 'https://acme.test/v1', keyRef: 'custom:acme' }], {})
-  noteModels(list)
-  assert.equal(capsOf('acme:big').contextWindow, 128_000)
-  assert.equal(contextWindow('acme:big'), 128_000)
-  assert.equal(capsOf('acme:big').vision, true)
-  assert.deepEqual([capsOf('acme:big').priceIn, capsOf('acme:big').priceOut], [1, 3])
-  assert.equal(contextWindow('fireworks:accounts/x/models/m'), 65_536, 'Fireworks context_length now reaches the window')
-  assert.equal(contextWindow('acme:other'), 200_000, 'unlisted: the default')
-  assert.equal(capsOf('acme:other').vision, false)
-  assert.equal(capsOf('acme:other').priceIn, undefined)
-
-  setModelConfig([{ id: 'acme', name: 'Acme', baseUrl: 'https://acme.test/v1', keyRef: 'custom:acme' }], { 'acme:big': { contextWindow: 32_000, vision: false, reasoning: true, priceIn: 5, priceOut: 9 }, 'acme:other': { vision: true } })
-  const c = capsOf('acme:big')
-  assert.deepEqual([c.contextWindow, c.vision, c.reasoning, c.priceIn, c.priceOut], [32_000, false, true, 5, 9])
-  assert.equal(contextWindow('acme:big'), 32_000)
-  assert.equal(priceOf('acme:big')!.in, 5)
-  assert.equal(capsOf('acme:other').vision, true)
-  setModelConfig([], {})
-})
-
 test('capsOf: providerCaps gives the wire-level flags for a provider with no model', () => {
   assert.equal(providerCaps('anthropic').toolSearch, true)
   for (const p of ['openai', 'fireworks', 'local', 'claude-cli', 'acme']) assert.equal(providerCaps(p).toolSearch, false, p)

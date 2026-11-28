@@ -9,13 +9,11 @@ import { profilesApi } from './api'
 const NOTE: Record<ProfileEngine, string> = {
   'claude-code': 'Each extra account signs in on its own. Sign in opens Claude\'s own login.',
   codex: 'Each extra account signs in on its own. Sign in shows a one-time code to enter on OpenAI\'s page.',
-  cursor: 'Each extra account signs in on its own, through Cursor.',
 }
 // Dev mode keeps the folder and env-var detail.
 const NOTE_DEV: Record<ProfileEngine, string> = {
   'claude-code': 'Each extra account has its own folder (CLAUDE_CONFIG_DIR). Sign in opens Claude\'s own login for that folder.',
   codex: 'Each extra account has its own CODEX_HOME. Sign in shows a one-time code to enter on OpenAI\'s page.',
-  cursor: "Cursor's SDK has no config-folder setting, so each extra account gets its own home folder for the SDK's sign-in.",
 }
 const badge = (s?: ProfileStatus, busy?: boolean): { text: string; cls: string } =>
   busy || !s ? { text: 'Checking', cls: '' } : s.state === 'signed_in' ? { text: s.plan ? `Signed in · ${s.plan}` : 'Signed in', cls: 'ok' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : { text: 'Problem', cls: 'bad' }

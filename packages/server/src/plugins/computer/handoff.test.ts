@@ -184,3 +184,7 @@ test('an owner hold with no input lapses like a hand-back; touch and a live view
   const k = mk(); k.start('tab'); t += 3_600_000
   assert.equal(k.active('tab'), true, 'take-over (no idleMs) never expires')
 })
+
+test('request_handoff stays available off the anthropic provider (the Claude plan is every Bot\'s default)', () => {
+  for (const p of ['claude-cli', 'codex-cli', 'local']) assert.ok(computer.forProvider!(p as never, {} as never, {} as never).tools?.some((t) => t.name === 'request_handoff'), p)
+})
