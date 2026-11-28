@@ -8,7 +8,6 @@ import { clearErrors, repeatedErrors } from '../../errors.js'
 import { mem, OWNER } from '../optmem/optmem.js'
 import { decideMemory } from './decide.js'
 import { kvGet, kvSet } from '../../db.js'
-import { storeKey } from '../../providers/keys.js'
 import { captureTurn, catchUpAll } from './facts.js'
 
 const send = (ctx: Ctx, agentId: string, id: string, msg: string, initiator: 'user' | 'routine' = 'user') =>
@@ -156,7 +155,6 @@ describe('catch-up', { concurrency: 1 }, () => {
     fail = false
     const claude = new FakeClaude([[text('ok')]], proposer)
     const { ctx, cleanup } = makeCtx(claude)
-    if (key) storeKey(ctx, 'anthropic', 'sk-test')
     const agent = ctx.agents.get(ctx.agents.ensureMain().id)!
     const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
     /** One finished owner turn as stored entries; `tainted` adds a tool call closed on a tainted turn. */

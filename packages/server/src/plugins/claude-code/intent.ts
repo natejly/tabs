@@ -10,14 +10,8 @@ export interface Intent { engine?: CodeEngineId; model?: string; effort?: Effort
 const norm = (s: string): string => s.toLowerCase().replace(/[^a-z0-9. ]+/g, ' ').replace(/\s+/g, ' ').trim()
 const has = (w: string, re: RegExp): boolean => re.test(w)
 
-/** Words for the other agents (plugins/acp-engine presets). The word is kept as the session's agent name; the plugin matches it to what the owner configured. "codex" and "opencode" alone stay the native engines. */
-const ACP_WORDS: [RegExp, string][] = [[/\bgemini\b/, 'gemini'], [/\bkiro\b/, 'kiro'], [/\bgrok\b/, 'grok'], [/\bopen ?code acp\b/, 'opencode'], [/\bother agents?\b|^acp$/, 'acp']]
-const acpWord = (w: string): string | undefined => ACP_WORDS.find(([re]) => re.test(w))?.[1]
-
 const mapEngine = (w: string): CodeEngineId | undefined =>
   has(w, /\bcodex\b|\bopenai\b|\bchatgpt\b|\bgpt\b/) ? 'codex'
-  : has(w, /\bcursor\b/) ? 'cursor'
-  : has(w, /\bopen ?code\b/) ? 'opencode'
   : has(w, /\bclaude\b|\banthropic\b|^cc$/) ? 'claude-code'
   : undefined
 
@@ -55,11 +49,9 @@ function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]):
 export function readIntent(i: { engine?: string; model?: string; effort?: string }, fallback: CodeEngineId): Intent {
   const notes: string[] = []
   let engine: CodeEngineId | undefined
-  let agent: string | undefined
   const e = i.engine ? norm(i.engine) : ''
   if (e && !/^(default|any|whatever|auto)$/.test(e)) {
-    const a = acpWord(e)
-    if (a) { engine = 'acp'; agent = a } else engine = mapEngine(e)
+    engine = mapEngine(e)
     if (!engine) notes.push(`I did not know the engine "${e.slice(0, 40)}" (${CODE_ENGINES.map((x) => CODE_ENGINE_LABELS[x]).join(', ')}), so it uses the default.`)
   }
   const on = engine ?? fallback
@@ -72,9 +64,7 @@ export function readIntent(i: { engine?: string; model?: string; effort?: string
       else notes.push(`${CODE_ENGINE_LABELS[on]} has no effort setting, so "${i.effort.trim().slice(0, 40)}" is ignored.`)
     }
   }
-  // An other-agent session records the agent's name in `model` (it picks its own model); a Claude or provider model word has no meaning there.
-  if (on === 'acp' && i.model?.trim()) notes.push(`Other agents pick their own model, so "${i.model.trim().slice(0, 40)}" is ignored.`)
-  const model = on === 'acp' ? (agent && agent !== 'acp' ? agent : undefined) : mapModel(i.model, on, notes)
+  const model = mapModel(i.model, on, notes)
   return { ...(engine ? { engine } : {}), ...(effort ? { effort } : {}), ...(model ? { model } : {}), notes }
 }
 
