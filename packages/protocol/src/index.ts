@@ -1776,7 +1776,7 @@ export interface DesktopApi {
   /** HTTP GET `http://ip:port/health` with a short timeout. */
   tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a home server using a code from its QR. */
-  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
