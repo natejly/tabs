@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import { expect, openBotChat, test } from '../fixtures'
 import { openSessionTab, showChat } from '../stage'
 
-// Real server, fake engine. The notification channel, the setting, the toast, the main-process banner path and the tab's keys are the production ones.
+// Real server, fake engine. The notification channel, the setting, the main-process banner path and the tab's keys are the production ones.
 // Two things are pinned so the run does not depend on whether the window really has focus (BOATHOUSE_NO_FOCUS shows it inactive): `document.hasFocus` and the window's `isFocused`.
 // The native banner is captured at `Notification.prototype.show` in the main process: nothing reaches Notification Center.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/feat-code-notify-keys'
@@ -72,7 +72,7 @@ const approveAll = async (env: Env) => { for (const p of await call(env, 'GET', 
 const stopAll = async (env: Env) => { await call(env, 'POST', '/api/approvals/deny-all').catch(() => undefined); for (const x of await sessions(env)) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined) }
 const frontTitle = (page: Page) => page.getByTestId('code-session').locator('.ct-title')
 
-test('notifications: a toast in the app, a banner when away, one banner per approval, click opens the tab, nothing while viewing, the setting gates', async ({ page, env }, info) => {
+test('notifications: a banner in the app on another tab (never a toast), a banner when away, one banner per approval, click opens the tab, nothing while viewing, the setting gates', async ({ page, env }, info) => {
   test.setTimeout(240_000)
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${n}-${info.project.name}.png` })
   const tag = 'n1'
@@ -80,15 +80,14 @@ test('notifications: a toast in the app, a banner when away, one banner per appr
   await captureBanners(env)
   await expect(frontTitle(page)).toHaveText(`${tag}bravo`, { timeout: 20_000 })
 
-  // In the app, looking at bravo: alpha finishing in the background raises a toast; Open brings alpha's tab forward.
+  // In the app, looking at bravo: alpha finishing in the background is a system banner, never an in-app toast; clicking it brings alpha's tab forward.
   await present(page, env, true)
   await steer(env, a.id, 'just finish')
-  const done = toasts(page).filter({ hasText: new RegExp(`Finished\\s*${tag}alpha`) }) // the state word is the title, the session under it (codeToastParts)
-  await expect(done).toBeVisible({ timeout: 30_000 })
-  expect(await banners(env)).toEqual([]) // in the app: a toast, never a banner
-  await shot('toast')
-  await page.locator('[data-sileo-button]').filter({ hasText: 'Open' }).click()
+  await expect.poll(() => banners(env), { timeout: 30_000 }).toContain(`Finished: ${tag}alpha`)
+  await expect(toasts(page)).toHaveCount(0)
+  await clickBanner(env, `Finished: ${tag}alpha`)
   await expect(frontTitle(page)).toHaveText(`${tag}alpha`, { timeout: 15_000 })
+  await captureBanners(env)
 
   // Looking at alpha now: its next change says nothing, in the app or outside it. (A viewer of that very tab.)
   await steer(env, a.id, 'finish again')
