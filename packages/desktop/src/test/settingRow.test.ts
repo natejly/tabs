@@ -15,13 +15,13 @@ test('setting row puts the label and one sentence on the left', () => {
   assert.match(html, /set-row-desc/)
   assert.match(html, /A short note each morning about your day\./)
   assert.equal(html.includes('hint desc'), false)
-  const bare = renderToStaticMarkup(createElement(SettingRow, { label: 'Notch' }, createElement('button')))
+  const bare = renderToStaticMarkup(createElement(SettingRow, { label: 'Dock' }, createElement('button')))
   assert.equal(bare.includes('set-row-desc'), false)
 })
 
 test('dev mode gates technical rows and never shows the retired web-pages setting', () => {
   // ids are registry ids (the old DEV_ONLY_ROWS / EVERYDAY_ROWS lists, now tiers in the registry)
-  for (const id of ['general.notifications', 'models.default', 'autonomy.level', 'shortcuts.quick', 'shortcuts.sidebar-key', 'general.notch', 'routines.proactive', 'general.timezone', 'health.webhooks', 'general.dev-mode', 'models.effort', 'models.reviewer']) assert.equal(rowShown(id, false), true, id)
+  for (const id of ['general.notifications', 'models.default', 'autonomy.level', 'shortcuts.quick', 'shortcuts.sidebar-key', 'routines.proactive', 'general.timezone', 'health.webhooks', 'general.dev-mode', 'models.effort', 'models.reviewer']) assert.equal(rowShown(id, false), true, id)
   for (const id of ['routines.run-now', 'models.model-details']) {
     assert.equal(rowShown(id, false), false, id)
     assert.equal(rowShown(id, true), true, id)
