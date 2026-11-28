@@ -15,8 +15,9 @@ const CATCH_UP_MS = 12 * 3_600_000
 /** Who acted, for the audit row (E26): the route's principal; the device id rides along when a device did it. */
 export type Actor = { principal: 'owner' | 'device'; deviceId?: string }
 export const actorOf = (c: { get(k: string): unknown }): Actor => {
-  const p = c.get('principal') as { kind?: string; deviceId?: string } | undefined
-  return p?.kind === 'device' ? { principal: 'device', ...(p.deviceId ? { deviceId: p.deviceId } : {}) } : { principal: 'owner' }
+  const p = c.get('principal') as { kind?: string; deviceId?: string; via?: string } | undefined
+  if (p?.kind === 'device') return { principal: 'device', ...(p.deviceId ? { deviceId: p.deviceId } : {}) }
+  return { principal: 'owner', ...(p?.via ? { deviceId: p.via } : {}) } // owner-grant device: still the owner, but say which device
 }
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
