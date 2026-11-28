@@ -139,7 +139,7 @@ test('Coding session with no engine set up says where to set one up', async ({ p
   await expect(page.getByRole('tab', { name: 'Models' })).toHaveAttribute('aria-selected', 'true')
 })
 
-test('an owner-started session that finishes raises the Finished toast (#1082) while another tab is in front', async ({ page, env, theme, size }) => {
+test('an owner-started session that finishes raises the Finished system banner (#1082, no in-app toast) while another tab is in front', async ({ page, env, theme, size }) => {
   test.setTimeout(180_000)
   mkdirSync(SHOTS, { recursive: true })
   const tag = `${size.width < 1000 ? 'small' : 'large'}-${theme}`
@@ -153,6 +153,8 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   // Looking at the window, not at the session: pinned like feat-code-notify-keys so the run does not depend on real focus
   await page.evaluate(() => { (Document.prototype as unknown as { hasFocus(): boolean }).hasFocus = () => true })
   await env.app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; (w as unknown as { isFocused(): boolean }).isFocused = () => true })
+  // The banner is captured at Notification.prototype.show in the main process: nothing reaches Notification Center.
+  await env.app.evaluate(({ Notification }) => { const g = globalThis as unknown as { __notes: string[] }; g.__notes = []; Notification.prototype.show = function (this: { body: string }) { g.__notes.push(this.body) } })
   await openComposer(page)
   const box = page.getByTestId('ncs').getByRole('textbox', { name: 'Coding request' })
   await box.fill('Finish me quickly'); await box.press('Enter')
@@ -163,14 +165,15 @@ test('an owner-started session that finishes raises the Finished toast (#1082) w
   await page.keyboard.press(`${MOD}+t`)
   await expect(page.getByTestId('newtab')).toBeVisible()
   const s = await made()
-  const done = page.locator('[data-sileo-toast]').filter({ hasText: /Finished\s*Finish me quickly/ }) // the state word is the title, the session under it (codeToastParts)
+  const notes = () => env.app.evaluate(() => (globalThis as unknown as { __notes: string[] }).__notes)
+  const done = () => notes().then((n) => n.includes('Finished: Finish me quickly'))
   // the finish is the server's to announce 1.5 s after a turn ends: nudge the session to finish again if the first one went by unannounced
-  for (let i = 0; i < 3 && !(await done.isVisible().catch(() => false)); i++) {
+  for (let i = 0; i < 3 && !(await done()); i++) {
     await call(env, 'POST', `/api/claude-code/sessions/${s.id}/steer`, { text: 'just finish', priority: 'now' }).catch(() => call(env, 'POST', `/api/claude-code/sessions/${s.id}/resume`, { prompt: 'just finish' }).catch(() => undefined))
-    await done.waitFor({ timeout: 14_000 }).catch(() => undefined)
+    await expect.poll(done, { timeout: 14_000 }).toBe(true).catch(() => undefined)
   }
-  await expect(done).toBeVisible()
-  await page.screenshot({ path: `${SHOTS}/6-finished-toast-${tag}.png` })
+  expect(await done()).toBe(true)
+  await expect(page.locator('[data-sileo-toast]')).toHaveCount(0) // the banner is the signal; the app shows no toast
   for (const x of await call(env, 'GET', '/api/claude-code/sessions')) if (x.live) await call(env, 'POST', `/api/claude-code/sessions/${x.id}/stop`).catch(() => undefined)
 })
 

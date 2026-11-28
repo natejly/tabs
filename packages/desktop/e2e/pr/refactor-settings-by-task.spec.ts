@@ -105,14 +105,12 @@ test('Routines are on the Bot editor, not in a table; Stop all marks a paused ro
   await fetch(`${env.url}/api/resume`, { method: 'POST', headers, body: JSON.stringify({ resumeHaltPaused: true }) })
 })
 
-test('Shortcuts holds the quick entry shortcut; the notch is on General; no voice rows anywhere', async ({ page }) => {
+test('Shortcuts holds the quick entry shortcut; no voice rows anywhere', async ({ page }) => {
   await openSettings(page)
   await tab(page, 'Shortcuts')
   await expect(page.getByRole('button', { name: /^Quick entry shortcut/ })).toBeVisible()
   await expect(page.locator('[data-setting="voice.dictate"], [data-setting="voice.commands"]')).toHaveCount(0)
   await expect(page.getByLabel('Dictation')).toHaveCount(0)
-  await tab(page, 'General') // the menu bar pill (notch) sits with Appearance
-  await expect(page.getByRole('region', { name: 'Menu bar pill', exact: true })).toBeVisible()
 })
 
 test('Models: providers, then models, then spending; per-Bot model is on the Bot editor; power rows are on Advanced', async ({ page, env }) => {

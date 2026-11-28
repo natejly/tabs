@@ -49,7 +49,7 @@ export type Row =
   | ToolRow
   | PlanRow
   | ThoughtRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
@@ -66,9 +66,8 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   const plans = new Map<string, PlanRow>()
   let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
   let busy = false // the session's last logged state is a turn in flight
-  const held: Extract<Row, { kind: 'owner' }>[] = [] // queued messages not yet started: one starts each time a turn ends
+  const held: Extract<Row, { kind: 'owner' }>[] = [] // queued messages the server still holds; its `queue` events release them (never a guess from turn ends)
   let seenStatus = false
-  let started = false // a turn end just released the head of `held`; the idle -> running flip that follows is that turn, not another message
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
@@ -120,7 +119,6 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
       }
       case 'result': {
         shown = false
-        const h = e.steered ? undefined : held.shift(); if (h) { h.queued = false; started = true } // the turn it waited behind ended, so it has started (a steer's cut-short turn did not end the queue)
         const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : e.steered ? 'Cut short' : '', ...(e.failed ? { failed: true } : {}) }
         const prev = rows.at(-1)
         if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
@@ -128,15 +126,17 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'status': {
-        const was = busy; seenStatus = true
+        seenStatus = true
         busy = e.state === 'running' || e.state === 'waiting' || e.state === 'queued'
-        // A message sent while idle (or starting) is the turn that now runs: it never waited behind a turn, so no `result` will release it.
-        if (busy && !was && e.state !== 'queued') { if (started) started = false; else { const h = held.shift(); if (h) h.queued = false } }
+        break
+      }
+      case 'queue': { // the server delivered held messages (one joined message), or gave up on them
+        for (let n = 0; n < e.count; n++) { const h = held.shift(); if (!h) break; h.queued = false; if (e.state === 'dropped' && !e.stopped) h.undelivered = true }
         break
       }
     }
   }
-  if (seenStatus && !busy) for (const h of held) h.queued = false // nothing stays queued once the session is not running: the next turn took it
+  if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   // A plan an engine did not wait on is answered once the owner has written after it.
   rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows
@@ -186,8 +186,8 @@ export function planTextFor(events: CodeEvent[], toolUseId: string | undefined):
 /** The plan the session waits on (a Claude ExitPlanMode ask): its approval id, so an answer names the ask it saw. */
 export const planAskId = (s: Pick<CodeSession, 'waiting'>): string | undefined => (s.waiting?.kind === 'approval' && s.waiting.toolName === 'ExitPlanMode' ? s.waiting.approvalId : undefined)
 
-/** Queue count after new events: one queued message is consumed per finished turn; nothing stays queued once the run is not live. */
-export const queueAfter = (queued: number, ev: { turnsEnded: number; live: boolean }): number => (ev.live ? Math.max(0, queued - ev.turnsEnded) : 0)
+/** Queue count after new events: the server's `queue` events say how many it delivered or dropped; the count then follows its own number on the next read. */
+export const queueAfter = (queued: number, events: CodeEvent[]): number => Math.max(0, events.reduce((n, e) => (e.kind === 'queue' ? n - e.count : n), queued))
 
 /** The gate's own approval entry, as the tab's card shows it: the command or change is the card's inline preview (above the Details that hold the worker-written intent), bidi marks are visible. Nothing here comes from the shorter wait record. */
 export function approvalView(a: Approval): Approval {
