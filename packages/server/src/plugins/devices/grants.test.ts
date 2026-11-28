@@ -132,7 +132,7 @@ test('grants: a machine credential minted by an owner-grant device is not home, 
   try {
     const a = await r.pairAs({ grant: 'owner' })
     const mintCred = (h: Record<string, string>, id: string) => r.call('/api/uc/credential', h, { method: 'POST', body: JSON.stringify({ machineId: id, label: id }) })
-    const credHome = (id: string) => r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', platform: 'linux' }).home === true
+    const credHome = (id: string) => r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }).home === true
     assert.equal((await mintCred({ ...a.h, ...TS }, 'via-tailnet')).status, 200)
     assert.equal((await mintCred(a.h, 'via-loopback')).status, 200) // the device token over a loopback connection
     assert.equal((await mintCred(r.owner, 'owner-direct')).status, 200)
@@ -216,7 +216,7 @@ test('grants: audit records minting, owner pairing and secrets, and acts through
     // acting through the device stamps its id; the owner token directly does not
     assert.equal((await r.call('/api/uc/credential', a.h, { method: 'POST', body: JSON.stringify({ machineId: 'm-x', label: 'x' }) })).status, 200)
     assert.equal((await r.call('/api/devices/m-other/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 404) // exists-check; audit below uses a real one
-    r.ctx.bridge.hello('m-real', { label: 'real', localRoot: '/', supervised: false, localToolPermission: 'always', platform: 'linux' }, false)
+    r.ctx.bridge.hello('m-real', { label: 'real', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
     assert.equal((await r.call('/api/devices/m-real/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 200)
     assert.equal(rows('machine_secrets')[0]!.data.via, 'm-aud')
     assert.equal((await r.call('/api/devices/m-real/secrets', r.owner, { method: 'PUT', body: JSON.stringify({ on: false }) })).status, 200)
