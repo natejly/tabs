@@ -7,7 +7,7 @@ import { mem } from './memory.js'
 import { startSession, stop } from './runner.js'
 import { sessions } from './store.js'
 
-// One ask, one place to answer: the session card carries Approve/Deny. The approval entry stays (it counts as pending for the notch, unread and voice) but draws nothing in the chat, and the "Needs you" message is not posted next to it.
+// One ask, one place to answer: the session card carries Approve/Deny. The approval entry stays (it counts as pending for unread and voice) but draws nothing in the chat, and the "Needs you" message is not posted next to it.
 test('a session ask posts no second card and no "Needs you" message; the approval still counts as pending', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   setup(ctx, root, {}, false)

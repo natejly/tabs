@@ -119,10 +119,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('devices.phone-access', 'Phone access', 'advanced/server', { scope: 'mac', tier: 'dev', cond: true, kw: ['tailscale', 'bind'] }),
   e('devices.capture', 'Browser & Mac capture', 'advanced/server', { tier: 'dev', kw: ['token', 'extension'] }),
 
-  // Shortcuts (the page was Voice & shortcuts until voice was archived; the notch row lives on General)
+  // Shortcuts (the page was Voice & shortcuts until voice was archived)
   e('shortcuts.sidebar-key', 'Hide the sidebar', 'shortcuts', { g: 'shortcuts', scope: 'mac', kw: ['command backslash', 'sidebar', 'rail', 'hide', 'shortcut'] }),
   e('shortcuts.quick', 'Quick entry shortcut', 'shortcuts', { g: 'shortcuts', scope: 'mac', key: 'quickShortcut', kw: ['quick chat', 'global', 'hotkey', 'alt space', 'floating'], was: ['Open voice shortcut'] }),
-  e('general.notch', 'Show Bots in the menu bar', 'general', { g: 'notch', scope: 'mac', cond: true, kw: ['notch', 'pill', 'menu bar', 'crew', 'rowers'] }),
 
   // Routines
   e('routines.recovery', 'Interrupted work', 'bot/routines', { cond: true, kw: ['resume', 'crash'] }),
@@ -236,7 +235,7 @@ export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
   { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
   { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },
   { label: 'Animated avatar', was: ['avatar', 'presence', 'motion'], where: 'Removed: avatars are always animated' },
-  { label: 'Menu bar: hide in full screen, other displays, display', was: ['notch', 'full screen', 'other displays', 'display', 'monitor'], where: 'Removed: sensible defaults' },
+  { label: 'Show Bots in the menu bar (the notch pill) and its options', was: ['notch', 'pill', 'menu bar', 'crew', 'rowers', 'full screen', 'other displays', 'display', 'monitor'], where: 'Removed: the notch pill was cut; the menu bar icon still shows when Bots work or need you' },
   { label: 'Show what the Bot is doing', was: ['activity line', 'status line', 'live activity'], where: 'Removed: the status line is always on' },
   { label: 'Backup model', was: ['fallback model', 'failover', 'outage'], where: 'Removed: chosen from the models you have connected' },
   { label: 'Save long replies as files', was: ['autosave', 'long replies'], where: 'Removed: always on, delete files in the Library' },
