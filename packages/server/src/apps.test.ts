@@ -237,7 +237,7 @@ test('rows carry `app` and a `connect` descriptor only while needs_connection an
   const nc = { status: () => ({ state: 'needs_connection', hint: 'Do it.' }) } as Partial<PluginManifest>
   const mkc = (id: string, o: Partial<PluginManifest>) => acct([], { id, name: id, ...o })
   const { ctx, app, cleanup } = mk([], mkc('a1', nc), mkc('a2', { ...nc, connection: { provider: 'mcp' } }), mkc('a3', { ...nc, connection: undefined, app: true }),
-    mkc('a4', { ...nc, connectVia: () => ({ kind: 'key', provider: 'openai', label: 'OpenAI' }) }), mkc('a5', {}), mkc('a6', { ...nc, connection: undefined, consumes: ['search'] }))
+    mkc('a4', { ...nc }), mkc('a5', {}), mkc('a6', { ...nc, connection: undefined, consumes: ['search'] }))
   const rows = async () => (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
   const by = async (id: string) => (await rows()).find((r) => r.id === id)!
   assert.deepEqual((await by('a1')).connect, { kind: 'oauth' })
@@ -245,7 +245,6 @@ test('rows carry `app` and a `connect` descriptor only while needs_connection an
   assert.deepEqual((await by('a3')).connect, { kind: 'open', target: 'app' })
   assert.equal((await by('a3')).app, true)
   assert.equal((await by('a1')).app, undefined)
-  assert.deepEqual((await by('a4')).connect, { kind: 'key', provider: 'openai', label: 'OpenAI' })
   assert.equal((await by('a5')).connect, undefined)
   ctx.settings.put({ disabledPlugins: ['a1'] }, 'owner')
   assert.equal((await by('a1')).connect, undefined)

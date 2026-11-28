@@ -499,15 +499,7 @@ export const api = {
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
-  setProviderKey: (id: string, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
-  removeProvider: (id: string) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   // owner-defined OpenAI-compatible providers
-  testCustomProvider: (b: { baseUrl: string; key?: string; id?: string }) => req<{ ok: true; models: { id: string; label: string }[] } | { ok: false; error: string }>('POST', '/api/providers/custom/test', b),
-  addCustomProvider: (b: { name: string; baseUrl: string; key?: string }) => req<ProviderInfo>('POST', '/api/providers/custom', b),
-  editCustomProvider: (id: string, b: { name?: string; baseUrl?: string; key?: string }) => req<ProviderInfo>('PATCH', `/api/providers/custom/${id}`, b),
-  addCustomModel: (id: string, model: string) => req<ProviderInfo>('POST', `/api/providers/custom/${id}/models`, { model }),
-  customProviderUsers: (id: string) => req<{ bots: string[]; settings: string[] }>('GET', `/api/providers/custom/${id}/users`),
-  removeCustomProvider: (id: string, confirm = false) => req<{ ok: boolean }>('DELETE', `/api/providers/custom/${id}${confirm ? '?confirm=1' : ''}`),
   /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),

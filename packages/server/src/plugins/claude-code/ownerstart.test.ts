@@ -31,14 +31,14 @@ const opts = { skip: !gitOk }
 const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encoding: 'utf8' })
 
 type Ctx = ReturnType<typeof makeCtx>['ctx']
-async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof installFake>['fakes']; as(kind: string | undefined): Hono; post(app: Hono, body: unknown): Response | Promise<Response> }) => Promise<void>, auth: 'apiKey' | 'cli' = 'apiKey'): Promise<void> {
+async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof installFake>['fakes']; as(kind: string | undefined): Hono; post(app: Hono, body: unknown): Response | Promise<Response> }) => Promise<void>, auth: 'cli' = 'cli'): Promise<void> {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-os-')))
   g(repo, 'init', '-q', '-b', 'main'); g(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
   const fake = installFake([[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]])
   // The real engine plugins register status probes that would run the owner's own CLIs: replace every one so no test spawns one.
   for (const id of ['codex'] as const) stubEngine(id, true, async () => ({ ready: false, hint: `${id} is not set up here`, models: [] }))
-  setClaudeCliState(async () => false)
+  setClaudeCliState(async () => true)
   const orig = mem.level
   mem.level = () => 50
   try {
@@ -79,6 +79,7 @@ test('refuses an unapproved repo, a not-ready engine, an unknown model and an em
 }))
 
 test('Claude Code on its own login is not ready until that sign-in says so', opts, () => world(async (w) => {
+  setClaudeCliState(async () => false)
   const cc = (await engineViews(w.ctx)).find((e) => e.id === 'claude-code')!
   assert.equal(cc.ready, false) // 'cli' auth with no sign-in probe wired in this test
   assert.match(cc.hint ?? '', /Settings/)
@@ -249,7 +250,7 @@ test('ownerWords reads the newest owner notes of a long session, not the first t
 
 test('Scratch: no repo needed; the session is a scratch one with the picked mode and no Bot', opts, () => world(async (w) => {
   const root = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-os-scratch-')), 'scratch')
-  saveConfig(w.ctx, { ...DEFAULT_CONFIG, auth: 'apiKey', scratchRoot: root, repos: [] })
+  saveConfig(w.ctx, { ...DEFAULT_CONFIG, auth: 'cli', scratchRoot: root, repos: [] })
   const r = await w.post(w.as('owner'), body({ repoId: 'scratch', scratch: true, mode: 'ask', prompt: 'try an idea' }))
   assert.equal(r.status, 200, await r.clone().text())
   const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!

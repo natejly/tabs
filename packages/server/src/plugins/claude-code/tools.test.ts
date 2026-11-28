@@ -433,25 +433,11 @@ t('routes: GET /repos/candidates lists main checkouts from recent Claude session
 })
 
 // ---- app status + choose-repo card ----
-t('status: ready with zero repos; apiKey without a key needs a key (connectVia key)', () => [], async (x) => {
+t('status: ready with zero repos', () => [], async (x) => {
   saveConfig(x.ctx, { ...DEFAULT_CONFIG, repos: [] })
   const m = x.ctx.plugins.get('claude-code')!
   assert.equal(m.app, true)
   assert.equal(x.ctx.plugins.status(m).state, 'ready')
-  const keys = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'].map((k) => [k, process.env[k]] as const)
-  for (const [k] of keys) delete process.env[k]
-  try {
-    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-    try {
-      saveConfig(ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
-      const st = ctx.plugins.status(ctx.plugins.get('claude-code')!)
-      assert.equal(st.state, 'needs_connection')
-      assert.match(st.hint ?? '', /Anthropic API key/)
-      assert.deepEqual(m.connectVia?.(ctx), { kind: 'key', provider: 'anthropic', label: 'Anthropic API key' })
-    } finally { cleanup() }
-  } finally { for (const [k, v] of keys) if (v !== undefined) process.env[k] = v }
-  saveConfig(x.ctx, { ...DEFAULT_CONFIG, auth: 'apiKey' })
-  assert.equal(x.ctx.plugins.status(m).state, 'ready') // x.ctx has a saved key
 })
 
 
