@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
@@ -24,7 +25,7 @@ declare global {
 let connPromise: Promise<ServerConnection> | null = null
 /** Server URL + token come only from the preload bridge. Retries after a failure. */
 export function getConnection(): Promise<ServerConnection> {
-  connPromise ??= window.desktop.getServerConnection().catch((e) => {
+  connPromise ??= window.desktop.getServerConnection().then((c) => (setWorkspace(c.workspace, c.url), c)).catch((e) => {
     connPromise = null
     throw e
   })
