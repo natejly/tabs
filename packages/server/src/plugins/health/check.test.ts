@@ -16,11 +16,10 @@ const useCoding = (ctx: Ctx) => void codeSessions(ctx).put({ id: 'cs1' } as neve
 disk.free = () => Infinity // a nearly-full dev machine must not add a disk finding to the empty-inbox tests
 
 test('health stays out of the inbox until something is broken, then leaves when it is fixed', () => {
-  const saved = process.env.ANTHROPIC_API_KEY
   const savedClaude = process.env.CLAUDE_KEY
-  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
   delete process.env.CLAUDE_KEY
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setPlanConfig(ctx, { enabled: true }) // a model route: the Claude plan
   try {
     addMac(ctx)
     const m0 = ctx.agents.ensureMain()
@@ -53,8 +52,6 @@ test('health stays out of the inbox until something is broken, then leaves when 
     assert.ok(collectHealth(ctx, bins).some((f) => /about to break/.test(f.title)))
 
   } finally {
-    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
-    else process.env.ANTHROPIC_API_KEY = saved
     if (savedClaude === undefined) delete process.env.CLAUDE_KEY
     else process.env.CLAUDE_KEY = savedClaude
     cleanup()
@@ -97,11 +94,11 @@ test('health reminds about routines left paused by Stop all, read-only, and not 
 
 /** A ctx where the only findings are the ones the test makes: Google off, key set, a Mac connected, CLIs present. */
 const quiet = () => {
-  const saved = [process.env.ANTHROPIC_API_KEY, process.env.CLAUDE_KEY]
-  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
+  const saved = [undefined, process.env.CLAUDE_KEY]
   delete process.env.CLAUDE_KEY
   const m = makeCtx(Object.assign(new FakeClaude([]), { runsUnattended: (model: string, src: string) => !(/haiku/.test(model) && src !== 'user') }))
   addMac(m.ctx)
+  setPlanConfig(m.ctx, { enabled: true }) // a model route: the Claude plan
   useCoding(m.ctx)
   m.ctx.settings.put({ reviewerModel: 'anthropic:claude-haiku-4-0' }, 'owner') // the Background model refuses too, so a refusing Bot has nowhere to fall back to
   const main = m.ctx.agents.ensureMain()
@@ -112,7 +109,7 @@ const quiet = () => {
   const read = () => undefined // no read state: the chat's own unread badge replaced it
   const tick = () => new Promise((r) => setTimeout(r, 5))
   const stopAll = (...ids: string[]) => { for (const id of ids) m.ctx.scheduler.update(id, { paused: true, pausedBy: 'halt' }) }
-  return { ...m, main, pass, mk, row, read, tick, stopAll, cleanup: () => { if (saved[0] === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.CLAUDE_KEY = saved[1]; m.cleanup() } }
+  return { ...m, main, pass, mk, row, read, tick, stopAll, cleanup: () => { if (saved[1] !== undefined) process.env.CLAUDE_KEY = saved[1]; m.cleanup() } }
 }
 
 test('health row: a new finding re-alerts a read row and moves it up; unchanged or fewer findings leave it read', async () => {
@@ -416,9 +413,8 @@ test('watchDisk runs the check only when the band changes, and stops', async () 
 })
 
 test('the morning card is a checklist: plain sentences, a Connect Google button, no "Mac daemon"', () => {
-  const saved = process.env.ANTHROPIC_API_KEY
-  process.env.ANTHROPIC_API_KEY = 'sk-test-health-1234'
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  setPlanConfig(ctx, { enabled: true }) // a model route: the Claude plan
   try {
     const m0 = ctx.agents.ensureMain()
     ctx.agents.update(m0.id, { plugins: [...(m0.plugins ?? []), 'google'] })
@@ -432,8 +428,6 @@ test('the morning card is a checklist: plain sentences, a Connect Google button,
     assert.ok(items.every((i) => !/^Fix:/.test(i.hint ?? '')))
     assert.ok(items.every((i) => i.label && i.navigate), 'every row has a button that goes somewhere')
   } finally {
-    if (saved === undefined) delete process.env.ANTHROPIC_API_KEY
-    else process.env.ANTHROPIC_API_KEY = saved
     cleanup()
   }
 })
@@ -444,8 +438,6 @@ test('hintOf reads "Fix: open X." as "Open X."', () => {
 })
 
 test('fresh install: setup findings wait for 24 hours or the first message; real errors always show', () => {
-  const saved = process.env.ANTHROPIC_API_KEY
-  delete process.env.ANTHROPIC_API_KEY
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
@@ -459,20 +451,22 @@ test('fresh install: setup findings wait for 24 hours or the first message; real
     ctx.tx.add(main.id, main.currentSessionId, { kind: 'user_message', text: 'hi', initiator: 'user' })
     assert.equal(forOwner(ctx, all, now).length, all.length, 'the first message releases them')
   } finally {
-    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved
     cleanup()
   }
 })
 
-test('health: no model-key finding while a plan sign-in covers the models; one when no route exists', () => {
-  const saved = [process.env.ANTHROPIC_API_KEY, process.env.OPENAI_API_KEY]
-  delete process.env.ANTHROPIC_API_KEY; delete process.env.OPENAI_API_KEY
+test('health: no model finding while the Claude plan covers the models; one that names the plan and ChatGPT (no key to add) when no route exists', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    assert.ok(collectHealth(ctx, bins).some((f) => f.id === 'model'))
+    const f = collectHealth(ctx, bins).find((x) => x.id === 'model')
+    assert.ok(f)
+    assert.match(f!.summary, /Claude plan or sign in with ChatGPT/)
+    assert.doesNotMatch(f!.title + f!.summary, /key/i)
+    process.env.OPENAI_API_KEY = 'sk-test-ignored' // an env key is not a route any more
+    try { assert.ok(collectHealth(ctx, bins).some((x) => x.id === 'model')) } finally { delete process.env.OPENAI_API_KEY }
     setPlanConfig(ctx, { enabled: true })
-    assert.ok(!collectHealth(ctx, bins).some((f) => f.id === 'model'))
-  } finally { if (saved[0] !== undefined) process.env.ANTHROPIC_API_KEY = saved[0]; if (saved[1] !== undefined) process.env.OPENAI_API_KEY = saved[1]; cleanup() }
+    assert.ok(!collectHealth(ctx, bins).some((x) => x.id === 'model'))
+  } finally { cleanup() }
 })
 
 test('health: an account whose sign-in-again notice is open is not repeated on the daily card', () => {

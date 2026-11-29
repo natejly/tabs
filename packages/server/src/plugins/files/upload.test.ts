@@ -203,25 +203,9 @@ const sendWith = async (ctx: Ctx, a: string, app: ReturnType<typeof createApp>, 
   return ref
 }
 
-test('anthropic + pdf: native document block this turn only; history and the next turn carry text', () => withCtx(async ({ ctx, a, app, claude }) => {
-  const ref = await sendWith(ctx, a, app, 'hello.pdf', hello(), 'm1')
-  const first = claude.calls[0]!.messages.at(-1)!
-  const block = (first.content as unknown as Array<Record<string, unknown>>).find((b) => b.type === 'document') as { title: string; source: { type: string; media_type: string; data: string } }
-  assert.equal(block.title, 'hello.pdf')
-  assert.deepEqual({ ...block.source, data: undefined }, { type: 'base64', media_type: 'application/pdf', data: undefined })
-  assert.equal(Buffer.from(block.source.data, 'base64').equals(hello()), true)
-  assert.equal(docBlock(ctx.msgs.load(ctx.agents.get(a)!.currentSessionId)), false)
-  assert.match(JSON.stringify(ctx.msgs.load(ctx.agents.get(a)!.currentSessionId)), /Attached file \\"hello\.pdf\\" \(pdf, 2 pages, id [0-9a-f-]+; in your computer at [^)]+\)/)
-  const entry = ctx.tx.page(a).find((e) => e.body.kind === 'user_message')!.body
-  assert.deepEqual(entry.kind === 'user_message' && entry.attachments, [ref])
-  assert.equal(docBlock(entry), false)
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm2', text: 'and now?' })
-  await ctx.loop.idle(a)
-  assert.equal(docBlock(claude.calls[1]!.messages), false)
-  assert.match(JSON.stringify(claude.calls[1]!.messages), /Second page text/)
-}, [[text('a')], [text('b')]]))
+// Removed with the Anthropic API route: "anthropic + pdf: native document block this turn only". No model that can be chosen takes a native document block any more (claude-cli and openai report documents: false), so a PDF always arrives as text; attach.ts keeps the native path for a future provider.
 
-test('non-document model, docx, and long pdf get the text block', () => withCtx(async ({ ctx, a, app, claude }) => {
+test('no model takes a document block: pdf and docx arrive as text', () => withCtx(async ({ ctx, a, app, claude }) => {
   ctx.agents.update(a, { model: 'openai:gpt-5' } as never)
   await sendWith(ctx, a, app, 'hello.pdf', hello(), 'm1')
   assert.equal(docBlock(claude.calls[0]!.messages), false)
@@ -230,12 +214,7 @@ test('non-document model, docx, and long pdf get the text block', () => withCtx(
   await sendWith(ctx, a, app, 'memo.docx', docx(), 'm2')
   assert.equal(docBlock(claude.calls[1]!.messages), false)
   assert.match(JSON.stringify(claude.calls[1]!.messages), /Region\\tSales/)
-  const long = await (await up(app, a, 'long.pdf', pdf(Array.from({ length: 101 }, (_, i) => `p${i}`)), '/api/attachments')).json() as AttachmentRef
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'm3', text: 'long', attachments: [long.id] })
-  await ctx.loop.idle(a)
-  assert.equal(docBlock(claude.calls[2]!.messages), false)
-  assert.match(JSON.stringify(claude.calls[2]!.messages), /101 pages: only the text/)
-}, [[text('a')], [text('b')], [text('c')]]))
+}, [[text('a')], [text('b')]]))
 
 test('parts() never emits a document block', () => {
   const out = parts({ role: 'user', content: [{ type: 'text', text: 'x' }, { type: 'document', title: 't', source: { type: 'base64', media_type: 'application/pdf', data: 'AA==' } }] as never }, true)

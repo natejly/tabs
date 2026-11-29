@@ -6,6 +6,7 @@ import { FakeClaude, makeCtx, text } from '../../testutil.js'
 import { loadManifest } from '../../turnhooks.js'
 import { createFile, deleteFile, files, writeFile } from '../files/tools.js'
 import { FakeEmbedder } from './fake.js'
+import { setRuntimeForTest } from '../local/index.js'
 import retrieval, { sweep } from './index.js'
 import { notes } from './notes.js'
 import { RAG_SCHEMA, RagStore } from './store.js'
@@ -142,15 +143,14 @@ test('touching a non-chosen engine never wipes the active index', () => {
 })
 
 test('Stop all: indexing pauses while halted (queue paused, sweep inert), resumes on Resume', async () => {
-  const real = globalThis.fetch
   let embeds = 0
-  globalThis.fetch = (async (_u: unknown, init: any) => {
-    const input = JSON.parse(init.body).input as string[]
-    embeds += input.length
-    return new Response(JSON.stringify({ data: input.map((_, index) => ({ index, embedding: Array.from({ length: 256 }, (_, i) => (i === index ? 1 : 0)) })) }))
-  }) as typeof fetch
-  const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'openai' })
+  const m = makeCtx(new FakeClaude([]), undefined, undefined, { retrieval: 'local' })
   const { ctx, cleanup } = m
+  // A running local embedding server (the OpenAI engine this used to drive is gone).
+  setRuntimeForTest(ctx, {
+    detect: async () => ({ installed: true, running: true }), listModels: async () => [], chat: async () => ({ text: '' }), complete: async () => ({ text: '' }),
+    embed: async (input) => { embeds += input.length; return input.map((_, index) => Array.from({ length: 256 }, (_, i) => (i === index ? 1 : 0))) },
+  })
   try {
     const e = ctx.slots.get('retrieval')
     const doc = (id: string) => ({ id, owner: 'o', kind: 'file' as const, ref: id, title: id, text: `text of ${id}`, updatedAt: 1 })
@@ -167,7 +167,7 @@ test('Stop all: indexing pauses while halted (queue paused, sweep inert), resume
     await e.idle()
     assert.equal(e.stats().queued, 0)
     assert.ok(embeds >= 2)
-  } finally { globalThis.fetch = real; cleanup() }
+  } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })
 
 test('the hourly sweep re-queues docs an embedding outage parked as failed', async () => {
