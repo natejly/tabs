@@ -3,7 +3,7 @@ import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { viewPr } from './forge/index.js'
 import { gather } from './facts.js'
-import { BRANCH_NAME, git } from './git.js'
+import { BRANCH_NAME, git, removeWorktree } from './git.js'
 import { ownWorktree } from './ship.js'
 import { prune } from './checkpoint.js'
 import { liveRec, note, save, settled, stop } from './runner.js'
@@ -32,7 +32,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   if (f.dirty === undefined || f.commitsAhead === undefined) return keep('git could not be read to check it')
   if (f.dirty) return keep('uncommitted changes')
   if (f.commitsAhead > 0 && !f.pushed) return keep(`${f.commitsAhead} commit${f.commitsAhead === 1 ? '' : 's'} not pushed`)
-  try { await git(repo.path, ['worktree', 'remove', s.cwd]) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
+  try { await removeWorktree(repo.path, s.cwd, s.id) } catch (e) { return keep(`git would not remove it (${String((e as { stderr?: unknown }).stderr ?? e).split('\n')[0]!.slice(0, 120)})`) }
   r.worktreeGone = true
   delete r.worktreeKept
   await prune(repo.path, s.id) // its checkpoints are of no use once the folder is gone
@@ -40,7 +40,7 @@ export async function cleanupWorktree(ctx: Ctx, id: string): Promise<void> {
   save(ctx, s, true)
 }
 
-/** Look the PR up with gh and mirror it onto the record. A failure is recorded and nothing else changes. Merged or closed -> done (phaseOf) and the safe cleanup. */
+/** Look the PR up with gh and mirror it onto the record. A failure is recorded and nothing else changes. Merged or closed -> done (phaseOf); merged also gets the safe cleanup. */
 export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   const s = cur(ctx, id)
   const r = s?.result
@@ -61,7 +61,7 @@ export async function refreshPr(ctx: Ctx, id: string): Promise<void> {
   delete fresh.result.prNote
   save(ctx, fresh, true)
   if (got.pr.state !== 'open' && was !== got.pr.state) note(ctx, fresh, `Pull request ${got.pr.state}`)
-  if (got.pr.state !== 'open' && config(ctx).autoCleanup !== false) await cleanupWorktree(ctx, id) // Settings: autoCleanup off leaves it; discard still cleans
+  if (got.pr.state === 'merged' && config(ctx).autoCleanup !== false) await cleanupWorktree(ctx, id) // only a merged PR means the work landed: a closed one may be resumed, so its folder stays. Settings: autoCleanup off leaves it; discard still cleans
 }
 
 /** From the 15 s tick: about every 2 minutes per session, never overlapping. Only parked sessions whose PR is open (or expected). */
