@@ -1637,7 +1637,7 @@ export type UcWatchEvent =
   | { type: 'notify'; pendingCount: number }
   | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
   /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
-  | { type: 'config'; permission: PermissionLevel | null }
+  | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024
