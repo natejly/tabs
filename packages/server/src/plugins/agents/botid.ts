@@ -61,10 +61,13 @@ export function ensureIdentity(ctx: Ctx, agentId: string): void {
   if (cur.roleBy === 'auto' && cur.roleFrom && kvGet(ctx.db, refinedKey(cur.id)) !== cur.roleFrom) refine(ctx, cur)
 }
 
+/** False while the model backend can't run background work yet (boot: the Claude plan registers its client in start(), after migrate; or the plan is off). The `booted` backfill retries; a silent skip beats a "Turn on Claude plan" error at every boot. */
+const modelReady = (ctx: Ctx, a: Agent): boolean => ctx.claude.runsUnattended?.(ctx.settings.lowModel(a), SOURCE) !== false
+
 /** Background cheap-model role for an auto role: once per fingerprint, failure waits 10 min, 4 in flight. Never throws. */
 function refine(ctx: Ctx, a: Agent): void {
   const fp = a.roleFrom!, key = a.id, now = Date.now()
-  if (jobs(ctx).has(key) || now - (runs(ctx).get(key) ?? 0) < tune.minGapMs || jobs(ctx).size >= MAX_PARALLEL || (fails(ctx).get(`${key}:${fp}`) ?? 0) > now) return // ponytail: Bots beyond the cap wait for their next event
+  if (!modelReady(ctx, a) || jobs(ctx).has(key) || now - (runs(ctx).get(key) ?? 0) < tune.minGapMs || jobs(ctx).size >= MAX_PARALLEL || (fails(ctx).get(`${key}:${fp}`) ?? 0) > now) return // ponytail: Bots beyond the cap wait for their next event
   runs(ctx).set(key, now)
   const job = (async () => {
     try {
@@ -107,7 +110,7 @@ function queueAvatar(ctx: Ctx, id: string): void {
       const now = Date.now()
       try {
         const a = ctx.agents.get(next), fp = a?.avatarFrom
-        if (!a || a.avatarBy !== 'auto' || !fp || kvGet(ctx.db, avatarKey(a.id)) === fp || (fails(ctx).get(`avatar:${a.id}:${fp}`) ?? 0) > now) continue
+        if (!a || a.avatarBy !== 'auto' || !fp || !modelReady(ctx, a) || kvGet(ctx.db, avatarKey(a.id)) === fp || (fails(ctx).get(`avatar:${a.id}:${fp}`) ?? 0) > now) continue
         key = `avatar:${a.id}:${fp}`
         const av = await modelAvatar(ctx, a)
         const cur = ctx.agents.get(a.id)
@@ -130,6 +133,11 @@ export async function identityIdle(ctx: Ctx): Promise<void> {
 export function migrateIdentity(ctx: Ctx): void {
   for (const p of migrateLooks(ctx.agents.list())) ctx.agents.update(p.id, { color: p.color, blade: p.blade })
   for (const a of bots(ctx)) ensureIdentity(ctx, a.id)
+}
+
+/** After every plugin started: the model backend is registered now, so give the Bots whose model refinement was skipped during migrate their turn. */
+export function backfillIdentity(ctx: Ctx): void {
+  for (const a of bots(ctx)) try { ensureIdentity(ctx, a.id) } catch (e) { log.error('botid', `[botid] ${errMsg(e)}`) }
 }
 
 export function watchIdentity(ctx: Ctx): () => void {
