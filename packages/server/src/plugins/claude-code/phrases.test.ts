@@ -81,7 +81,7 @@ test('c. a new folder is one Allow card; Allow starts it; nothing before', () =>
     const r = await w.say(`start on ${fresh}`, [['code', { action: 'start', repo: fresh, prompt: 'Scaffold it.', title: 'Scaffold' }]])
     assert.match(r.out[0]!, /Allow card for brand-new/)
     assert.deepEqual([r.cards.length, r.approvals.length, sessions(w.ctx).list().length], [1, 0, 0])
-    await runWidgetAction(w.ctx, r.cards[0]!.entryId, 'allow', {})
+    await runWidgetAction(w.ctx, r.cards[0]!.entryId, 'allow', {}, { kind: 'owner' })
     await waitFor(() => sessions(w.ctx).list().length === 1)
     assert.equal(sessions(w.ctx).list()[0]!.title, 'Scaffold')
   } finally { fs.rmSync(path.dirname(fresh), { recursive: true, force: true }) }

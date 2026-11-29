@@ -31,6 +31,8 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Loop | An owner message for another thread preempted the main chat's routine and re-ran it in that thread. | run |
 | Loop | A stopped turn consumed queued steers; a throwing heartbeat dropped the queue behind it; a throwing `denyTool` let the call run. | read |
 | Tasks | A sweep waiting on a box probe wrote an old `running` row over a job that had finished; sweeps could overlap. | run |
+| Delegation | The session's MCP host had no gate of its own: the bearer sits in the CLI's environment and its Bash tool sees it (probe, CLI 2.1.327), so a shell could call `delegate_task`, `task_send` or `task_cancel` with no card. The host now asks the session's own gate for every write (mode, Skip, taint, floors, Stop all), one card; `prompts.ask` hands the call to it. The bearer is still in the environment. | run |
+| Allow card | The Allow-folder card started the session as a clean `source: 'user'` one and any device token could press it. Now owner-only (the real owner or an owner-grant device), and the session carries the source and taint of the request that raised the card (an old card without them starts as `agent`, tainted). | run |
 
 ## Open, by severity
 
@@ -40,8 +42,6 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - **An error-ended helper turn does not wake its parent** until idle close (30 min default), and holds a live slot. Run. Fix: key the wake on state, not `live`.
 - **A crash restart loses the session's `boathouse` MCP server**: the host takes one `initialize` ever. Run at the transport. Fix: a transport per MCP session, or re-create the host in `recoverLive`.
 - **Stopping a parent leaves its helpers running**, and their results are then dropped. Read. Needs a product decision.
-- **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
-- **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
 - **A refused crash restart skips `finish()`**: the task row stays running, the MCP host stays open, the Bot is not told. Read.
 - **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
 - **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
