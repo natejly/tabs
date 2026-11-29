@@ -353,3 +353,40 @@ test('pairing over HTTP: three wrong guesses burn the code, the 11th attempt in 
     } finally { Date.now = now; ex.close() }
   } finally { r.close() }
 })
+
+test('C: re-pairing an expired machine resets its secrets flag to what the new code carries; a credential-only machine id is refused', async () => {
+  const r = await rig()
+  try {
+    const caps = { shell: true, read: true, ls: true, upload: true, download: true } as const
+    const hello = (id: string) => r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform: 'linux' })
+    // (1) flag on, token expires, re-paired with a no-secrets code: off everywhere
+    await r.pairAs({ secrets: true }, 'm-x')
+    hello('m-x')
+    assert.equal(r.ctx.bridge.canReceiveSecrets(r.ctx.bridge.machines.get('m-x')!), true)
+    r.ctx.store<any>('devices').put({ ...r.ctx.store<any>('devices').get('m-x'), expiresAt: Date.now() - 1 })
+    const again = await r.pairAs({}, 'm-x')
+    assert.equal(again.secrets, false)
+    assert.equal(r.ctx.bridge.secretsOn('m-x'), false)
+    assert.equal(r.ctx.bridge.canReceiveSecrets(r.ctx.bridge.machines.get('m-x')!), false)
+    assert.equal(r.ctx.audit.list({ kinds: ['device_paired'] })[0]!.data.canUseSaved, false)
+    // ...and with a secrets code it is on again
+    r.ctx.store<any>('devices').put({ ...r.ctx.store<any>('devices').get('m-x'), expiresAt: Date.now() - 1 })
+    assert.equal((await r.pairAs({ secrets: true }, 'm-x')).secrets, true)
+    assert.equal(r.ctx.bridge.secretsOn('m-x'), true)
+    // an old daemon credential does not survive a re-pair
+    const cred = r.ctx.bridge.mintCredential('m-x', 'x')
+    r.ctx.store<any>('devices').put({ ...r.ctx.store<any>('devices').get('m-x'), expiresAt: Date.now() - 1 })
+    await r.pairAs({}, 'm-x')
+    assert.equal(r.ctx.bridge.verify(cred, 'm-x'), false)
+
+    // (2) a machine that only has a credential (a legacy Remote laptop, or one minted but not yet hello'd) cannot be claimed with a secrets code
+    r.ctx.bridge.mintCredential('m-legacy', 'Legacy')
+    hello('m-hello-only')
+    for (const id of ['m-legacy', 'm-hello-only']) {
+      const { code } = await r.mint({ secrets: true })
+      assert.equal((await r.redeem(code, {}, id)).status, 409, id)
+      assert.equal(r.ctx.bridge.secretsOn(id), false, id)
+      assert.equal(r.ctx.store<any>('devices').get(id), undefined, id)
+    }
+  } finally { r.close() }
+})

@@ -135,7 +135,9 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
       return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Work Mac', platform: 'darwin', machineId: 'm-dup' }) })
     }
     const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
-    hello('m-dup', false) // legacy Remote laptop: machine row exists, no device row
+    hello('m-dup', false) // legacy Remote laptop: machine row exists, no device row. A code cannot claim it (its flag and credential belong to the owner's own setup)
+    assert.equal((await pair()).status, 409)
+    ctx.bridge.machines.del('m-dup')
     assert.equal((await pair()).status, 200)
     const again = await pair()
     assert.equal(again.status, 409)

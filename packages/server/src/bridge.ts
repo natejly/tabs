@@ -77,6 +77,11 @@ export class Bridge {
     return a.length === b.length && crypto.timingSafeEqual(a, b)
   }
 
+  /** A machine this server already knows by id: it said hello or holds a credential. */
+  known(machineId: string): boolean {
+    return !!this.machines.get(machineId) || !!this.db.prepare('SELECT 1 FROM credentials WHERE machine_id=?').get(machineId)
+  }
+
   revokeCredential(machineId: string): void {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
