@@ -238,6 +238,8 @@ function routes(app: Hono, ctx: Ctx): void {
   })
   app.post('/api/devices/pair/start', async (c) => {
     const { url, grant, secrets, label } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    // Only the real owner token mints codes that widen access; an owner-grant device (`via`) may hand out a plain device code but never an owner or secrets one.
+    if ((grant === 'owner' || secrets) && (c.get('principal' as never) as Principal | undefined)?.via) return c.json({ error: 'Only the home device can mint an owner or secrets code' }, 403)
     rememberServe(ctx, url)
     const out = pairing(ctx).start(url, grant, secrets, label)
     ctx.audit.log('pair_code_minted', undefined, { grant, canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts
