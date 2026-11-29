@@ -15,6 +15,7 @@ import { FakeClaude, makeCtx, priceModel, waitFor } from '../../testutil.js'
 import { createRouter } from '../../providers/router.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { rig } from '../claude-plan/rig.js'
+import { mcpHostPorts } from '../claude-plan/mcphost.js'
 import { runWidgetAction } from '../core/widgets.js'
 import { assistant, done, Gate, init, installFake, newRec, progress, say, setup, toolResult, toolUse, usage, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -515,6 +516,39 @@ t('a thrown error fails the session with the stderr tail (after the 3 crash rest
   assert.match(s.error!, /process exited with code 1/)
   assert.match(s.error!, /boom: bad thing/)
   assert.ok(s.endedAt)
+})
+
+const gRefuse = new Gate()
+t('a crash restart that is refused (low memory) ends through finish: the task fails, the MCP host closes, the Bot is told', [[init(), { wait: gRefuse.promise }, { end: true }]], async (x) => {
+  const before = mcpHostPorts().length
+  const id = await x.start()
+  await waitFor(() => x.get(id).step !== undefined)
+  assert.equal(mcpHostPorts().length, before + 1, 'the session has its MCP host')
+  x.h.level = 5 // the process dies and memory is low by the time it would be restarted
+  gRefuse.open()
+  await waitFor(() => x.get(id).state === 'failed')
+  const s = x.get(id)
+  assert.match(s.error!, /Not enough free memory to restart/)
+  assert.equal(mcpHostPorts().length, before, 'the host is closed with the session')
+  assert.equal(taskOf(x, id)!.status, 'failed', 'the task row is not left running')
+  assert.match(x.reports.at(-1)!.what, /^failed: Not enough free memory/)
+  assert.equal(x.reports.filter((r) => r.what.startsWith('failed')).length, 1, 'the Bot is told once')
+})
+
+const gGone = new Gate()
+t('a crash restart that spawn itself refuses (folder gone) ends through finish too, with one Failed note', [[init(), { wait: gGone.promise }, { end: true }]], async (x) => {
+  const before = mcpHostPorts().length
+  const dir = fs.mkdtempSync(path.join(x.root, 'gone-'))
+  const id = await x.start({ cwd: dir })
+  await waitFor(() => x.get(id).step !== undefined)
+  fs.rmSync(dir, { recursive: true })
+  gGone.open()
+  await waitFor(() => x.get(id).state === 'failed')
+  assert.match(x.get(id).error!, /Folder not found/)
+  assert.equal(mcpHostPorts().length, before)
+  assert.equal(taskOf(x, id)!.status, 'failed')
+  assert.match(x.reports.at(-1)!.what, /^failed: Folder not found/)
+  assert.equal(events(x.ctx, id, 0, 1000).filter((e) => e.kind === 'note' && /^Failed: Folder not found/.test(e.text)).length, 1)
 })
 
 t('the generator ending on its own is a failure; the stderr tail keeps 8 KB', [[{ stderr: 'a'.repeat(6000) }, { end: true }]], async (x) => {
