@@ -7,7 +7,7 @@ import { leaveAppBundle } from '@boathouse/protocol/dataroot'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { createExecutor } from './executor.js'
-import { effectivePermission } from './permission.js'
+import { applyRemote, effectivePermission, type Remote } from './permission.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readPrivateText, readSupervisor, writePrivateText } from './state.js'
 import { createTransport } from './transport.js'
@@ -73,14 +73,22 @@ async function main() {
   const me = claimDaemonState(root)
   log(`serving ${serverUrl} as ${id} (pid ${me.pid}, generation ${me.generation}${supervised ? ', supervised' : ''})`)
 
+  const audit = createAudit(root)
   const ac = new AbortController()
   const hello = (): UcHelloRequest => {
     const s = loadSettings(root)
     return {
-      label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s),
+      label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s), // its own level, not what the server asked: other computers may match it
+      ...(s.localToolPermissionCeiling ? { localToolPermissionCeiling: s.localToolPermissionCeiling } : {}),
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true, ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
       platform: process.platform as Platform,
     }
+  }
+  let remote: Remote | undefined // the level the owner chose for this computer in Settings (server side); a ceiling in settings.json still caps it
+  const onConfig = (c: Remote) => {
+    const next = { permission: c.permission, name: c.name ?? remote?.name }
+    if (next.permission !== (remote?.permission ?? null)) audit({ ev: 'remote-permission', permission: next.permission, ceiling: loadSettings(root).localToolPermissionCeiling ?? null })
+    remote = next
   }
   let reminted = false
   const onUnauthorized = async (): Promise<string> => {
@@ -92,8 +100,8 @@ async function main() {
     log('server rejected credential (401); exiting')
     process.exit(3)
   }
-  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, log, debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) }, onUnauthorized })
-  const executor = createExecutor({ getSettings: () => loadSettings(root), send: transport.send, audit: createAudit(root) })
+  const transport = createTransport({ serverUrl, credential, machineId: id, hello, signal: ac.signal, onConfig, log, debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) }, onUnauthorized })
+  const executor = createExecutor({ getSettings: () => applyRemote(loadSettings(root), remote), send: transport.send, audit })
 
   const quit = (why: string) => {
     log(`exiting: ${why}`)

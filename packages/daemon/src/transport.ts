@@ -1,4 +1,4 @@
-import { UC_SAFETY_POLL_MS, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
+import { UC_SAFETY_POLL_MS, type PermissionLevel, type RequestFrame, type ResponseFrame, type UcHelloRequest, type UcPollResponse } from '@boathouse/protocol'
 
 export interface SseEvent { event: string; data: string }
 
@@ -41,6 +41,8 @@ export interface TransportOpts {
   watchStallMs?: number // reconnect if the stream is silent this long (server heartbeats every 10 s)
   minBackoffMs?: number
   maxBackoffMs?: number
+  /** The server's chosen command level for this computer (null = its own setting) and its name for it; sent on connect, on change and with every heartbeat. */
+  onConfig?: (c: { permission: PermissionLevel | null; name?: string }) => void
   /** Called on HTTP 401 (single-flight). Return a fresh credential to continue, or never return (e.g. exit). */
   onUnauthorized?: () => Promise<string>
   log?: (m: string) => void
@@ -150,7 +152,8 @@ export function createTransport(o: TransportOpts) {
     const arm = () => { clearTimeout(stall); stall = setTimeout(() => { stalled = true; abort() }, o.watchStallMs ?? 45_000) }
     const safety = setInterval(triggerPoll, o.safetyPollMs ?? UC_SAFETY_POLL_MS)
     try {
-      await post('/uc/hello', o.hello())
+      let sentHello = JSON.stringify(o.hello())
+      await post('/uc/hello', JSON.parse(sentHello))
       const used = headers.authorization
       const r = await fetch(base + '/uc/watch', { headers: { ...headers, accept: 'text/event-stream' }, signal: ac.signal })
       if (r.status === 401) await unauthorized(used)
@@ -162,9 +165,19 @@ export function createTransport(o: TransportOpts) {
         arm()
         for (const ev of parser.feed(dec.decode(chunk, { stream: true }))) {
           if (ev.event === 'connected') { onConnected(); triggerPoll() }
-          else if (ev.event === 'notify' || ev.event === 'heartbeat') {
+          else if (ev.event === 'config') {
+            try { const c = JSON.parse(ev.data); o.onConfig?.({ permission: c.permission ?? null, ...(typeof c.name === 'string' ? { name: c.name } : {}) }) } catch { /* ignore */ }
+          } else if (ev.event === 'notify' || ev.event === 'heartbeat') {
             let n = 0
-            try { n = Number(JSON.parse(ev.data).pendingCount) || 0 } catch { /* ignore */ }
+            try {
+              const h = JSON.parse(ev.data)
+              n = Number(h.pendingCount) || 0
+              if (ev.event === 'heartbeat' && 'permission' in h) o.onConfig?.({ permission: h.permission ?? null }) // self-heals a missed `config`
+            } catch { /* ignore */ }
+            if (ev.event === 'heartbeat') { // this computer's own level or ceiling changed (settings.json): the server mirrors it to others, so tell it
+              const now = JSON.stringify(o.hello())
+              if (now !== sentHello) { sentHello = now; post('/uc/hello', JSON.parse(now)).catch((e) => log(`hello update failed: ${(e as Error).message}`)) }
+            }
             if (n > 0) triggerPoll()
           }
         }
