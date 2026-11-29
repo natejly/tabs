@@ -4,6 +4,7 @@ import { OpenBox } from './components/OpenBox'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
+import { WorkspaceBanner } from './components/WorkspaceBanner'
 import { RecoveryBanner } from './components/Recovery'
 import { KeyNav } from './components/KeyNav'
 import { emit } from './lib/bus'
@@ -77,6 +78,7 @@ function Shell() {
       <main className="main">
         <div className="main-drag" />
         {offline && <Banner kind="warn">Reconnecting…</Banner>}
+        <WorkspaceBanner />
         <HaltedBanner />
         <RecoveryBanner />
         <HelpNote />

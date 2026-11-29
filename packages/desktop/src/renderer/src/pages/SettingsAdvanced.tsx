@@ -5,6 +5,7 @@ import { BackgroundModelFix } from '../components/BackgroundModelFix'
 import { ModelDetails } from '../components/ModelDetails'
 import { LocalFallbackHint } from '../components/LocalFallbacks'
 import { ModelPicker } from '../components/ModelPicker'
+import { ChatGptPaste } from '../components/ChatGptPaste'
 import { ExtLink } from '../components/ExtLink'
 import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
@@ -13,6 +14,7 @@ import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
+import { getWorkspace } from '../lib/workspace'
 import { backgroundGroups } from '../lib/backgroundModel'
 import { NumberInput, Sec, type Save } from './common'
 
@@ -99,11 +101,12 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
   const [row, setRow] = useState<{ status: string; sharing: boolean; email?: string; manageUrl: string } | null>(null)
   const [busy, setBusy] = useState<'in' | 'out' | null>(null)
   const [note, setNote] = useState<string | null>(null)
+  const [pasteUrl, setPasteUrl] = useState<string | null>(null) // set when the server has no browser
   const load = useCallback(() => api.chatgpt().then(setRow).catch(() => setRow(null)), [])
   useEffect(() => { void load() }, [load])
   const run = async (kind: 'in' | 'out', fn: () => Promise<unknown>) => {
     setBusy(kind); setNote(null)
-    try { await fn(); await load(); providersChanged() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(null) }
+    try { const r = await fn(); if ((r as { step?: string } | undefined)?.step === 'open_url') setPasteUrl(String((r as { url: string }).url)); await load(); providersChanged() } catch (e) { setNote(shownError(errText(e), devMode)) } finally { setBusy(null) }
   }
   const st = chatgptState(row, busy === 'in')
   return (
@@ -120,6 +123,7 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
         {st.kind === 'connected' && <ExtLink href={row?.manageUrl || USAGE_URL}>Manage usage</ExtLink>}
         {st.secondary && <Button disabled={!!busy} loading={busy === 'out'} onClick={() => void run('out', () => api.disconnectApp('chatgpt'))} variant="danger" size="sm">{st.secondary}</Button>}
       </div>
+      {pasteUrl && st.kind !== 'connected' && <ChatGptPaste url={pasteUrl} onDone={() => { setPasteUrl(null); void load().then(providersChanged) }} onCancel={() => { setPasteUrl(null); void load() }} />}
       {billingShown(st, openaiKey) && (
         <SettingRow setting="models.plan-fallback" label="If my ChatGPT plan runs out" desc="Use my API key keeps replies going and bills the key. Stop pauses replies with a note instead of costing money.">
           {(id) => (
@@ -253,6 +257,15 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
   )
 }
 
+/** Which workspace this run is in, from the connection main decided at launch. */
+function WorkspaceNow() {
+  const w = getWorkspace()
+  if (!w) return <span className="hint">Connecting…</span>
+  if (w.mode === 'remote') return <><span className="badge ok">Home server</span><span className="mono truncate">{w.homeUrl}</span></>
+  if (w.fallback) return <><span className="badge warn">Local workspace</span><span className="hint">Home server unreachable. Nothing here is saved to it.</span></>
+  return <span className="badge ok">Local (this computer)</span>
+}
+
 /** Local vs remote server, with a live connection check against the server this app is using now. */
 export function ServerSection({ setting }: { setting?: string }) {
   const [remote, setRemote] = useState(false)
@@ -294,6 +307,9 @@ export function ServerSection({ setting }: { setting?: string }) {
           ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
           : <><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></>}
         <Button onClick={() => void check()} size="sm">Re-check</Button>
+      </SettingRow>
+      <SettingRow label="Workspace">
+        <WorkspaceNow />
       </SettingRow>
       <SettingRow label="Mode">
         <Segmented label="Server mode" value={remote ? 'remote' : 'local'} options={[{ value: 'local', label: 'Local (this computer)' }, { value: 'remote', label: 'Remote' }]} onChange={(v) => setRemote(v === 'remote')} />

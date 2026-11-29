@@ -4,6 +4,7 @@ import type { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
@@ -77,7 +78,7 @@ export function termUpgrades(ctx: Ctx) {
       const e = termEntry(ctx, decodeURIComponent(m[1]!))
       if (!e) return refuse(404, 'Not Found')
       const drive = principal.kind === 'owner' // E22: a phone token watches, it does not type
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         if (!termReady(ctx, e.id) && e.seed) termSeed(ctx, e.id, e.seed())
         const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
         let pending = ''
@@ -90,7 +91,7 @@ export function termUpgrades(ctx: Ctx) {
         let alive = e.live()
         const poll = setInterval(() => { if (alive && !e.live()) { alive = false; flush(); send({ t: 'exit' }) } }, 500)
         if (!alive) send({ t: 'exit' })
-        ws.on('message', (raw) => {
+        ws.on('message', bindActor((raw) => {
           if (!drive || !e.live() || ctx.settings.get().halted) return // E19: halted drops terminal input
           let j: unknown
           try { j = JSON.parse(String(raw)) } catch { return }
@@ -98,12 +99,12 @@ export function termUpgrades(ctx: Ctx) {
           if (!p.success) return
           if (p.data.t === 'in') { if (!e.canWrite || e.canWrite()) e.write?.(p.data.d) }
           else e.resize?.(p.data.cols, p.data.rows)
-        })
-        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        }))
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         const close = () => { untrack(); off(); clearInterval(poll); if (timer) clearTimeout(timer) }
-        ws.on('close', close)
-        ws.on('error', close)
-      })
+        ws.on('close', bindActor(close))
+        ws.on('error', bindActor(close))
+      }))
     },
   }]
 }
