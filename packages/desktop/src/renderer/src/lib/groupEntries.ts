@@ -6,16 +6,11 @@ import { CALLS } from './bean'
 export type WithNested = Entry & { nested?: Entry[] }
 export type RenderItem =
   | { type: 'entry'; entry: WithNested }
-  | { type: 'tools'; entries: Entry[]; summary: string; note?: string }
+  | { type: 'tools'; entries: Entry[]; summary: string }
   | { type: 'subagent'; taskId: string; title: string; entries: Entry[] }
 
 type ToolBody = Extract<EntryBody, { kind: 'tool_call' }>
 const isTool = (e: Entry): e is Entry & { body: ToolBody } => e.body.kind === 'tool_call'
-
-const trunc = (s: string, n = 60) => {
-  const one = s.replace(/\s+/g, ' ').trim()
-  return one.length > n ? `${one.slice(0, n - 1)}…` : one
-}
 
 type Category = 'command' | 'file' | 'web' | 'memory' | 'other'
 const category = (name: string): Category =>
@@ -59,8 +54,8 @@ const subKey = (e: Entry): string =>
   : ''
 
 /**
- * Folds a tool_call run into one group. assistant_text/thinking between tool calls fold in too;
- * trailing ones (the final answer, even streaming) stay normal entries after the group.
+ * Folds a tool_call run into one group. thinking between tool calls folds in too; assistant_text ends the group
+ * and renders as a normal message, so narration between tool calls reads as sent.
  * Calls made inside an ask_bot nest under its card.
  * A subagent transcript (`sub:<taskId>`) stays out of the owner chat unless `dev`, then folds under the spawn.
  */
@@ -83,9 +78,7 @@ export function groupEntries(entries: Entry[], dev = false): RenderItem[] {
   let held: Entry[] = []
   const flush = () => {
     if (run.length) {
-      const last = run.filter((e) => e.body.kind === 'assistant_text').pop()
-      const note = last && last.body.kind === 'assistant_text' && last.body.text ? trunc(last.body.text, 80) : undefined
-      out.push({ type: 'tools', entries: run, summary: summarizeTools(run), ...(note ? { note } : {}) })
+      out.push({ type: 'tools', entries: run, summary: summarizeTools(run) })
       if (dev) {
         for (const e of run) {
           const id = e.body.kind === 'tool_call' ? e.body.taskId : undefined
@@ -110,7 +103,7 @@ export function groupEntries(entries: Entry[], dev = false): RenderItem[] {
       const id = (entry.body as ToolBody).toolUseId
       out.push({ type: 'entry', entry: asks.has(id) ? Object.assign({}, entry, { nested: nested.get(id) ?? [] }) : entry })
     } else if (isTool(entry)) { run.push(...held, entry); held = [] }
-    else if (run.length && (entry.body.kind === 'assistant_text' || entry.body.kind === 'thinking')) held.push(entry)
+    else if (run.length && entry.body.kind === 'thinking') held.push(entry)
     else { flush(); out.push({ type: 'entry', entry }) }
   }
   flush()

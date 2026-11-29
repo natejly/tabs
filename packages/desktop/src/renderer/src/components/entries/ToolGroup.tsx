@@ -20,8 +20,8 @@ function Lead({ open, state }: { open: boolean; state?: string }) {
 const Trail = ({ open }: { open: boolean }) => <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
-export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summary: string; note?: string }) {
-  const [open, setOpen] = useState(false)
+export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: string }) {
+  const [open, setOpen] = useState(true) // the command list is the point: open by default
   const bodyId = useId() // before the early return: the entry list grows, hook order must not change
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [{ id: e.entryId, body: e.body }] : []))
   if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
@@ -37,7 +37,6 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
       <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
         <Lead open={open} state={state} />
         <span className="tool-group-label">{summary}</span>
-        {note && <span className="tool-group-note">{note}</span>}
         {running && <span className="spinner sm" role="img" aria-label="Running" />}
         {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
         {failed > 0 && <span className="badge bad tool-group-failed" title={failedText}>{failedText}</span>}

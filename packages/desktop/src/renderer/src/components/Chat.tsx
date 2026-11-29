@@ -14,7 +14,7 @@ import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
-import { conversationTotals, costLabel, dedupeEventLines, failedSteps, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
+import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
 import { openPanel, toggleStage, useStage } from '../lib/stage'
@@ -27,7 +27,6 @@ import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
 import { botStyleOf } from '../lib/botColor'
-import { rowMood } from '../plugins/avatar/mood'
 
 import { EntryView } from './entries/EntryView'
 import { ErrorBoundary } from '../lib/reportError'
@@ -35,10 +34,9 @@ import { redact } from '@boathouse/protocol/redact'
 import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
-import { FailedSteps, SubagentFold, ToolGroup } from './entries/ToolGroup'
+import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
-import { StatusIndicator, TypingIndicator } from './TypingIndicator'
-import { statusBots, typingBots } from '../lib/typing'
+import { StatusIndicator } from './TypingIndicator'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
 import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
@@ -274,8 +272,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(shownEntries.filter((e) => visibleEntry(e, devMode) && !announcedByDock(e, dock)))), [shownEntries, devMode, dock])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const [pending, setPending] = useState(false)
-  const inFlight = pending || (crew ? !!floor?.running : working) || entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
-  const failed = useMemo(() => (devMode ? null : failedSteps(entries, feed, inFlight)), [entries, feed, devMode, inFlight])
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
       const b = entries[i]!.body
@@ -341,15 +337,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
-  const typingNow = devMode ? [] : typingBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
-  const statusNow = devMode ? [] : statusBots(activeIds, entries, sessionId).flatMap((id) => agents.find((a) => a.id === id) ?? [])
-  // Stream down: the dots and phrase are stale, so every active Bot shows "Waiting for connection" instead.
-  const typing = offline ? [] : typingNow
-  const statusing = offline ? [...typingNow, ...statusNow] : statusNow
   const turnStart = crew ? turnStartedAt(entries, sessionId) : answeringStartedAt(entries, agent?.answering) // a Bot's wake or routine has no owner turn: no elapsed text
   const entryAt = lastActivityAt(entries, sessionId, undefined)
   // Main turn over but children (workers, coding sessions, background jobs) still running: keep the shimmer, linked to the tasks.
-  const childLine = devMode || !agent || statusing.length > 0 || typing.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
+  const childLine = !agent || activeIds.length > 0 ? null : childStatus(tasks, agent.id, sessionId)
   // The header character mood: this thread's state in plain words, plus what the Bot is doing now.
   const hdrStatus: AgentStatus = waiting ? 'waiting' : working ? (agent?.status === 'thinking' ? 'thinking' : 'working') : 'idle'
   const hasMessages = entries.some((e) => e.body.kind === 'user_message' || e.body.kind === 'assistant_text')
@@ -387,9 +378,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {foldCards(items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
-            if (it.type === 'tools') return devMode
-              ? <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} note={it.note} /></div>
-              : null
+            if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} /></div>
             if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item"><SubagentFold title={it.title} entries={it.entries} /></div>
             const grouped = noticeRuns.get(it.entry.entryId)
             if (grouped === null) return null // the rest of a collapsed run of session-start notices
@@ -420,18 +409,13 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             )
             })()
             const eid = 'entry' in it ? it.entry.entryId : undefined
-            const st = n && eid ? failed?.get(eid) : undefined
-            // One keyed node, so foldCards' flags stay index-aligned; a footer under a doc card splits that fold row (flag off below).
-            const out = st ? <Fragment key={`f-${eid}`}>{n}<FailedSteps steps={st} /></Fragment> : n
-            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{out}</Fragment> : out // the pages the work opened come before the answer that closes it
-          }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
+            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
+          }), items.map((it) => 'entry' in it && isDocCard(it.entry)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {typing.map((a) => <TypingIndicator key={a.id} agent={a} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, true)} />} />)}
-          {!waiting && statusing.map((a) => <StatusIndicator key={a.id} agent={a} activity={activity[a.id]} turnStart={turnStart} entryAt={entryAt} showAvatar={!!crew} lead={<PluginPanels slot="chat-status" agentId={a.id} mood={rowMood(a.status, false, activity[a.id])} />} />)}
+          {presence && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
         </div>
         <SelectionQuote agentId={agentId} />
