@@ -386,6 +386,61 @@ test('E11: gh comment/review/create and GitHub comment POSTs are sends', async (
   for (const c of ['gh pr view 5', 'gh pr checkout 5', 'curl https://api.github.com/repos/a/b/issues/5/comments']) assert.equal(skipFloor('bash', { command: c }), undefined, c)
 })
 
+// The false alarms behind three Skip cards: Python text in a quoted heredoc that happened to name osascript, Messages and send. Nothing ran a send.
+const HD = (...lines: string[]): string => lines.join('\n')
+const PY_EDIT = HD("cd /tmp/x/packages/protocol/src && python3 - <<'E'", 'import re', "s=open('index.ts').read()", 's=s.replace("// ---- iMessage (daemon imsg.ts is the only code that touches osascript) ----","// ---- Mac ----")', 's=s.replace(" | \'read-messages\' | \'send-message\'","")', "open('index.ts','w').write(s)", 'E', 'git diff --stat protocol | tail -2')
+test('a quoted heredoc that feeds a data-reading program is data: its words are not a send, payment or force-push', async () => {
+  const { skipFloor } = await import('./feel.js')
+  for (const c of [
+    PY_EDIT,
+    HD("python3 - <<'EOF'", 'x = "gh pr create; git push --force; stripe charges"', 'EOF'),
+    HD('env FOO=1 /usr/bin/python3 - <<"EOF"', 'mail -s hi a@b.co', 'EOF'),
+    HD('FOO=1 node <<\\EOF', 'mail -s hi a@b.co', 'EOF'),
+    HD("cat > notes.md <<'EOF'", 'run: gh pr create', 'EOF'),
+    HD("python3 - <<-'EOF'", '\tgh pr create', '\tEOF'), // <<- lets the closing tag be tab-indented
+    HD('tee out.txt <<EOF', 'plain text, no expansion', 'EOF'),
+    HD("python3 - <<'A' && bash <<'B'", 'mail -s x y', 'A', 'ls', 'B'), // only the first body is inert
+  ]) {
+    assert.equal(skipFloor('bash', { command: c }), undefined, c)
+    assert.equal(dangerHit('Bash', { command: c }, DANGER_IDS), undefined, c)
+  }
+})
+
+test('a heredoc body still counts unless it is provably inert: the reader, the tag, the pipe and the terminator all matter', async () => {
+  const { skipFloor } = await import('./feel.js')
+  const cases: [string, ReturnType<typeof skipFloor>][] = [
+    [HD("bash <<'EOF'", 'gh pr create --title x', 'EOF'), 'send'],
+    [HD("ssh host <<'EOF'", 'mail -s hi a@b.co', 'EOF'), 'send'],
+    [HD("sh <<'EOF'", 'gh pr create', 'EOF'), 'send'],
+    [HD("zsh <<'EOF'", 'gh pr create', 'EOF'), 'send'],
+    [HD("sudo python3 - <<'EOF'", 'gh pr create', 'EOF'), 'send'], // sudo, xargs and unknown programs are not on the list
+    [HD("xargs -0 <<'EOF'", 'gh pr create', 'EOF'), 'send'],
+    [HD("mytool <<'EOF'", 'gh pr create', 'EOF'), 'send'],
+    [HD('eval "$(cat <<\'EOF\'', 'gh pr create', 'EOF', ')"'), 'send'],
+    [HD("cat <<'EOF' | sh", 'gh pr create', 'EOF'), 'send'],
+    [HD("python3 - <<'EOF' |& bash", 'gh pr create', 'EOF'), 'send'],
+    [HD("osascript <<'EOF'", 'tell application "Messages" to send "hi" to buddy "x"', 'EOF'), 'send'],
+    [HD('python3 - <<EOF', 'x = $(gh pr create --title t)', 'EOF'), 'send'], // unquoted: the shell runs $(...)
+    [HD('python3 - <<EOF', 'x = `gh pr create`', 'EOF'), 'send'],
+    [HD('python3 - <<EOF', 'x = "$HOME"', 'mail -s a b', 'EOF'), 'send'], // unquoted with an expansion: kept whole
+    [HD("python3 - <<'EOF'", 'print(1)', 'EOF', 'gh pr create --title x'), 'send'], // text after the closing tag is still scanned
+    [HD("python3 - <<'EOF' && gh pr create", 'print(1)', 'EOF'), 'send'], // and so is the rest of the header line
+    [HD("python3 - <<'EOF'", 'print(1)', 'EOF', 'echo x && git push --force origin f'), 'force-push'],
+    [HD("python3 - <<'EOF' && git push --force origin f", 'print(1)', 'EOF'), 'force-push'],
+    [HD("python3 - <<'EOF'", 'gh pr create'), 'send'], // no closing tag: bash reads to the end, so nothing is known to be inert
+    [HD("python3 - <<'EOF'", 'gh pr create', 'EOF '), 'send'], // a closing tag with trailing text is not the tag
+    [HD("python3 - <<'EOF'", 'gh pr create', '\tEOF'), 'send'], // without <<- an indented line does not close it
+    [HD("python3 - <<-'EOF'", 'gh pr create', '  EOF'), 'send'], // <<- strips tabs only, not spaces
+    [HD("python3 - <<'A' && bash <<'B'", 'print(1)', 'A', 'gh pr create', 'B'), 'send'], // two heredocs, the second is not inert
+    [HD('echo "<<EOF"', 'gh pr create', 'EOF'), 'send'], // a quoted << is not a heredoc: the next line is a real command
+    [HD("cat <<<'x'", 'gh pr create'), 'send'],
+  ]
+  for (const [c, want] of cases) {
+    assert.equal(skipFloor('bash', { command: c }), want, c)
+    if (want === 'send') assert.equal(dangerHit('Bash', { command: c }, DANGER_IDS), 'send', c)
+  }
+})
+
 test('errorNudge: the edit tools\' bad-input errors get the fix-the-input nudge', async () => {
   const { errorNudge } = await import('./feel.js')
   const { replaceText } = await import('./tools/edit.js')

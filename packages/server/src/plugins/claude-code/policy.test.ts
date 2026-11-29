@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { classify, decide, judgePlan, localCheck, policyEnv, webLeak, type PolicyInput } from './policy.js'
+import { classify, decide, judgePlan, localCheck, namesProfileVar, policyEnv, touchesOwnerData, webLeak, type PolicyInput } from './policy.js'
 
 const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pol-')))
 const repo = path.dirname(wt)
@@ -326,4 +326,56 @@ test("a worker's write to a coding agent's own settings, hooks or MCP servers as
 test('Linux credential stores are secrets too', () => {
   for (const f of ['.config/google-chrome/Default/Cookies', '.mozilla/firefox/x/logins.json', '.local/share/keyrings/login.keyring', '.config/Tabs/Cookies', '.config/gcloud/credentials.db', '.vault-token'])
     assert.equal(classify(bash(`cat ~/${f}`)).r, 'ask', f)
+})
+
+// touchesOwnerData / namesProfileVar: the Skip "vault" floor. Words inside an inert heredoc body and file text in a file tool's content are not a reference to the data folder.
+const dataRoot = path.join(wt, 'data-root')
+const own = (input: Record<string, unknown>, cwd = wt): boolean => touchesOwnerData({ cfg: { dataRoot } } as never, input, undefined, cwd)
+const HD = (...lines: string[]): string => lines.join('\n')
+
+test('owner data: Python text in a quoted heredoc that names CODEX_HOME is not the profile folder', () => {
+  for (const command of [
+    HD(`cd ${wt}/packages/protocol/src && python3 - <<'EOF'`, 'import re', "s=open('index.ts').read()", 's=s.replace("Codex CODEX_HOME, Cursor a home folder","Codex CODEX_HOME")', "open('index.ts','w').write(s)", 'EOF', 'git diff --stat | tail -2'),
+    HD("python3 - <<'EOF'", "s=open('profiles.test.ts').read()", 's=s.replace("CLAUDE_CONFIG_DIR","x")', 'EOF', 'npx tsc --noEmit'),
+  ]) {
+    assert.equal(namesProfileVar({ command }), false, command)
+    assert.equal(own({ command }), false, command)
+  }
+})
+
+test('owner data: a heredoc body that is not provably inert, and text outside it, still counts', () => {
+  for (const command of [
+    'echo $CODEX_HOME', 'cat "$CODEX_HOME/auth.json"', 'cat ~/.boathouse/server.json', `cat ${dataRoot}/server.json`,
+    HD("bash <<'EOF'", 'cat $CODEX_HOME/auth.json', 'EOF'),
+    HD("ssh host <<'EOF'", 'cat ~/.boathouse/server.json', 'EOF'),
+    HD("cat <<'EOF' | sh", 'cat $CODEX_HOME/auth.json', 'EOF'),
+    HD('python3 - <<EOF', 'open("$CODEX_HOME/auth.json").read()', 'EOF'), // unquoted: the shell fills the variable in
+    HD("python3 - <<'EOF'", 'print(1)', 'EOF', 'cat $CODEX_HOME/auth.json'),
+    HD("python3 - <<'EOF' && cat $CLAUDE_CONFIG_DIR/x", 'print(1)', 'EOF'),
+    HD("python3 - <<'EOF'", 'x = "$CODEX_HOME"'), // unterminated
+    HD("python3 - <<'A' && bash <<'B'", 'print(1)', 'A', 'echo $CODEX_HOME', 'B'),
+    HD("python3 - <<'EOF'", 'print(1)', '\tEOF', 'x CODEX_HOME'), // an indented closer does not close a plain <<
+  ]) assert.equal(own({ command }), true, command)
+  assert.equal(own({ command: HD("python3 - <<-'EOF'", '\tx CODEX_HOME', '\tEOF') }), false) // <<- with a tab-indented closer is terminated
+})
+
+test('owner data: file text in Write, Edit, MultiEdit and NotebookEdit is not a reference to the profile folder; their paths still count', () => {
+  const f = path.join(wt, 'src/a.ts')
+  for (const input of [
+    { file_path: f, old_string: 'a', new_string: 'const h = process.env.CODEX_HOME' },
+    { file_path: f, old_string: 'CODEX_HOME', new_string: 'b' },
+    { file_path: f, content: 'export const v = "CLAUDE_CONFIG_DIR"' },
+    { file_path: f, edits: [{ old_string: 'a', new_string: 'CODEX_HOME' }] },
+    { notebook_path: path.join(wt, 'n.ipynb'), new_source: 'import os; os.environ["CODEX_HOME"]' },
+  ]) {
+    assert.equal(namesProfileVar(input), false, JSON.stringify(input))
+    assert.equal(own(input), false, JSON.stringify(input))
+  }
+  for (const input of [
+    { file_path: '$CODEX_HOME/auth.json', content: 'x' },
+    { file_path: path.join(dataRoot, 'settings.json'), content: 'x' },
+    { file_path: path.join(os.homedir(), '.boathouse/server.json'), old_string: 'a', new_string: 'b' },
+    { notebook_path: '${CLAUDE_CONFIG_DIR}/n.ipynb', new_source: 'x' },
+  ]) assert.equal(own(input), true, JSON.stringify(input))
+  assert.equal(own({ command: 'echo CODEX_HOME', content: 'x', file_path: f }), true) // a command in the same input is still read
 })
