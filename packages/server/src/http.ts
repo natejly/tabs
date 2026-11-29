@@ -11,7 +11,7 @@ import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, trackSession, type Principal } from './auth.js'
+import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, recheckToken, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -189,6 +189,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const since = Number(c.req.query('since')) || 0
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
     const presented = pc(c).get('eventsToken')
+    const principal = pc(c).get('principal')!
     return streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
@@ -207,7 +208,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       for (const e of replay.entries) send('entry', e)
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) // env override is for tests only
-        if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
+        if (stream.aborted || (principal.kind !== 'owner' || principal.via) && recheckToken(ctx, presented!) === 'gone') break // revoked: the stream ends within one heartbeat; no sliding, a half-open stream must not keep a lost device's token alive
         if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
       }
       untrack() // ending here is not an abort, so the abort hook never runs
