@@ -450,7 +450,7 @@ h('a command that runs quietly past the stall limit is not a stall; silence afte
   const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Long test run', worktree: 'new' }) as Rec
   await waitFor(() => events(x.ctx, s.id, 0, 200).some((e) => e.kind === 'tool_use'))
   tick(x.ctx)
-  for (let i = 0; i < 12; i++) { x.tick(15_000); tick(x.ctx) } // three minutes with the command still running and nothing said (Codex and OpenCode send nothing meanwhile)
+  for (let i = 0; i < 12; i++) { x.tick(15_000); tick(x.ctx) } // three minutes with the command still running and nothing said (Codex sends nothing meanwhile)
   await watch(x.ctx)
   assert.equal(x.get(s.id).state, 'running', 'a call in flight is activity')
   cmd.open()
