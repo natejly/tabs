@@ -15,7 +15,8 @@ import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQui
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
 import { CODE_SETTINGS, config, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
-import { git } from './git.js'
+import { git, removeWorktree } from './git.js'
+import { lockSessionWorktrees } from './wtsafe.js'
 import { allowRepoWidget } from './allowrepo.js'
 import { approveSkipped, questionsWidget } from './prompts.js'
 import { codeTools } from './tools.js'
@@ -113,6 +114,7 @@ const plugin: PluginManifest = {
     let sweeping = false
     let recovering = true
     void measureRecovered(ctx, pending).finally(() => { recovering = false })
+    void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
     const t = setInterval(() => {
       tick(ctx)
@@ -143,7 +145,7 @@ const plugin: PluginManifest = {
       // Prune the session's own worktree and branch. Plain remove/-d refuse a dirty tree or unmerged branch, so unfinished work stays.
       const repo = repoOf(ctx, s.repoId)
       if (repo && s.branch && s.cwd !== repo.path && ownWorktree(s, repo.path) && !sharedWorktree(ctx, s, agentId)) {
-        await git(repo.path, ['worktree', 'remove', s.cwd]).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
+        await removeWorktree(repo.path, s.cwd, s.id).then(() => git(repo.path, ['branch', '-d', s.branch!])).catch(() => {})
       }
       if (s.scratch) removeScratchDir(ctx, s.cwd) // its folder goes with its Bot (deleting the Bot is the confirm)
       if (repo && ownWorktree(s, repo.path)) await prune(repo.path, s.id) // from the repo, even when the folder is already gone
