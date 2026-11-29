@@ -153,6 +153,7 @@ h('Write guide: the model sees measured facts and a capped, scrubbed diff, never
 }, () => ({ summary: 'Adds things.', order: ['src/a.ts', 'src/not-a-changed-file.ts'], checks: ['Run the tests'] }))
 
 h('the narrative keeps to changed files, shows cost when the call was priced, and is remembered only while the facts are unchanged', async (x) => {
+  x.ctx.settings.put({ reviewerModel: 'openai:gpt-6.1-sol' }, 'owner') // a plan model has no price, so no cost to show
   const s = x.task('t-keep', { 'src/a.ts': 'x\n' })
   const r = await x.call('owner', 'POST', R(s, '/guide'))
   assert.deepEqual(r.j.narrative.order, ['src/a.ts'], 'an invented path is dropped')

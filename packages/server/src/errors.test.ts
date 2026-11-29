@@ -175,6 +175,7 @@ test('wakeRuns: true unless the Bot is a bot whose client says it would refuse; 
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const id = ctx.agents.ensureMain().id
+    ctx.agents.update(id, { model: 'openai:gpt-6.1-sol' }) // the default model is a plan model now, which this client refuses
     assert.equal(wakeRuns(ctx, id), true)
     ctx.agents.update(id, { model: 'claude-cli:claude-sonnet-5-5' })
     assert.equal(wakeRuns(ctx, id), false)
