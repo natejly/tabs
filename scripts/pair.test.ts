@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { dataRootId } from '../packages/protocol/src/dataroot.js'
 import { ask, Fail, grantText, mint, parseArgs, preflight, tailscaleIp, type Deps, type Opts } from './pair.js'
 
 const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
@@ -29,11 +30,17 @@ test('tailscaleIp: missing, not up and garbage output each exit with what to do;
 })
 
 /** A fake server: records calls, answers like the real routes. */
-function fake(o: { bound?: string; restart?: boolean; status?: number } = {}) {
+function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 'ours' | 'other' | 'noid' | 'down'; root?: string } = {}) {
+  const health: { url: string; auth?: string }[] = []
   const calls: { method: string; path: string; auth?: string; body?: any; url: string }[] = []
   let bound = o.bound
-  const f = (async (url: string, init: RequestInit) => {
+  const f = (async (url: string, init: RequestInit = {}) => {
     const u = new URL(url)
+    if (u.pathname === '/health') {
+      health.push({ url, auth: (init.headers as Record<string, string> | undefined)?.authorization })
+      if (o.health === 'down') throw new Error('ECONNREFUSED')
+      return new Response(JSON.stringify({ ok: true, ...(o.health === 'noid' ? {} : { dataRootId: o.health === 'other' ? dataRootId('/somewhere/else') : dataRootId(o.root ?? '/data/x') }) }))
+    }
     const body = init.body ? JSON.parse(init.body as string) : undefined
     calls.push({ method: init.method!, path: u.pathname, auth: (init.headers as Record<string, string>).authorization, body, url })
     const json = (v: unknown, status = o.status ?? 200) => new Response(JSON.stringify(v), { status })
@@ -43,7 +50,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number } = {}) {
   }) as unknown as typeof fetch
   const asked: string[][] = []
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
-  return { calls, deps, asked }
+  return { calls, deps, asked, health }
 }
 const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, yes: false, port: 4000, dataRoot: '/data/x', ...x })
 
@@ -89,7 +96,7 @@ test('mint: a saved but not yet live bind, a refused token and an unreachable se
 })
 
 test('guard: the port, data folder, grant and listener are shown and confirmed before anything is sent; declining sends nothing', async () => {
-  const s = fake()
+  const s = fake({ root: '/data/other' })
   await assert.rejects(mint(opts({ owner: true, port: 4321, dataRoot: '/data/other' }), s.deps(() => '100.64.1.2', false)), /Cancelled\. Nothing was sent/)
   assert.deepEqual(s.calls, [])
   const shown = s.asked[0]!.join('\n')
@@ -117,4 +124,22 @@ test('guard: without a terminal the prompt is refused unless --yes is given', as
     await assert.rejects(ask(['x'], opts()), (e: Error) => e instanceof Fail && /--yes/.test(e.message))
     assert.equal(await ask(['x'], opts({ yes: true })), true)
   } finally { console.log = log; if (had) Object.defineProperty(process.stdin, 'isTTY', had); else delete (process.stdin as { isTTY?: boolean }).isTTY }
+})
+
+test('guard: the server on the port must own the data root the token came from; a mismatch, no id or no answer sends the token nowhere', async () => {
+  for (const health of ['other', 'noid', 'down'] as const) {
+    const s = fake({ bound: '100.100.0.7', health })
+    const e = await mint(opts(), s.deps(() => '')).catch((x) => x)
+    assert.ok(e instanceof Fail, health)
+    assert.deepEqual(s.calls, [], `${health}: nothing was sent`)
+    assert.deepEqual(s.asked, [], `${health}: and nobody was asked to confirm a wrong server`)
+    for (const h of s.health) assert.equal(h.auth, undefined, 'the health probe carries no token')
+    if (health === 'other') assert.ok(e.message.includes(dataRootId('/somewhere/else')) && e.message.includes(dataRootId('/data/x')) && e.message.includes('/data/x'), e.message) // names both
+    assert.ok(!e.message.includes(TOKEN))
+  }
+  // the matching server proceeds, and the probe went to loopback on the chosen port
+  const ok = fake({ bound: '100.100.0.7' })
+  await mint(opts({ port: 4100 }), ok.deps(() => ''))
+  assert.deepEqual(ok.health.map((h) => h.url), ['http://127.0.0.1:4100/health'])
+  assert.equal(ok.calls.length, 2)
 })
