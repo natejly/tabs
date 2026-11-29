@@ -29,6 +29,8 @@ export interface Candidate {
   kind: Kind
   source: Signal['source']
   title: string
+  /** The raw subject, event or task name (other people's words); `title` is the old card headline. Absent on records from before check-ins were messages. */
+  subject?: string
   why: string
   next: string
   at: number
@@ -106,8 +108,8 @@ function mailOne(s: Signal, now: number, tz: string): Candidate | undefined {
   const who = s.from || 'Someone'
   const base = { key: s.key, source: s.source, at: s.at, ...(deadline != null ? { deadline } : {}), ...(s.link ? { link: s.link } : {}), ...(s.threadId ? { threadId: s.threadId } : {}), ...(s.account ? { account: s.account } : {}) }
   return asks
-    ? { ...base, kind: 'waiting', title: `${who} is waiting on you: ${s.title}`, waitingOn: who, why: `${who} asked and the thread is unanswered`, next: 'Reply, or ask the Bot for a draft' }
-    : { ...base, kind: 'deadline', title: s.title, why: 'The message names a cutoff', next: 'Act before it passes' }
+    ? { ...base, kind: 'waiting', title: `${who} is waiting on you: ${s.title}`, subject: s.title, waitingOn: who, why: `${who} asked and the thread is unanswered`, next: 'Reply, or ask the Bot for a draft' }
+    : { ...base, kind: 'deadline', title: s.title, subject: s.title, why: 'The message names a cutoff', next: 'Act before it passes' }
 }
 
 function unconfirmed(evs: Signal[], mail: Signal[], now: number): Candidate[] {
@@ -115,12 +117,12 @@ function unconfirmed(evs: Signal[], mail: Signal[], now: number): Candidate[] {
   return evs.filter((e) => !e.declined && e.start != null && soon(e.start, now, 7) && BOOKING.test(e.title)).filter((e) => {
     const w = words(e.title).filter((x) => !BOOKING.test(x))
     return !confirms.some((m) => w.some((x) => `${m.title} ${m.text}`.toLowerCase().includes(x)))
-  }).map((e) => ({ key: `confirm:${e.key}`, kind: 'confirm', source: 'calendar', title: `No confirmation found for ${e.title}`, why: 'It is on the calendar but no confirmation email turned up', next: 'Check the booking', at: e.at, deadline: e.start!, ...(e.link ? { link: e.link } : {}) }))
+  }).map((e) => ({ key: `confirm:${e.key}`, kind: 'confirm', source: 'calendar', title: `No confirmation found for ${e.title}`, subject: e.title, why: 'It is on the calendar but no confirmation email turned up', next: 'Check the booking', at: e.at, deadline: e.start!, ...(e.link ? { link: e.link } : {}) }))
 }
 
 function task(s: Signal, now: number): Candidate | undefined {
   if (!soon(s.due, now, 3)) return undefined
-  return { key: s.key, kind: 'deadline', source: 'gtasks', title: s.title, why: 'A task is due', next: 'Finish it or move the date', at: s.at, deadline: s.due!, ...(s.link ? { link: s.link } : {}) }
+  return { key: s.key, kind: 'deadline', source: 'gtasks', title: s.title, subject: s.title, why: 'A task is due', next: 'Finish it or move the date', at: s.at, deadline: s.due!, ...(s.link ? { link: s.link } : {}) }
 }
 
 /**
