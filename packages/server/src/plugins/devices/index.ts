@@ -123,8 +123,10 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const done = p.check(b.code)
     if (done === 'expired') return c.json({ error: 'That code expired. Show a new code on your Mac.', reason: 'expired' }, 400)
     if (done !== 'ok') return c.json({ error: 'That code is wrong or was already used. Show a new code on your Mac.', reason: 'wrong' }, 400)
+    // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing && !existing.revokedAt && Date.now() <= expiryOf(existing)))) return c.json({ error: 'That computer is already paired.' }, 409)
+    const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
+    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing ? !replaceable : ctx.bridge.known(b.machineId)))) return c.json({ error: 'That computer is already paired.' }, 409)
     const { grant, secrets, label: named } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
@@ -132,7 +134,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const now = Date.now()
     const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
     rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}) })
-    // Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
+    // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
+    if (b.machineId) ctx.bridge.revokeCredential(deviceId)
     const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
     if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
     ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted }) // never the token or code
