@@ -1,15 +1,14 @@
 import { log } from '../../log.js';
 import { z } from 'zod'
-import type { InboxAction, InboxItem, Routine, Task } from '@boathouse/protocol'
+import type { Routine, Task } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { clean } from '../../inbox.js'
 import { routineIntent } from '../../gateapi.js'
 import { promiseOf, followUp } from './decide.js'
 import type { PluginManifest, TurnDone } from '../types.js'
-import { errMsg, HttpError, uid } from '../../util.js'
+import { errMsg } from '../../util.js'
 import { greet } from './greet.js'
-import { transition, type Act } from './state.js'
-import { getConfig, HOURS, nudges, dropConflicts, dropRepeatOffers, recordOwnerMessage, rowOf, runSweep, setConfig, sweepDue } from './sweep.js'
+import { openBlock, settleTool } from './checkin.js'
+import { cardsToMessage, getConfig, HOURS, dropConflicts, dropRepeatOffers, recordOwnerMessage, runSweep, setConfig, sweepDue } from './sweep.js'
 
 export interface Watch {
   id: string
@@ -117,33 +116,7 @@ function onTurn(ctx: Ctx, e: TurnDone): void {
   } catch { /* duplicate or at the open limit: do not stack another */ }
 }
 
-const HOUR = 3_600_000
 const cfgSchema = z.object({ enabled: z.boolean(), everyHours: z.number().refine((n) => HOURS.includes(n), 'Pick 1, 2, 3, 4, 6 or 12'), idleCheckin: z.boolean() })
-
-/** The owner's tap on a nudge. Reminders and draft requests are the only effects, and only from here; nothing is ever sent. */
-async function act(ctx: Ctx, item: InboxItem, action: InboxAction): Promise<void> {
-  const rec = nudges(ctx).get(item.id)
-  if (!rec) throw new HttpError(404, 'That check-in is gone')
-  const now = Date.now()
-  const done = (a: Act) => { nudges(ctx).put(transition(rec, a, now)); ctx.inbox.retract(item.id) }
-  switch (action.id) {
-    case 'remind': {
-      const at = rec.deadline != null && rec.deadline - 2 * HOUR > now + 60_000 ? rec.deadline - 2 * HOUR : now + (rec.deadline != null ? 15 * 60_000 : 3 * HOUR)
-      ctx.scheduler.create(rec.agentId, { name: `Remind: ${clean(rec.title, 60)}`, prompt: 'Remind the owner.', reminder: `Reminder: ${clean(rec.title, 120)}`, reminderUntrusted: true, trigger: { kind: 'once', at } })
-      return done('done')
-    }
-    case 'draft': {
-      if (!rec.threadId) throw new HttpError(400, 'Only email can be drafted')
-      const from = clean(rec.waitingOn ?? 'the sender', 60)
-      await ctx.loop.sendPrompt({ agentId: rec.agentId, messageId: uid(), queue: true, text: `Draft a reply to the Gmail thread ${rec.threadId}${rec.account ? ` (account ${rec.account})` : ''}, from ${from}. Read it, save your reply as a Gmail draft, and do not send it. Then tell me what the draft says.` })
-      return done('done')
-    }
-    case 'done': return done('done')
-    case 'dismiss': return done('dismiss')
-    case 'mute': return done('mute')
-    default: throw new HttpError(400, 'Not an action of this check-in')
-  }
-}
 
 const proactive: PluginManifest = {
   id: 'proactive',
@@ -151,18 +124,20 @@ const proactive: PluginManifest = {
   name: 'Proactive',
   icon: 'bell',
   version: '1.0.0',
-  description: 'Watches jobs and routines and surfaces what needs you',
-  tools: [],
-  hot: [],
+  description: 'Watches jobs and routines, and messages you when something in your mail, calendar or tasks needs you',
+  tools: [settleTool],
+  hot: ['checkin_settle'], // shown only while a check-in is open (ToolDef.when)
   outbound: [],
   hidden: true,
+  alwaysOn: true, // the settle tool and the open-check-ins block reach the main Bot whatever its plugin list
+  ambient: true,
+  contextOrder: 100, // volatile: after the stable blocks
+  context: (ctx, agent) => openBlock(ctx, agent),
   suggestable: false,
   defaultEnabled: false,
   collections: ['watches', 'nudges', 'proactive_config'],
-  inbox: {
-    act,
-    reconcile: (ctx) => nudges(ctx).list().filter((n) => n.status === 'open').map((n) => rowOf(ctx, n)),
-  },
+  // Check-ins are chat messages now: this closes any card left from before (the Inbox retracts what a plugin does not return).
+  inbox: { reconcile: () => [] },
   routes: (app, ctx) => {
     app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
     app.put('/api/proactive/config', async (c) => {
@@ -176,7 +151,7 @@ const proactive: PluginManifest = {
   // A new Bot says hi in its own chat; fire and forget (the hook is not awaited by the request).
   onAgentCreate: (ctx, a) => greet(ctx, a),
   onOnboardingComplete: (ctx) => { const main = ctx.agents.list().find((a) => a.isMain); return main ? greet(ctx, main, true) : undefined },
-  migrate: dropRepeatOffers,
+  migrate: (ctx) => { dropRepeatOffers(ctx); cardsToMessage(ctx) },
   start(ctx) {
     dropConflicts(ctx)
     for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)

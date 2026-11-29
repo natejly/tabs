@@ -9,8 +9,11 @@ const openSettings = async (page: import('@playwright/test').Page) => {
 test('Settings shows Proactive check-ins and Check every; Run a check now is Dev mode', async ({ page, env }) => {
   await openSettings(page)
   const sw = page.getByRole('switch', { name: 'Check-ins' })
-  await expect(sw).toBeChecked()
+  await expect(sw).not.toBeChecked() // off until the owner turns it on
   const every = page.getByRole('combobox', { name: 'Check every' })
+  await expect(every).toBeDisabled()
+  await Promise.all([page.waitForResponse((r) => r.url().includes('/api/proactive/config') && r.request().method() === 'PUT' && r.ok()), sw.click()])
+  await expect(sw).toBeChecked()
   await expect(every).toHaveValue('3')
   await expect(every.locator('option')).toHaveText(['1 hour', '2 hours', '3 hours', '4 hours', '6 hours', '12 hours'])
   await Promise.all([page.waitForResponse((r) => r.url().includes('/api/proactive/config') && r.request().method() === 'PUT' && r.ok()), every.selectOption('6')]) // the control shows 6 at once; reload only after the server has it

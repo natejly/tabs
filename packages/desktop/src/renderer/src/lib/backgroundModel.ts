@@ -5,7 +5,7 @@ export function backgroundGroups<O extends { id: string }>(groups: readonly { la
   return groups.map((g) => ({ ...g, options: [...g.options] })).filter((g) => g.options.length)
 }
 
-/** What the inline fix shows: nothing yet, a hint to add a key, or the select. */
+/** What the inline fix shows: nothing yet, a hint to connect a model, or the select. */
 export const fixMode = (info: BackgroundModelInfo | null): 'loading' | 'no-key' | 'pick' => (!info ? 'loading' : info.options.length ? 'pick' : 'no-key')
 
 /** The preselected model: the server's cheapest pick when it is still offered, else the first option. */

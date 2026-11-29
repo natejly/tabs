@@ -31,7 +31,7 @@ function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsPro
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
   if (state === 'sent') return <>Sent again</>
-  return <>Not delivered · <button type="button" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>Send again</button></>
+  return <>Not delivered · <Button size="sm" variant="ghost" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>Send again</Button></>
 }
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
