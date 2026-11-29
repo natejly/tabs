@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { inputToCdp, type BrowserClientMsg, type BrowserServerMsg } from '@boathouse/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
@@ -195,7 +196,7 @@ export function viewUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
       const feed = feedFor(ctx, id)
       if (feed.viewers.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
         const took = new Set<string | true>() // every tab this socket holds
         feed.add(ws)
@@ -215,7 +216,7 @@ export function viewUpgrades(ctx: Ctx) {
           // A take-over belongs to this tab, not to every viewing tab.
           feed.remove(ws, took)
         })
-      })
+      }))
     },
   }]
 }

@@ -6,6 +6,7 @@ import { serve } from '@hono/node-server'
 import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
+import { actAs, currentVia } from '../../actor.js'
 import { Pairing } from './pairing.js'
 
 const TS = { 'tailscale-user-login': 'me@x.com' } // makes a loopback test request look like a tailnet peer (not loopback)
@@ -225,13 +226,13 @@ test('grants: audit records minting, owner pairing and secrets, and acts through
     assert.equal((await r.call('/api/devices/m-other/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 404) // exists-check; audit below uses a real one
     r.ctx.bridge.hello('m-real', { label: 'real', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
     assert.equal((await r.call('/api/devices/m-real/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 200)
-    assert.equal(rows('machine_secrets')[0]!.data.via, 'm-aud')
+    assert.equal(rows('machine_secrets')[0]!.data.viaDevice, 'm-aud')
     assert.equal((await r.call('/api/devices/m-real/secrets', r.owner, { method: 'PUT', body: JSON.stringify({ on: false }) })).status, 200)
-    assert.equal(rows('machine_secrets')[0]!.data.via, undefined)
+    assert.equal(rows('machine_secrets')[0]!.data.viaDevice, undefined)
     // revoking through the device names it both ways
     assert.equal((await r.call('/api/devices/m-aud', a.h, { method: 'DELETE' })).status, 200)
     const rev = rows('device_revoked')[0]!.data
-    assert.deepEqual([rev.by, rev.via], ['m-aud', 'm-aud'])
+    assert.deepEqual([rev.by, rev.viaDevice], ['m-aud', 'm-aud'])
     // neither the token nor the code is in the log
     const dump = JSON.stringify(r.ctx.db.prepare('SELECT data FROM audit').all())
     assert.ok(!dump.includes(a.deviceToken))
@@ -388,5 +389,38 @@ test('C: re-pairing an expired machine resets its secrets flag to what the new c
       assert.equal(r.ctx.bridge.secretsOn(id), false, id)
       assert.equal(r.ctx.store<any>('devices').get(id), undefined, id)
     }
+  } finally { r.close() }
+})
+
+test('G: the device stamp is its own key, so callers that pass their own `via` still get it; concurrent requests never see each other\'s actor', async () => {
+  const r = await rig()
+  try {
+    const A = { kind: 'owner', via: 'dev-a' } as const, B = { kind: 'owner', via: 'dev-b' } as const
+    // a caller's own `via` (a label like 'tab' or 'draft') neither suppresses nor spoofs the stamp
+    actAs(A, () => r.ctx.audit.log('t_own_via', undefined, { via: 'tab', viaDevice: 'forged' }))
+    const row = r.ctx.audit.list({ kinds: ['t_own_via'] })[0]!.data
+    assert.deepEqual([row.via, row.viaDevice], ['tab', 'dev-a'])
+    // concurrent scopes: each sees only its own, and a plain owner sees none
+    const seen = await Promise.all([A, B, { kind: 'owner' } as const, A].map((p, i) => actAs(p, async () => { await new Promise((x) => setTimeout(x, 20 - i * 5)); const v = currentVia(); await new Promise((x) => setImmediate(x)); return [v, currentVia()] })))
+    assert.deepEqual(seen, [['dev-a', 'dev-a'], ['dev-b', 'dev-b'], [undefined, undefined], ['dev-a', 'dev-a']])
+    assert.equal(currentVia(), undefined) // nothing leaks out of the scope
+
+    // over HTTP: two owner-grant devices hit the same route at once; each audit row names its own device
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a'), b = await r.pairAs({ grant: 'owner' }, 'm-b')
+    for (const id of ['m-1', 'm-2']) r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
+    const put = (h: Record<string, string>, id: string) => r.call(`/api/devices/${id}/secrets`, h, { method: 'PUT', body: JSON.stringify({ on: true }) })
+    const done = await Promise.all([put(a.h, 'm-1'), put(b.h, 'm-2'), put(a.h, 'm-1'), put(b.h, 'm-2')])
+    assert.deepEqual(done.map((x) => x.status), [200, 200, 200, 200])
+    const by = Object.fromEntries(r.ctx.audit.list({ kinds: ['machine_secrets'] }).filter((e) => e.data.machineId === 'm-1' || e.data.machineId === 'm-2').map((e) => [e.id, [e.data.machineId, e.data.viaDevice]]))
+    for (const [m, v] of Object.values(by)) assert.equal(v, m === 'm-1' ? 'm-a' : 'm-b')
+    assert.equal(Object.keys(by).length, 4)
+
+    // a routine armed during a request does not carry the request's device into later firings
+    const bot = r.ctx.agents.ensureMain()
+    const firedUnder: (string | undefined)[] = []
+    r.ctx.triggers.fireRoutine = async () => { firedUnder.push(currentVia()) }
+    actAs(A, () => r.ctx.scheduler.create(bot.id, { name: 'later', prompt: 'p', trigger: { kind: 'once', at: Date.now() + 150 } }))
+    await new Promise((x) => setTimeout(x, 500))
+    assert.deepEqual(firedUnder, [undefined])
   } finally { r.close() }
 })

@@ -34,7 +34,7 @@ export class Audit {
 
   /** Record one event. Never throws: auditing must not break the action being audited. */
   log(kind: string, agentId: string | undefined, data: Record<string, unknown> = {}): AuditEvent {
-    const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(currentVia() && data.via === undefined ? { ...data, via: currentVia() } : data) as Record<string, unknown> }
+    const ev: AuditEvent = { id: uid(), ts: Date.now(), kind, ...(agentId ? { agentId } : {}), data: scrub(currentVia() ? { ...data, viaDevice: currentVia() } : data) as Record<string, unknown> } // `viaDevice` is reserved: callers' own `via` labels ('tab', 'inbox') neither suppress nor spoof it
     try {
       this.db.prepare('INSERT INTO audit(id,ts,kind,agent_id,data) VALUES(?,?,?,?,?)').run(ev.id, ev.ts, kind, agentId ?? null, JSON.stringify(ev.data))
       if (this.file) fs.appendFileSync(this.file, `${JSON.stringify(ev)}\n`)
