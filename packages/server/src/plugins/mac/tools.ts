@@ -1,4 +1,5 @@
 import { presentShell } from '../computer/present.js'
+import { fallbackPresentation } from '../../present.js'
 import { FETCHES_OUTSIDE, clobbersFiles, isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
 import { PLACEHOLDER } from '../vault/resolve.js'
@@ -29,6 +30,15 @@ const undoWrite: NonNullable<ToolDef['undo']> = (i, output) => {
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 
 const mid = (i: Record<string, unknown>) => ({ machineId: typeof i.deviceId === 'string' ? i.deviceId : undefined })
+
+/** Where a call runs, for card wording: `prepare` put the machine's label in `device`. */
+const where = (i: Record<string, unknown>): string => (typeof i.device === 'string' && i.device ? i.device.replace(/ \(agent box .* is offline\)$/, '') : 'this computer')
+
+/** Card for a host tool: "<verb> on <machine>?" plus the raw fields (the machine is in the title, not a field). */
+const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> => async (_ctx, i) => {
+  const { device: _d, deviceId: _id, ...rest } = i
+  return fallbackPresentation(tool, rest, `${verb} on ${where(i)}?`)
+}
 
 /** Picks the machine this call runs on (the Bot's agent box) before the owner approves; `device`/`deviceId` are set by the server, never the model. */
 const prepare: NonNullable<ToolDef['prepare']> = async (input, c) => {
@@ -67,7 +77,7 @@ export const hostTools: ToolDef[] = [
     vault: {},
     summary: (i) => `$ ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
-    present: presentShell('Run a command on your Mac?'),
+    present: (c, i, o) => presentShell(`Run a command on ${where(i)}?`)(c, i, o),
     destructive: (i) => isDestructive(String(i.command ?? '')),
     askFirstDestructive: (i) => clobbersFiles(String(i.command ?? '')),
     async run(i, c) {
@@ -88,6 +98,7 @@ export const hostTools: ToolDef[] = [
     required: ['path'],
     surface: 'host_read',
     prepare,
+    present: hostCard('host_read_file', 'Read a file'),
     summary: (i) => `Read ${i.path}`,
     detail: raw,
     async run(i, c) {
@@ -106,6 +117,7 @@ export const hostTools: ToolDef[] = [
     required: ['path'],
     surface: 'host_read',
     prepare,
+    present: hostCard('host_read_pdf', 'Read a PDF'),
     summary: (i) => `Read PDF ${i.path}`,
     detail: raw,
     async run(i, c) {
@@ -154,6 +166,7 @@ export const hostTools: ToolDef[] = [
     required: ['path'],
     surface: 'host_read',
     prepare,
+    present: hostCard('host_list_directory', 'List a folder'),
     summary: (i) => `List ${i.path}`,
     detail: raw,
     async run(i, c) {
@@ -168,6 +181,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_write',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_write_file', 'Write a file'),
     summary: (i) => `Write ${i.path}`,
     detail: raw,
     // Same contract as routine_delete: the inverse is a tool the owner's Undo click or the model can run. The loop offers the button only
@@ -188,6 +202,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_write',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_edit_file', 'Edit a file'),
     summary: (i) => `Edit ${i.path}`,
     detail: raw,
     undo: undoWrite,
@@ -209,7 +224,8 @@ export const hostTools: ToolDef[] = [
     surface: 'host_write',
     gateWhenTainted: true,
     prepare,
-    summary: () => 'Undo a file write on your computer',
+    present: hostCard('host_undo_write', 'Undo a file write'),
+    summary: () => 'Undo a file write',
     detail: raw,
     async run(i, c) {
       const e = exec(c)
@@ -225,6 +241,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_shell',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_session_start', 'Start a terminal session'),
     summary: (i) => `Start terminal session ${i.name}: ${String(i.command).split('\n')[0].slice(0, 200)}`,
     detail: raw,
     async run(i, c) {
@@ -256,6 +273,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_shell',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_session_send', 'Type into a terminal session'),
     summary: (i) => `Send to terminal session ${i.name}`,
     detail: raw,
     async run(i, c) {
@@ -271,6 +289,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_read',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_session_read', 'Read a terminal session'),
     summary: (i) => `Read terminal session ${i.name}`,
     detail: raw,
     async run(i, c) {
@@ -286,6 +305,7 @@ export const hostTools: ToolDef[] = [
     surface: 'host_shell',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
     prepare,
+    present: hostCard('host_session_stop', 'Stop a terminal session'),
     summary: (i) => `Stop terminal session ${i.name}`,
     detail: raw,
     async run(i, c) {
@@ -299,7 +319,7 @@ export const hostTools: ToolDef[] = [
 
 /** Single-quote a value for a POSIX shell. */
 export const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
-const TMUX_CHECK = "command -v tmux >/dev/null || { echo 'tmux is not installed on the owner Mac (brew install tmux)'; exit 127; }; "
+const TMUX_CHECK = "command -v tmux >/dev/null || { echo 'tmux is not installed on this computer (install it with brew or apt)'; exit 127; }; "
 /** Validated bare tmux session name (safe chars only); the bh- prefix keeps the Bot away from the owner's own sessions. */
 export function sessionTarget(name: unknown): string {
   if (typeof name !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(name)) throw new Error('"name" must be 1-64 characters of letters, digits, _ or -')

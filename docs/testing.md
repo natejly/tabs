@@ -14,7 +14,7 @@ Do not run `pnpm e2e` or `pnpm test:full` on a PR.
 
 ## Smoke test (before merges)
 
-`pnpm smoke` builds the desktop app and runs `packages/desktop/e2e/smoke.spec.ts` (Playwright project `smoke`, 1600x1000, dark): three short tests against a throwaway server with the scripted fake model and mocked voice.
+`pnpm smoke` builds the desktop app and runs `packages/desktop/e2e/smoke.spec.ts` (Playwright project `smoke`, 1600x1000, dark): three short tests against a throwaway server with the scripted fake model.
 
 - chat: send to a Bot, the reply streams in and both survive a reload;
 - files: open, edit and save a Library file, then check the text through the server API;
