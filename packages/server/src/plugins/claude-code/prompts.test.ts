@@ -434,6 +434,24 @@ t('Bot Skip permissions: force push, hard reset, sends and payments still ask; d
   assert.equal((await x.ask('Bash', { command: 'rm -rf ~' })).behavior, 'deny')
 })
 
+t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME gets no card; a body that could run, or a real send around it, still asks', async (x) => {
+  skipOn(x)
+  const py = (body: string, after = ''): string => `cd /tmp/x && python3 - <<'EOF'\n${body}\nEOF${after ? `\n${after}` : ''}`
+  for (const [tool, input] of [
+    ['Bash', { command: py('s=s.replace("Codex CODEX_HOME","x")', 'npx tsc --noEmit') }],
+    ['Bash', { command: py('# osascript\ns=s.replace(" | \'read-messages\' | \'send-message\'","")', 'git diff --stat | tail -2') }],
+    ['Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'process.env.CODEX_HOME' }],
+  ] as const) assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', JSON.stringify(input).slice(0, 80))
+  assert.equal(x.rec.waiting, undefined)
+  await asks(x, `bash <<'EOF'\ngh pr create --title x\nEOF`)
+  await asks(x, `cat <<'EOF' | sh\nmail -s hi a@b.co\nEOF`)
+  await asks(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`)
+  await asks(x, py('print(1)', 'gh pr create --title x'))
+  await asks(x, py('print(1)', 'git push --force origin f'))
+  await asks(x, 'cat ~/.boathouse/server.json')
+  await asks(x, '', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' })
+})
+
 t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode does not beat it; an imported session still asks', async (x) => {
   skipOn(x)
   for (const [tool, input] of [['mcp__serena__execute_shell_command', { command: 'ls' }], ['mcp__vercel__deploy', {}]] as const) assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', tool)

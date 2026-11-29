@@ -2,7 +2,7 @@ import { MIN_ROUTINE_INTERVAL_MIN, type DangerId, type Persistence } from '@boat
 import type { DB } from './db.js'
 import { kvGet, kvSet } from './db.js'
 import type { Ctx } from './ctx.js'
-import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, unwrap, wordsAfter } from './destructive.js'
+import { apiMergeWrite, azInvokeWrite, gitForceOrReset, graphqlFromFile, parse, stripInertHeredocs, unwrap, wordsAfter } from './destructive.js'
 
 export const GAP_MS = 30 * 60 * 1000
 export const CHECKIN_MS = 20 * 60 * 1000
@@ -261,9 +261,9 @@ export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.s
 const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
 /** camelCase and hyphens to snake, so gmailSend / send-message hit the token regexes (\b treats _ as a word char). */
 const snake = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1_$2').replace(/-/g, '_')
-/** What a call's text is scanned as: the command, plus what a host_session_* tool types into a terminal. */
+/** What a call's text is scanned as: the command (inert heredoc bodies are data, not commands), plus what a host_session_* tool types into a terminal. */
 const textOf = (name: string, input: Record<string, unknown>): string => {
-  const cmd = cmdOf(input)
+  const cmd = stripInertHeredocs(cmdOf(input))
   return name.startsWith('host_session_') && typeof input.input === 'string' ? `${cmd} ${input.input}` : cmd
 }
 // One send / payment test for dangerHit and skipFloor, so the two cannot disagree. A host_session_* name is a keystroke tool, never a send by name.

@@ -7,7 +7,7 @@ import { HOME_SECRET_DIRS, SECRET, secretDest, secretRoots, under } from './secr
 import { isLoopback } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { profileEnv } from './profiles.js'
-import { apiReadOnly, isDestructive, parse } from '../../destructive.js'
+import { apiReadOnly, isDestructive, parse, stripInertHeredocs } from '../../destructive.js'
 import { sub2 } from './forge/cli.js'
 import { errMsg } from '../../util.js'
 import { dangerous, inside, real } from './perms.js'
@@ -52,7 +52,7 @@ const OWNER_DATA = /(^|[\s/'"=])server\.json\b|\/\.(boathouse|grokbot-clone)(\/|
 /** The call names the server's data root or its owner token (server.json): a vault floor under Skip, since the token approves floor cards. */
 export const touchesOwnerData = (ctx: Ctx, input: Record<string, unknown>, home?: string, cwd?: string): boolean => {
   if (namesProfileVar(input)) return true // $CODEX_HOME / $CLAUDE_CONFIG_DIR: the account folder, even when it is not spelled out
-  const t = `${s(input.command)} ${s(input.file_path)} ${s(input.path)}`
+  const t = `${stripInertHeredocs(s(input.command))} ${s(input.file_path)} ${s(input.path)}`
   // A session with a private HOME (Cursor): that folder holds its hook config and startup files, so naming it, `~` or $HOME is owner data too.
   if (OWNER_DATA.test(t) || (!!ctx.cfg.dataRoot && t.includes(ctx.cfg.dataRoot)) || (!!home && (t.includes(home) || /(^|[\s='"])(~|\$HOME|\$\{HOME\})(\/|\s|$|['"])/.test(t)))) return true
   // Not only the words: any argument that RESOLVES under the data root (`../../settings.json` from a folder nearby, a link, a glob) is owner data too.
@@ -842,8 +842,13 @@ export function withProfileVars(ctx: Ctx, rec: Pick<Rec, 'profile' | 'engine'>, 
   for (const [k, v] of Object.entries(input)) if (typeof v === 'string' && v.includes('$')) out[k] = v.replace(VAR_USE, (m, a, b) => vals[a ?? b] ?? m)
   return out
 }
-/** The call names one of those variables (so the session's account folder), by name. */
-export const namesProfileVar = (input: Record<string, unknown>): boolean => Object.values(input).some((v) => typeof v === 'string' && new RegExp(`\\b(${PROFILE_VARS.join('|')})\\b`).test(v)) // the name anywhere, `$` or not: ${CODEX_HOME%/}, ${!v}, $(printenv CODEX_HOME)
+const FILE_TEXT = new Set(['content', 'new_string', 'old_string', 'new_source']) // what Write, Edit and NotebookEdit put in a file: text, not a reference to the folder
+/** The call names one of those variables (so the session's account folder), by name; an inert heredoc body and a file tool's file text are not the command. */
+export const namesProfileVar = (input: Record<string, unknown>): boolean => {
+  const fileTool = typeof input.command !== 'string' && (typeof input.file_path === 'string' || typeof input.notebook_path === 'string')
+  const re = new RegExp(`\\b(${PROFILE_VARS.join('|')})\\b`)
+  return Object.entries(input).some(([k, v]) => typeof v === 'string' && !(fileTool && FILE_TEXT.has(k)) && re.test(k === 'command' ? stripInertHeredocs(v) : v)) // the name anywhere, `$` or not: ${CODEX_HOME%/}, ${!v}, $(printenv CODEX_HOME)
+}
 export const policyInput = (ctx: Ctx, rec: Rec, toolName: string, toolInput: Record<string, unknown>): PolicyInput => ({ toolName, toolInput: withProfileVars(ctx, rec, toolInput), cwd: rec.cwd, repoRoot: repoOf(ctx, rec.repoId)?.path, branch: rec.branch, ...(ctx.cfg.dataRoot ? { dataRoot: ctx.cfg.dataRoot } : {}), ...(rec.privateHome ? { home: rec.privateHome } : {}) })
 const ANSWERED = new Set(['AskUserQuestion', 'ExitPlanMode']) // only PreToolUse can answer these
 
