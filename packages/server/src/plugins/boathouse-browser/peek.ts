@@ -99,7 +99,7 @@ export function peekUpgrades(ctx: Ctx) {
       const p = peekFor(ctx, id)
       if (p.socks.size >= MAX_PEEKS) return refuse(429, 'Too Many Requests')
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         p.add(ws)
         ws.on('error', () => {})
         ws.on('message', () => {}) // read-only: nothing a watcher sends is acted on

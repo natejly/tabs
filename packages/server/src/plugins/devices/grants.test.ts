@@ -7,6 +7,9 @@ import { ensureToken } from '../../config.js'
 import { createApp } from '../../http.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { actAs, currentVia } from '../../actor.js'
+import { WebSocket } from 'ws'
+import { termRegister } from '../claude-code/term.js'
+import { upgradeListener } from '../../upgrade.js'
 import { Pairing } from './pairing.js'
 
 const TS = { 'tailscale-user-login': 'me@x.com' } // makes a loopback test request look like a tailnet peer (not loopback)
@@ -36,7 +39,7 @@ async function rig() {
   /** The same app with a chosen socket address, for peers a loopback test server cannot be (a LAN host, a tailnet peer). */
   const fromPeer = (addr: string, path: string, init: { headers?: Record<string, string>; body?: unknown } = {}) =>
     app.fetch(new Request('http://x' + path, { method: 'POST', headers: { 'content-type': 'application/json', ...init.headers }, body: JSON.stringify(init.body) }), { incoming: { socket: { remoteAddress: addr } } })
-  return { ctx, base, owner, mint, redeem, pairAs, call, fromPeer, close }
+  return { ctx, base, owner, mint, redeem, pairAs, call, fromPeer, close, server }
 }
 
 // An owner-only route (ownerOnly middleware) and an ownerOrPhone route (404 past the guard, 403 at it).
@@ -423,4 +426,26 @@ test('G: the device stamp is its own key, so callers that pass their own `via` s
     await new Promise((x) => setTimeout(x, 500))
     assert.deepEqual(firedUnder, [undefined])
   } finally { r.close() }
+})
+
+test('H: an open owner terminal socket closes when the device token expires, not only on revoke', async () => {
+  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '80'
+  const r = await rig()
+  let ws: WebSocket | undefined
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a')
+    termRegister(r.ctx, { id: 't-exp', agentId: 'a1', cli: 'Claude Code', title: 'x', startedAt: 1, live: () => true })
+    // the rig's server has no upgrade listener of its own
+    const srv = r.server as Server
+    srv.on('upgrade', upgradeListener(r.ctx))
+    const port = Number(new URL(r.base).port)
+    ws = new WebSocket(`ws://127.0.0.1:${port}/api/coding/terminals/t-exp/ws`, [`bearer.${a.deviceToken}`])
+    await new Promise((res, rej) => { ws!.once('open', res); ws!.once('error', rej) })
+    const closed = new Promise<number>((res) => ws!.once('close', (code) => res(code)))
+    const early = await Promise.race([closed, new Promise((x) => setTimeout(() => x('open'), 400))])
+    assert.equal(early, 'open') // a valid token keeps it open across several rechecks
+    r.ctx.store<any>('devices').put({ ...r.ctx.store<any>('devices').get('m-a'), expiresAt: Date.now() - 1 })
+    const code = await Promise.race([closed, new Promise((x) => setTimeout(() => x('still open'), 2000))])
+    assert.equal(code, 4401)
+  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; ws?.terminate(); r.close() }
 })

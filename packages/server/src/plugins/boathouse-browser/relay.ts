@@ -148,7 +148,7 @@ export function relayUpgrades(ctx: Ctx) {
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         relayOf(ctx).attach(ws)
         let alive = true
         ws.on('pong', () => { alive = true })
