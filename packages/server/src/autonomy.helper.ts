@@ -25,10 +25,11 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
   // Auto's classifier is one review on the Background model: with `key` the fake answers (and counts), without it the key is gone so the check is unavailable.
   const prevFetch = globalThis.fetch, prevKey = process.env.OPENAI_API_KEY
   let classified = 0
+  const sent: string[] = [] // what each Auto check was shown
   if (o.key) {
     process.env.OPENAI_API_KEY = 'sk-test-auto'
     const v = o.autoVerdict ?? 'allow'
-    claude.reviewer = (r) => (r.source === 'auto-mode' ? (classified++, { verdict: v, reason: 'read_only', confidence: 0.97 }) : {})
+    claude.reviewer = (r) => (r.source === 'auto-mode' ? (classified++, sent.push(r.user), { verdict: v, reason: 'read_only', confidence: 0.97 }) : {})
   } else delete process.env.OPENAI_API_KEY
   clearAutoCache()
   try {
@@ -52,9 +53,10 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
     const call = ctx.tx.page(main.id).map((e) => e.body).find((b) => b.kind === 'tool_call' && b.name === name)
     // `go`: the call ran or failed inside the tool (host_* waits on a Mac that never answers in tests), i.e. nothing stopped it.
     const go = !!call && call.kind === 'tool_call' && (call.status === 'done' || call.status === 'error' || call.status === 'running')
+    const entries = ctx.tx.page(main.id).map((e) => e.body), audit = ctx.audit.list({ agentId: main.id, limit: 200 })
     ctx.loop.interrupt(main.id) // a host_* call waits on a Mac that never answers: stop the run before cleanup closes the db under it
     await Promise.race([idle, new Promise((r) => setTimeout(r, 1500))])
-    return { ran, go, pending: pending.length, classified, notices: cards().filter((c) => /Auto check couldn't run/.test((c.body as { note?: string }).note ?? '')).length, inbox: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
+    return { ran, go, pending: pending.length, classified, sent, entries, audit, notices: cards().filter((c) => /Auto check couldn't run/.test((c.body as { note?: string }).note ?? '')).length, inbox: ctx.inbox.list().filter((i) => i.id.startsWith('classifier_unavailable:')).length }
   } finally { await new Promise((r) => setTimeout(r, 200)); globalThis.fetch = prevFetch; if (prevKey === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = prevKey; cleanup() }
 }
 export const plug = (tools: Record<string, unknown>[], untrusted: string[] = [], outbound: string[] = []) => ({ id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: tools.map((t) => t.name), outbound, untrusted, defaultEnabled: true, tools: tools.map((t) => ({ description: 'd', required: [], properties: {}, summary: () => 's', ...t })) }) as never
