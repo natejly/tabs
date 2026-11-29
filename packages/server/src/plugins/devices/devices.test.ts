@@ -170,6 +170,68 @@ test('devices: pairing a machine id that is already paired is a 409 and creates 
   }
 })
 
+test('devices: a machine known only from a hello or a credential gets 409 at redeem, is removable in Settings, then pairs; home stays protected', async () => {
+  const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
+  const token = ensureToken(root)
+  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  await new Promise((r) => server.once('listening', r))
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
+  try {
+    const hello = (id: string, home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+    const pair = async (id: string) => {
+      const { code } = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }
+      return fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Laptop', platform: 'darwin', machineId: id }) })
+    }
+    const list = async () => (await (await fetch(base + '/api/devices', { headers: owner })).json()) as any[]
+    const del = (id: string) => fetch(base + `/api/devices/${id}`, { method: 'DELETE', headers: owner })
+
+    // hello-only machine with a credential, a secrets flag and an agent-box pick
+    ctx.bridge.mintCredential('m-old', 'Old laptop')
+    hello('m-old', false)
+    ctx.bridge.setSecrets('m-old', true)
+    ctx.settings.put({ agentBox: 'm-old' }, 'owner')
+    const refused = await pair('m-old')
+    assert.equal(refused.status, 409)
+    assert.match(((await refused.json()) as { error: string }).error, /Settings › Devices.*pair again/)
+    const row = (await list()).find((d) => d.id === 'm-old')
+    assert.deepEqual([row.revocable, row.kind], [true, 'computer']) // removable now, not stuck
+    assert.equal(ctx.store<any>('devices').get('m-old'), undefined) // the refusal made no device row
+
+    assert.equal((await del('m-old')).status, 200)
+    assert.equal(ctx.bridge.machines.get('m-old'), undefined)
+    assert.equal(ctx.bridge.known('m-old'), false) // credential gone too
+    assert.equal(ctx.bridge.secretsOn('m-old'), false)
+    assert.equal(ctx.settings.get().agentBox, null)
+    assert.equal((await list()).some((d) => d.id === 'm-old'), false)
+    const audited = ctx.audit.list({ kinds: ['device_revoked'] })[0]!.data
+    assert.deepEqual([audited.deviceId, audited.machineOnly], ['m-old', true])
+    assert.equal((await del('m-old')).status, 404) // nothing left to remove
+    assert.equal((await pair('m-old')).status, 200) // and it pairs now
+
+    // a credential-only machine (minted, never said hello) is removable by id too
+    ctx.bridge.mintCredential('m-cred', 'Minted')
+    assert.equal((await pair('m-cred')).status, 409)
+    assert.equal((await del('m-cred')).status, 200)
+    assert.equal((await pair('m-cred')).status, 200)
+
+    // the home row is still not removable, by its machine row or by its credential
+    ctx.bridge.mintCredential('home', 'Mac', true)
+    hello('home', true)
+    assert.equal((await list()).find((d) => d.id === 'home').revocable, false)
+    assert.equal((await del('home')).status, 404)
+    assert.equal((await pair('home')).status, 409)
+    assert.ok(ctx.bridge.machines.get('home'))
+    ctx.bridge.machines.del('home') // credential only now: still home
+    assert.equal((await del('home')).status, 404)
+    assert.equal(ctx.bridge.known('home'), true)
+  } finally {
+    server.close()
+    ;(server as unknown as Server).closeAllConnections()
+    cleanup()
+  }
+})
+
 test('devices: PUT /api/devices/:id/secrets is owner-only, audited, listed, and a revoked then re-paired computer starts off', async () => {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const token = ensureToken(root)
