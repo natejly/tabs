@@ -183,7 +183,7 @@ export function denyPendingHalted(ctx: Ctx): number {
  * list and config rules (never for dangerous calls); the Bot's autonomy (quick check, main model); then the owner's approval card.
  * Every decision is audited as `claude_code_decision`.
  */
-export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** The SDK call that raised this ask. */ toolUseId?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string } } = {}): Promise<Verdict> {
+export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>, signal: AbortSignal, o: { title?: string; displayName?: string; /** The SDK call that raised this ask. */ toolUseId?: string; /** Set when a subagent raised this ask (its name when known). */ sub?: { name?: string }; /** The host's own handler is deciding (browsermcp): the early hand-off to it below does not apply. */ host?: true } = {}): Promise<Verdict> {
   const t = targetFor(ctx, rec)
   if (!t) return { behavior: 'deny', message: 'The Bot that owns this session no longer exists' }
   if (ctx.settings.get().halted) { // F1: Stop all denies everything, questions included, and creates no card
@@ -192,6 +192,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   }
   if (toolName === 'AskUserQuestion') return askQuestions(ctx, rec, t, input, signal)
   if (isOrchRead(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'read-only tool of this session\'s own host'), { behavior: 'allow', updatedInput: input }) // list_engines, task_status: no card, only while this session's own host is up
+  if (!o.host && isOrchWrite(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the host handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: the host decides every write that reaches it, whoever calls it (a shell holding the bearer included)
   if (isBrowserCall(ctx, rec, toolName)) return (audit(ctx, rec, toolName, 'allow', 'rule', 'handed to the browser handler, which asks the owner itself'), { behavior: 'allow', updatedInput: input }) // one card, not two: browsermcp's handler runs the real gate on this call (only while this session's own host is up)
   const perms = config(ctx).permissions
   const plan = toolName === 'ExitPlanMode'

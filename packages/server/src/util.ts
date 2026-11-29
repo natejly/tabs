@@ -46,8 +46,8 @@ export class Capture {
   }
 }
 
-/** `retryStatus` replaces the default retryable set (429/5xx). */
-export interface FetchPolicy { timeoutMs?: number; retries?: number; retry?: boolean; retryStatus?: ReadonlySet<number> }
+/** `retryStatus` replaces the default retryable set (429/5xx). `timeoutError` makes the error a timeout throws (default: a plain Error). */
+export interface FetchPolicy { timeoutMs?: number; retries?: number; retry?: boolean; retryStatus?: ReadonlySet<number>; timeoutError?: (ms: number) => Error }
 const RETRY_STATUS = new Set([429, 500, 502, 503, 504])
 /** The ChatGPT plan path: a 429 is the plan limit, so it surfaces at once for payFor's fallback instead of being retried. */
 export const PLAN_POLICY: FetchPolicy = { retryStatus: new Set([500, 502, 503, 504]) }
@@ -58,10 +58,10 @@ const sleep = (ms: number, signal?: AbortSignal) => new Promise<void>((res) => {
  * The caller's signal wins: an abort is never retried.
  */
 export async function fetchWithPolicy(f: typeof fetch, url: string | URL, init: RequestInit = {}, p: FetchPolicy = {}): Promise<Response> {
-  const { timeoutMs = 30_000, retries = 2, retry = true, retryStatus = RETRY_STATUS } = p
+  const { timeoutMs = 30_000, retries = 2, retry = true, retryStatus = RETRY_STATUS, timeoutError } = p
   for (let n = 0; ; n++) {
     const ac = new AbortController()
-    const timer = setTimeout(() => ac.abort(new Error(`request timed out after ${timeoutMs}ms`)), timeoutMs)
+    const timer = setTimeout(() => ac.abort(timeoutError?.(timeoutMs) ?? new Error(`request timed out after ${timeoutMs}ms`)), timeoutMs)
     const signal = init.signal ? AbortSignal.any([init.signal, ac.signal]) : ac.signal
     const last = !retry || n >= retries
     try {

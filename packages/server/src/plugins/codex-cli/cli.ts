@@ -98,8 +98,9 @@ export function startServer(bin: string, cwd: string, env: Record<string, string
   if (o.tmpdir) e.TMPDIR = o.tmpdir
   if (o.home) e.CODEX_HOME = o.home
   const proc = spawn(bin, [...(o.isolate ? ISOLATE : []), 'app-server', '-c', 'analytics.enabled=false', '-c', 'check_for_update_on_startup=false'], { cwd, env: e, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  proc.on('error', (e) => o.onStderr?.(`Codex: ${e.message}\n`)) // a spawn failure (missing binary or folder, out of file handles) is an `error` event, not a throw: unhandled, it takes the whole server down
   const pid = proc.pid
-  if (!pid) throw new Error('Codex did not start')
+  if (!pid) throw new Error(`Codex could not be started. Check that ${bin} runs and that the folder ${cwd} exists.`)
   const exited = new Promise<number | null>((r) => proc.once('exit', (code) => r(code)))
   const listeners: ((l: string) => void)[] = []
   let buf = ''
