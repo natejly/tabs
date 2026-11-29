@@ -15,7 +15,7 @@ import { gateDecision, isOutbound, runOwnerTool, surfaceOf, targetOf } from './t
 import { clearAutoCache } from './automode.js'
 import type { ToolDef } from './tools/types.js'
 
-export async function runCall(name: string, input: Record<string, unknown>, o: { skip?: boolean; plan?: boolean | 'owner'; auto?: boolean; key?: boolean; autoVerdict?: string; mac?: boolean; pre?: [string, Record<string, unknown>][]; plugins?: never[]; settings?: Record<string, unknown>; allowMac?: boolean } = {}) {
+export async function runCall(name: string, input: Record<string, unknown>, o: { skip?: boolean; plan?: boolean | 'owner'; auto?: boolean; key?: boolean; autoVerdict?: string; mac?: boolean; pre?: [string, Record<string, unknown>][]; plugins?: never[]; settings?: Record<string, unknown>; allowMac?: boolean; initiator?: 'routine' | 'agent' | 'task' } = {}) {
   const script: ReturnType<typeof toolUse>[][] = []
   if (o.plan) script.push([toolUse('p', 'todo_write', { todos: [{ content: 'step one', status: 'in_progress' }] })])
   for (const [i, [pn, pi]] of (o.pre ?? []).entries()) script.push([toolUse('pre' + i, pn, pi)])
@@ -40,7 +40,7 @@ export async function runCall(name: string, input: Record<string, unknown>, o: {
     if (o.allowMac) ctx.approvals.allowMac(main.currentSessionId)
     // The owner pressing Build on the plan card: the only thing that opens a plan for gating.
     if (o.plan === 'owner') await runOwnerTool(ctx, { t: targetOf(ctx, { agentId: main.id, sessionId: main.currentSessionId }), plugin: 'core', tool: 'todo_write', input: { todos: [{ content: 'step one', status: 'in_progress' }] } })
-    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm' + Math.random(), text: 'please do the task', ...(o.plan === 'owner' ? { keepPlan: true } : {}) } as never)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm' + Math.random(), text: 'please do the task', ...(o.initiator ? { initiator: o.initiator } : {}), ...(o.plan === 'owner' ? { keepPlan: true } : {}) } as never)
     const cards = () => ctx.tx.page(main.id).filter((e) => e.body.kind === 'approval')
     const idle = ctx.loop.idle(main.id)
     await Promise.race([idle, waitFor(() => cards().some((c) => (c.body as { status: string }).status === 'pending') || ctx.tx.page(main.id).some((e) => e.body.kind === 'tool_call' && e.body.name === name && ['running', 'done', 'error'].includes(e.body.status)), 4000).catch(() => {})])
