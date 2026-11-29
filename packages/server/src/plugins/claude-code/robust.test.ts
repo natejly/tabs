@@ -117,7 +117,7 @@ t('Stop turn during a restart backoff ends the session cleanly: not live, nothin
   assert.equal(x.get(id).state, 'idle'); assert.equal(!!x.get(id).live, false)
   await new Promise((r) => setTimeout(r, 350)) // past the backoff
   assert.equal(x.fakes.length, 1, 'the stopped restart never spawns')
-  assert.equal(await resume(x.ctx, id, 'carry on'), undefined)
+  assert.equal(await resume(x.ctx, id), undefined)
   await waitFor(() => x.fakes.length === 2)
 })
 
