@@ -165,12 +165,25 @@ t('the code tool and status expose the enum values, queue, wait and timeout', as
 const notices = (x: X, id: string) => x.ctx.tx.page(id).filter((e) => e.body.kind === 'notice').map((e) => (e.body as { text: string }).text)
 
 t('owner-started session (bots: []): no Bot sees it, lists it or can message it; code_status says there are none', async (x) => {
-  const s = put(x, { title: 'From the New tab', bots: [] })
+  const s = put(x, { title: 'From the New tab', bots: [], origin: 'user' })
   assert.deepEqual(visibleTo(x.ctx, x.agentId), [])
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
-  assert.equal(await x.run(x.agentId, 'code_status', {}), 'No coding sessions.')
+  assert.match(await x.run(x.agentId, 'code_status', {}), /^No coding sessions\.\n1 running session you are not part of: /)
   await assert.rejects(x.run(x.agentId, 'code', { action: 'message', session: s.id, prompt: 'hi' }), /Not sent/)
   await assert.rejects(x.run(x.agentId, 'code', { action: 'stop', session: s.id }), /Not sent/)
+})
+
+t('owner-started session (bots: []): a miss and the {} listing name it with the join hint, still unmessageable', async (x) => {
+  const s = put(x, { title: 'can we try sshing to nate@nates-computer', bots: [], origin: 'user' })
+  const botOwn = put(x, { title: 'ssh other bot', agentId: x.other, bots: [x.other] }) // another Bot's session is never named
+  put(x, { title: 'Mine', bots: [x.agentId], live: false, state: 'failed' })
+  const miss = await x.run(x.agentId, 'code_status', { session: 'can we try sshing' }).catch((e) => String(e))
+  assert.match(miss, new RegExp(`fits a session you are not part of: ${s.id} "can we try sshing`)); assert.match(miss, /action "join"/)
+  assert.match(await x.run(x.agentId, 'code_status', {}), new RegExp(`1 running session you are not part of: ${s.id} .*action "join"`))
+  await assert.rejects(x.run(x.agentId, 'code', { action: 'message', session: 'can we try sshing', prompt: 'hi' }), /Not sent/)
+  assert.deepEqual(visibleTo(x.ctx, x.agentId).map((r) => r.title), ['Mine'], 'naming it does not make it visible')
+  assert.doesNotMatch(await x.run(x.agentId, 'code_status', { session: 'ssh other' }).catch((e) => String(e)), new RegExp(botOwn.id))
+  assert.doesNotMatch(await x.run(x.agentId, 'code_status', {}), new RegExp(botOwn.id))
 })
 
 t('routes: the owner hands a session to a Bot (no card): it appears in its code_status, gets one brief in its chat; idempotent; unknown Bot 404', async (x) => {
