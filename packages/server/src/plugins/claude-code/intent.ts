@@ -1,7 +1,7 @@
 import { CODE_ENGINES, CODE_ENGINE_LABELS, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { visibleTo } from './control.js'
-import type { Rec } from './store.js'
+import { joinable, visibleTo } from './control.js'
+import { originOf, type Rec } from './store.js'
 
 /** The owner's words for how a session should run, mapped to values the engines know. Nothing here throws: a word we do not know falls back to the default with one line saying so. */
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
@@ -74,23 +74,30 @@ export function pickSession(ctx: Ctx, agentId: string, words: string | undefined
   const w = words?.trim()
   const one = (xs: Rec[]): { s: Rec } | undefined => (xs.length === 1 ? { s: xs[0]! } : undefined)
   const list = (xs: Rec[]): string => xs.slice(0, 6).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${engineLabel(s)}, ${s.state})`).join('; ')
+  // Owner-started sessions the Bot is not part of (never another Bot's): named (id, title, state only) so it can use code join instead of calling them dead. Never returned as a pick.
+  const apart = (match: (s: Rec) => boolean): string => (o.pool ? [] : joinable(ctx, agentId).filter((s) => originOf(s) === 'user' && match(s))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 3).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${engineLabel(s)}, ${s.state})`).join('; ')
+  const joinHint = (l: string): string => (l ? ` ${JOIN_NOTE(l)}` : '')
   if (w) {
     const exact = all.find((s) => s.id === w)
     if (exact) return { s: exact }
     const q = norm(w)
-    const hit = all.filter((s) => norm(`${s.title} ${s.repoId} ${s.branch ?? ''} ${engineLabel(s)}`).includes(q) || q.split(' ').filter((x) => x.length > 2).every((x) => norm(`${s.title} ${s.repoId} ${s.branch ?? ''}`).includes(x)))
+    const fits = (s: Rec): boolean => norm(`${s.title} ${s.repoId} ${s.branch ?? ''} ${engineLabel(s)}`).includes(q) || q.split(' ').filter((x) => x.length > 2).every((x) => norm(`${s.title} ${s.repoId} ${s.branch ?? ''}`).includes(x))
+    const hit = all.filter(fits)
     const live = hit.filter((s) => s.live)
     const r = one(hit) ?? one(live)
     if (r) return r
-    return { ask: hit.length ? `"${w}" fits more than one session: ${list(hit)}. Ask the owner in plain words which one.` : `No session matches "${w}". ${all.length ? `Sessions: ${list(all)}.` : 'There are none.'}` }
+    return { ask: hit.length ? `"${w}" fits more than one session: ${list(hit)}. Ask the owner in plain words which one.` : `No session matches "${w}". ${all.length ? `Sessions: ${list(all)}.` : 'There are none.'}${hit.length ? '' : joinHint(apart(fits))}` }
   }
   const live = all.filter((s) => s.live)
   if (live.length === 1) return { s: live[0]! }
   if (live.length > 1) return { ask: `${live.length} sessions are running: ${list(live)}. Ask the owner in plain words which one they mean.` }
-  if (o.live) return { ask: 'No session is running.' }
+  const away = joinHint(apart((s) => !!s.live))
+  if (o.live) return { ask: `No session is running.${away}` }
   const last = all[0]
-  return last ? { s: last } : { ask: 'There are no coding sessions yet.' }
+  return last ? { s: last } : { ask: `There are no coding sessions yet.${away}` }
 }
+export const JOIN_USE = 'To read or message it, use code with action "join" and that id; the owner approves it on a card.'
+const JOIN_NOTE = (l: string): string => `It fits a session you are not part of: ${l}. ${JOIN_USE}`
 const engineLabel = (s: Rec): string => CODE_ENGINE_LABELS[s.engine ?? 'claude-code']
 
 /** "continue this on codex", "switch it to cursor with gpt-5.5", "carry on in claude opus": the engine and model words of a switch, for readIntent. undefined when the words are not a switch to a known engine. */
