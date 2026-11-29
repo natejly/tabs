@@ -195,30 +195,6 @@ test('bridge host: no computer connected is an offline ImsgFail', async () => {
   } finally { cleanup() }
 })
 
-test('bridge host: a Linux home plus a Mac that is not home: Messages go to the Mac; an old daemon still counts; a Linux-only setup says need a Mac', async () => {
-  setHost()
-  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
-  try {
-    const hello = (id: string, platform: 'linux' | 'darwin', home = false, capabilities?: object) =>
-      ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', platform, ...(capabilities ? { capabilities } : {}) } as unknown as UcHelloRequest, home)
-    hello('srv', 'linux', true, { shell: true })
-    assert.deepEqual(getHost().available(ctx), { ok: false, hint: 'Open Tabs on your Mac to use Messages.' }) // only the Linux box is connected
-    await assert.rejects(getHost().imsg(ctx, 'threads', {}), (e: unknown) => e instanceof ImsgFail && e.code === 'offline' && /Open Tabs on your Mac/.test(e.message))
-    hello('oldmac', 'darwin') // an old daemon: no capabilities, still a Mac
-    assert.deepEqual(getHost().available(ctx), { ok: true })
-    const p = getHost().imsg(ctx, 'threads', {})
-    assert.equal(ctx.bridge.poll('oldmac', [], 10).length, 1) // queued on the Mac, not on the home server
-    assert.equal(ctx.bridge.poll('srv', [], 10).length, 0)
-    ctx.bridge.poll('oldmac', [], 10)
-    p.catch(() => {})
-    hello('newmac', 'darwin', false, { shell: true, imsg: true })
-    ctx.bridge.machines.put({ ...ctx.bridge.machines.get('oldmac')!, lastSeen: 0 })
-    const q = getHost().imsg(ctx, 'threads', {})
-    assert.equal(ctx.bridge.poll('newmac', [], 10).length, 1)
-    q.catch(() => {})
-  } finally { cleanup() }
-})
-
 // ---- resolution ----
 test('normalizeHandle: phones and emails, garbage and groups rejected', () => {
   assert.equal(normalizeHandle('(415) 555-0100'), '+14155550100')
@@ -927,7 +903,7 @@ test('imessage: every messages_send outcome (held, declined, failed in prepare) 
 test('imessage: the real bridge host refuses a send frame without a hold id, and stamps the frame it does send', async () => {
   setHost() // the real adapter, over a stub bridge
   const frames: { type: string; op?: string; args?: Record<string, unknown>; authorizedBy?: string }[] = []
-  const ctx = { settings: { get: () => ({ agentBox: null }) }, bridge: { machineFor: () => ({ machineId: 'm' }), request: async (f: never) => (frames.push(f), { type: 'imsg', requestId: 'r', ok: true, data: { sent: true } }) } } as unknown as Ctx
+  const ctx = { bridge: { request: async (f: never) => (frames.push(f), { type: 'imsg', requestId: 'r', ok: true, data: { sent: true } }) } } as unknown as Ctx
   await assert.rejects(getHost().imsg(ctx, 'send', { to: '+14155550100', text: 'x' }), (e: unknown) => e instanceof ImsgFail && e.code === 'bad_args')
   await assert.rejects(getHost().imsg(ctx, 'send', { to: '+14155550100', text: 'x', ref: '' }), ImsgFail)
   assert.equal(frames.length, 0)

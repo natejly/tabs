@@ -14,7 +14,6 @@
     "package": "node scripts/package.mjs",
     "install-local": "node scripts/install-local.mjs",
     "wt:prune": "node scripts/wt-prune.mjs",
-    "pair": "pnpm --filter @boathouse/server exec tsx ../../scripts/pair.ts",
     "sign-plugin": "pnpm --filter @boathouse/server exec tsx ../../scripts/sign-plugin.ts",
     "ui:ref": "pnpm --filter @boathouse/desktop exec tsx ../../scripts/ui-reference.ts",
     "genui:bench": "pnpm --filter @boathouse/protocol exec tsx --test ../../scripts/genui-bench/gate.test.ts",

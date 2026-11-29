@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, deviceKindLabel, pairGate, pairLink, portOf } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -54,8 +54,7 @@ test('phone pairing copy does not assume Tailscale or a terminal', () => {
 
 test('parsePairLink', () => {
   assert.deepEqual(parsePairLink(pairLink('https://h.ts.net', '123456')), { url: 'https://h.ts.net', code: '123456' })
-  assert.deepEqual(parsePairLink(pairLink('https://h.ts.net', '12345678')), { url: 'https://h.ts.net', code: '12345678' }) // owner codes
-  for (const bad of ['boathouse://pair?url=https://h&code=1234567', 'boathouse://pair?url=https://h&code=123456789', 'boathouse://pair?url=https://h&code=1234567a', 'boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
+  for (const bad of ['boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
     assert.equal(parsePairLink(bad), undefined, bad)
 })
 
@@ -85,13 +84,4 @@ test('isServerCommand', () => {
 test('parseChatLink: valid agent ids only', () => {
   assert.equal(parseChatLink('boathouse://chat/abc-123_X'), 'abc-123_X')
   for (const bad of ['boathouse://chat/', 'boathouse://chat/a/b', 'boathouse://chat/a b', 'boathouse://open', 'https://chat/abc', 'boathouse://chat/..%2fx']) assert.equal(parseChatLink(bad), undefined)
-})
-
-test('after pairing, the result says what this computer was granted; Settings shows each device\'s grant', () => {
-  assert.equal(pairedText('home.ts.net:4000', 'owner', true), 'Paired. Full control of home.ts.net:4000, and it can use saved secrets. Restart Tabs to switch to it.')
-  assert.equal(pairedText('home.ts.net:4000', 'owner', false), 'Paired. Full control of home.ts.net:4000. Restart Tabs to switch to it.')
-  assert.equal(pairedText('h', 'device', false), 'Paired. Limited access to h. Restart Tabs to switch to it.')
-  assert.equal(pairedText('h', undefined, undefined), 'Paired. Limited access to h. Restart Tabs to switch to it.') // an older server says nothing: never claim more
-  assert.equal(hostOf('http://100.64.1.2:4000'), '100.64.1.2:4000')
-  assert.deepEqual([grantLabel('owner'), grantLabel('device'), grantLabel(undefined)], ['Full control', 'Limited', undefined])
 })

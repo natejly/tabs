@@ -1,6 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
 import { mergeEntries } from './entries'
-import { scoped } from './workspace'
 
 /** Recent chats, newest last: switching Bots renders from here at once, then revalidates. */
 export interface ChatSnap { entries: Entry[]; hasMore: boolean; hasPrev: boolean; scrollTop: number; atBottom: boolean; fetchedAt: number }
@@ -16,8 +15,7 @@ let hydrated = false
 let timer: ReturnType<typeof setTimeout> | undefined
 const inflight = new Set<string>()
 
-/** Scoped to the server this run uses; local keeps the plain key, so entries saved before this stay local. */
-export const chatKey = (agentId: string, sessionId: string) => scoped(`${agentId}:${sessionId}`)
+export const chatKey = (agentId: string, sessionId: string) => `${agentId}:${sessionId}`
 
 function hydrate() {
   if (hydrated) return

@@ -234,13 +234,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [load])
   useEffect(boot, [boot])
   // Keep the error splash up while retrying quietly (remote server down at startup).
-  // `tries` re-arms the timer when a retry fails with the same text (the message alone would not change state, so it would retry once and stop).
-  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!error) return
-    const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => { setError(errText(e)); setTries((n) => n + 1) }) }, 3000)
+    const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => setError(errText(e))) }, 3000)
     return () => clearTimeout(t)
-  }, [error, tries, load])
+  }, [error, load])
 
   useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
   // data-dev mirrors Dev mode for CSS hooks.

@@ -35,9 +35,8 @@ const prepare: NonNullable<ToolDef['prepare']> = async (input, c) => {
   const box = c.ctx.bridge.resolveBox(c.t.agent, c.ctx.settings.get())
   if (!box) return input // run fails with the offline message
   const { machine, fallbackFrom } = box
-  // The gate tests the box the server chose, never a model-supplied deviceId (overwritten below).
-  const secret = !c.ctx.bridge.canReceiveSecrets(machine) && JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
-  if (secret) throw new Error(`Secrets are not allowed on ${machine.label}. Turn on "Can use saved secrets" for it in Settings › Devices.`)
+  const secret = machine.home !== true && JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
+  if (secret) throw new Error(`Secrets stay on your home device; this would send {{vault:${secret[1]}}} to ${machine.label}`)
   if (fallbackFrom) {
     if (!c.turn.quiet) c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'notice', text: `Agent box ${fallbackFrom.label} is offline. Running on ${machine.label} instead.` }, c.t.author)
     c.ctx.audit.log('agent_box_fallback', c.t.agent.id, { wanted: fallbackFrom.machineId, wantedLabel: fallbackFrom.label, ranOn: machine.machineId })

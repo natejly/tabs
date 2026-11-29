@@ -4,19 +4,17 @@ import { api, errText } from '../api'
 import { showHelp } from '../lib/helpme'
 import { applyLook } from '../lib/appearance'
 import { createDraftStore, cycleBot, quickKey } from '../lib/quickEntry'
-import { scoped } from '../lib/workspace'
 import { Avatar } from '../ui'
 
 const LAST = 'quick-last-bot'
 const draft = createDraftStore()
-// Keyed by server: read only after the connection is known (api.agents), never at mount.
-const lastBot = () => { try { return localStorage.getItem(scoped(LAST)) ?? undefined } catch { return undefined } }
+const lastBot = () => { try { return localStorage.getItem(LAST) ?? undefined } catch { return undefined } }
 
 /** The `#/quick` window: one row, no App, no SSE. Enter sends and hides; ⌘Enter also opens the main window. */
 export function QuickEntry() {
   const [agents, setAgents] = useState<Agent[] | null>(null)
   const [down, setDown] = useState(false)
-  const [botId, setBotId] = useState<string | undefined>()
+  const [botId, setBotId] = useState<string | undefined>(lastBot)
   const [text, setText] = useState('')
   const [note, setNote] = useState<string | null>(null)
   const area = useRef<HTMLTextAreaElement>(null)
@@ -25,7 +23,7 @@ export function QuickEntry() {
   textRef.current = text
 
   const load = useCallback(() => {
-    api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => { const want = cur ?? lastBot(); return want && a.some((x) => x.id === want) ? want : a[0]?.id }) }).catch(() => setDown(true))
+    api.agents().then((a) => { setAgents(a); setDown(false); setBotId((cur) => (cur && a.some((x) => x.id === cur) ? cur : a[0]?.id)) }).catch(() => setDown(true))
   }, [])
   useEffect(() => {
     // Follows the app's look (theme, accent, font); until Settings loads, main's cached look.
@@ -52,7 +50,7 @@ export function QuickEntry() {
   }, [])
 
   const bot = agents?.find((a) => a.id === botId)
-  const pick = (id: string | undefined) => { setBotId(id); if (id) try { localStorage.setItem(scoped(LAST), id) } catch { /* private mode */ } }
+  const pick = (id: string | undefined) => { setBotId(id); if (id) try { localStorage.setItem(LAST, id) } catch { /* private mode */ } }
 
   const send = async (openMain: boolean) => {
     const t = text.trim()

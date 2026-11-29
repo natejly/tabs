@@ -912,29 +912,17 @@ export interface Machine {
   platform: Platform
   /** Its daemon dialled in over loopback: the computer that runs the server. */
   home?: boolean
-  /** What its daemon advertised in hello; absent on an old daemon (treated as a Mac's). */
-  capabilities?: Record<string, boolean>
-  /** The owner allows secrets to be sent to it. Off after every pairing; `home` implies it. */
-  secrets?: boolean
 }
 
-/** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
-export type Principal = { kind: 'owner'; via?: string } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
+/** Who a request is: the owner token, or a paired device's token. */
+export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
-export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
-  /** Computers only: may tasks on it use saved secrets. Always true for home. */
-  secrets?: boolean
-  /** Paired devices: `owner` acts as the owner, `device` is limited. */
-  grant?: PairGrant }
-/** What a pairing code grants, fixed when it is minted: `device` is the limited device token; `owner` makes the redeemed device act as the owner (still its own revocable, expiring token). */
-export type PairGrant = 'device' | 'owner'
-/** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
-export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
-/** No grant field: what a code grants is decided at minting, never by the redeemer. */
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
+export interface PairStartRequest { url: string }
+export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
-export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
@@ -1339,7 +1327,7 @@ export interface SetupBoxStatus {
   /** A runtime is being started / installed right now. */
   starting: boolean
   startError?: string
-  install: { how: 'brew' | 'download' | 'manual'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
+  install: { how: 'brew' | 'download'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
   image: BoxImageInfo
   arch: string
   macos?: number
@@ -1514,7 +1502,7 @@ export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 export type AuthorizedBy = 'approval' | 'standing' | 'skip' | 'auto-review' | 'auto-mode' | 'owner'
 
 export type RequestFrame =
-  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'sh' | 'bash' | 'powershell' }
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
@@ -1586,7 +1574,7 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
@@ -1675,8 +1663,6 @@ export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential';
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
-/** Which server this run uses. `fallback`: the local workspace, chosen because the configured home server was unreachable. `homeUrl`: the configured home server, when there is one. */
-export interface WorkspaceInfo { mode: 'remote' | 'local'; fallback: boolean; homeUrl?: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
@@ -1703,9 +1689,7 @@ export interface DownloadRow {
 
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
-  getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
-  /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
-  tryHome?(): Promise<{ ok: boolean; error?: string }>
+  getServerConnection(): Promise<ServerConnection>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
@@ -1717,7 +1701,7 @@ export interface DesktopApi {
   /** HTTP GET `http://ip:port/health` with a short timeout. */
   tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a home server using a code from its QR. */
-  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean }>
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>

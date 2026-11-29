@@ -13,7 +13,6 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true, vibrancy: process.argv.includes(VIBRANCY_ARG) },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
-  tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),

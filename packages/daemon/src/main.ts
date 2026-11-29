@@ -78,7 +78,7 @@ async function main() {
     const s = loadSettings(root)
     return {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s),
-      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
+      capabilities: { shell: true, read: true, ls: true, upload: true, download: true, ...(process.platform === 'darwin' ? { chrome: true as const } : {}) },
       platform: process.platform as Platform,
     }
   }

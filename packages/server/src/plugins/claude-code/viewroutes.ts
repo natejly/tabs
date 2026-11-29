@@ -4,7 +4,6 @@ import type { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { denyNonOwner, makeAuthenticate, trackSession } from '../../auth.js'
-import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
@@ -128,7 +127,7 @@ export function shellUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(409, 'Conflict') // Stop all
       const sh = shellGet(ctx, decodeURIComponent(m[1]!), decodeURIComponent(m[2]!))
       if (!sh) return refuse(404, 'Not Found')
-      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.handleUpgrade(req, socket, head, (ws) => {
         const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
         let pending = ''
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -144,7 +143,7 @@ export function shellUpgrades(ctx: Ctx) {
           if (alive && !shellLive(sh)) { alive = false; flush(); send({ t: 'exit', code: sh.exitCode ?? null }) }
         }, 300)
         if (!alive) send({ t: 'exit', code: sh.exitCode ?? null })
-        ws.on('message', bindActor((raw) => {
+        ws.on('message', (raw) => {
           if (!shellLive(sh) || ctx.plugins.isOff('claude-code') || ctx.settings.get().halted) return
           let j: unknown
           try { j = JSON.parse(String(raw)) } catch { return }
@@ -152,12 +151,12 @@ export function shellUpgrades(ctx: Ctx) {
           if (!p.success) return
           if (p.data.t === 'in') sh.pty?.write(p.data.d)
           else sh.pty?.resize(p.data.cols, p.data.rows)
-        }))
-        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
+        })
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
         const close = () => { untrack(); sh.subs.delete(sub); clearInterval(poll); if (timer) clearTimeout(timer) }
-        ws.on('close', bindActor(close))
-        ws.on('error', bindActor(close))
-      }))
+        ws.on('close', close)
+        ws.on('error', close)
+      })
     },
   }]
 }

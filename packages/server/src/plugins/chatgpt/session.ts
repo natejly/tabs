@@ -28,15 +28,10 @@ function encryption(dataRoot: string): CredentialEncryption {
   }
 }
 
-/** Can this machine show a browser at all? A Linux server with no display would hand `xdg-open` to a terminal browser or fail. */
-export const hasDisplay = (platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): boolean =>
-  platform !== 'linux' || !!(env.DISPLAY || env.WAYLAND_DISPLAY)
-
 async function openSystem(url: string): Promise<void> {
   const u = new URL(url)
   if (u.origin !== 'https://auth.openai.com') throw new Error('Unexpected sign-in destination.')
   if (browser.open) return browser.open(u.toString())
-  if (!hasDisplay()) throw new Error('The browser could not be opened.')
   const command = process.platform === 'darwin' ? 'open' : process.platform === 'win32' ? 'rundll32' : 'xdg-open'
   const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', u.toString()] : [u.toString()]
   await new Promise<void>((resolve, reject) => {
@@ -44,24 +39,6 @@ async function openSystem(url: string): Promise<void> {
     child.once('error', () => reject(new Error('The browser could not be opened.')))
     child.once('exit', (code) => (code === 0 ? resolve() : reject(new Error('The browser could not be opened.'))))
   })
-}
-
-/**
- * A sign-in started through `beginSignIn`. When no browser opens here (a headless server), the authorization URL is kept on it
- * and the sign-in keeps waiting: the owner opens the URL on another computer and pastes back the address it ends on.
- */
-interface Flight { promise: Promise<SessionState>; ready: Promise<void>; resolveReady(): void; url?: string; redirectUri?: string }
-const flights = new Map<string, Flight>()
-
-/** Opens the system browser. With a `beginSignIn` flight running, a failure is a hand-back instead of an error; a bare `signIn` still rejects. */
-async function openOrHandBack(root: string, url: string): Promise<void> {
-  try { return await openSystem(url) } catch (e) {
-    const f = flights.get(root)
-    if (!f) throw e
-    f.url = url
-    f.redirectUri = new URL(url).searchParams.get('redirect_uri') ?? undefined
-    f.resolveReady()
-  }
 }
 
 export function clientFor(ctx: Ctx): ChatGPTClient {
@@ -74,7 +51,7 @@ export function clientFor(ctx: Ctx): ChatGPTClient {
       redirectPort: 0,
       storageDir: dir,
       credentialEncryption: encryption(ctx.cfg.dataRoot),
-      openBrowser: (url) => openOrHandBack(ctx.cfg.dataRoot, url),
+      openBrowser: openSystem,
     })
     clients.set(dir, c)
   }
@@ -144,52 +121,6 @@ export async function signIn(ctx: Ctx): Promise<SessionState> {
   forgetPlan(ctx)
   return s
 }
-
-export type SignInStart = { session: SessionState } | { url: string }
-
-/**
- * Start a sign-in. Resolves with the session when it finishes here, or with the URL to open elsewhere when this machine has no browser
- * (the sign-in then keeps waiting in the background, up to the library's 10 minutes; finish it with `finishSignIn`). One sign-in at a time.
- */
-export async function beginSignIn(ctx: Ctx): Promise<SignInStart> {
-  const root = ctx.cfg.dataRoot
-  let f = flights.get(root)
-  if (!f) {
-    let resolveReady!: () => void
-    const ready = new Promise<void>((r) => { resolveReady = r })
-    const nf: Flight = { promise: undefined as never, ready, resolveReady }
-    nf.promise = signIn(ctx).finally(() => { if (flights.get(root) === nf) flights.delete(root); resolveReady() })
-    nf.promise.catch(() => {}) // the caller that is waiting reports it; a hand-back leaves it to `finishSignIn`
-    flights.set(root, nf)
-    f = nf
-  }
-  const settled = f.promise.then((session) => ({ session }))
-  const first = await Promise.race([settled, f.ready.then(() => undefined)])
-  if (first) return first
-  return f.url ? { url: f.url } : { session: await f.promise }
-}
-
-/**
- * Finish a hand-back sign-in with the address the other computer's browser ended on (`http://127.0.0.1:<port>/auth/callback?code=…`; the page
- * itself fails to load there, and the address bar is what the owner copies). Only its query is used: it is replayed to this sign-in's own
- * loopback listener, which checks the one-time state exactly as for a real redirect. The pasted host and port are never contacted.
- */
-export async function finishSignIn(ctx: Ctx, pasted: string): Promise<SessionState> {
-  const f = flights.get(ctx.cfg.dataRoot)
-  if (!f?.url || !f.redirectUri) throw new Error('No sign-in is waiting for an address. Start the sign-in again.')
-  let u: URL
-  try { u = new URL(pasted.trim()) } catch { throw new Error('Paste the whole address from the browser bar, starting with http://127.0.0.1.') }
-  if (u.pathname !== '/auth/callback' || (!u.searchParams.has('code') && !u.searchParams.has('error'))) throw new Error('That is not the address the sign-in ended on. It should look like http://127.0.0.1:…/auth/callback?code=…')
-  for (const v of [u.searchParams.get('code'), u.searchParams.get('state')]) if (v) rememberSecret(v)
-  let res: Response
-  try { res = await fetch(`${f.redirectUri}${u.search}`, { redirect: 'manual' }) } catch { throw new Error('That sign-in is no longer waiting. Start it again.') }
-  await res.body?.cancel().catch(() => undefined)
-  if (res.status === 400) throw new Error('That address belongs to a different sign-in attempt. Use the newest link and paste its address.')
-  if (!res.ok) throw new Error('That sign-in is no longer waiting. Start it again.')
-  return f.promise
-}
-
-export function cancelSignIn(ctx: Ctx): void { clientFor(ctx).cancelSignIn() }
 
 export async function signOut(ctx: Ctx): Promise<void> {
   await clientFor(ctx).disconnect()

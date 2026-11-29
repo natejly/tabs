@@ -408,23 +408,6 @@ test('origins: lists what Chrome has (no values) with the Mac name; status says 
   } finally { lin.cleanup() }
 })
 
-test('a Linux home plus a Mac that is not home: logins come from the Mac, the request is pinned to it; Linux alone gives the need-a-Mac message; an old daemon still works', async () => {
-  const s = setup({ darwin: false })
-  try {
-    const hello = (id: string, platform: 'linux' | 'darwin', home: boolean, capabilities?: object) =>
-      s.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'ask', platform, ...(capabilities ? { capabilities } : {}) } as never, home)
-    const pinned: (string | undefined)[] = []
-    const inner = s.ctx.bridge.request
-    s.ctx.bridge.request = ((f: RequestFrame, o: { machineId?: string }) => (pinned.push(o.machineId), (inner as Function).call(s.ctx.bridge, f, o))) as never
-    hello('srv', 'linux', true, { shell: true })
-    assert.equal((await s.get('/api/chromeimport/origins')).status, 409) // Linux only: needs a Mac
-    hello('mac', 'darwin', false) // old daemon, no capabilities
-    const r = (await (await s.get('/api/chromeimport/origins')).json()) as { machine: string }
-    assert.equal(r.machine, 'mac')
-    assert.deepEqual(pinned.at(-1), 'mac')
-  } finally { s.cleanup() }
-})
-
 test('the routes are owner-only', async () => {
   const s = setup()
   try {

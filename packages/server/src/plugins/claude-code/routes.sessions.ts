@@ -5,7 +5,7 @@ import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSumma
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner, trackSession, bearerOf } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
 import { subscribeEvents } from './eventstream.js'
@@ -290,7 +290,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
       const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
       stream.onAbort(off)
-      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)
         if (!stream.aborted) await send.after(() => stream.write('event: ping\ndata: {}\n\n'))

@@ -180,32 +180,14 @@ test('an agent-slot provider is available while a daemon of its platform is pair
   const cons = ctx.plugins.get('mac')!
   assert.deepEqual(ctx.plugins.status(cons), { state: 'needs_connection', hint: "no computer of that kind is paired. Open the Tabs desktop app on it" })
   assert.deepEqual(ids(ctx, ['mac']), ['core'])
-  hello(ctx, 'm1', 'linux') // the sh provision runs on Linux
-  assert.equal(ctx.plugins.status(cons).state, 'ready')
+  hello(ctx, 'm1', 'linux')
+  assert.equal(ctx.plugins.status(cons).state, 'needs_connection')
   hello(ctx, 'm2', 'darwin')
   assert.equal(ctx.plugins.status(cons).state, 'ready')
   assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 }) // offline: still paired, so the Bot's tools (and its cached prefix) do not flap
   assert.equal(ctx.plugins.status(cons).state, 'ready')
   assert.deepEqual(ids(ctx, ['mac']), ['core', 'mac'])
-  cleanup()
-})
-
-test('local-exec resolves by the machine the Bot runs on: Linux only is sh; Mac and Linux follow the Bot\'s box', () => {
-  const { ctx, cleanup } = mk([])
-  const agent = ctx.agents.ensureMain()
-  const shell = (a = ctx.agents.get(agent.id)!) => ctx.slots.get('local-exec', { agent: a }).shell.id
-  hello(ctx, 'srv', 'linux')
-  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('srv')!, home: true })
-  assert.equal(shell(), 'sh') // only a Linux machine is paired
-  hello(ctx, 'mac', 'darwin')
-  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('srv')!, home: true }) // hello() above keeps srv as stored
-  assert.equal(shell(), 'sh') // home (Linux) is the default box
-  ctx.settings.put({ agentBox: 'mac' }, 'owner')
-  assert.equal(shell(), 'zsh')
-  ctx.settings.put({ agentBox: 'srv' }, 'owner')
-  assert.equal(shell(), 'sh')
-  assert.equal(shell({ ...ctx.agents.get(agent.id)!, agentBox: 'mac' }), 'zsh') // per-Bot beats global
   cleanup()
 })
 

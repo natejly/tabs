@@ -283,7 +283,7 @@ test('refused: box-only chat, background worker, non-home machine, offline machi
     assert.equal(a.frames.length, 0)
   } finally { a.cleanup() }
   const away = setup([], { home: false })
-  try { await assert.rejects(prep(away, { action: 'status' }), /Can use saved secrets/) } finally { away.cleanup() }
+  try { await assert.rejects(prep(away, { action: 'status' }), /home Mac/) } finally { away.cleanup() }
   const none = setup()
   try {
     none.ctx.bridge.machines.put({ ...none.ctx.bridge.machines.get('m1')!, lastSeen: 0 })
@@ -292,30 +292,8 @@ test('refused: box-only chat, background worker, non-home machine, offline machi
   const fb = setup()
   try {
     fb.ctx.settings.put({ agentBox: 'gone' }, 'owner')
-    await assert.rejects(prep(fb, { action: 'status' }), /works only on a Mac/)
+    await assert.rejects(prep(fb, { action: 'status' }), /home Mac/)
   } finally { fb.cleanup() }
-})
-
-test('a Linux home server: the tool is offered while a Mac is paired, prepare accepts a trusted Mac box, refuses an untrusted one and a fallback', async () => {
-  const s = setup([], { home: null as never })
-  try {
-    const lin = (id: string, home: boolean) => s.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, home)
-    const darwin = (id: string) => s.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, desktop: true }, platform: 'darwin' }, false)
-    lin('srv', true)
-    const when = () => desktopTool.when!(s.ctx, s.main)
-    assert.equal(when(), false) // no Mac paired
-    darwin('mac')
-    assert.equal(when(), true) // regardless of the server's own platform
-    const real = Object.getOwnPropertyDescriptor(process, 'platform')!
-    Object.defineProperty(process, 'platform', { value: 'linux' })
-    try { assert.equal(when(), true) } finally { Object.defineProperty(process, 'platform', real) }
-    s.ctx.settings.put({ agentBox: 'mac' }, 'owner')
-    await assert.rejects(prep(s, { action: 'status' }), /Can use saved secrets/) // untrusted
-    s.ctx.bridge.setSecrets('mac', true)
-    assert.equal((await prep(s, { action: 'status' })).deviceId, 'mac')
-    s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('mac')!, lastSeen: 0 }) // Mac offline: box falls back to the Linux home
-    await assert.rejects(prep(s, { action: 'status' }), /works only on a Mac/)
-  } finally { s.cleanup() }
 })
 
 // ---- Stop all ----

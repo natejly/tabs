@@ -142,13 +142,12 @@ test('run: no screen, or no display image, is a clear error', async () => {
   try { await assert.rejects(unbuilt.c.ctx && tool.run({ action: 'screenshot' }, unbuilt.c), /pnpm box:build/) } finally { unbuilt.cleanup() }
 })
 
-test('provider: computer is offered to Claude (API and plan) only; screenshots taint the turn', () => {
+test('provider: computer is offered to Claude only; screenshots taint the turn', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const names = (p: 'anthropic' | 'openai' | 'claude-cli') => buildSnapshot(ctx, main, { provider: p }).defs.map((d) => d.name)
+    const names = (p: 'anthropic' | 'openai') => buildSnapshot(ctx, main, { provider: p }).defs.map((d) => d.name)
     assert.ok(names('anthropic').includes('computer'))
-    assert.ok(names('claude-cli').includes('computer')) // the Claude plan: Bots no longer run on API keys
     assert.ok(!names('openai').includes('computer'))
     assert.ok(names('openai').includes('box_shell'))
     assert.ok(buildSnapshot(ctx, main).untrusted.has('computer'))
@@ -436,9 +435,8 @@ test('box_shell description: browsing sentences only where the computer tool is 
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const main = ctx.agents.ensureMain()
-    const desc = (p: 'anthropic' | 'openai' | 'claude-cli') => buildSnapshot(ctx, main, { provider: p }).defs.find((d) => d.name === 'box_shell')!.description
+    const desc = (p: 'anthropic' | 'openai') => buildSnapshot(ctx, main, { provider: p }).defs.find((d) => d.name === 'box_shell')!.description
     assert.match(desc('anthropic'), /`computer` tool/)
-    assert.match(desc('claude-cli'), /`computer` tool/)
     assert.doesNotMatch(desc('openai'), /`computer` tool|Chromium|browse/i)
     assert.match(desc('openai'), /background=true/)
   } finally { cleanup() }

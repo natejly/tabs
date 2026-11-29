@@ -4,7 +4,6 @@ import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
 import { isTailnetBindHost, type BindStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
-import { outsideActor } from './actor.js'
 
 /** The only address the server listens on unless a tailnet address is added; main.ts serves on it. */
 export const LOCAL_HOST = '127.0.0.1'
@@ -48,9 +47,6 @@ export function closeExtra(): void {
 
 /** Listen on `host` in addition to 127.0.0.1, or stop doing that. `restartRequired` when this process cannot apply it. */
 export function listenExtra(host: string | null): Promise<{ restartRequired: boolean }> {
-  return outsideActor(() => listen(host)) // the listener outlives the request that set it: every connection it accepts would inherit that request's device
-}
-function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   if (!reqListener || !port) return Promise.resolve({ restartRequired: host !== null })
   if (host !== null && !isTailnetBindHost(host)) return Promise.resolve({ restartRequired: true })
   const g = ++gen

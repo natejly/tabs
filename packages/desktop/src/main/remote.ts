@@ -47,12 +47,12 @@ export function pageCsp(remoteUrl?: string, devUrl?: string): string {
   return `default-src 'self'${inline}; script-src 'self'${inline}; connect-src 'self' ${origins.join(' ')}; img-src 'self' data: blob:; media-src blob:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self'; frame-src canvas:`
 }
 
-/** boathouse://pair?url=<https url, or http to loopback/tailnet>&code=<6 or 8 digits> -> its parts (owner codes are 8); anything else is undefined. */
+/** boathouse://pair?url=<https url, or http to loopback/tailnet>&code=<6 digits> -> its parts; anything else is undefined. */
 export function parsePairLink(link: string): { url: string; code: string } | undefined {
   try {
     const u = new URL(link)
     const url = u.searchParams.get('url') ?? '', code = u.searchParams.get('code') ?? ''
-    if (u.protocol === 'boathouse:' && u.host === 'pair' && isPairableUrl(url) && /^(\d{6}|\d{8})$/.test(code)) return { url, code }
+    if (u.protocol === 'boathouse:' && u.host === 'pair' && isPairableUrl(url) && /^\d{6}$/.test(code)) return { url, code }
   } catch { /* not a URL */ }
 }
 

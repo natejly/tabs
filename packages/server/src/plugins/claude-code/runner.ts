@@ -39,7 +39,6 @@ import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } fr
 import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
-import { hookTools, missingToolNote } from './hooktools.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
@@ -1071,21 +1070,17 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
 function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
-  const tools = hookTools()
-  // Hooks are how the terminal's approvals reach Tabs: without them the session would sit at its own prompts, so use the SDK path (which gates tools itself).
-  if ('missing' in tools) { note(ctx, s, missingToolNote(tools.missing)); return undefined }
-  const { tr, sed, head, cat, curl } = tools.paths
   const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
   const settings = path.join(jobs, `claude-${s.id}.settings.json`)
   const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
   const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
-  const cmd = `${tr} '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
+  const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
   // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
   // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
   // Appends only when the cost changed (the TUI runs this on every refresh). Prints nothing: the status line stays empty.
-  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | ${sed} -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | ${head} -n 1); [ -n "$c" ] && [ "$c" = "$(${cat} ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | ${tr} '\\n' ' ')" >> ${q(hooksFile)}`
+  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | /usr/bin/sed -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | /usr/bin/head -n 1); [ -n "$c" ] && [ "$c" = "$(/bin/cat ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | /usr/bin/tr '\\n' ' ')" >> ${q(hooksFile)}`
   const secret = newHookSecret(s.id)
-  const permCmd = `p=$(cat); printf '%s' "$p" | ${tr} '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | ${curl} -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
+  const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '', { mode: 0o600 })

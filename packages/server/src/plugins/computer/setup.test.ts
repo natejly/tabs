@@ -7,8 +7,7 @@ import type { BoxRuntimeInfo } from '@boathouse/protocol'
 import type { CliResult } from './backend.js'
 import { binDirs, cliEnv, findCli, spawnCli } from './backend.js'
 import { boxContext, createImageBuilder } from './image.js'
-import { autoProvider, detect, effectiveSandbox, installPlan, LINUX_DOCKER_GROUP, LINUX_DOCKER_INSTALL, LINUX_DOCKER_START, runInstall, startRuntime, type Deps, type Exec } from './runtime.js'
-import computer from './index.js'
+import { autoProvider, detect, installPlan, startRuntime, type Deps, type Exec } from './runtime.js'
 
 const res = (code: number | null, combined = ''): CliResult => ({ stdout: '', stderr: '', combined, code })
 /** Fake machine: `have` binaries exist, `up` runtimes answer; `calls` records every command. */
@@ -176,54 +175,4 @@ test('sealed server: docker looks installed so box tools stay offered, other run
     for (const n of ['colima', 'limactl', 'container']) assert.equal(findCli(n), undefined)
     assert.throws(() => spawnCli('docker', ['ps']), /sealed/)
   } finally { if (was === undefined) delete process.env.BOATHOUSE_FAKE_PROVIDER; else process.env.BOATHOUSE_FAKE_PROVIDER = was }
-})
-
-const linux = (f: ReturnType<typeof fake>) => ({ ...f.d, platform: 'linux' as const })
-
-test('Linux: never calls a macOS helper; a missing Docker returns the Ubuntu install steps, a stopped one the systemctl command', async () => {
-  const f = fake({ have: ['brew', 'colima', 'orb', 'open'], paths: ['/Applications/Docker.app'] })
-  const plan = installPlan(linux(f), 'x64', 25)
-  assert.equal(plan.how, 'manual'); assert.equal(plan.instructions, LINUX_DOCKER_INSTALL)
-  assert.match(plan.instructions!, /apt-get install -y docker\.io[\s\S]*systemctl enable --now docker[\s\S]*usermod -aG docker/)
-  assert.equal(await runInstall(plan, linux(f)), LINUX_DOCKER_INSTALL)
-  const s = fake({ have: ['docker'], run: (c) => (c === 'docker info' ? res(1, 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?') : undefined) })
-  const rs = await detect(linux(s))
-  assert.deepEqual(rs.map((r) => [r.id, r.installed, r.running, r.flavor]), [['apple-container', false, false, undefined], ['docker', true, false, undefined]])
-  assert.equal(await startRuntime(rs[1]!, linux(s)), LINUX_DOCKER_START)
-  assert.match(LINUX_DOCKER_START, /sudo systemctl enable --now docker/)
-  assert.deepEqual(s.calls.filter((c) => !c.startsWith('docker info')), [])
-  assert.deepEqual(f.calls, [])
-})
-
-test('Linux: docker group problem is told apart from a stopped daemon; a running Docker is simply up', async () => {
-  const g = fake({ have: ['docker'], run: (c) => (c === 'docker info' ? res(1, 'permission denied while trying to connect to the Docker daemon socket') : undefined) })
-  const r = (await detect(linux(g)))[1]!
-  assert.equal(await startRuntime(r, linux(g)), LINUX_DOCKER_GROUP)
-  assert.match(LINUX_DOCKER_GROUP, /usermod -aG docker \$USER/)
-  const up = fake({ have: ['docker'], up: () => ['docker'] })
-  assert.equal(await startRuntime({ id: 'docker', label: 'Docker', installed: true, running: false }, linux(up)), undefined)
-  assert.match((await startRuntime({ id: 'apple-container', label: 'Apple', installed: true, running: false }, linux(up)))!, /only run on a Mac/)
-})
-
-test('a saved apple-container setting runs on Docker off macOS and is left alone on a Mac', () => {
-  assert.equal(effectiveSandbox('apple-container', 'linux'), 'docker')
-  assert.equal(effectiveSandbox('apple-container', 'darwin'), 'apple-container')
-  assert.equal(effectiveSandbox('docker', 'linux'), 'docker')
-  const apple = computer.provides!.find((p) => p.id === 'apple-container')!
-  const docker = computer.provides!.find((p) => p.id === 'docker')!
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-d-'))
-  const [pathEnv, dirs, plat] = [process.env.PATH, process.env.BOATHOUSE_BIN_DIRS, Object.getOwnPropertyDescriptor(process, 'platform')!]
-  try {
-    Object.defineProperty(process, 'platform', { value: 'linux' })
-    process.env.PATH = dir; process.env.BOATHOUSE_BIN_DIRS = ''
-    const ctx = {} as never
-    const miss = apple.status!(ctx) as { state: string; hint?: string }
-    assert.equal(miss.state, 'needs_connection'); assert.doesNotMatch(miss.hint!, /Apple/) // Docker's hint, not the Apple one
-    fs.writeFileSync(path.join(dir, 'docker'), '#!/bin/sh\n', { mode: 0o755 }); process.env.PATH = `${dir}${path.delimiter}`
-    assert.equal(apple.status!(ctx).state, 'ready'); assert.equal(docker.status!(ctx).state, 'ready')
-  } finally {
-    Object.defineProperty(process, 'platform', plat)
-    process.env.PATH = pathEnv
-    if (dirs === undefined) delete process.env.BOATHOUSE_BIN_DIRS; else process.env.BOATHOUSE_BIN_DIRS = dirs
-  }
 })

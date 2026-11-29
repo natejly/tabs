@@ -14,12 +14,11 @@ export const COOKIES_TIMEOUT_MS = 120_000 // the owner may take a while at the K
 
 /** `browser-logins` over the daemon bridge: Chrome on macOS. */
 export function chromeMacos(ctx: Ctx): BrowserLogins {
-  // A Mac that can read Chrome, not "the home machine": home may be a Linux server. Global agent box wins, then home, then most recent.
-  const macFor = () => ctx.bridge.machineFor({ capability: 'chrome' }, ctx.settings.get().agentBox ?? undefined)
-  const ask = async (frame: RequestFrame, timeoutMs: number, machine = macFor()): Promise<Extract<ResponseFrame, { type: 'chrome' }>> => {
+  const ask = async (frame: RequestFrame, timeoutMs: number): Promise<Extract<ResponseFrame, { type: 'chrome' }>> => {
+    const machine = ctx.bridge.connectedMachine()
     if (!machine) throw new LoginsError('no_daemon', "Your Mac isn't connected. Open the Tabs desktop app on it.")
     let f: ResponseFrame
-    try { f = await ctx.bridge.request(frame, { timeoutMs, machineId: machine.machineId }) } catch (e) {
+    try { f = await ctx.bridge.request(frame, { timeoutMs }) } catch (e) {
       if (e instanceof BridgeTimeoutError) throw new LoginsError('timeout', 'Your Mac did not answer in time.')
       throw new LoginsError('no_daemon', "Your Mac isn't connected. Open the Tabs desktop app on it.")
     }
@@ -30,13 +29,13 @@ export function chromeMacos(ctx: Ctx): BrowserLogins {
   return {
     label: 'Chrome on macOS',
     async origins(profile) {
-      const machine = macFor()
-      const f = await ask({ type: 'chrome_origins', requestId: uid(), ...(profile ? { profile } : {}), authorizedBy: 'approval' }, ORIGINS_TIMEOUT_MS, machine)
+      const machine = ctx.bridge.connectedMachine()
+      const f = await ask({ type: 'chrome_origins', requestId: uid(), ...(profile ? { profile } : {}), authorizedBy: 'approval' }, ORIGINS_TIMEOUT_MS)
       return { machine: machine?.label ?? 'your Mac', profiles: f.profiles ?? [], origins: f.origins ?? [] }
     },
     async cookies(sites, profile) {
-      const machine = macFor()
-      const f = await ask({ type: 'chrome_cookies', requestId: uid(), origins: sites, ...(profile ? { profile } : {}), authorizedBy: 'approval' }, COOKIES_TIMEOUT_MS, machine)
+      const machine = ctx.bridge.connectedMachine()
+      const f = await ask({ type: 'chrome_cookies', requestId: uid(), origins: sites, ...(profile ? { profile } : {}), authorizedBy: 'approval' }, COOKIES_TIMEOUT_MS)
       return { cookies: f.cookies ?? [], skipped: f.skipped ?? {}, ...(machine ? { machine: machine.label } : {}) }
     },
   }
