@@ -62,7 +62,11 @@ export class Bridge {
       )
       .run(machineId, sha(credential), label, Date.now())
     if (home) kvSet(this.db, `bridge_home:${machineId}`, '1')
-    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
+    else {
+      this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
+      const m = this.machines.get(machineId) // the row keeps `home` until the next hello otherwise
+      if (m?.home) this.machines.put({ ...m, home: undefined })
+    }
     this.opts.audit?.('credential_mint', undefined, { machineId, label }) // never the credential itself
     return credential
   }
