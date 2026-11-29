@@ -66,7 +66,7 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     ctx.db.prepare('UPDATE agents SET data=? WHERE id=?').run(JSON.stringify(old), main.id)
     assert.equal(ctx.agents.get(main.id)!.plugins, undefined)
     const folded = ctx.plugins.list().filter((m) => m.partOfCore).map((m) => m.id)
-    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', 'botthreads', 'chatprefs', 'missions', 'steerplan', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
+    assert.deepEqual(ctx.plugins.idsFor(ctx.agents.get(main.id)!).sort(), ['core', 'crew', 'ctxtree', 'ambition', 'recovery', 'handoff', 'insight', 'botthreads', 'chatprefs', 'missions', 'steerplan', 'proactive', ...folded, ...LEGACY_PLUGINS.slice(1)].filter((id, i, a) => a.indexOf(id) === i).sort()) // legacy view before migrating; always-on and folded plugins stay on
     ctx.agents.migratePlugins()
     assert.deepEqual(ctx.agents.get(main.id)!.plugins, LEGACY_PLUGINS)
 
