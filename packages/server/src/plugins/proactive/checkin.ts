@@ -65,8 +65,10 @@ export function postCheckin(ctx: Ctx, main: Agent, recs: Nudge[], now: number): 
 
 const MAX_LISTED = 10
 /** Check-ins the Bot sent that nobody has settled (and that have not run past their deadline). */
-export const openOf = (ctx: Ctx, agentId: string, now = Date.now()): Nudge[] =>
-  nudges(ctx).list().filter((n) => n.agentId === agentId && n.status === 'open' && n.posted != null && !expired(n, now))
+export function openOf(ctx: Ctx, agentId: string, now = Date.now()): Nudge[] {
+  // `when` runs while a turn builds its tool list, outside any request: a store that cannot be read (shutdown) means no check-ins, never a failed turn.
+  try { return nudges(ctx).list().filter((n) => n.agentId === agentId && n.status === 'open' && n.posted != null && !expired(n, now)) } catch { return [] }
+}
 
 const KIND = (n: Nudge): string => n.kind === 'confirm' ? 'booking with no confirmation email' : n.kind === 'waiting' ? 'mail waiting on a reply' : n.source === 'gtasks' ? 'task due' : 'email with a cutoff'
 
