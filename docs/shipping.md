@@ -10,6 +10,14 @@ Status: plan plus scaffolding. Nothing here has been run end to end. There is no
 - `packages/desktop/build/entitlements.mac.plist`: `allow-jit`, `audio-input`, `automation.apple-events`. No library-validation exception, so every bundled binary must be signed with the app's identity. `packages/desktop/build/entitlements.computeruse.plist` (apple-events only) is applied to the Computer Use helper and its binaries via `build/sign.mjs`.
 - `packages/desktop/src/main/updater.ts`: electron-updater against the private GitHub repo `natejly/boathouse`. Runs only in a packaged app that has `BOATHOUSE_GH_TOKEN` in its environment. `BOATHOUSE_UPDATE_CHANNEL=beta` follows prereleases; anything else is stable.
 
+## Linux (local install only)
+
+`pnpm package` on Linux builds an unpacked, unsigned app for the machine's own arch in `packages/desktop/release/linux-unpacked` (`linux-arm64-unpacked` on arm64): the same bundles, with the `linux-<arch>` Claude native package, the `better-sqlite3` prebuild, and the `node-pty` binary `pnpm install` compiled. The fuses match macOS except asar integrity, which Electron does not check on Linux. Not included: the Swift helpers, the local speech and model binaries (`scripts/local-bins.mjs`), auto-update, and any distributable (`deb`, AppImage).
+
+`pnpm install-local` (Node 22) packages `origin/build` (or `--ref <rev>`) in a sibling worktree, smoke-tests it on temp data, copies it to `~/.local/opt/Tabs` (the previous copy stays as `Tabs.prev`), and writes `~/.local/share/applications/tabs.desktop` with icons and the `boathouse://` handler.
+
+Ubuntu 23.10 and later block Chromium's sandbox for programs outside the system folders. The installer never starts the app with `--no-sandbox`; it writes an AppArmor profile to `~/.local/opt/Tabs/tabs.apparmor` and prints the two `sudo` commands that load it as `/etc/apparmor.d/tabs-local`. That is a one-time step: the profile names the path, so reinstalls keep working. The smoke test alone may run with the sandbox off, on temp data.
+
 ## Apple setup (one time, owner)
 
 1. Enroll in the Apple Developer Program. Note the Team ID.
