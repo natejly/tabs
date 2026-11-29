@@ -1,13 +1,14 @@
 import crypto from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
-import type { Device, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
+import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
+import type { CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
+import { instanceInfo } from '../../instance.js'
 import { DEFAULT_SERVER, post } from '../notify/push.js'
 import type { PluginManifest } from '../types.js'
 import { Pairing } from './pairing.js'
@@ -145,7 +146,15 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
   })
 }
 
+/** The "Commands on <name>" view of one computer: the pick, what applies now, and which computer `match` follows. */
+function commandsView(ctx: Ctx, m: Machine): DeviceCommands {
+  const r = ctx.bridge.resolveCommands(m)
+  return { setting: r.setting, level: r.level, ...(r.follows ? { follows: { id: r.follows.machineId, name: r.follows.label } } : {}), ...(r.capped ? { capped: true } : {}) }
+}
+
 function routes(app: Hono, ctx: Ctx): void {
+  // What this server is (its name, platform and zone), so clients say "sliger-ubuntu" instead of "this Mac". Any signed-in client may ask.
+  app.get('/api/instance', (c) => c.json(instanceInfo(ctx.settings.get().instanceName)))
   app.use('/api/bind', ownerOnly)
   app.get('/api/bind', (c) => c.json(bindView(ctx)))
   app.put('/api/bind', async (c) => {
@@ -200,12 +209,12 @@ function routes(app: Hono, ctx: Ctx): void {
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id) }) }
+      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m) } : {}) }) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
       if (paired.has(m.machineId)) continue
-      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m) })
+      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m), commands: commandsView(ctx, m) })
     }
     return c.json(out)
   })
@@ -239,6 +248,28 @@ function routes(app: Hono, ctx: Ctx): void {
     ctx.bridge.setSecrets(id, on)
     const now = ctx.bridge.machines.get(id)
     return c.json({ id, label: d?.label ?? m!.label, secrets: now ? ctx.bridge.canReceiveSecrets(now) : on })
+  })
+  // Rename a computer or phone. The name is the owner's and survives hello and re-pairing; blank goes back to the computer's own name.
+  app.put('/api/devices/:id/name', async (c) => {
+    const id = c.req.param('id')
+    const { name } = z.object({ name: z.string().max(60).nullable() }).parse(await c.req.json())
+    const d = rows(ctx).get(id)
+    if ((!d || d.revokedAt) && !ctx.bridge.machines.get(id)) throw new HttpError(404, 'No such device')
+    ctx.bridge.setName(id, name)
+    const m = ctx.bridge.machines.get(id)
+    return c.json({ id, label: ctx.bridge.nameOf(id) ?? d?.label ?? m?.hostLabel ?? m?.label ?? id })
+  })
+  // "Commands on <computer>": Ask every time, Always allow, Never, match the other computer, or leave it to that computer's own setting. The daemon applies it; its own ceiling still caps it.
+  app.put('/api/devices/:id/commands', async (c) => {
+    const id = c.req.param('id')
+    const { setting } = z.object({ setting: z.enum(COMMANDS_SETTINGS as unknown as [CommandsSetting, ...CommandsSetting[]]).nullable() }).parse(await c.req.json())
+    const d = rows(ctx).get(id)
+    const m = ctx.bridge.machines.get(id)
+    if ((!d || d.revokedAt) && !m) throw new HttpError(404, 'No such device')
+    if (d?.platform === 'ios') throw new HttpError(400, 'A phone does not run commands')
+    ctx.bridge.setCommands(id, setting)
+    const now = ctx.bridge.machines.get(id)
+    return c.json({ id, commands: now ? commandsView(ctx, { ...now, platform: now.platform ?? 'darwin' }) : null })
   })
   app.get('/api/devices/phone', (c) => {
     const topic = phoneTopic(ctx)

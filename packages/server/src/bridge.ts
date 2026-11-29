@@ -2,7 +2,8 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
-import type { Agent, Machine, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
+import type { Agent, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
+import { resolveCommands, type Resolved } from './bridgePermission.js'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
@@ -91,6 +92,7 @@ export class Bridge {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_secrets:${machineId}`) // a re-paired machine starts untrusted
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_commands:${machineId}`) // and back on the default level
     const m = this.machines.get(machineId)
     if (m?.secrets) this.machines.put({ ...m, secrets: undefined })
     for (const close of [...(this.streams.get(machineId) ?? [])]) close()
@@ -104,18 +106,71 @@ export class Bridge {
 
   // ---- machines ----
   hello(machineId: string, h: UcHelloRequest, home = kvGet(this.db, `bridge_home:${machineId}`) === '1'): Machine {
-    const label = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
+    const hostLabel = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
-      machineId, label, localRoot: h.localRoot, supervised: !!h.supervised,
+      machineId, label: this.nameOf(machineId) ?? hostLabel, hostLabel, localRoot: h.localRoot, supervised: !!h.supervised,
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
       ...(home ? { home: true } : {}),
       ...(h.capabilities ? { capabilities: { ...h.capabilities } } : {}),
+      ...(h.localToolPermissionCeiling ? { localToolPermissionCeiling: h.localToolPermissionCeiling } : {}),
       ...(kvGet(this.db, `bridge_secrets:${machineId}`) === '1' ? { secrets: true } : {}),
     }
     this.machines.put(m)
     const out = { ...m, online: true }
     this.hub.publish('machine', out)
+    this.pushConfigs() // a machine that matches this one may now follow a different level
     return out
+  }
+  /** The owner's name for a machine, if any. Survives hello, revoke and re-pairing (a name is not a grant). */
+  nameOf(machineId: string): string | undefined {
+    return kvGet(this.db, `bridge_name:${machineId}`) || undefined
+  }
+  /** Rename a machine; blank or null goes back to what it calls itself. */
+  setName(machineId: string, name: string | null): string | undefined {
+    const n = name?.trim().slice(0, 60) || undefined
+    if (n) kvSet(this.db, `bridge_name:${machineId}`, n)
+    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_name:${machineId}`)
+    const m = this.machines.get(machineId)
+    if (m) {
+      this.machines.put({ ...m, label: n ?? m.hostLabel ?? m.label })
+      this.hub.publish('machine', { ...this.machines.get(machineId)!, online: this.isConnected(m) })
+    }
+    this.opts.audit?.('machine_renamed', undefined, { machineId, name: n ?? null })
+    return n
+  }
+
+  // ---- commands permission (the level the owner picks per computer; the daemon applies it) ----
+  /** The owner's stored pick for a machine; undefined = the default (`match` on home, `own` elsewhere). */
+  commandsOf(machineId: string): CommandsSetting | undefined {
+    const v = kvGet(this.db, `bridge_commands:${machineId}`)
+    return v === 'ask' || v === 'always' || v === 'never' || v === 'match' || v === 'own' ? v : undefined
+  }
+  /** Store the pick (null = back to the default), audit it, and tell every connected daemon its level now. */
+  setCommands(machineId: string, setting: CommandsSetting | null): void {
+    const before = this.commandsOf(machineId)
+    if (setting) kvSet(this.db, `bridge_commands:${machineId}`, setting)
+    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_commands:${machineId}`)
+    this.opts.audit?.('machine_commands', undefined, { machineId, from: before ?? null, to: setting })
+    this.pushConfigs()
+  }
+  /** Resolved level for a machine: the pick, what `match` follows, and the computer's own ceiling. */
+  resolveCommands(m: Machine): Resolved {
+    return resolveCommands(m, this.listMachines(), (id) => this.commandsOf(id), (x) => this.isConnected(x))
+  }
+  /** What the server asks this daemon to apply (null = its own setting). */
+  askedLevel(machineId: string): PermissionLevel | null {
+    const m = this.machines.get(machineId)
+    return m ? this.resolveCommands({ ...m, platform: m.platform ?? 'darwin' }).asked : null
+  }
+  /** The level that governs calls to `m` right now: what is asked, else its own, never above its own ceiling. The daemon decides the same way. */
+  appliedLevel(m: Machine): PermissionLevel {
+    return this.resolveCommands(m).level
+  }
+  private pushConfigs(): void {
+    for (const [id, set] of this.watchers) {
+      const permission = this.askedLevel(id)
+      for (const w of set) w({ type: 'config', permission })
+    }
   }
   /** The owner's per-machine switch for receiving secrets. Survives hello; cleared by revoke and re-pairing. */
   setSecrets(machineId: string, on: boolean): void {
@@ -209,7 +264,7 @@ export class Bridge {
   ): Promise<ResponseFrame> {
     if (this.opts.halted?.()) return Promise.reject(new Error('Tabs is stopped. Resume in Settings.'))
     const machine = this.connectedMachine(o.machineId)
-    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(OFFLINE_MESSAGE))
+    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(`${this.machines.get(o.machineId)?.label ?? 'That computer'} is offline or not responding`))
     if (!machine)
       return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()
@@ -287,12 +342,13 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
       const send = (e: UcWatchEvent) => stream.writeSSE({ event: e.type, data: JSON.stringify(e) }).catch(() => {})
       const off = bridge.watch(machineId, (e) => void send(e))
       stream.onAbort(off)
+      await send({ type: 'config', permission: bridge.askedLevel(machineId) }) // before `connected`, which makes the daemon poll: no request is judged by a stale level
       await send({ type: 'connected', serverTime: Date.now() })
       if (bridge.pending(machineId) > 0) await send({ type: 'notify', pendingCount: bridge.pending(machineId) })
       while (!stream.aborted) {
         await stream.sleep(UC_HEARTBEAT_MS)
         if (!stream.aborted && !bridge.verify(cred, machineId)) break // revoked, re-minted or expired: backstop for onRevoke
-        if (!stream.aborted) await send({ type: 'heartbeat', pendingCount: bridge.pending(machineId) })
+        if (!stream.aborted) await send({ type: 'heartbeat', pendingCount: bridge.pending(machineId), permission: bridge.askedLevel(machineId) })
       }
     })
   })
