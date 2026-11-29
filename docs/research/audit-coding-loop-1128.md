@@ -39,13 +39,13 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Coding tab | Resume on the error bar did nothing under low memory (200 `needsConfirmation` was ignored). It now says so and offers "Resume anyway", as the New tab does for a start. | run |
 | Codex | A failed spawn (missing or unrunnable binary, missing folder, no file handles) had no `error` listener, so the unhandled event killed the whole server. `startServer` now handles it and throws a plain error; the session fails alone, and the sign-in and status probes report it instead of rejecting. The Claude SDK, Claude plan, Claude login and git helper spawns already had listeners. Fixed in `fix/audit-codex`. | run |
 | Codex | A steer set `l.steered` but Codex was sent `turn/steer`, which folds the words into the turn and never aborts it: the turn ran to its end, then the runner waited its 12 s steer grace and labelled the finished turn steered. A `now` message now sends `turn/interrupt`, then starts the words as the next turn (falls back to folding in if the interrupt is not confirmed in 5 s). Fixed in `fix/audit-codex`. | run |
+| Delegation | The session's MCP host had no gate of its own: the bearer sits in the CLI's environment and its Bash tool sees it (probe, CLI 2.1.327), so a shell could call `delegate_task`, `task_send` or `task_cancel` with no card. The host now asks the session's own gate for every write (mode, Skip, taint, floors, Stop all), one card; `prompts.ask` hands the call to it. The bearer is still in the environment. | run |
+| Allow card | The Allow-folder card started the session as a clean `source: 'user'` one and any device token could press it. Now owner-only (the real owner or an owner-grant device), and the session carries the source and taint of the request that raised the card (an old card without them starts as `agent`, tainted). | run |
 
 ## Open, by severity
 
 ### Medium
 
-- **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
-- **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
 - **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
 - **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
 - **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
