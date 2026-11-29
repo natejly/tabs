@@ -71,4 +71,7 @@ export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
 export function stoppedByOwner(ctx: Ctx, id: string): void {
   const s = sessions(ctx).get(id)
   if (s) wakeBots(ctx, s, 'stopped')
+  void ownerStop.helpers?.(ctx, id).catch(() => {})
 }
+/** delegate.ts registers here (it imports the runner, which imports this file): the helpers of a session the owner stopped stop with it. */
+export const ownerStop: { helpers?: (ctx: Ctx, id: string) => Promise<void> } = {}
