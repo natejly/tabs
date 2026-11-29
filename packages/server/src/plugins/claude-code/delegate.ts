@@ -5,6 +5,7 @@ import { redactSecrets } from '../../redact.js'
 import { errMsg, uid } from '../../util.js'
 import { errResult, type McpResult, type McpTool } from '../claude-plan/mcphost.js'
 import { assertAttended } from './attended.js'
+import { ownerStop } from './botwake.js'
 import { ownerActive } from './control.js'
 import { engineFor, pickEngine } from './engines.js'
 import { measuredLine, prLine } from './facts.js'
@@ -13,7 +14,7 @@ import { commandRefusal } from './goal.js'
 import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, waitFor, type View } from './outside.js'
 import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
-import { create, liveRec, note, resume, save, steer, stop, stripForged, MAX_SESSIONS } from './runner.js'
+import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged, MAX_SESSIONS } from './runner.js'
 import { saveWith } from './save.js'
 import { config, repoOf, sessions, type Rec } from './store.js'
 
@@ -217,8 +218,8 @@ export async function callOrch(ctx: Ctx, sid: string, name: string, args: Record
 const TERMINAL = new Set(['ready', 'no_changes', 'failed', 'stopped', 'done'])
 const armed = new CtxWeakMap<Set<string>>() // children seen running in THIS process: a record that was already over at boot is never announced
 const waiting = new Set<string>()
-/** Test seam: the measured result lands in a later save; this long, then the wake goes without it. */
-export const WAKE = { graceMs: 5000 }
+/** Test seam: the measured result lands in a later save; this long, then the wake goes without it. `retryMs`: how long a refused wake waits before the next try. */
+export const WAKE = { graceMs: 5000, retryMs: 30_000 }
 
 const flat = (x: string, n: number): string => safe(x).replace(/\s+/g, ' ').trim().slice(0, n)
 
@@ -233,32 +234,74 @@ export function wakeText(c: Rec): string {
   return [...head, untrusted(c.id, cut ? `${msg.slice(0, Math.max(room, 0))}\n[cut: task_status ${c.id} has the rest]` : msg)].join('\n').slice(0, WAKE_MAX)
 }
 
-/** Hand the child's end to its parent: queued as the parent's next turn when it is live, a resume when it ended; dropped when the owner stopped it, discarded it or moved it to another engine (task_status still shows the result). */
-async function wake(ctx: Ctx, c: Rec): Promise<void> { // the record as saved: the stored copy is one save behind when this runs inside save()
+/** One try at handing the child's end to its parent: queued as the parent's next turn when it is live, a resume when it ended. `retry` = refused for now (memory, a cap, the parent mid-seal or starting); the rest settle the wake: dropped when the parent is gone, stopped, discarded or moved to another engine (task_status still shows the result). */
+async function attempt(ctx: Ctx, c: Rec): Promise<{ outcome: string; agent?: string; retry?: true }> {
+  const p = c.delegatedBy ? liveRec(ctx, c.delegatedBy) ?? sessions(ctx).get(c.delegatedBy) : undefined
+  const done = (outcome: string, retry?: true) => ({ outcome, agent: p?.agentId, ...(retry ? { retry } : {}) })
   try {
-    const p = c.delegatedBy ? liveRec(ctx, c.delegatedBy) ?? sessions(ctx).get(c.delegatedBy) : undefined
-    let outcome = 'delivered'
-    try {
-      if (!p) outcome = 'dropped: no parent'
-      else if (p.discardedAt || p.continuedOn || p.state === 'stopped') outcome = 'dropped: the parent was stopped, discarded or continued elsewhere'
-      else {
-        absorb(ctx, p, c)
-        const text = wakeText(c), by = { from: 'system' as const }
-        if (liveRec(ctx, p.id)) await steer(ctx, p.id, text, 'next', undefined, undefined, by)
-        else if (p.state === 'idle') { const m = await resume(ctx, p.id, text, undefined, undefined, by); if (m) outcome = `dropped: free memory is ${m.freeMemoryPct}%` } // a failed parent is the owner's to resume; task_status still shows the result
-        else outcome = `dropped: the parent is ${p.state}`
-      }
-    } catch (e) { outcome = `dropped: ${errMsg(e).slice(0, 120)}` }
-    ctx.audit.log('code_task_wake', p?.agentId, { task: c.id, parent: c.delegatedBy, outcome })
-  } catch { /* ctx closed */ }
+    if (!p) return done('dropped: no parent')
+    if (p.discardedAt || p.continuedOn || p.state === 'stopped') return done('dropped: the parent was stopped, discarded or continued elsewhere')
+    const live = !!liveRec(ctx, p.id)
+    if (!live && p.state !== 'idle') return p.state === 'running' || p.state === 'waiting' || p.state === 'queued' ? done(`the parent is ${p.state}`, true) : done(`dropped: the parent is ${p.state}`) // not live yet running: sealing its turn or starting; a failed parent is the owner's to resume
+    absorb(ctx, p, c)
+    const text = wakeText(c), by = { from: 'system' as const }
+    if (live) await steer(ctx, p.id, text, 'next', undefined, undefined, by)
+    else { const m = await resume(ctx, p.id, text, undefined, undefined, by); if (m) return done(`free memory is ${m.freeMemoryPct}%`, true) }
+    return done('delivered')
+  } catch (e) { return done(errMsg(e).slice(0, 120), true) }
 }
 
-/** Called on every save (save.ts): arms a child while it runs, clears its marker when it runs again, and fires once when its run is over. */
+const delivering = new Set<string>()
+const retrying = new Map<string, NodeJS.Timeout>()
+/** Settle a wake the child owes its parent: try now; on a refusal keep it owed (`wakeOwed` on the child's record, so a restart keeps it too) and try again in WAKE.retryMs. Settled (taskWoke) only once delivered or the parent is gone, so it goes out once. */
+async function deliver(ctx: Ctx, id: string): Promise<void> {
+  if (delivering.has(id)) return
+  delivering.add(id)
+  clearTimeout(retrying.get(id)); retrying.delete(id)
+  try {
+    const c = liveRec(ctx, id) ?? sessions(ctx).get(id)
+    if (!c?.wakeOwed || c.taskWoke) return
+    const r = await attempt(ctx, c)
+    const cur = liveRec(ctx, id) ?? sessions(ctx).get(id)
+    if (!cur?.wakeOwed) return // it ran again meanwhile: its next end owes a fresh wake
+    if (r.retry) return void retrying.set(id, setTimeout(() => void deliver(ctx, id), WAKE.retryMs).unref())
+    delete cur.wakeOwed; cur.taskWoke = true
+    save(ctx, cur, true)
+    ctx.audit.log('code_task_wake', r.agent, { task: id, parent: c.delegatedBy, outcome: r.outcome })
+  } catch { /* ctx closed */ } finally { delivering.delete(id) }
+}
+
+/** Boot (index.ts start): wakes still owed from before a restart. */
+export function resumeWakes(ctx: Ctx): void {
+  for (const s of sessions(ctx).list()) if (s.wakeOwed && !s.taskWoke) void deliver(ctx, s.id)
+}
+
+const quiet = new Set<string>() // helpers being stopped with their parent: their end is not news to anyone
+
+/** The owner stopped a session (botwake stoppedByOwner): its helpers stop with it, and theirs, each with a note. One the owner has sent input themselves (`ownerInputAt`, set by their message, steer or keystroke) is theirs now and keeps running. */
+export async function stopHelpers(ctx: Ctx, id: string, seen = new Set([id])): Promise<void> {
+  const title = (liveRec(ctx, id) ?? sessions(ctx).get(id))?.title ?? id
+  for (const c of kids(ctx, id)) {
+    if (seen.has(c.id) || c.ownerInputAt !== undefined) continue
+    seen.add(c.id)
+    if (c.live || c.state === 'queued') {
+      quiet.add(c.id)
+      try { note(ctx, c, `Parent session "${title}" was stopped by the owner`); await stop(ctx, c.id) } finally { armed.get(ctx)?.delete(c.id); quiet.delete(c.id) }
+    }
+    await stopHelpers(ctx, c.id, seen)
+  }
+}
+
+/** Called on every save (save.ts): arms a child while it runs, and once its run is over owes its parent a wake (deliver). A helper whose turn ended in an error stays open and idle: it is over too, so it is closed here (frees its live slot) and the save of that close owes the wake. */
 export function noteChild(ctx: Ctx, s: Rec): void {
-  if (!s.delegatedBy) return
+  if (!s.delegatedBy || quiet.has(s.id)) return
   const a = armed.get(ctx) ?? (armed.set(ctx, new Set()), armed.get(ctx)!)
-  if (s.phase === 'running' || s.live) { a.add(s.id); delete s.taskWoke; return }
-  if (!TERMINAL.has(s.phase ?? '') || !a.has(s.id) || s.taskWoke || sessions(ctx).get(s.id)?.taskWoke) return
+  if (s.phase === 'running' || s.live) {
+    a.add(s.id); delete s.taskWoke; delete s.wakeOwed
+    if (s.live && s.state === 'idle' && s.error && !s.waiting && !s.held?.length && !ownerActive(s)) queueMicrotask(() => { try { closeIdle(ctx, s.id) } catch { /* ctx closed */ } }) // after this save is stored
+    return
+  }
+  if (!TERMINAL.has(s.phase ?? '') || !a.has(s.id) || s.taskWoke || s.wakeOwed || sessions(ctx).get(s.id)?.taskWoke || sessions(ctx).get(s.id)?.wakeOwed) return
   if (!(s.result && s.result.at >= (s.endedAt ?? 0))) { // not measured for this run yet: wait for that save, or go without after the grace period
     if (waiting.has(s.id)) return
     waiting.add(s.id)
@@ -266,14 +309,15 @@ export function noteChild(ctx: Ctx, s: Rec): void {
       waiting.delete(s.id)
       try {
         const l = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
-        if (!l || l.live || l.taskWoke || !a.has(l.id) || !TERMINAL.has(l.phase ?? '')) return
-        l.taskWoke = true; a.delete(l.id); save(ctx, l, true); void wake(ctx, l)
+        if (!l || l.live || l.taskWoke || l.wakeOwed || !a.has(l.id) || !TERMINAL.has(l.phase ?? '')) return
+        l.wakeOwed = true; a.delete(l.id); save(ctx, l, true); void deliver(ctx, l.id)
       } catch { /* ctx closed */ }
     }, WAKE.graceMs).unref()
     return
   }
-  s.taskWoke = true
+  s.wakeOwed = true
   a.delete(s.id)
-  void wake(ctx, { ...s })
+  queueMicrotask(() => void deliver(ctx, s.id)) // after this save is stored
 }
 saveWith.onSave = noteChild
+ownerStop.helpers = stopHelpers

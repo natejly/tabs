@@ -11,6 +11,7 @@ import { prune, startCheckpoints } from './checkpoint.js'
 import { startRewind } from './rewind.js'
 import { codeRoutes } from './routes.js'
 import { stoppedByOwner } from './botwake.js'
+import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
@@ -114,6 +115,7 @@ const plugin: PluginManifest = {
     let sweeping = false
     let recovering = true
     void measureRecovered(ctx, pending).finally(() => { recovering = false })
+    resumeWakes(ctx) // helper results still owed to a parent from before the restart
     void lockSessionWorktrees(ctx).catch(() => {}) // sessions made before locking existed
     pending = []
     const t = setInterval(() => {
