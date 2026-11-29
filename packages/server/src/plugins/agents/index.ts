@@ -1,12 +1,13 @@
 import { z } from 'zod'
-import type { Crew } from '@boathouse/protocol'
+import { knownEngine, type Crew } from '@boathouse/protocol'
 import { stopAllWorkers, taskTools } from '../../tools/task.js'
 import { wakeRuns } from '../../errors.js'
-import { HttpError } from '../../util.js'
+import { log } from '../../log.js'
+import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { cancelAllTyped, cancelNotice } from './cancelall.js'
 import { botMessageTools } from './botmsg.js'
-import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
+import { backfillIdentity, botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
 import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
 
 const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
@@ -40,17 +41,25 @@ const agents: PluginManifest = {
     const me = ctx.agents.get(e.agentId)
     if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, [...new Set([...(e.sources ?? []), ...(e.chatSources ?? [])])])
   },
-  // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
+  // Removed plugin ids and the shipped 'coding' skill: a stored list that still names them is cleaned here, every boot (idempotent). Agents.update lets ids the Bot already stores through, so another unknown id can't block this.
+  // An id that is unknown but not in the gone set (an uninstalled app, a typo) is left alone and logged: dropping it silently would lose the owner's choice. An owner-made skill that happens to be called coding is left alone.
   migrate: (ctx) => {
     migrateIdentity(ctx); pruneExchanges(ctx)
-    const gone = new Set(['cursor', 'codex', 'coding'])
+    // Plugin ids are never reused. Not listed: chromectl (boathouse-browser's migrate turns it into that plugin) and deck (core/sections turns it into genui).
+    const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'acp-engine', 'voice', 'botintro', 'profile', 'sections'])
     const mine = ctx.skills.get('coding')?.source
     if (mine === 'builtin') ctx.skills.remove('coding')
     const dropSkill = mine === 'builtin' || mine === undefined
     for (const a of ctx.agents.list()) {
       const plugins = a.plugins?.some((p) => gone.has(p)) ? a.plugins.filter((p) => !gone.has(p)) : undefined
       const skills = dropSkill && a.skills?.includes('coding') ? a.skills.filter((k) => k !== 'coding') : undefined
-      if (plugins || skills) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}) })
+      const codingEngine = a.codingEngine && !knownEngine(a.codingEngine) ? ('' as const) : undefined // a removed engine (opencode, cursor, acp) reads as unset
+      let cur = a
+      if (plugins || skills || codingEngine !== undefined) {
+        try { cur = ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) }) } catch (e) { log.error('migrate', `[migrate] agents: ${a.id}: ${errMsg(e)}`) }
+      }
+      const unknown = (cur.plugins ?? []).filter((p) => !ctx.plugins.get(p) && p !== 'chromectl' && p !== 'deck')
+      if (unknown.length) log.warn('migrate', `[migrate] agents: Bot "${cur.name}" (${cur.id}) lists unknown plugin id(s) ${unknown.join(', ')}; left as is, they are not removed plugins`)
     }
   },
   routes: (app, ctx) => {
@@ -95,6 +104,7 @@ const agents: PluginManifest = {
     return cancelNotice(stopAllWorkers(ctx, agent.id))
   },
   start: watchIdentity,
+  booted: backfillIdentity,
   outbound: [],
   defaultEnabled: true,
   partOfCore: true,

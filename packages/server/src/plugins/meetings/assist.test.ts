@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { type Meeting, type MeetingAssistEvent, type RetrievalHit } from '@boathouse/protocol'
+import crypto from 'node:crypto'
+import { sessionCount } from '../../auth.js'
 import { createApp } from '../../http.js'
 import { setRetrieval } from '../retrieval/filesearch.js'
 import type { Transcriber } from '../../slots.js'
@@ -9,7 +11,7 @@ import { FakeEmbedder } from '../retrieval/fake.js'
 import { noLlamaHint } from '../retrieval/llama.js'
 import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
-const BACKGROUND_DEFAULT = 'anthropic:claude-sonnet-5-5' // Anthropic's low tier since 3c9fd040 (was Haiku)
+const BACKGROUND_DEFAULT = 'claude-cli:claude-sonnet-5-5' // the Claude plan's low tier (the default Bot's provider)
 import { setTranscriber } from './slots.js'
 
 class FakeTranscriber implements Transcriber {
@@ -216,4 +218,22 @@ test('classify route: question, regex fallback when the embedder is cold, local 
   assert.deepEqual(await (await s.req(`/${m.id}/classify`, 'POST', { text: 'what is the status of the launch?' })).json(), { question: true })
   assert.equal((await s.req(`/${m.id}/classify`, 'POST', { text: 'x'.repeat(1001) })).status, 400)
   s.cleanup()
+})
+
+test('a finished assist call from a paired device leaves no tracked session (and so no re-check timer) behind', async () => {
+  const s = setup([[text('a')], [text('b')]])
+  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '20'
+  try {
+    const m = await s.start()
+    setRetrieval(s.ctx, { search: async () => [] })
+    const token = 'device-token-for-assist'
+    s.ctx.store<any>('devices').put({ id: 'm-dev', label: 'Mac', platform: 'darwin', tokenHash: crypto.createHash('sha256').update(token).digest('hex'), createdAt: Date.now(), lastSeenAt: Date.now(), expiresAt: Date.now() + 86_400_000, grant: 'owner' })
+    const app = createApp(s.ctx, 'tok')
+    const call = () => app.request(`/api/meetings/${m.id}/assist`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'say' }) })
+    const ev = await s.events(await call())
+    assert.equal((ev.at(-1) as { done?: boolean }).done, true) // the stream ended normally, not by an abort
+    assert.equal(sessionCount(s.ctx, 'm-dev'), 0)
+    await s.events(await call())
+    assert.equal(sessionCount(s.ctx, 'm-dev'), 0)
+  } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; s.cleanup() }
 })

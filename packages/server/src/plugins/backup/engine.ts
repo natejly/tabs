@@ -46,10 +46,10 @@ export async function openRepo(repo: string, o: { create: boolean; mode: Mode; k
   } else {
     key = await o.keys.get(acct)
     if (!key && !existing) { key = crypto.randomBytes(32); await o.keys.set(acct, key) }
-    if (!key) throw new Error('The backup key is not in this Mac\'s keychain, so this backup cannot be opened here')
+    if (!key) throw new Error('The backup key is not stored on this computer, so this backup cannot be opened here')
   }
   if (existing) {
-    if (existing.check !== checkOf(key)) throw new Error(mode === 'passphrase' ? 'Wrong passphrase' : 'The key in the keychain does not match this backup')
+    if (existing.check !== checkOf(key)) throw new Error(mode === 'passphrase' ? 'Wrong passphrase' : 'The saved key does not match this backup')
   } else {
     writeAtomic(file, Buffer.from(JSON.stringify({ v: 1, mode, ...(kdf ? { kdf } : {}), check: checkOf(key) } satisfies RepoJson, null, 1)))
   }

@@ -9,13 +9,11 @@ import { resolveClaudeCli } from './cli.js'
 import { config } from './store.js'
 import { codexVersion, NOT_INSTALLED as CODEX_MISSING, resolveCodex, startServer, type Server } from '../codex-cli/cli.js'
 import { handshake, Rpc } from '../codex-cli/rpc.js'
-import { NOT_INSTALLED as CURSOR_MISSING, once, parseLine, resolveSdk, startWorker, type Worker } from '../cursor-engine/cli.js'
-import { cursorHome, ensureDir, type StoredProfile } from './profiles.js'
+import { ensureDir, type StoredProfile } from './profiles.js'
 
 /**
- * Status and sign-in of an engine account. Both go through the CLI or SDK itself, pointed at the profile's folder: `claude auth status --json`, Codex's `account/read`, Cursor's
- * `Cursor.auth.status()`. No file in the folder is ever opened, and no token, address or key is read or shown: only a short plain plan or method label.
- * Sign-in is the vendor's own flow (Claude's browser login, Codex's device code, Cursor's browser link): the owner signs in themselves; Boathouse holds a link and a one-time code at most.
+ * Status and sign-in of an engine account. Both go through the CLI or SDK itself, pointed at the profile's folder: `claude auth status --json`, Codex's `account/read`. No file in the folder is ever opened, and no token, address or key is read or shown: only a short plain plan or method label.
+ * Sign-in is the vendor's own flow (Claude's browser login, Codex's device code): the owner signs in themselves; Boathouse holds a link and a one-time code at most.
  */
 export const deps = {
   /** The Claude CLI as an absolute path: the Settings override (the one sessions use), else the installed CLI. BOATHOUSE_CLAUDE_BIN is a test seam (a scripted claude); a sealed server never finds the owner's. */
@@ -26,14 +24,14 @@ export const deps = {
     try { const b = resolveClaudeCli(c || undefined, c ? {} : { preferInstalled: true }); return b && path.isAbsolute(b) ? b : undefined } catch { return undefined }
   },
 }
-const HOSTS: Record<ProfileEngine, RegExp> = { 'claude-code': /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/, codex: /(^|\.)openai\.com$/, cursor: /(^|\.)cursor\.com$/ }
+const HOSTS: Record<ProfileEngine, RegExp> = { 'claude-code': /(^|\.)(claude\.ai|claude\.com|anthropic\.com)$/, codex: /(^|\.)openai\.com$/ }
 /** Only the vendor's own sign-in pages are ever shown as a link. */
 export const safeUrl = (engine: ProfileEngine, u: unknown): string | undefined => { try { const x = new URL(String(u)); return x.protocol === 'https:' && HOSTS[engine].test(x.hostname) ? x.toString() : undefined } catch { return undefined } }
 const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w .-]{1,32}$/.test(v) ? v : undefined)
 const keyOf = (p: EngineProfile): string => `${p.engine}:${p.id}`
 
 /** The folder this profile signs in under; undefined for the Default (the CLI's normal location, untouched). */
-const folder = (ctx: Ctx, p: EngineProfile): string | undefined => (p.default ? undefined : p.engine === 'cursor' ? cursorHome(ctx, p as StoredProfile) : ensureDir(ctx, p as StoredProfile)) // checked: a folder swapped for a link is refused
+const folder = (ctx: Ctx, p: EngineProfile): string | undefined => (p.default ? undefined : ensureDir(ctx, p as StoredProfile)) // checked: a folder swapped for a link is refused
 const claudeEnv = (dir?: string): Record<string, string> => Object.fromEntries(Object.entries({ ...cliEnv(), ...(dir ? { CLAUDE_CONFIG_DIR: dir } : {}) }).filter((kv): kv is [string, string] => kv[1] !== undefined))
 
 // ---- status ----
@@ -65,21 +63,10 @@ async function codexStatus(dir: string | undefined): Promise<ProfileStatus> {
   } catch (e) { return { state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'Codex could not be checked' } } finally { server.kill() }
 }
 
-async function cursorStatus(home: string | undefined): Promise<ProfileStatus> {
-  if (!resolveSdk()) return { state: 'not_installed', hint: CURSOR_MISSING }
-  try {
-    const m = await once('status', 25_000, home)
-    if (m.ev !== 'status') return { state: 'error', hint: String(m.message || 'Cursor could not be checked').slice(0, 200) }
-    if (m.installed === false) return { state: 'not_installed', hint: CURSOR_MISSING }
-    if (typeof m.error === 'string') return { state: 'error', hint: m.error.slice(0, 200) }
-    return m.signedIn === true ? { state: 'signed_in', ...(typeof m.version === 'string' && word(m.version) ? { version: m.version } : {}) } : { state: 'signed_out', hint: 'Not signed in.' } // the address the SDK reports is dropped
-  } catch (e) { return { state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'Cursor could not be checked' } }
-}
-
 export function profileStatus(ctx: Ctx, p: EngineProfile): Promise<ProfileStatus> {
   let dir: string | undefined
   try { dir = folder(ctx, p) } catch (e) { return Promise.resolve({ state: 'error', hint: e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable' }) }
-  return p.engine === 'claude-code' ? claudeStatus(ctx, dir) : p.engine === 'codex' ? codexStatus(dir) : cursorStatus(dir)
+  return p.engine === 'claude-code' ? claudeStatus(ctx, dir) : codexStatus(dir)
 }
 
 // ---- sign-in ----
@@ -104,8 +91,7 @@ export function startLogin(ctx: Ctx, p: EngineProfile): ProfileLogin {
   r.timer = setTimeout(() => end({ phase: 'failed', error: 'The sign-in timed out. Try again.' }), LIMIT_MS)
   r.timer.unref()
   if (p.engine === 'claude-code') claudeLogin(ctx, r, end, fail, dir)
-  else if (p.engine === 'codex') codexLogin(r, end, fail, dir)
-  else cursorLogin(r, end, fail, dir)
+  else codexLogin(r, end, fail, dir)
   return { ...r.state }
 }
 
@@ -151,21 +137,6 @@ function codexLogin(r: Run, end: (n: ProfileLogin) => void, fail: (m: string) =>
       if (r.state.phase === 'waiting') r.state = { phase: 'waiting', url, code: String(x.userCode).slice(0, 32) }
     } catch (e) { end({ phase: 'failed', error: e instanceof Error ? e.message.slice(0, 200) : 'Codex could not start the sign-in.' }) }
   })()
-}
-
-function cursorLogin(r: Run, end: (n: ProfileLogin) => void, fail: (m: string) => ProfileLogin, home: string): void {
-  if (!resolveSdk()) { fail(CURSOR_MISSING); return }
-  let w: Worker
-  try { w = startWorker('login', os.tmpdir(), process.env, { home, onOverflow: () => end({ phase: 'failed', error: 'Cursor sent an oversized answer and was stopped.' }) }) } catch { fail('Cursor could not start the sign-in.'); return }
-  r.stop = () => w.kill()
-  void w.exited.then(() => end({ phase: 'failed', error: 'Cursor stopped before the sign-in finished.' }))
-  w.onLine((l) => {
-    const m = parseLine(l)
-    if (!m) return
-    if (m.ev === 'url') { const url = safeUrl('cursor', m.url); if (url) { if (r.state.phase === 'waiting') r.state = { phase: 'waiting', url } } else end({ phase: 'failed', error: 'Cursor did not return a sign-in link.' }) }
-    else if (m.ev === 'done') end({ phase: 'done' })
-    else if (m.ev === 'error') end({ phase: 'failed', error: String(m.message || 'The sign-in did not finish.').slice(0, 200) })
-  })
 }
 
 export const submitCode = (p: EngineProfile, code: string): boolean => runs.get(keyOf(p))?.code?.(code) ?? false

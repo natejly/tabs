@@ -5,7 +5,6 @@ import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdi
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
-import { CURSOR_HOOK, CURSOR_NATIVE, CURSOR_PACKAGES, CURSOR_WORKER } from './cursor-stage.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
@@ -28,19 +27,14 @@ writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}'
 // The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
-const cursorVersion = JSON.parse(readFileSync(resolve(root, 'packages/server/package.json'), 'utf8')).dependencies['@cursor/sdk'] // pinned exact; the Cursor worker (run outside the bundle) imports it from Resources/server/node_modules
-run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, ...CURSOR_PACKAGES.map((p) => `${p}@${cursorVersion}`), '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
 for (const f of readdirSync(`${stage}/server/node_modules/better-sqlite3/prebuilds`)) if (f !== 'darwin-arm64.node') rmSync(`${stage}/server/node_modules/better-sqlite3/prebuilds/${f}`)
 // node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
 for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
 rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })
 chmodSync(`${stage}/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`, 0o755)
-for (const f of ['bin/cursorsandbox', 'bin/rg']) chmodSync(`${stage}/server/node_modules/@cursor/sdk-darwin-arm64/${f}`, 0o755) // npm may drop the exec bit, as for spawn-helper
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
-
-cpSync(resolve(root, CURSOR_HOOK.from), `${stage}/${CURSOR_HOOK.to}`) // the approval hook Cursor runs before each tool call
-cpSync(resolve(root, CURSOR_WORKER.from), `${stage}/${CURSOR_WORKER.to}`) // the Cursor engine's worker process: plain ESM, run by a real Node (the RunAsNode fuse is off)
 
 // pdf.js loads its own worker module by path relative to the bundle it was bundled into.
 const pdfjs = createRequire(createRequire(resolve(root, 'packages/server/package.json')).resolve('unpdf'))
@@ -54,7 +48,7 @@ mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift)
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
 run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
-for (const bin of ['boathouse-sck', 'boathouse-render', 'boathouse-notch', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
+for (const bin of ['boathouse-sck', 'boathouse-render', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
 }
@@ -84,9 +78,6 @@ run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never
 // Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
 const app = resolve(root, 'packages/desktop/release/mac-arm64/Tabs.app')
 accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
-for (const f of CURSOR_NATIVE) accessSync(`${app}/Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`) // the Cursor SDK's platform package shipped
-accessSync(`${app}/Contents/Resources/${CURSOR_WORKER.to}`)
-accessSync(`${app}/Contents/Resources/${CURSOR_HOOK.to}`)
 const junk = findJunk(app)
 if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
 const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })

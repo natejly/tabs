@@ -190,17 +190,15 @@ test('scope: a chat can turn memory, files, index and tool search off; other cha
   } finally { cleanup() }
 })
 
-test('scrub: owner token, saved provider key, cookie and authorization headers, ya29 tokens; store is bounded and freed', async () => {
+test('scrub: owner token, cookie and authorization headers, ya29 tokens; store is bounded and freed', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const { storeKey } = await import('./providers/keys.js')
     const { forget, recall } = await import('./plugins/ctxpanel/request.js')
     const fs = await import('node:fs'), path = await import('node:path')
     const tok = 'ownertoken-0123456789abcdef'
     fs.writeFileSync(path.join(ctx.cfg.dataRoot, 'server.json'), JSON.stringify({ token: tok }))
-    storeKey(ctx, 'openai', 'savedopenaikey-9876543210')
-    const out = scrubText(ctx, `${tok} savedopenaikey-9876543210 Cookie: sid=abcdef123456 ya29.a0AfH6SMBxxxxxxxxxxxxxxxxxxxxxx {"Authorization":"Basic dXNlcjpwYXNzd29yZA=="}`)
-    for (const bad of [tok, 'savedopenaikey', 'sid=abcdef', 'ya29.a0', 'dXNlcjpw']) assert.ok(!out.includes(bad), bad)
+    const out = scrubText(ctx, `${tok} Cookie: sid=abcdef123456 ya29.a0AfH6SMBxxxxxxxxxxxxxxxxxxxxxx {"Authorization":"Basic dXNlcjpwYXNzd29yZA=="}`)
+    for (const bad of [tok, 'sid=abcdef', 'ya29.a0', 'dXNlcjpw']) assert.ok(!out.includes(bad), bad)
     const big = { model: 'm', system: [], tools: [], effort: 'low', messages: Array.from({ length: 6 }, () => ({ role: 'user', content: 'x'.repeat(1_000_000) })) } as unknown as TurnRequest
     remember(ctx, 's1', big, 'bot1')
     assert.ok(recall(ctx, 's1')!.request.messages.length < 6)

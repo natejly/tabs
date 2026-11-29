@@ -1,5 +1,5 @@
 import type { PluginManifest } from '../types.js'
-import { zshExec } from './exec.js'
+import { shExec, zshExec } from './exec.js'
 import { hostTools } from './tools.js'
 
 const mac: PluginManifest = {
@@ -19,7 +19,10 @@ const mac: PluginManifest = {
   coreSection: 'Computers', // listed under Core in Settings; keeps its own per-Bot switch
   requires: 'mac',
   consumes: ['local-exec'],
-  provides: [{ slot: 'local-exec', id: 'zsh', label: 'zsh on macOS', platforms: ['darwin'], impl: zshExec }],
+  provides: [
+    { slot: 'local-exec', id: 'zsh', label: 'zsh on macOS', platforms: ['darwin'], impl: zshExec },
+    { slot: 'local-exec', id: 'sh', label: 'sh on Linux', platforms: ['linux'], impl: shExec },
+  ],
   context: (ctx, agent, has) => {
     if (!has('host_shell')) return undefined
     try {

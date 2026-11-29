@@ -72,7 +72,7 @@ test('embeddings ignore the dynamic slot default: unpicked + ollama running + ll
   }
 })
 
-test('sign-in providers keep their own low tier when a local server runs; an unkeyed API provider falls back to local:default', async () => {
+test('sign-in providers keep their own low tier when a local server runs; a signed-out OpenAI Bot falls back to local:default', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     setRuntimeForTest(ctx, { id: 'ollama', model: 'm' } as unknown as LocalRuntime)
@@ -80,10 +80,9 @@ test('sign-in providers keep their own low tier when a local server runs; an unk
     await new Promise((r) => setTimeout(r, 50)) // start() wires lowFallback after a lazy import
     const a = ctx.agents.ensureMain()
     const on = (model: string) => ctx.agents.update(a.id, { model })
-    ctx.settings.keyed = () => false
     assert.equal(ctx.settings.lowModel(on('claude-cli:claude-opus-5-5')), 'claude-cli:claude-sonnet-5-5')
     assert.notEqual(ctx.settings.lowModel(on('opencode:x/y')), 'local:default')
-    assert.equal(ctx.settings.lowModel(on('anthropic:claude-sonnet-5-5')), 'local:default')
+    assert.equal(ctx.settings.lowModel(on('openai:gpt-5')), 'local:default')
     ;(stop as (() => void) | void)?.()
   } finally { setRuntimeForTest(ctx, undefined); cleanup() }
 })
