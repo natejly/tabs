@@ -725,9 +725,9 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
       const why = resumeProblem(ctx, s)
       if (why) throw new HttpError(409, `Not restarted: ${why}.`)
       spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null, undefined, carried)
-    } catch (e) { failNow(ctx, s, errMsg(e)); return void env.report(ctx, s, `failed: ${errMsg(e)}`) }
+    } catch (e) { l.done = false; return finish(ctx, l, 'failed', errMsg(e)) } // a refused restart ends like any other end: task row, MCP host, Bot report
     const nl = livesOf(ctx).get(s.id)
-    if (!nl) return
+    if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (budget, folder, engine): failNow ended the record but not the rest
     nl.retries = transient ? n : 0
     if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
   }
@@ -815,8 +815,8 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   delete s.step
   dropHeld(ctx, s, l.ownerStop === true)
   if (state === 'failed' && error) {
+    if (s.error !== error) note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`) // failNow already said it
     s.error = error
-    note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
   }
   const publish = (): void => {
     setState(ctx, s, state)
