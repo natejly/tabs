@@ -133,18 +133,17 @@ test('groupEntries groups only consecutive tool calls', () => {
   assert.equal((lone[0] as typeof g).summary, 'Searched the web for cats')
 })
 
-test('groupEntries folds progress text between tools, not the final answer', () => {
+test('groupEntries splits the tool group at progress text so it reads as a sent message', () => {
   const say = (seq: number, t: string, streaming = false) => ent(seq, { kind: 'assistant_text', text: t, streaming })
   const items = groupEntries([
     ent(1, { kind: 'user_message', text: 'go' } as EntryBody), say(2, 'On it'),
-    tool(3, 'box_shell', { command: 'ls' }), ent(4, { kind: 'thinking', summary: 'x', streaming: false }),
+    tool(3, 'box_shell', { command: 'ls' }), tool(4, 'box_shell', { command: 'pwd' }),
     say(5, 'Found 3 files'), tool(6, 'box_shell', { command: 'pwd' }), say(7, 'Done'),
   ])
-  assert.deepEqual(items.map((i) => i.type), ['entry', 'entry', 'tools', 'entry'])
-  const g = items[2] as Extract<(typeof items)[number], { type: 'tools' }>
-  assert.equal(g.entries.length, 4)
-  assert.equal(g.note, 'Found 3 files')
-  assert.equal((items[3] as { entry: Entry }).entry.seq, 7)
+  assert.deepEqual(items.map((i) => i.type), ['entry', 'entry', 'tools', 'entry', 'tools', 'entry'])
+  assert.equal((items[2] as Extract<(typeof items)[number], { type: 'tools' }>).entries.length, 2)
+  assert.equal((items[3] as { entry: Entry }).entry.seq, 5)
+  assert.equal((items[5] as { entry: Entry }).entry.seq, 7)
   const s = groupEntries([tool(1, 'box_shell', { command: 'ls' }), say(2, 'wr', true)])
   assert.deepEqual(s.map((i) => i.type), ['tools', 'entry'])
 })

@@ -7,10 +7,9 @@ import { errText } from '../renderer/src/api'
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
 const turn = (usd: number): TurnStats => ({ model: 'm', inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0, usd, priced: true, ms: 5, toolCalls: 0 })
 
-test('simple chat hides thinking, tools and routine noise; Dev mode shows all', () => {
+test('simple chat hides thinking and routine noise; Dev mode shows all', () => {
   const hidden: EntryBody[] = [
     { kind: 'thinking', summary: 'x', streaming: false },
-    { kind: 'tool_call', toolUseId: 't', name: 'box_shell', input: {}, status: 'done', startedAt: 1 },
     { kind: 'routine_event', routineId: 'r', name: 'n', event: 'fired' },
     { kind: 'task_event', taskId: 't', taskKind: 'subagent', title: 't', event: 'started' },
     { kind: 'user_message', text: 'tick', initiator: 'routine' },
@@ -32,7 +31,7 @@ test('simple chat hides thinking, tools and routine noise; Dev mode shows all', 
   assert.equal(visibleEntry(todo, true), false)
   for (const b of shown) assert.equal(visibleEntry(e(b), false), true, b.kind)
   const search = e({ kind: 'tool_call', toolUseId: 't', name: 'web_search', input: { query: 'tide' }, status: 'done', startedAt: 1 })
-  assert.equal(visibleEntry(search, false), false)
+  assert.equal(visibleEntry(search, false), true) // tool rows show in every mode
   assert.equal(visibleEntry(search, true), true)
   const mail = e({ kind: 'widget', pluginId: 'google', type: 'google.email', data: {}, fallback: 'Checking email', state: 'active' })
   assert.equal(visibleEntry(mail, false), false)
