@@ -1,0 +1,103 @@
+import { z } from 'zod'
+import { knownEngine, type Crew } from '@boathouse/protocol'
+import { stopAllWorkers, taskTools } from '../../tools/task.js'
+import { wakeRuns } from '../../errors.js'
+import { HttpError } from '../../util.js'
+import type { PluginManifest } from '../types.js'
+import { cancelAllTyped, cancelNotice } from './cancelall.js'
+import { botMessageTools } from './botmsg.js'
+import { botidRoutes, migrateIdentity, watchIdentity } from './botid.js'
+import { completeExchange, exchanges, mutedPairs, pruneExchanges, setMuted } from './exchange.js'
+
+const roleOf = (a: { role?: string; instructions: string }) => (a.role || a.instructions.split('\n').find((l) => l.trim()) || '').slice(0, 80)
+
+const agents: PluginManifest = {
+  id: 'agents',
+  capabilities: ['gate'],
+  halt: () => 0, // start() only reacts to agent changes (local identity fields); exchange replies and gates already check settings.halted
+  childExcluded: true,
+  name: 'Subagents',
+  icon: 'users',
+  version: '1.1.0',
+  description: 'Ask or message other Bots and crews, or hand jobs to background workers',
+  tools: [...taskTools, ...botMessageTools],
+  hot: ['ask_bot', 'task'],
+  collections: ['exchanges'],
+  context(ctx, agent, has) {
+    if (!has('ask_bot') && !has('message_bot') && !has('task')) return
+    const bots = ctx.agents.list().filter((a) => a.kind === 'bot' && a.id !== agent.id && !a.archived).slice(0, 20)
+    const crews = ctx.store<Crew>('crews').list().slice(0, 10)
+    if (!bots.length && !crews.length) return
+    return [
+      'Other Bots (id in brackets). ask_bot {bot, question} waits for a private answer; message_bot {to, text, replyTo?} posts into their chat without waiting:',
+      // Say up front which Bots can't be woken, so the Bot doesn't try ask_bot and fail mid-answer.
+      ...bots.map((a) => `- ${a.name} [${a.id}]: ${roleOf(a)}${wakeRuns(ctx, a.id) ? '' : " (can't be asked or messaged: its model only runs chats the owner starts; tell the owner to ask it)"}`),
+      ...(crews.length ? ['Crews you can message_bot:', ...crews.map((c) => `- ${c.name} [${c.id}]: ${c.memberIds.map((m) => ctx.agents.get(m)?.name).filter(Boolean).join(', ')}`)] : []),
+    ].join('\n')
+  },
+  turnDone: (ctx, e) => {
+    if (!e.from) return
+    const me = ctx.agents.get(e.agentId)
+    if (me) completeExchange(ctx, e.from, { id: me.id, name: me.name }, e.text, undefined, [...new Set([...(e.sources ?? []), ...(e.chatSources ?? [])])])
+  },
+  // Removed plugin ids and the shipped 'coding' skill: Agents.update rejects unknown plugin and skill ids, so a stored list that still names them would 400 on the next toggle. Idempotent; runs every boot. An owner-made skill that happens to be called coding is left alone.
+  migrate: (ctx) => {
+    migrateIdentity(ctx); pruneExchanges(ctx)
+    const gone = new Set(['cursor', 'codex', 'coding', 'opencode', 'cursor-engine', 'acp-engine', 'voice']) // voice: archived earlier, never listed here
+    const mine = ctx.skills.get('coding')?.source
+    if (mine === 'builtin') ctx.skills.remove('coding')
+    const dropSkill = mine === 'builtin' || mine === undefined
+    for (const a of ctx.agents.list()) {
+      const plugins = a.plugins?.some((p) => gone.has(p)) ? a.plugins.filter((p) => !gone.has(p)) : undefined
+      const skills = dropSkill && a.skills?.includes('coding') ? a.skills.filter((k) => k !== 'coding') : undefined
+      const codingEngine = a.codingEngine && !knownEngine(a.codingEngine) ? ('' as const) : undefined // a removed engine (opencode, cursor, acp) reads as unset
+      if (plugins || skills || codingEngine !== undefined) ctx.agents.update(a.id, { ...(plugins ? { plugins } : {}), ...(skills ? { skills } : {}), ...(codingEngine !== undefined ? { codingEngine } : {}) })
+    }
+  },
+  routes: (app, ctx) => {
+    botidRoutes(app, ctx)
+    // Background tasks (the `task` tool's workers).
+    app.get('/api/tasks', (c) => c.json(ctx.tasks.list(c.req.query('agentId') || undefined)))
+    app.get('/api/tasks/:id/log', (c) => {
+      const t = ctx.tasks.get(c.req.param('id'))
+      if (!t) throw new HttpError(404, 'No such task')
+      return c.json({ tail: ctx.tasks.tail(t.id) })
+    })
+    app.post('/api/tasks/:id/cancel', (c) => c.json({ cancelled: ctx.tasks.cancel(c.req.param('id')) }))
+    app.post('/api/tasks/:id/retry', (c) => c.json({ retried: ctx.tasks.retry(c.req.param('id')) }))
+    app.get('/api/exchanges', (c) => {
+      const bot = c.req.query('agentId') || undefined
+      const crew = c.req.query('crewId') || undefined
+      const members = crew ? new Set(ctx.store<Crew>('crews').get(crew)?.memberIds ?? []) : undefined
+      const limit = Math.min(Math.max(Number(c.req.query('limit')) || 200, 1), 1000)
+      const list = exchanges(ctx).list().filter((x) => (!bot || x.from === bot || x.to === bot) && (!members || members.has(x.from) || members.has(x.to) || x.to === crew)).reverse().slice(0, limit)
+      return c.json({ exchanges: list, muted: mutedPairs(ctx) })
+    })
+    app.post('/api/exchanges/mute', async (c) => {
+      const b = z.object({ from: z.string().max(100), to: z.string().max(100), muted: z.boolean() }).parse(await c.req.json())
+      setMuted(ctx, b.from, b.to, b.muted)
+      ctx.audit.log('bot_message_mute', b.from, { to: b.to, muted: b.muted })
+      return c.json({ muted: mutedPairs(ctx) })
+    })
+    // The private side session of an ask_bot, read-only: what was asked, what it did, what it answered.
+    app.get('/api/exchanges/:id/session', (c) => {
+      const x = exchanges(ctx).get(c.req.param('id'))
+      if (!x) throw new HttpError(404, 'No such exchange')
+      const lines = ctx.msgs.load(`sub:${x.id}`).flatMap((m) => {
+        if (typeof m.content === 'string') return [{ role: m.role, text: m.content }]
+        return m.content.flatMap((b) => (b.type === 'text' ? [{ role: m.role, text: b.text }] : b.type === 'tool_use' ? [{ role: 'tool', text: `${b.name} ${JSON.stringify(b.input).slice(0, 300)}` }] : []))
+      })
+      return c.json({ exchange: x, lines })
+    })
+  },
+  // "cancel all" must not queue behind the running worker nor wait on the model (a mid-turn send is steered or queued past `notes`): sendPrompt runs this synchronously, so the stop happens in code.
+  turnRoute(ctx, { agent, req }) {
+    if (!cancelAllTyped(req)) return undefined
+    return cancelNotice(stopAllWorkers(ctx, agent.id))
+  },
+  start: watchIdentity,
+  outbound: [],
+  defaultEnabled: true,
+  partOfCore: true,
+}
+export default agents

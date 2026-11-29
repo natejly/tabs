@@ -1,0 +1,21 @@
+{
+  "name": "call-speaking",
+  "now": 1700000247000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "speaking",
+      "phase": "speaking",
+      "muted": false,
+      "level": 0.6,
+      "name": "Drip",
+      "shape": "drop",
+      "color": "#FF8A6B",
+      "caption": "Dana at 2:00, and your flight to SFO at 6. Want me to move one?",
+      "startedAt": 1700000000000
+    },
+    "meeting": { "recording": false, "transcribing": false, "startedAt": null },
+    "crew": []
+  }
+}
