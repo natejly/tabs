@@ -41,7 +41,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 - `pnpm smoke`: build the desktop app and run the three smoke tests (chat, files, handoffs), before merging into `build`. `pnpm e2e` and `pnpm test:full` are the full suite: nightly or before a release, not per PR (`docs/testing.md`).
 - `pnpm wt:prune`: list worktrees merged into build/main; dry run by default, `-- --delete` removes clean, idle ones (never forced).
 - Session worktrees (`.claude/worktrees/<slug>`) are locked (`Tabs session <id>`): never `git worktree remove --force`, unlock, or prune them by hand or from a task. A session's uncommitted work lives only there, and a session whose folder is gone can only be rebuilt from its branch.
-- `pnpm package`: builds `Boathouse.app` with electron-builder. Owner-only; do not run it from a task. Signing and release plan: `docs/shipping.md`.
+- `pnpm package`: builds `Tabs.app` with electron-builder (on Linux, an unpacked app in `packages/desktop/release/linux-unpacked`). Owner-only; do not run it from a task. `pnpm install-local` packages `origin/build` and installs it (macOS `/Applications`, Linux `~/.local/opt/Tabs`). Signing and release plan: `docs/shipping.md`.
 - iOS: `swift test --package-path ios/BoathouseKit`; `xcodebuild build -project ios/Boathouse.xcodeproj -scheme Boathouse -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO`. Device install: `ios/SETUP.md`.
 
 ## Conventions
