@@ -1,7 +1,7 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
-import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
+import { isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { CtxWeakMap } from './rawctx.js'
 
@@ -21,6 +21,18 @@ export function isLoopback(c: { req: { header(n: string): string | undefined }; 
   return !c.req.header('x-forwarded-for') && !c.req.header('forwarded') && !c.req.header('tailscale-user-login')
 }
 
+/** The real owner token, used directly on the server's own machine: not an owner-grant device (`via`) and not through a proxy. The one rule for things only the Mac itself may do (home credential, Touch ID enrolment). */
+export function ownerDirect(c: { get(k: string): unknown; req: { header(n: string): string | undefined }; env?: unknown }): boolean {
+  const p = c.get('principal') as Principal | undefined
+  return p?.kind === 'owner' && !p.via && isLoopback(c)
+}
+
+/** The Tailscale identity header, read only from a loopback socket: there only tailscaled on this box can have set it. A tailnet peer connecting directly can send any value, so it is ignored from any other address. */
+export function tailscaleLogin(c: { req: { header(n: string): string | undefined }; env?: unknown }): string | undefined {
+  const addr = socketAddr(c)
+  return addr && LOOPBACK.includes(addr) ? c.req.header('tailscale-user-login') || undefined : undefined
+}
+
 /** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
 export function isTailnet(c: { env?: unknown }): boolean {
   const addr = socketAddr(c)
@@ -34,22 +46,43 @@ export function clientKey(c: { req: { header(n: string): string | undefined }; e
   return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
 }
 
-/** Owner token (constant time), else the first plugin that recognises it as a paired device's. */
+/** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). */
+export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined {
+  for (const p of ctx.plugins.list()) {
+    if (!p.principal) continue
+    try {
+      const hit = p.principal(ctx, token)
+      if (hit) return hit
+    } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
+  }
+  return undefined
+}
+
+export type Recheck = 'ok' | 'gone' | 'unknown'
+/**
+ * Is `token` still a live paired device's? For streams that outlive the request they opened with: asks without touching (no sliding expiry, no last-seen), so an open socket never keeps a lost device's token alive.
+ * `gone` only on a definite no (revoked, expired, rotated out); a plugin that throws is `unknown`: try again next tick rather than cutting the stream.
+ */
+export function recheckToken(ctx: Ctx, token: string): Recheck {
+  let failed = false
+  for (const p of ctx.plugins.list()) {
+    if (!p.principal) continue
+    try { if (p.principal(ctx, token, { touch: false })) return 'ok' } catch (e) { failed = true; log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
+  }
+  return failed ? 'unknown' : 'gone'
+}
+
+/** Owner token (constant time), else a paired device's. */
 export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string) => Principal | null {
   const want = digest(ownerToken)
   return (token) => {
     if (!token) return null
     if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
-    for (const p of ctx.plugins.list()) {
-      if (!p.principal) continue
-      try {
-        const hit = p.principal(ctx, token)
-        if (hit) return hit
-      } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
-    }
-    return null
+    return devicePrincipal(ctx, token) ?? null
   }
 }
+
+export const bearerOf = (c: { req: { header(n: string): string | undefined } }): string | undefined => c.req.header('authorization')?.replace(/^Bearer /, '')
 
 /** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only. Destructive actions the app itself offers (delete or merge a Bot, purge a crew's files) use `denyNonApp`: full app clients (ios, darwin, win32, linux) pass, embedded or bridge tokens (web, telegram) do not.
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
@@ -69,17 +102,26 @@ export const ownerOnly: MiddlewareHandler = async (c, next) => {
   await next()
 }
 
-// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. Owner sessions are never revoked, so never tracked.
+// Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. The owner token is never revoked, so never tracked.
 const sessions = new CtxWeakMap<Map<string, Set<() => void>>>()
 
-/** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
-export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {
-  if (p?.kind !== 'device') return () => {}
+/**
+ * Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends).
+ * Pass the `token` the stream was opened with and it is re-checked every heartbeat like /events does, so a token that expired (or was rotated out) ends the stream too, not only a revoke.
+ */
+export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void, token?: string): () => void {
+  const id = p?.kind === 'device' ? p.deviceId : p?.via // an owner-grant device's streams end on revoke too
+  if (!id) return () => {}
   const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
-  const set = m.get(p.deviceId) ?? m.set(p.deviceId, new Set()).get(p.deviceId)!
+  const set = m.get(id) ?? m.set(id, new Set()).get(id)!
   set.add(close)
-  return () => void set.delete(close)
+  const timer = token ? setInterval(() => { if (recheckToken(ctx, token) === 'gone') close() }, Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
+  timer?.unref()
+  return () => { clearInterval(timer); set.delete(close) }
 }
+
+/** How many streams of this device are tracked right now (tests: a finished stream must leave none). */
+export const sessionCount = (ctx: Ctx, deviceId: string): number => sessions.get(ctx)?.get(deviceId)?.size ?? 0
 
 /** Close every tracked stream of this device (revoke). */
 export function closeSessions(ctx: Ctx, deviceId: string): void {
