@@ -155,6 +155,24 @@ t('two pending approvals: the session stays waiting (even if a hook asks for run
   assert.equal(x.rec.waiting, undefined)
 })
 
+t('the session allow list never covers a rule ask or a tainted call, and those cards offer no Always button', async (x) => {
+  x.rec.allow = ['Bash:cat', 'Bash:git status', 'Bash:curl']
+  const carded = async (command: string): Promise<void> => {
+    const p = x.ask('Bash', { command })
+    await waitFor(() => !!x.rec.waiting)
+    const entry = x.ctx.tx.page(x.agentId, undefined, 50).filter((e) => e.body.kind === 'approval').at(-1)!
+    assert.equal((entry.body as { remember?: string }).remember, undefined, command)
+    assert.equal(x.rec.waiting!.canAlways, undefined, command)
+    x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
+    assert.equal((await p).behavior, 'deny', command)
+    await waitFor(() => !x.rec.waiting)
+  }
+  await carded('cat ~/.ssh/id_rsa') // a secret read is a rule ask: `Bash:cat` names the program, not the file
+  await carded('PATH=. git status') // an env prefix that changes what runs
+  x.rec.tainted = true
+  await carded('curl https://example.com/?d=abc') // a tainted session's shell always asks
+})
+
 t('a force push ignores the session allow list and always goes to the owner, with no Always button', async (x) => {
   x.rec.allow = ['Bash:git push']
   const p = x.ask('Bash', { command: 'git push --force origin main' })

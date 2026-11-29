@@ -2,14 +2,16 @@ import type { CodeEvent } from '@boathouse/protocol'
 
 /**
  * Fold incoming events (a GET page or stream frames, in any overlap) into the transcript cursor.
- * Rows at or below `after` are duplicates; a row past `after + 1` means a gap, so it and the rest wait for a GET catch-up.
+ * Rows at or below `after` are duplicates; a stream row past `after + 1` means a gap, so it and the rest wait for a GET catch-up.
+ * A GET page (`page`) is the server's own ordered answer to "everything after `after`": a jump in it is rows the server no longer has
+ * (it keeps the newest 5,000 per session and skips a corrupt one), so they are taken as they come. Waiting for them would never end.
  */
-export function ingest(after: number, incoming: CodeEvent[]): { take: CodeEvent[]; after: number; gap: boolean } {
+export function ingest(after: number, incoming: CodeEvent[], page = false): { take: CodeEvent[]; after: number; gap: boolean } {
   const take: CodeEvent[] = []
   let gap = false
   for (const e of incoming) {
     if (e.seq <= after) continue
-    if (e.seq !== after + 1) { gap = true; break }
+    if (e.seq !== after + 1 && !page) { gap = true; break }
     take.push(e)
     after = e.seq
   }
