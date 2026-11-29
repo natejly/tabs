@@ -12,7 +12,7 @@ interface Minted { grant: Grant; secrets: boolean; label?: string }
 export class Pairing {
   private cur?: Pending & { wrong: number; label?: string }
   private hits = new Map<string, number[]>()
-  constructor(private now: () => number = Date.now) {}
+  constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
   start(url: string, grant: Grant = 'device', secrets = false, label?: string): Pending {
