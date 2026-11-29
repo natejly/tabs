@@ -27,7 +27,7 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, steer, stop } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop } from './runner.js'
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
@@ -254,6 +254,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = get(c.req.param('id'))
     if (s.live) throw new HttpError(409, 'Stop the session first')
     if (s.scratch) throw new HttpError(409, 'A scratch session holds a folder. Delete it with "Delete scratch folder" (the owner confirms).') // never leaves a folder behind, and a phone cannot remove one
+    await settled(s.id) // a measure still reading git (a Stop just before) would save the record again after the delete
     const rp = repoOf(ctx, s.repoId)
     if (rp && ownWorktree(s, rp.path)) await prune(rp.path, s.id) // from the repo, even when the folder is already gone
     ctx.inbox.retract(`code:${s.id}`)

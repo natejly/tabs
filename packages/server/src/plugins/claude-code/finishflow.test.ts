@@ -7,7 +7,7 @@ import { test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { done, Gate, init, installFake, newRec, say, setup, toolResult } from './fakesdk.js'
+import { done, Gate, init, installFake, newRec, say, setup, toolResult, toolUse } from './fakesdk.js'
 import { fakeGh, fixture, type FakeGh, type Fix } from './gitfix.js'
 import { mem } from './memory.js'
 import { cleanupWorktree, pollPrs } from './finish.js'
@@ -441,6 +441,25 @@ h('wake-gap guard: a tick gap far beyond the interval resets live activity clock
   assert.equal(x.get(s.id).state, 'failed')
   assert.match(x.get(s.id).error ?? '', /Stalled/)
   gate.open()
+})
+
+h('a command that runs quietly past the stall limit is not a stall; silence after its result still is', async (x) => {
+  const cmd = new Gate(), after = new Gate()
+  installFake([[init(), toolUse('t1', 'Bash', { command: 'pnpm test' }), { wait: cmd.promise }, toolResult('t1', 'ok'), { wait: after.promise }]])
+  x.ctx.settings.put({ plugins: { 'claude-code': { stallMin: 1 } } }, 'owner')
+  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'go', title: 'Long test run', worktree: 'new' }) as Rec
+  await waitFor(() => events(x.ctx, s.id, 0, 200).some((e) => e.kind === 'tool_use'))
+  tick(x.ctx)
+  for (let i = 0; i < 12; i++) { x.tick(15_000); tick(x.ctx) } // three minutes with the command still running and nothing said (Codex sends nothing meanwhile)
+  await watch(x.ctx)
+  assert.equal(x.get(s.id).state, 'running', 'a call in flight is activity')
+  cmd.open()
+  await waitFor(() => events(x.ctx, s.id, 0, 200).some((e) => e.kind === 'tool_result'))
+  for (let i = 0; i < 5; i++) { x.tick(15_000); tick(x.ctx) }
+  await watch(x.ctx)
+  assert.equal(x.get(s.id).state, 'failed')
+  assert.match(x.get(s.id).error ?? '', /Stalled/)
+  // `after` stays closed: opening it let the fake session end on its own after the wrapper's cleanup closed the database (an unhandled rejection under full-suite load); the wrapper's stop() ends the session.
 })
 
 import { measure } from './runner.js'

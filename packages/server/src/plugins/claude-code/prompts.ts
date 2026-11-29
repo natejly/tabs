@@ -197,7 +197,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const plan = toolName === 'ExitPlanMode'
   const outside = outsideSandbox(input) // Codex may run this outside its sandbox: a floor, like a force push
   const risky = dangerous(toolName, input) || !!outside
-  const keys = risky || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
+  const keys0 = risky || engineFor(rec)?.enforcesAsk === false ? [] : allowKeys(toolName, input) // an engine that does not enforce asking never earns a standing "always allow"
   const pi = policyInput(ctx, rec, toolName, input), rule = classify(pi)
   const scrub = (s: string): string => ctx.vault?.scrubAll?.(s) ?? s
   let judgeIntent: string | undefined
@@ -220,6 +220,8 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   if (skipAllows(ctx, rec, toolName, input)) return (note(ctx, rec, `Skip permissions: ${said()}`), allow('rule', 'skip permissions'))
   const leak = !!rec.tainted && webLeak(pi, getSites(ctx)) // a tainted WebFetch/WebSearch that could carry data out in the URL/query gets a card like tainted Bash
   const noAuto = !!rec.tainted && (toolName === 'Bash' || leak)
+  // The session's "Always allow" keys name a program (Bash:cat), not what it touches: a rule ask (secrets, .git, hooks, an env prefix) and a tainted call are neither covered by the list nor offered it.
+  const keys = noAuto || rule.r === 'ask' ? [] : keys0
   const level = levelOf(ctx, rec)
   const never = risky || (toolName.startsWith('mcp__') && !isOrchWrite(ctx, rec, toolName)) // MCP tools are unknown; Tabs' own orchestration tools (this session's host only) take the level's normal path
     || alwaysHuman(surfaceFor(toolName) === 'outbound' ? 'outbound' : 'box_shell', `claude_code.${toolName}`, input) // same sends/pays/deletes/destructive rule as the main gate (host_* is the normal CC surface, so not applied)

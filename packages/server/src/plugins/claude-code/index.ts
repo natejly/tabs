@@ -152,6 +152,7 @@ const plugin: PluginManifest = {
       ctx.inbox.retract(`code:${s.id}`)
       sessions(ctx).del(s.id)
       dropJobFiles(ctx, s.id)
+      ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id) // its transcript goes too, as when the owner deletes one session
       dropFromIndex(ctx, s.id)
     }
   },
