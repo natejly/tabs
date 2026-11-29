@@ -449,3 +449,14 @@ test('H: an open owner terminal socket closes when the device token expires, not
     assert.equal(code, 4401)
   } finally { delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; ws?.terminate(); r.close() }
 })
+
+test('F: an owner code is 8 digits and redeems; a device code stays 6 digits', async () => {
+  const r = await rig()
+  try {
+    const o = await r.mint({ grant: 'owner' })
+    assert.match(o.code, /^\d{8}$/)
+    assert.equal((await r.redeem(o.code)).status, 200)
+    assert.match((await r.mint()).code, /^\d{6}$/)
+    assert.match((await r.mint({ grant: 'device', secrets: true })).code, /^\d{6}$/)
+  } finally { r.close() }
+})

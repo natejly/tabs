@@ -16,7 +16,8 @@ export class Pairing {
 
   /** What the code grants is fixed here and read back only when it is redeemed (`minted`). */
   start(url: string, grant: Grant = 'device', secrets = false, label?: string): Pending {
-    const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, '0')
+    const digits = grant === 'owner' ? 8 : 6 // full control gets a longer code: 10^8 against 3 tries a code and 10 tries a minute
+    const code = String(crypto.randomInt(0, 10 ** digits)).padStart(digits, '0')
     this.cur = { code, url, expiresAt: this.now() + TTL_MS, grant, secrets, ...(label ? { label } : {}), wrong: 0 }
     return { code, url, expiresAt: this.cur.expiresAt, grant, secrets }
   }
