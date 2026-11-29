@@ -35,6 +35,7 @@ if (args[0] === 'auth' && args[1] === 'login') {
 }
 if (args[0] === 'auth') {
   log({ ev: 'status', argv: args, configDir: process.env.CLAUDE_CONFIG_DIR })
+  if (script.authRaw !== undefined) { process.stdout.write(script.authRaw); process.exit(1) } // authRaw: print this text (no JSON) and exit 1, like a timed-out or crashed status run
   const a = script.auth ?? { loggedIn: false, authMethod: 'none' }
   process.stdout.write(JSON.stringify(a))
   process.exit(a.loggedIn ? 0 : 1)
