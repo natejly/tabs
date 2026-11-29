@@ -182,12 +182,12 @@ function routes(app: Hono, ctx: Ctx): void {
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d) }
+      return { id: d.id, label: d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id) }) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
       if (paired.has(m.machineId)) continue
-      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: false })
+      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: false, secrets: ctx.bridge.canReceiveSecrets(m) })
     }
     return c.json(out)
   })
@@ -208,6 +208,18 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json(rotatePhoneTopic(ctx, d) ? { ok: true, phoneTopicReset: true } : { ok: true })
   })
   app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
+  // The owner's per-computer switch for receiving saved secrets; a phone never runs agent tools, so it has none.
+  app.put('/api/devices/:id/secrets', async (c) => {
+    const id = c.req.param('id')
+    const { on } = z.object({ on: z.boolean() }).parse(await c.req.json())
+    const d = rows(ctx).get(id)
+    const m = ctx.bridge.machines.get(id)
+    if ((!d || d.revokedAt) && !m) throw new HttpError(404, 'No such device')
+    if (d?.platform === 'ios') throw new HttpError(400, 'A phone does not run tasks')
+    ctx.bridge.setSecrets(id, on)
+    const now = ctx.bridge.machines.get(id)
+    return c.json({ id, label: d?.label ?? m!.label, secrets: now ? ctx.bridge.canReceiveSecrets(now) : on })
+  })
   app.get('/api/devices/phone', (c) => {
     const topic = phoneTopic(ctx)
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })

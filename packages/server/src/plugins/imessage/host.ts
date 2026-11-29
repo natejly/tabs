@@ -36,16 +36,20 @@ export interface MacHost {
 }
 
 /** Frames go through the daemon bridge. Only `send` carries `approval` (an approval, or an allow-listed recipient plus a visible, cancellable hold); reads are `standing`. */
+// The machine that can do iMessage (a Mac), not "the home machine": home may be a Linux server. Global agent box wins, then home, then most recent.
+export const macFor = (ctx: Ctx) => ctx.bridge.machineFor({ capability: 'imsg' }, ctx.settings.get().agentBox ?? undefined)
 const bridgeHost: MacHost = {
-  available: (ctx) => (ctx.bridge.connectedMachine() ? { ok: true } : { ok: false, hint: NEED_MAC }),
+  available: (ctx) => (macFor(ctx) ? { ok: true } : { ok: false, hint: NEED_MAC }),
   async imsg(ctx, op, args, o = {}) {
+    const mac = macFor(ctx)
+    if (!mac) throw new ImsgFail('offline', NEED_MAC)
     // A send must name the hold it came from (the outbox id): nothing else in the plugin may text anyone.
     if (op === 'send' && (typeof args.ref !== 'string' || !args.ref)) throw new ImsgFail('bad_args')
     let f
     try {
       f = await ctx.bridge.request(
         { type: 'imsg', requestId: uid(), op, args, authorizedBy: op === 'send' ? 'approval' : 'standing' },
-        { signal: o.signal, timeoutMs: PICKUP_MS + (o.timeoutMs ?? (op === 'send' ? SEND_MS : READ_MS)) },
+        { machineId: mac.machineId, signal: o.signal, timeoutMs: PICKUP_MS + (o.timeoutMs ?? (op === 'send' ? SEND_MS : READ_MS)) },
       )
     } catch (e) {
       throw new ImsgFail('offline', errMsg(e)) // bridge errors: no computer, offline, halted, cancelled

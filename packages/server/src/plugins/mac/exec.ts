@@ -10,8 +10,9 @@ function failure(f: ResponseFrame): string | undefined {
   return undefined
 }
 
-/** `local-exec` over the daemon bridge: zsh on a Mac. */
-export function zshExec(ctx: Ctx): LocalExec {
+type Shell = LocalExec['shell']
+/** `local-exec` over the daemon bridge, naming the shell on each exec frame so the daemon runs exactly that one (or refuses). */
+function bridgeExec(ctx: Ctx, shell: Shell): LocalExec {
   const one = async (frame: RequestFrame, machineId?: string): Promise<ResponseFrame> => {
     const f = await ctx.bridge.request(frame, { timeoutMs: 60_000, machineId })
     const bad = failure(f)
@@ -19,11 +20,11 @@ export function zshExec(ctx: Ctx): LocalExec {
     return f
   }
   return {
-    shell: { id: 'zsh', label: 'zsh on macOS', pathHint: '/Users/…' },
+    shell,
     async exec(command, o) {
       const out = new Capture()
       const terminal = await ctx.bridge.request(
-        { type: 'exec', requestId: uid(), kind: 'shell', command, cwd: o.cwd, timeoutSec: o.timeoutSec, authorizedBy: o.authorizedBy, shell: 'zsh' },
+        { type: 'exec', requestId: uid(), kind: 'shell', command, cwd: o.cwd, timeoutSec: o.timeoutSec, authorizedBy: o.authorizedBy, shell: shell.id as 'zsh' | 'sh' },
         { signal: o.signal, machineId: o.machineId, timeoutMs: (o.timeoutSec + 30) * 1000, onFrame(f) { if (f.type === 'client') { out.push(f.chunk); o.onChunk?.(f.chunk) } } },
       )
       const bad = failure(terminal)
@@ -54,3 +55,8 @@ export function zshExec(ctx: Ctx): LocalExec {
     },
   }
 }
+
+/** zsh on a Mac. */
+export const zshExec = (ctx: Ctx): LocalExec => bridgeExec(ctx, { id: 'zsh', label: 'zsh on macOS', pathHint: '/Users/…' })
+/** sh on a Linux machine. */
+export const shExec = (ctx: Ctx): LocalExec => bridgeExec(ctx, { id: 'sh', label: 'sh on Linux', pathHint: '/home/…' })

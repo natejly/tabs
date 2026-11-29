@@ -912,13 +912,19 @@ export interface Machine {
   platform: Platform
   /** Its daemon dialled in over loopback: the computer that runs the server. */
   home?: boolean
+  /** What its daemon advertised in hello; absent on an old daemon (treated as a Mac's). */
+  capabilities?: Record<string, boolean>
+  /** The owner allows secrets to be sent to it. Off after every pairing; `home` implies it. */
+  secrets?: boolean
 }
 
 /** Who a request is: the owner token, or a paired device's token. */
 export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
-export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number }
+export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
+  /** Computers only: may tasks on it use saved secrets. Always true for home. */
+  secrets?: boolean }
 export interface PairStartRequest { url: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number }
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
@@ -1502,7 +1508,7 @@ export const SSE_STALL_MS = SSE_HEARTBEAT_MS * 3
 export type AuthorizedBy = 'approval' | 'standing' | 'skip' | 'auto-review' | 'auto-mode' | 'owner'
 
 export type RequestFrame =
-  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'bash' | 'powershell' }
+  | { type: 'exec'; requestId: string; kind: 'shell'; command: string; cwd?: string; timeoutSec: number; authorizedBy: AuthorizedBy; /** Which shell to run it with; absent = the daemon's own. */ shell?: 'zsh' | 'sh' | 'bash' | 'powershell' }
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
@@ -1574,7 +1580,7 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
