@@ -31,6 +31,8 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Loop | An owner message for another thread preempted the main chat's routine and re-ran it in that thread. | run |
 | Loop | A stopped turn consumed queued steers; a throwing heartbeat dropped the queue behind it; a throwing `denyTool` let the call run. | read |
 | Tasks | A sweep waiting on a box probe wrote an old `running` row over a job that had finished; sweeps could overlap. | run |
+| Codex | A failed spawn (missing or unrunnable binary, missing folder, no file handles) had no `error` listener, so the unhandled event killed the whole server. `startServer` now handles it and throws a plain error; the session fails alone, and the sign-in and status probes report it instead of rejecting. The Claude SDK, Claude plan, Claude login and git helper spawns already had listeners. Fixed in `fix/audit-codex`. | run |
+| Codex | A steer set `l.steered` but Codex was sent `turn/steer`, which folds the words into the turn and never aborts it: the turn ran to its end, then the runner waited its 12 s steer grace and labelled the finished turn steered. A `now` message now sends `turn/interrupt`, then starts the words as the next turn (falls back to folding in if the interrupt is not confirmed in 5 s). Fixed in `fix/audit-codex`. | run |
 
 ## Open, by severity
 
@@ -47,8 +49,6 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
 - **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
 - **Anthropic feature latches are per process, not per model**; one model's 400 turns a feature off for all. Read.
-- **Codex steer**: `l.steered` is set but Codex never aborts, so a steered turn ends 30 s late and is labelled steered. Read.
-- **A failed spawn can crash the server** (Codex): no `error` listener before the pid check. Run on the old tree.
 - **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
 - **Resume on the error bar does nothing under low memory**: the route answers 200 with `needsConfirmation` and the client ignores it. Read.
 
