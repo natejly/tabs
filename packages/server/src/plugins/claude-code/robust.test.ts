@@ -7,7 +7,7 @@ import { done, Gate, init, installFake, newRec, say, setup, type Step } from './
 import { mem } from './memory.js'
 import { MAX_RESTARTS, RESTART_WINDOW_MS, allowRestart, errorExcerpt } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
-import { interrupt, resumeNow, startSession, steer, stop, timing } from './runner.js'
+import { interrupt, liveRec, resume, resumeNow, startSession, steer, stop, timing } from './runner.js'
 import { env as runnerEnv } from './runner.js'
 import { config, env as clock, events, saveConfig, sessions, type Rec } from './store.js'
 
@@ -106,6 +106,19 @@ t('a thrown transient error restarts after its backoff; a message sent meanwhile
   await steer(x.ctx, id, 'while you wait')
   await waitFor(() => x.fakes.length === 2 && sentText(x.fakes[1]!).some((m) => /while you wait/.test(m)))
   assert.equal(x.audit('claude_code_restart'), 1)
+})
+
+t('Stop turn during a restart backoff ends the session cleanly: not live, nothing respawns, and Resume works', [[init(), { throw: new Error('API Error: 529 overloaded') }], [init(), done(), { wait: new Gate().promise }]], async (x) => {
+  timing.retryScale = 0.2
+  const id = await x.start()
+  await waitFor(() => /Retrying in 1s/.test(x.get(id).step ?? ''))
+  await interrupt(x.ctx, id)
+  assert.equal(liveRec(x.ctx, id), undefined, 'no live record with a dead process behind it')
+  assert.equal(x.get(id).state, 'idle'); assert.equal(!!x.get(id).live, false)
+  await new Promise((r) => setTimeout(r, 350)) // past the backoff
+  assert.equal(x.fakes.length, 1, 'the stopped restart never spawns')
+  assert.equal(await resume(x.ctx, id, 'carry on'), undefined)
+  await waitFor(() => x.fakes.length === 2)
 })
 
 // ---- 3. usage-limit wait ----
