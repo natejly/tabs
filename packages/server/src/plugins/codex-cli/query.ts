@@ -367,6 +367,13 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       const g = goalOf(m) // marked by the owner's goal route, never read from the words
       if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
       const body = toCodexInput(m.message.content)
+      // A steer ('now') cuts the running turn, as the Claude CLI does, and its words start the next one: the runner labels the cut turn and waits for that answer. Codex's own `turn/steer` only folds the words
+      // into the turn and lets it run on, so the runner would wait out its grace for an abort that never comes. If the interrupt is not confirmed in 5 s, fall back to folding in.
+      if (turnId && m.priority === 'now') {
+        const cut = turnId
+        await interrupt()
+        for (let n = 0; turnId === cut && n < 50; n++) await new Promise((r) => setTimeout(r, 100))
+      }
       // A message while a turn runs steers it; otherwise it starts the next turn.
       if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body)))
       else open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id)

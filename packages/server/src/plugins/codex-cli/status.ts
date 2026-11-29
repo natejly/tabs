@@ -1,7 +1,7 @@
 import os from 'node:os'
 import type { CodexStatus } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { codexVersion, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer } from './cli.js'
+import { codexVersion, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer, type Server } from './cli.js'
 import type { Listed } from './models.js'
 import { handshake, Rpc } from './rpc.js'
 
@@ -17,7 +17,8 @@ async function probe(): Promise<Raw> {
   if (!bin) return { at: Date.now(), installed: false }
   const version = await codexVersion(bin)
   const base = { at: Date.now(), installed: true, path: bin, ...(version ? { version } : {}) }
-  const server = startServer(bin, os.tmpdir(), process.env)
+  let server: Server
+  try { server = startServer(bin, os.tmpdir(), process.env) } catch (e) { return { ...base, error: e instanceof Error ? e.message.slice(0, 200) : 'Codex could not be checked' } }
   try {
     const rpc = new Rpc(server)
     void server.exited.then(() => rpc.failAll(new Error('Codex exited')))

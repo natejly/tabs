@@ -37,6 +37,8 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | MCP host | A crash restart lost the session's `boathouse` MCP server: the host took one `initialize` ever. A host now keeps one MCP session and a new `initialize` replaces it; the old session id gets 404 and its open calls abort. | run |
 | Runner | A crash restart that was refused (low memory, a clash, budget, folder gone) skipped `finish()`: the task row stayed running, the MCP host stayed open, the Bot was not told. | run |
 | Coding tab | Resume on the error bar did nothing under low memory (200 `needsConfirmation` was ignored). It now says so and offers "Resume anyway", as the New tab does for a start. | run |
+| Codex | A failed spawn (missing or unrunnable binary, missing folder, no file handles) had no `error` listener, so the unhandled event killed the whole server. `startServer` now handles it and throws a plain error; the session fails alone, and the sign-in and status probes report it instead of rejecting. The Claude SDK, Claude plan, Claude login and git helper spawns already had listeners. Fixed in `fix/audit-codex`. | run |
+| Codex | A steer set `l.steered` but Codex was sent `turn/steer`, which folds the words into the turn and never aborts it: the turn ran to its end, then the runner waited its 12 s steer grace and labelled the finished turn steered. A `now` message now sends `turn/interrupt`, then starts the words as the next turn (falls back to folding in if the interrupt is not confirmed in 5 s). Fixed in `fix/audit-codex`. | run |
 
 ## Open, by severity
 
@@ -48,8 +50,6 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
 - **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
 - **Anthropic feature latches are per process, not per model**; one model's 400 turns a feature off for all. Read.
-- **Codex steer**: `l.steered` is set but Codex never aborts, so a steered turn ends 30 s late and is labelled steered. Read.
-- **A failed spawn can crash the server** (Codex): no `error` listener before the pid check. Run on the old tree.
 - **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
 
 ### Low
