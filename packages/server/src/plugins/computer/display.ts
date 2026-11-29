@@ -8,7 +8,6 @@ import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate, trackSession } from '../../auth.js'
-import { actAs, bindActor } from '../../actor.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
@@ -17,7 +16,6 @@ import { SCREEN } from './docker-display.js'
 import { boxBrowserFor as browserFor } from './browser.js'
 import { probes } from './tool.js'
 import { RfbClientFilter } from './rfb-filter.js'
-import { effectiveSandbox } from './runtime.js'
 import { overridden, sandboxFor, type DisplayAction, type DisplayStream } from './sandbox.js'
 
 export const MAX_VIEWERS = 2
@@ -61,7 +59,7 @@ const botOr404 = (ctx: Ctx, id: string) => {
 }
 
 const offlineHint = (ctx: Ctx, id: string): string =>
-  effectiveSandbox(ctx.slots.chosen('sandbox', ctx.agents.get(id))) === 'apple-container'
+  ctx.slots.chosen('sandbox', ctx.agents.get(id)) === 'apple-container'
     ? 'Apple containers are not available. Install the container CLI and refresh.'
     : 'Docker is not available. Start Docker and refresh.'
 
@@ -215,10 +213,10 @@ export function displayUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
       const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
-      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        ws.once('close', bindActor(trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)))
+      wss.handleUpgrade(req, socket, head, (ws) => {
+        ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
         void proxy(ctx, id, ws, principal.kind === 'owner')
-      }))
+      })
     },
   }]
 }
@@ -244,7 +242,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
   ws.on('pong', () => { alive = true })
   const bump = () => { clearTimeout(idle); idle = setTimeout(() => ws.close(1000, 'idle'), limits.idleMs); idle.unref() }
   bump()
-  ws.once('close', bindActor(() => {
+  ws.once('close', () => {
     clearTimeout(idle)
     clearInterval(ping)
     unpin()
@@ -253,7 +251,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
     ctx.audit.log('display_view', id, { agentId: id, open: false })
     // The last window going away hands the screen back.
     if (!set.size && control.stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'viewer closed' })
-  }))
+  })
   ws.on('error', () => {})
   const fromClient = (data: Buffer) => {
     bump()
@@ -263,14 +261,14 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
     // Only the owner's input in control mode counts as activity (the Bot is paused while the owner drives).
     if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
   }
-  ws.on('message', bindActor((data: Buffer | Buffer[] | ArrayBuffer, isBinary: boolean) => {
+  ws.on('message', (data, isBinary) => {
     if (!isBinary) return (log.warn('display', `[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
     const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
     if (stream) return fromClient(b)
     // Before the screen is up only the handshake can arrive: a client that keeps talking is not waiting politely.
     if ((queued += b.length) > limits.queueBytes) return ws.close(1009, 'too much before the screen is up')
     queue.push(b)
-  }))
+  })
   try {
     if (!sb.display) throw new Error('This computer has no screen')
     if ((await sb.state(id)) !== 'running') return void ws.close(1011, 'asleep') // a viewer never wakes a box

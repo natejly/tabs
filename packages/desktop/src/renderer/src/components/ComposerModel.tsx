@@ -13,6 +13,7 @@ import './modelpicker.css'
 /** Neutral monochrome glyphs on the 16px grid (drawn here, not vendor logos). */
 const MARK: Record<string, string> = {
   'claude-cli': 'M8 2v12M2.8 5l10.4 6M2.8 11l10.4-6',
+  opencode: 'M2.5 5.5 6 8l-3.5 2.5M8 11h5.5',
   anthropic: 'M3 13 8 3l5 10M5.3 9.5h5.4',
   chatgpt: 'M8 2l5 3v6l-5 3-5-3V5zM8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z',
   openai: 'M8 2l5 3v6l-5 3-5-3V5z',
@@ -31,6 +32,7 @@ const RAIL_LOGO: Record<string, string> = { 'claude-cli': 'claude', anthropic: '
 interface Route { key: string; mark: string; title: string; tip: string; pays: string }
 const FIXED: Route[] = [
   { key: 'claude-cli', mark: 'claude-cli', title: 'Claude', tip: 'Claude plan', pays: 'Claude plan' },
+  { key: 'opencode', mark: 'opencode', title: 'OpenCode', tip: 'Your OpenCode sign-in', pays: 'OpenCode' },
   { key: 'anthropic', mark: 'anthropic', title: 'Anthropic', tip: 'Your Anthropic key', pays: 'Your Anthropic key' },
   { key: 'chatgpt', mark: 'chatgpt', title: 'ChatGPT', tip: 'ChatGPT plan', pays: 'ChatGPT plan' },
   { key: 'openai', mark: 'openai', title: 'OpenAI', tip: 'Your OpenAI key', pays: 'Your OpenAI key' },
@@ -46,7 +48,7 @@ const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; routes: Route[] } {
   const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => {
     const prefix = o.id.slice(0, o.id.indexOf(':'))
-    const route = o.tag === 'Claude plan' ? 'claude-cli' : o.tag === 'ChatGPT plan' ? 'chatgpt' : o.tag === 'On this Mac' ? 'local' : prefix
+    const route = o.tag === 'Claude plan' ? 'claude-cli' : o.tag === 'OpenCode' ? 'opencode' : o.tag === 'ChatGPT plan' ? 'chatgpt' : o.tag === 'On this Mac' ? 'local' : prefix
     return { id: o.id, label: o.label, route }
   }))
   const used = new Set(rows.map((r) => r.route))

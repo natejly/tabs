@@ -10,9 +10,6 @@ export interface Extra { blocks: Block[]; tail: string; refs: CodeAttachmentRef[
 const esc = (s: string, tag: string): string => s.replace(new RegExp(`</${tag}`, 'gi'), `<\\/${tag}`) // content can never close its own fence
 const nm = (s: string): string => s.replace(/["<>\n\r]/g, '_')
 
-/** The block a picture or PDF rides as (undefined for text files, which ride as `tail`). */
-export const blockOf = (meta: Loaded['meta'], bytes: Buffer): Block | undefined => (meta.kind === 'image' ? { type: 'image', source: { type: 'base64', media_type: meta.mime, data: bytes.toString('base64') } } : meta.kind === 'pdf' ? { type: 'document', title: nm(meta.name), source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } } : undefined)
-
 /** The message's extras from stored files and @file reads. Throws a plain refusal when the engine cannot take a kind (the chip the composer shows). */
 export function assemble(engine: CodeEngineId | undefined, items: readonly Loaded[], files: readonly { path: string; text: string; cut: boolean }[], from = 'The owner'): Extra | undefined {
   if (!items.length && !files.length) return undefined
@@ -21,8 +18,8 @@ export function assemble(engine: CodeEngineId | undefined, items: readonly Loade
   const blocks: Block[] = []
   let tail = ''
   for (const { meta, bytes } of items) {
-    const b = blockOf(meta, bytes)
-    if (b) blocks.push(b)
+    if (meta.kind === 'image') blocks.push({ type: 'image', source: { type: 'base64', media_type: meta.mime, data: bytes.toString('base64') } })
+    else if (meta.kind === 'pdf') blocks.push({ type: 'document', title: nm(meta.name), source: { type: 'base64', media_type: 'application/pdf', data: bytes.toString('base64') } })
     else tail += `\n\n<attachment name="${nm(meta.name)}">\n${esc(bytes.toString('utf8'), 'attachment')}\n</attachment>`
   }
   for (const f of files) tail += `\n\n<file path="${nm(f.path)}"${f.cut ? ' truncated="true"' : ''}>\n${esc(f.text, 'file')}\n</file>`
@@ -42,4 +39,17 @@ export function toCodexInput(content: unknown): { type: string; text?: string; t
   const out: { type: string; text?: string; text_elements?: never[]; url?: string }[] = [{ type: 'text', text: words(content), text_elements: [] }]
   for (const b of arr(content)) if (b.type === 'image' && b.source?.type === 'base64') out.push({ type: 'image', url: `data:${String(b.source.media_type)};base64,${String(b.source.data)}` })
   return out
+}
+
+/** ACP `ContentBlock[]`: pictures only when the agent said it takes them (`promptCapabilities.image`); otherwise they are left out and the words say so. */
+export function toAcpPrompt(content: unknown, imagesOk: boolean): { type: string; text?: string; data?: string; mimeType?: string }[] {
+  let text = words(content)
+  const out: { type: string; text?: string; data?: string; mimeType?: string }[] = []
+  let dropped = 0
+  for (const b of arr(content)) {
+    if (b.type !== 'image' || b.source?.type !== 'base64') continue
+    if (imagesOk) out.push({ type: 'image', data: String(b.source.data), mimeType: String(b.source.media_type) }); else dropped++
+  }
+  if (dropped) text += `\n\n(${dropped} picture${dropped === 1 ? ' was' : 's were'} not sent: this agent does not take images.)`
+  return [{ type: 'text', text }, ...out]
 }

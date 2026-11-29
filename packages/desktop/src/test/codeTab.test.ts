@@ -25,8 +25,8 @@ test('rows: results fold into calls, each text event is its own row, edits and c
 test('phase, ask enforcement and queue', () => {
   assert.equal(phaseOf(s({ state: 'waiting' })), 'needs_you')
   assert.equal(phaseOf(s({ state: 'idle', live: false, files: ['a'] })), 'ready')
-  assert.equal(enforcesAsk({}), true)
-  assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'queue', state: 'sent', count: 1 }] as CodeEvent[]), 1); assert.equal(queueAfter(1, [{ seq: 1, at: 1, kind: 'queue', state: 'dropped', count: 3 }] as CodeEvent[]), 0); assert.equal(queueAfter(2, [{ seq: 1, at: 1, kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success' }] as CodeEvent[]), 2, 'a finished turn alone says nothing about the queue')
+  assert.equal(enforcesAsk({ engine: 'acp' }), false); assert.equal(enforcesAsk({}), true)
+  assert.equal(queueAfter(2, { turnsEnded: 1, live: true }), 1); assert.equal(queueAfter(2, { turnsEnded: 0, live: false }), 0)
 })
 
 import { createElement } from 'react'
@@ -115,17 +115,11 @@ test('rows: imported history and terminal-typed text are never owner bubbles', (
   assert.deepEqual(rows.map((r) => r.kind), ['imported', 'typed', 'owner'])
 })
 
-test('a held message stays Queued until the server says it was delivered or dropped', () => {
+test('a message sent while idle is not Queued once its turn runs; a real queue behind a running turn is', () => {
   const owner = (seq: number, text: string, q = false) => ({ seq, at: 1, kind: 'note', text: `Owner${q ? ' (queued)' : ''}: ${text}`, from: 'owner' }) as CodeEvent
   const st = (seq: number, state: string) => ({ seq, at: 1, kind: 'status', state }) as CodeEvent
-  const q = (seq: number, state: 'sent' | 'dropped', count: number, stopped?: true) => ({ seq, at: 1, kind: 'queue', state, count, ...(stopped ? { stopped } : {}) }) as CodeEvent
-  const res = (seq: number, steered?: true) => ({ seq, at: 1, kind: 'result', costUsd: 0, turns: 1, durationMs: 1, subtype: 'success', ...(steered ? { steered } : {}) }) as CodeEvent
-  const tag = (ev: CodeEvent[]) => buildRows(ev).filter((r) => r.kind === 'owner').map((r) => (r.kind === 'owner' ? `${r.text}:${r.queued}${r.undelivered ? ':undelivered' : ''}` : ''))
+  const tag = (ev: CodeEvent[]) => buildRows(ev).filter((r) => r.kind === 'owner').map((r) => (r.kind === 'owner' ? `${r.text}:${r.queued}` : ''))
+  assert.deepEqual(tag([st(1, 'idle'), owner(2, 'bash go', true), st(3, 'running'), st(4, 'waiting')]), ['bash go:false'])
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true)]), ['later:true'])
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true), res(3), st(4, 'running')]), ['later:true'], 'a turn end does not release it: only the server does')
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'one', true), owner(3, 'two', true), res(4, true), q(5, 'sent', 2), res(6)]), ['one:false', 'two:false'], 'a mid-turn delivery ends with a steered result, and the signal still clears both')
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'one', true), owner(3, 'two', true), q(4, 'sent', 1)]), ['one:false', 'two:true'])
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'lost', true), q(3, 'dropped', 1), st(4, 'failed')]), ['lost:false:undelivered'])
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'stopped', true), q(3, 'dropped', 1, true), st(4, 'stopped')]), ['stopped:false'], 'after the owner\'s own Stop there is nothing to send again')
-  assert.deepEqual(tag([st(1, 'running'), owner(2, 'old log', true), st(3, 'idle')]), ['old log:false'], 'a log from before the signal: nothing stays queued once the run is not live')
+  assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true), st(3, 'idle')]), ['later:false']) // nothing stays queued once the run is not live
 })

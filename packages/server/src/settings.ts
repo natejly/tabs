@@ -394,19 +394,22 @@ export class SettingsStore {
   /** The Bot's override, else the global model ('' = use default). */
   modelFor(agent: Agent): string {
     const turn = this.turnModels.get(agent.id)?.model
-    if (turn && knownModelProvider(turn)) return normModel(turn)
+    if (turn && knownModelProvider(turn)) return turn
     const own = agent.model ? normModel(agent.model) : ''
     return own && knownModelProvider(own) ? own : this.globalModel()
   }
 
   /** Every write of the blob (put, setHalted) lands here; ctx publishes it as the `settings` SSE event. */
   onChange?: (s: Settings) => void
+  /** Set by createCtx: does this provider have a key? Lets an untouched default follow the provider the owner actually connected. */
+  keyed?: (p: AnyProviderId) => boolean
   /** Set by createCtx: a local model id to use for background work when this provider has no key (and, for OpenAI, no ChatGPT plan), else undefined. */
   lowFallback?: (p: AnyProviderId) => string | undefined
   /** The global model; the untouched default (Anthropic medium) becomes OpenAI medium when only OpenAI has a key. */
   private globalModel(): string {
     const m = this.get().model
-    return knownModelProvider(m) ? normModel(m) : DEFAULT_MODEL
+    const chosen = (m === DEFAULT_MODEL || m === LEGACY_DEFAULT_MODEL) && this.keyed && !this.keyed('anthropic') && this.keyed('openai') ? tierModel('openai', 'medium') : m
+    return knownModelProvider(chosen) ? chosen : DEFAULT_MODEL
   }
 
   /** The ONE background model (stored as `reviewerModel`; the default value means "unset"): the owner's pick, else the low tier of the Bot's (or global) provider; when that provider is unusable and a local server runs, a local model. A local Bot stays on its own model; the Bot's own model is never changed. */

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { DEFAULT_MODEL } from '@boathouse/protocol'
-import { OPENAI_DEFAULT, providerOf, tierModel as providerTier } from './providers/models.js'
+import { FIREWORKS_LOW, OPENAI_DEFAULT, priceOf, providerOf, tierModel as providerTier } from './providers/models.js'
 import { checkOutput, JOB_TIERS, JOB_TYPES, routeJob, tierModel } from './routing.js'
 import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
-const A = 'claude-cli:claude-opus-5', O = 'openai:gpt-6-astra'
+const A = 'anthropic:claude-opus-5', O = 'openai:gpt-6-astra', F = 'fireworks:accounts/fireworks/models/kimi-k2'
+const FW = FIREWORKS_LOW
 /** What settings.lowModel(bot) resolves to by default: the provider's low tier (a local Bot keeps its model). */
 const low = (bot: string) => (providerOf(bot) === 'local' ? bot : providerTier(providerOf(bot), 'low', bot))
 const H = low(A)
@@ -15,8 +16,8 @@ test('fixed job to tier map', () => {
   assert.equal(JOB_TYPES.length, 7)
 })
 test('every job type resolves to its tier model per provider', () => {
-  const want = { 'claude-cli': { low: H, medium: DEFAULT_MODEL, high: A }, openai: { low: low(O), medium: OPENAI_DEFAULT, high: O } }
-  for (const [bot, p] of [[A, 'claude-cli'], [O, 'openai']] as const)
+  const want = { anthropic: { low: H, medium: DEFAULT_MODEL, high: A }, openai: { low: low(O), medium: OPENAI_DEFAULT, high: O }, fireworks: { low: FW, medium: 'fireworks:accounts/fireworks/models/glm-5p3', high: F } }
+  for (const [bot, p] of [[A, 'anthropic'], [O, 'openai'], [F, 'fireworks']] as const)
     for (const job of JOB_TYPES) {
       const r = routeJob({ job, validated: false, botModel: bot, low: low(bot) })
       assert.deepEqual(r, [{ tier: JOB_TIERS[job], model: want[p][JOB_TIERS[job]] }], `${job} ${p}`)
@@ -27,19 +28,19 @@ test('validated: low then medium; deduped when they resolve alike; unvalidated l
   assert.deepEqual(routeJob({ job: 'lookup', validated: false, botModel: A, low: H }).length, 1)
   assert.deepEqual(routeJob({ job: 'lookup', validated: true, botModel: DEFAULT_MODEL, low: H }).map((a) => a.model), [H, DEFAULT_MODEL])
   assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: 'local:x', low: 'local:x' }), [{ tier: 'low', model: 'local:x' }]) // no low/medium entry: one attempt
+  assert.deepEqual(routeJob({ job: 'code', validated: true, botModel: F, low: FW }).map((a) => a.model), [FW, 'fireworks:accounts/fireworks/models/glm-5p3'])
 })
-// Removed with Fireworks: "fireworks Bot: low is glm-5p3-flash, medium is glm-5p3". A Bot on a smaller plan model still gets the default model for its medium jobs:
-test('a Haiku Bot on the Claude plan still escalates a medium job to the default model', () => {
-  const haiku = 'claude-cli:claude-haiku-5-5'
-  assert.equal(tierModel('medium', haiku, low(haiku)), DEFAULT_MODEL)
-  assert.equal(tierModel('high', haiku, low(haiku)), haiku)
+test('fireworks Bot: low is glm-5p3-flash, medium is glm-5p3, whatever the Bot runs', () => {
+  assert.equal(tierModel('low', F, FW), 'fireworks:accounts/fireworks/models/glm-5p3-flash')
+  assert.equal(tierModel('medium', F, FW), 'fireworks:accounts/fireworks/models/glm-5p3')
+  assert.ok(priceOf(tierModel('low', F, FW)) && priceOf(tierModel('medium', F, FW)))
 })
 test('low is whatever the Background model resolves to, even on another provider', () => {
   assert.equal(tierModel('low', A, 'openai:gpt-6-luna'), 'openai:gpt-6-luna')
   assert.deepEqual(routeJob({ job: 'lookup', validated: false, botModel: A, low: 'openai:gpt-6-luna' }), [{ tier: 'low', model: 'openai:gpt-6-luna' }])
 })
 test('never crosses providers (without an owner pick)', () => {
-  for (const bot of [A, O]) for (const t of ['low', 'medium', 'high'] as const) assert.equal(tierModel(t, bot, low(bot)).split(':')[0], bot.split(':')[0])
+  for (const bot of [A, O, F]) for (const t of ['low', 'medium', 'high'] as const) assert.equal(tierModel(t, bot, low(bot)).split(':')[0], bot.split(':')[0])
 })
 test('checkOutput', () => {
   assert.equal(checkOutput('  ', {}).ok, false)

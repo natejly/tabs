@@ -111,7 +111,7 @@ export function validCodeNote(v: unknown): CodeNote | null {
   return { sessionId: n.sessionId, agentId: n.agentId, kind: n.kind as CodeNote['kind'], ...(typeof n.ask === 'string' ? { ask: n.ask as CodeNote['ask'] } : {}), ...(typeof n.approvalId === 'string' && n.approvalId.length <= 200 ? { approvalId: n.approvalId } : {}), title: typeof n.title === 'string' ? n.title : '', text: clip(redact(n.text.replace(/\s+/g, ' ').trim()), 140) }
 }
 /** A coding note becomes a system banner only when the owner is away and Settings › Notifications (`budget.ntfy`) has not switched banners off. */
-export const codeBanner = (enabled: boolean | undefined, how: 'native' | 'none'): boolean => enabled !== false && how === 'native'
+export const codeBanner = (enabled: boolean | undefined, how: 'native' | 'toast' | 'none'): boolean => enabled !== false && how === 'native'
 /** Clicking a coding note opens that session's tab (the renderer's `code:<bot>/<session>` target). */
 export const codeNoteTarget = (n: { agentId: string; sessionId: string }): string => `code:${n.agentId}/${n.sessionId}`
 

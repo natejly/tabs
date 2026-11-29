@@ -6,8 +6,8 @@ import { registerEngine } from './engines.js'
 import { newRec } from './fakesdk.js'
 import { sessions } from './store.js'
 
-// An attended-only engine refuses `code message` and `code finish` from a routine or heartbeat turn, whatever started the session.
-registerEngine({ id: 'codex', hint: '', enforcesAsk: true, attendedOnly: true, admit: () => undefined, query: (() => { throw new Error('must not start') }) as never, isProcess: () => false })
+// An attended-only engine (ACP; Cursor next) refuses `code message` and `code finish` from a routine or heartbeat turn, whatever started the session.
+registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, attendedOnly: true, admit: () => undefined, query: (() => { throw new Error('must not start') }) as never, isProcess: () => false })
 
 for (const source of ['routine', 'heartbeat', 'agent']) {
   for (const action of ['message', 'finish']) {
@@ -15,7 +15,7 @@ for (const source of ['routine', 'heartbeat', 'agent']) {
       const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [claudeCode])
       try {
         const agentId = ctx.agents.ensureMain().id
-        const rec = newRec(agentId, '/tmp', { engine: 'codex', state: 'idle' })
+        const rec = newRec(agentId, '/tmp', { engine: 'opencode', state: 'idle' })
         sessions(ctx).put(rec)
         const tool = ctx.plugins.get('claude-code')!.tools.find((x) => x.name === 'code')!
         const agent = ctx.agents.get(agentId)!
@@ -30,5 +30,5 @@ for (const source of ['routine', 'heartbeat', 'agent']) {
 test('attended-only: the owner (source user) is not refused by the guard', async () => {
   const { assertAttended } = await import('./attended.js')
   const { ctx, cleanup } = makeCtx(new FakeClaude([]), undefined, [claudeCode])
-  try { await assert.doesNotReject(assertAttended(ctx, 'user', newRec('a', '/tmp', { engine: 'codex' }))) } finally { cleanup() }
+  try { await assert.doesNotReject(assertAttended(ctx, 'user', newRec('a', '/tmp', { engine: 'opencode' }))) } finally { cleanup() }
 })

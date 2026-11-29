@@ -27,8 +27,6 @@ export const tabApi = {
   /** Owner only: change the mode an owner-started session runs at (its `startMode`). */
   setMode: (id: string, mode: CodeMode) => req<{ startMode: CodeMode }>('PATCH', `${B}/${encodeURIComponent(id)}/mode`, { mode }),
   send: (id: string, text: string, steer: boolean, extras?: CodeSendExtras) => req<CodeOwnerSendRes>('POST', `${B}/${encodeURIComponent(id)}/send`, { text, ...(steer ? { steer } : {}), ...(extras?.attachments?.length ? { attachments: extras.attachments } : {}), ...(extras?.files?.length ? { files: extras.files } : {}), ...(extras?.sessions?.length ? { sessions: extras.sessions } : {}) }),
-  /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */
-  sendHeld: (id: string) => req<{ ok: true; sent: boolean }>('POST', `${B}/${encodeURIComponent(id)}/send-held`, {}),
   /** The file's own bytes, typed by what they are on the server. */
   upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
   /** The start page's files, staged under a stage id before the session exists (the start request names it). */

@@ -1,6 +1,6 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
 import type { ChildProcess } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,11 @@ import { writeFakeScript } from '../../../scripts/genui-bench/golden'
 import { OPEN_LOG } from './openInChromeStub'
 import { showChat } from './stage'
 
+/** OpenCode, when installed, runs in every spec's server against its own isolated HOME (never the owner's config or sign-in). Set here, not in the OpenCode spec, because a worker's server starts with the first spec that runs: a seam set later never reached it, and the OpenCode spec saw the real binary signed out. That spec writes its fake provider's config into this HOME. */
+export const OPENCODE_BIN = ['/opt/homebrew/bin/opencode', '/usr/local/bin/opencode'].find(existsSync)
+export const OPENCODE_HOME = mkdtempSync(join(tmpdir(), 'oc-e2e-'))
+if (OPENCODE_BIN) { process.env.BOATHOUSE_OPENCODE_BIN = OPENCODE_BIN; process.env.BOATHOUSE_OPENCODE_HOME = OPENCODE_HOME }
+
 /** Codex is always the scripted fake (server/src/plugins/codex-cli/fakecodex.mjs) in an isolated HOME and CODEX_HOME: never the owner's `codex`, config or sign-in. Set here for the same reason as OpenCode above. */
 export const CODEX_BIN = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/codex-cli/fakecodex.mjs')
 export const CODEX_HOME = mkdtempSync(join(tmpdir(), 'codex-e2e-'))
@@ -18,6 +23,14 @@ process.env.BOATHOUSE_CODEX_BIN = CODEX_BIN
 process.env.BOATHOUSE_CODEX_HOME = CODEX_HOME
 export const CODEX_HOME_LOG = join(CODEX_HOME, 'codex-home.jsonl') // fakecodex logs the CODEX_HOME it ran under; set here so a worker's server started by an earlier spec has it too (feat-engine-accounts)
 process.env.FAKE_CODEX_HOME_LOG = CODEX_HOME_LOG
+
+/** Cursor is always the scripted fake SDK (server/src/plugins/cursor-engine/fakesdk.mjs) with its own HOME: never the real @cursor/sdk, ~/.cursor or a Cursor account. */
+export const CURSOR_SDK = join(dirname(fileURLToPath(import.meta.url)), '../../server/src/plugins/cursor-engine/fakesdk.mjs')
+export const CURSOR_HOME = mkdtempSync(join(tmpdir(), 'cursor-e2e-'))
+process.env.BOATHOUSE_CURSOR_SDK = CURSOR_SDK
+process.env.BOATHOUSE_CURSOR_HOME = CURSOR_HOME
+process.env.FAKE_CURSOR_STATE = join(CURSOR_HOME, 'state') // the fake's sign-in marker and agent store (a session's own HOME is private)
+mkdirSync(process.env.FAKE_CURSOR_STATE, { recursive: true })
 
 /** Where an agent-driven preview's proxy points in e2e (production: nothing listens). feat-browser-preview-drive.spec.ts listens here and records what arrives. */
 export const PREVIEW_PROXY = '127.0.0.1:5198'

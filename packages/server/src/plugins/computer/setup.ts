@@ -6,7 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
 import { rawCtx } from '../../rawctx.js'
 import { createImageBuilder } from './image.js'
-import { autoProvider, detect, effectiveSandbox, installPlan, runInstall, startRuntime } from './runtime.js'
+import { autoProvider, detect, installPlan, runInstall, startRuntime } from './runtime.js'
 
 const images = createImageBuilder()
 const op: { starting: boolean; startError?: string; install: 'idle' | 'installing' | 'done' | 'error'; installError?: string } = { starting: false, install: 'idle' }
@@ -30,7 +30,7 @@ export async function boxSetupStatus(ctx: Ctx): Promise<SetupBoxStatus> {
   const plan = installPlan()
   const darwin = Number(release().split('.')[0])
   return {
-    enabled: computerWanted(ctx), runtimes: await runtimes(), chosen: effectiveSandbox(ctx.slots.chosen('sandbox')), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
+    enabled: computerWanted(ctx), runtimes: await runtimes(), chosen: ctx.slots.chosen('sandbox'), starting: op.starting || op.install === 'installing', ...(op.startError ? { startError: op.startError } : {}),
     install: { how: plan.how, label: plan.label, state: op.install, ...(op.installError ? { error: op.installError } : {}) },
     image: images.get(), arch: arch(), ...(process.platform === 'darwin' && darwin >= 20 ? { macos: darwin >= 25 ? darwin + 1 : darwin - 9 } : {}),
   }
@@ -44,7 +44,7 @@ export function runSetup(ctx: Ctx, o: { rebuild?: boolean } = {}): Promise<void>
     let rs = await runtimes(true)
     const pick = autoProvider(rs, ctx.settings.get().capabilities.sandbox)
     if (pick) rawCtx(ctx).settings.put({ capabilities: { ...ctx.settings.get().capabilities, sandbox: pick } }, 'owner') // kernel write; only reached from the owner-only /api/setup/box routes (and boot)
-    const id = effectiveSandbox(ctx.slots.chosen('sandbox'))
+    const id = ctx.slots.chosen('sandbox')
     const r = rs.find((x) => x.id === id)
     if (!r?.installed) return
     if (!r.running) {

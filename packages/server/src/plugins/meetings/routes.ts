@@ -4,7 +4,7 @@ import type { Meeting, MeetingSegment, MeetingSpeaker, Principal, UpcomingMeetin
 import type { Hono, MiddlewareHandler } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner, trackSession, bearerOf } from '../../auth.js'
+import { denyNonOwner, trackSession } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { calendars, rangeEvents, visible } from '../google/calendar.js'
@@ -253,9 +253,8 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return streamSSE(c, async (stream) => {
       const ac = new AbortController()
       stream.onAbort(() => ac.abort())
-      const untrack = trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c))
-      stream.onAbort(untrack)
-      try { await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal) } finally { untrack() } // the abort hook only runs when the client goes; a finished answer must not leave its re-check timer behind
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
+      await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
     })
   })
   // The live screen: typed suggestion cards and running notes in one cheap Background-model call, rate limited per meeting (live.ts).
@@ -302,7 +301,7 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
       const send = () => void stream.writeSSE({ data: JSON.stringify(mergeSegments(segsOf(ctx, id))) }).catch(() => {})
       segBus.on(id, send)
       stream.onAbort(() => { open = false; segBus.off(id, send) })
-      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
       send()
       while (open) { await stream.sleep(15_000); if (open) await stream.writeSSE({ event: 'ping', data: '' }).catch(() => {}) }
     })

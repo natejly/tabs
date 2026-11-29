@@ -5,11 +5,11 @@ import { backgroundGroups, fixMode, initialChoice } from '../renderer/src/lib/ba
 
 const info = (o: Partial<BackgroundModelInfo> = {}): BackgroundModelInfo => ({ options: [{ id: 'anthropic:a', label: 'A' }, { id: 'openai:b', label: 'B' }], stored: 'x', blocked: false, ...o })
 
-test('the Background model picker drops a group that empties', () => {
+test('the Background model picker never lists OpenCode models (the Claude plan is allowed), and drops a group that empties', () => {
   const groups = [
     { label: 'Anthropic', options: [{ id: 'anthropic:a', label: 'A' }, { id: 'claude-cli:claude-opus-5-5', label: 'Plan' }] },
     { label: 'Claude plan', options: [{ id: 'claude-cli:claude-sonnet-5-5', label: 'Plan 2' }] },
-    { label: 'Empty', options: [] },
+    { label: 'OpenCode', options: [{ id: 'opencode:p/m', label: 'OC' }] },
   ]
   assert.deepEqual(backgroundGroups(groups), [
     { label: 'Anthropic', options: [{ id: 'anthropic:a', label: 'A' }, { id: 'claude-cli:claude-opus-5-5', label: 'Plan' }] },

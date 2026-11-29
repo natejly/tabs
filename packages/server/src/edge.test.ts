@@ -35,7 +35,7 @@ test('tool_search: empty or missing query is an error result, not a crash; no ma
   const claude = new FakeClaude([[toolUse('a', 'tool_search', {})], [toolUse('b', 'tool_search', { query: 'zzzqqq' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'auto' } }, 'owner') // makeCtx turns search off; these tests are about it
+  ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
   await go(ctx, id, 'm1')
   const out = (t: string) => { const b = ctx.tx.toolCall(t)?.body; return b?.kind === 'tool_call' ? b : undefined }
   assert.ok(out('a')?.status === 'error' || /query/i.test(out('a')?.output ?? ''))
@@ -49,7 +49,7 @@ test('local search: loading survives a blocked-after-load policy and a disabled 
   const { ctx, cleanup } = makeCtx(claude)
   addMac(ctx)
   const id = ctx.agents.ensureMain().id
-  ctx.settings.put({ model: 'openai:gpt-5', loop: { toolSearch: 'auto' } }, 'owner') // makeCtx turns search off; these tests are about it
+  ctx.settings.put({ model: 'openai:gpt-5' }, 'owner')
   await go(ctx, id, 'm1')
   assert.ok(names(claude.calls[1]!).includes('host_read_file'))
   ctx.settings.put({ toolPolicy: { host_read_file: 'block' } }, 'owner') // blocked after it was loaded

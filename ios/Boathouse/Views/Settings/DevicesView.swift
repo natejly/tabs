@@ -16,7 +16,7 @@ struct DevicesView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.id == myId ? "\(d.label) (this phone)" : d.label).foregroundStyle(Theme.text)
-                            Text(d.grant == "owner" ? "\(d.kind) · Full control" : d.grant == "device" ? "\(d.kind) · Limited" : d.kind).font(.caption).foregroundStyle(Theme.text3)
+                            Text(d.kind).font(.caption).foregroundStyle(Theme.text3)
                         }
                         Spacer()
                     }

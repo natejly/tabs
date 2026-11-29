@@ -3,11 +3,10 @@ import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import crypto from 'node:crypto'
 import { childEnv } from './term.js'
 
 /** The Files view's reads, all confined to one session worktree. A path is a relative, `..`-free string; it is resolved with realpath and must stay inside the worktree's own realpath (a symlink out, or a path through one, is refused). `.git` and secret files/folders are never served. */
-export class FileRefused extends Error { constructor(readonly status: 400 | 403 | 404 | 409 | 413, message: string) { super(message) } }
+export class FileRefused extends Error { constructor(readonly status: 400 | 403 | 404 | 409, message: string) { super(message) } }
 
 export const MAX_ENTRIES = 2000
 export const MAX_PREVIEW = 256 * 1024
@@ -113,22 +112,19 @@ const O_NOFOLLOW_ANY = process.platform === 'darwin' ? 0x20000000 : 0
 /** Test seam: run code between readFile's resolve and open (`beforeOpen`) or open and check (`afterOpen`), to prove a swap in that window is refused. */
 export const seam: { beforeOpen?: () => void; afterOpen?: () => void } = {}
 
-export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string; /** Present only when the whole file is here as text the editor can write back unchanged: the token a save must hand back (sha-256 of the bytes). */ version?: string }
-const sha = (b: Buffer): string => crypto.createHash('sha256').update(b).digest('hex')
-const utf8Clean = (b: Buffer): boolean => !b.includes(0) && Buffer.from(b.toString('utf8'), 'utf8').equals(b)
-
+export interface Preview { path: string; size: number; binary: boolean; truncated: boolean; text: string }
 /**
- * Opens a worktree file with O_NOFOLLOW on the resolved path, then compares the open descriptor (device and inode) with what the path resolves to again: a folder swapped for a link between
- * resolve and open opens a different inode and is refused. A file with several hard links (a second name for a file elsewhere) is refused outside node_modules, since its realpath says nothing about where the bytes are shared with.
- * The caller closes `fd`.
+ * A file's text, capped. Binary files return no text. The file is opened with O_NOFOLLOW on the resolved path, then the open descriptor is compared (device and inode) with what the
+ * path resolves to again: a folder swapped for a link between resolve and open opens a different inode and is refused. A file with several hard links (a second name for a file
+ * elsewhere) is refused outside node_modules, since its realpath says nothing about where the bytes are shared with.
  */
-function openChecked(c: Confine, rel: string, access: number): { fd: number; at: Resolved; size: number } {
+export function readFile(c: Confine, rel: string): Preview {
   const at = resolveIn(c, rel)
   const st = fs.statSync(at.abs)
   if (!st.isFile()) throw new FileRefused(400, 'Not a file')
   seam.beforeOpen?.()
   // O_NOFOLLOW_ANY alone: combined with O_NOFOLLOW the kernel stops enforcing it for the middle components (measured).
-  const base = access | fs.constants.O_NONBLOCK
+  const base = fs.constants.O_RDONLY | fs.constants.O_NONBLOCK
   const flags = base | fs.constants.O_NOFOLLOW
   let fd: number
   try { fd = fs.openSync(at.abs, O_NOFOLLOW_ANY ? base | O_NOFOLLOW_ANY : flags) } catch (e) {
@@ -142,45 +138,11 @@ function openChecked(c: Confine, rel: string, access: number): { fd: number; at:
     const st2 = fs.statSync(again.abs)
     if (!fst.isFile() || fst.dev !== st.dev || fst.ino !== st.ino || fst.dev !== st2.dev || fst.ino !== st2.ino) throw new FileRefused(409, 'The file changed while it was being read')
     if (fst.nlink > 1 && !at.rel.split('/').includes('node_modules')) throw new FileRefused(403, 'Hidden: this file has more than one hard link')
-    return { fd, at, size: fst.size }
-  } catch (e) { fs.closeSync(fd); throw e }
-}
-
-/** A file's text, capped. Binary files return no text. */
-export function readFile(c: Confine, rel: string): Preview {
-  const { fd, at, size } = openChecked(c, rel, fs.constants.O_RDONLY)
-  try {
-    const buf = Buffer.alloc(Math.min(size, MAX_PREVIEW))
+    const buf = Buffer.alloc(Math.min(fst.size, MAX_PREVIEW))
     const n = fs.readSync(fd, buf, 0, buf.length, 0)
     const head = buf.subarray(0, Math.min(n, 8000))
-    if (head.includes(0)) return { path: at.rel, size, binary: true, truncated: false, text: '' }
-    const whole = buf.subarray(0, n)
-    return { path: at.rel, size, binary: false, truncated: size > MAX_PREVIEW, text: whole.toString('utf8'), ...(size <= MAX_PREVIEW && utf8Clean(whole) ? { version: sha(whole) } : {}) }
-  } finally { fs.closeSync(fd) }
-}
-
-/**
- * Saves the owner's edit of an existing text file (never creates one). `version` is the token readFile gave when the file was opened: if the bytes on disk hash differently now (the agent, a formatter or the owner's
- * editor changed it), nothing is written and the answer is 409. The same containment as readFile applies (resolved, O_NOFOLLOW, inode checked, no secrets, no .git, no multi-link file); a file over
- * MAX_PREVIEW or one that is not clean UTF-8 is refused, so a save can never cut or re-encode what it did not show. The write is in place (mode, owner and inode stay), the new bytes first and the cut after, so a crash never leaves the file empty.
- * ponytail: the check and the write are two syscalls apart; an agent write landing in between wins the race. A lock file would not stop it either, since the agent does not take one.
- */
-export function writeFile(c: Confine, rel: string, text: string, version: string): { path: string; size: number; version: string } {
-  const out = Buffer.from(text, 'utf8')
-  if (text.includes('\0')) throw new FileRefused(400, 'Not a text file')
-  if (out.length > MAX_PREVIEW) throw new FileRefused(413, `Too large to save here (over ${MAX_PREVIEW / 1024} KB). Edit it in your editor.`)
-  const { fd, at, size } = openChecked(c, rel, fs.constants.O_RDWR)
-  try {
-    if (size > MAX_PREVIEW) throw new FileRefused(413, `Too large to edit here (over ${MAX_PREVIEW / 1024} KB). Edit it in your editor.`)
-    const cur = Buffer.alloc(size)
-    const n = fs.readSync(fd, cur, 0, size, 0)
-    const now = cur.subarray(0, n)
-    if (!utf8Clean(now)) throw new FileRefused(400, 'Not a text file')
-    if (sha(now) !== version) throw new FileRefused(409, 'The file changed on disk since you opened it (the session may have edited it). Nothing was saved. Reload the file, then make your change again.')
-    fs.writeSync(fd, out, 0, out.length, 0)
-    fs.ftruncateSync(fd, out.length)
-    fs.fsyncSync(fd)
-    return { path: at.rel, size: out.length, version: sha(out) }
+    if (head.includes(0)) return { path: at.rel, size: fst.size, binary: true, truncated: false, text: '' }
+    return { path: at.rel, size: fst.size, binary: false, truncated: fst.size > MAX_PREVIEW, text: buf.subarray(0, n).toString('utf8') }
   } finally { fs.closeSync(fd) }
 }
 

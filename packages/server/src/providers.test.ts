@@ -9,6 +9,43 @@ import { FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 const send = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, msg: string) => ctx.loop.sendPrompt({ agentId: id, messageId: `m-${msg}`, text: msg })
 const notices = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string) => ctx.tx.page(id).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
 
+test('settings: bare model ids are read as anthropic:<id>; Bot override beats global; empty means default', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  ctx.settings.put({ model: 'claude-opus-5-5', reviewerModel: 'openai:gpt-5-mini' }, 'owner')
+  assert.equal(ctx.settings.get().model, 'anthropic:claude-opus-5-5')
+  assert.equal(ctx.settings.get().reviewerModel, 'openai:gpt-5-mini')
+  const main = ctx.agents.ensureMain()
+  assert.equal(ctx.settings.modelFor(main), 'anthropic:claude-opus-5-5')
+  assert.equal(ctx.settings.modelFor({ ...main, model: 'claude-haiku-5-5' }), 'anthropic:claude-haiku-5-5')
+  assert.equal(ctx.settings.modelFor({ ...main, model: 'fireworks:accounts/x/models/y' }), 'fireworks:accounts/x/models/y')
+  cleanup()
+})
+
+test('switching model or provider keeps the session and its history; later turns use the new model', async () => {
+  const claude = new FakeClaude([[text('one')], [text('two')], [text('three')], [text('four')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  const main = ctx.agents.ensureMain()
+  const s1 = main.currentSessionId
+  await send(ctx, main.id, 'a'); await ctx.loop.idle(main.id)
+  ctx.agents.update(main.id, { model: 'anthropic:claude-haiku-5-5' })
+  await send(ctx, main.id, 'b'); await ctx.loop.idle(main.id)
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
+  assert.equal(claude.calls[1]!.messages.length, 3)
+  ctx.agents.update(main.id, { model: 'openai:gpt-5' })
+  await send(ctx, main.id, 'c'); await ctx.loop.idle(main.id)
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
+  assert.equal(claude.calls[2]!.model, 'openai:gpt-5')
+  assert.equal(claude.calls[2]!.messages.length, 5, 'full history carried')
+  assert.ok(!notices(ctx, main.id).some((n) => n.includes('fresh conversation')))
+  ctx.agents.update(main.id, { model: '' })
+  ctx.settings.put({ model: 'fireworks:accounts/x/models/y' }, 'owner')
+  await send(ctx, main.id, 'd'); await ctx.loop.idle(main.id)
+  assert.equal(ctx.agents.get(main.id)!.currentSessionId, s1)
+  assert.equal(claude.calls[3]!.model, 'fireworks:accounts/x/models/y')
+  assert.equal(claude.calls[3]!.messages.length, 7)
+  cleanup()
+})
+
 test('forAnthropic drops unsigned thinking and unanswered server_tool_use, keeps the rest', () => {
   const msgs = [
     { role: 'assistant', content: [{ type: 'thinking', thinking: 'x', signature: '' }, { type: 'text', text: 'hi' }] },
@@ -83,12 +120,46 @@ test('prewarm does nothing for non-Anthropic Bots', async () => {
   cleanup()
 })
 
+test('first message without a provider becomes a clear config error', async () => {
+  const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'hello')
+    await ctx.loop.idle(main.id)
+    const error = ctx.tx.page(main.id).find((e) => e.body.kind === 'error')?.body
+    assert.deepEqual(error, {
+      kind: 'error',
+      message: 'No Claude API key: add one in Settings → Models, or set ANTHROPIC_API_KEY in .env',
+      code: 'config',
+    })
+  } finally { cleanup() }
+})
+
 test('reviewer: its provider has no key -> approvals fail closed to "ask"', async () => {
   const { ctx, cleanup } = makeCtx(createRouter(() => undefined))
   ctx.settings.put({ reviewerModel: 'openai:gpt-5-mini' }, 'owner')
   const r = await autoReview(ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })
   assert.equal(r.verdict, 'ask')
   assert.match(r.reason, /No OpenAI API key/)
+  cleanup()
+})
+
+test('reviewer model setting is what the review call uses', async () => {
+  const claude = new FakeClaude([])
+  const { ctx, cleanup } = makeCtx(claude)
+  ctx.settings.put({ reviewerModel: 'fireworks:accounts/x/models/y' }, 'owner')
+  await autoReview(ctx, { surface: 'box_shell', toolName: 'box_shell', input: {}, ownerMessages: [], botInstructions: '' })
+  assert.equal(claude.reviews[0]!.model, 'fireworks:accounts/x/models/y')
+  cleanup()
+})
+
+test('unpriced models: tokens recorded, $0 cost, report flags them', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const t = { input: 1000, output: 500, cacheRead: 0, cacheWrite: 0, serverTools: 0 }
+  assert.equal(ctx.usage.record({ model: 'fireworks:accounts/x/models/y', tokens: t }), 0)
+  ctx.usage.record({ model: 'anthropic:claude-sonnet-5-5', tokens: t })
+  const rows = ctx.usage.report().rows
+  assert.deepEqual(rows.map((r) => [r.model, r.priced, r.inputTokens]).sort(), [['anthropic:claude-sonnet-5-5', true, 1000], ['fireworks:accounts/x/models/y', false, 1000]])
   cleanup()
 })
 

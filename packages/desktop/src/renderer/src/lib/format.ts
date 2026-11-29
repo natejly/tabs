@@ -70,7 +70,7 @@ export function budgetBar(spent: number, cap: number): BudgetBar {
   }
 }
 
-export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
+export const PROVIDER_LABELS: Record<ProviderId, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan', opencode: 'OpenCode' }
 export const FEATURE_LABELS: Record<BudgetFeature, string> = {
   chat: 'Chat', routines: 'Routines', tasks: 'Background tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Reviewer & misc',
 }

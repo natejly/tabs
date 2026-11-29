@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL } from '@boathouse/protocol'
 import { regexTest } from './util.js'
 import { OPENAI_DEFAULT, providerOf, tierModel as providerTier } from './providers/models.js'
 
@@ -8,7 +9,7 @@ export type JobType = keyof typeof JOB_TIERS
 export const JOB_TYPES = Object.keys(JOB_TIERS) as JobType[]
 export interface Check { json?: boolean; contains?: string[]; pattern?: string }
 
-const MEDIUM: Record<string, string> = { 'claude-cli': providerTier('claude-cli', 'medium'), openai: OPENAI_DEFAULT } // keyed by providerOf(): 'anthropic' and 'fireworks' ids read as claude-cli now, so a Haiku Bot's medium job never got the default model
+const MEDIUM: Record<string, string> = { anthropic: DEFAULT_MODEL, openai: OPENAI_DEFAULT, fireworks: providerTier('fireworks', 'medium') }
 
 /** `low` is the Background model (`settings.lowModel(bot)`). Medium stays on the Bot's provider (a cross-provider model would reset its session); a provider without an entry keeps the Bot's model. */
 export function tierModel(tier: Tier, botModel: string, low: string): string {

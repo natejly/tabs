@@ -112,7 +112,7 @@ export class Agents {
     if (patch.autonomy !== undefined) { if (next.autoBase === undefined) next.autoBase = a.autoMode !== false; next.autonomy = patch.autonomy }
     else if (patch.skipPermissions !== undefined || patch.autoMode !== undefined) next.skipPermissions ? (next.autonomy = 'high') : delete next.autonomy
     if (patch.allowTools !== undefined) patch.allowTools.length ? (next.allowTools = [...new Set(patch.allowTools)].sort()) : delete next.allowTools
-    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins, a.plugins)
+    if (patch.plugins !== undefined) next.plugins = this.cleanPlugins(patch.plugins)
     if (patch.skills !== undefined) next.skills = this.cleanSkills(patch.skills)
     this.coll.put(next)
     this.hub.publish('agent', next)
@@ -246,9 +246,8 @@ export class Agents {
     }
   }
 
-  /** An id the Bot already stores is let through even if its plugin is gone, so one stale id never blocks saving the rest of the list; adding a new unknown id still 400s. */
-  private cleanPlugins(ids: string[], stored: readonly string[] = []): string[] {
-    for (const id of ids) if (this.lookup && !this.lookup.plugin(id) && !stored.includes(id)) throw new HttpError(400, `Unknown plugin "${id}"`)
+  private cleanPlugins(ids: string[]): string[] {
+    for (const id of ids) if (this.lookup && !this.lookup.plugin(id)) throw new HttpError(400, `Unknown plugin "${id}"`)
     return [CORE_PLUGIN, ...new Set(ids.filter((i) => i !== CORE_PLUGIN))]
   }
   private cleanSkills(names: string[]): string[] {

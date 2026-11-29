@@ -9,7 +9,7 @@ import { attachRefusal, CODE_ATTACH_LIMITS as L, parseGoal, slashFor } from '@bo
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { dropAll, isSecretPath, listFiles, listMeta, load, readCapped, readFileRef, remove, resetSweep, resolve, sniff, store, sweep } from './attach.js'
 import { fitImage } from './imagefit.js'
-import { assemble, contentOf, toCodexInput } from './attachmap.js'
+import { assemble, contentOf, toAcpPrompt, toCodexInput } from './attachmap.js'
 import { cleanGoal, commandRefusal, goalFromCodex, goalOf, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { briefOf } from './store.js'
 import { deflateSync, crc32 as zcrc } from 'node:zlib'
@@ -191,8 +191,12 @@ test('assemble: Claude gets image and document blocks and fenced text; contentOf
   assert.equal(contentOf('words', []), 'words'); assert.equal(assemble('claude-code', [], []), undefined)
 })
 test('assemble: an engine that cannot take a kind refuses it in plain words; text is fine everywhere', () => {
+  assert.throws(() => assemble('opencode', [item('image', PNG)], []), /OpenCode can't take images/)
+  assert.throws(() => assemble('cursor', [item('image', PNG)], []), /Cursor can't take images/)
   assert.throws(() => assemble('codex', [item('pdf', PDF)], []), /Codex can't take PDFs/)
-  for (const eng of ['codex', 'claude-code', undefined] as const) assert.ok(assemble(eng, [item('text', Buffer.from('x'))], []))
+  assert.throws(() => assemble('acp', [item('pdf', PDF)], []), /can't take PDFs/)
+  for (const eng of ['opencode', 'cursor', 'codex', 'acp', 'claude-code', undefined] as const) assert.ok(assemble(eng, [item('text', Buffer.from('x'))], []))
+  assert.ok(assemble('acp', [item('image', PNG)], []), 'ACP tries and the agent answers')
   assert.equal(attachRefusal('codex', ['image', 'text']), undefined)
   assert.throws(() => assemble('claude-code', [item('text', Buffer.alloc(310_000, 97))], []), /more than 300 KB/)
 })
@@ -203,11 +207,20 @@ test('toCodexInput: text, then an image item with a data URL (codex 0.164 UserIn
   assert.equal(items[1]!.type, 'image'); assert.match(items[1]!.url!, /^data:image\/png;base64,/)
   assert.deepEqual(toCodexInput('plain'), [{ type: 'text', text: 'plain', text_elements: [] }])
 })
+test('toAcpPrompt: pictures only when the agent takes them, otherwise the words say so', () => {
+  const e = assemble('acp', [item('image', PNG)], [])!
+  const c = contentOf('look', e.blocks)
+  const yes = toAcpPrompt(c, true)
+  assert.deepEqual(yes.map((b) => b.type), ['text', 'image']); assert.equal(yes[1]!.mimeType, 'image/png')
+  const no = toAcpPrompt(c, false)
+  assert.equal(no.length, 1); assert.match(no[0]!.text!, /1 picture was not sent/)
+})
+
 // ---- goal and slash ----
 test('slashFor lists only what the engine has; parseGoal reads /goal', () => {
   assert.deepEqual(slashFor('claude-code').map((c) => c.name), ['goal', 'compact'])
-  for (const e of ['codex'] as const) assert.deepEqual(slashFor(e).map((c) => c.name), ['goal'])
-  assert.match(slashFor('claude-code')[0]!.desc, /agent checks/)
+  for (const e of ['codex', 'opencode', 'cursor', 'acp'] as const) assert.deepEqual(slashFor(e).map((c) => c.name), ['goal'])
+  assert.match(slashFor('claude-code')[0]!.desc, /agent checks/); assert.match(slashFor('opencode')[0]!.desc, /Pin a goal/)
   assert.deepEqual(parseGoal('/goal all tests pass'), { text: 'all tests pass' })
   assert.deepEqual(parseGoal('  /goal   clear '), { text: null })
   assert.deepEqual(parseGoal('/goal off'), { text: null })

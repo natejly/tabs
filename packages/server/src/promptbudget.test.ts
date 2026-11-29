@@ -11,11 +11,10 @@ import { FakeClaude, makeCtx } from './testutil.js'
 const BUDGET = 16_965 // optional `model` on task and run_in_background: was 16_940; +25 measured (anthropic 16,958). Before that: merged tree measured anthropic 16,933, openai 16,745 (rounded up to the next 10; includes the box edit/job sentence in the prompt and the ask_owner cases). Branches: was 16_210; +340 measured (anthropic 16,546, openai about 16,346) for the owner-requested rules: unattended runs, verification, provenance, opening sentence (prompt.ts). Plus the tooling branch: was 16_420; +125 measured for the guard sentences on todo_write, chrome, ask_owner and memory_note (hot). Was 16_390; +37 measured for from/to on box_read_file (hot). Was 16_210; +176 measured for box_edit_file (hot, next to box_write_file). Was 15_897; +307 measured for the python plugin (hot python_run tool + guide, on by default, #678). Was 15_200; +697 measured for five hot tools (host_shell, chrome, browse, gmail_read, drive_search) that skip the tool_search hop. Was 15_000; +100 for memory_nap, which is in the list while a compression is due (the worst case below is one); +100 for the voice not-connected note (voice has no key or whisper here)
 const est = (s: string) => Math.ceil(s.length / 4)
 
-for (const provider of ['claude-cli', 'openai'] as ProviderId[])
+for (const provider of ['anthropic', 'openai'] as ProviderId[])
   test(`prompt budget: all plugins + full memory stays under ${BUDGET} tokens (${provider})`, async () => {
     const { ctx, cleanup } = makeCtx(new FakeClaude([]))
     try {
-      ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the product default: makeCtx turns search off so scripted calls see every tool, which is not what a Bot is sent
       const id = ctx.agents.ensureMain().id
       const agent = ctx.agents.update(id, { plugins: ctx.plugins.list().map((p) => p.id) })
       // Worst case memory: every line at the size cap, past the wake limits, so the wake shows its full line count.

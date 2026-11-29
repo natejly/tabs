@@ -99,8 +99,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   routes?(app: Hono, ctx: Ctx): void
   /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
   publicRoutes?(app: Hono, ctx: Ctx): void
-  /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. `touch: false` is a stream's periodic re-check: answer the same, but slide no expiry and record no last-seen. */
-  principal?(ctx: Ctx, token: string, opts?: { touch?: boolean }): Principal | undefined
+  /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. */
+  principal?(ctx: Ctx, token: string): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
    * The handler authenticates the caller itself (`makeAuthenticate` from auth.ts, so paired-device tokens work too) and owns the socket; a path no plugin matches is destroyed.

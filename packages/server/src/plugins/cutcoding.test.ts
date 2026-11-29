@@ -23,7 +23,7 @@ test('boot strips the coding plugin and the shipped coding skill from a Bot, rem
   try {
     ctx.skills.ensureBuiltin('coding', 'old shipped skill', 'old body') // what an older boot pinned
     const id = stale(ctx, ['coding'])
-    assert.ok(ctx.agents.get(id)!.plugins!.includes('coding')) // the stale id is stored before the boot
+    assert.throws(() => ctx.agents.update(id, { plugins: ctx.agents.get(id)!.plugins }), /Unknown plugin "coding"/) // the failure the migration prevents
     await recover(ctx)
     const once = ctx.agents.get(id)!
     assert.ok(!once.plugins!.includes('coding') && once.plugins!.includes('memory'))

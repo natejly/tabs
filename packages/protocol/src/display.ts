@@ -240,7 +240,7 @@ const TOOLS: Record<string, [string, string]> = {
 /** Card title by what will actually happen, not the gate class. A title a tool or plugin chose itself is kept. `bot` is the chat's Bot name. */
 /** "Claude Code: Write" / "Codex (subagent "x"): Bash (merge: ...)": an engine's own card heading, split into who asks and what it is. */
 export function splitEngineTitle(title: string): { who: string; rest: string } | null {
-  const m = /^(Claude Code|Codex|Cursor|OpenCode|Other agent)(?: \([^)]*\))?: (.+)$/.exec(title)
+  const m = /^(Claude Code|Codex|Cursor|OpenCode)(?: \([^)]*\))?: (.+)$/.exec(title)
   return m ? { who: m[1]!, rest: m[2]! } : null
 }
 

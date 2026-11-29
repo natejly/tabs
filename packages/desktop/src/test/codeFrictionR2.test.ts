@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody } from '@boathouse/protocol'
+import { codeToastParts } from '../renderer/src/lib/toastText'
 import { visibleEntry } from '../renderer/src/lib/visibility'
 import { final } from '../renderer/src/plugins/claude-code/tab/CommitSheet'
 
@@ -16,6 +17,13 @@ test('a coding session settled approval is not a chat line; pending, denied and 
   assert.equal(visibleEntry(approval('pending', code), false), true)
   assert.equal(visibleEntry(approval('denied', code), false), true)
   assert.equal(visibleEntry(approval('approved'), false), true)
+})
+
+test('a session note splits into a head and the title, so the toast button sits with its text', () => {
+  assert.deepEqual(codeToastParts('Finished: Unicode SCEN:uni'), { title: 'Finished', description: 'Unicode SCEN:uni' })
+  assert.deepEqual(codeToastParts('Failed: Try: the thing'), { title: 'Failed', description: 'Try: the thing' })
+  assert.deepEqual(codeToastParts('Needs you: Migrations SCEN:crash4 and a very long session title'), { title: 'Needs you', description: 'Migrations SCEN:crash4 and a very long session title' })
+  assert.deepEqual(codeToastParts('Needs you'), { title: 'Needs you' })
 })
 
 test('commit sheet: before the commit, "nothing to push yet" is not a final no; a missing remote is', () => {

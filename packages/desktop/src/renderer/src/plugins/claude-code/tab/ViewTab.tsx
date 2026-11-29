@@ -9,7 +9,7 @@ import { codeApi } from '../api'
 import { secondaryViews } from './index'
 
 /** `codeview` item: ref is `<view>:<sessionId>`. Renders whatever view is registered under that id for the session. A deleted session says so and stops polling. */
-export function ViewTab({ tab, setDirty }: TabViewProps) {
+export function ViewTab({ tab }: TabViewProps) {
   const at = tab.ref.indexOf(':')
   const view = tab.ref.slice(0, at), id = tab.ref.slice(at + 1)
   const { devMode } = useApp()
@@ -20,5 +20,5 @@ export function ViewTab({ tab, setDirty }: TabViewProps) {
   if (gone) return <div className="stage-panel"><EmptyState title="This session no longer exists" /></div>
   if (!v || (v.devOnly && !devMode)) return <div className="stage-panel"><EmptyState title="This view isn't available" /></div>
   if (!s) return <div className="stage-panel"><Spinner label="Loading…" /></div>
-  return <div className="wb-item" data-testid={`code-view-${view}`}><v.Component session={s} setDirty={setDirty} /></div>
+  return <div className="wb-item" data-testid={`code-view-${view}`}><v.Component session={s} /></div>
 }

@@ -7,7 +7,6 @@ import { mem, OWNER } from './plugins/optmem/optmem.js'
 import { accounts, FULL_PERMS, scopesFor } from './plugins/google/client.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 import { looksExisting, parse, settle } from './plugins/onboarding/state.js'
-import { setPlanConfig } from './plugins/claude-plan/status.js'
 
 // Env keys must not leak into `detected.models`.
 for (const k of ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FIREWORKS_API_KEY']) delete process.env[k]
@@ -103,13 +102,11 @@ test('requires auth; PUT /api/settings cannot set or clear the done flag', async
   cleanup()
 })
 
-test('detected.models turns on with the Claude plan (pasted keys are gone, and an env key no longer counts)', async () => {
-  const { app, ctx, cleanup } = mk()
+test('detected.models turns on with a key', async () => {
+  const { app, cleanup } = mk()
   assert.equal((await status(app)).detected.models, false)
   process.env.OPENAI_API_KEY = 'sk-test-detected'
-  try { assert.equal((await status(app)).detected.models, false) } finally { delete process.env.OPENAI_API_KEY }
-  setPlanConfig(ctx, { enabled: true })
-  assert.equal((await status(app)).detected.models, true)
+  try { assert.equal((await status(app)).detected.models, true) } finally { delete process.env.OPENAI_API_KEY }
   cleanup()
 })
 

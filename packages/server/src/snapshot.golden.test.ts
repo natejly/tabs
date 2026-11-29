@@ -12,15 +12,13 @@ import { addMac, FakeClaude, makeCtx } from './testutil.js'
  * diff is reviewed. Nothing time- or id-dependent is in these blocks (no memories, files or skills; BRAVE_API_KEY is cleared).
  */
 const FILE = new URL('./snapshot.golden.json', import.meta.url)
-// The providers a request can reach now: the Claude plan (every Bot's default) and the ChatGPT login. The Anthropic API and Fireworks goldens went with the API-key route.
-const MODELS = { 'claude-cli': 'claude-cli:claude-sonnet-5-5', openai: 'openai:gpt-6.1-sol' }
+const MODELS = { anthropic: 'anthropic:claude-sonnet-5-5', fireworks: 'fireworks:accounts/x/models/y' }
 
 test('snapshot golden: params and system blocks per model provider', async () => {
   const brave = process.env.BRAVE_API_KEY
   delete process.env.BRAVE_API_KEY
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   addMac(ctx) // host tools need a computer online
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the shipped default (makeCtx turns search off)
   try {
     const out: Record<string, unknown> = {}
     for (const [name, model] of Object.entries(MODELS)) {

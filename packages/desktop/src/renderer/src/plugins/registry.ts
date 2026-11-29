@@ -27,6 +27,7 @@ import files from './files'
 import google from './google'
 import memory from './memory'
 import meetings from './meetings'
+import notch from './notch'
 import chromeimport from './chromeimport'
 import coding from './coding'
 import avatar from './avatar'
@@ -34,7 +35,7 @@ import steerplan from './steerplan'
 import library from './library'
 function mods(): PluginModule[] {
   // @ts-ignore server tsc reaches this file without vite/client types
-  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, meetings, chromeimport, coding, avatar, steerplan, library] }
+  try { return Object.values(import.meta.glob<{ default: PluginModule }>('./*/index.ts', { eager: true })).map((m) => m.default) } catch { return [computer, files, google, memory, meetings, notch, chromeimport, coding, avatar, steerplan, library] }
 }
 export const pluginDecisionWidgets = collect(mods())
 export const pluginToolIcons = collectToolIcons(mods())

@@ -4,7 +4,7 @@ import { codeDelivery, codeNoteAllowed, codeNotifyMode, codeNoteText } from './c
 
 test('focus suppression: viewing that tab hears nothing; elsewhere in the app a toast; away a banner', () => {
   assert.equal(codeDelivery({ focused: true, visible: true, viewing: true }), 'none')
-  assert.equal(codeDelivery({ focused: true, visible: true, viewing: false }), 'native', 'in the app but on another tab: the banner, there is no toast')
+  assert.equal(codeDelivery({ focused: true, visible: true, viewing: false }), 'toast')
   assert.equal(codeDelivery({ focused: false, visible: true, viewing: true }), 'native', 'tab on screen but the window is not focused')
   assert.equal(codeDelivery({ focused: false, visible: false, viewing: false }), 'native')
   assert.equal(codeDelivery({ focused: true, visible: false, viewing: true }), 'native', 'minimized')

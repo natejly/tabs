@@ -19,5 +19,5 @@ public enum PairingInput {
         return u
     }
 
-    public static func digits(_ s: String) -> String { String(s.filter(\.isASCII).filter(\.isNumber).prefix(8)) }
+    public static func digits(_ s: String) -> String { String(s.filter(\.isASCII).filter(\.isNumber).prefix(6)) }
 }

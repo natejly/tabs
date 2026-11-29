@@ -1,10 +1,10 @@
-import { REVIEWER_MODEL, type Agent, type BackgroundModelInfo } from '@boathouse/protocol'
+import { REVIEWER_MODEL, attendedOnlyModel, type Agent, type BackgroundModelInfo } from '@boathouse/protocol'
 import type { Ctx } from '../ctx.js'
 import { allProviders } from './keys.js'
 import { priceOf, tierModel } from './models.js'
 
 /**
- * The Bot as a background run sees it. A Bot on a model that only runs attended chats (Claude plan) does its routines,
+ * The Bot as a background run sees it. A Bot on a model that only runs attended chats (Claude plan, OpenCode) does its routines,
  * heartbeats and wakes on the Background model instead, when the owner has picked one that can run unattended; otherwise it stays put and the client
  * throws NeedsUnattendedModel, which the UI answers with a picker that sets the Background model. The Bot's own model is never changed.
  */
@@ -21,10 +21,10 @@ export function unattendedAgent(ctx: Ctx, agent: Agent, source: string): Agent {
 
 const cost = (id: string): number => { const p = priceOf(id); return p ? p.in + p.out : Infinity }
 
-/** API-key models only (never plan or local), the cheapest suitable one first. */
+/** API-key models only (never plan, OpenCode or local), the cheapest suitable one first. */
 export async function backgroundChoices(ctx: Ctx): Promise<BackgroundModelInfo> {
   const list = await allProviders(ctx)
-  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => m.pays === 'key').map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
+  const rows = list.filter((p) => p.connected || p.custom).flatMap((p) => p.models.filter((m) => m.pays === 'key' && !attendedOnlyModel(m.id)).map((m) => ({ id: m.id, label: `${p.name}: ${m.label}`, provider: p.id })))
   const seen = new Set<string>()
   const options = rows.filter((r) => !seen.has(r.id) && !!seen.add(r.id))
   // The low tier of each provider is what Automatic picks for it; of those, the cheapest. Unpriced models sort last.
@@ -32,5 +32,5 @@ export async function backgroundChoices(ctx: Ctx): Promise<BackgroundModelInfo> 
   const pool = lows.length ? lows : options
   const suggested = [...pool].sort((a, b) => cost(a.id) - cost(b.id))[0]?.id
   const stored = ctx.settings.get().reviewerModel
-  return { options: options.map(({ id, label }) => ({ id, label })), ...(suggested ? { suggested } : {}), stored, blocked: false }
+  return { options: options.map(({ id, label }) => ({ id, label })), ...(suggested ? { suggested } : {}), stored, blocked: stored !== REVIEWER_MODEL && attendedOnlyModel(stored) }
 }

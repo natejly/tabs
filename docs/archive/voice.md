@@ -35,7 +35,7 @@ Meetings still needs speech to text and the microphone.
 - Desktop: `components/TranscriberFields.tsx` (engine and model controls on the Meetings page), `components/LocalFallbacks.tsx` without its voice notes.
 - Microphone permission text and the `audio-input` entitlement: Meetings and a website in a Browser tab. The speech-recognition usage string is gone.
 - `scripts/local-bins.mjs` still builds whisper-cli and whisper-server for Meetings.
-- The native notch helper (which decoded a `voice` section on its wire) was removed entirely on 2026-11-28; nothing of it ships.
+- The native notch helper still decodes a `voice` section on its wire; the app always sends `{ mode: 'off' }`. Its voice and call drawing code is dormant.
 
 ## Settings and data
 

@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { after, test } from 'node:test'
+import { gateCalls } from '../acp-engine/perm.js'
 import { classify, localCheck, type PolicyInput } from './policy.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sd2-')))
@@ -26,10 +27,13 @@ test('input redirects read the file: < , 0< , <f and <<< go through the path rul
   for (const c of ['cat < src/a.ts', 'wc -l < src/a.ts', 'grep foo < src/a.ts']) { assert.equal(rule(c), 'allow', c); assert.equal(localCheck(bash(c)), 'read', c) }
 })
 
-test('~name: this user is the home folder, any other user asks (Bash and Read)', () => {
+test('~name: this user is the home folder, any other user asks (Bash, Read and ACP)', () => {
   for (const c of [`cat ~${me}/.docker/config.json`, `cat ~${me}/.config/gh/hosts.yml`, `cat ~${me}/.azure/msal_token_cache.json`, `cat ~${me}/.ssh/id_ed25519`, 'cat ~root/.ssh/id_rsa', 'ls ~bob', 'cat ~bob/notes.txt', `cat ${path.join(path.dirname(H), 'bob', 'x')}`]) assert.equal(rule(c), 'ask', c)
   assert.equal(classify(pi('Read', { file_path: '~bob/x' })).r, 'ask')
   assert.equal(classify(pi('Read', { file_path: `~${me}/.docker/config.json` })).r, 'ask')
+  const read = (p: string) => gateCalls(cwd, { toolCallId: 'a', kind: 'read', status: 'in_progress', rawInput: { path: p } })[0]!
+  assert.equal(classify(pi(read(`~${me}/.docker/config.json`).toolName, read(`~${me}/.docker/config.json`).input)).r, 'ask')
+  assert.equal(classify(pi(read('~bob/x').toolName, read('~bob/x').input)).r, 'ask')
 })
 
 test('tree walks above a secret folder are never auto-approved by the model either', () => {

@@ -9,7 +9,7 @@ Terms used below:
   - the owner's `reviewerModel`, when it differs from `anthropic:claude-haiku-5-5` (that value is only the "Automatic" sentinel) and its provider is known, even when that is a different provider from the Bot;
   - a local Bot keeps its own model;
   - `lowFallback`, a local model when the Bot's provider has no key (and, for OpenAI, no ChatGPT plan) and a local runtime is running;
-  - the low tier of the Bot's provider (see [Defaults and tiers](#defaults-and-tiers)). Custom-provider Bots have no tiers and keep their own model.
+  - the low tier of the Bot's provider (see [Defaults and tiers](#defaults-and-tiers)). OpenCode and custom-provider Bots have no tiers and keep their own model.
 - **payFor**: `plugins/chatgpt/pay.ts`. It decides whether an OpenAI Responses call is billed to the ChatGPT plan or to the API key (see [Billing](#billing-chatgpt-plan-vs-api-key)).
 - **ledger**: a row in `usage_calls`, recorded by `withGuards` (`claude.ts` `withGuards`) or by a direct `ctx.usage.record`. See [Usage ledger](#usage-ledger).
 
@@ -21,9 +21,9 @@ Terms used below:
 
 | # | Feature | Where | Provider | Default model | API | Billing | Stream |
 |---|---|---|---|---|---|---|---|
-| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1406` `converse` | Bot's provider | Bot model (`claude-opus-5-5`) | Anthropic Messages / OpenAI Responses / chat completions (Fireworks, local, custom) / Claude plan CLI | Anthropic key; OpenAI via payFor; Fireworks key; local free; Claude plan and OpenCode through the owner's login | yes |
+| 1 | Main chat turn (also routines, task results, wake) | `loop.ts:1406` `converse` | Bot's provider | Bot model (`claude-opus-5-5`) | Anthropic Messages / OpenAI Responses / chat completions (Fireworks, local, custom) / Claude plan CLI / OpenCode | Anthropic key; OpenAI via payFor; Fireworks key; local free; Claude plan and OpenCode through the owner's login | yes |
 | 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:145` to `runConversation`; tiers in `routing.ts` | Bot's provider, except a plain `task` worker (`lowModel`'s) | plain `task`: `lowModel(persona)`; `ask_bot`: persona model; routed jobs: a tier from `routeJob` | same as #1 | same as #1 | yes |
-| 3 | Heartbeat turn | `heartbeat.ts:146` | Bot's provider | Bot model (full, effort low); a Claude plan Bot runs it on the Background model | same as #1 | same as #1 | yes |
+| 3 | Heartbeat turn | `heartbeat.ts:146` | Bot's provider | Bot model (full, effort low); a Claude plan or OpenCode Bot runs it on the Background model | same as #1 | same as #1 | yes |
 | 4 | Prompt-cache prewarm | `loop.ts:969` `prewarm`, `plugins/voice/thread.ts:198` `prewarmVoice` | Anthropic; Claude plan (process pre-spawn only) | Bot model (+ `lowModel` on voice, same provider only) | Messages, `max_tokens:0` (Anthropic) | Anthropic key; none for the Claude plan | no |
 | 5 | Steer/parallel triage fallback | `loop.ts:678` `triageDefault` | Bot's provider | `lowModel(agent)` | stream, `tools:[]` | per provider | yes (collected) |
 | 6 | Voice spoken turn | `plugins/voice/thread.ts:290` `converse` | Bot's provider | `routeVoiceModel`: `lowModel` or Bot model | stream | per provider | yes |
@@ -52,7 +52,7 @@ Terms used below:
 | 30 | Live call transcription | `plugins/voice/live.ts:70` | OpenAI | `gpt-live-transcribe` | Realtime WS `?intent=transcription` | API key only (HTTP 503 at upgrade without one) | yes |
 | 31 | Text to speech | `plugins/voice/speech.ts:22` | OpenAI | `gpt-4o-mini-tts` | `POST /v1/audio/speech` (wav) | API key only (HTTP 503 `no_key` without one) | yes (body) |
 | 32 | Claude Code sessions | `plugins/claude-code/runner.ts` | Anthropic (CLI/Agent SDK) | `s.model ?? config.model`, else CLI default | Claude Agent SDK / `claude` pty | CLI login (`subscription`, $0) or Anthropic key (`api_key`) | yes |
-| 33 | Codex engine | `plugins/codex-cli` | the engine's own login | the engine's model | engine CLI | the engine's login (Codex writes a ledger row; see [External coding engines](#external-coding-engines)) | yes |
+| 33 | Codex, Cursor and ACP engines, OpenCode | `plugins/codex-cli`, `plugins/cursor-engine`, `plugins/acp-engine`, `plugins/opencode` | the engine's own login | the engine's model | engine CLI / SDK / ACP / OpenCode server | the engine's login (only Codex writes a ledger row; the others keep tokens on the session; see [External coding engines](#external-coding-engines)) | yes |
 | 35 | Desktop Apple STT | `packages/desktop/native/stt/main.swift` | Apple on-device | SFSpeechRecognizer en-US | Speech framework | free | yes |
 | 36 | "Hey Boathouse" wake word | `packages/desktop/native/wake/main.swift` | Apple on-device | SFSpeechRecognizer (on-device required) | Speech framework | free | yes |
 | 37 | Desktop local read-aloud (also the stand-in when cloud TTS fails) | `packages/desktop/src/main/voice.ts:174` `createSpeaker` | macOS `say` | Samantha/Ava/Zoe | `/usr/bin/say` | free | chunked |
@@ -76,6 +76,7 @@ Count: 31 product call sites on the server and clients (#1â€“#17, #19, #20, #23â
 | `fireworks` | `createFireworks` (`providers/fireworks.ts`) | `POST https://api.fireworks.ai/inference/v1/chat/completions` | Fireworks key |
 | `local` | `createFireworks({name:'Local'})` | `POST <active local base>/chat/completions` | none (or a local key) |
 | `claude-cli` | the Claude plan client (`plugins/claude-plan/client.ts`) | the `claude` CLI under the owner's login | none; billed as `subscription` |
+| `opencode` | the OpenCode client (`plugins/opencode/client.ts`), reached through the router's plugin hook | the owner's OpenCode server | none; the owner's own login |
 | a custom id | `createFireworks` per custom provider | `POST <base>/chat/completions` | key under `custom:<id>` (see [Custom providers](#custom-providers-model-capabilities-fallback)) |
 
 Every call through `ctx.claude` passes through `withGuards` (`claude.ts` `withGuards`). It does the following:
@@ -130,7 +131,7 @@ Model ids come from `packages/protocol/src/index.ts` and `providers/models.ts`:
 | local | local:default | local:default |
 | claude-cli | claude-opus-5-5 | claude-sonnet-5-5 |
 
-Custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
+OpenCode and custom providers have no tiers: a Bot on one keeps its own model (`tierModel`).
 
 - `settings.globalModel()` swaps the untouched default (current or legacy) for `gpt-6.1-terra` when only OpenAI has a key.
 - The OpenAI picker offers only `OPENAI_MODELS`: gpt-6-astra, gpt-6.1-sol, gpt-6.1-terra, gpt-6-sol, gpt-6-luna, and the gpt-5.x rows.
@@ -344,6 +345,7 @@ These bypass `ctx.claude` and the router.
   - Budget gate: `maxBudgetUsd` (default 10).
   - Ledger: SDK sessions record per-model usage deltas from the SDK `modelUsage` as source `claude-code` (`runner.ts` `accrue`). Under the CLI login the row is `billing: subscription` ($0); under an API key it is `api_key` and priced. Live (pty) sessions keep token totals on the session only and write no ledger row.
 - **Codex** (`plugins/codex-cli`): records one ledger row per turn (`query.ts` `ledger`, source `codex`) with real billing: `subscription` ($0) under a ChatGPT sign-in, `api_key` otherwise.
+- **OpenCode** (`plugins/opencode/query.ts`), **Cursor** (`plugins/cursor-engine/query.ts`) and **ACP agents** (`plugins/acp-engine/query.ts`): tokens go on the session record only. They call no `ctx.usage.record` and write no ledger row, because the owner's own login pays. Cursor refuses any source but `user` with `NeedsUnattendedModel`.
 
 ## Usage ledger
 
@@ -435,7 +437,7 @@ Fixed on this branch (kept so the history is clear):
 
 Still open:
 
-1. **The heartbeat turn runs on the full Bot model.** Only its optional gate is cheap. A Claude plan Bot is the exception: its heartbeats, routines and wakes run on the Background model, or fail with `NeedsUnattendedModel` when none is picked.
+1. **The heartbeat turn runs on the full Bot model.** Only its optional gate is cheap. A Claude plan or OpenCode Bot is the exception: its heartbeats, routines and wakes run on the Background model, or fail with `NeedsUnattendedModel` when none is picked.
 2. **The Claude Code judge (#10) runs on the Bot's main model**, not the Background model, so every gray-area tool call costs a full-model review.
 3. **Budget caps cannot bind on subscription usage.** Plan-billed rows cost $0 and caps compare dollars only (`usage.ts` `check`, `spentToday`).
 4. **A plain `task` worker can run on another provider.** It defaults to `lowModel(persona)`, so a worker for an Anthropic Bot may bill a different provider's key.
@@ -468,7 +470,7 @@ Shorthand for retry layers:
 |---|---|---|---|---|---|
 | #1 Main chat turn | Anthropic Bot: error `NO_KEY_MESSAGE`. OpenAI Bot: error `NO_OPENAI_KEY` (or the plan, see next column). Fireworks Bot: error. Local Bot needs none. The Bot's model is never swapped for a local one | OpenAI Bot: the plan pays when it serves the model; an image in the newest turn or a model not on the plan needs the key (error, or `PlanStop` if plan-only). Anthropic and Fireworks Bots: no key error (the untouched default only swaps to OpenAI when an OpenAI *key* exists) | Anthropic: T-A. OpenAI key, Fireworks: T-O, then error. OpenAI plan: T-P | T-A or T-O or T-P, then error with a described message (`errorDetails`/`describeApiError`); stall applies | Same as provider down; only a local Bot keeps working |
 | #2 Sub-agents and workers | as #1 on the worker's model (a plain `task` worker is on `lowModel`, so the provider can differ from the Bot's) | as #1 | as #1 | as #1 | as #1 |
-| #3 Heartbeat turn | as #1. A Claude plan Bot runs on the Background model if one is picked, else `NeedsUnattendedModel` | as #1 | as #1 | as #1 | as #1 |
+| #3 Heartbeat turn | as #1. A Claude plan or OpenCode Bot runs on the Background model if one is picked, else `NeedsUnattendedModel` | as #1 | as #1 | as #1 | as #1 |
 | #4 Prompt-cache prewarm | Anthropic: rejected (`prewarm_failed` audit). `claude-cli`: pre-spawns a process, no call. Other providers: skipped | none (Anthropic and Claude plan only) | T-A, then `prewarm_failed` | same | same |
 | #5 Steer/parallel triage fallback | Error, so "steer the newest" | same as no key | the 1.5 s abort cuts retries; failure means "steer the newest" | same | same |
 | #6, #7 Voice turn and lookup | as #1 on the routed model (`lowModel` or Bot model) | as #1 | as #1 | as #1 | as #1; the failure reaches the call. **UNCERTAIN:** exact message |
@@ -515,7 +517,7 @@ flowchart LR
     D["Desktop app: Electron main + renderer"]
     S["Server: Hono HTTP + SSE + WS"]
     DM["Daemon: local-exec"]
-    N["Native helpers: stt, wake, ptt, sck"]
+    N["Native helpers: stt, wake, ptt, sck, notch"]
     P["Plugins, in-process"]
     DB[("Data root: server.db, files, logs")]
     CX["Chrome extension"]
@@ -542,7 +544,7 @@ flowchart LR
 | Daemon | `packages/daemon`. A separate process on the owner's computer. It implements the `local-exec` slot: shell, file read/write, iMessage, Chrome profile access, each behind per-action permissions and a deny list. It connects out to the server: `POST /uc/hello`, `GET /uc/watch` (SSE), `POST /uc/poll`, `POST /uc/submit`. The desktop app starts it and hands over a credential. | `packages/daemon/src/main.ts`, `transport.ts`, `executor.ts`, `packages/desktop/src/main/daemon.ts` |
 | iOS app | `ios/`, with `BoathouseKit` (API client) and the app target. It starts unpaired, pairs with a code (`plugins/devices/pairing.ts`) and then calls the same HTTP API with a device token. The server reaches it through a tailnet address; `ConnectionState.swift` separates "tailnet down" from "server down behind `tailscale serve`". | `ios/Boathouse/App/AppState.swift`, `plugins/devices/`, `bind.ts` |
 | Chrome extension | `clients/browser-extension`. The `chromectl` plugin, its `/ext/chrome` socket and its MCP endpoint are gone; the extension is a side panel that pairs as a device. **UNCERTAIN:** the extension's README still names `/api/chromectl/pair`, which the server answers with 404. | `clients/browser-extension/` |
-| Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
+| Native helpers | Swift binaries under `packages/desktop/native/`: `stt` (Apple speech to text), `wake` (wake word), `ptt` (push to talk), `sck` (ScreenCaptureKit capture), `notch` (notch UI). Each is wrapped by a file in `packages/desktop/src/main/` (`appleStt.ts`, `wake.ts`, `ptt.ts`, `sck.ts`, `notchProc.ts`). | `packages/desktop/native/`, `packages/desktop/src/main/` |
 | Plugins | `plugins/<id>/`, all built in and loaded in-process. A manifest (`PluginManifest`, `plugins/types.ts`) adds tools and optional hooks. | see below |
 
 Plugin hooks, grouped (names from `plugins/types.ts`):
@@ -590,7 +592,7 @@ flowchart LR
   R --> A["anthropic client"]
   R --> O["openai client"]
   R --> F["fireworks / local / custom client"]
-  R --> CL["claude-cli client"]
+  R --> CL["claude-cli / opencode client"]
   O --> PF{"payFor"}
   PF -->|"plan"| PL["ChatGPT plan OAuth"]
   PF -->|"key"| OK["OpenAI API key"]
@@ -617,9 +619,9 @@ flowchart LR
 
 **Crews.** `plugins/crew/` groups Bots with a shared brief and files and one thread. It drives the thread as a `threads` plugin. A room (`room.ts`) calls Bots by `@` mention (`mentions.ts`); a Bot can `pass`. No model call picks who answers (the floor manager was removed). Brakes: 3 messages per Bot, 8 Bot messages and 300 s per owner post. A Bot-to-Bot thread continues only on an explicit @tag. The main Bot router (#41) is a separate pre-turn call.
 
-**Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Routines, heartbeats and wakes of a Claude plan Bot run on the Background model (`unattendedAgent`) or fail with `NeedsUnattendedModel`. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
+**Routines and triggers.** `plugins/routines/` stores routines (cron, once, webhook, app event). `scheduler.ts` ticks every 60 s for due routines, heartbeats and digests. Heartbeat (`heartbeat.ts`) is a low-effort, read-only turn in session `hb:<agentId>`; the reply `NO_REPLY` shows nothing. Routines, heartbeats and wakes of a Claude plan or OpenCode Bot run on the Background model (`unattendedAgent`) or fail with `NeedsUnattendedModel`. Webhooks arrive at `POST /hooks/:id?k=<secret>` (`hooks.ts`, off unless the owner allows them). Gmail events come from `plugins/google/gmail-trigger.ts`.
 
-**External coding agents.** `plugins/claude-code` starts the vendor CLI as a session the Bot controls. Codex (`plugins/codex-cli`) is a further engine behind the same session UI. OpenCode, Cursor and ACP engines were removed; old session records keep their engine id and are read-only.
+**External coding agents.** `plugins/claude-code` starts the vendor CLI as a session the Bot controls. Codex (`plugins/codex-cli`), Cursor (`plugins/cursor-engine`), ACP agents (`plugins/acp-engine`) and OpenCode (`plugins/opencode`) are further engines behind the same session UI.
 
 - Claude Code runs through the Agent SDK or, in Live mode, a `claude` pty. Hook events are written to a `claude-<id>.hooks.jsonl` file through `--settings`, and `onHook` (`runner.ts:901`) turns them into session state. Tool calls are judged by `plugins/claude-code/policy.ts` (rules, then `judgeTool`, a review on the Bot's main model), with an allow, deny or ask verdict. The verdict returns over HTTP: the `PreToolUse` hook command pipes the payload to `curl -X POST http://127.0.0.1:<port>/claude-code-hook/<id>` with an `x-hook-secret` header (`runner.ts:1004`). The route (`policy.ts:818`) answers with Claude Code's hook JSON (`hookSpecificOutput.permissionDecision`), or 204, which leaves the TUI's normal prompt. A live terminal is served on `GET /api/coding/terminals/:id/ws`.
 - The Bot's own Linux computer is a separate path: plugin `computer` (Docker or Apple containers) and `code` (`execute`).

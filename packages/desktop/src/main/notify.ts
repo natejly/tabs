@@ -6,6 +6,7 @@ import { clickTarget, codeBanner, codeNoteTarget, dropKeys, groupNotes, handledK
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 import { guardNote, type NoteInfo } from './noteFailLogic'
+import { notchFlash } from './notchPlugin'
 
 const file = () => path.join(app.getPath('userData'), 'notified.json')
 let seen: Set<string> | undefined
@@ -18,7 +19,7 @@ const saveSeen = () => { try { fs.writeFileSync(file(), JSON.stringify([...seenS
 
 /** Every native notification goes through here: unsigned macOS builds get `failed` instead of a banner, and the ping must still reach the owner. */
 export function nativeNote(opts: NotificationConstructorOptions, info: Partial<NoteInfo> = {}, onFail?: () => void): Notification {
-  return guardNote(new Notification(opts), { bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
+  return guardNote(new Notification(opts), { flash: notchFlash, bounce: (k) => void app.dock?.bounce(k) }, { title: opts.title ?? 'Tabs', body: opts.body ?? '', ...info }, onFail)
 }
 
 const pending: (DeskNote & { key: string })[] = []
@@ -94,7 +95,7 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
   timer ??= setTimeout(() => flush(getWindow, open), note.approvalId ? 0 : 1200)
 }
 
-/** A coding session needs the owner, finished, failed or was merged. A system banner unless the owner is looking at that session's tab (window focused and shown): there is no in-app toast. Clicking opens the session's tab. */
+/** A coding session needs the owner, finished, failed or was merged. A system banner only when the owner is away (window unfocused, hidden or minimized): focused in the app they get the renderer's toast, and looking at that session's tab nothing. Clicking opens the session's tab. */
 export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   const w = getWindow()
   const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })

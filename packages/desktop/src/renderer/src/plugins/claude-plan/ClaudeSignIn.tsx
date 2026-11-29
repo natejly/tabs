@@ -1,14 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { CLAUDE_LOGIN } from './state'
-import { ExtLink } from '../../components/ExtLink'
 import { Button } from '../../ui'
 
 /** "Sign in with Claude": the server runs the CLI's own login and opens the browser. A code field appears only when the CLI asks for one. */
 export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { onDone(): void; primary?: boolean; disabled?: boolean }) {
   const [active, setActive] = useState(false)
   const [needsCode, setNeedsCode] = useState(false)
-  const [url, setUrl] = useState('')
+  const [url, setUrl] = useState(false)
   const [code, setCode] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => {
@@ -18,7 +17,7 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
       try {
         const s = await api.claudeSigninState()
         if (stop) return
-        setNeedsCode(!!s.needsCode); setUrl(s.url ?? '')
+        setNeedsCode(!!s.needsCode); setUrl(!!s.url)
         if (s.phase === 'done') { setActive(false); onDone() } else if (s.phase === 'failed') { setActive(false); setErr(s.error ?? 'Sign-in failed.') } else if (s.phase === 'idle') setActive(false)
       } catch (e) { if (!stop) { setActive(false); setErr(errText(e)) } }
     }
@@ -36,7 +35,7 @@ export function ClaudeSignIn({ onDone, primary = false, disabled = false }: { on
         <button type="button" className={primary ? 'btn primary' : 'btn sm primary'} disabled={disabled || active} aria-busy={active} onClick={() => void start()}>{active ? 'Waiting for your browser' : 'Sign in with Claude'}</button>
         {active && <Button type="button" onClick={() => { void api.claudeSigninCancel().catch(() => {}); setActive(false) }} variant="ghost" size="sm">Cancel</Button>}
       </div>
-      {active && url && <p className="hint">Browser didn't open? <ExtLink href={url}>Open the sign-in page</ExtLink> here, or on another computer, and paste the code it shows.</p>}
+      {active && url && <p className="hint">Browser didn't open? <Button type="button" onClick={() => void api.claudeSigninOpen().catch((e) => setErr(errText(e)))} variant="ghost" size="sm">Open sign-in page</Button></p>}
       {active && needsCode && (
         <form className="row gap" onSubmit={(e) => { e.preventDefault(); send() }}>
           <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />

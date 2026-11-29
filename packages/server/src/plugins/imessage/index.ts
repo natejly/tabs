@@ -4,7 +4,7 @@ import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { getHost, ImsgFail, macFor, NEED_MAC } from './host.js'
+import { getHost, ImsgFail, NEED_MAC } from './host.js'
 import { imessageCards } from './cards.js'
 import { clearOutbox, haltOutbox, outbox, outboxRoutes, startOutbox } from './outbox.js'
 import { addRecipient, recipients } from './recipients.js'
@@ -37,7 +37,7 @@ export async function checkStatus(ctx: Ctx, fresh = false): Promise<Permissions>
   const host = getHost()
   const av = host.available(ctx)
   if (!av.ok) return { available: false, hint: av.hint }
-  const machineId = macFor(ctx)?.machineId
+  const machineId = ctx.bridge.connectedMachine()?.machineId
   const hit = cache.get(ctx)
   if (!fresh && hit && hit.machineId === machineId && Date.now() - hit.at < TTL_MS) return hit.value
   const running = inflight.get(ctx)

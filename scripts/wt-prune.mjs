@@ -5,9 +5,7 @@
 //   (git itself refuses dirty or locked ones). Git-ignored files (node_modules, .env) do not block it and are removed too. Branch refs are never deleted (they cost no disk). A failure is reported and
 //   the loop goes on; exit code 1 if any failed. Unknown flags exit 2.
 // Removable = not the primary or current worktree, not missing/locked/detached, branch not main/master/build, branch is an ancestor of
-// refs/remotes/origin/build or origin/main (squash merges count as not merged: safe), branch has a commit of its own (a fresh session branch
-// is an ancestor of the base too), clean, no process has its cwd inside, idle >= 24 h. Every kept worktree is printed with its reason.
-// Tabs locks its session worktrees; a locked one is always kept. Never unlock or force-remove one by hand.
+// refs/remotes/origin/build or origin/main (squash merges count as not merged: safe), clean, no process has its cwd inside, idle >= 24 h.
 import { spawnSync } from 'node:child_process'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -21,23 +19,16 @@ Usage: node scripts/wt-prune.mjs [--delete] [--help]
              Git-ignored files (node_modules, .env) are removed with the worktree. Never deletes branches. Failures are reported and skipped; exit 1 if any failed.
 Run "git fetch origin" first for fresh results.`
 
-const WHY = {
-  primary: 'the main checkout', current: 'you are inside it', missing: 'its folder is gone', locked: 'locked (a Tabs session or someone else holds it; unlock only if you know it is finished)',
-  detached: 'detached HEAD', 'protected-branch': 'protected branch', 'not-merged': 'branch not merged into origin/build or origin/main',
-  'no-commits': 'branch has never had a commit of its own (a fresh or idle session)', dirty: 'uncommitted changes', 'lsof-unavailable': 'cannot tell whether a process is using it',
-  'in-use': 'a process is using it', recent: 'touched in the last 24 h',
-}
 const run = (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 1 << 28, ...opts })
 const real = (p) => { try { return realpathSync(p) } catch { return resolve(p) } }
 
-/** `git worktree list --porcelain` -> [{ path, branch (short, null when detached), locked, prunable }] (+ lockReason when git printed one); the first entry is the primary worktree. */
+/** `git worktree list --porcelain` -> [{ path, branch (short, null when detached), locked, prunable }]; the first entry is the primary worktree. */
 export function parseWorktrees(text) {
   return text.split(/\n\s*\n/).filter((b) => b.trim()).map((b) => {
     const lines = b.split('\n')
     const val = (k) => lines.find((l) => l === k || l.startsWith(`${k} `))
     const br = val('branch')
-    const lk = val('locked')
-    return { path: val('worktree').slice(9), branch: br ? br.slice(7).replace(/^refs\/heads\//, '') : null, locked: !!lk, prunable: !!val('prunable'), ...(lk && lk.length > 7 ? { lockReason: lk.slice(7) } : {}) }
+    return { path: val('worktree').slice(9), branch: br ? br.slice(7).replace(/^refs\/heads\//, '') : null, locked: !!val('locked'), prunable: !!val('prunable') }
   })
 }
 
@@ -50,19 +41,11 @@ export function classify(wt, facts) {
   if (!wt.branch) return 'detached'
   if (['main', 'master', 'build'].includes(wt.branch)) return 'protected-branch'
   if (!facts.merged) return 'not-merged'
-  if (!facts.ownCommits) return 'no-commits'
   if (facts.dirty) return 'dirty'
   if (facts.cwds === null) return 'lsof-unavailable' // fail closed
   if (facts.cwds.some((c) => c === wt.path || c.startsWith(`${wt.path}/`))) return 'in-use'
   if (facts.idleMs < IDLE_MS) return 'recent'
   return 'removable'
-}
-
-const COMMITLIKE = /^(commit|cherry-pick|revert|am|rebase)\b/
-/** True only when the branch's reflog shows a commit made on it. No reflog (expired, or never kept) fails closed: we cannot tell a finished branch from a fresh session's. */
-const hasOwnCommits = (branch) => {
-  const r = run('git', ['reflog', 'show', '--format=%gs', `refs/heads/${branch}`])
-  return r.status === 0 && r.stdout.split('\n').some((l) => COMMITLIKE.test(l))
 }
 
 const isDirty = (path) => { const r = run('git', ['-C', path, '--no-optional-locks', 'status', '--porcelain']); return r.status !== 0 || r.stdout.trim() !== '' } // no-optional-locks: the dry run must not touch the index mtime
@@ -98,7 +81,6 @@ function main(argv) {
       get current() { return cwd === wt.path || cwd.startsWith(`${wt.path}/`) },
       get missing() { return !existsSync(wt.path) },
       get merged() { return lazy('m', () => bases.some((b) => run('git', ['merge-base', '--is-ancestor', `refs/heads/${wt.branch}`, b]).status === 0)) },
-      get ownCommits() { return lazy('c', () => hasOwnCommits(wt.branch)) },
       get dirty() { return lazy('d', () => isDirty(wt.path)) },
       get cwds() { return (lsof ??= { v: cwds() }).v },
       get idleMs() { return idleMs(wt.path) },
@@ -106,7 +88,6 @@ function main(argv) {
     return { wt, reason: classify(wt, facts), facts }
   })
   const rem = rows.filter((r) => r.reason === 'removable')
-  for (const { wt, reason } of rows) if (reason !== 'removable' && reason !== 'primary') console.log(`skip ${wt.path}  ${wt.branch ?? '(detached)'}  ${WHY[reason] ?? reason}${wt.lockReason ? ` [${wt.lockReason}]` : ''}`)
   for (const { wt, facts } of rem) console.log(`${wt.path}  ${wt.branch}  idle ${(facts.idleMs / 86400_000).toFixed(1)}d`)
   const kept = {}
   for (const r of rows) if (r.reason !== 'removable') kept[r.reason] = (kept[r.reason] ?? 0) + 1

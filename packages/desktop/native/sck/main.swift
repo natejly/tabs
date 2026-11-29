@@ -70,7 +70,10 @@ Task {
     cfg.width = 2
     cfg.height = 2
     cfg.minimumFrameInterval = CMTime(value: 1, timescale: 1)
-    let s = SCStream(filter: SCContentFilter(display: display, excludingWindows: []), configuration: cfg, delegate: out)
+    // Notch helper windows (sharingType none, plus these ids) stay out of the meeting recording.
+    let exclude = Set(CommandLine.arguments.dropFirst().compactMap(UInt32.init))
+    let skip = content.windows.filter { exclude.contains($0.windowID) }
+    let s = SCStream(filter: SCContentFilter(display: display, excludingWindows: skip), configuration: cfg, delegate: out)
     try s.addStreamOutput(out, type: .audio, sampleHandlerQueue: DispatchQueue(label: "sck.audio"))
     try await s.startCapture()
     stream = s

@@ -1,7 +1,7 @@
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import type { Ctx } from '../../ctx.js'
-import { denyNonOwner, ownerDirect } from '../../auth.js'
+import { denyNonOwner, isLoopback } from '../../auth.js'
 import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { makeHooks } from './resolve.js'
@@ -78,7 +78,7 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ value: await textOf(ctx, s).catch((e) => { throw new HttpError(503, e instanceof Error ? e.message : 'Could not read the secret') }) })
   })
   app.post('/api/vault/touchid/enroll', async (c) => {
-    if (!ownerDirect(c)) throw new HttpError(403, 'Touch ID can only be set up by the owner, from the Mac itself')
+    if (!isLoopback(c)) throw new HttpError(403, 'Touch ID can only be set up from the Mac itself')
     const { key } = z.object({ key: z.string().max(100) }).parse(await c.req.json())
     let r: ReturnType<typeof enroll>
     try { r = enroll(ctx, key) } catch { throw new HttpError(400, 'Invalid key') }

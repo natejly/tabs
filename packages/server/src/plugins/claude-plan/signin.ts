@@ -2,7 +2,6 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import type { ClaudePlanSignin } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { offline } from '../../offline.js'
-import { forgetModels } from '../../providers/keys.js'
 import { cliEnv } from './client.js'
 import { claudeStatus, defaultBin, invalidateStatus } from './status.js'
 
@@ -63,7 +62,7 @@ export function startSignin(ctx: Ctx, bin: string = defaultBin(), timeoutMs = TI
     if (proc !== child) return
     clearTimeout(timer)
     invalidateStatus()
-    void claudeStatus(ctx, bin).then((s) => { forgetModels(ctx, 'claude-cli'); end(s.state === 'signed_in' ? { phase: 'done' } : { phase: 'failed', error: code === 0 ? 'Sign-in did not finish.' : 'Sign-in failed or was cancelled.' }) }, () => end({ phase: 'failed', error: 'Sign-in failed.' }))
+    void claudeStatus(ctx, bin).then((s) => end(s.state === 'signed_in' ? { phase: 'done' } : { phase: 'failed', error: code === 0 ? 'Sign-in did not finish.' : 'Sign-in failed or was cancelled.' }), () => end({ phase: 'failed', error: 'Sign-in failed.' }))
   })
   timer = setTimeout(() => {
     if (proc !== child) return

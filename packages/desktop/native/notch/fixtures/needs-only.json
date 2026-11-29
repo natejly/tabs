@@ -1,0 +1,32 @@
+{
+  "name": "needs-only",
+  "now": 1700000134000,
+  "state": {
+    "v": 2,
+    "op": "state",
+    "voice": {
+      "mode": "off"
+    },
+    "meeting": {
+      "recording": false,
+      "transcribing": false,
+      "startedAt": null
+    },
+    "crew": [
+      {
+        "id": "b4",
+        "name": "Ada",
+        "shape": "triangle",
+        "color": "#F38DC2",
+        "mood": "waiting",
+        "state": "needs",
+        "phrase": "Send an email to the team",
+        "startedAt": null,
+        "endedAt": null,
+        "workers": 0,
+        "approvalId": "ap_1",
+        "approvals": 1
+      }
+    ]
+  }
+}

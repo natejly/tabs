@@ -13,5 +13,12 @@ export function toastParts(msg: string, _kind?: ToastKind): { title: string; des
   return { title: first.length > TITLE_MAX ? first.slice(0, TITLE_MAX - 1).trimEnd() + '…' : first, description: text }
 }
 
+/** A session note ("Finished: Fix the login"): the state word is the title and the session title sits under it, once. The title never repeats, and the Open button sits in the toast body under that text, never in a box of its own. */
+export function codeToastParts(text: string): { title: string; description?: string } {
+  const i = text.indexOf(': ')
+  if (i <= 0) return { title: text }
+  return { title: text.slice(0, i), description: text.slice(i + 2) }
+}
+
 /** A click on a toast's body dismisses it, except a toast that carries a button (Undo, Open): a click that misses the small pill must not silently cost the owner the Undo. */
 export const bodyClickDismisses = (hasButton: boolean): boolean => !hasButton

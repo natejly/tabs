@@ -57,8 +57,10 @@ const IDS: Record<string, Record<string, number>> = {
   'main.ts': { 'local': 1 },
   'plugins/registry.ts': { 'computer': 1, 'mcp': 3 },
   'plugins/scope.ts': { 'agents': 1, 'vault': 1 },
-  'providers/keys.ts': { 'local': 2 },
-  'providers/router.ts': { 'local': 1 },
+  // 'opencode' is also a built-in ProviderId (#942): the provider tables branch on it like on 'local' and 'claude-cli'.
+  'providers/keys.ts': { 'local': 2, 'opencode': 3 },
+  'providers/models.ts': { 'opencode': 2 },
+  'providers/router.ts': { 'local': 1, 'opencode': 3 },
   'search.ts': { 'canvas': 1, 'memory': 1 },
   'settings.ts': { 'local': 1 },
   'snapshot.ts': { 'agents': 1, 'local': 2 },

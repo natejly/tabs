@@ -44,7 +44,7 @@ test('command list: built-ins by place, engine skills only for Claude Code, a ta
 
 test('/commit and /pr: Tabs does the git where the worker cannot (Codex), the agent is asked elsewhere; the argument rides along', () => {
   const act = (e: Parameters<typeof codeCommands>[0], n: string) => codeCommands(e, 'session').find((c) => c.name === n)!
-  for (const e of ['claude-code', undefined] as const) { assert.equal(act(e, 'commit').action, 'prompt', String(e)); assert.equal(act(e, 'pr').action, 'prompt', String(e)) }
+  for (const e of ['claude-code', 'opencode', 'cursor', 'acp', undefined] as const) { assert.equal(act(e, 'commit').action, 'prompt', String(e)); assert.equal(act(e, 'pr').action, 'prompt', String(e)) }
   assert.equal(act('codex', 'commit').action, 'gitCommit'); assert.equal(act('codex', 'pr').action, 'gitPr')
   assert.match(act('codex', 'commit').desc, /Tabs does the git/); assert.match(act('claude-code', 'commit').desc, /Ask the agent/)
   assert.equal(engineShipsItself('codex'), false); assert.equal(engineShipsItself('claude-code'), true)

@@ -15,8 +15,6 @@ export const env = { execFile: promisify(execFile) as (file: string, args: strin
 export const WORKTREE_NAME = /^[\w.-]{1,64}$/
 /** A task branch: WORKTREE_NAME segments, optionally under a prefix (`boathouse/x`). */
 export const BRANCH_NAME = /^(?![.-])[\w.-]+(\/(?!\.)[\w.-]+)*$/
-/** The lock reason names the session, so `git worktree list` tells a person whose folder it is. */
-const LOCK_REASON = /^Tabs session [\w-]{1,64}$/
 const branchArg = (a: string) => a.length <= 120 && BRANCH_NAME.test(a)
 const REF = /^(?!-)[\w./-]+$/
 type Pat = string | ((a: string) => boolean)
@@ -31,8 +29,6 @@ const SHAPES: Pat[][] = [
   ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'], ['switch', branchArg], // the details panel's branch picker (never --force or --discard-changes: git refuses a switch that would lose work)
   ['worktree', 'remove', pathArg], ['branch', '-d', branchArg], // no --force / -D: only clean, merged leftovers go
   ['worktree', 'add', '-b', branchArg, pathArg, ref],
-  // Session worktrees are locked so a plain `git worktree remove` or prune from outside the app cannot take them. Only the app's own cleanup unlocks (removeWorktree), and resume recreates a missing folder from its branch (wtsafe.ts). No --force anywhere.
-  ['worktree', 'lock', '--reason', (a) => LOCK_REASON.test(a), pathArg], ['worktree', 'unlock', pathArg], ['worktree', 'add', pathArg, branchArg], ['worktree', 'prune'],
   ['check-ref-format', (a) => /^refs\/heads\/[\w./-]{1,130}$/.test(a)],
   ['branch', '--list', '-r', (a) => /^(?!-)[\w./*-]+$/.test(a)],
   ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a)], ['fetch', (a) => /^(?!-)[\w.-]+$/.test(a), (a) => /^(?!-)[\w./-]+$/.test(a)],
@@ -99,12 +95,12 @@ export async function gitIndexed(cwd: string, indexFile: string, args: string[],
 
 // ---- helpers (all through the allowlisted wrapper) ----
 /** `git worktree list --porcelain` -> { path, branch?, head }[]. */
-export async function worktrees(repoPath: string): Promise<{ path: string; branch?: string; head: string; locked?: boolean }[]> {
-  const out: { path: string; branch?: string; head: string; locked?: boolean }[] = []
+export async function worktrees(repoPath: string): Promise<{ path: string; branch?: string; head: string }[]> {
+  const out: { path: string; branch?: string; head: string }[] = []
   for (const block of (await git(repoPath, ['worktree', 'list', '--porcelain'])).split('\n\n')) {
     const f = (k: string) => block.split('\n').find((l) => l.startsWith(`${k} `))?.slice(k.length + 1)
     const p = f('worktree')
-    if (p) out.push({ path: p, head: f('HEAD') ?? '', ...(/^locked( |$)/m.test(block) ? { locked: true } : {}), ...(f('branch') ? { branch: f('branch')!.replace(/^refs\/heads\//, '') } : {}) })
+    if (p) out.push({ path: p, head: f('HEAD') ?? '', ...(f('branch') ? { branch: f('branch')!.replace(/^refs\/heads\//, '') } : {}) })
   }
   return out
 }
@@ -125,7 +121,7 @@ export async function checkPrefix(prefix: string): Promise<string | undefined> {
 }
 
 /** New branch `name` (the directory is its last path segment) off `base`, in `where.dir` or `<repo>/<root>/worktrees` (`root` defaults to `.claude`). Fetches the base's remote first when base is `<remote>/<ref>`; a failed fetch (offline) uses the local ref. */
-export async function addWorktree(repoPath: string, name: string, base: string, where: WorktreeWhere | string = {}, fetchFirst = true, lockFor?: string): Promise<{ path: string; branch: string }> {
+export async function addWorktree(repoPath: string, name: string, base: string, where: WorktreeWhere | string = {}, fetchFirst = true): Promise<{ path: string; branch: string }> {
   const w = typeof where === 'string' ? { root: where } : where
   const leaf = name.split('/').pop()!
   if (name.startsWith('refs/')) throw new Error('Branch name must not start with refs/')
@@ -135,19 +131,8 @@ export async function addWorktree(repoPath: string, name: string, base: string, 
   if (fetchFirst && remote && (await git(repoPath, ['branch', '--list', '-r', `${remote}/*`])).trim()) await git(repoPath, ['fetch', remote]).catch(() => {})
   const dir = path.join(w.dir ?? path.join(repoPath, w.root ?? '.claude', 'worktrees'), leaf)
   await git(repoPath, ['worktree', 'add', '-b', name, dir, base])
-  if (lockFor) await lockWorktree(repoPath, dir, lockFor)
   await excludeToolState(repoPath)
   return { path: dir, branch: name }
-}
-
-/** Lock a session's worktree. Best effort: already locked is not an error, and a failed lock must not fail the session. */
-export async function lockWorktree(repoPath: string, dir: string, sessionId: string): Promise<void> {
-  await git(repoPath, ['worktree', 'lock', '--reason', `Tabs session ${sessionId}`, dir]).catch(() => {})
-}
-/** The app's own removal of a worktree: unlock, then a plain remove (never --force). When git refuses (dirty, ...), it is locked again and the error rethrown, so a kept folder stays protected. */
-export async function removeWorktree(repoPath: string, dir: string, sessionId: string): Promise<void> {
-  await git(repoPath, ['worktree', 'unlock', dir]).catch(() => {}) // not locked is fine
-  try { await git(repoPath, ['worktree', 'remove', dir]) } catch (e) { await lockWorktree(repoPath, dir, sessionId); throw e }
 }
 
 /** Per-tool state folders that are never project files (the owner's MCP servers drop them into every worktree): kept out of `git status` and so out of /commit. */

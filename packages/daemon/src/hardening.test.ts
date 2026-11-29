@@ -173,23 +173,6 @@ test('exec with a shell the daemon lacks is refused; shell zsh runs as before', 
   assert.match(out(z.frames), /zsh-ok/)
 })
 
-test('exec: sh runs on a machine without zsh, zsh there is refused by name, no shell runs the machine\'s own', async () => {
-  settings.halted = false
-  const mk = () => {
-    const frames: ResponseFrame[] = []
-    return { frames, ex: createExecutor({ getSettings: () => settings, send: (f) => frames.push(f), deny: ctx, hasZsh: () => false }) }
-  }
-  const a = mk()
-  await a.ex.handle({ ...exec('s', 'echo sh-ok'), shell: 'sh' } as RequestFrame)
-  assert.match(out(a.frames), /sh-ok/)
-  const b = mk()
-  await b.ex.handle({ ...exec('z', 'echo no'), shell: 'zsh' } as RequestFrame)
-  assert.deepEqual(b.frames.map((f) => f.type === 'refused' && f.reason), ['This computer has no zsh'])
-  const c = mk()
-  await c.ex.handle(exec('n', 'echo own-ok'))
-  assert.match(out(c.frames), /own-ok/)
-})
-
 test('upload replaces atomically and keeps the existing mode', async () => {
   settings.halted = false
   const f = h('atomic/script.sh')

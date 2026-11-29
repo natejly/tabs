@@ -17,8 +17,7 @@ export const FEATURE_NAMES: Record<UsageFeature, string> = {
 }
 export const ROUTE_NAMES: Record<string, string> = {
   claude_plan: 'Claude plan', chatgpt_plan: 'ChatGPT plan', claude_code: 'Claude Code', codex: 'Codex', cursor: 'Cursor', local: 'Local models',
-  opencode_key: 'OpenCode', // historical ledger rows
-  anthropic_key: 'Anthropic key', openai_key: 'OpenAI key', fireworks_key: 'Fireworks key',
+  opencode_key: 'OpenCode', anthropic_key: 'Anthropic key', openai_key: 'OpenAI key', fireworks_key: 'Fireworks key',
 }
 export const routeName = (r: string): string => ROUTE_NAMES[r] ?? r.replace(/_key$/, ' key')
 
