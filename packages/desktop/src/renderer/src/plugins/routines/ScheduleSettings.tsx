@@ -7,7 +7,7 @@ import { Switch, Button } from '../../ui'
 
 const CHECK_HOURS = [1, 2, 3, 4, 6, 12]
 
-/** Background check-ins that leave a note in chat.  */
+/** Background check-ins: a plain chat message from the Bot, off until the owner turns it on. */
 export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
   const { devMode } = useApp()
   type Cfg = { enabled: boolean; everyHours: number; idleCheckin: boolean }
@@ -22,11 +22,11 @@ export function ProactiveCheckins({ saveSettings }: { saveSettings: Save }) {
     setCfg(next); setErr(null)
     req<Cfg>('PUT', '/api/proactive/config', next).then(setCfg).catch((e) => { setCfg(prev); setErr(e) })
   }
-  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `${r.published} new ${r.published === 1 ? 'item' : 'items'} found` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
+  const run = () => { setRan('Checking…'); req<{ published: number }>('POST', '/api/proactive/sweep').then((r) => setRan(r.published ? `Messaged you about ${r.published} ${r.published === 1 ? 'thing' : 'things'}` : 'Nothing new')).catch((e) => { setRan(null); setErr(e) }) }
   return (
     <>
       <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
-      <SettingRow setting="routines.proactive" label="Check-ins" desc="Now and then your Bot looks at your mail, calendar and tasks and leaves a note in its chat when something needs you. It never sends or books anything.">
+      <SettingRow setting="routines.proactive" label="Check-ins" desc={`Off by default. When on, your Bot reads your mail, calendar and tasks every ${cfg.everyHours === 1 ? 'hour' : `${cfg.everyHours} hours`} and messages you in its chat when something looks like it needs you, then you answer in words. It never sends or books anything on its own.`}>
         <Switch checked={cfg.enabled} label="Check-ins" onChange={(enabled) => save({ ...cfg, enabled })} />
       </SettingRow>
       <SettingRow label="Check every" desc="How often it looks.">
