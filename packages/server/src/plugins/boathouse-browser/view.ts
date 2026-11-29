@@ -197,7 +197,7 @@ export function viewUpgrades(ctx: Ctx) {
       const feed = feedFor(ctx, id)
       if (feed.viewers.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         const took = new Set<string | true>() // every tab this socket holds
         feed.add(ws)
         ws.on('error', () => {})

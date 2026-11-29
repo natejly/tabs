@@ -100,7 +100,7 @@ export function termUpgrades(ctx: Ctx) {
           if (p.data.t === 'in') { if (!e.canWrite || e.canWrite()) e.write?.(p.data.d) }
           else e.resize?.(p.data.cols, p.data.rows)
         })
-        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         const close = () => { untrack(); off(); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', close)
         ws.on('error', close)

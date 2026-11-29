@@ -215,7 +215,7 @@ export function displayUpgrades(ctx: Ctx) {
       const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
+        ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given))
         void proxy(ctx, id, ws, principal.kind === 'owner')
       }))
     },
