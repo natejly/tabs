@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
 import type { Device, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
-import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly } from '../../auth.js'
+import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { open, seal } from '../../secrets.js'
 import { HttpError, uid } from '../../util.js'
@@ -112,7 +112,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     return c.html(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="refresh" content="0;url=${url}"><title>Tabs</title><p style="font:20px system-ui;text-align:center;margin-top:30vh"><a href="${url}">Open Tabs</a></p><p style="font:14px system-ui;text-align:center;opacity:.7">Nothing happened? Install Tabs on this phone first.</p>`)
   })
   app.post('/pair/complete', async (c) => {
-    const login = c.req.header('tailscale-user-login')
+    const login = tailscaleLogin(c)
     // Tailnet peers (socket address in 100.64.0.0/10) may try a code. The code is still required. LAN and public stay closed.
     if (!isLoopback(c) && !isTailnet(c) && !login) return c.json({ error: 'Pair from the same computer or over Tailscale.' }, 403)
     const ip = clientKey(c)
