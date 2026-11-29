@@ -6,7 +6,7 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 
 "Run" means a test or probe reproduced it. "Read" means traced in code only.
 
-## Fixed in `fix/coding-audit`
+## Fixed in `fix/coding-audit` and `fix/audit-loop-models`
 
 | Area | What was wrong | Proof |
 |---|---|---|
@@ -31,6 +31,8 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Loop | An owner message for another thread preempted the main chat's routine and re-ran it in that thread. | run |
 | Loop | A stopped turn consumed queued steers; a throwing heartbeat dropped the queue behind it; a throwing `denyTool` let the call run. | read |
 | Tasks | A sweep waiting on a box probe wrote an old `running` row over a job that had finished; sweeps could overlap. | run |
+| Loop | The per-turn fast model (`turnRoute` `turnModel`) was kept per Bot: a second chat of the same Bot ran on it, and a second chat ending cleared it (the fast turn's tool call then ran instead of being handed to the Bot's model). Now keyed by Bot and chat. | run |
+| Providers | A slow response-header wait on an OpenAI-compatible model (local server, ChatGPT plan) was cut at 30 s with a plain Error that was not retried and never reached the fallback model. Model turns now wait up to the first-token cap (180 s, `BOATHOUSE_TTFT_MS`), and a timeout is a `TtftTimeout`: one retry, then the fallback. | run |
 
 ## Open, by severity
 
@@ -43,13 +45,8 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
 - **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
 - **A refused crash restart skips `finish()`**: the task row stays running, the MCP host stays open, the Bot is not told. Read.
-- **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
-- **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
-- **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
-- **Anthropic feature latches are per process, not per model**; one model's 400 turns a feature off for all. Read.
 - **Codex steer**: `l.steered` is set but Codex never aborts, so a steered turn ends 30 s late and is labelled steered. Read.
 - **A failed spawn can crash the server** (Codex): no `error` listener before the pid check. Run on the old tree.
-- **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
 - **Resume on the error bar does nothing under low memory**: the route answers 200 with `needsConfirmation` and the client ignores it. Read.
 
 ### Low
@@ -68,6 +65,12 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - The crash marker `inflight:<agent>` is shared by every thread of a Bot.
 - Per-process growth: `chatTaint`, `planned`, `snapshots` are never cleared for ephemeral sessions.
 - Stop during triage starting a new turn (loop finding 3) did not reproduce on `95b0bca88`.
+
+### Looked at, not changed
+
+- **Anthropic feature latches are per process, not per model.** Dead in production: `createClaude` (`claude.ts`, with its `fallbackOn`/`compactOn`/`contextEditOn`/`searchOn`/`strictOn` latches) is called only from tests and evals (`claude.errors.test.ts`, `claude.stream-failure.test.ts`, `claude.thinking.test.ts`, `eval/qcheck.eval.test.ts`, `eval/automode.eval.ts`); `main.ts` builds the router from the Claude plan CLI, the ChatGPT plan and local models. Left alone: removing the dead Anthropic client is a separate decision.
+- **Unattended runs get no Auto check on "Bot decides" calls.** Confirmed, and not a bug in the gate: `approvals.ts` classifies routine, Bot-to-Bot (`agent`) and `task` calls, but only when the loop sends them there. In `loop.ts` `autoVet` requires `source === 'user'`, so a Bot-decides call that an owner turn would classify (shell, Mac, MCP, writes outside files/canvas) takes the `decide` shortcut and runs with no check and no card on every non-owner turn. Test: `autonomy.unattended.test.ts` (an owner turn is classified once and a deny verdict stops it; routine, agent and task turns are never classified and the call runs). The `source === 'user'` clause dates from the first vetting commit (`0fe7f267c`); the later "Auto covers unattended runs" commit (`4720ec644`) extended the gate and the classifier profile but left this clause, so intent is unclear and probably an oversight. A stricter rule (let unattended sources set `autoVet`, with `autoForced` so the gate classifies them) would run every such call through the stronger 15 s unattended check; a verdict of unsure becomes a card nobody answers, which expires and tells the model it did not run (three stop the run). On the Claude plan that means more skipped steps in routines and workers, not more safety prompts. Owner decision: keep as is, or classify and treat unsure as deny-and-continue.
+- **The Auto classifier sees the audit view of the input.** Confirmed: the gate passes `auditInput ?? input`, so a `text` field a tool lists in `auditRedact` (the Bot's browser `type`) arrives as `textChars: N`. Test: `automode.typedtext.test.ts`. No comment, test or doc says this is meant; the first Auto commit (`2dfefc420`) already read `p.auditInput ?? p.input`, and `auditRedact` was written to keep message bodies out of the audit log, not out of the safety check. Options: (a) leave it (the check sees the action and where, never the typed words); (b) pass the real `input` through `redactValue` (secrets are still scrubbed) so typed text is judged, at the cost of sending typed content to the Background/medium model; (c) pass the real text only for tools that opt in. Recommendation: (b) or (c) for the browser, since typing is the one place an injected page can dictate content; iMessage bodies are behind the send floor and never reach the classifier either way.
 
 ### Architecture rule
 

@@ -1062,7 +1062,7 @@ export class Loop {
 
   /** L1: the session's tool snapshot. Called once per turn: identical params reuse the stored object, so requests stay byte-identical. */
   private snapshotFor(agent: Agent, mSessionId: string, o: { child?: boolean; only?: string[]; extra?: ToolDef[]; hint?: string } = {}): Snapshot {
-    const snap = buildSnapshot(this.ctx, agent, { ...o, hint: o.hint ?? userHint(this.ctx, mSessionId), provider: providerOf(this.ctx.settings.modelFor(agent)), session: mSessionId })
+    const snap = buildSnapshot(this.ctx, agent, { ...o, hint: o.hint ?? userHint(this.ctx, mSessionId), provider: providerOf(this.ctx.settings.modelFor(agent, mSessionId)), session: mSessionId })
     const key = JSON.stringify(snap.params)
     const prev = this.snapshots.get(mSessionId)
     if (prev?.key === key) return prev.snap
@@ -1173,7 +1173,7 @@ export class Loop {
           this.answering(agentId, m.messageId, true)
         }
         try {
-          if (m.turnModel) ctx.settings.setTurnModel(agentId, m.turnModel, m.turnModelBy)
+          if (m.turnModel) ctx.settings.setTurnModel(agentId, sid, m.turnModel, m.turnModelBy)
           if (m.initiator === 'heartbeat') await runHeartbeat(ctx, this, agent, ac.signal, m.why ?? 'Heartbeat check').catch((e) => log.error('loop', `[loop] heartbeat failed: ${errMsg(e)}`)) // a throw here would end the drain and drop every wake queued behind it
           else {
             const t = { agent, tAgentId: agent.id, tSessionId: sid, mSessionId: sid }
@@ -1187,14 +1187,14 @@ export class Loop {
           run.current = run.turn = run.turnStartLen = run.turnQ = undefined
           run.waited = true
           this.flushMerges(run)
-          if (!detached()) ctx.settings.setTurnModel(agentId, null)
+          if (!detached()) ctx.settings.setTurnModel(agentId, sid, null)
         }
       }
     } finally {
       this.flushMerges(run)
       // L10: a run that was detached (a tool ignored its abort) must not touch what the Bot's newer run owns.
       if (!detached()) {
-        ctx.settings.setTurnModel(agentId, null)
+        ctx.settings.setTurnModel(agentId, run.sid, null)
         if (this.runs.get(run.sid) === run) this.runs.delete(run.sid)
         this.ctx.approvals.clearSteers(agentId, run.sid)
         if (run.abort.signal.aborted) run.queue.length = 0 // L6: nothing queued behind a stopped run replays at the next boot
@@ -1276,7 +1276,7 @@ export class Loop {
         system = await buildSystem(ctx, view, this.snapshotFor(view, t.mSessionId, { hint, extra: o.extraTools }), o.thread)
         // The wire swaps an image for a text note only the model sees; without this the owner never learns the model was blind to it. Once per turn, owner turns only.
         if (source === 'user' && !m.from && !m.wrapAs && (m.images?.length || att?.native.some((b) => b.type === 'image'))) {
-          if (!capsOf(o.model ?? ctx.settings.modelFor(view)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
+          if (!capsOf(o.model ?? ctx.settings.modelFor(view, t.mSessionId)).vision) ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'notice', text: NO_IMAGES_NOTICE }, t.author)
         }
         const recalled = await recallP
         const noted: { text: string }[] = []
@@ -1565,7 +1565,7 @@ export class Loop {
         let overflow: unknown // the context-length error, set for the one retry after it
         const call = () => {
           const history = stubSuperseded(pruneImages(withNative(ctx.msgs.load(t.mSessionId), o.native), 2, (n) => !!snap.defs.find((d) => d.name === n)?.keepImages), (n, i) => snap.defs.find((d) => d.name === n)?.observation?.(i)) // stale views of the same page/file; every backend gets this request
-          const model = o.model ?? ctx.settings.modelFor(t.agent)
+          const model = o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId)
           let messages = foldMessages(ctx, t.agent, t.mSessionId, lastRound ? withFinalNote(history) : history)
           // Providers without native context editing get request-time clearing; Anthropic only on an overflow retry (and re-applying earlier clears), so its requests stay byte-identical otherwise.
           const native = capsOf(model)
@@ -1617,10 +1617,10 @@ export class Loop {
       }
       // Bookkeeping never sinks a finished reply: a failed SQLite write logs and the reply still closes below.
       if (injP) { await injP; injP = undefined; try { saveManifest(ctx, t.tSessionId, manifest) } catch (e) { log.error('loop', `[loop] manifest not saved: ${errMsg(e)}`) } }
-      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
+      if (!o.child && !quiet) { const tk = tokensOf(msg); if (tk.input + tk.cacheRead + tk.cacheWrite) try { ctx.usage.setLast(t.mSessionId, ctx.settings.modelFor(t.agent, t.mSessionId), tk) } catch (e) { log.error('loop', `[loop] usage not saved: ${errMsg(e)}`) } }
       const used = tokensOf(msg)
       if (used.input + used.output + used.cacheRead + used.cacheWrite > 0) {
-        const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent) // the fallback model when it answered: its price, its billing
+        const model = answeredBy ?? o.model ?? ctx.settings.modelFor(t.agent, t.mSessionId) // the fallback model when it answered: its price, its billing
         const billing = paid?.billing ?? (model.startsWith('local:') ? 'local' as const : 'api_key' as const)
         acc.input += used.input; acc.output += used.output; acc.cacheRead += used.cacheRead; acc.cacheWrite += used.cacheWrite
         const usd = billing === 'subscription' ? 0 : estimateUsd(model, used)
@@ -1728,7 +1728,7 @@ export class Loop {
       // A tool that ends the turn (`endsTurn`) is not a handoff: the words already streamed are the reply.
       const handsOff = uses.some((u) => !snap.defs.find((d) => d.name === u.name)?.endsTurn)
       let by: string | undefined
-      if (!o.child && !quiet && (by = ctx.settings.dropTurnModel(t.agent.id)) && handsOff) {
+      if (!o.child && !quiet && (by = ctx.settings.dropTurnModel(t.agent.id, t.mSessionId)) && handsOff) {
         this.blankText(t, finalText)
         const note = 'Not run: handed to the Bot\'s full model.'
         for (const u of uses) { const e = openCall(ctx, t, { toolUseId: u.id, name: u.name, input: u.input }); closeCall(ctx, e, t.agent.id, { tool: u.name, input: u.input, source, status: 'cancelled', output: note }) }
@@ -2106,7 +2106,7 @@ export class Loop {
         },
         // A tool that calls other tools (callsTools): same pipeline per call, against a snapshot with nothing deferred. Results are not spilled.
         callTool: async (name, input) => {
-          full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent)), session: t.mSessionId, all: true })
+          full ??= buildSnapshot(ctx, t.agent, { child: o.child, only: o.tools, provider: providerOf(ctx.settings.modelFor(t.agent, t.mSessionId)), session: t.mSessionId, all: true })
           const r = await this.runTool(o, full, turn, { type: 'tool_use', id: uid(), name, input } as ToolUse, status, guard, turn.tainted, true)
           return { text: typeof r.content === 'string' ? r.content : JSON.stringify(r.content), isError: !!r.is_error }
         },
