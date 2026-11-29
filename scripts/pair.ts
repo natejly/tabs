@@ -1,26 +1,29 @@
-// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--secrets] [--label <name>] [--port <n>]
+// Mint a one-time pairing code on a headless box: pnpm pair [--owner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]
 // Talks only to this server over loopback with the owner token from <data root>/server.json, so the token never leaves the box.
-// Sets the Tailscale bind address when none is set, then prints the address to enter on the other computer and the code. Prints nothing else secret.
+// Shows the port, data root and grant first and asks before sending anything (the wrong-server guard), then prints the address to enter on the other computer and the code. Prints nothing else secret.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
 import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../packages/protocol/src/index.js'
 import { resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
-export interface Opts { owner: boolean; secrets: boolean; label?: string; port: number; dataRoot: string }
+export interface Opts { owner: boolean; secrets: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
 
-const USAGE = 'Usage: pnpm pair [--owner] [--secrets] [--label <name>] [--port <n>]\n  --owner     the other computer gets full control (acts as the owner)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)'
+const USAGE = 'Usage: pnpm pair [--owner] [--secrets] [--label <name>] [--port <n>] [--bind] [--yes]\n  --owner     the other computer gets full control (acts as the owner)\n  --secrets   the other computer may use saved secrets\n  --label     name for the device in Settings > Devices\n  --port      this server\'s port (default: $PORT, else 4000)\n  --bind      set the server\'s Tailscale listener from "tailscale ip -4" when none is set\n  --yes       do not ask for confirmation (required when there is no terminal)'
 
 /** Flags only; a bad or unknown one is an error string, never a guess. */
 export function parseArgs(argv: string[], env: NodeJS.ProcessEnv = process.env): Opts | { error: string } {
-  const o: Opts = { owner: false, secrets: false, port: Number(env.PORT ?? 4000), dataRoot: resolveDataRoot(env) }
+  const o: Opts = { owner: false, secrets: false, bind: false, yes: false, port: Number(env.PORT ?? 4000), dataRoot: resolveDataRoot(env) }
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
     if (a === '--') continue // pnpm passes it through
     if (a === '--owner') o.owner = true
     else if (a === '--secrets') o.secrets = true
+    else if (a === '--bind') o.bind = true
+    else if (a === '--yes') o.yes = true
     else if (a === '--label' || a === '--port') {
       const v = argv[++i]
       if (v === undefined || v.startsWith('--')) return { error: `${a} needs a value.\n${USAGE}` }
@@ -59,12 +62,34 @@ export function readToken(dataRoot: string): string {
   return t
 }
 
-export interface Deps { fetch: typeof fetch; tailscaleIp: () => string; readToken: (dataRoot: string) => string; now: () => number }
-const real: Deps = { fetch: (...a) => fetch(...a), tailscaleIp: () => tailscaleIp(), readToken, now: Date.now }
+export interface Deps { fetch: typeof fetch; tailscaleIp: () => string; readToken: (dataRoot: string) => string; now: () => number
+  /** Shows the lines and asks y/N on a terminal; false = declined. Without a terminal it must say so (the real one throws `Fail`). */
+  confirm: (lines: string[], o: Opts) => Promise<boolean> }
+/** What the person is about to authorize, in plain words, before anything is sent. */
+export function preflight(o: Opts): string[] {
+  return [
+    '',
+    `  Server:   127.0.0.1:${o.port}`,
+    `  Data:     ${o.dataRoot}`,
+    `  Grants:   ${grantText(o)}`,
+    `  Listener: ${o.bind ? 'will set this server\'s Tailscale listener if none is set' : 'no change (a Tailscale address must already be set)'}`,
+    '',
+    'Is this the server you mean? The owner token in that data folder is sent to it.',
+  ]
+}
+export async function ask(lines: string[], o: Opts): Promise<boolean> {
+  console.log(lines.join('\n'))
+  if (o.yes) return true
+  if (!process.stdin.isTTY) throw new Fail('Not a terminal, so there is nobody to confirm. Check the server and data folder above, then run pnpm pair again with --yes.')
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try { return /^y(es)?$/i.test((await rl.question('Continue? [y/N] ')).trim()) } finally { rl.close() }
+}
+const real: Deps = { fetch: (...a) => fetch(...a), tailscaleIp: () => tailscaleIp(), readToken, now: Date.now, confirm: ask }
 
 /** The whole command; returns the lines to print. Throws `Fail` with a message meant for the person at the terminal. */
 export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   const token = d.readToken(o.dataRoot)
+  if (!(await d.confirm(preflight(o), o))) throw new Fail('Cancelled. Nothing was sent.')
   const base = `http://127.0.0.1:${o.port}` // loopback only, by construction
   const call = async <T>(method: string, p: string, body?: unknown): Promise<T> => {
     let r: Response
@@ -77,7 +102,10 @@ export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
     return j
   }
   let bind = await call<BindStatus>('GET', '/api/bind')
-  if (!bind.tailnetIp) bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp() }) // throws with instructions when Tailscale is down
+  if (!bind.tailnetIp) {
+    if (!o.bind) throw new Fail('This server has no Tailscale address set, so the other computer would have nowhere to connect. Run pnpm pair again with --bind to set it from "tailscale ip -4" (this adds a listener on your tailnet), or set it in Settings > Server.')
+    bind = await call<BindStatus>('PUT', '/api/bind', { host: d.tailscaleIp() }) // throws with instructions when Tailscale is down
+  }
   if (!bind.tailnetIp) throw new Fail('The server did not take a Tailscale address.')
   if (bind.restartRequired) throw new Fail(`The Tailscale address ${bind.tailnetIp} is saved but the running server is not listening on it yet. Restart the server, then run pnpm pair again.`)
   const address = `http://${bind.tailnetIp}${o.port === 80 ? '' : `:${o.port}`}`

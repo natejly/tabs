@@ -158,9 +158,9 @@ export function PairWithHome() {
     <Sec title="Connect to another Tabs" setting="devices.pair-home">
       <p className="hint">Use a Tabs that runs on another computer.</p>
       <Field label="Its address">{(id) => <input id={id} value={url} placeholder="https://my-server.example.com" onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">
-        <Button disabled={busy || !url.trim() || code.length !== 6} loading={busy} onClick={go}>Pair</Button>
+        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={go}>Pair</Button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
     </Sec>
