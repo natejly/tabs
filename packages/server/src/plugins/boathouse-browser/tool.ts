@@ -274,6 +274,7 @@ export const browserTool: ToolDef = {
   taskGrant: (i) => i._granted === true,
   skipApproval: (i) => i._allowed === true && !i._sensitive,
   auditRedact: ['text'],
+  autoSeesInput: true, // typing is where an injected page dictates content
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   present: async (_ctx, i, o) => {
