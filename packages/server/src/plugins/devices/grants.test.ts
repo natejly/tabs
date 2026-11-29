@@ -249,3 +249,19 @@ test('grants: an owner-grant device\'s open stream ends on revoke', async () => 
     assert.equal(done, true)
   } finally { r.close() }
 })
+
+test('A: an owner-grant device cannot mint owner or secrets codes; only the real owner token can; a plain device code is still fine', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a')
+    const start = (h: Record<string, string>, body: Record<string, unknown>) => r.call('/api/devices/pair/start', h, { method: 'POST', body: JSON.stringify({ url: 'http://home.ts.net', ...body }) })
+    assert.equal((await start(a.h, { grant: 'owner' })).status, 403)
+    assert.equal((await start(a.h, { secrets: true })).status, 403)
+    assert.equal((await start(a.h, { grant: 'owner', secrets: true })).status, 403)
+    assert.equal((await start(a.h, {})).status, 200) // a plain device code
+    assert.equal((await start(a.h, { grant: 'device' })).status, 200)
+    assert.equal((await start(r.owner, { grant: 'owner', secrets: true })).status, 200)
+    // the owner code A could not mint cannot outlive A: a machine paired with the owner's own code is separate
+    assert.equal((await r.call('/api/devices/m-a', r.owner, { method: 'DELETE' })).status, 200)
+  } finally { r.close() }
+})
