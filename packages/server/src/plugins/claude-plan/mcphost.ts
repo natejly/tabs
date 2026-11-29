@@ -33,11 +33,17 @@ export const errResult = (text: string): McpResult => ({ content: [{ type: 'text
 export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, extra: CallExtra): Promise<McpResult> }): Promise<McpHost> {
   const token = randomBytes(32).toString('hex')
   const want = createHash('sha256').update(token).digest()
-  const srv = new Server({ name: 'boathouse', version: '1.0.0' }, { capabilities: { tools: {} } })
-  srv.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: o.list() }))
-  srv.setRequestHandler(CallToolRequestSchema, async (req, extra) => (await o.call(req.params as CallParams, extra as unknown as CallExtra)) as any)
-  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID() })
-  await srv.connect(transport)
+  type Conn = { srv: Server; transport: StreamableHTTPServerTransport }
+  let cur: Conn | undefined
+  /** One MCP session per client process: a new `initialize` (a restarted engine) replaces the old session, whose id then gets 404 and whose open calls are aborted. */
+  const fresh = async (): Promise<Conn> => {
+    const srv = new Server({ name: 'boathouse', version: '1.0.0' }, { capabilities: { tools: {} } })
+    srv.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: o.list() }))
+    srv.setRequestHandler(CallToolRequestSchema, async (req, extra) => (await o.call(req.params as CallParams, extra as unknown as CallExtra)) as any)
+    const c: Conn = { srv, transport: new StreamableHTTPServerTransport({ sessionIdGenerator: () => randomUUID(), onsessioninitialized: () => { const old = cur; cur = c; if (old) void old.srv.close().catch(() => {}) } }) }
+    await srv.connect(c.transport)
+    return c
+  }
   let port = 0 // captured once: address() is null after close(), and a kept-alive connection can still deliver a request
   const web = http.createServer((req, res) => {
     const m = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')
@@ -45,7 +51,11 @@ export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, e
     if (req.headers.host !== `127.0.0.1:${port}`) return void res.writeHead(403).end() // DNS rebinding
     if (!m || !timingSafeEqual(got, want)) return void res.writeHead(401).end()
     if (new URL(req.url ?? '/', 'http://x').pathname !== '/mcp') return void res.writeHead(404).end()
-    transport.handleRequest(req, res).catch(() => { if (!res.headersSent) res.writeHead(500); res.end() })
+    const fail = () => { if (!res.headersSent) res.writeHead(500); res.end() }
+    if (req.method === 'POST' && !req.headers['mcp-session-id']) { // only an initialize may start a session; it takes over once the transport accepts it
+      fresh().then(async (c) => { await c.transport.handleRequest(req, res); if (cur !== c) void c.srv.close().catch(() => {}) }).catch(fail)
+    } else if (cur) cur.transport.handleRequest(req, res).catch(fail)
+    else res.writeHead(404).end()
   })
   await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
   port = (web.address() as AddressInfo).port
@@ -57,7 +67,7 @@ export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, e
     close() {
       livePorts.delete(port)
       web.close()
-      const c = setTimeout(() => { web.closeAllConnections(); void srv.close().catch(() => {}) }, 300)
+      const c = setTimeout(() => { web.closeAllConnections(); void cur?.srv.close().catch(() => {}) }, 300)
       c.unref()
     },
   }

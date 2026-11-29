@@ -246,7 +246,8 @@ export function describeEdits(before: Record<string, unknown>, after: Record<str
 }
 
 /** `steered`: the owner replied in chat instead; not a denial (nothing counts against the Bot). */
-export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** `always` and the click came from the owner principal, not a paired device: gates trustedDomains writes. */ ownerAlways?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; steered?: true; /** An identical action already expired unanswered in this run: denied at once, no new card. */ repeat?: true }
+export const AUTO_UNSURE_SKIPPED = 'Skipped: the Auto check was unsure about this step and nobody is here to approve it, so it did not run. Do not retry it or work around it; carry on with the rest and say in your result that this step was skipped.'
+export type GateResult = { ok: true; authorizedBy: AuthorizedBy; /** The owner clicked the card's remember button. */ always?: true; /** `always` and the click came from the owner principal, not a paired device: gates trustedDomains writes. */ ownerAlways?: true; /** Set when the owner edited: run with this. */ input?: Record<string, unknown>; /** Tell the model (tool result). */ note?: string } | { ok: false; reason: string; /** Auto was unsure on an unattended run: this step is skipped, no card. */ autoUnsure?: true; steered?: true; /** An identical action already expired unanswered in this run: denied at once, no new card. */ repeat?: true }
 
 /**
  * Inbox rows get Approve/Deny buttons only for these low-risk surfaces. Never host_* (the owner's Mac) or outbound (data leaving),
@@ -326,6 +327,8 @@ export class Approvals {
     auditInput?: Record<string, unknown>
     /** The tool's `auditRedact` fields: kept out of the audit log for edited inputs too. */
     auditRedact?: readonly string[]
+    /** The Auto check gets `input` (redacted) instead of `auditInput`: the tool's `autoSeesInput`. */
+    autoSeesInput?: boolean
     summary: string
     /** Caller-known plain-English what/why (e.g. Claude Code's Bash `description`); wins over the reviewer's and the deterministic one. */
     intent?: string
@@ -432,11 +435,16 @@ export class Approvals {
       else if (cacheable && autoCached(cacheKey)) { log({ verdict: 'allow', reason: 'cached' }, true); return { ok: true, authorizedBy: 'auto-mode' } }
       else {
         // The classifier never sees text the acting model wrote about its own call (a caller intent, a command's `description`): only what the input itself says.
-        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id })
+        autoV = await classify(ctx, { toolName: p.toolName, surface: p.surface, input: classifierInput(redactValue(p.autoSeesInput ? p.input : p.auditInput ?? p.input) as Record<string, unknown>), ownerMessages: owner, intent: deterministicIntent(p.toolName, { ...p.input, description: undefined }), flags: p.turnTainted ? ['tainted-turn'] : [], unattended: unattendedSrc, ...(unattendedSrc && p.task ? { task: p.task, taskAuthor: p.taskAuthor ?? 'bot' } : {}), agentId: t.agent.id })
         log(autoV)
         // No key (or the check timed out): the card itself says so, as a quiet note.
         if (autoV.reason === UNAVAILABLE) autoDown = true
         if (autoV.verdict === 'allow') { if (cacheable) autoRemember(cacheKey); return { ok: true, authorizedBy: 'auto-mode' } }
+      }
+      // A call that would have run unasked, vetted with nobody there: unsure (or a floor, or no key) skips the step instead of raising a card nobody answers. A deny still goes on to its own refusal below.
+      if (p.autoOnly && p.source !== 'user' && autoV?.verdict !== 'deny') {
+        ctx.audit.log('approval_decided', t.agent.id, { toolName: p.toolName, surface: p.surface, status: 'auto_blocked', decidedBy: 'auto-mode', reason: 'auto-unsure-unattended', actionHash: hash })
+        return { ok: false, reason: AUTO_UNSURE_SKIPPED, autoUnsure: true }
       }
       mode = 'needs-approval' // an Auto ask is always a card; the older auto-review must not turn it into an allow
     }

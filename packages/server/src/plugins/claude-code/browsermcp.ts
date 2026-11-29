@@ -15,7 +15,7 @@ import { callOrch, canOrchestrate, ORCH, ORCH_READS, orchTools } from './delegat
 import { engineFor } from './engines.js'
 import { targetFor } from './perms.js'
 import { policyInput, webLeak } from './policy.js'
-import { trackSessionCard } from './prompts.js'
+import { ask, trackSessionCard } from './prompts.js'
 import { HALTED, liveRec, save } from './runner.js'
 import type { Rec } from './store.js'
 
@@ -89,12 +89,27 @@ export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
     host = await startMcpHost({
       list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
-        : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void callOrch(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),
     })
   } catch { return } // no host for this session; it runs without
   if (hosts(ctx).has(s.id)) return void host.close() // a second start raced this one
   hosts(ctx).set(s.id, { ...h, host } as Host)
+}
+
+/**
+ * One orchestration call as the host receives it. The host never trusts its caller (the bearer is in the engine's environment, so the session's own shell can reach it): a write gets
+ * the decision the same call would get from the session's own gate (mode, Skip, taint, floors, Stop all), here, where every caller passes. prompts.ask hands such a call to this
+ * handler, so there is one card. The reads need no decision.
+ */
+async function orchIn(ctx: Ctx, sid: string, name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<McpResult> {
+  const rec = liveRec(ctx, sid)
+  if (rec && !(ORCH_READS as readonly string[]).includes(name)) {
+    const v = await ask(ctx, rec, `mcp__${SERVER}__${name}`, args, signal, { host: true })
+    if (v.behavior !== 'allow') return errResult(`Not done: ${v.message}`)
+    args = v.updatedInput ?? args
+  }
+  return callOrch(ctx, sid, name, args, signal)
 }
 
 const serversOf = (h: Host, token: string): NonNullable<Options['mcpServers']> => ({ [SERVER]: { type: 'http', url: `http://127.0.0.1:${h.host.port}/mcp`, headers: { Authorization: `Bearer ${token}` } } })
@@ -264,7 +279,7 @@ async function run(ctx: Ctx, sid: string, args: Record<string, unknown>, signal:
       let g: Awaited<ReturnType<typeof ctx.gate.ask>>
       try {
         g = await ctx.gate.ask({
-          t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact,
+          t, surface: gateSurface, toolName: NAME, toolUseId: uid(), toolEntryId: uid(), input: prepared, auditInput: auditView(browserTool.auditRedact, prepared), auditRedact: browserTool.auditRedact, autoSeesInput: browserTool.autoSeesInput,
           summary, detail, title: heading, presentation: { ...shown, ...(strict ? { warning: [shown.warning, leak ? 'This address could carry data out of the coding session.' : 'This session read a web page, so Skip permissions do not cover pages on the internet.'].filter(Boolean).join(' ') } : {}), fields: [{ label: 'Session', value: sanitizeText(rec.title, 120) }, ...(shown.fields ?? [])] },
           card: { folded: true, command: detail.slice(0, 1000) }, // the session card answers it (tab and chat): one place
           signal, source: rec.source, skip: skipSource(rec.source) && !!agent.skipPermissions, floor: kFloor, pluginFloor: pFloor, taint: strict /* the 'taint' floor: Skip permissions do not waive it */, force: force || strict, run: rec.id,

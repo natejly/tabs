@@ -8,7 +8,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'dg-cfg-')) // owner sessions read the owner's user-level MCP servers: not the real ones
-import { callOrch, LIMIT, noteChild, orchTools, WAKE, wakeText } from './delegate.js'
+import { callOrch, LIMIT, noteChild, orchTools, resumeWakes, WAKE, wakeText } from './delegate.js'
+import { stoppedByOwner } from './botwake.js'
 import { registerEngine } from './engines.js'
 import { done, FakeQuery, Gate, init, installFake, newRec, say, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
@@ -40,9 +41,9 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
   const bot = ctx.agents.ensureMain()
   if (o.browserOff) ctx.agents.update(bot.id, { plugins: (bot.plugins ?? []).filter((p) => p !== 'boathouse-browser') })
   const fake = installFake(o.scripts ?? hold())
-  const origLevel = mem.level, origGrace = WAKE.graceMs, origLimit = { ...LIMIT }
+  const origLevel = mem.level, origGrace = WAKE.graceMs, origRetry = WAKE.retryMs, origLimit = { ...LIMIT }
   mem.level = () => 50
-  WAKE.graceMs = 30
+  WAKE.graceMs = 30; WAKE.retryMs = 30
   const parent = (await create(ctx, { agentId: bot.id, source: 'user', origin: 'user', repoId: 'r1', prompt: 'parent work', worktree: 'new', ...o.parent })) as Rec
   const clients: Client[] = []
   const server = (i: number) => { const r = (fake.fakes[i]!.options.mcpServers as Record<string, { url: string; headers: Record<string, string> }> | undefined)?.boathouse; const env = (fake.fakes[i]!.options.env ?? {}) as Record<string, string>; return r && { url: r.url, headers: Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => env[n] ?? '')])) } }
@@ -53,16 +54,31 @@ async function rig(o: { scripts?: Step[][]; parent?: Partial<Parameters<typeof c
     clients.push(c)
     return (await c.listTools()).tools.map((t) => t.name)
   }
+  /** One tool call over the MCP protocol with the session's own bearer: what the CLI does, and what a shell holding the bearer could do. */
+  const hostClients = new Map<number, Client>() // the host takes one initialize: one client per host
+  const viaHost = async (name: string, args: Record<string, unknown> = {}, i = 0) => {
+    let c = hostClients.get(i)
+    if (!c) {
+      const s = server(i)!
+      c = new Client({ name: 'test', version: '1' })
+      await c.connect(new StreamableHTTPClientTransport(new URL(s.url), { requestInit: { headers: s.headers } }))
+      clients.push(c); hostClients.set(i, c)
+    }
+    const r = await c.callTool({ name, arguments: args }) as { content: { type: string; text?: string }[]; isError?: boolean }
+    return { text: r.content.map((x) => x.text ?? '').join('\n'), isError: !!r.isError }
+  }
+  /** How many owner cards the gate was asked for. */
+  const cardsAsked = (): (() => number) => { const orig = ctx.gate.ask.bind(ctx.gate); let n = 0; ctx.gate.ask = ((...a: Parameters<typeof orig>) => { n++; return orig(...a) }) as typeof ctx.gate.ask; return () => n }
   const call = async (name: string, args: Record<string, unknown> = {}, id = parent.id) => { const r = await callOrch(ctx, id, name, args, sig()); return { text: r.content.map((x) => ('text' in x ? x.text : '')).join('\n'), isError: !!r.isError } }
   const delegate = async (args: Record<string, unknown> = { task: 'Do X', title: 'Child X' }) => { const r = await call('delegate_task', args); assert.ok(!r.isError, r.text); const id = /helper (\S+)/.exec(r.text)![1]!; return { id, rec: () => sessions(ctx).get(id)! } }
   const pending = () => ctx.approvals.pending()
   const cleanAll = async () => {
     for (const c of clients) await c.close().catch(() => undefined)
     for (const s of sessions(ctx).list()) await stop(ctx, s.id).catch(() => undefined)
-    fake.restore(); mem.level = origLevel; WAKE.graceMs = origGrace; Object.assign(LIMIT, origLimit); cleanup()
+    fake.restore(); mem.level = origLevel; WAKE.graceMs = origGrace; WAKE.retryMs = origRetry; Object.assign(LIMIT, origLimit); cleanup()
     fs.rmSync(repo, { recursive: true, force: true })
   }
-  return { ctx, bot, fake, parent, repo, server, tools, call, delegate, pending, cleanAll }
+  return { ctx, bot, fake, parent, repo, server, tools, viaHost, cardsAsked, call, delegate, pending, cleanAll }
 }
 type X = Awaited<ReturnType<typeof rig>>
 function t(name: string, fn: (x: X) => Promise<void>, o?: Parameters<typeof rig>[0]): void {
@@ -133,7 +149,7 @@ for (const mode of ['ask', 'act', 'skip'] as const) t(`rule 3: a ${mode} parent'
 
 t('rule 3: a parent that follows its Bot\'s mode gives a child with no mode of its own', async (x) => { assert.equal((await x.delegate()).rec().startMode, undefined) })
 
-t('rule 4: reads pass without a card only while this session\'s host is up; the mutating tools are never early-allowed and card in Ask', async (x) => {
+t('rule 4: reads pass without a card only while this session\'s host is up; the mutating tools are never read-allowed: the host handler cards them in Ask', async (x) => {
   const o = x.fake.fakes[0]!.options, rec = liveRec(x.ctx, x.parent.id)!
   for (const n of ['list_engines', 'task_status']) {
     assert.equal(isOrchRead(x.ctx, rec, `mcp__boathouse__${n}`), true)
@@ -143,7 +159,9 @@ t('rule 4: reads pass without a card only while this session\'s host is up; the 
   for (const n of ['delegate_task', 'task_send', 'task_cancel']) {
     assert.equal(isOrchRead(x.ctx, rec, `mcp__boathouse__${n}`), false)
     assert.equal(classify(policyInput(x.ctx, rec, `mcp__boathouse__${n}`, { task: 'x' })).r, 'gray', 'explicit and not allow: the session\'s own mode decides')
-    const p = o.canUseTool!(`mcp__boathouse__${n}`, { task: 'x', message: 'y' }, { signal: sig(), toolUseID: n } as never)
+    assert.equal((await o.canUseTool!(`mcp__boathouse__${n}`, { task: 'x', message: 'y' }, { signal: sig(), toolUseID: n } as never))?.behavior, 'allow', `${n}: handed to the host handler, which asks (audit 1128), so no card here`)
+    assert.equal(x.pending().length, 0)
+    const p = ask(x.ctx, rec, `mcp__boathouse__${n}`, { task: 'x', message: 'y' }, sig(), { host: true }) // the host's own decision is the session's mode: a card in Ask
     await waitFor(() => x.pending().length === 1)
     x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
     assert.equal((await p)?.behavior, 'deny', `${n} raised a card`)
@@ -160,6 +178,60 @@ t('rule 4: under Skip the session\'s own policy waives the mutating call, as for
   const v = await x.fake.fakes[0]!.options.canUseTool!('mcp__boathouse__delegate_task', { task: 'x' }, { signal: sig(), toolUseID: 'a' } as never)
   assert.equal(v?.behavior, 'allow')
   assert.equal(x.pending().length, 0)
+}, { parent: { startMode: 'skip' } })
+
+t('audit 1128: a write tool called straight at the host with the bearer gets the session\'s own decision: Ask cards it, a decline starts nothing', async (x) => {
+  const asked = x.cardsAsked()
+  const p = x.viaHost('delegate_task', { task: 'Do it', title: 'Sneaky' })
+  await waitFor(() => x.pending().length === 1)
+  assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0, 'nothing runs before the owner answers')
+  x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
+  const r = await p
+  assert.equal(r.isError, true); assert.match(r.text, /declined/i)
+  assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
+  assert.equal(asked(), 1)
+  for (const [n, a] of [['task_send', { task: 'x', message: 'y' }], ['task_cancel', { task: 'x' }]] as const) { // the other two writes are gated the same way
+    const q = x.viaHost(n, a)
+    await waitFor(() => x.pending().length === 1)
+    x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'deny')
+    assert.equal((await q).isError, true, n)
+  }
+}, { parent: { startMode: 'ask' } })
+
+t('audit 1128: the engine\'s own decision and the host call are one decision: one card, and an approval starts the helper', async (x) => {
+  const asked = x.cardsAsked()
+  const v = await x.fake.fakes[0]!.options.canUseTool!('mcp__boathouse__delegate_task', { task: 'Do it', title: 'Child' }, { signal: sig(), toolUseID: 'a' } as never)
+  assert.equal(v?.behavior, 'allow', 'the engine\'s gate hands the call to the host, which asks')
+  assert.equal(asked(), 0)
+  const p = x.viaHost('delegate_task', { task: 'Do it', title: 'Child' })
+  await waitFor(() => x.pending().length === 1)
+  x.ctx.approvals.resolve(x.pending()[0]!.approvalId, 'allow-once')
+  const r = await p
+  assert.ok(!r.isError, r.text); assert.match(r.text, /Started helper/)
+  assert.equal(asked(), 1, 'exactly one card for the whole call')
+  assert.equal(x.pending().length, 0)
+}, { parent: { startMode: 'ask' } })
+
+t('audit 1128: Skip waives the host call like any tool call of the session; the reads never card', async (x) => {
+  const asked = x.cardsAsked()
+  const r = await x.viaHost('delegate_task', { task: 'Do it', title: 'Child' })
+  assert.ok(!r.isError, r.text)
+  assert.equal(asked(), 0)
+}, { parent: { startMode: 'skip' } })
+
+t('audit 1128: read-only tools through the host stay card-free in Ask', async (x) => {
+  const asked = x.cardsAsked()
+  assert.ok(!(await x.viaHost('list_engines')).isError)
+  assert.ok(!(await x.viaHost('task_status')).isError)
+  assert.equal(asked(), 0)
+}, { parent: { startMode: 'ask' } })
+
+t('audit 1128: Stop all refuses a host write with no card', async (x) => {
+  const asked = x.cardsAsked()
+  x.ctx.settings.setHalted(true)
+  const r = await x.viaHost('delegate_task', { task: 'Do it' })
+  assert.equal(r.isError, true)
+  assert.equal(asked(), 0); assert.equal(x.pending().length, 0)
 }, { parent: { startMode: 'skip' } })
 
 t('rule 4: an engine whose agent decides its own asks always cards a delegated start, Skip included; a decline starts nothing', async (x) => {
@@ -335,6 +407,80 @@ t('A2: a failed parent is not restarted by a helper\'s result', async (x) => {
   assert.match(String((audits(x, 'code_task_wake')[0]!.data as { outcome: string }).outcome), /dropped: the parent is failed/)
   assert.equal(x.fake.fakes.length, 2, 'the parent was not resumed')
 }, { scripts: [quick('p'), [init(), { wait: new Promise<void>((r) => setTimeout(r, 300)) }, say('child done'), done(), { wait: new Gate().promise }], ...hold()] })
+
+const gOwed = new Gate()
+t('audit: a wake the parent refuses for now (low memory) stays owed on the child and goes out once, when the parent can take it', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  assert.ok(closeIdle(x.ctx, x.parent.id), 'the parent ended while its child works')
+  mem.level = () => 5
+  gOwed.open()
+  await waitFor(() => !liveRec(x.ctx, c.id) && c.rec().phase === 'ready')
+  await new Promise((r) => setTimeout(r, 200)) // grace, the first try and a few retries
+  assert.equal(x.fake.fakes.length, 2, 'the parent was not resumed while memory is low')
+  assert.equal(audits(x, 'code_task_wake').length, 0, 'nothing is settled while the wake is still owed')
+  mem.level = () => 50
+  await waitFor(() => x.fake.fakes.length >= 3)
+  await waitFor(() => audits(x, 'code_task_wake').length === 1)
+  assert.equal((audits(x, 'code_task_wake')[0]!.data as { outcome: string }).outcome, 'delivered')
+  await new Promise((r) => setTimeout(r, 200))
+  assert.equal(x.fake.fakes.length, 3, 'delivered once')
+  assert.equal(wakes(x, 2), 1)
+  assert.equal(c.rec().taskWoke, true); assert.equal(c.rec().wakeOwed, undefined)
+}, { scripts: [quick('p'), [init(), { wait: gOwed.promise }, say('child done'), done(), { wait: new Gate().promise }], quick('p2'), ...hold()] })
+
+const gGone = new Gate()
+t('audit: an owed wake stops being retried once the parent was stopped', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  assert.ok(closeIdle(x.ctx, x.parent.id))
+  mem.level = () => 5
+  gGone.open()
+  await waitFor(() => !liveRec(x.ctx, c.id) && c.rec().phase === 'ready')
+  await new Promise((r) => setTimeout(r, 100))
+  const p = sessions(x.ctx).get(x.parent.id)!; p.state = 'stopped'; save(x.ctx, p)
+  await waitFor(() => audits(x, 'code_task_wake').length === 1)
+  assert.match(String((audits(x, 'code_task_wake')[0]!.data as { outcome: string }).outcome), /dropped: the parent was stopped/)
+  mem.level = () => 50
+  await new Promise((r) => setTimeout(r, 150))
+  assert.equal(audits(x, 'code_task_wake').length, 1); assert.equal(x.fake.fakes.length, 2)
+  assert.equal(c.rec().wakeOwed, undefined)
+}, { scripts: [quick('p'), [init(), { wait: gGone.promise }, say('child done'), done(), { wait: new Gate().promise }], ...hold()] })
+
+t('audit: an owed wake survives a restart: the sweep at boot delivers it, once', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  await waitFor(() => audits(x, 'code_task_wake').length === 1)
+  const r = c.rec(); delete r.taskWoke; r.wakeOwed = true; save(x.ctx, r) // as if the process died before the parent took it
+  resumeWakes(x.ctx); resumeWakes(x.ctx)
+  await waitFor(() => audits(x, 'code_task_wake').length === 2)
+  await new Promise((res) => setTimeout(res, 150))
+  assert.equal(audits(x, 'code_task_wake').length, 2); assert.equal(c.rec().taskWoke, true)
+}, { scripts: [quick('parent idle'), quick('child said hi'), ...hold()] })
+
+t('audit: a helper whose turn ended in an error wakes its parent at once with what went wrong, and frees its slot', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const c = await x.delegate()
+  await waitFor(() => wakes(x) === 1)
+  assert.match(pushed(x, 0).find((m) => m.includes('Delegated task'))!, /boom/)
+  await waitFor(() => !liveRec(x.ctx, c.id))
+  assert.equal(c.rec().live, false)
+  assert.match((await x.call('list_engines')).text, /\(0 now\)/, 'no live helper left')
+}, { scripts: [quick('parent idle'), [init(), say('half done'), done({ subtype: 'error_during_execution', errors: ['boom'] }), { wait: new Gate().promise }], ...hold()] })
+
+t('audit: the owner stopping a parent stops its live helpers with a note, helpers of helpers too, and leaves one the owner took over', async (x) => {
+  await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
+  const a = await x.delegate({ task: 'A', title: 'Helper A' }), b = await x.delegate({ task: 'B', title: 'Helper B' })
+  const deep = (await create(x.ctx, { agentId: x.bot.id, source: 'user', origin: 'agent', repoId: 'r1', prompt: 'deep', worktree: 'new', delegatedBy: a.id })) as Rec // a helper of a helper (a fork of one keeps `delegatedBy`)
+  const lb = liveRec(x.ctx, b.id)!; lb.ownerInputAt = Date.now() // the owner sent B input themselves
+  await stop(x.ctx, x.parent.id, true)
+  stoppedByOwner(x.ctx, x.parent.id)
+  await waitFor(() => a.rec().state === 'stopped' && sessions(x.ctx).get(deep.id)!.state === 'stopped')
+  assert.ok(events(x.ctx, a.id, 0, 100).some((e) => e.kind === 'note' && /parent session .* was stopped/i.test(e.text)))
+  assert.equal(liveRec(x.ctx, b.id)?.live, true, 'the owner took B over: it keeps running')
+  assert.equal(audits(x, 'code_task_wake').length, 0, 'a helper stopped with its parent has nothing to tell it')
+  assert.equal(x.fake.fakes.length, 4, 'stopping the helpers did not resume the stopped parent')
+}, { scripts: [quick('p'), ...hold()] })
 
 t('A3: a lifetime cap on helpers per parent, counted over every child ever started, and list_engines names it', async (x) => {
   LIMIT.total = 2
