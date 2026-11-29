@@ -35,7 +35,6 @@ test('no strict-eligible BUILTIN tool has a free-form object node', () => {
 
 test('Anthropic snapshot: no strict tool contains an object node without properties', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the shipped default: makeCtx turns search off, which changes which tools are eager
   try {
     const a = ctx.agents.ensureMain()
     ctx.agents.update(a.id, { plugins: ['core', 'files', 'canvas', 'genui'] })
@@ -55,7 +54,6 @@ test('optionalParams counts non-required properties at every depth', () => {
 
 test('Anthropic snapshot: strict tools stay within the API optional-parameter and tool budgets', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the shipped default: makeCtx turns search off, which changes which tools are eager
   try {
     const a = ctx.agents.ensureMain()
     const check = (label: string) => {
@@ -71,7 +69,6 @@ test('Anthropic snapshot: strict tools stay within the API optional-parameter an
 
 test('Anthropic snapshot: the tools that are not strict are exactly these; a new optional parameter that evicts another tool fails here', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the shipped default: makeCtx turns search off, which changes which tools are eager
   try {
     const a = ctx.agents.ensureMain()
     const loose = () => (buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params as any[]).filter((p) => p.input_schema && !p.defer_loading && !p.strict).map((p) => p.name)
@@ -84,7 +81,6 @@ test('Anthropic snapshot: the tools that are not strict are exactly these; a new
 
 test('Anthropic snapshot with mac, google and boathouse-browser ready: no core tool loses strict; the loose list is printed so a change shows its delta', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]) as any)
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the shipped default: makeCtx turns search off, which changes which tools are eager
   try {
     const a = ctx.agents.ensureMain()
     const loose = () => (buildSnapshot(ctx, ctx.agents.get(a.id)!, { provider: 'anthropic' } as any).params as any[]).filter((p) => p.input_schema && !p.defer_loading && !p.strict).map((p) => p.name as string)

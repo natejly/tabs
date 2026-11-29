@@ -10,7 +10,7 @@ import { mem } from './memory.js'
 import { botsOf, reserve } from './control.js'
 import { contractFor } from './ship.js'
 import { engineFor } from './engines.js'
-import { addWorktree, git, mergeBase, removeWorktree, resolveBase, worktreeParent } from './git.js'
+import { addWorktree, git, mergeBase, resolveBase, worktreeParent } from './git.js'
 import { admit, assertRunning, defaultBranch, LOW_MEMORY_PCT, env as runnerEnv, liveRec, save, settled, startSession, stop } from './runner.js'
 import { getProfile } from './profiles.js'
 import { resolveShip } from './ship.js'
@@ -322,16 +322,15 @@ export async function fork(ctx: Ctx, srcId: string, o: Seed & { turn?: number },
   } else head = (await git(src.cwd, ['rev-parse', 'HEAD']).catch(() => { throw new HttpError(409, 'The session has no commit to fork from.') })).trim()
   if (!SHA.test(head)) throw new HttpError(409, 'The session has no commit to fork from.')
   const title = `${src.title} (fork)`.slice(0, 200)
-  const forkId = uid() // the lock reason names it
-  const made = await addWorktree(repo.path, defaultBranch(`${src.title} fork`, config(ctx).branchPrefix), head, { dir: worktreeParent(repo, config(ctx)) }, false, forkId).catch((e) => { throw new HttpError(400, errMsg(e)) })
-  const undo = async (): Promise<boolean> => removeWorktree(repo.path, made.path, forkId).then(() => git(repo.path, ['branch', '-d', made.branch])).then(() => true, () => false) // plain, unforced: git refuses anything it could lose
+  const made = await addWorktree(repo.path, defaultBranch(`${src.title} fork`, config(ctx).branchPrefix), head, { dir: worktreeParent(repo, config(ctx)) }, false).catch((e) => { throw new HttpError(400, errMsg(e)) })
+  const undo = async (): Promise<boolean> => git(repo.path, ['worktree', 'remove', made.path]).then(() => git(repo.path, ['branch', '-d', made.branch])).then(() => true, () => false) // plain, unforced: git refuses anything it could lose
   try {
     if (ckpt) await restoreTree(made.path, head, ckpt)
     const base: { base: string; sha?: string; hasOrigin: boolean } = src.ship?.base ? { base: src.ship.base, ...(src.ship.baseSha ? { sha: src.ship.baseSha } : {}), hasOrigin: src.ship.mode === 'pr' || !/no origin/i.test(src.ship.why ?? '') } : await resolveBase(repo.path, repo.base)
     const ship = await resolveShip({ freshBranch: true, hasOrigin: base.hasOrigin, base: base.base, baseSha: base.sha, cwd: made.path, forge: repo.forge }) // never authorised: a push from the fork asks the owner
     // Codex to Codex, from the current state of an idle session: Codex's own thread/fork copies the real history (reused from #1081's adopt path), so no digest is needed. A turn fork cannot use it (the thread has no checkpoint), and neither can another engine.
     const native = !ckpt && to.engine === 'codex' && src.engine === 'codex' && !!src.sdkSessionId && !busy(src.state)
-    const rec: Rec = { ...fresh(src, to, by, profile), id: forkId, title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
+    const rec: Rec = { ...fresh(src, to, by, profile), id: uid(), title, cwd: made.path, branch: made.branch, madeWt: made.path, files: ckpt ? [] : [...src.files], createdAt: clock.now(), ship, ...(repo.permissionMode === 'edits' ? { editsAuto: true as const } : {}), bots: by.origin === 'agent' && by.botId ? [by.botId] : [], ...(by.origin === 'user' ? { ownerInputAt: clock.now() } : {}), ...(native ? { sdkSessionId: src.sdkSessionId, forkOnResume: true } : {}), forkedFrom: { ...link(src), ...(o.turn !== undefined ? { turn: o.turn } : {}) } }
     let evs = events(ctx, src.id, 0, 5000)
     if (o.turn !== undefined) evs = eventsUntil(evs, turnEndAt)
     const digest = await buildDigest({ src, evs, cwd: made.path, kind: 'fork', to: to.engine, task: to.prompt, by: { origin: by.origin, name: by.parent?.name }, ...(o.turn !== undefined ? { turn: o.turn } : {}) })

@@ -13,11 +13,10 @@ import { mem } from './memory.js'
 import { cleanupWorktree, pollPrs } from './finish.js'
 import { ownWorktree } from './ship.js'
 import { buildReport } from './report.js'
-import { lockSessionWorktrees } from './wtsafe.js'
 import plugin from './index.js'
 import { create, env as runnerEnv, liveRec, recoverAll, resume, save, stop, tick, watch } from './runner.js'
 import { sessionRoutes } from './routes.sessions.js'
-import { config, env as clock, events, saveConfig, sessions, type Rec } from './store.js'
+import { config, env as clock, saveConfig, sessions, type Rec } from './store.js'
 import { env as watchEnv } from './watch.js'
 
 const URL7 = 'https://github.com/o/r/pull/7'
@@ -203,14 +202,15 @@ h('PR merged with a commit that was never pushed: worktree and branch kept, with
   assert.match(branches(x), /t-unpushed/)
 })
 
-h('PR closed unmerged: done, but the folder stays (the owner may resume it); the owner\'s Discard still cleans up (a merged PR cleans on its own: the test above)', async (x) => {
+h('PR closed: done, same rule (clean and pushed goes, unpushed stays)', async (x) => {
   const a = x.task('t-closed-clean', { commit: true, push: true })
+  const b = x.task('t-closed-ahead', { commit: true, push: false, over: { result: { at: 1, pr: { url: 'https://github.com/o/r/pull/8', number: 8, state: 'open', draft: false, checks: 'none', verifiedAt: 1 } } } })
   x.merged(a, 'CLOSED')
+  const j = { url: 'https://github.com/o/r/pull/8', number: 8, state: 'CLOSED', headRefName: 'x' }
+  x.gh.pr('https://github.com/o/r/pull/8', { ...j, headRefName: 't-closed-ahead' })
   await pollPrs(x.ctx)
-  assert.deepEqual([x.get(a.id).phase, x.get(a.id).result?.pr?.state, exists(a), x.get(a.id).result?.worktreeGone], ['done', 'closed', true, undefined])
-  assert.ok(x.fix.g(x.fix.repo, 'branch', '--list', 't-closed-clean').includes('t-closed-clean'))
-  await discard(x.ctx, a.id)
-  assert.equal(exists(a), false, 'Discard cleans a clean, pushed worktree as before')
+  assert.deepEqual([x.get(a.id).phase, exists(a)], ['done', false])
+  assert.deepEqual([x.get(b.id).phase, exists(b), x.get(b.id).result?.worktreeKept], ['done', true, '1 commit not pushed'])
 })
 
 h('still open: result.pr is refreshed (checks, draft), the card follows, and polls are at most every 2 minutes', async (x) => {
@@ -474,68 +474,3 @@ h('a session started in the checkout follows the EnterWorktree result: cwd, bran
   assert.equal((fake.fakes[1]!.options as { resume?: string }).resume, 'sdk-1')
   assert.equal(x.get(s.id).cwd, wt)
 })
-
-// ---- session worktrees are locked; a folder removed behind our back is rebuilt on resume ----
-const lockedLine = (x: X, r: Rec): string | undefined => x.fix.g(x.fix.repo, 'worktree', 'list', '--porcelain').split('\n\n').find((b) => b.startsWith(`worktree ${r.cwd}\n`))?.split('\n').find((l) => l.startsWith('locked'))
-const lock = (x: X, r: Rec): void => void x.fix.g(x.fix.repo, 'worktree', 'lock', '--reason', `Tabs session ${r.id}`, r.cwd)
-
-h('cleanup unlocks a locked session worktree right before removing it; a dirty one is kept and stays locked', async (x) => {
-  const a = x.task('t-lock-clean', { commit: true, push: true })
-  const b = x.task('t-lock-dirty', { commit: true, push: true, dirty: true })
-  lock(x, a); lock(x, b)
-  await cleanupWorktree(x.ctx, a.id)
-  await cleanupWorktree(x.ctx, b.id)
-  assert.equal(exists(a), false)
-  assert.deepEqual([exists(b), x.get(b.id).result?.worktreeKept, lockedLine(x, b)], [true, 'uncommitted changes', `locked Tabs session ${b.id}`])
-})
-
-for (const locked of [true, false]) {
-  h(`resume: a missing folder is recreated from its branch (${locked ? 'stale locked' : 'stale unlocked'} entry), locked again, and the transcript says what was lost`, async (x) => {
-    const r = x.task('t-gone', { commit: true, push: true })
-    if (locked) lock(x, r)
-    fs.writeFileSync(path.join(r.cwd, 'uncommitted.txt'), 'lost')
-    fs.rmSync(r.cwd, { recursive: true, force: true }) // what an outside `rm`/prune does; the admin entry stays
-    await resume(x.ctx, r.id, undefined, undefined, undefined, { from: 'owner' })
-    assert.equal(exists(r), true)
-    assert.equal(fs.existsSync(path.join(r.cwd, 't-gone.txt')), true, 'the committed state is back')
-    assert.equal(fs.existsSync(path.join(r.cwd, 'uncommitted.txt')), false)
-    assert.equal(lockedLine(x, r), `locked Tabs session ${r.id}`)
-    assert.equal(x.get(r.id).state === 'failed', false)
-    const note = events(x.ctx, r.id).find((e) => e.kind === 'note' && /folder was missing/.test(e.text))
-    assert.match(note?.kind === 'note' ? note.text : '', /recreated it from branch t-gone\. Uncommitted work from before is gone\./)
-  }, { scripts: [[init(), say('hi'), done()]] })
-}
-
-h('resume: a missing folder whose branch is gone too fails with a clear message', async (x) => {
-  const r = x.task('t-nobranch', { commit: true, push: true })
-  fs.rmSync(r.cwd, { recursive: true, force: true })
-  x.fix.g(x.fix.repo, 'worktree', 'prune')
-  x.fix.g(x.fix.repo, 'branch', '-D', 't-nobranch')
-  await resume(x.ctx, r.id, undefined, undefined, undefined, { from: 'owner' })
-  const d = x.get(r.id)
-  assert.equal(d.state, 'failed')
-  assert.match(d.error!, /Folder not found: .*t-nobranch\. Tabs made it for this session, and its branch t-nobranch is gone too/)
-  assert.equal(exists(r), false)
-})
-
-h('resume of a session whose folder exists locks it (a worktree made before locking existed)', async (x) => {
-  const r = x.task('t-old', { commit: true, push: true })
-  assert.equal(lockedLine(x, r), undefined)
-  await resume(x.ctx, r.id, undefined, undefined, undefined, { from: 'owner' })
-  assert.equal(lockedLine(x, r), `locked Tabs session ${r.id}`)
-}, { scripts: [[init(), say('hi'), done()]] })
-
-h('startup pass locks existing session worktrees once and ignores ones already locked', async (x) => {
-  const a = x.task('t-pass-a', { commit: true, push: true })
-  const b = x.task('t-pass-b', { commit: true, push: true })
-  x.fix.g(x.fix.repo, 'worktree', 'lock', '--reason', 'someone else', b.cwd)
-  await lockSessionWorktrees(x.ctx)
-  await lockSessionWorktrees(x.ctx)
-  assert.equal(lockedLine(x, a), `locked Tabs session ${a.id}`)
-  assert.equal(lockedLine(x, b), 'locked someone else')
-})
-
-h('a new session worktree is locked with the session id as the reason', async (x) => {
-  const s = await create(x.ctx, { agentId: x.agentId, source: 'user', origin: 'user', repoId: 'r1', prompt: 'go', title: 'Lock me', worktree: 'new' }) as Rec
-  assert.equal(lockedLine(x, x.get(s.id)), `locked Tabs session ${s.id}`)
-}, { scripts: [[init(), say('hi'), done()]] })

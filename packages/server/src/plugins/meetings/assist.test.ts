@@ -11,7 +11,7 @@ import { FakeEmbedder } from '../retrieval/fake.js'
 import { noLlamaHint } from '../retrieval/llama.js'
 import { setQcheckEmbedder } from './qcheck.js'
 import { meetings, segments } from './store.js'
-const BACKGROUND_DEFAULT = 'claude-cli:claude-sonnet-5-5' // the Claude plan's low tier (the default Bot's provider)
+const BACKGROUND_DEFAULT = 'anthropic:claude-sonnet-5-5' // Anthropic's low tier since 3c9fd040 (was Haiku)
 import { setTranscriber } from './slots.js'
 
 class FakeTranscriber implements Transcriber {

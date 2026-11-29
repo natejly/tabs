@@ -6,7 +6,6 @@ import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { offline } from '../../offline.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { allProviders } from '../../providers/keys.js'
 import { splitModel } from '../../providers/models.js'
 import { SlotError } from '../../slots.js'
 import type { Target, TurnState } from '../../tools/types.js'
@@ -181,8 +180,7 @@ export async function catchUpAll(ctx: Ctx, o: { calls?: number; gapMs?: number }
   let n = 0
   try {
     const { provider } = splitModel(ctx.settings.lowModel())
-    // No way to reach the Background model's provider (Claude plan off or signed out, ChatGPT not signed in, no local server): a boot call would only fail and feed the error counter. (This was the key check before the API-key route was cut.)
-    if (!(await allProviders(ctx)).some((p) => p.id === provider && p.connected)) return 0
+    if (provider === 'anthropic' || provider === 'fireworks') return 0
     for (const a of ctx.agents.list()) {
       if (a.kind !== 'bot' || !ctx.plugins.activeFor(a).some((p) => p.id === 'memory')) continue
       if (calls.left <= 0) { log.info('plugin', '[plugin memory] boot catch-up: call budget spent, rest waits'); break }

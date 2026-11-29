@@ -16,7 +16,6 @@ beforeEach(() => Object.assign(LIMITS, SAVED))
 function setup(n = 3) {
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast)
-  ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // the room's cost brakes count dollars, and a plan model is $0: meter the Bots
   const names = ['Ann', 'Ben', 'Cy', 'Di'].slice(0, n)
   const bots = names.map((name) => ctx.agents.create({ name, instructions: `${name} handles ${name.toLowerCase()} things.\nMore.` }))
   const crew = createCrew(ctx, { name: 'Trip', memberIds: bots.map((b) => b.id) })

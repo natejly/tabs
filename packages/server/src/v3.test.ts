@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { DEFAULT_SETTINGS, type Entry, type LibraryDocument } from '@boathouse/protocol'
+import type { Entry, LibraryDocument } from '@boathouse/protocol'
 import { legacy, mem } from './plugins/optmem/optmem.js'
 import type { Block, ToolParam, TurnRequest } from './claude.js'
 import { CLEAR_TOOL_USES, withoutToolSearch } from './claude.js'
@@ -137,7 +137,6 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     [text('second turn')],
   ]
   await withCtx(script, async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the product default (makeCtx turns it off): the default model searches locally
     // toggle in the middle of turn 1 (after the first request went out)
     const orig = claude.stream.bind(claude)
     claude.stream = async (req, h) => {
@@ -147,50 +146,55 @@ test('L1: tool snapshot is stable across rounds of a turn; a plugin toggle appli
     await run(ctx, main.id, 'm1', 'go')
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
     assert.deepEqual(claude.calls[1].tools, claude.calls[2].tools)
-    assert.ok(names(claude.calls[0]).includes('tool_search') && !names(claude.calls[0]).includes('write_document'))
+    assert.ok(names(claude.calls[0]).includes('load_tools') && !names(claude.calls[0]).includes('write_document'))
     await run(ctx, main.id, 'm2', 'again')
     const n = names(claude.calls[3])
     assert.ok(!n.includes('host_shell')) // write_document and web_search are part of Core now, so only a still-optional plugin (mac) proves the toggle
     assert.ok(n.includes('box_shell') && n.includes('todo_write'))
-    // stable order: eager tools sorted by plugin id then name (the Anthropic cache breakpoint on the last one is gone with the API route: a plan request carries no cache_control)
+    // stable order: eager tools sorted by plugin id then name, cache breakpoint on the last eager tool
     const tools = claude.calls[3].tools as (ToolParam & { cache_control?: unknown; defer_loading?: boolean })[]
     const eager = tools.filter((t) => !t.defer_loading && (t as { type?: string }).type !== 'tool_search_tool_bm25_20251119')
-    assert.equal(tools.filter((t) => t.cache_control).length, 0)
+    assert.equal(eager.at(-1)!.cache_control !== undefined, true)
+    assert.equal(tools.filter((t) => t.cache_control).length, 1)
     const eagerNames = eager.map((t) => (t as { name: string }).name)
-    assert.deepEqual(eagerNames.slice(0, 6), ['tool_search', 'ask_bot', 'task', 'ambition_plan', 'canvas_create', 'canvas_style']) // tool_search, then plugins by id: "agents" and "canvas" (part of Core), "ambition" (always on); "computer" follows
+    assert.deepEqual(eagerNames.slice(0, 6), ['load_tools', 'ask_bot', 'task', 'ambition_plan', 'canvas_create', 'canvas_style']) // load_tools, then plugins by id: "agents" and "canvas" (part of Core), "ambition" (always on); "computer" follows
     assert.ok(eagerNames.indexOf('box_list_directory') > eagerNames.indexOf('canvas_style') && eagerNames.indexOf('box_list_directory') < eagerNames.indexOf('todo_write'))
   })
 })
 
-// The old "strict: at most 20 strict tools" test is gone: strict tool use and defer_loading are Anthropic API features, and no request reaches that API any more (snapshot.strict.test.ts still pins buildSnapshot's own strict budget).
+test('strict: at most 20 strict tools, only on non-deferred client tools', async () => {
+  await withCtx([[text('a')], [text('b')]], async ({ ctx, claude, main }) => {
+    await run(ctx, main.id, 'm1', 'x')
+    const strictOf = (i: number) => (claude.calls[i].tools as (ToolParam & { strict?: boolean; defer_loading?: boolean })[]).filter((t) => t.strict)
+    assert.ok(strictOf(0).length > 0 && strictOf(0).length <= 20)
+    assert.ok(strictOf(0).every((t) => !t.defer_loading))
+    ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner') // everything eager: still capped
+    await run(ctx, main.id, 'm2', 'y')
+    assert.equal(strictOf(1).length, 20)
+  })
+})
 
-test('L2: the default model searches locally: only non-hot tools wait behind tool_search, only above 15 tools; the toolSearch setting overrides', async () => {
-  await withCtx([[text('a')], [text('b')], [text('c')]], async ({ ctx, claude, main }) => {
-    ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // the product default (makeCtx turns it off)
+test('L2: defer_loading only on non-hot tools, only above 15 tools; toolSearch setting overrides', async () => {
+  await withCtx([[text('a')], [text('b')], [text('c')], [text('d')]], async ({ ctx, claude, main }) => {
     await run(ctx, main.id, 'm1', 'x')
     const tools = claude.calls[0].tools as (ToolParam & { defer_loading?: boolean; name?: string; type?: string })[]
     const names0 = tools.map((t) => t.name)
-    assert.ok(names0.includes('tool_search') && names0.includes('box_shell') && names0.includes('web_fetch'))
-    assert.ok(!names0.includes('host_read_file'), 'cold schemas are not sent until the search loads them')
-    assert.ok(!tools.some((t) => t.defer_loading || t.type === 'tool_search_tool_bm25_20251119'), 'a plan request has no Anthropic deferred search')
+    assert.ok(names0.includes('load_tools') && names0.includes('box_shell') && names0.includes('web_fetch'))
+    assert.ok(!names0.includes('host_read_file'), 'cold schemas are not sent until that namespace is loaded')
+    assert.ok(!tools.some((t) => t.defer_loading || t.type === 'tool_search_tool_bm25_20251119'))
 
-    // exactly 15 tools: no search; 16: search (the always-on plugins alone now pass 15, so block the rest by policy)
-    const every = buildSnapshot(ctx, ctx.agents.get(main.id)!, { provider: 'claude-cli', all: true }).defs.map((d) => d.name)
-    const keep = (n: number) => ctx.settings.put({ toolPolicy: Object.fromEntries(every.slice(n).map((t) => [t, 'block' as const])) }, 'owner')
-    const searches = () => buildSnapshot(ctx, ctx.agents.get(main.id)!, { provider: 'claude-cli' }).params.some((p) => (p as { name?: string }).name === 'tool_search')
-    keep(15); assert.equal(searches(), false)
-    keep(16); assert.equal(searches(), true)
-    ctx.settings.put({ toolPolicy: {} }, 'owner')
+    ctx.agents.update(main.id, { plugins: ['core'] }) // 15 tools or fewer (core plus the always-on plugins)
+    await run(ctx, main.id, 'm2', 'y')
+    assert.ok(!claude.calls[1].tools.some((t) => 'defer_loading' in t || (t as { type?: string }).type === 'tool_search_tool_bm25_20251119'))
 
-    ctx.agents.update(main.id, { plugins: ['core'] })
-    ctx.settings.put({ loop: { toolSearch: 'local' } }, 'owner') // forced on
-    await run(ctx, main.id, 'm2', 'z')
-    assert.ok(names(claude.calls[1]).includes('tool_search'))
+    ctx.settings.put({ loop: { toolSearch: 'native' } }, 'owner')
+    await run(ctx, main.id, 'm3', 'z')
+    assert.ok(claude.calls[2].tools.some((t) => (t as { defer_loading?: boolean }).defer_loading))
 
     ctx.agents.update(main.id, { plugins: [...LEGACY_PLUGINS] })
     ctx.settings.put({ loop: { toolSearch: 'off' } }, 'owner')
-    await run(ctx, main.id, 'm3', 'w')
-    assert.ok(!names(claude.calls[2]).includes('tool_search') && names(claude.calls[2]).includes('host_shell'))
+    await run(ctx, main.id, 'm4', 'w')
+    assert.ok(!claude.calls[3].tools.some((t) => 'defer_loading' in t))
   })
 })
 
@@ -874,7 +878,7 @@ test('L8: Settings.loop defaults, partial PUT merges, validation', async () => {
     const d = ctx.settings.get().loop
     assert.equal(d.maxRounds, 60)
     assert.equal(d.spillChars, 25_000)
-    assert.equal(DEFAULT_SETTINGS.loop.toolSearch, 'auto') // makeCtx overrides it to off for scripted calls
+    assert.equal(d.toolSearch, 'auto')
     assert.equal(d.subagentMaxConcurrent, 4)
     assert.equal(d.subagentMaxRounds, 30)
     const next = ctx.settings.put({ loop: { maxRounds: 10, profile: 'Be kind' } }, 'owner')

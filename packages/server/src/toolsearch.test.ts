@@ -9,7 +9,6 @@ type Script = Array<Block[] | ((req: TurnRequest) => Block[])>
 async function withCtx(script: Script, fn: (x: { ctx: Ctx; claude: FakeClaude; id: string }) => Promise<void>): Promise<void> {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude)
-  ctx.settings.put({ loop: { toolSearch: 'auto' } }, 'owner') // this file is about search: undo makeCtx's off
   addMac(ctx)
   try { await fn({ ctx, claude, id: ctx.agents.ensureMain().id }) } finally { cleanup() }
 }
@@ -87,13 +86,13 @@ test('intentNames: a namespace word selects that plugin tools', () => {
   assert.deepEqual(intentNames(docs, 'machine'), [])
 })
 
-test('the default model (Claude plan) in auto sends hot tools plus tool_search, not every schema', async () => {
-  await withCtx([[text('a')]], async ({ claude, ctx, id }) => {
+test('anthropic auto sends hot tools plus load_tools, not every schema', async () => {
+  await withCtx([[text('a')]], async ({ ctx, claude, id }) => {
     await run(ctx, id, 'm1', 'x')
     const n = claude.calls[0]!.tools as { type?: string; name: string }[]
-    assert.ok(n.some((t) => t.name === 'tool_search'))
+    assert.ok(n.some((t) => t.name === 'load_tools'))
     assert.ok(n.some((t) => t.name === 'box_shell'))
-    assert.ok(!n.some((t) => t.name === 'host_read_file' || t.name === 'load_tools' || t.type === 'tool_search_tool_bm25_20251119'))
+    assert.ok(!n.some((t) => t.name === 'host_read_file' || t.name === 'tool_search' || t.type === 'tool_search_tool_bm25_20251119'))
   })
 })
 

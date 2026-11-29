@@ -28,8 +28,6 @@ export function Spending({ save, onUsage }: { save: Save; onUsage(): void }) {
   const bots = agents.filter((a) => a.kind === 'bot' && !a.archived).length
   return (
     <Sec title="Spending">
-      {/* Every model now runs on a plan or locally ($0 per call), so these dollar limits cannot trip until something is billed per token. Say so instead of promising a stop. */}
-      <p className="hint" role="note">These limits count dollars of per-token billing. The Claude plan, the ChatGPT login and local models are not billed per token, so today nothing counts toward them and they will not stop a Bot.</p>
       <SettingRow setting="usage.details" label="Today" desc={today === null ? 'Spend by day, Bot, model and plan.' : `${formatUsd(today)} across ${bots} ${bots === 1 ? 'Bot' : 'Bots'}.`}>
         <Button type="button" onClick={onUsage} size="sm">See usage</Button>
       </SettingRow>

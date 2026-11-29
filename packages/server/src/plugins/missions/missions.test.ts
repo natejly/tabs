@@ -27,7 +27,7 @@ function setup() {
   sent.length = 0
   const cast = new Cast()
   const { ctx, cleanup } = makeCtx(cast, new FakeBox(), [sender])
-  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' }, model: 'openai:gpt-6.1-sol' }, 'owner') // an untainted send runs unasked; a tainted one still asks. The mission budget counts dollars and a plan model is $0, so meter the Bots
+  ctx.settings.put({ approvalModes: { ...ctx.settings.get().approvalModes, outbound: 'always-allow' } }, 'owner') // an untainted send runs unasked; a tainted one still asks
   ctx.plugins.start()
   const main = ctx.agents.ensureMain()
   const bots = ['Kite', 'Ann', 'Ben', 'Cy'].map((name) => ctx.agents.create({ name, instructions: `${name} works on the crew's tasks.` }))
@@ -275,7 +275,7 @@ test('budget: spent past the cap pauses the work at Needs you (budget); raising 
   await tick(s.ctx)
   await waitFor(() => s.cast.active === 1)
   const thread = s.step(id, 's1').sessionId!
-  s.ctx.usage.record({ agentId: s.a.id, sessionId: thread, model: 'openai:gpt-6.1-sol', tokens: { input: 200_000, output: 60_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
+  s.ctx.usage.record({ agentId: s.a.id, sessionId: thread, model: 'anthropic:claude-sonnet-5-5', tokens: { input: 200_000, output: 60_000, cacheRead: 0, cacheWrite: 0, serverTools: 0 } })
   const spent = viewOf(s.ctx, s.get(id)).spentUsd
   assert.ok(spent > 1 && spent < 4, `spent ${spent}`)
   await tick(s.ctx)

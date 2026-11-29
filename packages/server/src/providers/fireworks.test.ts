@@ -23,7 +23,7 @@ const tools = [
   { type: 'web_search_20260209', name: 'web_search' },
   { name: 'web_fetch', description: 'fetch', input_schema: { type: 'object', properties: {} } },
 ] as unknown as TurnRequest['tools']
-const req = (o: Partial<TurnRequest> = {}): TurnRequest => ({ model: 'local:llama-v3p3-70b-instruct', system: [{ type: 'text', text: 'Sys' }], messages: history, tools, effort: 'low', ...o })
+const req = (o: Partial<TurnRequest> = {}): TurnRequest => ({ model: 'fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct', system: [{ type: 'text', text: 'Sys' }], messages: history, tools, effort: 'low', ...o })
 
 test('request: system, tool_calls grouped, tool messages ordered, image noted, drop list', () => {
   const r = toChatRequest(req(), 'accounts/fireworks/models/llama-v3p3-70b-instruct') as any
@@ -69,7 +69,7 @@ test('stream: text deltas, tool call args assembled, usage split', async () => {
   assert.equal(m.stop_reason, 'tool_use')
   assert.equal(m.usage.input_tokens, 100)
   assert.equal(m.usage.cache_read_input_tokens, 20)
-  assert.equal(sent.model, 'llama-v3p3-70b-instruct') // the chat-completions client now serves local models; a fireworks: id reads as the Claude plan
+  assert.equal(sent.model, 'accounts/fireworks/models/llama-v3p3-70b-instruct')
   assert.equal(sent.stream_options.include_usage, true)
 })
 
@@ -114,14 +114,14 @@ test('stream: reasoning_content is forwarded as thinking and kept out of history
   assert.ok(!sent.includes('Let me think'))
 })
 
-test('stream: reasoning_effort follows the model caps (a reasoning model gets it, a local one does not), tool name announced once and early', async () => {
+test('stream: reasoning_effort sent for Fireworks only, tool name announced once and early', async () => {
   const chunk = (delta: object) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`
   const sse = chunk({ tool_calls: [{ index: 0, id: 'c', function: { name: 'voice_task', arguments: '{"a"' } }] }) + chunk({ tool_calls: [{ index: 0, function: { arguments: ':1}' } }] }) + 'data: [DONE]\n\n'
   for (const name of [undefined, 'Local']) {
     let sent: any
     const f = (async (_u: string, init: any) => ((sent = JSON.parse(init.body)), new Response(sse))) as unknown as typeof fetch
     const seen: string[] = []
-    await createFireworks({ key: () => 'k', fetch: f, name }).stream({ ...req(), model: name ? 'local:m' : 'openai:gpt-6.1-sol' }, { // the router passes the full id: reasoning follows the model's caps, not the client name
+    await createFireworks({ key: () => 'k', fetch: f, name }).stream(name ? { ...req(), model: 'local:m' } : req(), { // the router passes the full id: reasoning follows the model's caps, not the client name
       start() {}, delta() {}, tool: (n) => seen.push(n) })
     assert.equal(sent.reasoning_effort, name ? undefined : 'low')
     assert.deepEqual(seen, ['voice_task'])

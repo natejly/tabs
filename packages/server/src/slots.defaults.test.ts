@@ -7,7 +7,7 @@ import { loadConfig } from './config.js'
 import { createCtx } from './ctx.js'
 import { FakeClaude } from './testutil.js'
 
-test('retrieval and transcriber default to local (no OpenAI key route, with or without an env key); explicit choices stick', () => {
+test('retrieval and transcriber default to OpenAI with a key, local without; explicit choices stick', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'slotdef-'))
   const had = process.env.OPENAI_API_KEY
   delete process.env.OPENAI_API_KEY
@@ -15,9 +15,8 @@ test('retrieval and transcriber default to local (no OpenAI key route, with or w
     const ctx = createCtx({ claude: new FakeClaude([]), cfg: loadConfig({}, root) })
     assert.equal(ctx.slots.chosen('retrieval'), 'local')
     assert.equal(ctx.slots.chosen('transcriber'), 'local')
-    process.env.OPENAI_API_KEY = 'sk-test-ignored' // a key in the environment no longer picks OpenAI: there is no key route
-    assert.equal(ctx.slots.chosen('retrieval'), 'local')
-    assert.equal(ctx.slots.chosen('transcriber'), 'local')
+    assert.equal(ctx.slots.chosen('retrieval'), 'openai')
+    assert.equal(ctx.slots.chosen('transcriber'), 'openai')
     ctx.settings.put({ capabilities: { retrieval: 'local' } }, 'owner')
     assert.equal(ctx.slots.chosen('retrieval'), 'local')
     ctx.settings.put({ capabilities: { transcriber: 'local' } }, 'owner')

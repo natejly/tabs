@@ -138,20 +138,19 @@ test('routes: GET /api/transcription shape; PUT model rejects unknown ids; insta
   } finally { cleanup() }
 })
 
-test('owner never chose, an OpenAI key in the environment: transcription is local and not ready (a key is not a route); an explicit local choice is the same', async () => {
-  process.env.OPENAI_API_KEY = 'sk-test-ignored'
+test('owner never chose + OpenAI key: transcription defaults to OpenAI; an explicit local choice does not', async () => {
   const { ctx, cleanup } = mk(false)
   try {
     const app = createApp(ctx, 'tok')
     const h = { authorization: 'Bearer tok' }
     const j = (await (await app.request('/api/transcription', { headers: h })).json()) as { transcriber: unknown }
-    assert.deepEqual(j.transcriber, { chosen: 'local', openaiReady: false })
-    assert.equal(ctx.plugins.get('transcription')!.status!(ctx).state, 'needs_connection')
+    assert.deepEqual(j.transcriber, { chosen: 'openai', effective: 'openai', openaiReady: true })
+    assert.equal(ctx.plugins.get('transcription')!.status!(ctx).state, 'ready')
     ctx.settings.put({ capabilities: { transcriber: 'local' } }, 'owner')
     const k = (await (await app.request('/api/transcription', { headers: h })).json()) as { transcriber: { effective?: string } }
     assert.equal(k.transcriber.effective, undefined)
     assert.equal(ctx.plugins.get('transcription')!.status!(ctx).state, 'needs_connection')
-  } finally { delete process.env.OPENAI_API_KEY; cleanup() }
+  } finally { cleanup() }
 })
 
 test('tdrz model: -tdrz, English, speaker turns become newlines; prompt is passed; calls run one at a time', async () => {
@@ -202,7 +201,7 @@ test('a -tdrz model runs without -nt and returns turns plus the wav; partial sta
   } finally { cleanup() }
 })
 
-test('unchosen transcriber resolves to local whisper once ready and /api/transcription says local; before that there is no engine at all (never OpenAI)', async () => {
+test('no OpenAI key: unchosen transcriber resolves to local whisper once ready; /api/transcription says local; a key flips unchosen to openai only when local is not ready', async () => {
   const { transcriberFor } = await import('./index.js')
   const a = mk(false), b = mk(true)
   try {
@@ -212,7 +211,7 @@ test('unchosen transcriber resolves to local whisper once ready and /api/transcr
     const j = (await (await app.request('/api/transcription', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string }}
     assert.equal(j.transcriber.effective, 'local')
     const ja = (await (await createApp(a.ctx, 'tok').request('/api/transcription', { headers: { authorization: 'Bearer tok' } })).json()) as { transcriber: { effective?: string } }
-    assert.equal(ja.transcriber.effective, undefined)
+    assert.equal(ja.transcriber.effective, 'openai')
   } finally { a.cleanup(); b.cleanup() }
 })
 

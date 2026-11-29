@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import { serve } from '@hono/node-server'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
-import { FakeClaude, makeCtx, priceModel, waitFor } from '../../testutil.js'
+import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { createRouter } from '../../providers/router.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { rig } from '../claude-plan/rig.js'
@@ -787,8 +787,7 @@ t('a steer closes the approval it interrupted: card skipped, session leaves Need
 })
 
 // ---- budget hard stop ----
-// A plan session is $0, so the budget gate only trips on a metered model: give this one the $3 per 1M input price it had.
-const overspend = (x: H, source = 'claude-code') => { priceModel(x.ctx, 'claude-sonnet-4-5', 3, 15); return x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) } // ~$30
+const overspend = (x: H, source = 'claude-code') => x.ctx.usage.record({ agentId: x.agentId, source, model: 'claude-sonnet-4-5', tokens: { input: 10e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // ~$30
 const budgetRefusals = (x: H) => x.ctx.audit.list().filter((e) => e.kind === 'budget_refusal')
 
 t('budget: a reached claude-code feature limit refuses start and resume; no SDK query, no record, audited', [[init(), done()]], async (x) => {

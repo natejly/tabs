@@ -16,8 +16,8 @@ test('Balanced preset is today\'s behaviour and the default', () => {
   const { ctx, cleanup } = mk()
   const { context, loop } = ctx.settings.get()
   assert.deepEqual(context, DEFAULT_CONTEXT)
-  assert.deepEqual(ctx.settings.contextFor(), { ...CONTEXT_PRESETS.balanced, toolSearch: loop.toolSearch }) // makeCtx turns search off for scripted calls; the shipped default is checked on DEFAULT_SETTINGS
-  assert.equal(DEFAULT_SETTINGS.loop.toolSearch, 'auto')
+  assert.deepEqual(ctx.settings.contextFor(), CONTEXT_PRESETS.balanced)
+  assert.equal(loop.toolSearch, 'auto')
   assert.deepEqual(DEFAULT_SETTINGS.context, DEFAULT_CONTEXT)
   cleanup()
 })

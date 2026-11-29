@@ -21,7 +21,6 @@ import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
-import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { outputTail } from './outputtail.js'
@@ -1248,7 +1247,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false, id)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
@@ -1501,8 +1500,6 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   startBuf.set(id, [])
   try {
-    const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
-    if (bad) return void failNow(ctx, s, bad)
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
     spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
