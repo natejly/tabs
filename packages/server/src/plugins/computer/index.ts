@@ -4,6 +4,7 @@ import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, HttpError } from '../../util.js'
 import type { ToolDef, TurnState } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
@@ -44,7 +45,8 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
 }
 
 // One Docker box manager per ctx: a saved `apple-container` choice off macOS resolves to this same instance (see the provision below), so two managers never fight over one daemon.
-const dockerBox = (() => { const m = new WeakMap<Ctx, ReturnType<ReturnType<typeof sandboxOf>>>(); return (ctx: Ctx) => m.get(ctx) ?? (m.set(ctx, sandboxOf(dockerBackend)(ctx)), m.get(ctx)!) })()
+// CtxWeakMap: a proxied plugin ctx must reach the same box (the rawctx.test guard was red on build)
+const dockerBox = (() => { const m = new CtxWeakMap<ReturnType<ReturnType<typeof sandboxOf>>>(); return (ctx: Ctx) => m.get(ctx) ?? (m.set(ctx, sandboxOf(dockerBackend)(ctx)), m.get(ctx)!) })()
 const onMac = () => process.platform === 'darwin'
 
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
