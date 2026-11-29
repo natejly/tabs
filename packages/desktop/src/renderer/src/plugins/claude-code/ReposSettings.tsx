@@ -11,7 +11,6 @@ import { keepWorktree } from './WorktreeSettings'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
   { value: 'cli', label: 'Your Claude login (subscription)' },
-  { value: 'apiKey', label: 'Anthropic API key (optional)' },
 ]
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
@@ -72,7 +71,7 @@ export function ReposSettings() {
           {number('Max concurrent sessions', 'maxSessions')}
         </div>
         <Field label="Sign in with">
-          {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
+          {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.</span></>}
         </Field>
         {(dev || draft.interactive) && <Field label="Session terminal">
           {(id) => <><select id={id} aria-label="Session terminal" value={draft.interactive ? 'live' : 'headless'} onChange={(e) => { setOk(false); setDraft({ ...draft, interactive: e.target.value === 'live' }) }}><option value="headless">Structured (rendered in the tab; Bot tracks turns and approvals)</option><option value="live">Live CLI in a terminal (Dev mode)</option></select><span className="hint">{draft.interactive ? 'Claude Code runs as its real terminal app; open it from the task card\'s Log to watch and type. Needs tmux and your Claude login.' : 'Sessions run without a terminal app; the task card\'s Log shows a text record.'}</span></>}

@@ -1,19 +1,24 @@
-// pnpm install-local [--no-install]: package origin/build in a detached sibling worktree, smoke-test the packaged app on temp data, then swap it into /Applications (old app kept as one zipped backup).
+// pnpm install-local [--no-install] [--ref <rev>]: package origin/build (or <rev>) in a detached sibling worktree, smoke-test the packaged app on temp data, then install it.
+// macOS: swapped into /Applications (old app kept as one zipped backup). Linux: copied to ~/.local/opt/Tabs with a launcher entry (old app kept as Tabs.prev).
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { backupsToPrune, isLegacyBackupApp } from './install-backups.mjs'
+import { APPARMOR_FILE, ICON_SIZES, apparmorProfile, desktopEntry, linuxPaths, sandboxFix, sandboxReady } from './install-linux.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const parent = dirname(root)
 const wt = resolve(parent, 'wt-package')
-const rel = 'packages/desktop/release/mac-arm64/Tabs.app'
+const mac = process.platform === 'darwin'
+const rel = mac ? 'packages/desktop/release/mac-arm64/Tabs.app' : `packages/desktop/release/${process.arch === 'x64' ? 'linux-unpacked' : `linux-${process.arch}-unpacked`}`
 const dest = '/Applications/Tabs.app'
 const legacy = '/Applications/Boathouse.app' // the pre-rename bundle (same appId): quit and back it up too, or two apps fight over one id
 const noInstall = process.argv.includes('--no-install')
+const refAt = process.argv.indexOf('--ref')
+const ref = refAt >= 0 ? process.argv[refAt + 1] : 'origin/build' // --ref installs a build that is not merged yet
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const fail = (m) => { throw new Error(m) }
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
@@ -27,6 +32,17 @@ async function until(what, ms, fn) {
 }
 const getJson = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null }
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
+const readOr = (f) => { try { return readFileSync(f, 'utf8').trim() } catch { return undefined } }
+/** Can Chromium's sandbox start for the app at `dir`? Reads the helper's owner and mode, the kernel switches and our AppArmor profile. */
+const linuxSandboxReady = (dir) => {
+  let st
+  try { st = statSync(`${dir}/chrome-sandbox`) } catch { /* no helper */ }
+  return sandboxReady(`${dir}/tabs`, { helperUid: st?.uid, helperMode: st?.mode ?? 0, usernsClone: readOr('/proc/sys/kernel/unprivileged_userns_clone'), apparmorRestrict: readOr('/proc/sys/kernel/apparmor_restrict_unprivileged_userns'), profile: readOr(APPARMOR_FILE) })
+}
+/** Main processes of the app at `exe`, by /proc/<pid>/exe (never by name pattern); Chromium's children carry --type=. */
+const linuxMainPids = (exe) => readdirSync('/proc').filter((d) => /^\d+$/.test(d)).filter((d) => {
+  try { return readlinkSync(`/proc/${d}/exe`) === exe && !readFileSync(`/proc/${d}/cmdline`, 'utf8').includes('--type=') } catch { return false }
+}).map(Number)
 const killTree = (c) => { for (const sig of ['SIGTERM', 'SIGKILL']) { try { process.kill(-c.pid, sig) } catch {} try { process.kill(c.pid, sig) } catch {} } }
 
 // 1. Node 22
@@ -36,7 +52,7 @@ let ok = false
 try {
   // 2. fresh detached worktree at origin/build
   sh('git', ['fetch', 'origin', 'build'], { cwd: root })
-  const sha1 = out('git', ['rev-parse', 'origin/build'], { cwd: root })
+  const sha1 = out('git', ['rev-parse', '--verify', `${ref}^{commit}`], { cwd: root })
   if (existsSync(wt)) { try { sh('git', ['worktree', 'remove', '--force', wt], { cwd: root }) } catch { rmSync(wt, { recursive: true, force: true }) } }
   sh('git', ['worktree', 'prune'], { cwd: root })
   sh('git', ['worktree', 'add', '--detach', wt, sha1], { cwd: root })
@@ -46,7 +62,7 @@ try {
   sh('pnpm', ['install', '--frozen-lockfile'], { cwd: wt })
   sh('pnpm', ['package'], { cwd: wt })
   const built = resolve(wt, rel)
-  const bin = `${built}/Contents/MacOS/Tabs`
+  const bin = mac ? `${built}/Contents/MacOS/Tabs` : `${built}/tabs`
   existsSync(bin) || fail(`packaged binary missing: ${bin}`)
 
   // 4. sealed smoke test: source server + packaged app, temp HOME/data, fake provider, E2E mode
@@ -61,14 +77,17 @@ try {
     await until('server /health', 60_000, async () => (await getJson(`http://127.0.0.1:${port}/health`))?.ok)
     console.log(`server healthy on :${port}`)
     // never launch without BOATHOUSE_E2E=1 and the temp HOME: production mode can start colima in HOME
-    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
+    // Linux: the build folder has no AppArmor profile or setuid helper, so the smoke run (temp data, the app's own page only) may need the sandbox off. The installed app never gets this flag.
+    const noSandbox = !mac && !linuxSandboxReady(built) ? ['--no-sandbox'] : []
+    if (noSandbox.length) console.log('smoke test runs with --no-sandbox (no sandbox available for the build folder)')
+    const app = spawn(bin, [`--user-data-dir=${tmp}/ud`, `--remote-debugging-port=${dbg}`, ...noSandbox], { env: { ...env, BOATHOUSE_E2E: '1', BOATHOUSE_NO_FOCUS: '1' }, stdio: ['ignore', 'ignore', 'pipe'], detached: true })
     kids.push(app)
     let exited = null, err = ''
     app.on('exit', (code, sig) => { exited = `code ${code} signal ${sig}` })
     app.stderr.on('data', (d) => { err = (err + d).slice(-2000) })
     const t0 = Date.now()
     const page = await until('renderer page', 30_000, async () => {
-      if (exited) throw Object.assign(new Error(`app exited (crash?) ${exited} - see ~/Library/Logs/DiagnosticReports\n${err}`), { fatal: true })
+      if (exited) throw Object.assign(new Error(`app exited (crash?) ${exited} - ${mac ? 'see ~/Library/Logs/DiagnosticReports' : ''}\n${err}`), { fatal: true })
       return (await getJson(`http://127.0.0.1:${dbg}/json/list`))?.find((p) => /out\/renderer\/index\.html(\?|#|$)/.test(p.url ?? ''))
     })
     console.log(`renderer loaded in ${((Date.now() - t0) / 1000).toFixed(1)}s: ${page.url}`)
@@ -79,7 +98,37 @@ try {
   }
   console.log('smoke test passed')
   if (noInstall) ok = true
-  else {
+  else if (!mac) {
+  // 5L. Linux install: quit the running app, keep the old one as Tabs.prev, copy, verify asar, write the launcher entry and icons
+  console.log('\n== install')
+  const lp = linuxPaths(homedir())
+  for (const pid of linuxMainPids(lp.exe)) { try { process.kill(pid, 'SIGTERM') } catch {} }
+  await until('Tabs to quit', 15_000, () => linuxMainPids(lp.exe).length === 0)
+  if (existsSync(lp.dest)) { rmSync(lp.prev, { recursive: true, force: true }); renameSync(lp.dest, lp.prev); console.log(`old app -> ${lp.prev}`) }
+  mkdirSync(dirname(lp.dest), { recursive: true })
+  sh('cp', ['-a', built, lp.dest])
+  const asar = 'resources/app.asar'
+  sha(`${lp.dest}/${asar}`) === sha(`${built}/${asar}`) || fail('installed app.asar sha256 differs from the built one')
+  console.log('app.asar sha256 verified')
+  for (const px of ICON_SIZES) { mkdirSync(dirname(lp.icon(px)), { recursive: true }); cpSync(resolve(wt, `packages/desktop/build/icon-sizes/icon-${px}.png`), lp.icon(px)) }
+  mkdirSync(dirname(lp.desktop), { recursive: true })
+  writeFileSync(lp.desktop, desktopEntry(lp.exe), { mode: 0o644 })
+  try { sh('update-desktop-database', [dirname(lp.desktop)]) } catch { /* optional tool */ }
+  console.log(`launcher entry -> ${lp.desktop}`)
+  const profileSrc = `${lp.dest}/tabs.apparmor`
+  writeFileSync(profileSrc, apparmorProfile(lp.exe))
+  if (!linuxSandboxReady(lp.dest)) {
+    // Never started with --no-sandbox: the app opens web pages. One sudo step lets its sandbox start; it survives reinstalls (the profile names the path).
+    console.log(`\nInstalled, not started: this system blocks Chromium's sandbox for ${lp.exe} until it has an AppArmor profile. Run once, then open Tabs from the app launcher:\n  ${sandboxFix(lp.exe, profileSrc).join('\n  ')}`)
+    ok = true
+  } else {
+    // 7L. launch + health
+    spawn(lp.exe, [], { detached: true, stdio: 'ignore' }).unref()
+    const h = await until('http://127.0.0.1:4000/health', 30_000, () => getJson('http://127.0.0.1:4000/health'))
+    console.log(`installed app health: ${JSON.stringify(h)}`)
+    ok = true
+  }
+  } else {
   // 5. install: quit running app, back up, ditto, verify asar
   console.log('\n== install')
   const lives = [[dest, 'Tabs'], [legacy, 'Boathouse']].map(([app, name]) => ({ app, name, bin: `${app}/Contents/MacOS/${name}` }))

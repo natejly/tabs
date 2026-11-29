@@ -14,7 +14,7 @@ struct PairingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text("Boathouse").font(.largeTitle.weight(.bold)).padding(.top, 40)
-                Text("Pair this phone with Boathouse on your Mac. Both need Tailscale running.").foregroundStyle(Theme.text2)
+                Text("Pair this phone with Boathouse on the computer that runs the server. Both need Tailscale running.").foregroundStyle(Theme.text2)
 
                 Button { scanning = true } label: { Label("Scan the QR code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity) }
                     .buttonStyle(AccentButtonStyle())
@@ -62,7 +62,7 @@ struct PairingView: View {
 
     private func pastePairingLink() {
         if let l = PairingInput.link(in: UIPasteboard.general.string ?? "") { fill(l.url, l.code) }
-        else { error = "The clipboard has no Boathouse pairing link. Copy it from your Mac first." }
+        else { error = "The clipboard has no Boathouse pairing link. Copy it from the computer that runs the server first." }
     }
 
     private func takePending() {

@@ -95,7 +95,7 @@ const ROUTES: [string, (n: string) => boolean][] = [
   ['the web (web_search, web_fetch)', (n) => n === 'web_search' || n === 'web_fetch'],
   ['your own computer (box_*)', (n) => n.startsWith('box_')],
   ['the browser (computer tool)', (n) => n === 'computer'],
-  ['the owner\'s Mac (host_*, needs approval)', (n) => n.startsWith('host_')],
+  ['the owner\'s computer (host_*, needs approval)', (n) => n.startsWith('host_')],
   ['a skill or more tools (skill, tool search)', (n) => n === 'skill' || n === 'tool_search' || n.startsWith('tool_search_') || n.startsWith('load_')],
   ['a worker (task), or a coding CLI for real repo coding (code)', (n) => ['task', 'run_in_background', 'code'].includes(n)],
 ]

@@ -1,6 +1,6 @@
 export type Where = 'mac' | 'box'
 
-export const WHERE_LABEL: Record<Where, string> = { mac: 'Your Mac', box: "Bot's computer" }
+export const WHERE_LABEL: Record<Where, string> = { mac: 'Your computer', box: "Bot's computer" }
 
 const MAC_TOOLS = /^(host_|claude_code_|code(_status)?$)|^boathouse_browser$/
 const BOX_TOOLS = /^box_|^(computer|browser)$/
