@@ -1,4 +1,5 @@
 // pnpm package: bundle server+daemon, stage native modules/docs, build the desktop app, run electron-builder (signs with CSC_*, else the local "Grain Local Signing" identity, else ad-hoc).
+// macOS builds Tabs.app (arm64). Linux builds an unpacked, unsigned app for this machine's arch in release/linux-unpacked.
 import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { accessSync, chmodSync, constants, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -8,6 +9,9 @@ import { SANDBOX_FILES, findJunk, keepFile } from './bundle-clean.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const stage = resolve(root, '.stage')
+const mac = process.platform === 'darwin'
+if (!mac && process.platform !== 'linux') throw new Error(`pnpm package supports macOS and Linux, not ${process.platform}`)
+const target = mac ? 'darwin-arm64' : `linux-${process.arch}` // suffix of the per-platform native packages and prebuilds
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts })
 rmSync(stage, { recursive: true, force: true })
 
@@ -18,7 +22,7 @@ await build({ ...common, entryPoints: { server: 'packages/server/src/main.ts' },
 await build({ ...common, entryPoints: { 'extract.worker': 'packages/server/src/uploads/extract.worker.ts' }, outdir: `${stage}/server`, outExtension: { '.js': '.mjs' } })
 await build({ ...common, entryPoints: { daemon: 'packages/daemon/src/main.ts' }, outdir: `${stage}/daemon`, outExtension: { '.js': '.mjs' } })
 
-// better-sqlite3 13 and node-pty are N-API: one prebuilt binary per platform serves Node 22 and Electron (no per-ABI rebuild). The staged copy gets the arm64 binary only; the workspace copy is untouched.
+// better-sqlite3 13 and node-pty are N-API: one prebuilt binary per platform serves Node 22 and Electron (no per-ABI rebuild). The staged copy gets the target's binary only; the workspace copy is untouched.
 const bsqlDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('better-sqlite3/package.json'), '..')
 const ptyVersion = JSON.parse(readFileSync(resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json')), 'utf8')).version
 const bsqlVersion = JSON.parse(readFileSync(resolve(bsqlDir, 'package.json'), 'utf8')).version
@@ -27,12 +31,18 @@ writeFileSync(`${stage}/server/package.json`, '{"private":true,"type":"module"}'
 // The SDK require.resolve()s its native claude binary from the bundle's location, so stage it beside better-sqlite3 (same version as the SDK).
 const sdkDir = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('@anthropic-ai/claude-agent-sdk'), '..') // bare id: the SDK's exports hide ./package.json; sdk.mjs sits at the package root
 const sdkVersion = JSON.parse(readFileSync(resolve(sdkDir, 'package.json'), 'utf8')).version
-run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-darwin-arm64@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
-for (const f of readdirSync(`${stage}/server/node_modules/better-sqlite3/prebuilds`)) if (f !== 'darwin-arm64.node') rmSync(`${stage}/server/node_modules/better-sqlite3/prebuilds/${f}`)
+run('npm', ['install', `better-sqlite3@${bsqlVersion}`, `node-pty@${ptyVersion}`, `@anthropic-ai/claude-agent-sdk-${target}@${sdkVersion}`, '--no-save', '--no-audit', '--no-fund', '--ignore-scripts'], { cwd: `${stage}/server` })
+for (const f of readdirSync(`${stage}/server/node_modules/better-sqlite3/prebuilds`)) if (f !== `${target}.node`) rmSync(`${stage}/server/node_modules/better-sqlite3/prebuilds/${f}`)
 // node-pty is N-API (one prebuilt pty.node serves Node and Electron), so --ignore-scripts is enough. Keep the darwin prebuilds only and make spawn-helper executable (npm drops the bit).
-for (const d of ['win32-x64', 'win32-arm64', 'darwin-x64']) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
+for (const d of readdirSync(`${stage}/server/node_modules/node-pty/prebuilds`)) if (d !== target) rmSync(`${stage}/server/node_modules/node-pty/prebuilds/${d}`, { recursive: true, force: true })
 rmSync(`${stage}/server/node_modules/node-pty/third_party`, { recursive: true, force: true })
-chmodSync(`${stage}/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`, 0o755)
+if (mac) chmodSync(`${stage}/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper`, 0o755)
+else {
+  // node-pty ships no Linux prebuild: take the pty.node that `pnpm install` compiled in the workspace (N-API, so the Node build loads in Electron).
+  const built = resolve(createRequire(resolve(root, 'packages/server/package.json')).resolve('node-pty/package.json'), '../build/Release/pty.node')
+  if (!existsSync(built)) throw new Error(`node-pty is not compiled (${built} missing). Run: pnpm --filter @boathouse/server rebuild node-pty`)
+  cpSync(built, `${stage}/server/node_modules/node-pty/build/Release/pty.node`, { recursive: true })
+}
 rmSync(`${stage}/server/node_modules/better-sqlite3/deps`, { recursive: true, force: true }) // sqlite sources: not needed at runtime
 rmSync(`${stage}/server/node_modules/better-sqlite3/src`, { recursive: true, force: true })
 
@@ -47,7 +57,7 @@ cpSync(resolve(root, 'packages/server/docker/box-display'), `${stage}/docker/box
 mkdirSync(`${stage}/bin`, { recursive: true }) // hook: compiled helpers (Swift) are copied here before electron-builder runs
 
 run('pnpm', ['--filter', '@boathouse/desktop', 'build'])
-run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
+if (mac) run('node', ['scripts/local-bins.mjs', '--out', `${stage}/bin`]) // macOS arm64 only (Linux ships without the local speech and model binaries): whisper-cli, whisper-server, llama-server + dylibs (cached outside .stage)
 for (const bin of ['boathouse-sck', 'boathouse-render', 'Boathouse Computer Use.app']) { // built by the desktop build; signed with the app via Resources/bin
   const src = resolve(root, 'packages/desktop/resources/native', bin)
   if (existsSync(src)) cpSync(src, `${stage}/bin/${bin}`, { recursive: true })
@@ -64,7 +74,7 @@ mkdirSync(`${stage}/canvas-kit`, { recursive: true })
 cpSync(resolve(root, 'packages/desktop/out/canvas-kit/runtime.js'), `${stage}/canvas-kit/runtime.js`) // read by the server for sandboxed canvas thumbnails
 const env = { ...process.env }
 const LOCAL_IDENTITY = 'Grain Local Signing' // self-signed, login keychain; gives the Computer Use helper a real signature
-if (!env.CSC_LINK && !env.CSC_NAME) {
+if (mac && !env.CSC_LINK && !env.CSC_NAME) {
   let ids = ''
   try { ids = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' }) } catch { /* treat as not found */ }
   if (ids.includes(`"${LOCAL_IDENTITY}"`)) { env.CSC_NAME = LOCAL_IDENTITY; env.BOATHOUSE_LOCAL_SIGN = '1'; console.log(`signing with local identity "${LOCAL_IDENTITY}"`) }
@@ -73,17 +83,20 @@ if (!env.CSC_LINK && !env.CSC_NAME) {
     console.warn(`WARNING: no CSC_LINK/CSC_NAME and no "${LOCAL_IDENTITY}" identity: the app will be ad-hoc signed and the Boathouse Computer Use helper will refuse native Mac control (why: unsigned). Set CSC_NAME to a local code-signing identity to fix it.`)
   }
 }
-run('pnpm', ['exec', 'electron-builder', '--mac', '--arm64', '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
+run('pnpm', ['exec', 'electron-builder', ...(mac ? ['--mac', '--arm64'] : ['--linux', `--${process.arch}`]), '--publish', 'never', '--config', 'electron-builder.config.mjs'], { cwd: resolve(root, 'packages/desktop'), env })
 
 // Post-build checks on the produced app: the SDK's native claude binary shipped (extraResources, outside app.asar), fuses as intended and (when signing) every Mach-O under Resources signed.
-const app = resolve(root, 'packages/desktop/release/mac-arm64/Tabs.app')
-accessSync(`${app}/Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
+const linuxDir = resolve(root, 'packages/desktop/release', process.arch === 'x64' ? 'linux-unpacked' : `linux-${process.arch}-unpacked`)
+const app = mac ? resolve(root, 'packages/desktop/release/mac-arm64/Tabs.app') : linuxDir
+const res = mac ? `${app}/Contents/Resources` : `${app}/resources`
+if (!mac) accessSync(`${res}/server/node_modules/node-pty/build/Release/pty.node`)
+accessSync(`${res}/server/node_modules/@anthropic-ai/claude-agent-sdk-${target}/claude`, constants.X_OK) // throws ENOENT/EACCES if the bundled claude binary is missing or not executable
 const junk = findJunk(app)
 if (junk.length) throw new Error(`bundle contains files that break the codesign seal:\n${junk.join('\n')}`)
-const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', app], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
-for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', 'EnableEmbeddedAsarIntegrityValidation is Enabled', 'OnlyLoadAppFromAsar is Enabled'])
+const fuses = execFileSync('pnpm', ['exec', 'electron-fuses', 'read', '--app', mac ? app : `${app}/tabs`], { cwd: resolve(root, 'packages/desktop'), encoding: 'utf8' })
+for (const want of ['RunAsNode is Disabled', 'EnableNodeOptionsEnvironmentVariable is Disabled', 'EnableNodeCliInspectArguments is Disabled', ...(mac ? ['EnableEmbeddedAsarIntegrityValidation is Enabled'] : []), 'OnlyLoadAppFromAsar is Enabled']) // Electron validates asar integrity on macOS and Windows only
   if (!fuses.includes(want)) throw new Error(`fuse check failed: expected "${want}"\n${fuses}`)
-if (env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
+if (mac && env.CSC_IDENTITY_AUTO_DISCOVERY !== 'false') {
   const machos = execFileSync('find', [`${app}/Contents/Resources`, '-type', 'f', '(', '-name', '*.node', '-o', '-name', '*.dylib', '-o', '-perm', '+111', ')'], { encoding: 'utf8' }).split('\n').filter(Boolean)
   for (const f of machos) if (/Mach-O/.test(execFileSync('file', [f], { encoding: 'utf8' }))) run('codesign', ['--verify', '--strict', f])
   run('codesign', ['--verify', '--deep', '--strict', app])
