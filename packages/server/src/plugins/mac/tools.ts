@@ -329,9 +329,10 @@ export const startCmd = (name: unknown, command: string, cwd?: string, log?: str
   const n = sessionTarget(name)
   const base = `${TMUX_CHECK}tmux new-session -d -s ${q(n)} -x 200 -y 50${cwd ? ` -c ${q(cwd)}` : ''} ${q(command)}`
   if (!log) return base
-  const t = q(`=${n}`)
+  const t = q(`=${n}`), p = q(`=${n}:`)
   // pipe-pane writes the log; the pane pid is how we watch the process. Not a screen scrape.
-  return `${base} && tmux pipe-pane -t ${t} -o ${q(`cat >> ${log}`)} && tmux display-message -p -t ${t} '#{pane_pid}'`
+  // Pane targets need the trailing colon on tmux 3.x; on failure kill only the session we just made.
+  return `${base} && { tmux pipe-pane -t ${p} -o ${q(`cat >> ${log}`)} && tmux display-message -p -t ${p} '#{pane_pid}' || { tmux kill-session -t ${t}; exit 1; }; }`
 }
 export function sendCmd(name: unknown, input: string, key: string | undefined, enter: boolean): string {
   const n = sessionTarget(name)
