@@ -54,7 +54,8 @@ test('phone pairing copy does not assume Tailscale or a terminal', () => {
 
 test('parsePairLink', () => {
   assert.deepEqual(parsePairLink(pairLink('https://h.ts.net', '123456')), { url: 'https://h.ts.net', code: '123456' })
-  for (const bad of ['boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
+  assert.deepEqual(parsePairLink(pairLink('https://h.ts.net', '12345678')), { url: 'https://h.ts.net', code: '12345678' }) // owner codes
+  for (const bad of ['boathouse://pair?url=https://h&code=1234567', 'boathouse://pair?url=https://h&code=123456789', 'boathouse://pair?url=https://h&code=1234567a', 'boathouse://inbox', 'grokbot-clone://pair?url=https://h&code=123456', 'boathouse://pair?url=https://h&code=12345', 'boathouse://pair?url=ftp://h&code=123456', 'boathouse://pair?url=https://h'])
     assert.equal(parsePairLink(bad), undefined, bad)
 })
 
