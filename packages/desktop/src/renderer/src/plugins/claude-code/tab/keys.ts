@@ -2,7 +2,7 @@ import { isTypingTarget, type KeyLike } from '../../../lib/keynav'
 
 /**
  * Keys of the coding session tab. "Mod" is ⌘ on the Mac and Ctrl elsewhere. Every chord has Shift or Alt on top of Mod, or is a bare `/`, so none of them is a key the app already
- * uses (⌘T ⌘N ⌘W ⌘I ⌘L ⌘K ⌘D ⌘F ⌘. ⌘\ ⌘⇧1-3 ⌘⇧B ⌘⇧T ⌘⇧I ⌘⇧C ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧[ ⌘⇧] ⌘⇧\ ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧D ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
+ * uses (⌘T ⌘N ⌘W ⌘U ⌘I ⌘O ⌘L ⌘K ⌘D ⌘F ⌘. ⌘\ ⌘⇧1-3 ⌘⇧B ⌘⇧T ⌘⇧I ⌘⇧C ⌘⇧E ⌘⇧N ⌘⇧M ⌘⇧P ⌘⇧[ ⌘⇧] ⌘⇧\ ⌘⌥↑ ⌘⌥↓ ⌘⌥⇧D ⌘⌥⇧. Ctrl+Tab). Approving is not here: it is ⌘↵ on the focused card itself.
  */
 export type CodeKey = 'composer' | 'ask' | 'stop' | 'next' | 'prev' | 'diff' | 'terminal' | 'files' | 'dock'
 

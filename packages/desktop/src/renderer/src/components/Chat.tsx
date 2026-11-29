@@ -45,7 +45,6 @@ import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
-import { appKey, inEditor } from '../lib/inEditor'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
 import { ChatMenu } from './ChatMenu'
@@ -82,7 +81,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   entriesRef.current = entries
   const stage = useStage()
   const detailsOpen = stage.shown
-  const toggleDetails = toggleStage // ⌘I and its button show or hide the Stage (the ⌘I right panel)
+  const toggleDetails = toggleStage // the button shows or hides the Stage (keys: Stage.tsx)
 
   // Only the current session plus any the user revealed; replayed/updated entries of other sessions are ignored.
   useEffect(() => setLive([]), [agentId, sessionId])
@@ -91,15 +90,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Scroll anchor for prepends: keep the same content under the viewport.
   const anchor = useRef<{ h: number; top: number } | null>(null)
   const keepScroll = () => { const el = scroller.current; if (el) anchor.current = { h: el.scrollHeight, top: el.scrollTop } }
-  // ⌘I / Ctrl+I toggles the details pane.
-  useEffect(() => {
-    const mac = /Mac/.test(navigator.platform)
-    const onKey = (e: KeyboardEvent) => {
-      if (appKey(e, mac) === 'i') { e.preventDefault(); toggleDetails() }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [toggleDetails])
   const [loadGen, setLoadGen] = useState(0)
   const [tail, setTail] = useState(true)
   // Start fresh: a new topic in the same chat (a divider; the Bot's context begins after it). A crew room has no such thing.
