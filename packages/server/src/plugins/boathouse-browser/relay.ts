@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { BOT_SAFE_ID, NAVIGATING_METHODS, RELAY_METHODS, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
@@ -146,7 +147,7 @@ export function relayUpgrades(ctx: Ctx) {
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
         relayOf(ctx).attach(ws)
         let alive = true
@@ -154,7 +155,7 @@ export function relayUpgrades(ctx: Ctx) {
         const t = setInterval(() => { if (!alive) return ws.terminate(); alive = false; try { ws.ping() } catch { /* closing */ } }, relayOpts.pingMs)
         t.unref()
         ws.once('close', () => { clearInterval(t); unsub?.() })
-      })
+      }))
     },
   }]
 }

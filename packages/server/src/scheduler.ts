@@ -3,6 +3,7 @@ import { Cron } from 'croner'
 import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
+import { outsideActor } from './actor.js'
 import { Coll } from './db.js'
 import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
@@ -176,6 +177,9 @@ export class Scheduler {
 
   /** Arm the trigger (unless paused or done) and record nextRunAt. */
   private arm(r: Stored): void {
+    outsideActor(() => this.armJob(r)) // the timers outlive the request that armed them: later firings are not that request's device
+  }
+  private armJob(r: Stored): void {
     r.nextRunAt = null
     this.ctx.triggers.disarm(r.id)
     if (r.state !== 'active') return

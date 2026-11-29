@@ -4,6 +4,7 @@ import type { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
@@ -77,7 +78,7 @@ export function termUpgrades(ctx: Ctx) {
       const e = termEntry(ctx, decodeURIComponent(m[1]!))
       if (!e) return refuse(404, 'Not Found')
       const drive = principal.kind === 'owner' // E22: a phone token watches, it does not type
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         if (!termReady(ctx, e.id) && e.seed) termSeed(ctx, e.id, e.seed())
         const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
         let pending = ''
@@ -103,7 +104,7 @@ export function termUpgrades(ctx: Ctx) {
         const close = () => { untrack(); off(); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', close)
         ws.on('error', close)
-      })
+      }))
     },
   }]
 }
