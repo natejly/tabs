@@ -117,9 +117,9 @@ const label = (i: Record<string, unknown>): string => {
 
 const enabled = (ctx: ToolCtx['ctx']) => ctx.settings.pluginSetting('computer', 'agentDesktop') === true
 
-/** The pinned package's binaries for this machine, only for the daemon's dev direct mode (no helper bundle built). A packaged server has no node_modules agent-desktop: undefined. Throws on a version drift or a non-Mac server. */
+/** The pinned package's binaries for this machine, only for the daemon's dev direct mode (no helper bundle built). A packaged server, or a non-Mac server (the target Mac's own daemon carries its helper), has none: undefined. Throws on a version drift. */
 export function binaries(): { bin: string; helper: string } | undefined {
-  if (process.platform !== 'darwin') throw new Error('Native Mac control only runs on a Mac.')
+  if (process.platform !== 'darwin') return undefined
   let pkg: string
   try { pkg = createRequire(import.meta.url).resolve('agent-desktop/package.json') } catch { return undefined }
   const { version } = JSON.parse(fs.readFileSync(pkg, 'utf8')) as { version: string }
@@ -162,7 +162,7 @@ export const desktopTool: ToolDef = {
   outboundIf: sensitive,
   irreversible: sensitive,
   destructive: (i) => !!i._sensitive,
-  when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('mac') && process.platform === 'darwin',
+  when: (ctx, agent) => enabled(ctx) && ctx.plugins.idsFor(agent).includes('mac') && ctx.bridge.machines.list().some((m) => (m.platform ?? 'darwin') === 'darwin'), // any paired Mac, online or not; the server's own platform does not matter
   whenNot: 'Native Mac control is off (' + SETTINGS_PATHS.engines + ') or the Mac plugin is not on for this Bot',
   summary: label,
   detail: label,
@@ -171,7 +171,8 @@ export const desktopTool: ToolDef = {
     if (!enabled(c.ctx)) throw new Error(GONE)
     const box = c.ctx.bridge.resolveBox(c.t.agent, c.ctx.settings.get())
     if (!box) throw new Error("The owner's Mac is offline right now.")
-    if (box.machine.home !== true || box.fallbackFrom) throw new Error("Native Mac control works only on the home Mac, and it is not the one your tools are set to.")
+    if (box.fallbackFrom || (box.machine.platform ?? 'darwin') !== 'darwin') throw new Error('Native Mac control works only on a Mac, and it is not the one your tools are set to.')
+    if (!c.ctx.bridge.canReceiveSecrets(box.machine)) throw new Error(`Native Mac control is not allowed on ${box.machine.label}. Turn on "Can use saved secrets" for it in Settings › Devices.`) // screen contents are as sensitive as a secret
     const { _sensitive: _s, _element: _e, _ad: _a, device: _d, deviceId: _id, ...rest } = input // never trust model-supplied truth
     // Resolve the ref once: the card, the classification and the click all use this one element, even if a snapshot renumbers things before the owner answers.
     let _ad: string | undefined
