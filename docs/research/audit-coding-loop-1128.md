@@ -6,7 +6,7 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 
 "Run" means a test or probe reproduced it. "Read" means traced in code only.
 
-## Fixed in `fix/coding-audit`
+## Fixed in `fix/coding-audit` and `fix/audit-loop-models`
 
 | Area | What was wrong | Proof |
 |---|---|---|
@@ -41,16 +41,15 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Codex | A steer set `l.steered` but Codex was sent `turn/steer`, which folds the words into the turn and never aborts it: the turn ran to its end, then the runner waited its 12 s steer grace and labelled the finished turn steered. A `now` message now sends `turn/interrupt`, then starts the words as the next turn (falls back to folding in if the interrupt is not confirmed in 5 s). Fixed in `fix/audit-codex`. | run |
 | Delegation | The session's MCP host had no gate of its own: the bearer sits in the CLI's environment and its Bash tool sees it (probe, CLI 2.1.327), so a shell could call `delegate_task`, `task_send` or `task_cancel` with no card. The host now asks the session's own gate for every write (mode, Skip, taint, floors, Stop all), one card; `prompts.ask` hands the call to it. The bearer is still in the environment. | run |
 | Allow card | The Allow-folder card started the session as a clean `source: 'user'` one and any device token could press it. Now owner-only (the real owner or an owner-grant device), and the session carries the source and taint of the request that raised the card (an old card without them starts as `agent`, tainted). | run |
+| Loop | The per-turn fast model (`turnRoute` `turnModel`) was kept per Bot: a second chat of the same Bot ran on it, and a second chat ending cleared it (the fast turn's tool call then ran instead of being handed to the Bot's model). Now keyed by Bot and chat. | run |
+| Providers | A slow response-header wait on an OpenAI-compatible model (local server, ChatGPT plan) was cut at 30 s with a plain Error that was not retried and never reached the fallback model. Model turns now wait up to the first-token cap (180 s, `BOATHOUSE_TTFT_MS`), and a timeout is a `TtftTimeout`: one retry, then the fallback. | run |
+| Auto | Unattended runs (routine, Bot-to-Bot, task) got no Auto check on "Bot decides" calls (`autoVet` required `source === 'user'`). Now every source is vetted: allow runs, deny refuses, unsure skips that one step (no card, the Bot is told, audit reason `auto-unsure-unattended`). Skip permissions still waive first. | run |
+| Auto | The Auto check saw the audit view of a browser `type` (`textChars: N`). A tool can now set `autoSeesInput` so Auto gets its real input through `redactValue`; the browser tool does. Audit and cards still record only the length. | run |
 
 ## Open, by severity
 
 ### Medium
 
-- **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
-- **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
-- **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
-- **Anthropic feature latches are per process, not per model**; one model's 400 turns a feature off for all. Read.
-- **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
 
 ### Low
 
@@ -68,6 +67,10 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - The crash marker `inflight:<agent>` is shared by every thread of a Bot.
 - Per-process growth: `chatTaint`, `planned`, `snapshots` are never cleared for ephemeral sessions.
 - Stop during triage starting a new turn (loop finding 3) did not reproduce on `95b0bca88`.
+
+### Looked at, not changed
+
+- **Anthropic feature latches are per process, not per model.** Dead in production: `createClaude` (`claude.ts`, with its `fallbackOn`/`compactOn`/`contextEditOn`/`searchOn`/`strictOn` latches) is called only from tests and evals (`claude.errors.test.ts`, `claude.stream-failure.test.ts`, `claude.thinking.test.ts`, `eval/qcheck.eval.test.ts`, `eval/automode.eval.ts`); `main.ts` builds the router from the Claude plan CLI, the ChatGPT plan and local models. Left alone: removing the dead Anthropic client is a separate decision.
 
 ### Architecture rule
 
