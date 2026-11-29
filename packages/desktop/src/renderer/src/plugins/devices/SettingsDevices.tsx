@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { deviceKindLabel, pairGate, pairLink, portOf } from './devices'
+import { deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -41,6 +41,7 @@ export function DevicesPage() {
                   </span>
                 )}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
+                {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? 'Acts as you: can change settings, secrets and skills' : 'Chat and reading; settings, secrets and installs stay on the home computer'}>{grantLabel(d.grant)}</span>}
                 {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
                 {devMode && d.canRunAgents && d.online && !isBox && (
                   <Button onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))} size="sm">Set as agent box</Button>
@@ -150,16 +151,16 @@ export function PairWithHome() {
     setBusy(true); setMsg(null)
     try {
       const r = await window.desktop.pairWithHome!({ url: url.trim(), code: code.trim() })
-      setMsg(r.ok ? { kind: 'ok', text: `Paired. Restart Tabs to switch to ${url.trim()}.` } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
+      setMsg(r.ok ? { kind: 'ok', text: pairedText(hostOf(url.trim()), r.grant, r.secrets) } : { kind: 'error', text: errText(r.error ?? 'Pairing failed') })
     } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
   }
   return (
     <Sec title="Connect to another Tabs" setting="devices.pair-home">
       <p className="hint">Use a Tabs that runs on another computer.</p>
       <Field label="Its address">{(id) => <input id={id} value={url} placeholder="https://my-server.example.com" onChange={(e) => setUrl(e.target.value)} />}</Field>
-      <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={6} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
+      <Field label="Pairing code">{(id) => <input id={id} value={code} inputMode="numeric" maxLength={8} placeholder="123456" onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} />}</Field>
       <div className="row gap">
-        <Button disabled={busy || !url.trim() || code.length !== 6} loading={busy} onClick={go}>Pair</Button>
+        <Button disabled={busy || !url.trim() || code.length !== 6 && code.length !== 8} loading={busy} onClick={go}>Pair</Button>
       </div>
       {msg && (msg.kind === 'ok' ? <span className="hint" role="status">{msg.text}</span> : <div className="error-text" role="alert">{msg.text}</div>)}
     </Sec>

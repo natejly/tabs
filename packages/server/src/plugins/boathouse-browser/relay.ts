@@ -3,6 +3,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { BOT_SAFE_ID, NAVIGATING_METHODS, RELAY_METHODS, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
@@ -46,16 +47,16 @@ export class Relay {
     clearTimeout(this.grace)
     this.ctx.audit.log('browser_relay', undefined, { event: 'connect' })
     for (const w of this.waiters.splice(0)) w()
-    ws.on('message', (raw) => this.onMessage(String(raw)))
+    ws.on('message', bindActor((raw) => this.onMessage(String(raw))))
     ws.on('error', () => {})
-    ws.once('close', () => {
-        if (this.ws !== ws) return
+    ws.once('close', bindActor(() => {
+      if (this.ws !== ws) return
       this.ws = undefined
       this.ctx.audit.log('browser_relay', undefined, { event: 'disconnect' })
       this.failPending()
       this.grace = setTimeout(() => { for (const id of [...this.live]) this.ended(id) }, relayOpts.graceMs)
       this.grace.unref()
-    })
+    }))
   }
 
   private failPending(): void {
@@ -146,15 +147,15 @@ export function relayUpgrades(ctx: Ctx) {
       const origin = req.headers.origin
       if (origin && !ALLOWED_ORIGINS.has(origin)) return refuse(403, 'Forbidden')
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
+        const unsub = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         relayOf(ctx).attach(ws)
         let alive = true
         ws.on('pong', () => { alive = true })
         const t = setInterval(() => { if (!alive) return ws.terminate(); alive = false; try { ws.ping() } catch { /* closing */ } }, relayOpts.pingMs)
         t.unref()
-        ws.once('close', () => { clearInterval(t); unsub?.() })
-      })
+        ws.once('close', bindActor(() => { clearInterval(t); unsub?.() }))
+      }))
     },
   }]
 }
