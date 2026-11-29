@@ -37,6 +37,15 @@ h('a finished Bot-started session wakes no Bot turn (the home chat has the resul
   assert.equal(ctx.suggestions.pendingNotices(agentId).length, 1)
 })
 
+h('only Bots that take part are woken: not one the owner removed, and not a home Bot that never joined', async ({ ctx, sent, mk }) => {
+  const gone = mk({ error: 'boom', result: RESULT, bots: [] }) // the owner removed its only Bot: it can no longer see the session, so it is told nothing about it
+  deliver(ctx, gone, 'failed: boom')
+  const other = ctx.agents.create({ name: 'Other' }).id
+  const forked = mk({ error: 'boom', result: RESULT, bots: [other] }) // a joined Bot's fork is hosted by the home Bot, which does not take part
+  deliver(ctx, forked, 'failed: boom')
+  assert.deepEqual(sent.map((w) => w.agentId), [other])
+})
+
 h('a failure wakes once with the summary, branch and the reason, and the worker\'s words taint the turn', async ({ ctx, agentId, sent, mk }) => {
   const s = mk({ error: 'boom', result: RESULT })
   deliver(ctx, s, 'failed: boom'); deliver(ctx, s, 'failed: boom')

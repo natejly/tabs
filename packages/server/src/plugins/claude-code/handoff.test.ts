@@ -16,7 +16,8 @@ import { createProfile, removeProfile } from './profiles.js'
 import { switchPhrase, readIntent } from './intent.js'
 import { mem } from './memory.js'
 import { registerEngine } from './engines.js'
-import { create, liveRec, recoverQuick, stop, steer } from './runner.js'
+import { create, liveRec, recoverQuick, save, stop, steer } from './runner.js'
+import { canOrchestrate } from './delegate.js'
 import { codeTools } from './tools.js'
 import { addEvent, DEFAULT_CONFIG, events, saveConfig, sessions, type Rec } from './store.js'
 
@@ -193,6 +194,17 @@ h('checkpoints and the base carry over; turn numbering continues in the new sess
   const after = turnsOf(await refs(cwd, n.id)).filter((t) => t.pre && t.end).map((t) => t.turn)
   assert.deepEqual(after.slice(0, before.length), before)
   assert.equal(n.ship?.base, x.src.ship?.base)
+})
+
+h('continue and fork are never broader than the session they came from: the picked mode stays (Skip becomes Act), a helper stays a helper', async (x) => {
+  const set = (over: Partial<Rec>): void => { const r = liveRec(x.ctx, x.src.id) ?? sessions(x.ctx).get(x.src.id)!; Object.assign(r, over); save(x.ctx, r, true) }
+  set({ startMode: 'ask', delegatedBy: 'parent-1' })
+  const f = await fork(x.ctx, x.src.id, { engine: 'codex' }, BY)
+  assert.equal(f.startMode, 'ask'); assert.equal(f.delegatedBy, 'parent-1')
+  assert.equal(canOrchestrate(f), false, 'a fork of a helper gets no helpers of its own')
+  set({ startMode: 'skip' })
+  const n = await continueOn(x.ctx, x.src.id, { engine: 'codex' }, BY)
+  assert.equal(n.startMode, 'act', 'Skip is never carried'); assert.equal(n.delegatedBy, 'parent-1')
 })
 
 h('fork: new worktree and branch from the current HEAD, the original keeps running; from a turn it holds that turn\'s files', async (x) => {
