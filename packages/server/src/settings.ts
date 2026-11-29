@@ -391,9 +391,9 @@ export class SettingsStore {
     return out
   }
 
-  /** The Bot's override, else the global model ('' = use default). */
-  modelFor(agent: Agent): string {
-    const turn = this.turnModels.get(agent.id)?.model
+  /** The Bot's override, else the global model ('' = use default). `sid` is the chat of a turn: only that turn sees its own fast model. */
+  modelFor(agent: Agent, sid?: string): string {
+    const turn = sid ? this.turnModels.get(`${agent.id}|${sid}`)?.model : undefined
     if (turn && knownModelProvider(turn)) return normModel(turn)
     const own = agent.model ? normModel(agent.model) : ''
     return own && knownModelProvider(own) ? own : this.globalModel()
@@ -418,11 +418,11 @@ export class SettingsStore {
     return p === 'local' ? m : this.lowFallback?.(p) ?? tierModel(p, 'low', m)
   }
 
-  /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues). null clears it. */
+  /** Transient: the model a single spoken turn runs on (same provider as the Bot, so its session continues), per Bot and chat so a concurrent chat neither inherits nor clears it. null clears it. */
   private turnModels = new Map<string, { model: string; by: string }>()
-  setTurnModel(agentId: string, model: string | null, by = 'turn'): void { if (model) this.turnModels.set(agentId, { model, by }); else this.turnModels.delete(agentId) }
+  setTurnModel(agentId: string, sid: string, model: string | null, by = 'turn'): void { if (model) this.turnModels.set(`${agentId}|${sid}`, { model, by }); else this.turnModels.delete(`${agentId}|${sid}`) }
   /** Clears a turn model; returns the plugin id that set it (the turn is on the fast model and is being handed to the Bot's own), else undefined. */
-  dropTurnModel(agentId: string): string | undefined { const by = this.turnModels.get(agentId)?.by; this.turnModels.delete(agentId); return by }
+  dropTurnModel(agentId: string, sid: string): string | undefined { const k = `${agentId}|${sid}`; const by = this.turnModels.get(k)?.by; this.turnModels.delete(k); return by }
 
   /** What a turn uses: the global settings with the Bot's overrides on top. */
   contextFor(agent?: Agent): ResolvedContext {
