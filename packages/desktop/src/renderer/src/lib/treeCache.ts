@@ -1,4 +1,5 @@
 import type { FileTree } from '@boathouse/protocol'
+import { scoped } from './workspace'
 
 /** Recent file trees (a Bot's or crew's), same stale-while-revalidate idea as chatCache: show this at once, refetch behind it. */
 const MAX_TREES = 12
@@ -9,7 +10,7 @@ let mem = new Map<string, FileTree>()
 let hydrated = false
 let timer: ReturnType<typeof setTimeout> | undefined
 
-export const treeKey = (ownerId: string, ownerKind?: 'crew') => `${ownerKind ?? 'bot'}:${ownerId}`
+export const treeKey = (ownerId: string, ownerKind?: 'crew') => scoped(`${ownerKind ?? 'bot'}:${ownerId}`)
 
 function hydrate() {
   if (hydrated) return

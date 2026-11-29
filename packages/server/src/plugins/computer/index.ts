@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
-import { denyNonOwner, isLoopback } from '../../auth.js'
+import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -13,6 +13,7 @@ import { closeViewers, displayRoutes, displayUpgrades } from './display.js'
 import { appleBackend, cliOnPath, containerInstalled, dockerBackend, wrapBackend, type ComputerBackend } from './backend.js'
 import { boxName, containerCli, createDockerBox, dockerCli } from './docker.js'
 import { createDockerDisplay } from './docker-display.js'
+import { effectiveSandbox } from './runtime.js'
 import { sandboxFor } from './sandbox.js'
 import { buildImageSoon, computerWanted, runSetup, setupRoutes, underTest } from './setup.js'
 import { computerTool } from './tool.js'
@@ -42,6 +43,10 @@ const sandboxOf = (backend: ComputerBackend) => (ctx: Ctx) => {
   return clearedOnReset(ctx, Object.assign(box, { display, pipe: display.openPipe }))
 }
 
+// One Docker box manager per ctx: a saved `apple-container` choice off macOS resolves to this same instance (see the provision below), so two managers never fight over one daemon.
+const dockerBox = (() => { const m = new WeakMap<Ctx, ReturnType<ReturnType<typeof sandboxOf>>>(); return (ctx: Ctx) => m.get(ctx) ?? (m.set(ctx, sandboxOf(dockerBackend)(ctx)), m.get(ctx)!) })()
+const onMac = () => process.platform === 'darwin'
+
 /** Is the docker CLI on PATH? Status is read on every render and turn; `cliOnPath` caches the answer for 30 s. */
 export const dockerInstalled = (): boolean => cliOnPath('docker')
 
@@ -63,7 +68,8 @@ const computer: PluginManifest = {
   version: '1.1.0',
   description: "The Bot's own Linux computer: shell, files, a screen you can watch, and delivering what it makes",
   tools: [...base, ...jobTools.map(guarded), guarded(computerTool), handoffTool, desktopTool],
-  // Computer use is Claude-shaped (its schema mirrors Anthropic's), and the Claude plan is Claude: it keeps the full set. Other models keep the shell tools, handoff and desktop.
+  // Computer use is Claude-shaped (its schema mirrors Anthropic's); other models keep the shell tools, handoff and desktop (model-agnostic; the Claude plan is every Bot's default since the API-key route was cut).
+  // `computer` is an ordinary function tool (its own schema, screenshots as image tool results), not Anthropic's native tool type: any Claude route can drive it. `claude-cli` is the Claude plan.
   forProvider: (provider) => (provider === 'anthropic' || provider === 'claude-cli' ? {} : { tools: [...base.map(shellWithoutComputer), ...jobTools.map(guarded), handoffTool, desktopTool] }),
   hot: ['box_shell', 'box_read_file', 'box_view_image', 'box_write_file', 'box_edit_file', 'box_list_directory', 'deliver'],
   outbound: ['agent_desktop'],
@@ -76,13 +82,14 @@ const computer: PluginManifest = {
   collections: ['computer_boxes'],
   consumes: ['sandbox'],
   provides: [
-    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: sandboxOf(dockerBackend),
+    { slot: 'sandbox', id: 'docker', label: 'Docker (local)', description: 'A Linux container on this computer', impl: dockerBox,
       status: () => (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) },
-    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: sandboxOf(appleBackend),
-      status: () => (containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
+    { slot: 'sandbox', id: 'apple-container', label: 'Apple containers', description: 'One lightweight Linux VM per Bot, via Apple\'s container CLI', impl: (ctx) => (onMac() ? sandboxOf(appleBackend)(ctx) : dockerBox(ctx)),
+      // Off macOS the CLI cannot exist; a setting copied over from a Mac runs on Docker instead of failing.
+      status: () => (!onMac() ? (dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: SETUP }) : containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }) },
     { slot: 'browser', id: 'box', label: "Chromium in the Bot's computer", impl: (ctx) => createBoxBrowser((id) => sandboxFor(ctx, id)),
       status: (ctx) => {
-        const apple = ctx.slots.chosen('sandbox') === 'apple-container'
+        const apple = effectiveSandbox(ctx.slots.chosen('sandbox')) === 'apple-container'
         if (apple) return containerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: APPLE_MISSING }
         return dockerInstalled() ? { state: 'ready' } : { state: 'needs_connection', hint: `The browser runs in the Bot's computer. ${SETUP}` }
       } },
@@ -123,17 +130,18 @@ const computer: PluginManifest = {
     boxRoutes(app, ctx)
     // Paired computers (the bridge): list them, and mint daemon credentials.
     app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
-    /** A paired computer mints only its own daemon credential; the owner may mint any. */
+    /** Only the real owner token may name any machine; a paired computer (limited or owner-grant) mints only its own daemon credential. */
     app.post('/api/uc/credential', async (c) => {
       const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
       const who = c.get('principal' as never) as Principal
-      if (who.kind !== 'owner' && (who.platform === 'ios' || b.machineId !== who.deviceId)) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
-      // Home status is a property of the stored credential: only the owner minting on the Mac itself (direct loopback) makes one, never the connection a daemon later says hello from.
-      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, who.kind === 'owner' && isLoopback(c)) } satisfies CredentialResponse)
+      const own = who.kind === 'device' ? who.deviceId : who.via
+      if (own !== undefined && (b.machineId !== own || (who.kind === 'device' && who.platform === 'ios'))) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      // Home status is a property of the stored credential: only the owner token used directly over loopback makes one, never a paired device and never the connection a daemon later says hello from.
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, ownerDirect(c)) } satisfies CredentialResponse)
     })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)
-      const provider = ctx.slots.chosen('sandbox', agent)
+      const provider = effectiveSandbox(ctx.slots.chosen('sandbox', agent))
       if (act) {
         if (agent?.kind !== 'bot') throw new HttpError(404, 'No such Bot')
         const box = ctx.slots.get('sandbox', { agent })

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
@@ -19,6 +20,7 @@ export interface ExecutorOpts {
   getSettings: () => DaemonSettings // called per request
   send: (f: ResponseFrame) => void
   shell?: string
+  hasZsh?: () => boolean // injectable for tests
   audit?: AuditFn
   deny?: DenyCtx // injectable home/data root for tests
   imsg?: Imsg // injectable for tests
@@ -82,7 +84,10 @@ export function createExecutor(o: ExecutorOpts) {
     const id = f.requestId
     const fileError = (message: string) => send({ type: 'file_error', requestId: id, message })
     if (f.type === 'exec') {
-      if (f.shell && f.shell !== 'zsh') return refuse(id, `This computer has no ${f.shell}`) // ponytail: the daemon only runs zsh today
+      // The shell a frame names is the shell that runs: sh anywhere, zsh only where it exists, anything else refused by name. No name: this machine's own shell.
+      if (f.shell === 'zsh' && !(o.hasZsh ?? (() => existsSync('/bin/zsh')))()) return refuse(id, 'This computer has no zsh')
+      if (f.shell && f.shell !== 'zsh' && f.shell !== 'sh') return refuse(id, `This computer has no ${f.shell}`)
+      const shell = o.shell ?? (f.shell === 'sh' ? '/bin/sh' : f.shell === 'zsh' ? '/bin/zsh' : undefined)
       if (deniedCommand(f.command, o.deny)) return refuse(id, DENIED_COMMAND)
       let cwd = settings.localRoot
       let note = ''
@@ -93,7 +98,7 @@ export function createExecutor(o: ExecutorOpts) {
       }
       const t = Number.isFinite(f.timeoutSec) && f.timeoutSec > 0 ? Math.min(f.timeoutSec, MAX_TIMEOUT_SEC) : DEFAULT_TIMEOUT_SEC
       const sh = startShell({
-        command: f.command, cwd, timeoutSec: t, shell: o.shell,
+        command: f.command, cwd, timeoutSec: t, shell,
         onStarted: () => {
           send({ type: 'control', requestId: id, event: 'started' })
           if (note) send({ type: 'client', requestId: id, stream: 'stderr', chunk: note })
