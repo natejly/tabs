@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { describeModel, isChatModel } from '../../providers/models.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
-import { setPlanModels } from '../../providers/keys.js'
+import { forgetModels, setPlanModels } from '../../providers/keys.js'
 import type { PlanSource } from './pay.js'
 
 export { CHATGPT_USAGE_URL }
@@ -58,7 +58,7 @@ export function clientFor(ctx: Ctx): ChatGPTClient {
   return c
 }
 
-export function forgetPlan(ctx: Ctx): void { listed.delete(ctx.cfg.dataRoot) }
+export function forgetPlan(ctx: Ctx): void { listed.delete(ctx.cfg.dataRoot); forgetModels(ctx, 'openai') } // sign-in or sign-out: a chat's pick of a plan model must follow at once
 
 function flagPath(ctx: Ctx): string { return path.join(ctx.cfg.dataRoot, 'chatgpt', 'status.json') }
 
