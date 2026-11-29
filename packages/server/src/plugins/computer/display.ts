@@ -8,7 +8,7 @@ import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate, trackSession } from '../../auth.js'
-import { actAs } from '../../actor.js'
+import { actAs, bindActor } from '../../actor.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
@@ -215,7 +215,7 @@ export function displayUpgrades(ctx: Ctx) {
       const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
       actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
-        ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given))
+        ws.once('close', bindActor(trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)))
         void proxy(ctx, id, ws, principal.kind === 'owner')
       }))
     },
@@ -243,7 +243,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
   ws.on('pong', () => { alive = true })
   const bump = () => { clearTimeout(idle); idle = setTimeout(() => ws.close(1000, 'idle'), limits.idleMs); idle.unref() }
   bump()
-  ws.once('close', () => {
+  ws.once('close', bindActor(() => {
     clearTimeout(idle)
     clearInterval(ping)
     unpin()
@@ -252,7 +252,7 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
     ctx.audit.log('display_view', id, { agentId: id, open: false })
     // The last window going away hands the screen back.
     if (!set.size && control.stop(id)) ctx.audit.log('display_control', id, { agentId: id, on: false, reason: 'viewer closed' })
-  })
+  }))
   ws.on('error', () => {})
   const fromClient = (data: Buffer) => {
     bump()
@@ -262,14 +262,14 @@ async function proxy(ctx: Ctx, id: string, ws: WebSocket, canType: boolean): Pro
     // Only the owner's input in control mode counts as activity (the Bot is paused while the owner drives).
     if (control.active(id) && Date.now() - lastTouch > limits.touchGapMs) { lastTouch = Date.now(); void sb.exec(id, ':').catch(() => {}) }
   }
-  ws.on('message', (data, isBinary) => {
+  ws.on('message', bindActor((data: Buffer | Buffer[] | ArrayBuffer, isBinary: boolean) => {
     if (!isBinary) return (log.warn('display', `[display] ${id}: text frame refused`), ws.close(1003, 'binary only'))
     const b = Buffer.isBuffer(data) ? data : Buffer.concat(data as Buffer[])
     if (stream) return fromClient(b)
     // Before the screen is up only the handshake can arrive: a client that keeps talking is not waiting politely.
     if ((queued += b.length) > limits.queueBytes) return ws.close(1009, 'too much before the screen is up')
     queue.push(b)
-  })
+  }))
   try {
     if (!sb.display) throw new Error('This computer has no screen')
     if ((await sb.state(id)) !== 'running') return void ws.close(1011, 'asleep') // a viewer never wakes a box
