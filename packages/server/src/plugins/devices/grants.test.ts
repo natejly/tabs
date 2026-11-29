@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import type { Server } from 'node:http'
+import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { serve } from '@hono/node-server'
@@ -11,6 +11,8 @@ import { WebSocket } from 'ws'
 import { termRegister } from '../claude-code/term.js'
 import { upgradeListener } from '../../upgrade.js'
 import { Pairing } from './pairing.js'
+import { log } from '../../log.js'
+import { attachBind, listenExtra } from '../../bind.js'
 
 const TS = { 'tailscale-user-login': 'me@x.com' } // makes a loopback test request look like a tailnet peer (not loopback)
 const NOT_LOOPBACK = { 'x-forwarded-for': '100.64.0.9' }
@@ -492,5 +494,32 @@ test('R1: websocket message and close handlers write audit rows stamped with the
     assert.ok(await waitFor(() => r.ctx.audit.list({ kinds: ['browser_relay'] }).filter((e) => e.data.event === 'disconnect').length === 2))
     assert.equal(r.ctx.audit.list({ kinds: ['browser_relay'] })[0]!.data.viaDevice, undefined)
   } finally { for (const w of sockets) w.terminate(); r.close() }
+})
+
+test('R2: a scope entered by one request never reaches another principal; actAs always sets its own scope', async () => {
+  const A = { kind: 'owner', via: 'dev-a' } as const
+  // a server created while a device's request is on the stack: its connections would inherit the device
+  const seen: (string | undefined)[] = []
+  const srv = actAs(A, () => createServer((_q, res) => { seen.push(actAs({ kind: 'owner' }, () => currentVia()), actAs({ kind: 'device', deviceId: 'd1', platform: 'darwin' }, () => currentVia())); res.end('ok') }))
+  await new Promise<void>((x) => actAs(A, () => srv.listen(0, '127.0.0.1', () => x())))
+  try {
+    await fetch(`http://127.0.0.1:${(srv.address() as AddressInfo).port}/`)
+    assert.deepEqual(seen, [undefined, undefined])
+  } finally { srv.close(); srv.closeAllConnections() }
+})
+
+test('R2: an owner-grant device that sets the bind does not stamp what the new listener serves', async () => {
+  const seen: (string | undefined)[] = []
+  const orig = log.error
+  log.error = ((_s: unknown, _m: unknown) => { seen.push(currentVia()) }) as typeof log.error // the extra listener's error callback runs in the listener's own context
+  const r = await rig()
+  try {
+    attachBind(Number(new URL(r.base).port), () => new Response('ok'), () => {})
+    const a = await r.pairAs({ grant: 'owner' }, 'm-bind')
+    const res = await r.call('/api/bind', a.h, { method: 'PUT', body: JSON.stringify({ host: '100.127.255.254' }) }) // not a local address: fails asynchronously
+    assert.equal(res.status, 200)
+    assert.ok(await waitFor(() => seen.length > 0, 2000), 'the extra bind failed (not a local address)')
+    assert.ok(seen.every((v) => v === undefined), JSON.stringify(seen))
+  } finally { log.error = orig; await listenExtra(null); r.close() }
 })
 
