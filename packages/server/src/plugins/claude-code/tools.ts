@@ -60,6 +60,7 @@ const oneLine = (e: CodeEvent): string => {
     case 'thinking': return 'thinking' // the reasoning text stays in the tab
     case 'status': return `state: ${e.state}`
     case 'note': return e.from ? `${SENT[e.from]}${e.botId ? ` (${e.botId.slice(0, 8)})` : ''}: ${flat1(e.text.replace(/^(Owner|Bot|Relay)( \(queued\))?: /, ''), 120)}` : `note (not from a sender): ${flat1(e.text, 120)}`
+    case 'queue': return `queued message${e.count === 1 ? '' : 's'}: ${e.count} ${e.state === 'sent' ? 'sent' : 'not delivered'}`
     case 'rewind': return `rewound to turn ${e.to}`
   }
 }
@@ -233,7 +234,7 @@ export const codeTools: ToolDef[] = [
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S("start: repo name, or an absolute folder path (omit for the repo used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
       title: S('start: short title (default: first line of the brief)'),
-      engine: S("start: the coding engine in the owner's words, e.g. codex, cursor, opencode, claude (default: the Bot's setting)"),
+      engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
       effort: S("start: how hard to think, in the owner's words, e.g. quick, think harder, max"),
       profile: S("start: which of the owner's signed-in accounts for that engine, in their words, e.g. work, personal ('use my work claude' = engine claude, profile work). Omit for the default account. An unknown name is refused, never swapped."),

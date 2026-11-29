@@ -1,5 +1,4 @@
 import type { Ctx } from '../../ctx.js'
-import { resolveKey } from '../../providers/keys.js'
 
-/** The one place transcription learns the OpenAI key (stored encrypted key first, then env). */
-export const getOpenAiKey = (ctx: Ctx): string | undefined => resolveKey(ctx, 'openai')?.key
+/** Pasted OpenAI keys are gone: transcription runs on local whisper. Kept so callers need no key branch. */
+export const getOpenAiKey = (_ctx: Ctx): string | undefined => undefined

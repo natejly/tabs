@@ -1,8 +1,6 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { PreviewCard } from '../../../components/PreviewCard'
-import { findPreviewUrls } from '../../../../../shared/previewUrl'
 import { Button } from '../../../ui'
 import { capped, visible } from './clean'
 import { buildRows, needsYou, type Row } from './model'
@@ -12,6 +10,7 @@ import { SentFile } from './ComposerExtras'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 import { codeApi } from '../api'
+import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
 import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
@@ -28,6 +27,12 @@ function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsPro
     {pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" aria-label="Rewind files to here" title="Rewind files to here" onClick={() => rw!.onRewind(pt.turn)} />
       : none ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-none" aria-label="No rewind here" title={none} disabled /> : null}</div>
 }
+/** A held message the session ended before it could deliver: one click sends it again (a closed session wakes with it). */
+function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
+  if (state === 'sent') return <>Sent again</>
+  return <>Not delivered · <button type="button" className="ct-resend" data-testid="ct-resend" disabled={state === 'sending'} onClick={() => { setState('sending'); tabApi.send(sessionId, text, false).then(() => setState('sent'), () => setState('idle')) }}>Send again</button></>
+}
 /** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
@@ -42,7 +47,7 @@ function Rows(p: RowsProps) {
       case 'row': {
         const b = it.row
         return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.steer ? (b.cut ? `Steer · interrupted ${visible(b.cut)}` : 'Steer') : ''}</span></div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : b.steer ? (b.cut ? `Steer · interrupted ${visible(b.cut)}` : 'Steer') : ''}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> {visible(capped(b.text, 4000))}</p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
@@ -96,8 +101,6 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
     return () => { on = false; clearTimeout(t) }
   }, [sessionId, settledNow, turnRows, ranges.length])
   const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, onFork, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
-  // A dev server prints its address over and over, and its pages link to each other: one "Open preview" per server (origin), the first address seen, from finished assistant text and tool output (rows are finished events), at the foot. ponytail: 4 chips at most, a project with more servers opens them from chat.
-  const servers = useMemo(() => { const seen = new Set<string>(); return rows.flatMap((r) => (r.kind === 'text' ? findPreviewUrls(r.text) : r.kind === 'tool' && r.tail ? findPreviewUrls(r.tail) : [])).filter((u) => { const o = new URL(u).origin; return !seen.has(o) && !!seen.add(o) }).slice(0, 4) }, [rows])
   return (
     <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop }}>
       <div className="ct-lane" ref={lane} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
@@ -107,7 +110,6 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
           ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
           : <Rows key={`ok${i}`} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
-        {servers.map((u) => <PreviewCard key={u} text={u} agentId={session.agentId} />)}
         <div ref={end} />
       </div>
     </div>

@@ -18,6 +18,7 @@ final class PairingInputTests: XCTestCase {
         XCTAssertNil(PairingInput.normalizeURL("https://"))
     }
     func testDigits() {
-        XCTAssertEqual(PairingInput.digits("12 34a5678"), "123456")
+        XCTAssertEqual(PairingInput.digits("12 34a5678"), "12345678") // owner codes are 8 digits, device codes 6
+        XCTAssertEqual(PairingInput.digits("1234567890"), "12345678")
     }
 }

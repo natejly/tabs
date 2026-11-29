@@ -48,7 +48,7 @@ test('boot strips cursor and codex from stored plugin lists, and a second boot c
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const id = stale(ctx)
-    assert.throws(() => ctx.agents.update(id, { plugins: ctx.agents.get(id)!.plugins }), /Unknown plugin "cursor"/) // the failure the migration prevents
+    assert.ok(ctx.agents.get(id)!.plugins!.includes('cursor')) // the stale id is stored before the boot
     await recover(ctx)
     const once = ctx.agents.get(id)!.plugins!
     assert.ok(!once.includes('cursor') && !once.includes('codex'))

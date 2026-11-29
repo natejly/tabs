@@ -17,30 +17,19 @@ async function notices(model: string, o: { overrides?: Record<string, { vision?:
   } finally { cleanup() }
 }
 
-test('the "model can\'t see images" notice fires for any non-vision model: custom, local, Fireworks; not for vision ones or after an override', async () => {
-  assert.equal(await notices('acme:some-text-model'), 1, 'custom, no vision in its name')
-  assert.equal(await notices('local:qwen3-8b'), 1, 'local')
-  assert.equal(await notices('fireworks:accounts/fireworks/models/llama-v3p3-70b-instruct'), 1)
-  assert.equal(await notices('acme:gpt-4o'), 0, 'custom with a vision-looking name')
-  assert.equal(await notices('local:llava-1.6'), 0)
-  assert.equal(await notices('anthropic:claude-sonnet-5-5'), 0)
-  assert.equal(await notices('acme:some-text-model', { overrides: { 'acme:some-text-model': { vision: true } } }), 0, 'owner says it can')
-  assert.equal(await notices('acme:gpt-4o', { overrides: { 'acme:gpt-4o': { vision: false } } }), 1, 'owner says it cannot')
-})
-
 test('PDFs go to the attachments hook as native documents only when the model\'s caps say so', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ customProviders: [acme] }, 'owner')
     const main = ctx.agents.ensureMain()
     const owner = ctx.plugins.list().find((p) => p.attachments)!
     const seen: boolean[] = []
     const orig = owner.attachments!
     owner.attachments = async (c, refs, caps) => (seen.push(caps.documents), orig(c, refs, caps))
-    for (const model of ['anthropic:claude-sonnet-5-5', 'openai:gpt-6.1-sol', 'fireworks:accounts/x/models/y', 'local:z', 'acme:m', 'claude-cli:claude-sonnet-5-5']) {
+    // No model that can be chosen takes a native document block now (the Anthropic API was the only one), so every row is false; the hook still passes the cap through.
+    for (const model of ['openai:gpt-6.1-sol', 'local:z', 'claude-cli:claude-sonnet-5-5']) {
       ctx.agents.update(main.id, { model })
       await (ctx.loop as any).attachmentContent(ctx.agents.get(main.id), [{ id: 'nope', name: 'f.pdf' }])
     }
-    assert.deepEqual(seen, [true, false, false, false, false, false])
+    assert.deepEqual(seen, [false, false, false])
   } finally { cleanup() }
 })

@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { defaultEngine, setDefaultEngine } from './engines.js'
 import { continueOn, engineOptions, fork, modelProblem } from './handoff.js'
 import { pub, sessions } from './store.js'
 
@@ -24,6 +25,17 @@ export function handoffRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/engines`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json({ engines: await engineOptions(ctx) } satisfies CodeEnginesRes)
+  })
+  // The global default coding engine (Settings > Models). Was PUT /api/opencode/default-engine.
+  app.get(`${B}/default-engine`, (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json({ engine: defaultEngine(ctx) ?? 'claude-code' })
+  })
+  app.put(`${B}/default-engine`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = await parse(c, z.object({ engine: z.enum(CODE_ENGINES) }))
+    setDefaultEngine(ctx, b.engine)
+    return c.json({ engine: b.engine })
   })
   app.post(`${B}/sessions/:id/continue`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

@@ -1,12 +1,13 @@
 import type { Options, Query, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { CodeEngineId } from '@boathouse/protocol'
+import { knownEngine, type CodeEngineId } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { kvGet, kvSet } from '../../db.js'
 import { HttpError } from '../../util.js'
 import type { Rec } from './store.js'
 
 /**
  * A coding engine other than Claude Code. It speaks the SDK's shape (an async stream of SDKMessage plus interrupt/close) so the runner, the cards, the approval
- * gate and the Computer tab need no second code path. Registered by its own plugin (plugins/opencode); the runner only knows this interface.
+ * gate and the Computer tab need no second code path. Registered by its own plugin (plugins/codex-cli); the runner only knows this interface.
  */
 export interface CodeEngine {
   id: CodeEngineId
@@ -20,7 +21,7 @@ export interface CodeEngine {
   shipsItself?: boolean
   /** The agent can make its own git worktree and Boathouse follows it (Claude Code's EnterWorktree). Absent = it cannot: a new session gets a worktree from Boathouse (runner.defaultWorkspace). */
   makesOwnWorktree?: boolean
-  /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides (ACP). */
+  /** The engine makes the agent ask before tools run (so Ask first / Review / Act mean something). false = the agent decides. */
   enforcesAsk: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
   status?(ctx: Ctx): Promise<EngineStatus>
@@ -45,14 +46,19 @@ export const engineFor = (s: { engine?: CodeEngineId }): CodeEngine | undefined 
 /** Can the worker commit and push on its own? Only an engine that says `shipsItself: false` cannot. */
 export const shipsItself = (s: { engine?: CodeEngineId }): boolean => engineFor(s)?.shipsItself !== false
 
-type DefaultReader = (ctx: Ctx) => CodeEngineId | undefined
-let defaultReader: DefaultReader = () => undefined
-/** The plugin that owns the global default (Settings > Models) says what it is. */
-export const setDefaultEngineReader = (f: DefaultReader): void => void (defaultReader = f)
+const DEFAULT_KEY = 'claude-code:default-engine'
+const LEGACY_KEY = 'opencode:config' // the removed OpenCode plugin held this switch; read-only fallback, the row itself is left alone
+const readEngine = (raw: string | undefined, field: string | null): CodeEngineId | undefined => {
+  if (!raw) return undefined
+  try { const j = JSON.parse(raw); return knownEngine(field ? j?.[field] : j) } catch { return undefined }
+}
+/** The global default for new sessions (Settings > Models). A removed engine's id reads as unset. */
+export const defaultEngine = (ctx: Ctx): CodeEngineId | undefined => readEngine(kvGet(ctx.db, DEFAULT_KEY), null) ?? readEngine(kvGet(ctx.db, LEGACY_KEY), 'defaultEngine')
+export const setDefaultEngine = (ctx: Ctx, e: CodeEngineId): void => kvSet(ctx.db, DEFAULT_KEY, JSON.stringify(e))
 
 /** The Bot's own choice, else the global default, else Claude Code. Throws when the chosen engine is not available: a session never silently runs on another engine. */
 export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
-  const id = ctx.agents.get(agentId)?.codingEngine ?? defaultReader(ctx) ?? 'claude-code'
+  const id = knownEngine(ctx.agents.get(agentId)?.codingEngine) ?? defaultEngine(ctx) ?? 'claude-code'
   if (id === 'claude-code') return id
   const e = engines.get(id)
   if (!e) throw new HttpError(409, `The ${id} engine is not available. Change this Bot's coding engine (Bot settings), or the default in Settings > Models.`)

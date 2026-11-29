@@ -5,7 +5,7 @@ import type { CodeBotsRes, CodeRenameRes, CodeEvent, CodeOwnerSendRes, CodeSumma
 import type { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { denyNonOwner, trackSession } from '../../auth.js'
+import { denyNonOwner, trackSession, bearerOf } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { enqueueSSE } from '../../events.js'
 import { subscribeEvents } from './eventstream.js'
@@ -27,7 +27,7 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, steer, stop } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, steer, stop } from './runner.js'
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
 import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
@@ -205,11 +205,16 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
+  // "Send now" on the queued chip: the owner's held messages go in as a steer instead of waiting for the next step.
+  app.post('/api/claude-code/sessions/:id/send-held', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json({ ok: true, ...sendHeldNow(ctx, get(c.req.param('id')).id) })
+  })
   // Owner-only: the phone's Stop button goes through the widget action route, not this one.
   app.post('/api/claude-code/sessions/:id/stop', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    await stop(ctx, c.req.param('id'))
+    await stop(ctx, c.req.param('id'), true)
     stoppedByOwner(ctx, c.req.param('id'))
     return c.json({ ok: true })
   })
@@ -285,7 +290,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
       const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
       stream.onAbort(off)
-      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort()))
+      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)
         if (!stream.aborted) await send.after(() => stream.write('event: ping\ndata: {}\n\n'))

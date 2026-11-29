@@ -13,8 +13,8 @@ import { registerEngine } from './engines.js'
 import { save } from './runner.js'
 import { sessions, type Rec } from './store.js'
 
-registerEngine({ id: 'codex', hint: '', enforcesAsk: true, shipsItself: false, admit: () => {}, query: (() => { throw new Error('not run') }) as never, isProcess: () => false })
-registerEngine({ id: 'opencode', hint: '', enforcesAsk: true, admit: () => {}, query: (() => { throw new Error('not run') }) as never, isProcess: () => false })
+const stub = { id: 'codex', hint: '', enforcesAsk: true, admit: () => {}, query: (() => { throw new Error('not run') }) as never, isProcess: () => false } as const
+registerEngine({ ...stub, shipsItself: false })
 
 interface X { setRev(f: (r: unknown) => unknown): void; ctx: Ctx; fix: ReturnType<typeof fixture>; gh: ReturnType<typeof fakeGh>; task(n: string, o?: Partial<Rec> & { file?: string; content?: string }): Rec; get(id: string): Rec; remote(): string; prepare(s: Rec): Promise<Record<string, unknown>>; finish(s: Rec, o?: { approval?: boolean }): Promise<string> }
 function h(name: string, fn: (x: X) => Promise<void>, o: { gitHooks?: boolean } = {}): void {
@@ -139,12 +139,15 @@ h('a session still working is not finished', async (x) => {
 })
 
 h('a Claude-class engine is unchanged: no Tabs git, no card flag, the ship contract goes to the worker', async (x) => {
-  const s = x.task('cx-claude', { engine: 'opencode', ship: { mode: 'pr', base: 'origin/main' } })
+  registerEngine(stub) // an engine that ships itself, like Claude Code
+  try {
+  const s = x.task('cx-claude', { engine: 'codex', ship: { mode: 'pr', base: 'origin/main' } })
   assert.equal((await x.prepare(s))._push, undefined, 'the worker pushes itself under its own rules')
   const c = x.get(s.id); c.state = 'stopped'; save(x.ctx, c, true) // not live: finish tries to resume it, which this stub engine cannot do
   await x.finish(s).catch(() => {})
   assert.equal(x.fix.g(s.cwd, 'log', '--oneline').trim().split('\n').length, 1, 'Tabs committed nothing')
   assert.doesNotMatch(x.remote(), /cx-claude/)
+  } finally { registerEngine({ ...stub, shipsItself: false }) }
 })
 
 const tree = (x: X, b: string): string => { try { return x.fix.g(x.fix.bare, 'ls-tree', '-r', '--name-only', b) } catch { return '' } }

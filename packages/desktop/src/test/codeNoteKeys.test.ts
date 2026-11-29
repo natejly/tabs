@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deliveryHere, parseCodeTarget, viewingCodeIds } from '../renderer/src/lib/codeNote'
+import { parseCodeTarget, viewingCodeIds } from '../renderer/src/lib/codeNote'
 import { stageInit, stageReducer } from '../renderer/src/lib/stage'
 import { codeKey, stepSession, CODE_KEYS } from '../renderer/src/plugins/claude-code/tab/keys'
 
@@ -71,17 +71,6 @@ test('viewing: the session tab or one of its views, on screen, with the chat vie
   const v = stageReducer(s, { t: 'open', item: { kind: 'codeview', ref: 'diff:s1', botId: 'b', title: 'Diff' } })
   assert.deepEqual(viewingCodeIds(v, 'chat'), ['s1'])
   assert.deepEqual(viewingCodeIds(stageReducer(s, { t: 'open', item: { kind: 'code', ref: 'term:7', botId: 'b', title: 't' } }), 'chat'), [])
-})
-
-test('the renderer toasts only when the owner is in the window and not on that tab', () => {
-  let s = stageReducer(stageInit, { t: 'open', item: { kind: 'code', ref: 's1', botId: 'b', title: 'one' } })
-  const at = (o: Partial<Parameters<typeof deliveryHere>[1]>) => deliveryHere({ sessionId: 's1' }, { focused: true, visible: true, stage: s, view: 'chat', ...o })
-  assert.equal(at({}), 'none')
-  assert.equal(at({ view: 'settings' }), 'toast')
-  assert.equal(at({ focused: false }), 'native')
-  assert.equal(at({ visible: false }), 'native')
-  s = stageReducer(s, { t: 'open', item: { kind: 'code', ref: 's2', botId: 'b', title: 'two' } })
-  assert.equal(at({}), 'toast')
 })
 
 test('a click target from the main process parses; anything else does not', () => {

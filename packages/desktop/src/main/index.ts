@@ -19,10 +19,10 @@ import { createQuickEntry } from './quick-entry'
 import { createPopOuts } from './popout'
 import { codingMainPlugin } from './codingPlugin'
 import { desktopPlugins, enabledDesktopIds } from '../renderer/src/lib/pluginHost'
-import { notchMainPlugin } from './notchPlugin'
 import { runScreenshots } from './screenshot'
 import { logsDir } from './paths'
 import { ensureServer, serverToken, serverUrl, stopSpawnedServer } from './server'
+import { installWorkspace } from './workspaceMain'
 import { lifecycle } from './state'
 import { createTray } from './tray'
 import { applyActivationPolicy } from './activation'
@@ -213,16 +213,15 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     installAppKeys()
     if (process.platform === 'darwin') app.dock?.setIcon(join(__dirname, '../../build/icon.png')) // dev runs as stock Electron; a packager should use build/icon.icns
     protocol.handle('canvas', (req) => serveCanvas(req.url))
+    installWorkspace(() => mainWindow) // before ensureServer: it may need to ask
     const ready = ensureServer()
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
-    desktopPlugins.add(notchMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, navigate }))
     desktopPlugins.add(codingMainPlugin())
     desktopPlugins.setEnabled('meetings', true)
-    desktopPlugins.setEnabled('notch', true)
     desktopPlugins.setEnabled('coding', true)
     void ready.then(() => syncDesktopPlugins())
     const win = open()

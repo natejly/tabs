@@ -343,9 +343,11 @@ test('foreground task and ask_bot are exempt from the loop tool deadline; spawn_
 // ---- optional model for a worker ----
 
 import { routeJob } from '../routing.js'
+import { setCliProvider } from '../providers/keys.js'
 
-const withModels = (ctx: ReturnType<typeof makeCtx>['ctx']) =>
-  ctx.settings.put({ customProviders: [{ id: 'stub-lab', name: 'Stub', baseUrl: 'http://127.0.0.1:9/v1', keyRef: 'custom:stub-lab', models: ['alpha', 'beta'] }] }, 'owner')
+// The models a worker may be given are the ones the picker offers: with the Claude plan connected, its three (a worker's own default is the low tier, Sonnet, so ALPHA is Opus to stay distinct). (Custom endpoints used to stand in here.)
+const ALPHA = 'claude-cli:claude-opus-5-5', BETA = 'claude-cli:claude-haiku-5-5'
+const withModels = (_ctx: ReturnType<typeof makeCtx>['ctx']) => setCliProvider(async () => ({ enabled: true, state: 'signed_in' }))
 
 function modelRig() {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -362,7 +364,7 @@ function modelRig() {
 
 test('routeJob: explicit model > job tier; no model = unchanged', () => {
   const o = { job: 'research' as const, validated: true, botModel: 'anthropic:big', low: 'anthropic:small' }
-  assert.deepEqual(routeJob({ ...o, model: 'stub-lab:alpha' }), [{ tier: 'medium', model: 'stub-lab:alpha' }])
+  assert.deepEqual(routeJob({ ...o, model: ALPHA }), [{ tier: 'medium', model: ALPHA }])
   assert.deepEqual(routeJob(o).map((a) => a.tier), ['low', 'medium'])
 })
 
@@ -370,12 +372,12 @@ test('task model: valid id is used, stored on the task and the Bot setting is un
   const r = modelRig()
   try {
     const before = r.agent.model
-    await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'stub-lab:alpha' }, r.mk())
-    assert.deepEqual(r.seen, ['stub-lab:alpha'])
-    assert.equal(r.ctx.tasks.list(r.agent.id).at(-1)!.model, 'stub-lab:alpha')
+    await r.task.run({ description: 'a', prompt: 'p', background: false, model: ALPHA }, r.mk())
+    assert.deepEqual(r.seen, [ALPHA])
+    assert.equal(r.ctx.tasks.list(r.agent.id).at(-1)!.model, ALPHA)
     assert.equal(r.ctx.agents.get(r.agent.id)!.model, before)
     await r.task.run({ description: 'b', prompt: 'p', background: false }, r.mk())
-    assert.notEqual(r.seen[1], 'stub-lab:alpha') // omitted: today's default
+    assert.notEqual(r.seen[1], ALPHA) // omitted: today's default
   } finally { r.cleanup() }
 })
 
@@ -383,8 +385,8 @@ test('task model: unknown or not-usable ids are a clear error before any task ex
   const r = modelRig()
   try {
     const n = r.ctx.tasks.list(r.agent.id).length
-    for (const model of ['nope-9', 'openai:gpt-6.1-sol']) { // second: a real id, but openai has no key here
-      await assert.rejects(r.task.run({ description: 'a', prompt: 'p', background: false, model }, r.mk()), /not an enabled model\. Use one of: .*stub-lab:alpha/)
+    for (const model of ['nope-9', 'openai:gpt-6.1-sol']) { // second: a real id, but the ChatGPT login is not signed in here
+      await assert.rejects(r.task.run({ description: 'a', prompt: 'p', background: false, model }, r.mk()), /not an enabled model\. Use one of: .*claude-cli:claude-opus-5-5/)
     }
     assert.equal(r.ctx.tasks.list(r.agent.id).length, n)
     assert.equal(r.seen.length, 0)
@@ -394,24 +396,24 @@ test('task model: unknown or not-usable ids are a clear error before any task ex
 test('task model: a follow-up keeps the worker model, and may change it', async () => {
   const r = modelRig()
   try {
-    await r.task.run({ description: 'a', prompt: 'p', background: false, model: 'stub-lab:alpha' }, r.mk())
+    await r.task.run({ description: 'a', prompt: 'p', background: false, model: ALPHA }, r.mk())
     const w = r.ctx.tasks.list(r.agent.id).at(-1)!.worker!
     await r.task.run({ description: 'a', prompt: 'more', worker: w, background: false }, r.mk())
-    await r.task.run({ description: 'a', prompt: 'again', worker: w, background: false, model: 'stub-lab:beta' }, r.mk())
+    await r.task.run({ description: 'a', prompt: 'again', worker: w, background: false, model: BETA }, r.mk())
     await r.task.run({ description: 'a', prompt: 'last', worker: w, background: false }, r.mk())
-    assert.deepEqual(r.seen, ['stub-lab:alpha', 'stub-lab:alpha', 'stub-lab:beta', 'stub-lab:beta'])
+    assert.deepEqual(r.seen, [ALPHA, ALPHA, BETA, BETA])
   } finally { r.cleanup() }
 })
 
 test('run_in_background model overrides the job tier; validated jobs make one attempt', async () => {
   const r = modelRig()
   try {
-    await r.bg.run({ title: 't', instructions: 'i', job: 'research', model: 'stub-lab:beta', check: { contains: ['zzz'] } }, r.mk())
+    await r.bg.run({ title: 't', instructions: 'i', job: 'research', model: BETA, check: { contains: ['zzz'] } }, r.mk())
     await waitFor(() => r.seen.length > 0 && r.ctx.tasks.list(r.agent.id).at(-1)!.status !== 'running')
-    assert.deepEqual(r.seen, ['stub-lab:beta']) // check fails, but no stronger-tier retry replaces the owner's pick
+    assert.deepEqual(r.seen, [BETA]) // check fails, but no stronger-tier retry replaces the owner's pick
     await r.bg.run({ title: 't2', instructions: 'i', job: 'research' }, r.mk())
     await waitFor(() => r.seen.length > 1)
-    assert.notEqual(r.seen[1], 'stub-lab:beta')
+    assert.notEqual(r.seen[1], BETA)
     await assert.rejects(r.bg.run({ title: 't3', instructions: 'i', model: 'nope-9' }, r.mk()), /not an enabled model/)
   } finally { r.cleanup() }
 })
@@ -421,8 +423,8 @@ test('task via agent: model applies to the run only, never to the other Bot', as
   try {
     const other = r.ctx.agents.list().find((a) => a.kind === 'bot' && a.id !== r.agent.id) ?? r.ctx.agents.create({ name: 'Other', instructions: 'x' } as never)
     const before = other.model
-    await r.task.run({ description: 'a', prompt: 'p', background: false, agent: other.id, model: 'stub-lab:alpha' }, r.mk()).catch((e) => { if (!/refus|paused|front|ask_bot/i.test(String(e))) throw e })
-    if (r.seen.length) assert.equal(r.seen[0], 'stub-lab:alpha')
+    await r.task.run({ description: 'a', prompt: 'p', background: false, agent: other.id, model: ALPHA }, r.mk()).catch((e) => { if (!/refus|paused|front|ask_bot/i.test(String(e))) throw e })
+    if (r.seen.length) assert.equal(r.seen[0], ALPHA)
     assert.equal(r.ctx.agents.get(other.id)!.model, before)
   } finally { r.cleanup() }
 })

@@ -5,8 +5,8 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 
-// The local MCP server a model CLI (claude, opencode) talks to. It has no way to run anything: a tool call is handed to `call`, which parks it
-// until the agent loop (the owner of the gate, taint, budget and audit) returns a result. Shared by the Claude plan and OpenCode backends.
+// The local MCP server a model CLI (claude) talks to. It has no way to run anything: a tool call is handed to `call`, which parks it
+// until the agent loop (the owner of the gate, taint, budget and audit) returns a result.
 
 export type McpPart = { type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string }
 export interface McpResult { content: McpPart[]; isError?: boolean }

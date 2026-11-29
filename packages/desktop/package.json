@@ -7,8 +7,7 @@
   "scripts": {
     "dev": "node scripts/build-canvas-kit.mjs && electron-vite dev",
     "build:sck": "node scripts/build-sck.mjs",
-    "notch:preview": "node scripts/notch-preview.mjs",
-    "build": "node scripts/build-notch.mjs && node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
+    "build": "node scripts/build-sck.mjs && node scripts/build-canvas-kit.mjs && electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "tsx --tsconfig tsconfig.web.json --test src/test/*.test.ts src/main/*.test.ts src/renderer/src/lib/talk/*.test.ts",
     "e2e": "node scripts/build-canvas-kit.mjs && electron-vite build && playwright test -c e2e/playwright.config.ts",

@@ -3,7 +3,6 @@ import { afterEach, beforeEach, test } from 'node:test'
 import { createApp } from './http.js'
 import { TranscriptionError } from './plugins/transcription/errors.js'
 import { openAiFor, openAiTranscriber, resetTranscriberFallback } from './plugins/transcription/transcriber.js'
-import { storeKey } from './providers/keys.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
 const KEY = 'sk-test-SECRETKEY1234'
@@ -20,38 +19,39 @@ beforeEach(() => {
 })
 afterEach(() => { globalThis.fetch = real; delete process.env.OPENAI_API_KEY })
 
-const mk = (key = true) => {
+// A pasted OpenAI key can no longer be stored, so `openAiFor(ctx)` never has one. The wire client is still the unit under test, with the key injected.
+const mk = () => {
   const m = makeCtx(new FakeClaude([]))
-  if (key) storeKey(m.ctx, 'openai', KEY)
   const app = createApp(m.ctx, 'tok')
   const auth = { authorization: 'Bearer tok' }
   const audio = { bytes: Buffer.from([1, 2, 3]), mime: 'audio/webm;codecs=opus' }
-  const tr = (opt: { fast?: boolean; language?: string } = {}, a = audio) => openAiFor(m.ctx).transcribe(a, opt)
+  const client = openAiTranscriber({ key: () => KEY, fetch: (u, i) => globalThis.fetch(u, i) })
+  const tr = (opt: { fast?: boolean; language?: string } = {}, a = audio) => client.transcribe(a, opt)
   return { ...m, app, auth, tr }
 }
 const model = (c: Call) => (c.init.body as FormData).get('model')
 
-test('status: no key needs_connection; env or stored key ready', () => {
-  const t = mk(false)
+test('status: without local whisper it needs a connection and says how to fix it; an OpenAI key (env or stored) no longer counts, and the hint does not ask for one', () => {
+  const t = mk()
   try {
-    assert.equal(t.ctx.plugins.get('transcription')!.status!(t.ctx).state, 'needs_connection')
+    const st = () => t.ctx.plugins.get('transcription')!.status!(t.ctx)
+    const cold = st()
+    assert.equal(cold.state, 'needs_connection')
+    assert.ok(cold.state === 'needs_connection' && cold.hint && /whisper/i.test(cold.hint) && !/OpenAI/i.test(cold.hint), JSON.stringify(cold))
     process.env.OPENAI_API_KEY = KEY
-    assert.equal(t.ctx.plugins.get('transcription')!.status!(t.ctx).state, 'ready')
-    delete process.env.OPENAI_API_KEY
-    storeKey(t.ctx, 'openai', KEY)
-    assert.equal(t.ctx.plugins.get('transcription')!.status!(t.ctx).state, 'ready')
+    assert.equal(st().state, 'needs_connection')
   } finally { t.cleanup() }
 })
 
-test('GET /api/transcription reflects key presence; 401 without auth; the voice routes are gone', async () => {
-  const a = mk(false), b = mk(true)
+test('GET /api/transcription never reports OpenAI ready (no key route); 401 without auth; the voice routes are gone', async () => {
+  const b = mk()
   try {
-    const ja = (await (await a.app.request('/api/transcription', { headers: a.auth })).json()) as { transcriber: { openaiReady: boolean } }
+    process.env.OPENAI_API_KEY = KEY
     const jb = (await (await b.app.request('/api/transcription', { headers: b.auth })).json()) as { transcriber: { openaiReady: boolean } }
-    assert.deepEqual([ja.transcriber.openaiReady, jb.transcriber.openaiReady], [false, true])
+    assert.equal(jb.transcriber.openaiReady, false)
     assert.equal((await b.app.request('/api/transcription')).status, 401)
     for (const path of ['/api/voice', '/api/voice/transcribe', '/api/voice/speak', '/api/voice/turn']) assert.equal((await b.app.request(path, { method: 'POST', headers: b.auth })).status, 404, path)
-  } finally { a.cleanup(); b.cleanup() }
+  } finally { b.cleanup() }
 })
 
 test('transcribe: success sends multipart + bearer key, trims; language goes in languages[]', async () => {

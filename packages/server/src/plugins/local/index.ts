@@ -160,7 +160,7 @@ const local: PluginManifest = {
     let dead = false
     void import('../chatgpt/session.js').then(({ readFlag }) => {
       if (dead) return
-      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || ctx.settings.keyed?.(p) || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
+      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
     })
     return () => { dead = true; ctx.settings.lowFallback = undefined }
   },

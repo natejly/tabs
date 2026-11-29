@@ -23,11 +23,7 @@
       "appearance.doc-diffs",
       "appearance.font",
       "appearance.text-size",
-      "appearance.theme",
-      "voice.notch",
-      "voice.notch-display",
-      "voice.notch-fullscreen",
-      "voice.notch-other"
+      "appearance.theme"
     ],
     "Models": [
       "models.activity",
@@ -159,11 +155,7 @@
       "appearance.doc-diffs",
       "appearance.font",
       "appearance.text-size",
-      "appearance.theme",
-      "voice.notch",
-      "voice.notch-display",
-      "voice.notch-fullscreen",
-      "voice.notch-other"
+      "appearance.theme"
     ],
     "Models": [
       "models.activity",

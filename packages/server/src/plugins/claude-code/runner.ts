@@ -1,4 +1,4 @@
-import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { knownEngine, SETTINGS_PATHS } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -12,15 +12,16 @@ import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
-import { contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
+import { blockOf, contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
+import { load as loadAttachment } from './attach.js'
 import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
 import { gather, measuredLine, prLine } from './facts.js'
 import { outputTail } from './outputtail.js'
@@ -36,9 +37,10 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
 import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
-import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
+import { hookTools, missingToolNote } from './hooktools.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
@@ -128,9 +130,10 @@ interface Live {
   sealing?: boolean
   /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
   steerEnd?: NodeJS.Timeout
-  /** Owner messages sent at priority `next` while a turn ran, held here and sent as a user message of their own once that turn ends (see `flushQueued`). */
-  /** Held messages, in the order sent by either side; `from` labels them when the senders are mixed. */
-  queuedNext?: { text: string; from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** File text that rode with it (attachmap `tail`): `text` stays the words, so lastBrief and every reader of the record see words only. */ tail?: string; /** Pictures and PDFs that came with this piece (attachmap.ts): they go out with it and only with it (a plan-held Bot piece keeps its own). */ blocks?: MsgBlock[]; /** An outside agent's name (it is not a Bot here). */ name?: string }[]
+  /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
+  mainTools?: Set<string>
+  /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
+  ownerStop?: true
   /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
   queuedGoals?: { line: string; text: string | null }[]
   /** Step text without the " · 12s" progress suffix. */
@@ -177,6 +180,17 @@ const stale = (s: Rec, expected?: string): void => {
 }
 
 const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+
+/** Pictures and PDFs of held messages stay in memory (base64 is too big for the record); after a restart they are re-read from the message's `refs`. */
+const heldBlocks = new WeakMap<HeldMsg, MsgBlock[]>()
+const blocksOf = (ctx: Ctx, s: Rec, m: HeldMsg): MsgBlock[] => heldBlocks.get(m) ?? (m.refs ?? []).flatMap((r) => { try { const { meta, bytes } = loadAttachment(ctx, s.id, r.id); const b = blockOf(meta, bytes); return b ? [b] : [] } catch { return [] } })
+/** Hold a message behind the running turn, saved with the record so a restart or a dead process cannot lose it. */
+function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
+  const m: HeldMsg = { text, from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
+  if (extra?.blocks.length) heldBlocks.set(m, extra.blocks)
+  ;(s.held ??= []).push(m)
+  save(ctx, s)
+}
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
 export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
@@ -244,7 +258,7 @@ export function assertSafe(o: Options): void {
   if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
 }
-/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named, then set the key only under auth 'apiKey'. */
+/** The SDK's env replaces process.env: strip the Anthropic key variables and anything credential-named. Claude Code uses the CLI login only. */
 /** `env -i` drops the TERM tmux sets, and the app has no locale when launched from Finder: without these the TUI renders plain, colorless and without box drawing. */
 export function ttyEnv(e: Record<string, string | undefined>): Record<string, string | undefined> {
   const utf8 = (v?: string) => (v && /utf-?8/i.test(v) ? v : undefined)
@@ -252,14 +266,8 @@ export function ttyEnv(e: Record<string, string | undefined>): Record<string, st
   return { ...e, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: lang, LC_ALL: lang, LC_CTYPE: lang }
 }
 
-export function buildEnv(ctx: Ctx, auth: CodeConfig['auth']): Record<string, string | undefined> {
-  const e = childEnv() // the session's shell must not inherit Tabs's credentials
-  if (auth === 'apiKey') {
-    const k = resolveKey(ctx, 'anthropic')
-    if (!k) throw new Error('Add an Anthropic key (Settings), or switch Claude Code to its own login')
-    e.ANTHROPIC_API_KEY = k.key
-  }
-  return e
+export function buildEnv(_ctx: Ctx, _auth?: CodeConfig['auth']): Record<string, string | undefined> {
+  return childEnv() // the session's shell must not inherit Tabs's credentials; the CLI login is the only auth
 }
 
 // ---- labels ----
@@ -324,6 +332,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
+        if (!parent) (l.mainTools ??= new Set()).add(b.id)
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
@@ -334,13 +343,18 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     save(ctx, s)
   } else if (m.type === 'user') {
     const content = m.message.content
+    let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
-      if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
+      if (b.type === 'tool_result' && b.tool_use_id) {
+        addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
+        if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) between = true
+      }
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
     if (typeof fp === 'string') addFile(s, fp)
     if (!s.engine && (m.tool_use_result as { worktreePath?: unknown } | undefined)?.worktreePath) void followWorktree(ctx, s, m.tool_use_result).then((moved) => { if (!moved) return; save(ctx, s, true); if (canCheckpoint(ctx, s)) void openTurn(s.cwd, s.id).catch((e) => log.warn('cc', `checkpoint on entering the worktree: ${errMsg(e)}`)) }, (e) => log.warn('cc', `follow worktree: ${errMsg(e)}`)) // EnterWorktree / ExitWorktree; the session began in the checkout, so this turn's checkpoint starts here
     save(ctx, s)
+    if (between && s.held?.length && !s.engine) deliverOwnerNow(ctx, l) // Claude Code only: other engines' abort-and-answer is not verified
   } else if (m.type === 'tool_progress') {
     s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
     save(ctx, s)
@@ -496,6 +510,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
 
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
   const s = l.rec
+  l.mainTools?.clear() // a cut call never answers
   const mu = r.modelUsage ?? {}
   const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
   if (!empty) {
@@ -547,39 +562,81 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
 }
 
 /**
- * Messages the owner queued (`next`) while a turn ran are NOT handed to the CLI mid-turn: it files them inside the running tool's result, and a model can take text found there for an injection and skip it
- * (live round 2: haiku said it "arrived inside a tool result" and did nothing, 2 of 2). They wait here and go out as a plain user message, the next turn, once this one has ended.
+ * A message typed at priority `next` while a turn runs is NOT handed to the CLI mid-tool: it files the text inside the running tool's result, and a model can take text found there for an injection and skip it
+ * (live round 2: haiku said it "arrived inside a tool result" and did nothing, 2 of 2). It is held (saved with the record) and goes out as a plain user message at the first of: the next step boundary
+ * (`deliverOwnerNow`: the last main-thread tool call answered, nothing but the model is in flight), the owner's "Send now", or the turn's end (here).
  * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
  */
 function flushQueued(ctx: Ctx, l: Live): boolean {
   const s = l.rec
-  if (l.pty && l.queuedNext?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
-  let q = l.queuedNext?.splice(0) ?? []
+  if (l.pty && s.held?.length && ownerTyping(s)) return false // the owner is mid-line in the terminal: keep holding (tick tries again)
+  if (l.done || s.state !== 'idle') return false
   const goals = l.pty ? [] : l.queuedGoals?.splice(0) ?? []
-  if ((!q.length && !goals.length) || l.done || s.state !== 'idle') { l.queuedNext = [...q, ...(l.queuedNext ?? [])]; return false }
-  if (planOpen(ctx, s) && q.some((m) => m.from === 'bot')) { // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
-    l.queuedNext = q.filter((m) => m.from === 'bot')
-    q = q.filter((m) => m.from !== 'bot')
-    if (!q.length && !goals.length) return false
-  }
-  const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
-  const joined = q.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : mixed ? `[${senderOf(ctx, m)}] ${m.text}` : m.text)).join('\n\n') // non-owner text always carries its sender
-  const tails = q.map((m) => m.tail ?? '').join('')
-  const blocks = q.flatMap((m) => m.blocks ?? [])
+  const p = takeHeld(ctx, s)
+  if (!p && !goals.length) return false
   l.seq = (l.seq ?? 0) + 1
   let first = true
   const turn = (t: string): string => { const r = first ? beginTurn(s, t) : t; first = false; return r }
   for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text)) // a goal change is a message of its own, before the rest
-  if (q.length) {
-    if (l.pty) { const p = l.pty; (l.typed ??= []).push({ text: joined, at: clock.now() }); void (async () => { p.write(joined); await new Promise((r) => setTimeout(r, timing.submitMs)); p.write('\r') })() } // a held Bot message is typed only now, at idle
-    else l.input.push(userMsg(turn(joined) + tails, undefined, blocks.length ? blocks : undefined))
-    s.lastBrief = joined
+  if (p) {
+    if (l.pty) { const pty = l.pty; (l.typed ??= []).push({ text: p.joined, at: clock.now() }); void (async () => { pty.write(p.joined); await new Promise((r) => setTimeout(r, timing.submitMs)); pty.write('\r') })() } // a held Bot message is typed only now, at idle
+    else l.input.push(userMsg(turn(p.joined) + p.tails, undefined, p.blocks.length ? p.blocks : undefined))
+    s.lastBrief = p.joined
   }
   delete l.idleAt
   l.activeAt = clock.now()
   s.step = 'Thinking'
   setState(ctx, s, 'running')
   return true
+}
+
+/** What is held, as one message: pieces joined in the order sent, a sender label on each once both sides spoke, files with it. `only` limits the take; a Bot's text waits while the owner's plan is open. Undefined = nothing to send. */
+function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean): { q: HeldMsg[]; joined: string; tails: string; blocks: MsgBlock[] } | undefined {
+  const all = s.held ?? []
+  let q = only ? all.filter(only) : [...all]
+  if (q.some((m) => m.from === 'bot') && planOpen(ctx, s)) q = q.filter((m) => m.from !== 'bot') // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
+  if (!q.length) return undefined
+  const rest = all.filter((m) => !q.includes(m))
+  if (rest.length) s.held = rest
+  else delete s.held
+  const mixed = new Set(q.map((m) => (m.from === 'bot' ? `bot:${m.botId}` : m.from))).size > 1 // both sides spoke: say who said each piece
+  const joined = q.map((m) => (m.from === 'bot' ? fromLine(ctx, m, m.text) : mixed ? `[${senderOf(ctx, m)}] ${m.text}` : m.text)).join('\n\n') // non-owner text always carries its sender
+  const owners = q.filter((m) => m.from === 'owner').length
+  if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: owners }) // the tab clears its queue from this, not from guessing at turn ends
+  return { q, joined, tails: q.map((m) => m.tail ?? '').join(''), blocks: q.flatMap((m) => blocksOf(ctx, s, m)) }
+}
+
+/**
+ * Owner words held behind a running turn go to the model now, as a priority-`now` user message. At a step boundary (the last main-thread tool call just answered) nothing but the model's own next
+ * step is in flight, so the CLI cuts only that step and answers the message as a real user turn (live check, haiku, SDK 0.3.307: an abort result, then the reply; `next` at the same point
+ * was read one step late). `force` ("Send now") also cuts a call still running and closes an approval it was parked on, like Cmd+Enter. Only the owner's words: a Bot's keep waiting for the turn's end.
+ */
+function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
+  const s = l.rec
+  if (l.done || l.pty || !l.ready || l.steered || l.steerEnd || l.interrupted || l.respawn || l.retryTimer || l.limitTimer) return false
+  const asks = pendingAsks.get(s) ?? []
+  if (s.state !== 'running' && !(force && s.state === 'waiting')) return false
+  if (asks.length && !force) return false
+  const p = takeHeld(ctx, s, (m) => m.from === 'owner')
+  if (!p) return false
+  l.seq = (l.seq ?? 0) + 1
+  l.steered = true // the CLI's abort answers with a result that is not the end of the work (result())
+  if (force) for (const a of asks) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
+  l.input.push(userMsg(p.joined + p.tails, 'now', p.blocks.length ? p.blocks : undefined))
+  s.lastBrief = p.joined
+  save(ctx, s)
+  return true
+}
+
+/** The owner's "Send now" on held messages: delivered as a steer. A session whose process is gone keeps them (they go in when it resumes). */
+export function sendHeldNow(ctx: Ctx, id: string): { sent: boolean } {
+  assertRunning(ctx)
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (!l) throw new HttpError(409, 'The session is not running. Held messages go in when it resumes.')
+  if (!s.held?.some((m) => m.from === 'owner')) return { sent: false }
+  s.ownerInputAt = clock.now()
+  return { sent: s.state === 'idle' ? flushQueued(ctx, l) : deliverOwnerNow(ctx, l, true) }
 }
 
 /**
@@ -612,7 +669,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete l.toolSince
   l.retries = 0
   l.idleAt = clock.now()
-  if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !l.queuedNext?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
+  if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !s.held?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
     return shut(l)
   }
@@ -669,7 +726,6 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
     const nl = livesOf(ctx).get(s.id)
     if (!nl) return
     nl.retries = transient ? n : 0
-    if (l.queuedNext?.length) nl.queuedNext = l.queuedNext
     if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
   }
   if (!delay) go()
@@ -754,7 +810,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
-  if (l.queuedNext?.length) note(ctx, s, droppedNote(l.queuedNext))
+  dropHeld(ctx, s, l.ownerStop === true)
   if (state === 'failed' && error) {
     s.error = error
     note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`)
@@ -769,6 +825,15 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   // ponytail: only a clean turn end waits for its checkpoint. A stop or a failure publishes at once (a discard may follow); their end checkpoint still comes from the status listener, so the same race stays open there.
   if (state === 'idle') { l.sealing = true; sealThen(ctx, l, () => { if (l.sealing) (l.sealing = false, publish()) }, () => { l.sealing = false }) }
   else publish()
+}
+/** The session ended with messages still held. They are not lost silently: a note names them and the tab marks each owner message "not delivered" with a way to send it again (after the owner's own Stop it does not offer that: Stop is the owner's choice). */
+function dropHeld(ctx: Ctx, s: Rec, stopped: boolean): void {
+  const left = s.held?.splice(0) ?? []
+  delete s.held
+  if (!left.length) return
+  note(ctx, s, droppedNote(left))
+  const owners = left.filter((m) => m.from === 'owner').length
+  if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'dropped', count: owners, ...(stopped ? { stopped: true as const } : {}) })
 }
 /** Which held messages died with the session, by their first words (the owner can send them again). */
 export function droppedNote(q: { text: string }[]): string {
@@ -833,7 +898,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   const budgetLeft = c.maxBudgetUsd - carried // a crash restart does not get a fresh cap
   if (budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
   const eng = engineFor(s)
-  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, `The ${engineLabel(s)} engine is not available`)
+  if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, knownEngine(s.engine) ? `The ${engineLabel(s)} engine is not available` : `The ${engineLabel(s)} engine was removed, so this session is read-only. Start a new one on Claude Code or Codex.`)
   budgetGate(ctx, s, s.model ?? c.model)
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
@@ -851,7 +916,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   s.stderrTail = ''
   if (!eng && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
-  const model = s.model ?? (eng ? undefined : c.model) // an OpenCode session's model is the engine's to resolve (Bot model, else its own default)
+  const model = s.model ?? (eng ? undefined : c.model) // an engine session's model is the engine's to resolve (Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
   if (!l) {
@@ -1007,17 +1072,21 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
  * The pty gets `env -i` plus the stripped SDK env, never Boathouse's own credentials.
  */
 function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, string | undefined>, cli: string | undefined, model: string | undefined, addDirs?: string[]): Live | undefined {
+  const tools = hookTools()
+  // Hooks are how the terminal's approvals reach Tabs: without them the session would sit at its own prompts, so use the SDK path (which gates tools itself).
+  if ('missing' in tools) { note(ctx, s, missingToolNote(tools.missing)); return undefined }
+  const { tr, sed, head, cat, curl } = tools.paths
   const jobs = path.join(ctx.cfg.dataRoot, 'jobs')
   const settings = path.join(jobs, `claude-${s.id}.settings.json`)
   const hooksFile = path.join(jobs, `claude-${s.id}.hooks.jsonl`)
   const q = (x: string): string => `'${x.replace(/'/g, `'\\''`)}'`
-  const cmd = `/usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
+  const cmd = `${tr} '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}`
   // PreToolUse and PermissionRequest (fires only when the TUI would prompt) ask the server and prints Claude's hook JSON, waiting for the owner up to a day.
   // No answer (curl fails, 204, server gone) = exit 0 with no output = the TUI's own prompt.
   // Appends only when the cost changed (the TUI runs this on every refresh). Prints nothing: the status line stays empty.
-  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | /usr/bin/sed -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | /usr/bin/head -n 1); [ -n "$c" ] && [ "$c" = "$(/bin/cat ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | /usr/bin/tr '\\n' ' ')" >> ${q(hooksFile)}`
+  const statusCmd = `p=$(cat); c=$(printf '%s' "$p" | ${sed} -n 's/.*"total_cost_usd": *\\([0-9.eE+-]*\\).*/\\1/p' | ${head} -n 1); [ -n "$c" ] && [ "$c" = "$(${cat} ${q(`${hooksFile}.cost`)} 2>/dev/null)" ] && exit 0; printf '%s' "$c" > ${q(`${hooksFile}.cost`)}; printf '{"hook_event_name":"StatusLine","status":%s}\\n' "$(printf '%s' "$p" | ${tr} '\\n' ' ')" >> ${q(hooksFile)}`
   const secret = newHookSecret(s.id)
-  const permCmd = `p=$(cat); printf '%s' "$p" | /usr/bin/tr '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | /usr/bin/curl -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
+  const permCmd = `p=$(cat); printf '%s' "$p" | ${tr} '\\n' ' ' >> ${q(hooksFile)}; echo >> ${q(hooksFile)}; printf '%s' "$p" | ${curl} -sf -m 86400 -X POST -H ${q(`x-hook-secret: ${secret}`)} --data-binary @- ${q(`http://127.0.0.1:${ctx.cfg.port}/claude-code-hook/${s.id}`)}; exit 0`
   try {
     fs.mkdirSync(jobs, { recursive: true })
     fs.writeFileSync(hooksFile, '', { mode: 0o600 })
@@ -1109,17 +1178,23 @@ export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.promp
 }
 
 /** Messages sent while a session is still starting (before its process exists): held here, then queued behind the first turn. A start or resume registers its id; `steer` appends. */
-type Held = NonNullable<Live['queuedNext']>[number]
+type Held = HeldMsg
 const startBuf = new Map<string, Held[]>()
 /** Messages the server holds for a session right now: queued behind its turn plus held while it starts. */
-export const queuedCount = (ctx: Ctx, id: string): number => (livesOf(ctx).get(id)?.queuedNext?.length ?? 0) + (startBuf.get(id)?.length ?? 0)
+export const queuedCount = (ctx: Ctx, id: string): number => ((livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id))?.held?.length ?? 0) + (startBuf.get(id)?.length ?? 0) // a session whose process is gone still holds what was saved with it
 function drainStart(ctx: Ctx, id: string): void {
   const held = startBuf.get(id)
   startBuf.delete(id)
   if (!held?.length) return
   const l = livesOf(ctx).get(id)
-  if (l) (l.queuedNext ??= []).push(...held)
-  else { const s = sessions(ctx).get(id); if (s) note(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`) }
+  if (l) { (l.rec.held ??= []).push(...held); save(ctx, l.rec) }
+  else {
+    const s = sessions(ctx).get(id)
+    if (!s) return
+    note(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`)
+    const owners = held.filter((m) => m.from === 'owner').length
+    if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'dropped', count: owners })
+  }
 }
 
 /** What the task can do at the end, in one plain sentence (the event log, the start tool result and the Bot's brief all say it). */
@@ -1173,7 +1248,7 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     } else if (repo && wt === 'new') {
       // From the freshly fetched remote base, never the checkout's HEAD; a failed fetch (offline) is recorded as stale, not hidden.
       const rb = await resolveBase(repo.path, repo.base)
-      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false)
+      const made = await addWorktree(repo.path, o.branch?.trim() || defaultBranch(title, config(ctx).branchPrefix), o.startRef ?? rb.ref, { dir: worktreeParent(repo, config(ctx)) }, false, id)
       cwd = made.path
       branch = made.branch
       madeWt = made.path
@@ -1264,7 +1339,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     throw new HttpError(400, 'Nothing to send')
   }
   if (l.respawn) { // a crash restart is waiting out its backoff: the new process gets it
-    (l.queuedNext ??= []).push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
+    hold(ctx, s, by, text, extra)
     return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
@@ -1272,7 +1347,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (l.pty) {
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
-        (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
+        hold(ctx, s, by, shown)
         return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by)
       }
     }
@@ -1290,7 +1365,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
-    else (l.queuedNext ??= []).push({ text: shown, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}), ...(tail ? { tail } : {}), ...(extra?.blocks.length ? { blocks: extra.blocks } : {}) })
+    else hold(ctx, s, by, shown, extra)
     return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
@@ -1367,13 +1442,14 @@ export const isIdleLive = (s: Pick<Rec, 'live' | 'state' | 'waiting'>): boolean 
 /** Closes an idle live session's process without ending its story (state stays idle; the next message resumes it, which is where a rewind's `resumeSessionAt` takes effect). False when it is not idle or holds queued messages. */
 export function closeIdle(ctx: Ctx, id: string): boolean {
   const l = livesOf(ctx).get(id)
-  if (!l || !isIdleLive(l.rec) || l.queuedNext?.length || startBuf.has(id)) return false
+  if (!l || !isIdleLive(l.rec) || l.rec.held?.length || startBuf.has(id)) return false
   finish(ctx, l, 'idle')
   shut(l)
   return true
 }
 
-export async function stop(ctx: Ctx, id: string): Promise<void> {
+/** `byOwner`: the owner's own Stop (route or phone button): messages still held are dropped with a note and no offer to send them again. */
+export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void> {
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) {
@@ -1382,6 +1458,7 @@ export async function stop(ctx: Ctx, id: string): Promise<void> {
     setState(ctx, s, 'stopped')
     return void measure(ctx, s, true)
   }
+  if (byOwner) l.ownerStop = true
   finish(ctx, l, 'stopped')
   shut(l)
   void measure(ctx, s, true)
@@ -1424,6 +1501,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
   startBuf.set(id, [])
   try {
+    const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
+    if (bad) return void failNow(ctx, s, bad)
     await ensureBrowserMcp(ctx, s)
     if (livesOf(ctx).has(id)) throw new HttpError(409, 'The session is already running; send it work with code message') // a second resume raced the host start
     spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs, prompt?.trim() ? by : null)
@@ -1449,7 +1528,7 @@ export function tick(ctx: Ctx): void {
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
-    if (l.pty && l.rec.state === 'idle' && l.queuedNext?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
+    if (l.pty && l.rec.state === 'idle' && l.rec.held?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
     if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
     note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
     finish(ctx, l, 'idle')
@@ -1470,6 +1549,7 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
     restoreWaiting(ctx, s)
     delete s.step
     note(ctx, s, 'Server restarted; Resume continues it')
+    if (s.held?.length) note(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
     save(ctx, s, true)
     out.push({ rec: s, cut })
   }

@@ -184,3 +184,9 @@ test('an owner hold with no input lapses like a hand-back; touch and a live view
   const k = mk(); k.start('tab'); t += 3_600_000
   assert.equal(k.active('tab'), true, 'take-over (no idleMs) never expires')
 })
+
+test('request_handoff stays available on the Claude plan (every Bot\'s default, which keeps the plugin\'s full tool list) and on the swapped lists of other providers', () => {
+  assert.deepEqual(computer.forProvider!('claude-cli', {} as never, {} as never), {})
+  assert.ok(computer.tools.some((t) => t.name === 'request_handoff'))
+  for (const p of ['codex-cli', 'local']) assert.ok(computer.forProvider!(p as never, {} as never, {} as never).tools?.some((t) => t.name === 'request_handoff'), p)
+})
