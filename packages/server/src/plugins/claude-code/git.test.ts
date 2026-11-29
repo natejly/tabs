@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, worktrees } from './git.js'
+import { addWorktree, branchOf, diffFiles, env, git, GitRefused, isClean, lockWorktree, removeWorktree, worktrees } from './git.js'
 
 let gitOk = true
 try { execFileSync('git', ['--version']) } catch { gitOk = false }
@@ -16,7 +16,11 @@ const REFUSED: string[][] = [
   ['push', '-fu', 'origin', 'x'], ['push', '--force'], ['push', '--force-with-lease=main'], ['push', '--force-if-includes'], ['push', '-d', 'origin', 'x'], ['push', '--delete', 'origin', 'x'],
   ['push', 'origin', '+main'], ['push', 'origin', ':x'], ['push', 'origin', 'main'], ['push', '--mirror'],
   ['branch', '-dl', 'foo', '--list'], ['branch', '-D', 'x'], ['branch', 'newbranch'], ['branch', '--list', '-D'],
-  ['worktree', 'add', '-B', 'x', '/y', 'base'], ['worktree', 'add', '-b', 'x', '/y', '-base'], ['worktree', 'add', '-b', '../x', '/y', 'base'], ['worktree', 'remove', '--force', 'x'], ['worktree', 'remove', '-f', '/x'], ['worktree', 'remove', '/x', '--force'], ['branch', '-d', '-x'], ['branch', '-d', 'a', 'b'], ['worktree', 'prune'],
+  ['worktree', 'add', '-B', 'x', '/y', 'base'], ['worktree', 'add', '-b', 'x', '/y', '-base'], ['worktree', 'add', '-b', '../x', '/y', 'base'], ['worktree', 'remove', '--force', 'x'], ['worktree', 'remove', '-f', '/x'], ['worktree', 'remove', '/x', '--force'], ['branch', '-d', '-x'], ['branch', '-d', 'a', 'b'],
+  ['worktree', 'lock', '/x'], ['worktree', 'lock', '--reason', 'x', '/x'], ['worktree', 'lock', '--reason', 'Tabs session abc', '--force', '/x'], ['worktree', 'lock', '--reason', 'Tabs session abc; rm', '/x'], ['worktree', 'lock', '--reason', 'Tabs session abc', '-x'], ['worktree', 'lock', '--reason', 'Tabs session ', '/x'],
+  ['worktree', 'unlock', '--force', '/x'], ['worktree', 'unlock', '-f', '/x'], ['worktree', 'unlock', '/x', '/y'], ['worktree', 'unlock'], ['worktree', 'unlock', '-x'],
+  ['worktree', 'add', '--force', '/x', 'feat'], ['worktree', 'add', '-f', '-f', '/x'], ['worktree', 'add', '/x', '--force'], ['worktree', 'add', '-f', '/x'], ['worktree', 'add', '/x', '-b'], ['worktree', 'add', '/x', 'feat', 'extra'], ['worktree', 'add', '/x'], ['worktree', 'add', '--detach', '/x', 'feat'],
+  ['worktree', 'prune', '--expire=now'], ['worktree', 'prune', '-n'], ['worktree', 'prune', '--force'], ['worktree', 'remove', '-f', '-f', '/x'],
   ['fetch', '-p'], ['fetch', '--prune'], ['fetch', '--prune', 'origin'], ['fetch', '-x'],
   ['diff', '--output=/tmp/x'], ['diff', '--output=/tmp/x', '--', 'a'], ['diff', '-x', '--', 'a'], ['diff', 'abc', '--', '-a'], ['diff', '--no-index', '--', '/dev/null', '-a'],
   ['merge', '--no-ff', '--no-edit', 'x'], ['merge', '--abort'], ['push'], ['diff', '--name-only', '--diff-filter=U'], ['reset', '--hard', 'ORIG_HEAD'], ['merge-base', '-x', 'HEAD'], ['rev-parse', '-x'], ['log', '-1'], ['show', 'HEAD'], ['status'],
@@ -46,6 +50,7 @@ test('git refuses everything outside the allowed shapes before spawning', opts, 
       ['branch', '--list', '-r', 'origin/*'], ['fetch', 'origin'], 
       ['diff', '--name-status', '--no-renames', '-z', 'abc123', '--'], ['diff', 'abc123', '--', 'a b.txt'], ['diff', '--no-index', '--', '/dev/null', 'a b.txt'],
       ['ls-files', '--others', '--exclude-standard', '-z'], ['worktree', 'remove', '/a b/c'], ['branch', '-d', 'feat'],
+      ['worktree', 'lock', '--reason', 'Tabs session abc-123', '/a b/c'], ['worktree', 'unlock', '/a b/c'], ['worktree', 'add', '/a b/c', 'boathouse/feat'], ['worktree', 'prune'],
     ]
     for (const a of OK) await git('/tmp', a)
     assert.equal(spawned, OK.length)
@@ -123,5 +128,28 @@ test('B: a new worktree ignores per-tool state folders (.serena/) without touchi
     assert.equal(await isClean(wt.path), true)
     assert.equal(fs.existsSync(path.join(repo, '.gitignore')), false)
     assert.equal(fs.readFileSync(path.join(repo, '.git', 'info', 'exclude'), 'utf8').split('\n').filter((l) => l === '.serena/').length, 1)
+  } finally { fs.rmSync(repo, { recursive: true, force: true }) }
+})
+
+test('a session worktree is locked at creation; the app unlocks it only to remove it, and a refused remove leaves it locked', opts, async () => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-lock-')))
+  const locked = async (p: string): Promise<boolean> => !!(await worktrees(repo)).find((w) => w.path === p)?.locked
+  try {
+    g(repo, 'init', '-q', '-b', 'main')
+    g(repo, 'commit', '-q', '--allow-empty', '-m', 'init')
+    const wt = await addWorktree(repo, 'sess', 'main', {}, true, 'abc-123')
+    assert.equal(await locked(wt.path), true)
+    assert.match(g(repo, 'worktree', 'list', '--porcelain'), /locked Tabs session abc-123/)
+    await lockWorktree(repo, wt.path, 'abc-123') // already locked: not an error
+    assert.throws(() => g(repo, 'worktree', 'remove', wt.path), /locked/, 'a plain remove from outside is refused')
+    fs.writeFileSync(path.join(wt.path, 'dirty.txt'), 'x')
+    await assert.rejects(removeWorktree(repo, wt.path, 'abc-123'))
+    assert.equal(await locked(wt.path), true, 'git refused the dirty remove: locked again')
+    fs.rmSync(path.join(wt.path, 'dirty.txt'))
+    await removeWorktree(repo, wt.path, 'abc-123')
+    assert.equal(fs.existsSync(wt.path), false)
+    assert.deepEqual((await worktrees(repo)).map((w) => w.branch), ['main'])
+    const plain = await addWorktree(repo, 'plain', 'main') // no session: not locked
+    assert.equal(await locked(plain.path), false)
   } finally { fs.rmSync(repo, { recursive: true, force: true }) }
 })
