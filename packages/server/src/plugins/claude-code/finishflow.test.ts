@@ -459,7 +459,7 @@ h('a command that runs quietly past the stall limit is not a stall; silence afte
   await watch(x.ctx)
   assert.equal(x.get(s.id).state, 'failed')
   assert.match(x.get(s.id).error ?? '', /Stalled/)
-  after.open()
+  // `after` stays closed: opening it let the fake session end on its own after the wrapper's cleanup closed the database (an unhandled rejection under full-suite load); the wrapper's stop() ends the session.
 })
 
 import { measure } from './runner.js'
