@@ -54,3 +54,11 @@ test('runEventStream reconnects with the current cursor after a drop', async () 
   assert.deepEqual(opens, [0, 1, 2])
   assert.deepEqual(got, [1, 2])
 })
+
+test('a GET page is taken across rows the server no longer has: a long session opens at its oldest kept row', () => {
+  const first = ingest(0, [ev(1201), ev(1202), ev(1204)], true) // the server keeps the newest 5,000 and skips a corrupt row
+  assert.deepEqual(first.take.map((e) => e.seq), [1201, 1202, 1204])
+  assert.equal(first.after, 1204); assert.equal(first.gap, false)
+  assert.deepEqual(ingest(1202, [ev(1201), ev(1202), ev(1204)], true).take.map((e) => e.seq), [1204], 'rows the stream already delivered are still dropped')
+  assert.equal(ingest(0, [ev(1201)]).gap, true, 'a stream frame past the cursor still waits for a catch-up')
+})

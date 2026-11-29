@@ -95,7 +95,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       )}
       {del && (
         <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
-          <p>The session, its transcript and its worktree are removed. This cannot be undone.</p>
+          <p>The session and its transcript are removed. This cannot be undone. Its worktree folder and branch stay on disk.</p>
           {delErr && <Banner kind="error">{delErr}</Banner>}
         </Dialog>
       )}

@@ -239,6 +239,11 @@ const fresh = (src: Rec, to: Seed, by: By, profile?: SessionProfile): Omit<Rec, 
   agentId: src.agentId, repoId: src.repoId, title: src.title, prompt: src.prompt, ...(to.model ? { model: to.model } : {}), source: by.source, origin: by.origin, ...(to.engine !== 'claude-code' ? { engine: to.engine } : {}),
   state: 'queued', live: false, parent: by.parent, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, phase: 'running',
   ...(src.tainted || by.tainted ? { tainted: true as const, taintSources: [...new Set([...(src.taintSources ?? []), ...(by.taintSources ?? [])])] } : {}),
+  // Never broader than the session it came from: the mode the owner picked stays (Skip is never carried, as at a restart; an engine whose agent decides its own asks takes no mode),
+  // a helper stays a helper (no helpers of its own, no Bot wake), and a scratch folder stays one (its size cap, its never-push rule, its own delete).
+  ...(src.startMode && engineFor({ engine: to.engine })?.enforcesAsk !== false ? { startMode: src.startMode === 'skip' ? 'act' as const : src.startMode } : {}),
+  ...(src.delegatedBy ? { delegatedBy: src.delegatedBy } : {}),
+  ...(src.scratch ? { scratch: true as const } : {}),
 })
 
 /** The owner may move or fork any session (an adopted one, `bots: []`, only they can). A Bot only one it takes part in. */

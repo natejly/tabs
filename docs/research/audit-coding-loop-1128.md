@@ -1,0 +1,80 @@
+# Coding orchestration and agent loop audit
+
+Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host, the runner lifecycle, coding permissions, Bot tools and routes, engine adapters, the coding tab, the core loop, and the approval gate with the provider clients.
+
+**The passes read `1a8fb38e3`, 90 commits behind `origin/build`** (the local `build` had not been pulled). OpenCode, ACP and Cursor were cut in that gap, so their findings are dropped. Every fix below was made and tested on `95b0bca88`. The open items were not all re-read against it: check the line before acting on one.
+
+"Run" means a test or probe reproduced it. "Read" means traced in code only.
+
+## Fixed in `fix/coding-audit`
+
+| Area | What was wrong | Proof |
+|---|---|---|
+| Permissions | A redirect stuck to a word (`echo x>>~/.zshrc`, `cat<~/.ssh/id_rsa`, `>|`) was not seen as a write or read. Auto allowed it by rule; on Codex with no model at all. | run |
+| Permissions | A heredoc tag with other characters (`<<EOF-X`) hid the commands after it; an unquoted heredoc body hid `$(...)`. | run |
+| Permissions | Shell words and wrapper flag values hid the command: `if true; then rm -rf ~; fi` was allowed under Skip; `timeout -s KILL 5 cat ~/.ssh/id_rsa` was not a secret read. | run |
+| Permissions | A worker could write `.claude/settings.json`, `.mcp.json`, `.codex/`, `.husky/` in its worktree with no card (allow rules and hooks for its next start). | run |
+| Permissions | The session "Always allow" list beat rule asks and taint (`Bash:cat` covered `cat ~/.ssh/id_rsa`), and those cards offered the button. | run |
+| Permissions | Linux credential stores (browser profiles, keyrings, gcloud, the app's own cookies) were not secret folders. | run |
+| Handoff | Continue and Fork dropped the owner's picked mode (Ask first became the global Auto), the scratch flag, and the helper lineage (a forked helper could delegate). | run |
+| Wakes | A Bot the owner removed, or a home Bot that never joined a fork, was still woken with the worker's text. | run |
+| Delegation | Helper limits (4 live, 16 lifetime) and the session cap were checked before awaits: 8 calls made together started 8 helpers. `task_send` resumed past the live cap. | run |
+| Runner | A start refused after its worktree was made (over budget, a clash) left the worktree and branch with no record. | run |
+| Runner | G9: a command that ran quietly for `stallMin` (5 min) was failed as stalled and killed. Codex sends nothing while a command runs. | run |
+| Runner | Stop turn during a crash-restart backoff left a live record with no process; later messages queued forever. | run |
+| Runner | A measure still reading git could save a session back after its delete. | read |
+| Tests | `robust.test.ts` exited 1 on `build` with 8 tests never run; 22 commit tests failed on a host with no global git identity; one delegate test depended on file load time. | run |
+| Coding tab | A session past 5,000 events never showed its transcript after a reload and refetched one page 40 times per pass. | run |
+| Coding tab | Replayed history wiped the queued count. The delete dialog said the worktree is removed; it is not. | read |
+| Approvals | At boot, an approved card folded into a later request was denied and its finished tool call rewritten as cancelled. | run |
+| Loop | A run detached after Stop could later append a second `tool_result` to the chat its successor owned, breaking every later request. | run |
+| Loop | An owner message for another thread preempted the main chat's routine and re-ran it in that thread. | run |
+| Loop | A stopped turn consumed queued steers; a throwing heartbeat dropped the queue behind it; a throwing `denyTool` let the call run. | read |
+| Tasks | A sweep waiting on a box probe wrote an old `running` row over a job that had finished; sweeps could overlap. | run |
+
+## Open, by severity
+
+### Medium
+
+- **Wakes are fire-once** (`delegate.ts` wake). A transient refusal (low memory, cap, parent mid-seal) drops the child's result for good while the tool text says "do not poll". Run. Fix: keep the wake owed on the child and retry.
+- **An error-ended helper turn does not wake its parent** until idle close (30 min default), and holds a live slot. Run. Fix: key the wake on state, not `live`.
+- **A crash restart loses the session's `boathouse` MCP server**: the host takes one `initialize` ever. Run at the transport. Fix: a transport per MCP session, or re-create the host in `recoverLive`.
+- **Stopping a parent leaves its helpers running**, and their results are then dropped. Read. Needs a product decision.
+- **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
+- **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
+- **A refused crash restart skips `finish()`**: the task row stays running, the MCP host stays open, the Bot is not told. Read.
+- **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
+- **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
+- **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
+- **Anthropic feature latches are per process, not per model**; one model's 400 turns a feature off for all. Read.
+- **Codex steer**: `l.steered` is set but Codex never aborts, so a steered turn ends 30 s late and is labelled steered. Read.
+- **A failed spawn can crash the server** (Codex): no `error` listener before the pid check. Run on the old tree.
+- **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
+- **Resume on the error bar does nothing under low memory**: the route answers 200 with `needsConfirmation` and the client ignores it. Read.
+
+### Low
+
+- Orphan reaping matches `/claude/` anywhere in the command line: a reused pid could be signalled.
+- `l.interrupted` can stay set after an interrupt with no turn in flight and mislabel the next turn.
+- Env denylist misses `*_PASS`, `*_PWD`, `*_AUTH`, `*_PAT`, `*COOKIE`.
+- `pollPrs` polls a `ready` session with no PR every 2 minutes forever.
+- Session card actions and terminal reads accept any device token; the sibling routes are owner-only (extends M4).
+- `code_status wait` on a deleted session runs to its timeout.
+- Start results tell the Bot it is woken on a clean finish or an owner question; it is not.
+- Delete is offered on scratch sessions, where it always fails. Fork and helper links open under the home Bot and switch the chat.
+- "Fork session" says "from where this session is now"; it forks from the last commit.
+- `consumed` approval rows misreport a call the owner stopped before it ran. A revived card loses its `deviceGuard`. `sweep()` ignores expiry.
+- Stuck detector: the per-tool cap of 60 halts healthy turns once Max steps is raised above 60.
+- The crash marker `inflight:<agent>` is shared by every thread of a Bot.
+- Per-process growth: `chatTaint`, `planned`, `snapshots` are never cleared for ephemeral sessions.
+- Stop during triage starting a new turn (loop finding 3) did not reproduce on `95b0bca88`.
+
+### Architecture rule
+
+Core still names coding and other features: `prompt.ts` (Claude Code, the `code` tool), `http.ts` and `agents.ts` (`codeRunsOn`, `codingEngine`), `tasks.ts` (`claude-code:` handles), `approvals.ts` (`EnterWorktree`, `claude_code.`), and `loop.ts` (heartbeat, routines, jobs, memory, `todo_write`, mac and box tools). `coreimports.test.ts` only matches imports and `=== 'id'`, so prefixes, regexes and prose pass.
+
+## Not checked
+
+- No e2e ran: Electron's sandbox cannot start on the audit machine (Ubuntu 24.04, no AppArmor profile), so the coding tab fixes have unit tests only and no `e2e/pr` spec.
+- `worktreefiles.ts`, `Files.tsx`, `CodeDiff.tsx`, the terminal views and the settings cards were skimmed or not read.
+- Provider behaviour claims (400 wording, header timing, ping frames) were not reproduced against a real API.
