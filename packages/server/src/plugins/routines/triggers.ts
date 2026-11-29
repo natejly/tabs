@@ -18,6 +18,9 @@ import { ntfyNotifier, type PushResult } from '../notify/push.js'
 export const MAX_RUNS_PER_HOUR = 30
 /** E27: wall clock for one isolated run; a stuck model or tool must not hold the Bot (and its budget) forever. */
 export const ROUTINE_MAX_MS = 30 * 60_000
+const CAP_TICK_MS = 15_000
+const SLEEP_GAP_MS = 60_000 // a tick gap this big means the Mac slept; that time is not run time
+const ROUTINE_WALL_MAX_MS = 12 * 3_600_000 // an awake budget alone could hold the Bot for days of dark wakes
 const LIMIT_TEXT = 'stopped (30 min limit)'
 export const WATCH_MAX_RUNS = 200
 export const WATCH_MAX_MS = 30 * 24 * 3_600_000
@@ -340,7 +343,16 @@ export class Triggers {
     let over = false
     let retry = false
     // ponytail: interrupt() is per Bot, so it also stops an owner chat turn running at that moment; a per-run signal needs loop.ts.
-    const cap = setTimeout(() => { timedOut = true; ctx.loop.interrupt(agent.id) }, this.maxMs)
+    // Node timers count time asleep on macOS, so the 30 min cap counts awake time by ticks and skips big gaps.
+    const began = this.now()
+    let last = began
+    let awakeMs = 0
+    const cap = setInterval(() => {
+      const n = this.now()
+      if (n - last <= SLEEP_GAP_MS) awakeMs += n - last
+      last = n
+      if (!timedOut && (awakeMs >= this.maxMs || n - began >= ROUTINE_WALL_MAX_MS)) { timedOut = true; ctx.loop.interrupt(agent.id) }
+    }, Math.min(CAP_TICK_MS, this.maxMs))
     try {
       ctx.scheduler.put({ ...r, runs: (r.runs ?? 0) + 1, lastRunAt: t })
       const owner = r.feed ? ctx.plugins.get(r.feed) : undefined
@@ -363,7 +375,7 @@ export class Triggers {
       result = report ? { at: this.now(), outcome: 'reported', text: report.note ?? report.message } : over ? { at: this.now(), outcome: 'rejected', text: 'skipped (budget)' } : { at: this.now(), outcome: 'error', text: err, ...(needsModel ? { code: NEEDS_UNATTENDED_MODEL } : {}) }
       if (timedOut && !report) result = { at: this.now(), outcome: 'error', text: LIMIT_TEXT }
     } finally {
-      clearTimeout(cap)
+      clearInterval(cap)
       this.reports.delete(runId)
       ctx.db.prepare('DELETE FROM entries WHERE agent_id=?').run(`rt:${r.id}`) // tool cards of the hidden run scope
       this.release(r.id)
