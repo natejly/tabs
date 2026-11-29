@@ -4,6 +4,7 @@ import type { Hono } from 'hono'
 import { WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { denyNonOwner, makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
@@ -127,7 +128,7 @@ export function shellUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(409, 'Conflict') // Stop all
       const sh = shellGet(ctx, decodeURIComponent(m[1]!), decodeURIComponent(m[2]!))
       if (!sh) return refuse(404, 'Not Found')
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         const send = (o: object) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(o)) }
         let pending = ''
         let timer: ReturnType<typeof setTimeout> | undefined
@@ -156,7 +157,7 @@ export function shellUpgrades(ctx: Ctx) {
         const close = () => { untrack(); sh.subs.delete(sub); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', close)
         ws.on('error', close)
-      })
+      }))
     },
   }]
 }

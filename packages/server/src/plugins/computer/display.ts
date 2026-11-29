@@ -8,6 +8,7 @@ import type { DisplayResponse } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { makeAuthenticate, trackSession } from '../../auth.js'
+import { actAs } from '../../actor.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
 import { errMsg, HttpError, uid } from '../../util.js'
 import type { Principal } from '@boathouse/protocol'
@@ -213,10 +214,10 @@ export function displayUpgrades(ctx: Ctx) {
       if (ctx.settings.get().halted) return refuse(403, 'Forbidden')
       const set = viewers.get(id) ?? viewers.set(id, new Set()).get(id)!
       if (set.size >= MAX_VIEWERS) return refuse(429, 'Too Many Requests')
-      wss.handleUpgrade(req, socket, head, (ws) => {
+      actAs(principal, () => wss.handleUpgrade(req, socket, head, (ws) => {
         ws.once('close', trackSession(ctx, principal, () => ws.close(4401, 'revoked')))
         void proxy(ctx, id, ws, principal.kind === 'owner')
-      })
+      }))
     },
   }]
 }
