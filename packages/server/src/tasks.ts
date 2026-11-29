@@ -173,14 +173,24 @@ export class Tasks {
     }
   }
 
+  private ticking = false
   async tick(now = Date.now()): Promise<void> {
+    if (this.ticking) return // a slow box probe can outlast the interval: two sweeps would each close the same job and wake its Bot twice
+    this.ticking = true
+    try { await this.sweep(now) } finally { this.ticking = false }
+  }
+  private async sweep(now: number): Promise<void> {
     const stallMs = (this.ctx.settings.get().loop.jobStallMin || 10) * 60_000
-    for (const t of this.coll.list()) {
-      if (t.status !== 'running') continue
+    for (const id of this.coll.list().filter((x) => x.status === 'running').map((x) => x.id)) {
+      // Read fresh for each job, and again after a probe: the probe waits (up to 15 s), and a row read before it would be written back over a job that finished or was cancelled meanwhile.
+      let t = this.coll.get(id)
+      if (!t || t.status !== 'running') continue
       try {
         if (t.watchPid && t.pid && t.where === 'box') {
           const probe = await this.probeBox(t)
           if (!probe) continue
+          t = this.coll.get(id)
+          if (!t || t.status !== 'running') continue
           this.tails.set(t.id, probe.tail)
           if (!probe.alive) { this.close(t, probe.exitCode === 0 ? 'done' : 'failed', probe.exitCode, probe.tail); continue }
           this.noteGrowth(t, probe.bytes, now, stallMs)
