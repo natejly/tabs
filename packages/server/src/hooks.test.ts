@@ -20,7 +20,7 @@ const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).app
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
-  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot)/.test(b.text)) // the connection list and the serving-model line (providers, ambient) are their own blocks, tested in v3.test.ts and providers/context.test.ts
+  return (await buildSystem(ctx, a, buildSnapshot(ctx, a))).filter((b) => !/^(Not connected|Enabled but not connected|You are running on |Files of this Bot|Web: )/.test(b.text)) // the connection list, the serving-model line (providers, ambient) and the Web note (the Claude plan has no built-in search, so Web adds its own) are their own blocks, tested in v3.test.ts and providers/context.test.ts
 }
 
 test('collections create a usable store; undeclared throws', () => {
