@@ -253,8 +253,9 @@ export function meetingRoutes(app: Hono, ctx: Ctx): void {
     return streamSSE(c, async (stream) => {
       const ac = new AbortController()
       stream.onAbort(() => ac.abort())
-      stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
-      await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal)
+      const untrack = trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c))
+      stream.onAbort(untrack)
+      try { await assist(ctx, m, b, (ev) => stream.writeSSE({ data: JSON.stringify(ev) }).catch(() => {}), ac.signal) } finally { untrack() } // the abort hook only runs when the client goes; a finished answer must not leave its re-check timer behind
     })
   })
   // The live screen: typed suggestion cards and running notes in one cheap Background-model call, rate limited per meeting (live.ts).

@@ -200,7 +200,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
         send(ch, p)
       })
       stream.onAbort(off)
-      stream.onAbort(trackSession(ctx, pc(c).get('principal'), () => stream.abort())) // revoke ends it now; the heartbeat recheck below is the backstop
+      const untrack = trackSession(ctx, pc(c).get('principal'), () => stream.abort()) // revoke ends it now; the heartbeat recheck below is the backstop
+      stream.onAbort(untrack)
       const replay = ctx.tx.replay(since, agentId)
       if (since > 0 && replay.truncated) send(SSE_RESYNC, {}) // rows older than the replay cap were dropped: the client must refetch, not trust `since`
       for (const e of replay.entries) send('entry', e)
@@ -209,6 +210,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
         if (stream.aborted || !authenticate(presented)) break // revoked: the stream ends within one heartbeat
         if (!stream.aborted) await send.after(() => stream.write(`event: ${SSE_PING}\ndata: {}\n\n`))
       }
+      untrack() // ending here is not an abort, so the abort hook never runs
     })
   })
 

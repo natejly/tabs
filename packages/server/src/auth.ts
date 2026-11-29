@@ -106,6 +106,9 @@ export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => vo
   return () => { clearInterval(timer); set.delete(close) }
 }
 
+/** How many streams of this device are tracked right now (tests: a finished stream must leave none). */
+export const sessionCount = (ctx: Ctx, deviceId: string): number => sessions.get(ctx)?.get(deviceId)?.size ?? 0
+
 /** Close every tracked stream of this device (revoke). */
 export function closeSessions(ctx: Ctx, deviceId: string): void {
   const set = sessions.get(ctx)?.get(deviceId)
