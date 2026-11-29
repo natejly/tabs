@@ -1,4 +1,4 @@
-import type { CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -43,8 +43,12 @@ export const codeApi = {
   interrupt: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/interrupt`),
   /** Ends a usage-limit wait now. */
   resumeNow: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/resume-now`),
-  /** Wakes a closed or failed session. */
-  resume: (id: string) => req<unknown>('POST', `${B}/sessions/${id}/resume`, {}),
+  /** Wakes a closed or failed session. Under low memory the server answers 200 `needsConfirmation`: that is thrown as the "resume anyway" prompt (the New tab's start does the same), and `confirm` sends the owner's yes. */
+  resume: async (id: string, confirm = false) => {
+    const r = await req<unknown>('POST', `${B}/sessions/${id}/resume`, confirm ? { confirm: true } : {})
+    if (r && typeof r === 'object' && 'needsConfirmation' in r) throw new Error(`Only ${(r as CodeNeedsConfirm).freeMemoryPct}% of memory is free. Close other apps or sessions, or resume anyway.`)
+    return r
+  },
   term: (id: string, after = 0) => req<{ text: string; next: number; reset: boolean; source: 'pty' | 'log' }>('GET', `${B}/sessions/${id}/term?after=${after}`),
   /** The task's changes against its base, per file with a capped patch. 409 with a plain reason when the folder is gone. */
   diff: (id: string) => req<{ base: string; files: CodeDiffFile[] }>('GET', `${B}/sessions/${id}/diff`),
