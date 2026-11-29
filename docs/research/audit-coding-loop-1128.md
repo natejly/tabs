@@ -31,15 +31,15 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Loop | An owner message for another thread preempted the main chat's routine and re-ran it in that thread. | run |
 | Loop | A stopped turn consumed queued steers; a throwing heartbeat dropped the queue behind it; a throwing `denyTool` let the call run. | read |
 | Tasks | A sweep waiting on a box probe wrote an old `running` row over a job that had finished; sweeps could overlap. | run |
+| Delegation | Wakes were fire-once: a refusal (low memory, a cap, the parent mid-seal) dropped the helper's result while the tool text said "do not poll". Now the wake stays owed on the helper's record (`wakeOwed`), is retried every 30 s, survives a restart, and settles only when delivered or the parent is gone or stopped (`fix/audit-helper-wakes`). | run |
+| Delegation | A helper whose turn ended in an error woke nothing until the 30 min idle close and held a live slot. It is now closed as soon as it settles with the error, which wakes the parent and frees the slot. | run |
+| Delegation | Stopping a parent left its helpers running, their results dropped. The owner's Stop now stops its helpers (and theirs) with a note; one the owner has sent input themselves (`ownerInputAt`) keeps running. | run |
 
 ## Open, by severity
 
 ### Medium
 
-- **Wakes are fire-once** (`delegate.ts` wake). A transient refusal (low memory, cap, parent mid-seal) drops the child's result for good while the tool text says "do not poll". Run. Fix: keep the wake owed on the child and retry.
-- **An error-ended helper turn does not wake its parent** until idle close (30 min default), and holds a live slot. Run. Fix: key the wake on state, not `live`.
 - **A crash restart loses the session's `boathouse` MCP server**: the host takes one `initialize` ever. Run at the transport. Fix: a transport per MCP session, or re-create the host in `recoverLive`.
-- **Stopping a parent leaves its helpers running**, and their results are then dropped. Read. Needs a product decision.
 - **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
 - **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
 - **A refused crash restart skips `finish()`**: the task row stays running, the MCP host stays open, the Bot is not told. Read.
