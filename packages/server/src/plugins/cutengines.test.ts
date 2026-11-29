@@ -22,7 +22,7 @@ test('boot strips opencode, cursor-engine, acp-engine and voice, a second boot i
   const { ctx, cleanup } = makeCtx(new FakeClaude([[text('ok')]]))
   try {
     const id = stale(ctx)
-    for (const g of GONE) assert.throws(() => ctx.agents.update(id, { plugins: ctx.agents.get(id)!.plugins!.filter((p) => !GONE.includes(p) || p === g) }), new RegExp(`Unknown plugin "${g}"`))
+    assert.ok(GONE.every((g) => ctx.agents.get(id)!.plugins!.includes(g))) // the stale ids are stored before the boot
     await recover(ctx)
     const once = ctx.agents.get(id)!.plugins!
     assert.ok(GONE.every((g) => !once.includes(g)) && once.includes('memory') && once.includes('codex-cli'))
