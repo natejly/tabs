@@ -1,0 +1,116 @@
+// The Stage divider (ratio-based, no min/max) is covered by e2e/pr/feat-stage-shell.spec.ts.
+import { test, expect, boxOf } from './fixtures'
+import type { Page } from '@playwright/test'
+
+async function go(page: Page, label: string) {
+  if (label === 'Settings') {
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    return
+  }
+  await page.keyboard.press('ControlOrMeta+k')
+  await page.locator('.palette input').fill(label)
+  await page.getByRole('option', { name: label, exact: true }).click()
+  await expect(page.locator('.palette')).toHaveCount(0)
+}
+
+interface Spec {
+  name: string
+  label: string // aria-label of the separator
+  pane: string // selector of the pane it resizes
+  axis: 'x' | 'y'
+  /** Direction of pointer travel (+1 = right/down) that grows the pane. */
+  grow: 1 | -1
+  /** Narrower sizes snap to min, so one grow step from min jumps straight to this. */
+  snap?: number
+  open(page: Page): Promise<void>
+}
+
+const SPECS: Spec[] = [
+  { name: 'sidebar rail', label: 'Resize sidebar', pane: '.rail', axis: 'x', grow: 1, snap: 150, open: async () => {} },
+  // The Settings sidebar has a fixed width (styles.css hides its handle), so only the rail resizes.
+  // 'editor preview' (Resize preview) is gone: the file editor has no resizable preview pane since acf457e9, and its split view is a fixed Side by side.
+]
+
+const size = async (page: Page, s: Spec) => {
+  const b = await boxOf(page.locator(s.pane))
+  return Math.round(s.axis === 'x' ? b.width : b.height)
+}
+const sep = (page: Page, s: Spec) => page.getByRole('separator', { name: s.label })
+const num = async (page: Page, s: Spec, attr: string) => Number(await sep(page, s).getAttribute(attr))
+
+async function drag(page: Page, s: Spec, delta: number) {
+  const b = await boxOf(sep(page, s))
+  const x = b.x + b.width / 2, y = b.y + b.height / 2
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  const steps = 6
+  for (let i = 1; i <= steps; i++) await page.mouse.move(s.axis === 'x' ? x + (delta * i) / steps : x, s.axis === 'y' ? y + (delta * i) / steps : y)
+  await page.mouse.up()
+}
+
+for (const s of SPECS) {
+  test.describe(`splitter: ${s.name}`, () => {
+    test.beforeEach(async ({ page }) => { await s.open(page); await expect(sep(page, s)).toBeVisible() })
+
+
+    test('has separator semantics and a 1px line inside an 8px hit area', async ({ page }) => {
+      const el = sep(page, s)
+      await expect(el).toHaveAttribute('aria-orientation', s.axis === 'x' ? 'vertical' : 'horizontal')
+      const [min, max, now] = await Promise.all([num(page, s, 'aria-valuemin'), num(page, s, 'aria-valuemax'), num(page, s, 'aria-valuenow')])
+      expect(min).toBeLessThan(max)
+      expect(now).toBeGreaterThanOrEqual(min)
+      expect(now).toBeLessThanOrEqual(max)
+      const b = await boxOf(el)
+      expect(s.axis === 'x' ? b.width : b.height).toBeGreaterThanOrEqual(6)
+      expect(s.axis === 'x' ? b.width : b.height).toBeLessThanOrEqual(8)
+      expect(await el.evaluate((e) => getComputedStyle(e).cursor)).toBe(s.axis === 'x' ? 'col-resize' : 'row-resize')
+    })
+
+    test('drag +120 / -120 changes the pane within min/max, persists and resets on double-click', async ({ page, boot }) => {
+      const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
+      expect(await size(page, s), 'pane starts at its default size').toBeCloseTo(def, -1)
+      await drag(page, s, 120 * s.grow)
+      const grown = await size(page, s)
+      expect(grown).toBeLessThanOrEqual(max + 1)
+      expect(grown).toBeGreaterThanOrEqual(min - 1)
+      expect(grown, 'growing drag').toBeGreaterThan(def)
+      expect(grown).toBeCloseTo(Math.min(def + 120, max), -1)
+      expect(await num(page, s, 'aria-valuenow')).toBe(grown)
+      await drag(page, s, -240 * s.grow)
+      const shrunk = await size(page, s)
+      expect(shrunk, 'shrinking drag').toBeLessThan(grown)
+      expect(shrunk).toBeGreaterThanOrEqual(min - 1)
+      expect(shrunk).toBeLessThanOrEqual(max + 1)
+      // never collapses past min even when dragged far further
+      await drag(page, s, -2000 * s.grow)
+      expect(await size(page, s)).toBeGreaterThanOrEqual(min - 1)
+      await drag(page, s, 120 * s.grow)
+      const kept = await num(page, s, 'aria-valuenow')
+      await boot()
+      await s.open(page)
+      expect(await num(page, s, 'aria-valuenow'), 'size survives a reload').toBe(kept)
+      expect(await size(page, s)).toBeCloseTo(kept, -1)
+      await sep(page, s).dblclick()
+      expect(await num(page, s, 'aria-valuenow'), 'double-click resets').toBe(def)
+      expect(await size(page, s)).toBeCloseTo(def, -1)
+    })
+
+    test('keyboard: arrows step, Home/End jump to min/max', async ({ page }) => {
+      const [min, max, def] = [await num(page, s, 'aria-valuemin'), await num(page, s, 'aria-valuemax'), await num(page, s, 'aria-valuenow')]
+      const el = sep(page, s)
+      await el.focus()
+      const growKey = s.axis === 'x' ? (s.grow === 1 ? 'ArrowRight' : 'ArrowLeft') : (s.grow === 1 ? 'ArrowDown' : 'ArrowUp')
+      const shrinkKey = s.axis === 'x' ? (s.grow === 1 ? 'ArrowLeft' : 'ArrowRight') : (s.grow === 1 ? 'ArrowUp' : 'ArrowDown')
+      await page.keyboard.press(growKey)
+      expect(await num(page, s, 'aria-valuenow')).toBe(Math.min(s.snap && def < s.snap ? s.snap : def + 16, max))
+      await page.keyboard.press(shrinkKey)
+      await page.keyboard.press(shrinkKey)
+      expect(await num(page, s, 'aria-valuenow')).toBe(Math.max(def - 16, min))
+      await page.keyboard.press('End')
+      expect(await num(page, s, 'aria-valuenow')).toBe(max)
+      await page.keyboard.press('Home')
+      expect(await num(page, s, 'aria-valuenow')).toBe(min)
+      expect(await size(page, s)).toBeCloseTo(min, -1)
+    })
+  })
+}

@@ -1,0 +1,373 @@
+// The grouping, folding and labelling ideas follow T3 Code's MessagesTimeline.logic / work-log presentation (MIT, Copyright (c) 2026 T3 Tools Inc.);
+// this is Boathouse's own implementation over its CodeEvent log.
+import { mcpToolLabel, type CodeEvent } from '@boathouse/protocol'
+import { buildRows, drawable, type Row, type ToolRow } from './model'
+import type { DiffLine } from '../diffModel'
+
+/** Pure view model of the coding transcript: events to the rows the tab draws. The components decide nothing. */
+
+export type Tone = 'command' | 'edit' | 'read' | 'search' | 'web' | 'tool' | 'agent' | 'thought'
+export type Status = 'running' | 'ok' | 'error' | 'stopped'
+
+export interface Work {
+  seq: number
+  id: string
+  tone: Tone
+  /** Collapsed one-line label, in the tense of the status. */
+  label: string
+  status: Status
+  at: number
+  end?: number
+  /** Raw tool name (key/value body of an MCP call, the group icon). */
+  name?: string
+  command?: string
+  file?: string
+  paths?: string[]
+  add?: number
+  del?: number
+  diff?: DiffLine[]
+  input?: Record<string, unknown>
+  output?: string
+  exit?: number
+  /** A thought's text. */
+  text?: string
+  /** Subagent card: what it was asked to do, and the calls made inside it. */
+  detail?: string
+  children?: Work[]
+  /** A call made by a subagent that did not nest (no card found). */
+  agent?: string
+  /** Approval and automation notes folded into this call: a quiet line each under the row. */
+  notes?: string[]
+  /** Skip-permissions audit lines folded into this call: the row's tooltip. */
+  audit?: string[]
+  /** Whole lines of output the server left out before `output` (it keeps only the end). */
+  cut?: number
+  partial?: boolean
+}
+
+export interface Approval { title: string; command?: string }
+export type Item =
+  | { kind: 'row'; seq: number; row: Row }
+  | { kind: 'work'; seq: number; w: Work }
+  | { kind: 'group'; seq: number; works: Work[]; label: string; failed: boolean; tone: Tone }
+  | { kind: 'agents'; seq: number; agents: Work[]; label: string; status: string; active: boolean; failed: boolean; at: number; end?: number }
+  | { kind: 'live'; seq: number; latest: Work; works: Work[]; thought?: string }
+  | { kind: 'fold'; seq: number; label: string; items: Item[] }
+  | { kind: 'approval'; seq: number; a: Approval }
+
+export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
+
+// ---------- small helpers ----------
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v : undefined)
+const one = (s: string, n = 200): string => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
+const ESC = String.fromCharCode(27)
+// eslint-disable-next-line no-control-regex -- the point is to match escape sequences
+const ANSI = new RegExp(`${ESC}\\[[0-9;?]*[ -/]*[@-~]|${ESC}\\][^\\u0007]*(?:\\u0007|${ESC}\\\\)`, 'g')
+export const stripAnsi = (s: string): string => s.replace(ANSI, '')
+const base = (p: string): string => p.replace(/\/+$/, '').split('/').pop() || p
+/** A long name keeps its start and its end (the extension), the middle becomes an ellipsis; the row's tooltip carries the whole path. */
+export const mid = (n: string, max = 36): string => { const a = [...n]; if (a.length <= max) return n; const tail = Math.floor((max - 1) / 2); return `${a.slice(0, max - 1 - tail).join('')}\u2026${a.slice(-tail).join('')}` }
+const nameOf = (p: string): string => mid(base(p))
+const lines = (s: string): string[] => { const l = s.split('\n'); if (l.at(-1) === '') l.pop(); return l }
+const plural = (n: number, w: string, many = `${w}s`): string => `${n} ${n === 1 ? w : many}`
+
+/** `bash -lc "pnpm test"` shows as `pnpm test`. */
+export function commandText(c: string): string {
+  const m = /^(?:\/\S*\/)?(?:ba|z)?sh\s+-l?c\s+(['"])([\s\S]*)\1\s*$/.exec(c.trim())
+  return (m ? m[2]! : c).trim()
+}
+/** "42s", "3m 05s", "1h 02m". */
+export function duration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  if (s < 60) return `${s}s`
+  const m = Math.floor(s / 60)
+  return m < 60 ? `${m}m ${String(s % 60).padStart(2, '0')}s` : `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`
+}
+
+const SEARCH = /^(Grep|Glob|LS|ls|find|search|ListDir|list_dir|grep|glob)$/
+const WEB = /^(WebFetch|WebSearch|web_search|web_fetch)$/i
+const READ = /^(Read|NotebookRead|read|view)$/
+
+/** The tool name of an MCP call as people say it (protocol mcpToolLabel): Tabs' session tools in plain verbs, `mcp__github__create_issue` as "Create issue (github)". */
+export function toolTitle(name: string): string {
+  return mcpToolLabel(name) ?? name
+}
+
+function toneOf(r: ToolRow): Tone {
+  if (r.name === 'Task' || r.name === 'Agent') return 'agent'
+  if (r.command) return 'command'
+  if (r.file) return 'edit'
+  if (READ.test(r.name)) return 'read'
+  if (SEARCH.test(r.name)) return 'search'
+  if (WEB.test(r.name)) return 'web'
+  return 'tool'
+}
+
+/** Added and removed lines of an edit call, with the lines themselves when the input survived the server's 2 KB cap (a cut input is a string). */
+function editDiff(i: Record<string, unknown>): { add: number; del: number; diff: DiffLine[] } | undefined {
+  const pairs: [string, string][] = Array.isArray(i.edits) ? i.edits.map((e) => [str(obj(e).old_string) ?? '', str(obj(e).new_string) ?? ''] as [string, string]) : [[str(i.old_string) ?? '', str(i.new_string) ?? str(i.content) ?? str(i.new_source) ?? '']]
+  if (!pairs.some(([a, b]) => a || b)) return undefined
+  const diff: DiffLine[] = []
+  let add = 0
+  let del = 0
+  for (const [a, b] of pairs) {
+    if (diff.length) diff.push({ kind: 'hunk', text: '…' })
+    for (const l of a ? lines(a) : []) { del++; diff.push({ kind: 'del', text: l }) }
+    for (const l of b ? lines(b) : []) { add++; diff.push({ kind: 'add', text: l }) }
+  }
+  return { add, del, diff: diff.slice(0, 60) }
+}
+
+const VERB: Record<'command' | 'edit' | 'read' | 'search' | 'web' | 'tool', [string, string, string]> = {
+  command: ['Running', 'Ran', 'Failed'], edit: ['Editing', 'Edited', 'Failed to edit'], read: ['Reading', 'Read', 'Failed to read'],
+  search: ['Searching', 'Searched', 'Search failed'], web: ['Fetching', 'Fetched', 'Failed to fetch'], tool: ['Using', 'Used', 'Failed'],
+}
+
+function workOf(r: ToolRow, at: number, end: number | undefined): Work {
+  const tone = toneOf(r)
+  const i = obj(r.input)
+  const status: Status = r.status
+  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}), ...(r.audit?.length ? { audit: r.audit } : {}), ...(r.cut !== undefined ? { cut: r.cut } : {}), ...(r.partial ? { partial: true } : {}) }
+  const v = (k: 0 | 1 | 2) => VERB[tone === 'agent' || tone === 'thought' ? 'tool' : tone][k]
+  const verb = status === 'running' ? v(0) : status === 'error' ? v(2) : v(1)
+  const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)
+  const what = (s: string) => `${verb} ${s}`
+  if (r.tail) { w.output = stripAnsi(r.tail); const m = /^Exit code (\d+)/.exec(w.output); if (m) w.exit = Number(m[1]) }
+  if (tone === 'command') { w.command = commandText(r.command!); w.label = what(one(w.command)) }
+  else if (tone === 'edit') {
+    w.file = r.file
+    w.label = what(nameOf(r.file!))
+    const d = editDiff(i)
+    if (d) { w.add = d.add; w.del = d.del; w.diff = d.diff }
+  } else if (tone === 'read') { w.paths = path ? [path] : []; w.label = what(path ? nameOf(path) : 'a file') }
+  else if (tone === 'search') {
+    const q = str(i.pattern) ?? str(i.query) ?? str(i.glob)
+    const where = path ? nameOf(path) : undefined
+    w.label = what(`${q ? one(q, 60) : 'files'}${where ? ` in ${where}` : ''}`)
+  } else if (tone === 'web') { const t = str(i.url) ?? str(i.query); w.label = what(t ? one(t.replace(/^https?:\/\//, ''), 80) : 'the web') }
+  else if (tone === 'agent') {
+    const t = str(i.description) ?? str(i.subagent_type) ?? 'Subagent'
+    w.label = one(t, 80)
+    const d = str(i.prompt)
+    if (d) w.detail = d
+  } else { w.label = name(r); w.input = i }
+  if (tone !== 'tool') w.input = i
+  return w
+}
+const name = (r: ToolRow): string => {
+  const i = obj(r.input)
+  const run = r.status === 'running'
+  if (r.name === 'EnterWorktree') { const n = str(i.name) ?? (str(i.path) ? base(str(i.path)!) : undefined); return `${run ? 'Creating' : 'Created'} worktree${n ? ` ${n}` : ''}` }
+  if (r.name === 'ExitWorktree') return run ? 'Leaving the worktree' : 'Left the worktree'
+  const mcp = mcpToolLabel(r.name)
+  return mcp ?? `${run ? 'Using' : 'Used'} ${r.name}` // an MCP label is already a phrase ("Start a helper"); a plain tool id follows Using/Used
+}
+
+/** Notes the server writes around a gated call. Folded into the call's row; the audit log keeps them as events. */
+const DECISION = [
+  { re: /^Waiting for approval: (\S+)/, say: () => null },
+  { re: /^Approved: (\S+)/, say: () => 'Approved' },
+  { re: /^Denied: (\S+)/, say: () => 'Denied' },
+  { re: /^Skipped: (\S+) \(you steered\)/, say: () => 'Skipped: you steered' },
+  { re: /^Auto-approved(?: by ([^:]+))?: (\S+)[^\n]*?(?: [\u2014-] ([^\n]+))?$/, say: (m: RegExpExecArray) => `Auto-approved${m[1] ? ` by ${m[1]}` : ''}${m[3] ? `: ${m[3]}` : ''}` },
+]
+const SHIPS = /^(?:Ships as a branch only|Not pushed: |Will go up as a pull request)/ // the old wording stays for sessions recorded before the plain one
+/** Auto-approval audit notes: the server words them "Skip permissions: <what> (<detail>)" or "Skip permissions: approved <Tool>"; the tool name is not always in them, so they fold into the nearest call not yet claimed. */
+const SKIP = /^(?:Skip permissions|Approved at start): (?:approved (\S+)$)?/
+const NEAR = 3 // a note folds into a call at most this many rows away; further than that the call it was about is not drawn yet, and the note stays a plain row for now
+
+/** Folds approval notes ("Waiting for approval: X", "Approved: X", "Auto-approved by Bot: X ...") and the branch-only note into the tool row they are about, so the transcript shows work, not bookkeeping. A note with no matching call stays a plain row. */
+export function foldNotes(rows: Row[]): Row[] {
+  const tools = rows.map((r, i) => (r.kind === 'tool' ? i : -1)).filter((i) => i >= 0)
+  if (!tools.length) return rows
+  const drop = new Set<number>()
+  const taken = new Set<number>()
+  const nearest = (from: number, ok: (r: ToolRow, i: number) => boolean): number | undefined => tools.filter((i) => ok(rows[i] as ToolRow, i)).sort((a, b) => Math.abs(a - from) - Math.abs(b - from) || a - b)[0]
+  const put = (i: number, line: string | null) => { if (line) { const t = rows[i] as ToolRow; t.notes = [...(t.notes ?? []), line] } }
+  rows = rows.map((r) => (r.kind === 'tool' ? { ...r } : r)) // never mutate the rows the caller keeps
+  rows.forEach((r, i) => {
+    if (r.kind !== 'note') return
+    const sk = SKIP.exec(r.text)
+    if (sk) {
+      const t = nearest(i, (x, k) => !taken.has(k) && Math.abs(k - i) <= NEAR && (!sk[1] || x.name === sk[1]))
+      if (t === undefined) return
+      taken.add(t)
+      const row = rows[t] as ToolRow
+      row.audit = [...(row.audit ?? []), r.text.replace(/^Skip permissions: /, 'Skip permissions \u00b7 ')]
+      drop.add(i)
+      return
+    }
+    for (const d of DECISION) {
+      const m = d.re.exec(r.text)
+      if (!m) continue
+      const name = m[m.length > 3 ? 2 : 1]!
+      const t = nearest(i, (x, k) => x.name === name && (d.say(m) === null || !taken.has(k)))
+      if (t === undefined) return
+      if (d.say(m) !== null) taken.add(t)
+      put(t, d.say(m))
+      drop.add(i)
+      return
+    }
+    if (SHIPS.test(r.text)) { const t = nearest(i, (x) => x.name === 'EnterWorktree'); if (t !== undefined) { put(t, r.text); drop.add(i) } }
+  })
+  return rows.filter((_, i) => !drop.has(i))
+}
+
+// ---------- summary ----------
+type Cls = 'command' | 'edit' | 'read' | 'search' | 'web' | 'other'
+const clsOf = (t: Tone): Cls => (t === 'command' || t === 'edit' || t === 'read' || t === 'search' || t === 'web' ? t : 'other')
+const PRIORITY: Cls[] = ['command', 'edit', 'read', 'search', 'web', 'other']
+const clause = (c: Cls, ws: Work[]): string =>
+  c === 'command' ? `Ran ${plural(ws.length, 'command')}`
+    : c === 'edit' ? `Changed ${plural(new Set(ws.map((w) => w.file)).size, 'file')}`
+    : c === 'read' ? `Read ${plural(ws.length, 'file')}`
+    : c === 'search' ? `Searched code ${plural(ws.length, 'time')}`
+    : c === 'web' ? `Searched the web ${plural(ws.length, 'time')}`
+    : `Used ${plural(ws.length, 'tool')}`
+
+/** "Ran 3 commands and read 5 files, performed 2 other actions": at most two clauses, the busiest kinds first, kept in the order they first happened. */
+export function summarizeWorks(works: Work[]): string {
+  const real = works.filter((w) => w.tone !== 'thought')
+  if (!real.length) { const n = works.length; return n === 1 ? 'Thought' : `Thought (×${n})` }
+  const by = new Map<Cls, Work[]>()
+  for (const w of real) { const c = clsOf(w.tone); by.set(c, [...(by.get(c) ?? []), w]) }
+  const order = [...by.keys()]
+  const picked = PRIORITY.filter((c) => by.has(c)).slice(0, 2).sort((a, b) => order.indexOf(a) - order.indexOf(b))
+  const left = real.filter((w) => !picked.includes(clsOf(w.tone))).length
+  const parts = picked.map((c, i) => { const s = clause(c, by.get(c)!); return i ? s[0]!.toLowerCase() + s.slice(1) : s })
+  return parts.join(' and ') + (left ? `, performed ${plural(left, 'other action')}` : '')
+}
+
+// ---------- building ----------
+const isWork = (it: Work | Row): it is Work => 'tone' in it
+const GROUPABLE = (w: Work): boolean => w.tone !== 'agent'
+
+/** "2 working · 1 done": the counts of a subagent group, in T3's order. */
+export function summarizeAgents(agents: Work[]): string {
+  const n = (s: Status) => agents.filter((a) => a.status === s).length
+  return ([[n('running'), 'working'], [n('ok'), 'done'], [n('error'), 'failed'], [n('stopped'), 'stopped']] as const).filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(' · ')
+}
+/** Subagents launched side by side (consecutive, nothing between them) read as one card. */
+function agentGroup(agents: Work[]): Item {
+  const active = agents.some((a) => a.status === 'running')
+  const ends = agents.map((a) => a.end)
+  return { kind: 'agents', seq: agents[0]!.seq, agents, label: `${agents.length} subagents`, status: summarizeAgents(agents), active, failed: !active && agents.some((a) => a.status === 'error'), at: Math.min(...agents.map((a) => a.at)), ...(!active && ends.every((e) => e !== undefined) ? { end: Math.max(...(ends as number[])) } : {}) }
+}
+
+/** Consecutive work entries into groups of 2+ and plain rows. Consecutive subagents form their own group card; a lone one keeps its card. */
+export function buildGroups(works: Work[]): Item[] {
+  const out: Item[] = []
+  let run: Work[] = []
+  const flush = () => {
+    if (run.length === 1) out.push({ kind: 'work', seq: run[0]!.seq, w: run[0]! })
+    else if (run.length) { const last = run.filter((w) => w.tone !== 'thought').at(-1); out.push({ kind: 'group', seq: run[0]!.seq, works: run, label: summarizeWorks(run), failed: last?.status === 'error', tone: toneOfGroup(run) }) }
+    run = []
+  }
+  let agents: Work[] = []
+  const flushAgents = () => { if (agents.length === 1) out.push({ kind: 'work', seq: agents[0]!.seq, w: agents[0]! }); else if (agents.length) out.push(agentGroup(agents)); agents = [] }
+  for (const w of works) { if (GROUPABLE(w)) { flushAgents(); run.push(w) } else { flush(); agents.push(w) } }
+  flush()
+  flushAgents()
+  return out
+}
+function toneOfGroup(ws: Work[]): Tone {
+  const real = ws.filter((w) => w.tone !== 'thought')
+  if (!real.length) return 'thought'
+  const first = real[0]!.tone
+  return real.every((w) => w.tone === first) ? first : 'tool'
+}
+
+type Entry = Work | Row
+/** Consecutive work entries merge into groups; anything else (a message, a plan, an approval) breaks the run. */
+function groupEntries(entries: Entry[]): Item[] {
+  const out: Item[] = []
+  let run: Work[] = []
+  const flush = () => { out.push(...buildGroups(run)); run = [] }
+  for (const e of entries) { if (isWork(e)) run.push(e); else { flush(); out.push({ kind: 'row', seq: e.seq, row: e }) } }
+  flush()
+  return out
+}
+
+export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
+  const rows = foldNotes(drawable(buildRows(events, { engine: o.engine }), o.waitingPlan))
+  const at = new Map(events.map((e) => [e.seq, e.at]))
+  const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
+  const cards = new Map<string, Work>()
+  const entries: Entry[] = []
+  const settledBefore = rows.findLastIndex((r) => r.kind === 'turn') // work before the last finished turn that never got a result was cut off
+  rows.forEach((r, idx) => {
+    if (r.kind === 'tool') {
+      const w = workOf(r, at.get(r.seq) ?? 0, r.endSeq !== undefined ? at.get(r.endSeq) : undefined)
+      if (w.status === 'running' && (!(o.live || o.approval) || idx < settledBefore)) w.status = 'stopped' // no result and nothing running: it was cut off
+      if (w.tone === 'agent') { w.children = []; cards.set(w.id, w) }
+      const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
+      if (host) host.children!.push(w)
+      else entries.push(w)
+    } else if (r.kind === 'thought') {
+      const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.agent ? { agent: r.agent } : {}) }
+      const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
+      if (host) host.children!.push(w)
+      else entries.push(w)
+    } else entries.push(r)
+  })
+  // A pending approval is its own row at the foot, in place of the call it raised.
+  let tailApproval: Item | undefined
+  if (o.approval) {
+    const i = entries.findLastIndex((e) => isWork(e) && e.status === 'running' && e.tone !== 'agent')
+    if (i >= 0) entries.splice(i, 1)
+    tailApproval = { kind: 'approval', seq: Number.MAX_SAFE_INTEGER, a: o.approval }
+  }
+  // A cut-off card has no result: it ended with its last child.
+  for (const c of cards.values()) { if (c.status === 'running' && !o.live) c.status = 'stopped'; const last = c.children!.at(-1); if (last && c.end === undefined && c.status !== 'running') c.end = last.end ?? last.at }
+  const out: Item[] = []
+  // Split into turns at each 'turn' row.
+  let seg: Entry[] = []
+  const settle = (turn: Row | undefined) => {
+    const items = foldTurn(seg, turn && dur.get(turn.seq), turn ? at.get(turn.seq) : undefined)
+    out.push(...items)
+    if (turn) out.push({ kind: 'row', seq: turn.seq, row: turn })
+    seg = []
+  }
+  for (const e of entries) { if (!isWork(e) && e.kind === 'turn') settle(e); else seg.push(e) }
+  // The open segment: a live trailing run becomes one live row.
+  const live = o.live ? liveTail(seg) : undefined
+  if (live) { out.push(...groupEntries(live.head), live.item) }
+  else out.push(...groupEntries(seg))
+  if (tailApproval) out.push(tailApproval)
+  return out
+}
+
+const sameLabel = (a: unknown, b: string | undefined): boolean => typeof a === 'string' && !!b && a.replace(/\s+/g, ' ').trim().slice(0, 40) === b
+/** The subagent card a child call belongs to: by the Task call's id when the event has it, else (older logs) the running card of that subagent type. */
+function cardFor(cards: Map<string, Work>, parent: string | undefined, agent: string | undefined): Work | undefined {
+  if (parent && cards.has(parent)) return cards.get(parent)
+  const all = [...cards.values()]
+  const mine = all.filter((c) => sameLabel(c.input?.subagent_type, agent) || sameLabel(c.input?.description, agent))
+  return mine.findLast((c) => c.status === 'running') ?? mine.at(-1) ?? all.findLast((c) => c.status === 'running') ?? all.at(-1)
+}
+
+/** After a turn settles, everything but its final assistant message (the work, the thoughts, the text before it) sits behind "Worked for 22s". Failed and cut-off turns stay open. */
+function foldTurn(seg: Entry[], res: { ms: number; ok: boolean } | undefined, endAt: number | undefined): Item[] {
+  const finalIdx = seg.findLastIndex((e) => !isWork(e) && e.kind === 'text')
+  const stays = (e: Entry, i: number) => i === finalIdx || (!isWork(e) && e.kind !== 'text' && e.kind !== 'note') // the final text, the owner's messages and plans
+  const first = seg.findIndex((e, i) => !stays(e, i))
+  const hidden = seg.filter((e, i) => !stays(e, i))
+  if (!res?.ok || finalIdx < 0 || !hidden.some(isWork) || hidden.some((e) => isWork(e) && e.tone === 'agent' && e.status === 'running')) return groupEntries(seg) // a subagent still running keeps its turn open
+  const firstAt = Math.min(...hidden.map((e) => (isWork(e) ? e.at : Infinity)))
+  const ms = res.ms > 0 ? res.ms : endAt && Number.isFinite(firstAt) ? endAt - firstAt : 0
+  const label = ms > 0 ? `Worked for ${duration(ms)}` : 'Worked'
+  const shown = seg.filter((e, i) => i > first && stays(e, i))
+  return [...groupEntries(seg.slice(0, first)), { kind: 'fold', seq: hidden[0]!.seq, label, items: groupEntries(hidden) }, ...groupEntries(shown)]
+}
+
+function liveTail(seg: Entry[]): { head: Entry[]; item: Item } | undefined {
+  let i = seg.length
+  while (i > 0 && isWork(seg[i - 1]!) && (seg[i - 1] as Work).tone !== 'agent') i-- // a running subagent is its own card, not a line of the live row
+  const works = seg.slice(i) as Work[]
+  if (!works.length) return undefined
+  const latest = works.findLast((w) => w.status === 'running') ?? works.at(-1)!
+  const thought = latest.tone === 'thought' ? undefined : works.findLast((w) => w.tone === 'thought' && w.seq > (works.find((x) => x.tone !== 'thought')?.seq ?? 0) - 1)?.text
+  return { head: seg.slice(0, i), item: { kind: 'live', seq: works[0]!.seq, latest, works, ...(thought ? { thought } : {}) } }
+}
+

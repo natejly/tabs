@@ -1,0 +1,18 @@
+node_modules
+dist
+out
+.env
+*.db
+.claude/*
+!.claude/skills/
+.stage
+release
+packages/desktop/resources/native/
+packages/desktop/native/notch/.build/
+test-results
+playwright-report
+
+# e2e journey screenshots
+e2e/artifacts
+__pycache__/
+shots-one-chat/
