@@ -76,7 +76,7 @@ These are ordered by RAM freed on this machine.
 1. **Box VMs** (up to 12 GB): the idle stop, the RAM-sized cap, and working eviction. *Done in this PR.*
 2. **Claude Code sessions outside the app** (about 19 GB at the panic): every session spawns `npx rea-agents mcp` and `npx task-master-ai`, roughly 400–600 MB each. Disable those MCP servers globally, or limit them to the projects that use them, and cap the number of parallel background jobs. *Owner action.*
 3. **Colima's 8 GB profile** (7.1 GB): if Apple containers are the backend, run `colima stop`, or reduce the profile with `colima start --memory 4`. Boathouse should not start Colima unless Docker is the selected backend. *Owner action; worth a follow-up so `startRuntime` passes `--memory`.*
-4. **Disk space** (makes swap possible again): prune merged worktrees (`git worktree list`, then `git worktree remove` on each one that is merged) and delete the stopped Apple box containers that are no longer needed (`container rm`). *Owner action.*
+4. **Disk space** (makes swap possible again): prune merged worktrees with `pnpm wt:prune` (a dry run; it keeps locked worktrees, which are the app's session folders, and branches that never had a commit). Never `git worktree remove --force` or unlock a locked one: it holds a session's uncommitted work and delete the stopped Apple box containers that are no longer needed (`container rm`). *Owner action.*
 5. **Quit Grok Bot.app** (0.7–1.1 GB): it is the old build, still running in parallel. *Owner action.*
 6. **Model servers idle stop** (0.3–1.5 GB when voice or RAG were used). *Done.*
 7. **Renderer idle CPU** (8% renderer, 7% GPU): pause animations when the window is unfocused. *Done.*
