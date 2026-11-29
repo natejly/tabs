@@ -281,3 +281,26 @@ test('after an expiry, flipping the surface to always-allow still runs and to bl
     assert.deepEqual(d, { ok: false, reason: 'Blocked by your approval settings' })
   } finally { s.cleanup() }
 })
+
+test('a restart leaves a finished tool call alone when its approved card was folded into a later request', async () => {
+  const m = makeCtx(new FakeClaude([], () => ({ verdict: 'ask', reason: 'unsure' })))
+  try {
+    const { ctx } = m
+    const a = ctx.agents.ensureMain()
+    const t = { agent: a, tAgentId: a.id, tSessionId: a.currentSessionId, mSessionId: a.currentSessionId } as never
+    const tool = (id: string): string => ctx.tx.add(a.id, a.currentSessionId, { kind: 'tool_call', toolUseId: id, name: 'browser', input: {}, status: 'running', startedAt: Date.now() } as never).entryId
+    const card = (): { approvalId: string; status: string; actionHash?: string } => ctx.tx.page(a.id).filter((e) => e.body.kind === 'approval')[0]!.body as never
+    const gate = (toolEntryId: string, n: number) => ctx.approvals.gate({ t, surface: 'box_shell', toolName: 'browser', toolUseId: uid(), toolEntryId, input: { action: 'click', n }, summary: 's', detail: 'd', signal: new AbortController().signal, source: 'user', coalesce: 'browser/example.com', run: 'run1' } as never)
+    const t1 = tool('u1'), p1 = gate(t1, 1)
+    await waitFor(() => ctx.tx.page(a.id).some((e) => e.body.kind === 'approval'))
+    const first = card()
+    ctx.approvals.resolve(first.approvalId, 'allow-once', undefined, undefined, first.actionHash)
+    assert.equal((await p1).ok, true)
+    ctx.tx.update(t1, { status: 'done', output: 'clicked', endedAt: Date.now() } as never)
+    const t2 = tool('u2'), p2 = gate(t2, 2)
+    await waitFor(() => card().status === 'pending' && card().approvalId !== first.approvalId) // the same card, now asking for the second click
+    new Approvals(ctx).recover() // what boot does
+    assert.equal((ctx.tx.get(t1)!.body as { status: string }).status, 'done', 'the call that already ran is not rewritten as cancelled')
+    ctx.approvals.denyAll('cleanup'); await p2
+  } finally { m.cleanup() }
+})

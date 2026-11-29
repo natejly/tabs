@@ -771,7 +771,8 @@ export class Approvals {
     }
     for (const rec of this.coll.list()) if ((rec.status === 'pending' || rec.status === 'approved') && !keep.has(rec.id)) {
       const e = ctx.tx.get(rec.entryId)
-      if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending')) deny(rec)
+      // An approved record whose card was folded into a later request (coalesce) no longer owns that card: the pending state on it belongs to the newer approval, and its own tool call already ran.
+      if (rec.status === 'pending' || (e?.body.kind === 'approval' && e.body.status === 'pending' && e.body.approvalId === rec.id)) deny(rec)
     }
     // Pending cards with no record (or a settled one): the record wins, otherwise deny.
     for (const e of ctx.tx.byStatus('approval', ['pending'])) {
