@@ -130,16 +130,19 @@ test('grants: loopback-only routes stay loopback-only for an owner-grant device;
 test('grants: a machine credential minted by an owner-grant device is not home, even over loopback', async () => {
   const r = await rig()
   try {
-    const a = await r.pairAs({ grant: 'owner' })
+    const a = await r.pairAs({ grant: 'owner' }, 'via-tailnet')
+    const b = await r.pairAs({ grant: 'owner' }, 'via-loopback')
     const mintCred = (h: Record<string, string>, id: string) => r.call('/api/uc/credential', h, { method: 'POST', body: JSON.stringify({ machineId: id, label: id }) })
     const credHome = (id: string) => r.ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }).home === true
     assert.equal((await mintCred({ ...a.h, ...TS }, 'via-tailnet')).status, 200)
-    assert.equal((await mintCred(a.h, 'via-loopback')).status, 200) // the device token over a loopback connection
+    assert.equal((await mintCred(b.h, 'via-loopback')).status, 200) // the device token over a loopback connection
     assert.equal((await mintCred(r.owner, 'owner-direct')).status, 200)
     assert.equal(credHome('via-tailnet'), false)
     assert.equal(credHome('via-loopback'), false)
     assert.equal(credHome('owner-direct'), true) // the owner token over loopback is still how home is made
-    // an owner-grant device may name any machine (it is the owner); a limited device may not
+    // an owner-grant device mints only for its own machine id, the same rule a limited device has; the real owner may name any
+    assert.equal((await mintCred(a.h, 'someone-else')).status, 403)
+    assert.equal((await mintCred(a.h, 'via-tailnet')).status, 200)
     const lim = await r.pairAs({}, 'm-lim')
     assert.equal((await mintCred(lim.h, 'someone-else')).status, 403)
   } finally { r.close() }
@@ -214,7 +217,7 @@ test('grants: audit records minting, owner pairing and secrets, and acts through
     assert.equal(rows('device_owner_granted')[0]!.data.deviceId, 'm-aud')
     assert.deepEqual([rows('machine_secrets')[0]!.data.machineId, rows('machine_secrets')[0]!.data.on], ['m-aud', true])
     // acting through the device stamps its id; the owner token directly does not
-    assert.equal((await r.call('/api/uc/credential', a.h, { method: 'POST', body: JSON.stringify({ machineId: 'm-x', label: 'x' }) })).status, 200)
+    assert.equal((await r.call('/api/uc/credential', a.h, { method: 'POST', body: JSON.stringify({ machineId: 'm-aud', label: 'x' }) })).status, 200)
     assert.equal((await r.call('/api/devices/m-other/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 404) // exists-check; audit below uses a real one
     r.ctx.bridge.hello('m-real', { label: 'real', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, false)
     assert.equal((await r.call('/api/devices/m-real/secrets', a.h, { method: 'PUT', body: JSON.stringify({ on: true }) })).status, 200)
@@ -263,5 +266,37 @@ test('A: an owner-grant device cannot mint owner or secrets codes; only the real
     assert.equal((await start(r.owner, { grant: 'owner', secrets: true })).status, 200)
     // the owner code A could not mint cannot outlive A: a machine paired with the owner's own code is separate
     assert.equal((await r.call('/api/devices/m-a', r.owner, { method: 'DELETE' })).status, 200)
+  } finally { r.close() }
+})
+
+test('B: an owner-grant device cannot re-mint the home machine credential; minting non-home clears a stale home flag', async () => {
+  const r = await rig()
+  try {
+    const caps = { shell: true, read: true, ls: true, upload: true, download: true } as const
+    r.ctx.bridge.mintCredential('home-m', 'Home', true)
+    r.ctx.bridge.hello('home-m', { label: 'Home', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform: 'darwin' })
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a')
+    const res = await r.call('/api/uc/credential', a.h, { method: 'POST', body: JSON.stringify({ machineId: 'home-m', label: 'x' }) })
+    assert.equal(res.status, 403)
+    assert.equal(r.ctx.bridge.machines.get('home-m')?.home, true) // untouched
+    // bridge level: a non-home mint drops `home` on the stored machine row at once, not at the next hello
+    r.ctx.bridge.mintCredential('home-m', 'Re-minted', false)
+    assert.equal(r.ctx.bridge.machines.get('home-m')?.home, undefined)
+    assert.equal(r.ctx.bridge.canReceiveSecrets(r.ctx.bridge.machines.get('home-m')!), false)
+  } finally { r.close() }
+})
+
+test('E: Touch ID enrolment needs the real owner token directly on loopback; a device or an owner-grant device is refused', async () => {
+  const r = await rig()
+  try {
+    const key = Buffer.alloc(32, 7).toString('base64')
+    const enroll = (h: Record<string, string>) => r.call('/api/vault/touchid/enroll', h, { method: 'POST', body: JSON.stringify({ key }) })
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a')
+    const lim = await r.pairAs({}, 'm-lim')
+    assert.equal((await enroll(a.h)).status, 403) // over direct loopback, but only a device
+    assert.equal((await enroll(lim.h)).status, 403)
+    assert.equal(r.ctx.store<any>('vault_meta').get('touchid'), undefined)
+    assert.equal((await enroll(r.owner)).status, 200)
+    assert.ok(r.ctx.store<any>('vault_meta').get('touchid'))
   } finally { r.close() }
 })
