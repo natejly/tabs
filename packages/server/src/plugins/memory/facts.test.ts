@@ -9,6 +9,7 @@ import { mem, OWNER } from '../optmem/optmem.js'
 import { decideMemory } from './decide.js'
 import { kvGet, kvSet } from '../../db.js'
 import { captureTurn, catchUpAll } from './facts.js'
+import { setCliProvider } from '../../providers/keys.js'
 
 const send = (ctx: Ctx, agentId: string, id: string, msg: string, initiator: 'user' | 'routine' = 'user') =>
   ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, initiator })
@@ -155,6 +156,7 @@ describe('catch-up', { concurrency: 1 }, () => {
     fail = false
     const claude = new FakeClaude([[text('ok')]], proposer)
     const { ctx, cleanup } = makeCtx(claude)
+    setCliProvider(async () => ({ enabled: key, state: 'signed_in' })) // `key` = the Background model's provider (the Claude plan) is connected
     const agent = ctx.agents.get(ctx.agents.ensureMain().id)!
     const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
     /** One finished owner turn as stored entries; `tainted` adds a tool call closed on a tainted turn. */
@@ -242,7 +244,7 @@ describe('catch-up', { concurrency: 1 }, () => {
     } finally { cleanup() }
   })
 
-  test('nothing runs at boot when the model provider has no key', async () => {
+  test('nothing runs at boot when the model provider is not connected', async () => {
     const { claude, ctx, turn, end, cleanup } = setup(false)
     try {
       turn('a', 'My sister is Ada.')

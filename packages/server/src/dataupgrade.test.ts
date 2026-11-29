@@ -39,11 +39,11 @@ test('upgrade: every removed theme id (and system) collapses to light or dark, o
 
 test('upgrade: chosen models survive; unlisted OpenAI ids move to the OpenAI default; nothing is silently re-picked', async () => {
   const cases: [Record<string, unknown>, string, string][] = [
-    [{}, 'anthropic:claude-sonnet-4-5', 'anthropic:claude-haiku-4-5'], // bare id read as anthropic; an explicit Haiku pick stays
-    [{ model: 'anthropic:claude-sonnet-5-5' }, 'anthropic:claude-sonnet-5-5', 'anthropic:claude-haiku-4-5'], // the old default stays Sonnet; it is not bumped to the new Opus default
+    [{}, 'claude-cli:claude-sonnet-4-5', 'claude-cli:claude-haiku-4-5'], // bare id and anthropic: ids read as the Claude plan (API keys are gone); an explicit Haiku pick stays
+    [{ model: 'anthropic:claude-sonnet-5-5' }, 'claude-cli:claude-sonnet-5-5', 'claude-cli:claude-haiku-4-5'], // the old default stays Sonnet; it is not bumped to the new Opus default
     [{ model: 'openai:gpt-5.4', reviewerModel: 'openai:gpt-5.4-mini' }, 'openai:gpt-5.4', OPENAI_CHEAP], // still-listed main kept; old small reviewer -> background default
     [{ model: 'openai:gpt-4o', reviewerModel: 'openai:gpt-4o-mini' }, OPENAI_DEFAULT, OPENAI_CHEAP],
-    [{ model: undefined, reviewerModel: undefined }, DEFAULT_MODEL, 'anthropic:claude-haiku-5-5'], // unset = Automatic
+    [{ model: undefined, reviewerModel: undefined }, DEFAULT_MODEL, 'claude-cli:claude-haiku-5-5'], // unset = Automatic
   ]
   for (const [over, main, reviewer] of cases) {
     const { root } = oldDataRoot(over)

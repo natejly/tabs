@@ -171,7 +171,7 @@ test('soak: a long session keeps an append-only summary prefix and a high cache-
   } finally { cleanup() }
 })
 
-test('unset ctxtree defaults on for non-Anthropic models, off for Anthropic; an explicit setting wins', () => {
+test('unset ctxtree defaults on for every model (none has server-side context editing since the API-key route was cut); an explicit setting wins', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
     const sid = sidOf(ctx)
@@ -181,15 +181,15 @@ test('unset ctxtree defaults on for non-Anthropic models, off for Anthropic; an 
     say(ctx, sid, 'hello')
     const model = (m: string) => ctx.settings.put({ model: m } as never, 'owner')
     ctx.settings.put({ loop: { ctxtree: undefined } } as never, 'owner')
-    model('anthropic:claude-sonnet-5-5')
-    assert.equal(enabled(ctx, agent), false)
-    assert.equal(view(), undefined)
+    model('claude-cli:claude-sonnet-5-5')
+    assert.equal(enabled(ctx, agent), true)
+    assert.match(flat(view()!), /<m id="m00000"\/>/)
     model('openai:gpt-5')
     assert.equal(enabled(ctx, agent), true)
     assert.match(flat(view()!), /<m id="m00000"\/>/)
     ctx.settings.put({ loop: { ctxtree: false } }, 'owner')
     assert.equal(enabled(ctx, agent), false)
-    model('anthropic:claude-sonnet-5-5')
+    model('claude-cli:claude-sonnet-5-5')
     ctx.settings.put({ loop: { ctxtree: true } }, 'owner')
     assert.equal(enabled(ctx, agent), true)
   } finally { cleanup() }
