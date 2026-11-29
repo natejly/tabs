@@ -64,10 +64,11 @@ export function collectHealth(ctx: Ctx, bins: Bins): Finding[] {
   out.push(...tampered(ctx))
   // Quiet background failures that keep happening; one per scope, and the message is a part so a different failure re-alerts.
   for (const r of repeatedErrors()) out.push({ id: `repeat:${r.scope}`, parts: [r.msg], title: `${r.scope} keeps failing`, summary: `"${r.msg.slice(0, 160)}" happened ${r.count} times in the last 24 hours. Fix: see ${SETTINGS_PATHS.recentErrors}.`, go: { label: 'Open errors', navigate: 'settings:advanced/server' } })
-  const jobs = unattendedJobs(ctx)
+  // With no model route at all, the 'No model is connected' row above already says what to do; naming the jobs on top of it only adds noise.
+  const jobs = hasModelRoute(ctx) ? unattendedJobs(ctx) : []
   if (jobs.length) {
     const names = jobs.slice(0, 3).map((j) => j.label).join(', ') + (jobs.length > 3 ? ', ...' : '')
-    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: pick an API-key model as the Background model (Settings › Models), or turn the job off.`, go: { label: 'Open Models', navigate: 'settings:models' } })
+    out.push({ id: 'unattended', parts: jobs.map((j) => j.part), title: jobs.length === 1 ? "1 background job can't run on its Bot's model" : `${jobs.length} background jobs can't run on their Bots' models`, summary: `${names}. Fix: turn on the Claude plan in ${SETTINGS_PATHS.connect}, move the Bot to a ChatGPT or local model, or turn the job off.`, go: { label: 'Open Models', navigate: 'settings:models' } })
   }
   // Resume leaves Stop-all pauses in place on purpose (E29); this only reminds, it never resumes. While halted the owner knows.
   const stopped = ctx.settings.get().halted ? [] : ctx.scheduler.list().filter((r) => !r.internal && r.paused && r.pausedBy === 'halt')

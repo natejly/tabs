@@ -38,7 +38,7 @@ Everything else is a plugin in `packages/server/src/plugins/<id>/`, wired in onl
 - `pnpm typecheck`: all packages. One package: `pnpm --filter @boathouse/server typecheck` (also `daemon`, `desktop`, `protocol`; `@siwc/local` has no tests).
 - `pnpm --filter @boathouse/<pkg> test`: that package's unit tests (`node:test` through `tsx`). Server tests are slow.
 - `pnpm test:scoped`: unit tests for files changed against `origin/build`, plus your `e2e/pr/` spec (`--no-e2e`, `--dry-run`). This is the per-PR check.
-- `pnpm smoke`: build the desktop app and run the four smoke tests, before merging into `build`. `pnpm e2e` and `pnpm test:full` are the full suite: nightly or before a release, not per PR (`docs/testing.md`).
+- `pnpm smoke`: build the desktop app and run the three smoke tests (chat, files, handoffs), before merging into `build`. `pnpm e2e` and `pnpm test:full` are the full suite: nightly or before a release, not per PR (`docs/testing.md`).
 - `pnpm wt:prune`: list worktrees merged into build/main; dry run by default, `-- --delete` removes clean, idle ones (never forced).
 - Session worktrees (`.claude/worktrees/<slug>`) are locked (`Tabs session <id>`): never `git worktree remove --force`, unlock, or prune them by hand or from a task. A session's uncommitted work lives only there, and a session whose folder is gone can only be rebuilt from its branch.
 - `pnpm package`: builds `Boathouse.app` with electron-builder. Owner-only; do not run it from a task. Signing and release plan: `docs/shipping.md`.

@@ -27,14 +27,14 @@ const acme = {
 } as never
 
 type Script = ConstructorParameters<typeof FakeClaude>[0]
-function setup(script: Script, o: { skip?: boolean; allow?: string[]; mac?: 'ask' | 'always' | 'never' } = {}) {
+function setup(script: Script, o: { skip?: boolean; allow?: string[]; mac?: 'ask' | 'always' | 'never'; machine?: { label: string; platform: 'linux' | 'darwin' } } = {}) {
   const claude = new FakeClaude(script)
   const { ctx, cleanup } = makeCtx(claude, undefined, [acme, beta])
   const main = ctx.agents.ensureMain()
   ctx.agents.update(main.id, { plugins: [...ctx.plugins.idsFor(main), 'acme', 'beta'], ...(o.skip ? { skipPermissions: true } : {}), ...(o.allow ? { allowTools: o.allow } : {}) } as never)
   const frames: RequestFrame[] = []
   if (o.mac) {
-    ctx.bridge.hello('m1', { label: 'Mac', localRoot: '/', supervised: false, localToolPermission: o.mac, capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' })
+    ctx.bridge.hello('m1', { label: o.machine?.label ?? 'Mac', localRoot: '/', supervised: false, localToolPermission: o.mac, capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: o.machine?.platform ?? 'darwin' })
     ctx.bridge.request = (async (f: RequestFrame) => (frames.push(f), { type: 'control', exitCode: 0 })) as never
   }
   return { ctx, main, frames, claude, cleanup }
@@ -99,16 +99,35 @@ test('E9: Skip on + Mac in ask: no card, the frame says authorizedBy skip (not a
   } finally { cleanup() }
 })
 
-test('E9: no Skip + Mac in ask: one "Use your Mac in this chat?" card, then approval frames for the rest of the chat', async () => {
+test('E9: no Skip + Mac in ask: one "Use <machine> in this chat?" card, then approval frames for the rest of the chat', async () => {
   const { ctx, main, frames, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [toolUse('b', 'host_shell', { command: 'pwd' })], [text('done')]], { mac: 'ask' })
   try {
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
     await waitFor(() => pend(ctx, main.id).length === 1)
-    assert.equal(pend(ctx, main.id)[0]!.title, 'Use your Mac in this chat?')
+    assert.equal(pend(ctx, main.id)[0]!.title, 'Use Mac in this chat?') // the machine's own label (testutil's is "Mac")
     ctx.approvals.resolve(pend(ctx, main.id)[0]!.approvalId, 'allow-once')
     await ctx.loop.idle(main.id)
     assert.equal(cards(ctx, main.id).length, 1)
     assert.deepEqual(frames.map((f) => (f as { authorizedBy?: string }).authorizedBy), ['approval', 'approval'])
+  } finally { cleanup() }
+})
+
+test('host tool aimed at a linux machine: both cards name that machine and never say Mac', async () => {
+  const machine = { label: 'nates-computer', platform: 'linux' as const }
+  const { ctx, main, cleanup } = setup([[toolUse('a', 'host_shell', { command: 'ls' })], [toolUse('b', 'host_shell', { command: 'rm -rf build' })], [text('done')]], { mac: 'ask', machine })
+  try {
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'go' })
+    await waitFor(() => pend(ctx, main.id).length === 1)
+    const first = ctx.approvals.pending()[0]!
+    assert.equal(first.title, 'Run a command on nates-computer?') // the pending list shows the plugin's card title
+    assert.equal(pend(ctx, main.id)[0]!.title, 'Use nates-computer in this chat?') // the transcript entry is the per-chat grant
+    ctx.approvals.resolve(pend(ctx, main.id)[0]!.approvalId, 'allow-once')
+    await waitFor(() => pend(ctx, main.id).length === 1 && cards(ctx, main.id).length === 2) // rm -rf asks again, past the chat grant
+    const second = pend(ctx, main.id)[0]!
+    assert.equal(second.title, 'Run a command on nates-computer?')
+    ctx.approvals.resolve(second.approvalId, 'deny')
+    await ctx.loop.idle(main.id)
+    assert.doesNotMatch(JSON.stringify([cards(ctx, main.id), ctx.approvals.pending()]), /\bMac\b/)
   } finally { cleanup() }
 })
 
@@ -119,7 +138,7 @@ test('Mac set to never: host_shell fails before the bridge with the setting name
     await ctx.loop.idle(main.id)
     assert.equal(frames.length, 0)
     assert.equal(cards(ctx, main.id).length, 0)
-    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /Commands on this Mac setting is Never/)
+    assert.match(JSON.stringify(claude.calls.at(-1)!.messages), /local commands setting on Mac is Never/)
   } finally { cleanup() }
 })
 
