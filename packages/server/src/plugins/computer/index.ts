@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { log } from '../../log.js';
-import { denyNonOwner, isLoopback } from '../../auth.js'
+import { denyNonOwner, ownerDirect } from '../../auth.js'
 import { z } from 'zod'
 import type { BoxResponse, CredentialResponse, Machine, Principal } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
@@ -123,13 +123,14 @@ const computer: PluginManifest = {
     boxRoutes(app, ctx)
     // Paired computers (the bridge): list them, and mint daemon credentials.
     app.get('/api/machines', (c) => c.json(ctx.bridge.listMachines() satisfies Machine[]))
-    /** A paired computer mints only its own daemon credential; the owner may mint any. */
+    /** Only the real owner token may name any machine; a paired computer (limited or owner-grant) mints only its own daemon credential. */
     app.post('/api/uc/credential', async (c) => {
       const b = z.object({ machineId: z.string().min(1).max(200), label: z.string().max(200) }).parse(await c.req.json())
       const who = c.get('principal' as never) as Principal
-      if (who.kind !== 'owner' && (who.platform === 'ios' || b.machineId !== who.deviceId)) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
-      // Home status is a property of the stored credential: only the owner minting on the Mac itself (direct loopback) makes one, never the connection a daemon later says hello from.
-      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, who.kind === 'owner' && isLoopback(c)) } satisfies CredentialResponse)
+      const own = who.kind === 'device' ? who.deviceId : who.via
+      if (own !== undefined && (b.machineId !== own || (who.kind === 'device' && who.platform === 'ios'))) return c.json({ error: 'A device can only mint its own credential, and a phone has no use for one' }, 403)
+      // Home status is a property of the stored credential: only the owner token used directly over loopback makes one, never a paired device and never the connection a daemon later says hello from.
+      return c.json({ credential: ctx.bridge.mintCredential(b.machineId, b.label, ownerDirect(c)) } satisfies CredentialResponse)
     })
     const answer = async (id: string, act?: 'reset' | 'stop'): Promise<BoxResponse> => {
       const agent = ctx.agents.get(id)

@@ -1,8 +1,18 @@
-import type { Device, DeviceKind, Settings } from '@boathouse/protocol'
+import type { Device, DeviceKind, PairGrant, Settings } from '@boathouse/protocol'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 
 export const deviceKindLabel = (k: DeviceKind) => (k === 'home' ? 'Home' : k === 'phone' ? 'Phone' : 'Computer')
+
+/** Settings > Devices badge for a paired device; undefined for rows that have no grant (the home computer). */
+export const grantLabel = (g: PairGrant | undefined): string | undefined => (g === 'owner' ? 'Full control' : g === 'device' ? 'Limited' : undefined)
+
+/** What this computer was granted, said after pairing succeeds (the code's minter chose it on the server). */
+export const pairedText = (host: string, grant: PairGrant | undefined, secrets: boolean | undefined): string =>
+  `Paired. ${grant === 'owner' ? `Full control of ${host}` : `Limited access to ${host}`}${secrets ? ', and it can use saved secrets' : ''}. Restart Tabs to switch to it.`
+
+/** host[:port] of a URL, or the text as typed when it does not parse. */
+export const hostOf = (url: string): string => { try { return new URL(url).host } catch { return url } }
 
 /** The port of the server this app talks to ("" when the URL has none or does not parse). */
 export const portOf = (url: string | undefined): string => { try { return url ? new URL(url).port : '' } catch { return '' } }

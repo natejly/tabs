@@ -918,17 +918,23 @@ export interface Machine {
   secrets?: boolean
 }
 
-/** Who a request is: the owner token, or a paired device's token. */
-export type Principal = { kind: 'owner' } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
+/** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
+export type Principal = { kind: 'owner'; via?: string } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
 export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
   /** Computers only: may tasks on it use saved secrets. Always true for home. */
-  secrets?: boolean }
-export interface PairStartRequest { url: string }
-export interface PairStartResponse { code: string; url: string; expiresAt: number }
+  secrets?: boolean
+  /** Paired devices: `owner` acts as the owner, `device` is limited. */
+  grant?: PairGrant }
+/** What a pairing code grants, fixed when it is minted: `device` is the limited device token; `owner` makes the redeemed device act as the owner (still its own revocable, expiring token). */
+export type PairGrant = 'device' | 'owner'
+/** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
+export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
+/** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
-export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
@@ -1707,7 +1713,7 @@ export interface DesktopApi {
   /** HTTP GET `http://ip:port/health` with a short timeout. */
   tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a home server using a code from its QR. */
-  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string }>
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
