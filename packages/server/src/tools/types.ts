@@ -205,6 +205,8 @@ export interface ToolDef {
    * e.g. a message body. Redaction only: every other field (who, what) is kept as is, so a call can never be hidden from the log.
    */
   auditRedact?: readonly string[]
+  /** The Auto check judges this tool's real input (through redactValue) instead of the audit view, so text it types is seen. Audit and cards are unchanged. */
+  autoSeesInput?: boolean
   /** Editable approval preview built from server data (see `Review` in approvals.ts). Called only when the owner is asked. */
   review?(ctx: Ctx, t: Target, input: Record<string, unknown>): Promise<Review | undefined>
   /** One line for the approval card. `x` is the calling Bot, for tools whose card names a resolved account. May throw: the call then fails before asking. */
