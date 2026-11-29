@@ -1675,6 +1675,8 @@ export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential';
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
+/** Which server this run uses. `fallback`: the local workspace, chosen because the configured home server was unreachable. `homeUrl`: the configured home server, when there is one. */
+export interface WorkspaceInfo { mode: 'remote' | 'local'; fallback: boolean; homeUrl?: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
 export type PermState = 'granted' | 'denied' | 'unknown'
 export type PermsStatus = Record<PermKind, PermState>
@@ -1701,7 +1703,9 @@ export interface DownloadRow {
 
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
-  getServerConnection(): Promise<ServerConnection>
+  getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
+  /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
+  tryHome?(): Promise<{ ok: boolean; error?: string }>
   /** Is Tailscale installed and connected on this computer? */
   tailscaleStatus?(): Promise<TailscaleStatus>
   /** Publish the server on the tailnet (`tailscale serve`, never Funnel) and return the new status. */
