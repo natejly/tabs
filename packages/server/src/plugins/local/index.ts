@@ -154,12 +154,13 @@ const local: PluginManifest = {
     status: (ctx: Ctx) => statusFor(ctx, id),
   })),
   // no usable key or plan sign-in for a provider, but a local server runs: the low tier falls back to it.
+  // claude-cli and opencode sign in through their CLI (never a key), so they keep their own low tier.
   // session.js is imported lazily: it registers itself with providers/keys at load, which imports this file.
   start: (ctx) => {
     let dead = false
     void import('../chatgpt/session.js').then(({ readFlag }) => {
       if (dead) return
-      ctx.settings.lowFallback = (p) => ((p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
+      ctx.settings.lowFallback = (p) => (p === 'claude-cli' || p === 'opencode' || (p === 'openai' && readFlag(ctx).status === 'connected') || !localChatReady(ctx) ? undefined : tierModel('local', 'low'))
     })
     return () => { dead = true; ctx.settings.lowFallback = undefined }
   },
