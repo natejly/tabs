@@ -47,7 +47,7 @@ export const DEFAULT_MODEL = 'claude-cli:claude-opus-5-5'
 export const LEGACY_DEFAULT_MODEL = 'anthropic:claude-sonnet-5-5'
 /** Error `code` (transcript error entries, notices, routine results) for a subscription-only model asked to do background work. Match this, never the message words. */
 export const NEEDS_UNATTENDED_MODEL = 'needs_unattended_model'
-/** GET /api/providers/background-model: the API-key models that can do background work, the cheapest suitable one, and the stored Background model. */
+/** GET /api/providers/background-model: the models that can do background work, the cheapest suitable one, and the stored Background model. */
 export interface BackgroundModelInfo {
   options: { id: string; label: string }[]
   /** Preselected: the cheapest of the providers' low tiers (else the cheapest listed). Absent with no options. */
