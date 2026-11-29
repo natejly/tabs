@@ -495,6 +495,18 @@ export class Loop {
     return { running, queued: rs.filter((r) => !r.current && r.queue.some((q) => q.initiator === 'user')).map((r) => r.sid) }
   }
 
+  /** The chat's outside-content latch, loaded from kv on first use (a restart keeps it). */
+  private chatLatch(sessionId: string): Set<string> {
+    return this.chatTaint.get(sessionId) ?? this.chatTaint.set(sessionId, new Set<string>(JSON.parse(kvGet(this.ctx.db, `chattaint:${sessionId}`) || '[]'))).get(sessionId)!
+  }
+
+  /** Untrusted text was written into this chat by something other than a tool read (a plugin's own message): latch it like a read, so the next turn's outbound calls are gated. */
+  taintChat(sessionId: string, source: string): void {
+    const chat = this.chatLatch(sessionId)
+    chat.add(source)
+    kvSet(this.ctx.db, `chattaint:${sessionId}`, JSON.stringify([...chat]))
+  }
+
   /** Start fresh: the chat's outside-content latch goes with the context it described (memory and kv both, so a restart does not bring it back), and so do its "allow in this chat" rules. Callers guarantee nothing before the cut can reach the model again. */
   forgetChat(agentId: string, sessionId: string): void {
     this.chatTaint.delete(sessionId)
@@ -1481,7 +1493,7 @@ export class Loop {
       tainted: !!o.untrusted || !!o.inheritSources?.length, sources: new Set([...(o.untrusted ? [source] : []), ...(o.inheritSources ?? [])]),
     }
     // Persisted per session (kv) so a restart does not clear it; a New chat has a new session id.
-    const chat = this.chatTaint.get(t.mSessionId) ?? this.chatTaint.set(t.mSessionId, new Set<string>(JSON.parse(kvGet(ctx.db, `chattaint:${t.mSessionId}`) || '[]'))).get(t.mSessionId)!
+    const chat = this.chatLatch(t.mSessionId)
     turn.chat = chat
     for (const s of o.inheritSources ?? []) chat.add(s) // a hand-off from a tainted worker taints the chat like a read does
     turn.chatPrior = chat.size > 0

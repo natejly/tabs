@@ -58,24 +58,19 @@ Per sweep: at most 5 new or bumped rows, ordered by deadline proximity, then wai
 
 Items whose deadline passed more than a day ago are closed (`handled`, retracted) by the sweep.
 
-## Nudge shape and one-tap actions
+## A check-in is a Bot message
 
-Title: the item ("Recruiter is waiting for your references"). Summary: `why · due <when> · next: <step>`. Actions (all routed through `inbox.act`):
+Findings are not cards and have no buttons. One sweep posts one plain `assistant_text` in the main Bot's chat (`plain: true`, badge "Routine"), built by the server from a fixed template: a single finding is a question ("I couldn't find a confirmation email for "<event>", which is on your calendar for <when>. Want me to look for the booking, remind you closer to the time, or leave it?"), several are a short numbered list with one closing question. Subjects, sender names and event titles are cleaned (`clean`, secrets redacted), capped and quoted; no model summarises the mail.
 
-| Action | Effect |
-| --- | --- |
-| Remind me | Creates a once routine on the owning Bot at deadline − 2h (or +3h when no deadline). The tap is the yes. |
-| Draft reply | Email items only. Sends the main Bot a prompt to draft a reply as a Gmail draft and not send it. The owner reviews in chat. |
-| Open | Generic: new optional `url` on `InboxAction` (https only, validated in `Inbox.publish`); the desktop Inbox opens it externally instead of calling `act`. |
-| Done | `handled`, retract. |
-| Dismiss | `dismissed`, retract. |
-| Don't show again | `muted`, retract. |
+The owner answers in words and the Bot acts with its normal tools (`routine_create` for a reminder, the mail tools for a draft). Bookkeeping is `checkin_settle {ref, action: done | dismiss | mute}`, offered only while a check-in is open. While one is open the plugin's `context` hook adds a `<checkins>` block of refs and fixed labels (never other people's text). The model does not read the transcript, so the message itself reaches the Bot as a `<notice>` on its next turn.
 
-`inbox.reconcile` returns every `open` nudge so they survive restarts.
+Because the message holds other people's words, posting it latches the chat as having read outside content (`Loop.taintChat`), exactly like a mail read: later routines and sends in that chat ask the owner.
+
+`inbox.reconcile` returns nothing, so any card from before is closed on boot. `cardsToMessage` (migrate, once, flagged in kv) posts the still-open old ones as one message when check-ins are on, and keeps them silent in the store when off.
 
 ## Schedule
 
-- Config (collection `proactive_config`): `{ enabled: true, everyHours: 3, idleCheckin: true }`. `everyHours` ∈ {1, 2, 3, 4, 6, 12}.
+- Config (collection `proactive_config`): `{ enabled: false, everyHours: 3, idleCheckin: false }` by default: nothing reads mail, calendar or tasks until the owner turns it on. A saved choice is kept. `everyHours` ∈ {1, 2, 3, 4, 6, 12}.
 - Due when `enabled`, not halted, inside the main Bot's active hours (when set), and `now − lastSweepAt ≥ everyHours`.
 - Idle check-in: when the owner has sent nothing for 6h and no sweep ran since their last message, run one sweep (once per quiet stretch).
 - A sweep in flight blocks the next (busy flag). Collector failures are logged per source and skipped.
@@ -83,17 +78,16 @@ Title: the item ("Recruiter is waiting for your references"). Summary: `why · d
 ## Settings + UI
 
 - Server routes: `GET/PUT /api/proactive/config`, `POST /api/proactive/sweep` (run now), `GET /api/proactive/nudges` (state log).
-- Desktop Settings, General: "Proactive check-ins" switch (default on) and "Check every" select. Dev mode: "Run a check now".
-- Desktop Inbox: nudges are ordinary Inbox rows with actions; the only renderer change is honoring `action.url`.
-- iOS: the Inbox already renders server-sent rows. No iOS changes on this branch (the iOS-parity session owns that area); a `url` action is ignored there until it learns the field.
+- Desktop (Bot editor, Routines): "Check-ins" switch (default off, copy says what it does) and "Check every" select. Dev mode: "Run a check now".
+- Desktop and iOS render the message like any Bot message; there is no check-in-specific UI and iOS has no check-in setting.
 
 ## Tests
 
 - `rules.test.ts`: each detection rule, negatives (newsletter, no date, past date, answered thread, declined event).
 - `state.test.ts`: every `shouldSurface` branch, `transition` for done/dismiss/mute, priority order, cap of 5.
-- `sweep.test.ts`: a fake `sources` run publishes rows; a second identical run publishes nothing; a changed thread re-surfaces; disabled config posts nothing; actions retract and update state.
+- `sweep.test.ts`: a fake `sources` run posts one message; a second identical run posts nothing; a changed thread is mentioned again; off by default; `checkin_settle` moves state; upgrade of old cards. `checkin.taint.test.ts`: a hostile subject stays quoted and the next turn is tainted.
 - Scoped desktop spec `packages/desktop/e2e/pr/proactivity.spec.ts` for the Settings rows and the Inbox `url` action.
 
 ## Out of scope
 
-Sending, booking, cancelling or buying anything. Push notifications for nudges (the Inbox badge is the signal; add a push when one item is under 2h). Non-Google mail. iOS UI.
+Sending, booking, cancelling or buying anything. Push notifications for check-ins (they notify like any unprompted Bot message). Non-Google mail. iOS UI.
