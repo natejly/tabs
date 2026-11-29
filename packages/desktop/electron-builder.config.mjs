@@ -2,7 +2,6 @@
 // APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID, or an App Store Connect API key: APPLE_API_KEY (path to the .p8), APPLE_API_KEY_ID, APPLE_API_ISSUER. scripts/package.mjs sets CSC_IDENTITY_AUTO_DISCOVERY=false when none is given.
 import { existsSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { CURSOR_NATIVE } from '../../scripts/cursor-stage.mjs'
 
 // Extra Mach-O files under Resources, signed explicitly (with the same identity + inherit entitlements) when signing is on.
 // osx-sign also walks Resources for binaries; listing them makes the intent explicit and fails loudly if one goes missing.
@@ -15,7 +14,6 @@ const binaries = [
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/pty.node',
   'Contents/Resources/server/node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper',
   'Contents/Resources/server/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude',
-  ...CURSOR_NATIVE.map((f) => `Contents/Resources/server/node_modules/@cursor/sdk-darwin-arm64/${f}`),
   ...(existsSync(bin) ? readdirSync(bin).filter((f) => !f.startsWith('.') && f !== cuaApp).map((f) => `Contents/Resources/bin/${f}`) : []),
   ...cuaBins.filter((f) => existsSync(resolve(bin, f))).map((f) => `Contents/Resources/bin/${f}`),
 ]
