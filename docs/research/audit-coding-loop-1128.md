@@ -34,15 +34,16 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 | Delegation | Wakes were fire-once: a refusal (low memory, a cap, the parent mid-seal) dropped the helper's result while the tool text said "do not poll". Now the wake stays owed on the helper's record (`wakeOwed`), is retried every 30 s, survives a restart, and settles only when delivered or the parent is gone or stopped (`fix/audit-helper-wakes`). | run |
 | Delegation | A helper whose turn ended in an error woke nothing until the 30 min idle close and held a live slot. It is now closed as soon as it settles with the error, which wakes the parent and frees the slot. | run |
 | Delegation | Stopping a parent left its helpers running, their results dropped. The owner's Stop now stops its helpers (and theirs) with a note; one the owner has sent input themselves (`ownerInputAt`) keeps running. | run |
+| MCP host | A crash restart lost the session's `boathouse` MCP server: the host took one `initialize` ever. A host now keeps one MCP session and a new `initialize` replaces it; the old session id gets 404 and its open calls abort. | run |
+| Runner | A crash restart that was refused (low memory, a clash, budget, folder gone) skipped `finish()`: the task row stayed running, the MCP host stayed open, the Bot was not told. | run |
+| Coding tab | Resume on the error bar did nothing under low memory (200 `needsConfirmation` was ignored). It now says so and offers "Resume anyway", as the New tab does for a start. | run |
 
 ## Open, by severity
 
 ### Medium
 
-- **A crash restart loses the session's `boathouse` MCP server**: the host takes one `initialize` ever. Run at the transport. Fix: a transport per MCP session, or re-create the host in `recoverLive`.
 - **`callOrch` has no gate of its own.** The bearer is in the engine's environment, so the session's own shell could call `delegate_task` with no card. Read; that the CLI passes the variable to Bash is unverified.
 - **The Allow-folder card starts the session untainted, as `source: 'user'`,** and any device token can press it. Read.
-- **A refused crash restart skips `finish()`**: the task row stays running, the MCP host stays open, the Bot is not told. Read.
 - **Unattended runs get no Auto check on "Bot decides" calls** that an owner turn would have classified (`loop.ts` `autoVet`). Read; intent unclear.
 - **The Auto classifier sees the audit view of the input**, so a redacted `text` field (computer, browser typing) is judged without the text. Read; may be deliberate.
 - **OpenAI-compatible model turns inherit a 30 s headers timeout** that is neither retried nor sent to the fallback. Read.
@@ -50,7 +51,6 @@ Audited 2026-11-28. Eight read-only passes: session delegation and the MCP host,
 - **Codex steer**: `l.steered` is set but Codex never aborts, so a steered turn ends 30 s late and is labelled steered. Read.
 - **A failed spawn can crash the server** (Codex): no `error` listener before the pid check. Run on the old tree.
 - **The per-turn model override is per Bot**, so a concurrent turn inherits or clears another turn's fast model. Read.
-- **Resume on the error bar does nothing under low memory**: the route answers 200 with `needsConfirmation` and the client ignores it. Read.
 
 ### Low
 
