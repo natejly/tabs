@@ -8,8 +8,7 @@ import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { formatElapsed } from '../../../lib/elapsed'
-import { Banner, Button, EmptyState, modalOpen, Skeleton, useNow } from '../../../ui'
+import { Banner, Button, EmptyState, modalOpen, Skeleton } from '../../../ui'
 import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
@@ -55,12 +54,6 @@ function LivePlan({ s, askId, text, onDone }: { s: CodeSession; askId: string; t
   const t = text ?? data?.command ?? data?.detail
   if (t === undefined) return <p className="hint">Loading the plan…</p>
   return <PlanCard key={askId} s={s} text={t} askId={askId} onDone={onDone} />
-}
-
-/** The one muted line above the composer while a turn runs (T3's thread status line): what it is doing and for how long. */
-function Working({ since, step }: { since: number; step?: string }) {
-  const ms = Math.max(0, useNow(1000) - since)
-  return <p className="ct-status" role="status"><span className="truncate">{step && step !== 'Starting' ? step : 'Working'} · <span className="tnum">{formatElapsed(ms)}</span></span></p>
 }
 
 /** Opens a secondary view (Diff, Terminal, Files) beside the transcript through the Stage split. */
@@ -308,7 +301,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       <Todos todos={todos} />
-      {s.live && s.state === 'running' && <Working since={s.startedAt ?? s.createdAt} step={s.step} />}
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} onSendNow={sendNow} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}

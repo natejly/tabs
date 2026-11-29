@@ -1,6 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
 import { useId, useState } from 'react'
-import type { FailedStep } from '../../lib/visibility'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { Collapse } from './Collapse'
@@ -45,22 +44,6 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
       <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
         : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} /> : null)}</div></Collapse>
-    </div>
-  )
-}
-
-/** Plain mode: a quiet footer under a turn whose tool steps failed (the tool cards themselves are Dev-mode only). */
-export function FailedSteps({ steps }: { steps: FailedStep[] }) {
-  const [open, setOpen] = useState(false)
-  const bodyId = useId()
-  return (
-    <div className="tool-group failed-steps bot-item">
-      <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
-        <Lead open={open} state="failed" />
-        <span className="tool-group-label">{steps.length === 1 ? '1 step failed' : `${steps.length} steps failed`}</span>
-        <Trail open={open} />
-      </button>
-      <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{steps.map((s, i) => <div key={i}><span>{s.label}:</span> <span className="hint">{s.reason}</span></div>)}</div></Collapse>
     </div>
   )
 }

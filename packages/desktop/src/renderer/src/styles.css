@@ -732,7 +732,6 @@ button.sysline:hover { color: var(--text-2); }
 .tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-group-head { width: auto; display: inline-flex; color: var(--text-3); }
 .tool-group-head:hover { color: var(--text-2); }
-.tool-group-note { color: var(--text-3); opacity: .8; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40ch; }
 .tool-note { padding-left: var(--s-2); color: var(--text-3); font-size: var(--fs-1); }
 .tool-group-body { margin: var(--s-1) 0 0 14px; padding-left: var(--s-3); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; } /* rail under the leading icon's centre (8px pad + 7) */
 @keyframes row-in { from { opacity: 0; translate: 0 4px; } }
