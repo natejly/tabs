@@ -30,7 +30,7 @@ struct PairingView: View {
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Pairing code").font(.footnote).foregroundStyle(Theme.text3)
-                    TextField("6 digits", text: $code)
+                    TextField("Code", text: $code)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.numberPad).textContentType(.oneTimeCode)
                         .onChange(of: code) { _, v in if PairingInput.digits(v) != v { code = PairingInput.digits(v) } }
                         .padding(12).card()

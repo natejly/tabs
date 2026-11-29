@@ -1,4 +1,5 @@
 /** Settings > Computer: per-Bot computer list, prefs (memory limit, dock), snapshot/update/restore, cleanup, orphan volumes. */
+import { effectiveSandbox } from './runtime.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Hono } from 'hono'
 import { z } from 'zod'
@@ -37,13 +38,13 @@ export function boxRoutes(app: Hono, ctx: Ctx): void {
     } catch (e) { fail(e) }
     if (k === 'snapshot' || k === 'update') boxPrefs(ctx).put({ ...(boxPrefs(ctx).get(id) ?? { id }), snapshotAt: Date.now() })
     ctx.audit.log(`box_${k}`, id, { agentId: id, ...(k === 'cleanup' ? out as object : {}) })
-    return { state: await box.state(id), provider: ctx.slots.chosen('sandbox', agent), label: box.label(id), ...(k === 'cleanup' ? out as object : {}) }
+    return { state: await box.state(id), provider: effectiveSandbox(ctx.slots.chosen('sandbox', agent)), label: box.label(id), ...(k === 'cleanup' ? out as object : {}) }
   }
 
   app.get('/api/computer/boxes', async (c) => {
     const rows: BoxInfo[] = []
     for (const a of ctx.agents.list().filter((x) => x.kind === 'bot')) {
-      const provider = ctx.slots.chosen('sandbox', a), p = boxPrefs(ctx).get(a.id)
+      const provider = effectiveSandbox(ctx.slots.chosen('sandbox', a)), p = boxPrefs(ctx).get(a.id)
       const ready = ctx.slots.status('sandbox', { agent: a }).state === 'ready'
       const box = ready ? ctx.slots.get('sandbox', { agent: a }) : undefined
       const state = box ? await box.state(a.id) : 'unavailable'

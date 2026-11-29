@@ -18,7 +18,7 @@ const DRAIN_MS = 1000
 const live = new Set<number>() // pgids of running shells
 process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
-/** zsh -lc in its own process group; output batched every 100 ms; timeout/cancel kill the whole group. */
+/** The machine's own shell (zsh where present, else sh) -lc in its own process group; output batched every 100 ms; timeout/cancel kill the whole group. */
 export function startShell(o: ShellOpts): { done: Promise<ShellResult>; cancel: () => void } {
   const sh = o.shell ?? (existsSync('/bin/zsh') ? '/bin/zsh' : '/bin/sh')
   const child = spawn(sh, ['-lc', o.command], {
