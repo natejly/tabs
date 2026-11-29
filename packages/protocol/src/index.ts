@@ -1339,7 +1339,7 @@ export interface SetupBoxStatus {
   /** A runtime is being started / installed right now. */
   starting: boolean
   startError?: string
-  install: { how: 'brew' | 'download'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
+  install: { how: 'brew' | 'download' | 'manual'; label: string; state: 'idle' | 'installing' | 'done' | 'error'; error?: string }
   image: BoxImageInfo
   arch: string
   macos?: number
