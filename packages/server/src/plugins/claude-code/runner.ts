@@ -332,7 +332,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        if (!parent) (l.mainTools ??= new Set()).add(b.id)
+        if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex, OpenCode and others send nothing while a command runs); the turn cap still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
@@ -347,7 +347,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
-        if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) between = true
+        if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) { between = true; delete l.toolSince }
       }
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
@@ -510,7 +510,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
 
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
   const s = l.rec
-  l.mainTools?.clear() // a cut call never answers
+  l.mainTools?.clear(); delete l.toolSince // a cut call never answers
   const mu = r.modelUsage ?? {}
   const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
   if (!empty) {
@@ -1423,8 +1423,9 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
   clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
+  if (l.respawn) { delete s.step; return finish(ctx, l, 'idle') } // a crash restart was waiting out its backoff: the process is already gone, so end the session here (Resume continues it) rather than leave a live record nothing runs behind
   let t: NodeJS.Timeout | undefined
-  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs); t.unref?.() })]) // the process may already be gone
+  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs) })]) // the process may already be gone; the timer is cleared on the next line, so it is not unref'd (an unref'd one lets a process with nothing else pending exit mid-wait)
   clearTimeout(t)
   if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
     s.step = 'Not responding. Force stop to kill it'
