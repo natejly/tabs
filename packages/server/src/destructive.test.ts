@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { gitForceOrReset, isDestructive } from './destructive.js'
+import { gitForceOrReset, isDestructive, stripInertHeredocs } from './destructive.js'
 
 test('isDestructive: flags delete/reset/force shapes, not ordinary commands', () => {
   const yes = [
@@ -54,3 +54,18 @@ test('gitForceOrReset: argv after git; force spellings and hard reset only', () 
 })
 
 test('isDestructive: xcrun is a wrapper', () => assert.equal(isDestructive('xcrun git reset --hard'), true))
+
+test('stripInertHeredocs: drops only provably inert bodies and keeps everything around them', () => {
+  const j = (...l: string[]): string => l.join('\n')
+  const same = [
+    "bash <<'EOF'\nx\nEOF", "cat <<'EOF' | sh\nx\nEOF", "python3 <<EOF\n$(x)\nEOF", "python3 <<'EOF'\nx", "python3 <<'EOF'\nx\n EOF", "python3 <<'EOF'\nx\nEOF ",
+    "sudo cat <<'EOF'\nx\nEOF", "python3 <<'EOF' > >(sh)\nx\nEOF", "echo '<<EOF'\nx\nEOF", "cat <<<'x'\ny\nx", "echo $((1<<3))\n3",
+  ]
+  for (const c of same) assert.equal(stripInertHeredocs(c), c, c)
+  assert.equal(stripInertHeredocs(j("python3 - <<'EOF'", 'x', 'EOF')), "python3 - <<'EOF'\n")
+  assert.equal(stripInertHeredocs(j("cd d && FOO=1 /usr/bin/env python3 - <<\"E\" && ls", 'a b', 'E', 'git status')), 'cd d && FOO=1 /usr/bin/env python3 - <<"E" && ls\n\ngit status')
+  assert.equal(stripInertHeredocs(j('cat <<-EOF', '\tx', '\tEOF')), 'cat <<-EOF\n')
+  assert.equal(stripInertHeredocs(j("python3 <<'A' && bash <<'B'", 'x', 'A', 'y', 'B')), "python3 <<'A' && bash <<'B'\n\ny\nB")
+  assert.equal(stripInertHeredocs(j("python3 <<'A' <<'B'", 'x', 'A', 'y', 'B', 'ls')), "python3 <<'A' <<'B'\n\n\nls")
+  assert.equal(stripInertHeredocs("python3 <<'EOF'; # it's fine\nx\nEOF"), "python3 <<'EOF'; # it's fine\n") // an apostrophe in a comment does not open a quote
+})
