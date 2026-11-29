@@ -1,7 +1,7 @@
 import { log } from './log.js';
 import crypto from 'node:crypto'
 import type { MiddlewareHandler } from 'hono'
-import { isTailnetIpv4, type Principal } from '@boathouse/protocol'
+import { isTailnetIpv4, SSE_HEARTBEAT_MS, type Principal } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { CtxWeakMap } from './rawctx.js'
 
@@ -46,22 +46,29 @@ export function clientKey(c: { req: { header(n: string): string | undefined }; e
   return c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('tailscale-user-login') || 'loopback'
 }
 
-/** Owner token (constant time), else the first plugin that recognises it as a paired device's. */
+/** The first plugin that recognises `token` as a paired device's (expired, revoked or rotated-out tokens are not). */
+export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined {
+  for (const p of ctx.plugins.list()) {
+    if (!p.principal) continue
+    try {
+      const hit = p.principal(ctx, token)
+      if (hit) return hit
+    } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
+  }
+  return undefined
+}
+
+/** Owner token (constant time), else a paired device's. */
 export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string) => Principal | null {
   const want = digest(ownerToken)
   return (token) => {
     if (!token) return null
     if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
-    for (const p of ctx.plugins.list()) {
-      if (!p.principal) continue
-      try {
-        const hit = p.principal(ctx, token)
-        if (hit) return hit
-      } catch (e) { log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
-    }
-    return null
+    return devicePrincipal(ctx, token) ?? null
   }
 }
+
+export const bearerOf = (c: { req: { header(n: string): string | undefined } }): string | undefined => c.req.header('authorization')?.replace(/^Bearer /, '')
 
 /** Policy: paired devices act as the owner for chat-level controls (settings, Skip mode, terminal input); host-level config (code runner config, skill installs, vault writes) is Mac-only. Destructive actions the app itself offers (delete or merge a Bot, purge a crew's files) use `denyNonApp`: full app clients (ios, darwin, win32, linux) pass, embedded or bridge tokens (web, telegram) do not.
  * The same check for a single handler (a route-level `ownerOnly` would count as a second declaration of the route): `const no = denyNonOwner(c); if (no) return no`. */
@@ -84,14 +91,19 @@ export const ownerOnly: MiddlewareHandler = async (c, next) => {
 // Live streams of paired devices, so a revoke ends them now rather than at the next heartbeat. The owner token is never revoked, so never tracked.
 const sessions = new CtxWeakMap<Map<string, Set<() => void>>>()
 
-/** Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends). */
-export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void): () => void {
+/**
+ * Register `close` for a device principal's open stream; returns the unregister fn (call it when the stream ends).
+ * Pass the `token` the stream was opened with and it is re-checked every heartbeat like /events does, so a token that expired (or was rotated out) ends the stream too, not only a revoke.
+ */
+export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => void, token?: string): () => void {
   const id = p?.kind === 'device' ? p.deviceId : p?.via // an owner-grant device's streams end on revoke too
   if (!id) return () => {}
   const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
   const set = m.get(id) ?? m.set(id, new Set()).get(id)!
   set.add(close)
-  return () => void set.delete(close)
+  const timer = token ? setInterval(() => { if (!devicePrincipal(ctx, token)) close() }, Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
+  timer?.unref()
+  return () => { clearInterval(timer); set.delete(close) }
 }
 
 /** Close every tracked stream of this device (revoke). */

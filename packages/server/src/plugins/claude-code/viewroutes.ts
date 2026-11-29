@@ -153,7 +153,7 @@ export function shellUpgrades(ctx: Ctx) {
           if (p.data.t === 'in') sh.pty?.write(p.data.d)
           else sh.pty?.resize(p.data.cols, p.data.rows)
         })
-        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'))
+        const untrack = trackSession(ctx, principal, () => ws.close(4401, 'revoked'), given)
         const close = () => { untrack(); sh.subs.delete(sub); clearInterval(poll); if (timer) clearTimeout(timer) }
         ws.on('close', close)
         ws.on('error', close)
