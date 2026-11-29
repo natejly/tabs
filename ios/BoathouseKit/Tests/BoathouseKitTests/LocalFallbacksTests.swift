@@ -20,7 +20,7 @@ final class LocalFallbacksTests: XCTestCase {
     }
     func testBackgroundJobsNeedARunningLocalRuntime() {
         func note(_ running: Bool) -> String? { LocalFallback.list(openaiKey: true, backgroundModel: "anthropic:claude-haiku-5-5", localRuntime: running).first { $0.feature == .background }?.note }
-        XCTAssertTrue(note(false)!.contains("will not run until you add a key or start a local model runtime"))
+        XCTAssertTrue(note(false)!.contains("will not run until you turn on the Claude plan, sign in with ChatGPT or start a local model runtime"))
         XCTAssertTrue(note(true)!.contains("run on a local model"))
     }
 }
