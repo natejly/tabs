@@ -36,7 +36,7 @@ test('a running coding session has no shimmer: the Working line and the live row
   try {
     await openSessionTab(page, s.id)
     const tab = page.getByTestId('code-session')
-    await expect(tab.locator('.ct-status').first()).toContainText('·', { timeout: 30_000 }) // "Working · 0:12": running is still readable
+    await expect(page.getByTestId('tl-live').first()).toBeVisible({ timeout: 30_000 })
     const probe = () => page.evaluate(() => ({
       anims: [...document.querySelectorAll('.ct-status, [data-testid="tl-live"]')].flatMap((el) => el.getAnimations({ subtree: true })).length,
       shine: document.querySelectorAll('.tl-shine').length,

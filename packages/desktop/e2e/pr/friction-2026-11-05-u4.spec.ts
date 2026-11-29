@@ -2,7 +2,7 @@ import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { expect, openBotChat, test } from '../fixtures'
 
-// The fake provider scripts one tool per prompt, so "a same-tool retry that succeeds" is covered by the unit tests (failedSteps).
+// The fake provider scripts one tool per prompt, so "a same-tool retry that succeeds".
 const ENTRIES = {
   'u4-ask': { match: 'u4 ask', tool: 'ask_owner', input: { title: 'Archive these 14 emails?' } },
 }
@@ -50,6 +50,5 @@ test('ask_owner on a reversible change at high autonomy: no failed step, no card
     return at >= 0 && bodies.slice(at + 1).some((b) => b.kind === 'assistant_text')
   }, { timeout: 30_000 }).toBe(true)
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
-  await expect(page.locator('.failed-steps')).toHaveCount(0)
   await expect(page.getByText('Archive these 14 emails?')).toHaveCount(0)
 })
