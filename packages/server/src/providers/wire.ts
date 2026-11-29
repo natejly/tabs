@@ -214,8 +214,11 @@ export async function* sse(res: Response, idleMs = 90_000, tag?: { provider: str
   yield* take(true)
 }
 
-/** For model-turn calls: withGuards owns retries (max 5 requests), so the fetch layer must not multiply them. Embeddings/decisions keep the default fetch retries. */
-export const GUARDED: FetchPolicy = { retries: 0 }
+/**
+ * For model-turn calls: withGuards owns retries (max 5 requests), so the fetch layer must not multiply them. Embeddings/decisions keep the default fetch retries.
+ * Headers may be late (a local model loading or reading a long prompt), so the wait is the first-token cap, and a timeout is a TtftTimeout: the guard retries it once, then tries the fallback model.
+ */
+export const GUARDED: FetchPolicy = { retries: 0, get timeoutMs() { return ttftCapMs() }, timeoutError: (ms) => new TtftTimeout(ms) }
 
 /** POST JSON; a non-2xx answer becomes a ProviderError with the provider's own message. */
 export async function postJson(provider: string, f: typeof fetch, url: string, key: string, body: unknown, signal?: AbortSignal, policy?: FetchPolicy): Promise<Response> {
