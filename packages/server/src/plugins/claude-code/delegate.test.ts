@@ -187,6 +187,47 @@ t('rule 5: at most 4 live children per parent, and calls are rate limited per se
   assert.match(calls.at(-1)!.text, /Rate limited/)
 })
 
+t('rule 5: calls made together cannot pass the live cap or the lifetime cap', async (x) => {
+  LIMIT.children = 2
+  const a = await Promise.all(Array.from({ length: 6 }, (_, i) => x.call('delegate_task', { task: `job ${i}` })))
+  assert.equal(a.filter((r) => !r.isError).length, 2, a.map((r) => r.text).join(' | '))
+  for (const s of sessions(x.ctx).list().filter((k) => k.delegatedBy)) await stop(x.ctx, s.id)
+  LIMIT.children = 10; LIMIT.total = 3 // two are spent
+  const b = await Promise.all(Array.from({ length: 4 }, (_, i) => x.call('delegate_task', { task: `more ${i}` })))
+  assert.equal(b.filter((r) => !r.isError).length, 1, b.map((r) => r.text).join(' | '))
+  assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 3)
+})
+
+t('rule 5: starts made together cannot pass the session cap', async (x) => {
+  const r = await Promise.all(Array.from({ length: 4 }, (_, i) => x.call('delegate_task', { task: `job ${i}` })))
+  assert.equal(r.filter((y) => !y.isError).length, 1, r.map((y) => y.text).join(' | ')) // the parent is one of the two
+  assert.equal(sessions(x.ctx).list().filter((s) => s.live && (s.state === 'running' || s.state === 'waiting')).length, 2)
+}, { config: { maxSessions: 2 } })
+
+t('rule 5: task_send cannot resume a helper past the live cap', async (x) => {
+  LIMIT.children = 1
+  const a = await x.delegate()
+  assert.ok(!(await x.call('task_cancel', { task: a.id })).isError)
+  await waitFor(() => !liveRec(x.ctx, a.id))
+  await x.delegate({ task: 'Do Y', title: 'Child Y' })
+  const r = await x.call('task_send', { task: a.id, message: 'carry on' })
+  assert.equal(r.isError, true); assert.match(r.text, /Not resumed: 1 helpers of this session are already live/)
+  assert.equal(liveRec(x.ctx, a.id), undefined)
+})
+
+t('a start refused after its worktree was made leaves no worktree or branch behind', async (x) => {
+  const count = (): number => g(x.repo, 'worktree', 'list').split('\n').length
+  const before = count(), branches = g(x.repo, 'branch', '--list')
+  const orig = x.ctx.usage.check
+  x.ctx.usage.check = (() => ({ message: 'Over budget', scope: 'bot', key: 'k' })) as never // the budget gate runs at spawn, after the worktree exists
+  try {
+    const r = await x.call('delegate_task', { task: 'x' })
+    assert.equal(r.isError, true); assert.match(r.text, /Over budget/)
+  } finally { x.ctx.usage.check = orig }
+  assert.equal(count(), before); assert.equal(g(x.repo, 'branch', '--list'), branches)
+  assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
+})
+
 test('rule 5: the default cap on live children is 4', () => assert.equal(LIMIT.children, 4))
 
 t('rule 5: Stop all, a block in Apps, a plugin refusal, the session cap and low memory are plain refusals', async (x) => {
@@ -253,17 +294,19 @@ t('rule 6: with a measured result the header is followed by the measured line; t
   assert.match(wakeText({ ...m, result: { ...m.result!, message: 'z'.repeat(40_000) } }), new RegExp(`cut: task_status ${c.id}`))
 }, { scripts: [quick('parent idle'), quick('child said hi'), ...hold()] })
 
+const childGate = new Gate() // opened by the test: a timer here would start when this file loads, not when the test runs
 t('rule 6: an ended parent is resumed with the wake, and a tainted child taints its parent', async (x) => {
   await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
   const c = await x.delegate()
   const live = liveRec(x.ctx, c.id)!
   live.tainted = true; live.taintSources = ['web']
   assert.ok(closeIdle(x.ctx, x.parent.id), 'the parent ended while its child works')
+  childGate.open()
   await waitFor(() => x.fake.fakes.length >= 3) // the wake resumed the parent
   assert.match(String(x.fake.fakes[2]!.pushed[0]?.message.content ?? ''), /Delegated task/)
   assert.equal(sessions(x.ctx).get(x.parent.id)!.tainted, true)
   assert.deepEqual(sessions(x.ctx).get(x.parent.id)!.taintSources, ['web'])
-}, { scripts: [quick('p'), [init(), { wait: new Promise<void>((r) => setTimeout(r, 400)) }, say('child done'), done(), { wait: new Gate().promise }], quick('p2'), ...hold()] })
+}, { scripts: [quick('p'), [init(), { wait: childGate.promise }, say('child done'), done(), { wait: new Gate().promise }], quick('p2'), ...hold()] })
 
 t('rule 6: a parent the owner stopped is not woken (task_status still shows the result)', async (x) => {
   await waitFor(() => liveRec(x.ctx, x.parent.id)?.state === 'idle')
