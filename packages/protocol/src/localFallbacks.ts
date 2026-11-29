@@ -28,15 +28,15 @@ export function localFallbacks(i: LocalFallbackInput): LocalFallback[] {
   if (noEmbedKey) out.push({ feature: 'search', title: 'Memory and search', note: 'Search uses a small on-device model (EmbeddingGemma, 270M) instead of a cloud embedding model, so it finds fewer loosely worded matches.' })
   if (i.quickModel && /^(decisions|openai):/.test(i.quickModel) && !i.openaiKey && !i.chatgptPlan) {
     out.push({ feature: 'quick-checks', title: 'Quick checks', note: i.quickLocal
-      ? 'Without an OpenAI key or ChatGPT plan, quick checks run on a small local model (Qwen3 1.7B). It is less accurate than the cloud model.'
-      : 'Without an OpenAI key or ChatGPT plan, quick checks are off. Pick a local model under Quick checks to download one (about 2 GB).' })
+      ? 'Without a ChatGPT sign-in, quick checks run on a small local model (Qwen3 1.7B). It is less accurate than the cloud model.'
+      : 'Without a ChatGPT sign-in, quick checks are off. Pick a local model under Quick checks to download one (about 2 GB).' })
   }
   if (i.backgroundModel) {
     const p = i.backgroundModel.split(':')[0]
     const keyed = p === 'anthropic' ? i.anthropicKey : p === 'openai' ? i.openaiKey || i.chatgptPlan : p === 'fireworks' ? i.fireworksKey : true
     if (!keyed) out.push({ feature: 'background', title: 'Background jobs', note: i.localRuntime
-      ? 'Without a key for the background model, memory capture, summaries and approval reviews run on a local model. They are slower and less accurate.'
-      : 'Without a key for the background model, background jobs (memory capture, summaries, approval reviews) will not run until you add a key or start a local model runtime.' })
+      ? 'Without a connected background model, memory capture, summaries and approval reviews run on a local model. They are slower and less accurate.'
+      : 'Without a connected background model, background jobs (memory capture, summaries, approval reviews) will not run until you turn on the Claude plan, sign in with ChatGPT or start a local model runtime.' })
   }
   return out
 }
