@@ -14,7 +14,7 @@ import { newRec, setup } from '../claude-code/fakesdk.js'
 import { mem } from '../claude-code/memory.js'
 import { env as runnerEnv, resume, startSession, steer, stop } from '../claude-code/runner.js'
 import { config, saveConfig, sessions, events, type Rec } from '../claude-code/store.js'
-import { killGroup, TEST_BIN, TEST_HOME } from './cli.js'
+import { killGroup, startServer, TEST_BIN, TEST_HOME } from './cli.js'
 import './index.js' // registers the engine
 import { matchListedModel } from './models.js'
 import { switchModel } from '../claude-code/modelswitch.js'
@@ -1116,4 +1116,48 @@ t('a usage-limit failure carries when the limit lifts, from the rate-limit snaps
   await idle(x, id)
   assert.match(x.get(id).error ?? '', /usage limit reached.*Resets at 2033-05-18T03:33:20\.000Z/)
   assert.equal(resetAtOf(id), 2_000_000_000_000)
+})
+
+/** Fails the test if the process gets an uncaught exception while `fn` runs (an unhandled `error` event is one). */
+async function noCrash(fn: () => Promise<void> | void): Promise<void> {
+  const seen: unknown[] = []
+  const on = (e: unknown): void => void seen.push(e)
+  process.on('uncaughtException', on)
+  try { await fn() } finally { await new Promise((r) => setTimeout(r, 150)); process.removeListener('uncaughtException', on) }
+  assert.deepEqual(seen.map(String), [])
+}
+
+test('startServer: a spawn that fails (the folder is missing) throws a plain error and leaves no unhandled `error` event behind', async () => {
+  await noCrash(() => assert.throws(() => startServer(FAKE, path.join(home, 'no-such-folder'), process.env), /Codex could not be started/))
+})
+
+t('a Codex binary that cannot run (bad interpreter) fails that one session with a clear message; the server stays up', async (x) => {
+  const bad = path.join(home, 'badcodex')
+  fs.writeFileSync(bad, '#!/no/such/interpreter\n', { mode: 0o755 })
+  const saved = process.env[TEST_BIN]
+  process.env[TEST_BIN] = bad
+  try {
+    await noCrash(async () => {
+      const id = await x.start({ prompt: 'say hello' })
+      await idle(x, id)
+      assert.equal(x.get(id).state, 'failed')
+      assert.match(x.get(id).error ?? '', /Codex could not be started/)
+    })
+  } finally { process.env[TEST_BIN] = saved }
+})
+
+t('steering a running Codex turn interrupts it (turn/interrupt), then runs the words as the next turn; the turn is not folded in and the session does not wait out the steer grace', async (x) => {
+  const id = await x.start({ prompt: 'HOLD this one' })
+  await waitFor(() => lines().some((l) => l.turn?.includes('HOLD')) && x.get(id).state === 'running', 20_000)
+  const t0 = Date.now()
+  await steer(x.ctx, id, 'switch to plan B', 'now')
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).lastText === 'echo: switch to plan B', 6000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).lastText}`) })
+  assert.ok(Date.now() - t0 < 6000)
+  const log = lines()
+  assert.ok(log.some((l) => l.interrupt), 'turn/interrupt was sent')
+  assert.ok(!log.some((l) => l.steer !== undefined), 'no turn/steer fold-in')
+  assert.ok(log.some((l) => l.turn?.includes('switch to plan B')), 'the words started a new turn')
+  const ends = events(x.ctx, id, 0, 300).flatMap((e) => (e.kind === 'result' ? [e] : []))
+  assert.equal(ends.filter((e) => 'steered' in e && e.steered).length, 1, JSON.stringify(ends)) // the cut turn is labelled steered, the answered one is not
+  assert.equal(ends.at(-1) && 'steered' in ends.at(-1)!, false)
 })

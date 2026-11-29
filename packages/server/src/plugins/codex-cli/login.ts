@@ -30,7 +30,8 @@ export async function startLogin(): Promise<CodexLogin> {
   const bin = resolveCodex()
   if (!bin) return (state = { phase: 'failed', error: NOT_INSTALLED })
   state = { phase: 'waiting' }
-  const s = startServer(bin, os.tmpdir(), process.env)
+  let s: Server
+  try { s = startServer(bin, os.tmpdir(), process.env) } catch (e) { return (state = { phase: 'failed', error: e instanceof Error ? e.message.slice(0, 200) : 'Codex could not start the sign-in.' }) }
   server = s
   const rpc = new Rpc(s)
   void s.exited.then(() => { rpc.failAll(new Error('Codex exited')); if (server === s) end({ phase: 'failed', error: 'Codex stopped before the sign-in finished.' }) })
