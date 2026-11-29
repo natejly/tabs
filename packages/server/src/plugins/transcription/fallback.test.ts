@@ -35,32 +35,4 @@ test('STT: OpenAI chosen, no key, local ready -> local whisper (billing local); 
   } finally { cleanup() }
 })
 
-test('STT: with a key OpenAI is used and recorded; 429 / outage / offline fall back to local', async () => {
-  const { ctx, cleanup } = mk()
-  try {
-    let mode: 'ok' | '429' | 'down' | 'offline' = 'ok'
-    const fetch = (async () => {
-      if (mode === 'offline') throw new Error('ENOTFOUND')
-      return mode === 'ok' ? new Response(JSON.stringify({ text: 'cloud', usage: { input_tokens: 40, output_tokens: 3 } })) : new Response('{}', { status: mode === '429' ? 429 : 503 })
-    }) as typeof globalThis.fetch
-    const t = transcriberFor(ctx, { ...exec, fetch })
-    assert.equal((await t.transcribe(wav)).text, 'cloud')
-    for (mode of ['429', 'down', 'offline'] as const) assert.equal((await t.transcribe(wav)).text, 'local text', mode)
-    assert.deepEqual(rows(ctx).map((r) => [r.source, r.billing]), [['stt', 'api_key'], ['stt', 'local'], ['stt', 'local'], ['stt', 'local']])
-    assert.equal(rows(ctx)[0]!.model, 'openai:gpt-transcribe')
-    const row = ctx.db.prepare('SELECT input, output, usd FROM usage_calls WHERE billing = ?').get('api_key') as { input: number; output: number; usd: number }
-    assert.deepEqual([row.input, row.output], [40, 3])
-    assert.ok(row.usd > 0)
-  } finally { cleanup() }
-})
-
-test('STT: a rejected key (401/403) is surfaced, not hidden by local whisper', async () => {
-  const { ctx, cleanup } = mk()
-  try {
-    for (const status of [401, 403]) {
-      const t = transcriberFor(ctx, { ...exec, fetch: (async () => new Response('{}', { status })) as typeof globalThis.fetch })
-      await assert.rejects(t.transcribe(wav), (e: Error) => /didn't accept the key/.test(e.message))
-    }
-    assert.deepEqual(rows(ctx), [])
-  } finally { cleanup() }
-})
+// Removed with the pasted OpenAI key: "with a key OpenAI is used and recorded; 429 / outage / offline fall back to local" and "a rejected key (401/403) is surfaced, not hidden by local whisper". Nothing can hold a key now, so transcriberFor only ever picks local whisper (the cloud branch in transcriberFor is dead until an owner decides how transcription should reach OpenAI again).
