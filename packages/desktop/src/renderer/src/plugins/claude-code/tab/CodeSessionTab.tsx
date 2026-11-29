@@ -187,13 +187,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   idNow.current = id
   const [up, setUp] = useState(false) // the live stream is connected: the GET below is then only the initial load and gap catch-up
   const force = useRef(false)
-  const take = useCallback((b: CodeEvent[], mine: string) => { // stream frames and GET pages meet here: dupes drop, a gap asks for a GET catch-up
+  const take = useCallback((b: CodeEvent[], mine: string, page = false) => { // stream frames and GET pages meet here: dupes drop, a gap in the stream asks for a GET catch-up
     if (idNow.current !== mine) return
-    const r = ingest(after.current, b)
+    const r = ingest(after.current, b, page)
     if (r.take.length) {
       after.current = r.after
       setEvents((e) => [...e, ...r.take])
-      setQueued((q) => queueAfter(q, r.take))
+      if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
     }
     if (r.gap) { force.current = true; setTick((n) => n + 1) }
   }, [])
@@ -207,7 +207,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       for (let i = 0; i < 40 && idNow.current === mine; i++) {
         const b = await tabApi.events(mine, after.current)
         if (idNow.current !== mine || !b.length) break
-        take(b, mine) // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
+        take(b, mine, true) // what was read is kept, whatever else changed meanwhile (an effect re-run must not drop it)
         if (b.length < PAGE) break
       }
     })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })

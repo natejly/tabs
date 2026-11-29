@@ -85,6 +85,9 @@ function realish(p: string, depth = 0): string {
   const d = path.dirname(p)
   return d === p ? p : path.join(realish(d, depth + 1), path.basename(p))
 }
+/** Files a coding agent or git reads as its own rules the next time it starts (allow lists, hooks, MCP servers): a worker never rewrites them without a card. */
+const AGENT_SEG = /(^|\/)(\.claude|\.cursor|\.codex|\.opencode|\.husky)(\/|$)|(^|\/)(\.mcp\.json|opencode\.jsonc?)$/i
+const agentSeg = (cwd: string, abs: string): boolean => [path.relative(path.resolve(cwd), abs), path.relative(real(path.resolve(cwd)), realish(abs))].some((r) => !r.startsWith('..') && AGENT_SEG.test(r.split(path.sep).join('/')))
 const gitSeg = (cwd: string, abs: string, _rl: string): boolean => [path.relative(path.resolve(cwd), abs), path.relative(real(path.resolve(cwd)), realish(abs))].some((r) => !r.startsWith('..') && GIT_SEG.test(r.split(path.sep).join('/')))
 /** Path rules for one candidate: secrets ask; writes outside the worktree ask; reads outside the worktree/repo are gray. */
 function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
@@ -98,7 +101,7 @@ function pathRule(i: PolicyInput, p: string, write: boolean, deep = false): R {
   const dir = secretDirOf(i, abs, rl)
   if (dir) return Q(`touches a folder of secrets or credentials (${dir})`)
   if (deep && secretBelow(i, abs, rl)) return Q('searches a folder that contains secrets or credentials')
-  if (inside(i.cwd, abs)) return write && gitSeg(i.cwd, abs, rl) ? Q('writes git config, hooks or attributes (they run commands later)') : A('inside the worktree')
+  if (inside(i.cwd, abs)) return write && gitSeg(i.cwd, abs, rl) ? Q('writes git config, hooks or attributes (they run commands later)') : write && agentSeg(i.cwd, abs) ? Q('writes a coding agent\'s own settings, hooks or MCP servers (they apply the next time it starts)') : A('inside the worktree')
   if (!write && i.repoRoot && inside(i.repoRoot, abs)) return A('inside the repo')
   return write ? Q(`writes outside the worktree (${q.slice(0, 80)})`) : G(`reads outside the worktree (${q.slice(0, 80)})`)
 }
@@ -316,7 +319,12 @@ const SAFE_SHELL_ENV = /^(LANG|LC_\w+|TERM|NO_COLOR|CI|FORCE_COLOR)=/
 const ZSH_QUALIFIER = /\([A-Za-z^#./@*%=,]*(?:e[^\w\s)]|\+[A-Za-z_])/
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh'])
 const name0 = (a: string[]): string => path.basename(a[0] ?? '')
-const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout'])
+const WRAP = new Set(['env', 'command', 'builtin', 'nohup', 'time', 'nice', 'timeout', 'stdbuf', 'ionice'])
+/** Wrapper flags that take the next word as their value (`timeout -s KILL 5 cmd`, `nice -n 5 cmd`): without this the value reads as the program. */
+const WRAP_VALUE: Record<string, RegExp> = { timeout: /^(-s|--signal|-k|--kill-after)$/, nice: /^(-n|--adjustment)$/, ionice: /^(-c|-n|-p|--class|--classdata)$/, stdbuf: /^(-i|-o|-e)$/ }
+/** Shell words in front of a command (`then rm -rf ~`, `! cat x`, `do curl ...`): the command after them is what runs, so it is what is judged. */
+const SHELL_WORDS = new Set(['if', 'then', 'else', 'elif', 'fi', 'do', 'done', 'while', 'until', '!', 'time', 'coproc'])
+const dropShellWords = (a: string[]): void => { while (a.length && SHELL_WORDS.has(a[0]!)) a.shift() }
 
 const subOf = (a: string[], argFlags = PM_ARGFLAGS): { sub?: string; rest: string[] } => {
   for (let k = 0; k < a.length; k++) {
@@ -406,10 +414,11 @@ function ghRule(a: string[]): R {
 /** The command a simple one runs once env assignments and wrappers (env, nohup, timeout...) are stripped, and the wrapper words it passed (`wraps`). */
 function unwrap(argv: string[]): { a: string[]; wraps: string[] } {
   const a = [...argv], wraps: string[] = []
+  dropShellWords(a)
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) a.shift()
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
     wraps.push(a.shift()!)
-    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) a.shift()
+    while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) { const x = a.shift()!; if (WRAP_VALUE[w]?.test(x)) a.shift() }
   }
   return { a, wraps }
 }
@@ -467,12 +476,14 @@ function argvRuleInner(i: PolicyInput, argv: string[]): R {
 function argvRuleByName(i: PolicyInput, argv: string[]): R {
   const a = [...argv], envs: string[] = []
   let sawEnv = false
+  dropShellWords(a)
   while (a.length && /^[A-Za-z_]\w*=/.test(a[0]!)) envs.push(a.shift()!)
   for (let w = path.basename(a[0] ?? ''); WRAP.has(w); w = path.basename(a[0] ?? '')) {
     if (w === 'env') sawEnv = true
     a.shift()
     while (a[0]?.startsWith('-') || (w === 'env' && /^\w+=/.test(a[0] ?? '')) || (w === 'timeout' && /^\d/.test(a[0] ?? ''))) {
       const x = a.shift()!
+      if (WRAP_VALUE[w]?.test(x)) a.shift()
       if (w === 'env' && (/^-[a-zA-Z]*[SPCu]/.test(x) || /^--(split-string|chdir|unset|path)\b/.test(x))) return Q('env -S/-P/-C/-u runs another command, changes the lookup path or directory, or hides a variable') // `env -S'cat x'` is a whole command line in one word
       if (/^\w+=/.test(x)) envs.push(x)
     }
@@ -574,8 +585,57 @@ function argvRuleByName(i: PolicyInput, argv: string[]): R {
   return G(`${name} is not a known command`)
 }
 
-/** Heredoc bodies are data; fd dups (2>&1) would parse as a command separator. */
-const flatten = (cmd: string): string => cmd.replace(/(<<-?\s*(['"]?)(\w+)\2)([^\n]*)\n[\s\S]*?\n[ \t]*\3[ \t]*(?=\n|$)/g, '$4').replace(/\d*>&\d+|&>\s*\/dev\/null/g, '')
+/**
+ * Redirect operators stuck to a word (`echo x>>~/.zshrc`, `cat<~/.ssh/id_rsa`) get a space in front, and `>|` becomes `>`, so the word-by-word redirect checks see them.
+ * Quote-aware, since the parser drops quotes: `grep "a>b" f` is left alone. `$(...)` and backticks are scanned as shell even inside double quotes.
+ */
+export function spaceRedirects(cmd: string): string {
+  let out = '', word = '' // word: the unquoted word so far (all digits = an fd number, which belongs to the operator)
+  const sub = (i: number, close: ')' | '`'): number => {
+    let d = 1, j = i
+    for (; j < cmd.length; j++) {
+      if (close === '`') { if (cmd[j] === '\\') j++; else if (cmd[j] === '`') break }
+      else if (cmd[j] === '(') d++
+      else if (cmd[j] === ')' && --d === 0) break
+    }
+    out += spaceRedirects(cmd.slice(i, j)) + (cmd[j] ?? '')
+    return j + 1
+  }
+  for (let i = 0; i < cmd.length;) {
+    const c = cmd[i]!
+    if (c === '\\') { out += cmd.slice(i, i + 2); word += 'x'; i += 2 }
+    else if (c === "'" || (c === '$' && cmd[i + 1] === "'")) {
+      const from = c === '$' ? i + 2 : i + 1
+      let e = from
+      if (c === '$') { while (e < cmd.length && cmd[e] !== "'") e += cmd[e] === '\\' ? 2 : 1 } else { e = cmd.indexOf("'", from); if (e < 0) e = cmd.length }
+      out += cmd.slice(i, e + 1); word += 'x'; i = e + 1
+    } else if (c === '"') {
+      out += c; word += 'x'
+      for (i++; i < cmd.length && cmd[i] !== '"';) {
+        if (cmd[i] === '\\') { out += cmd.slice(i, i + 2); i += 2 }
+        else if (cmd[i] === '$' && cmd[i + 1] === '(') { out += '$('; i = sub(i + 2, ')') }
+        else if (cmd[i] === '`') { out += '`'; i = sub(i + 1, '`') }
+        else out += cmd[i++]
+      }
+      out += cmd[i] ?? ''; i++
+    } else if (c === '$' && cmd[i + 1] === '(') { out += '$('; word += 'x'; i = sub(i + 2, ')') }
+    else if (c === '`') { out += '`'; word += 'x'; i = sub(i + 1, '`') }
+    else if (c === '>' || c === '<') {
+      if (word && !/^\d+$/.test(word)) out += ' '
+      let j = i
+      while (j < cmd.length && (cmd[j] === '>' || cmd[j] === '<')) j++
+      out += cmd.slice(i, j)
+      if (c === '>' && cmd[j] === '|') j++ // `>|` (clobber) is a plain write here; the parser would split at the bar
+      word = ''; i = j
+    } else { out += c; word = /[\s;&|()]/.test(c) ? '' : word + c; i++ }
+  }
+  return out
+}
+/**
+ * Heredoc bodies are data; fd dups (2>&1) would parse as a command separator. A body is dropped only when the tag is a plain word (bash's tag runs to the next blank, so `<<EOF-X`
+ * ends at `EOF-X`, not `EOF`), and an unquoted tag's body stays when it holds `$(...)` or a backtick, which bash still runs.
+ */
+const flatten = (cmd: string): string => spaceRedirects(cmd.replace(/(<<-?[ \t]*(['"]?)(\w+)\2)(?=[\s;&|)<>]|$)([^\n]*)\n([\s\S]*?)\n[ \t]*\3[ \t]*(?=\n|$)/g, (all: string, _h: string, q: string, _t: string, rest: string, body: string) => (!q && /\$\(|`/.test(body) ? all : rest)).replace(/\d*>&\d+|&>\s*\/dev\/null/g, ''))
 
 /** Redirect targets are file writes: split them off, check them, and return the argv without them. */
 /** The file an input redirect reads (`< f`, `0< f`, `<f`, `<<< f`), or undefined when this word is not one. `next` = the word after it. */

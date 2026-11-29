@@ -20,7 +20,7 @@ import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
 import { engineFor, pickEngine, registeredEngine } from './engines.js'
 import { claudeConfigRoot, getProfile, profileEnv } from './profiles.js'
 import { fakeQuery } from './fakeprovider.js'
-import { NO_EXEC, addWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
+import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
 import { gather, measuredLine, prLine } from './facts.js'
@@ -332,7 +332,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        if (!parent) (l.mainTools ??= new Set()).add(b.id)
+        if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); the turn cap still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
@@ -347,7 +347,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) {
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error })
-        if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) between = true
+        if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) { between = true; delete l.toolSince }
       }
     }
     const fp = (m.tool_use_result as { filePath?: unknown } | undefined)?.filePath
@@ -451,10 +451,13 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
   const msg = lastFull.get(s.id) ?? s.lastText
   lastFull.delete(s.id)
   try {
-    const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
+    const stored = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+    const cur = stored ?? s
     const result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
     // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
-    const latest = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? cur
+    const now = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+    if (stored && !now) return cur // deleted while git ran: saving would bring the session back
+    const latest = now ?? cur
     latest.result = result
     save(ctx, latest, true)
     return latest
@@ -510,7 +513,7 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
 
 function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): void {
   const s = l.rec
-  l.mainTools?.clear() // a cut call never answers
+  l.mainTools?.clear(); delete l.toolSince // a cut call never answers
   const mu = r.modelUsage ?? {}
   const empty = r.total_cost_usd === 0 && r.num_turns === 0 // a zeroed result (e.g. after interrupt) must not reset totals or the usage baseline
   if (!empty) {
@@ -867,10 +870,14 @@ export function repoShipsRules(dir: string): boolean {
   })
 }
 /** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
+/** Starts that passed admit() and are still making their worktree: not live yet, so the cap counts them here (starts made together would otherwise all pass). */
+const starting = new WeakMap<object, Set<string>>()
+const startingOf = (ctx: Ctx): Set<string> => starting.get(ctx) ?? (starting.set(ctx, new Set()), starting.get(ctx)!)
 export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  if ([...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
+  const lives = livesOf(ctx)
+  if ([...lives.values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length + [...startingOf(ctx)].filter((id) => !lives.has(id)).length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
   const level = mem.level()
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
@@ -1225,6 +1232,11 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
+  const id = uid()
+  startingOf(ctx).add(id) // held from the cap check to the end of the start, with no await in between
+  try { return await createAdmitted(ctx, o, id) } finally { startingOf(ctx).delete(id) }
+}
+async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
@@ -1234,7 +1246,6 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || 'Resumed session').slice(0, 200)
   const wt = o.worktree || (o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
-  const id = uid()
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
@@ -1268,10 +1279,12 @@ export async function create(ctx: Ctx, o: { agentId: string; engine?: CodeEngine
     id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
+  // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
+  const undoWt = async (): Promise<void> => { if (repo && madeWt && !o.scratch && !sessions(ctx).get(id)) await removeWorktree(repo.path, madeWt, id).then(() => (branch ? git(repo.path, ['branch', '-d', branch]) : undefined)).catch(() => {}) }
   const why = clashOf(ctx, o.origin === 'agent' ? o.agentId : undefined, cwd, o.resume) // no await between this check, the claim and the record being stored
-  if (why) throw new HttpError(409, `Not started: ${why}.`)
+  if (why) { await undoWt(); throw new HttpError(409, `Not started: ${why}.`) }
   const release = reserve(cwd)
-  try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
@@ -1413,8 +1426,9 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   if (s.state === 'running' || s.state === 'waiting') l.interrupted = true
   clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false // the owner's stop wins over a pending steer
   clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined // and over a held turn
+  if (l.respawn) { delete s.step; return finish(ctx, l, 'idle') } // a crash restart was waiting out its backoff: the process is already gone, so end the session here (Resume continues it) rather than leave a live record nothing runs behind
   let t: NodeJS.Timeout | undefined
-  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs); t.unref?.() })]) // the process may already be gone
+  const answered = await Promise.race([l.query.interrupt().then(() => true, () => true), new Promise<boolean>((r) => { t = setTimeout(() => r(false), timing.interruptMs) })]) // the process may already be gone; the timer is cleared on the next line, so it is not unref'd (an unref'd one lets a process with nothing else pending exit mid-wait)
   clearTimeout(t)
   if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
     s.step = 'Not responding. Force stop to kill it'

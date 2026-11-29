@@ -53,6 +53,7 @@ export const canOrchestrate = (s: Pick<Rec, 'delegatedBy' | 'parent' | 'taintSou
 const opt = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined)
 const need = (v: unknown, name: string): string => { const s = opt(v); if (!s) throw new Error(`"${name}" is required`); return s }
 const kids = (ctx: Ctx, id: string): Rec[] => sessions(ctx).list().filter((s) => s.delegatedBy === id && !s.discardedAt).map((s) => fresh(ctx, s))
+const liveKids = (ctx: Ctx, id: string): number => kids(ctx, id).filter((s) => s.live || s.state === 'queued').length
 const calls = new Map<string, number[]>()
 const starting = new Map<string, number>() // starts in flight per parent: the live count cannot see them yet
 
@@ -67,7 +68,7 @@ function absorb(ctx: Ctx, parent: Rec, c: Rec): void {
 
 const limitsText = (ctx: Ctx, parent: Rec): string => {
   const cap = config(ctx).maxSessions ?? MAX_SESSIONS, running = sessions(ctx).list().filter((s) => s.live && (s.state === 'running' || s.state === 'waiting')).length
-  return `Limits: at most ${LIMIT.children} live helpers per session (${kids(ctx, parent.id).filter((s) => s.live || s.state === 'queued').length} now); ${cap} coding sessions run at once (${running} now); at most ${LIMIT.total} helpers over a session's lifetime; a helper cannot delegate; a very low free-memory level refuses a start.`
+  return `Limits: at most ${LIMIT.children} live helpers per session (${liveKids(ctx, parent.id)} now); ${cap} coding sessions run at once (${running} now); at most ${LIMIT.total} helpers over a session's lifetime; a helper cannot delegate; a very low free-memory level refuses a start.`
 }
 
 async function listEngines(ctx: Ctx, parent: Rec): Promise<string> {
@@ -90,9 +91,18 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   const model = opt(args.model)
   if (model && !/^[A-Za-z0-9][\w.:/[\]-]{0,99}$/.test(model)) throw new Error('"model" must be a model id (letters, digits and . : / - _ [ ]).') // never a flag
   // ponytail: a count of helpers, not a spend budget; upgrade path: charge each helper's cost to the parent's budget
-  if (kids(ctx, parent.id).length >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
-  const live = kids(ctx, parent.id).filter((s) => s.live || s.state === 'queued').length + (starting.get(parent.id) ?? 0)
+  // The limits are checked and the slot taken with no await in between: calls made together (parallel tool calls, several starts each waiting on a card) would otherwise all pass.
+  const pending = starting.get(parent.id) ?? 0
+  if (kids(ctx, parent.id).length + pending >= LIMIT.total) throw new Error(`Not started: this session has already started ${LIMIT.total} helpers, the most it may. The owner can start more work themselves.`)
+  const live = liveKids(ctx, parent.id) + pending
   if (live >= LIMIT.children) throw new Error(`Not started: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
+  starting.set(parent.id, pending + 1)
+  try { return await startReserved(ctx, parent, signal, touched, { repo, task, title, engine, effort, model }) } finally { const n = (starting.get(parent.id) ?? 1) - 1; if (n > 0) starting.set(parent.id, n); else starting.delete(parent.id) }
+}
+
+/** The rest of a start, with its slot already held by start(). */
+async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched: { id?: string }, o: { repo: NonNullable<ReturnType<typeof repoOf>>; task: string; title?: string; engine: CodeEngineId; effort: Rec['effort']; model?: string }): Promise<string> {
+  const { repo, task, title, engine, effort, model } = o
   const eng = await engineView(ctx, engine)
   if (!eng.ready) throw new Error(`Not started: ${eng.hint ?? `${eng.label} is not ready.`}`)
   if (model && model !== 'default' && !eng.models.some((m) => m.id === model)) throw new Error(`Not started: ${eng.label} has no model "${model.slice(0, 60)}" (list_engines shows them).`)
@@ -113,8 +123,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
   if (!cur) throw new Error('This session ended while the owner was asked, so nothing started.')
   const head = (await git(cur.cwd, ['rev-parse', 'HEAD']).catch(() => '')).trim()
   if (!/^[0-9a-f]{40,64}$/.test(head)) throw new Error('Not started: this session has no commit yet. Commit first: the helper starts from your last commit.')
-  starting.set(parent.id, (starting.get(parent.id) ?? 0) + 1)
-  try {
+  {
     const profile = cur.profile && (cur.engine ?? 'claude-code') === engine ? cur.profile.id : undefined
     const s = await create(ctx, {
       agentId: cur.agentId, source: cur.source, origin: 'agent', repoId: cur.repoId, prompt: stripForged(task), title, engine, ...(model && model !== 'default' ? { model } : {}), effort, profile, startRef: head, delegatedBy: cur.id,
@@ -125,7 +134,7 @@ async function start(ctx: Ctx, parent: Rec, args: Record<string, unknown>, signa
     touched.id = s.id
     note(ctx, s, `Started by session "${cur.title}"`)
     return `Started helper ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''} on ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']}. Its result comes back to you as a message when it finishes: do not poll. task_status shows it on request.`
-  } finally { starting.set(parent.id, (starting.get(parent.id) ?? 1) - 1) }
+  }
 }
 
 const view = (ctx: Ctx, p: Rec): View => ({
@@ -164,6 +173,8 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
       if (parent.tainted) { const r = liveRec(ctx, c.id) ?? c; r.tainted = true; r.taintSources = [...new Set([...(r.taintSources ?? []), ...(parent.taintSources ?? [])])]; save(ctx, r) } // words from a tainted session
       const by = { from: 'bot' as const, botId: parent.agentId, name: `Parent session "${parent.title}"` }
       if (!liveRec(ctx, c.id) && (c.state === 'idle' || c.state === 'failed' || c.state === 'stopped')) {
+        const live = liveKids(ctx, parent.id) + (starting.get(parent.id) ?? 0) // a resume makes a helper live again, so it counts against the same cap as a start
+        if (live >= LIMIT.children) throw new Error(`Not resumed: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
         const m = await resume(ctx, c.id, text, undefined, undefined, by)
         if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%. Try again in a few minutes.`)
         return `Resumed "${c.title}" with the message. Its result comes back to you when it finishes.`
