@@ -1,3 +1,4 @@
+import type { Ctx } from '../../ctx.js'
 import type { Candidate } from './rules.js'
 
 export type Status = 'open' | 'handled' | 'dismissed' | 'muted'
@@ -15,7 +16,12 @@ export interface Nudge extends Omit<Candidate, 'key' | 'kind' | 'source'> {
   firstSeenAt: number
   surfacedAt: number
   updatedAt: number
+  /** When it went out in a check-in message, and its place in that message. Unset: never messaged (a card from before check-ins were messages, kept while check-ins are off). */
+  posted?: number
+  pos?: number
 }
+
+export const nudges = (ctx: Ctx) => ctx.store<Nudge>('nudges')
 
 const DAY = 86_400_000
 const FAR = Number.MAX_SAFE_INTEGER
@@ -44,7 +50,7 @@ export function transition(rec: Nudge, act: Act, now: number): Nudge {
 export const expired = (rec: Nudge, now: number): boolean => rec.deadline != null && now - rec.deadline > DAY
 
 /** Nearest deadline first, then someone waiting, then oldest. At most `cap`. */
-export function prioritize<T extends Candidate>(xs: T[], cap = CAP): T[] {
+export function prioritize<T extends Pick<Candidate, 'at' | 'deadline' | 'waitingOn'>>(xs: T[], cap = CAP): T[] {
   return [...xs]
     .sort((a, b) => (a.deadline ?? FAR) - (b.deadline ?? FAR) || Number(!!b.waitingOn) - Number(!!a.waitingOn) || a.at - b.at)
     .slice(0, cap)

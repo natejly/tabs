@@ -1,22 +1,23 @@
 import { log } from '../../log.js'
-import type { Agent, InboxAction, InboxPublish } from '@boathouse/protocol'
+import type { Agent } from '@boathouse/protocol'
 import { proactivityOf } from '../../agents.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { predicate } from '../../decisions.js'
 import { inActiveHours } from '../../heartbeat.js'
-import { clean } from '../../inbox.js'
 import { errMsg } from '../../util.js'
 import { pickReadable } from '../google/accounts.js'
 import { calendars, rangeEvents, visible, type GEv } from '../google/calendar.js'
 import { g } from '../google/client.js'
 import { withZone } from '../google/time.js'
 import { classify, isBulk, type Candidate, type Signal } from './rules.js'
-import { expired, fingerprint, near, prioritize, shouldSurface, type Nudge } from './state.js'
+import { postCheckin } from './checkin.js'
+import { expired, fingerprint, near, nudges, prioritize, shouldSurface, type Nudge } from './state.js'
 import { CtxWeakSet } from '../../rawctx.js'
 
 export interface Config { enabled: boolean; everyHours: number; idleCheckin: boolean }
-export const DEFAULTS: Config = { enabled: true, everyHours: 3, idleCheckin: true }
+/** Off until the owner turns it on: reading mail, calendar and tasks on a timer is theirs to opt into. An owner who saved a choice keeps it. */
+export const DEFAULTS: Config = { enabled: false, everyHours: 3, idleCheckin: false }
 export const HOURS = [1, 2, 3, 4, 6, 12]
 
 const HOUR = 3_600_000
@@ -27,9 +28,9 @@ const safe = <T>(f: () => T, d: T): T => { try { return f() } catch { return d }
 const hdr = (m: { payload?: { headers?: { name: string; value: string }[] } }, n: string): string => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? ''
 const nameOf = (from: string): string => from.replace(/\s*<[^>]*>\s*$/, '').replace(/^"|"$/g, '') || from
 
-export const nudges = (ctx: Ctx) => ctx.store<Nudge>('nudges')
+export { nudges }
 const cfgStore = (ctx: Ctx) => ctx.store<Config & { id: string }>('proactive_config')
-export const getConfig = (ctx: Ctx): Config => { const { id: _, ...c } = cfgStore(ctx).get('main') ?? { id: 'main', ...DEFAULTS }; return c }
+export const getConfig = (ctx: Ctx): Config => { const { id: _, ...c } = cfgStore(ctx).get('main') ?? { id: 'main' }; return { ...DEFAULTS, ...c } }
 export const setConfig = (ctx: Ctx, c: Config): void => void cfgStore(ctx).put({ id: 'main', ...c })
 
 export const calSignal = (e: GEv, start: number, end: number): Signal => {
@@ -119,28 +120,11 @@ async function gate(ctx: Ctx, c: Candidate): Promise<boolean> {
   } catch { return true }
 }
 
-export function actionsOf(n: Nudge): InboxAction[] {
-  return [
-    { id: 'remind', label: 'Remind me', style: 'primary' },
-    ...(n.threadId ? [{ id: 'draft', label: 'Draft reply' }] : []),
-    ...(n.link ? [{ id: 'open', label: 'Open', url: n.link }] : []),
-    { id: 'done', label: 'Done' },
-    { id: 'dismiss', label: 'Dismiss' },
-    { id: 'mute', label: "Don't show again" },
-  ]
-}
-
-export function rowOf(ctx: Ctx, n: Nudge): InboxPublish {
-  const tz = ctx.settings.timezone()
-  const when = n.deadline == null ? '' : ` · due ${new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(n.deadline)}`
-  return { id: n.id, pluginId: 'proactive', agentId: n.agentId, kind: 'info', title: clean(n.title, 120), summary: clean(`${n.why}${when} · next: ${n.next}`, 300), actionable: true, href: `chat/${n.agentId}`, actions: actionsOf(n) }
-}
-
 const running = new CtxWeakSet()
 const lastFail = new Map<string, string>()
 const num = (ctx: Ctx, k: string): number => Number(kvGet(ctx.db, k)) || 0
 
-/** One pass over the sources. Posts at most 5 new or bumped rows, and nothing when nothing is new. Returns how many. Never sends or books anything. */
+/** One pass over the sources. Messages the owner once about at most 5 new or changed findings, and says nothing when nothing is new. Returns how many findings. Never sends or books anything. */
 export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
   const cfg = getConfig(ctx)
   const main = mainOf(ctx)
@@ -161,7 +145,6 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
     for (const rec of store.list()) {
       if (rec.status !== 'open' || !expired(rec, now)) continue
       store.put({ ...rec, status: 'handled', updatedAt: now })
-      ctx.inbox.retract(rec.id)
     }
     const recOf = (c: Candidate, status: Nudge['status']): Nudge => {
       const { key, ...rest } = c
@@ -174,15 +157,9 @@ export async function runSweep(ctx: Ctx, now = Date.now()): Promise<number> {
       if (await gate(ctx, c)) fresh.push(c)
       else store.put(recOf(c, 'handled')) // the model said no: not again until it changes
     }
-    let posted = 0
-    for (const c of prioritize(fresh)) {
-      const rec = recOf(c, 'open')
-      store.put(rec)
-      ctx.inbox.retract(rec.id)
-      ctx.inbox.publish(rowOf(ctx, rec))
-      posted++
-    }
-    return posted
+    const recs = prioritize(fresh).map((c) => recOf(c, 'open'))
+    postCheckin(ctx, main, recs, now) // one message, however many findings
+    return recs.length
   } finally { running.delete(ctx) }
 }
 
@@ -217,4 +194,22 @@ export function dropRepeatOffers(ctx: Ctx): void {
     }
     store.del(rec.id)
   }
+}
+
+const CARDS_DONE = 'proactive:checkins-as-messages'
+/**
+ * Once: check-ins used to be Inbox cards with buttons. Their cards are closed by the Inbox reconcile (`inbox.reconcile` returns nothing).
+ * Open ones go out as a single Bot message when check-ins are on; with check-ins off they stay in the store, silent. The flag makes this
+ * run once, so a later restart never posts again. Muted and dismissed records are untouched.
+ */
+export function cardsToMessage(ctx: Ctx, now = Date.now()): void {
+  if (kvGet(ctx.db, CARDS_DONE)) return
+  const main = mainOf(ctx)
+  const old = nudges(ctx).list().filter((n) => n.status === 'open' && n.posted == null)
+  if (old.length && !main) return // no Bot to post to yet: try again next boot
+  if (old.length && getConfig(ctx).enabled) {
+    if (ctx.settings.get().halted) return // stopped: say it when running again
+    postCheckin(ctx, main!, prioritize(old, 8), now)
+  }
+  kvSet(ctx.db, CARDS_DONE, '1')
 }
