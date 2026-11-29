@@ -58,6 +58,20 @@ export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined 
   return undefined
 }
 
+export type Recheck = 'ok' | 'gone' | 'unknown'
+/**
+ * Is `token` still a live paired device's? For streams that outlive the request they opened with: asks without touching (no sliding expiry, no last-seen), so an open socket never keeps a lost device's token alive.
+ * `gone` only on a definite no (revoked, expired, rotated out); a plugin that throws is `unknown`: try again next tick rather than cutting the stream.
+ */
+export function recheckToken(ctx: Ctx, token: string): Recheck {
+  let failed = false
+  for (const p of ctx.plugins.list()) {
+    if (!p.principal) continue
+    try { if (p.principal(ctx, token, { touch: false })) return 'ok' } catch (e) { failed = true; log.error('auth', `[auth] ${p.id}.principal`, { extra: e }) }
+  }
+  return failed ? 'unknown' : 'gone'
+}
+
 /** Owner token (constant time), else a paired device's. */
 export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string) => Principal | null {
   const want = digest(ownerToken)
@@ -101,7 +115,7 @@ export function trackSession(ctx: Ctx, p: Principal | undefined, close: () => vo
   const m = sessions.get(ctx) ?? sessions.set(ctx, new Map()).get(ctx)!
   const set = m.get(id) ?? m.set(id, new Set()).get(id)!
   set.add(close)
-  const timer = token ? setInterval(() => { if (!devicePrincipal(ctx, token)) close() }, Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
+  const timer = token ? setInterval(() => { if (recheckToken(ctx, token) === 'gone') close() }, Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || SSE_HEARTBEAT_MS) : undefined // env override is for tests only
   timer?.unref()
   return () => { clearInterval(timer); set.delete(close) }
 }

@@ -260,7 +260,7 @@ const devices: PluginManifest = {
   halt: () => 0, // start() only subscribes phone pings, which are not agent work, and approval pings must keep reaching the phone after Stop all: nothing to stop
   publicRoutes, routes,
   // ponytail: linear scan of a handful of rows per request; index by hash if device counts ever grow past dozens.
-  principal(ctx, token) {
+  principal(ctx, token, opts) {
     const h = sha(token), now = Date.now()
     const d = rows(ctx).list().find((r) => !r.revokedAt && (r.tokenHash === h || (r.prevTokenHash === h && (r.prevValidUntil ?? 0) > now)))
     if (!d) return undefined
@@ -269,7 +269,7 @@ const devices: PluginManifest = {
       if (!seen.has(d.id)) { seen.add(d.id); ctx.audit.log('device_expired', undefined, { deviceId: d.id }) }
       return undefined
     }
-    if (now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch
+    if (opts?.touch !== false && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
     // The one place a token becomes a principal: an owner grant resolves to the owner, carrying the device so the audit trail can name it. Revoked or expired rows returned above.
     if (d.grant === 'owner') return { kind: 'owner', via: d.id }
     return { kind: 'device', deviceId: d.id, platform: d.platform }

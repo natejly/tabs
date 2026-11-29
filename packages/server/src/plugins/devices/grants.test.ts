@@ -13,6 +13,7 @@ import { upgradeListener } from '../../upgrade.js'
 import { Pairing } from './pairing.js'
 import { log } from '../../log.js'
 import { attachBind, listenExtra } from '../../bind.js'
+import { trackSession } from '../../auth.js'
 
 const TS = { 'tailscale-user-login': 'me@x.com' } // makes a loopback test request look like a tailnet peer (not loopback)
 const NOT_LOOPBACK = { 'x-forwarded-for': '100.64.0.9' }
@@ -523,3 +524,54 @@ test('R2: an owner-grant device that sets the bind does not stamp what the new l
   } finally { log.error = orig; await listenExtra(null); r.close() }
 })
 
+test('R4: the periodic re-check does not slide a device\'s idle expiry or last-seen', async () => {
+  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '40'
+  const r = await rig()
+  let untrack = () => {}
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-idle')
+    const devices = r.ctx.store<any>('devices')
+    const old = { ...devices.get('m-idle'), lastSeenAt: Date.now() - 10 * 60_000, expiresAt: Date.now() + 5 * 86_400_000 }
+    untrack = trackSession(r.ctx, { kind: 'owner', via: 'm-idle' }, () => {}, a.deviceToken)
+    devices.put(old)
+    await new Promise((x) => setTimeout(x, 300)) // several ticks
+    const after = devices.get('m-idle')
+    assert.deepEqual([after.lastSeenAt, after.expiresAt], [old.lastSeenAt, old.expiresAt])
+    // a real request still slides it
+    await r.call('/api/devices/me', a.h)
+    assert.ok(devices.get('m-idle').expiresAt > old.expiresAt)
+  } finally { untrack(); delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; r.close() }
+})
+
+test('R4: a stream opened with a rotated-out token closes after the grace; a transient plugin error does not close it', async () => {
+  process.env.BOATHOUSE_SSE_HEARTBEAT_MS = '40'
+  const r = await rig()
+  const stop: (() => void)[] = []
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-rot')
+    const track = (token: string) => { let closed = false; stop.push(trackSession(r.ctx, { kind: 'owner', via: 'm-rot' }, () => { closed = true }, token)); return () => closed }
+    const rotated = track(a.deviceToken)
+    const res = await r.call('/api/devices/me/refresh', a.h, { method: 'POST' })
+    const { deviceToken: fresh } = (await res.json()) as { deviceToken: string }
+    const current = track(fresh)
+    await new Promise((x) => setTimeout(x, 200))
+    assert.equal(rotated(), false, 'still inside the grace window')
+    const devices = r.ctx.store<any>('devices')
+    devices.put({ ...devices.get('m-rot'), prevValidUntil: Date.now() - 1 })
+    assert.ok(await waitFor(rotated, 1000), 'closed once the old token is out of grace')
+    assert.equal(current(), false)
+
+    // a plugin whose principal throws is "could not check", not "gone"
+    const plugin = r.ctx.plugins.list().find((p) => p.id === 'devices')!
+    const real = plugin.principal
+    plugin.principal = () => { throw new Error('transient') }
+    try {
+      await new Promise((x) => setTimeout(x, 250))
+      assert.equal(current(), false)
+    } finally { plugin.principal = real }
+    await new Promise((x) => setTimeout(x, 150))
+    assert.equal(current(), false) // and it still works after the plugin recovers
+    devices.put({ ...devices.get('m-rot'), revokedAt: Date.now() })
+    assert.ok(await waitFor(current, 1000), 'a definite revoke closes it')
+  } finally { for (const s of stop) s(); delete process.env.BOATHOUSE_SSE_HEARTBEAT_MS; r.close() }
+})
