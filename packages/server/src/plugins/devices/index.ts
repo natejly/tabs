@@ -27,6 +27,8 @@ const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
 export const REFRESH_GRACE_MS = 60_000
 const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
+/** An owner-grant device acting as the owner. */
+const isViaDevice = (p: Principal | undefined) => p?.kind === 'owner' && !!p.via
 const grantOf = (d: DeviceRow): PairGrant => d.grant ?? 'device'
 /** The paired device behind a request: its own token, or an owner-grant token that acts as the owner. */
 const deviceIdOf = (p: Principal | undefined) => (p?.kind === 'device' ? p.deviceId : p?.via)
@@ -239,7 +241,7 @@ function routes(app: Hono, ctx: Ctx): void {
   app.post('/api/devices/pair/start', async (c) => {
     const { url, grant, secrets, label } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // Only the real owner token mints codes that widen access; an owner-grant device (`via`) may hand out a plain device code but never an owner or secrets one.
-    if ((grant === 'owner' || secrets) && (c.get('principal' as never) as Principal | undefined)?.via) return c.json({ error: 'Only the home device can mint an owner or secrets code' }, 403)
+    if ((grant === 'owner' || secrets) && isViaDevice(c.get('principal' as never) as Principal | undefined)) return c.json({ error: 'Only the home device can mint an owner or secrets code' }, 403)
     rememberServe(ctx, url)
     const out = pairing(ctx).start(url, grant, secrets, label)
     ctx.audit.log('pair_code_minted', undefined, { grant, canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts

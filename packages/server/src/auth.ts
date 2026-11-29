@@ -21,6 +21,12 @@ export function isLoopback(c: { req: { header(n: string): string | undefined }; 
   return !c.req.header('x-forwarded-for') && !c.req.header('forwarded') && !c.req.header('tailscale-user-login')
 }
 
+/** The real owner token, used directly on the server's own machine: not an owner-grant device (`via`) and not through a proxy. The one rule for things only the Mac itself may do (home credential, Touch ID enrolment). */
+export function ownerDirect(c: { get(k: string): unknown; req: { header(n: string): string | undefined }; env?: unknown }): boolean {
+  const p = c.get('principal') as Principal | undefined
+  return p?.kind === 'owner' && !p.via && isLoopback(c)
+}
+
 /** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
 export function isTailnet(c: { env?: unknown }): boolean {
   const addr = socketAddr(c)
