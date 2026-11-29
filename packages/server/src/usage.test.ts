@@ -15,14 +15,14 @@ test('each call is a ledger row with payer, reason, chat and Bot', () => {
   const u = make()
   u.record({ agentId: 'a', sessionId: 's1', source: 'user', model: 'openai:gpt-5', tokens: t(1000, 10), billing: 'subscription' })
   u.record({ agentId: 'a', sessionId: 's1', source: 'user', model: 'openai:gpt-5', tokens: t(2000, 20), billing: 'api_key', reason: 'image' })
-  u.record({ agentId: 'b', sessionId: 's2', source: 'routine', model: 'anthropic:claude-sonnet-5-5', tokens: t(1_000_000) })
+  u.record({ agentId: 'b', sessionId: 's2', source: 'routine', model: 'openai:gpt-6.1-sol', tokens: t(1_000_000), billing: 'api_key' })
   u.record({ agentId: 'b', source: 'claude-code', model: 'claude-sonnet-5-5', tokens: t(5) })
   const b = u.report(7).breakdown!
   const get = (g: keyof typeof b, key: string) => b[g].find((r) => r.key === key)!
   assert.equal(get('payer', 'chatgpt_plan').usd, 0)
   assert.equal(get('payer', 'openai_key:image').reason, 'image')
   assert.equal(get('payer', 'openai_key:image').inputTokens, 2000)
-  assert.equal(get('payer', 'anthropic_key').calls, 1)
+  assert.equal(get('payer', 'openai_key').calls, 1)
   assert.equal(get('payer', 'claude_code').calls, 1)
   assert.equal(get('chat', 's1').calls, 2)
   assert.equal(get('chat', 's1').inputTokens, 3000)
@@ -32,12 +32,12 @@ test('each call is a ledger row with payer, reason, chat and Bot', () => {
   assert.equal(get('feature', 'chat').calls, 2)
   assert.equal(get('feature', 'routines').calls, 1)
   assert.equal(get('day', '2026-10-26').calls, 4)
-  assert.ok(Math.abs(get('day', '2026-10-26').usd - (get('payer', 'openai_key:image').usd + get('payer', 'anthropic_key').usd + get('payer', 'claude_code').usd)) < 1e-9)
+  assert.ok(Math.abs(get('day', '2026-10-26').usd - (get('payer', 'openai_key:image').usd + get('payer', 'openai_key').usd + get('payer', 'claude_code').usd)) < 1e-9)
 })
 
 test('the aggregate table and budget totals are unchanged by the ledger', () => {
   const u = make()
-  u.record({ agentId: 'a', model: 'anthropic:claude-sonnet-5-5', tokens: t(1_000_000) })
+  u.record({ agentId: 'a', model: 'openai:gpt-6.1-sol', tokens: t(1_000_000) })
   assert.equal(u.spentToday().total, u.report().rows[0].usd)
   assert.equal(u.report().breakdown!.payer[0].reason, undefined)
 })
@@ -63,7 +63,7 @@ test('A10: an unpriced model counts at a fallback price while a hard-stop cap is
 
 test('#609: a row recorded at $0 before its model had a price stays unpriced; a new row is priced', () => {
   const u = make()
-  const model = 'fireworks:accounts/fireworks/routers/glm-5p3-fast'
+  const model = 'openai:gpt-6.1-sol'
   u.record({ agentId: 'a', source: 'user', model, tokens: t(1000, 100) })
   const db = (u as any).db
   db.prepare('UPDATE usage SET usd=0').run() // what the old table-less build stored

@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { afterEach, beforeEach, test } from 'node:test'
 import type { BetaMessage, ClaudeClient, TurnRequest } from './claude.js'
 import { net, resetPushLimits, saveConfig } from './plugins/notify/push.js'
-import { makeCtx } from './testutil.js'
+import { makeCtx as baseCtx, priceModel } from './testutil.js'
+
+const SONNET = 'claude-cli:claude-sonnet-5-5'
+/** makeCtx with the stand-in model metered at $2 per 1M input tokens: only a metered call can reach a dollar cap now. */
+const makeCtx: typeof baseCtx = (...a) => { const r = baseCtx(...a); priceModel(r.ctx, SONNET, 2, 10); return r }
 
 /** Every call reports 1M input tokens = $2.00 on sonnet and on gpt-6.1-sol. */
 class Metered implements ClaudeClient {
@@ -15,7 +19,6 @@ class Metered implements ClaudeClient {
 }
 const req = (agentId: string, model: string, source: TurnRequest['source'] = 'user'): TurnRequest => ({ model, system: [], messages: [], tools: [], effort: 'low', agentId, source })
 const h = { handlers: { start() {}, delta() {} } }
-const SONNET = 'anthropic:claude-sonnet-5-5'
 const SOL = 'openai:gpt-6.1-sol'
 /** Record `n` dollars (at $2 per 1M input tokens). */
 const spend = (ctx: ReturnType<typeof makeCtx>['ctx'], n: number, model = SONNET, source = 'user') =>
@@ -27,7 +30,7 @@ beforeEach(() => { calls = []; resetPushLimits(); net.fetch = async (url, init) 
 afterEach(() => { net.fetch = real })
 const flush = () => new Promise((r) => setTimeout(r, 20))
 
-test('provider bucket: an openai cap refuses openai, anthropic still runs', async () => {
+test('provider bucket: an openai cap refuses openai, the Claude plan model still runs', async () => {
   const inner = new Metered()
   const { ctx, cleanup } = makeCtx(inner)
   try {
@@ -127,7 +130,7 @@ test('check order total, bot, provider, feature; only total/bot pause routines',
     spend(ctx, 10) // anonymous spend: total, provider and feature all over
     ctx.usage.record({ agentId, source: 'user', model: SONNET, tokens: { input: 5e6, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 } }) // $10 for the Bot
     const caps = (b: object) => ctx.settings.put({ budget: b }, 'owner')
-    caps({ dailyUsdTotal: 5, dailyUsdPerBot: 5, perProvider: { anthropic: 5 }, perFeature: { chat: 5 } })
+    caps({ dailyUsdTotal: 5, dailyUsdPerBot: 5, perProvider: { 'claude-cli': 5 }, perFeature: { chat: 5 } })
     assert.equal(ctx.usage.check(agentId, opts)?.scope, 'total')
     caps({ dailyUsdTotal: 0 })
     assert.equal(ctx.usage.check(agentId, opts)?.scope, 'bot')
