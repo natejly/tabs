@@ -72,48 +72,6 @@ export function shownError(raw: string, dev: boolean): string {
   return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
 }
 
-/** A step's reason when it has none worth showing: the owner can't retry a step, so don't say "Try again". */
-export const STEP_ERROR = 'It hit an unexpected error.'
-/** A failed step in the failed form: toolLabel is past tense, as if it worked. stepPhrase carries safe args only. */
-const failedLabel = (name: string, input: unknown): string => {
-  const doing = stepPhrase(name, input)?.doing
-  return doing ? `Couldn't finish ${doing[0]!.toLowerCase()}${doing.slice(1)}` : `Couldn't finish: ${toolLabel(name, input)}`
-}
-
-export interface FailedStep { label: string; reason: string }
-const QUIET_TOOL = new Set(['pass', 'todo_write']) // not steps the owner should hear about
-
-/**
- * Plain mode hides every tool_call, so a failed step reaches the owner only if the Bot says so. Per owner turn: tools whose newest call errored with no later success of the same tool,
- * one row per tool (a retry storm is one step), keyed by the turn's last shown entry. Denied/cancelled are the owner's own doing. `live` drops the newest turn: a retry may still land.
- */
-export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map<string, FailedStep[]> {
-  const out = new Map<string, FailedStep[]>()
-  const turns: Entry[][] = [[]]
-  for (const e of entries) {
-    if (e.body.kind === 'user_message' && e.body.initiator === 'user') turns.push([])
-    turns.at(-1)!.push(e)
-  }
-  const ids = new Set(shown.map((e) => e.entryId))
-  turns.forEach((turn, i) => {
-    if (live && i === turns.length - 1) return
-    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
-    if (!anchor) return
-    const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
-    for (const { body: b } of turn) {
-      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
-      if (b.status === 'done') bad.delete(b.name)
-      else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
-    }
-    if (!bad.size) return
-    out.set(anchor.entryId, [...bad.values()].map((b) => {
-      const raw = scrubSecrets((b.output ?? '').trim())
-      return { label: scrubSecrets(failedLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? STEP_ERROR : raw }
-    }))
-  })
-  return out
-}
-
 /** The owner's last message, for a Try again button. */
 export function retryText(entries: { body: EntryBody }[]): string | null {
   for (let i = entries.length - 1; i >= 0; i--) {
