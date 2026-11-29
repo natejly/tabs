@@ -136,6 +136,7 @@ export class Bridge {
       this.hub.publish('machine', { ...this.machines.get(machineId)!, online: this.isConnected(m) })
     }
     this.opts.audit?.('machine_renamed', undefined, { machineId, name: n ?? null })
+    this.pushConfigs() // the daemon names itself in its refusals
     return n
   }
 
@@ -168,8 +169,8 @@ export class Bridge {
   }
   private pushConfigs(): void {
     for (const [id, set] of this.watchers) {
-      const permission = this.askedLevel(id)
-      for (const w of set) w({ type: 'config', permission })
+      const permission = this.askedLevel(id), name = this.machines.get(id)?.label
+      for (const w of set) w({ type: 'config', permission, ...(name ? { name } : {}) })
     }
   }
   /** The owner's per-machine switch for receiving secrets. Survives hello; cleared by revoke and re-pairing. */
@@ -342,7 +343,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
       const send = (e: UcWatchEvent) => stream.writeSSE({ event: e.type, data: JSON.stringify(e) }).catch(() => {})
       const off = bridge.watch(machineId, (e) => void send(e))
       stream.onAbort(off)
-      await send({ type: 'config', permission: bridge.askedLevel(machineId) }) // before `connected`, which makes the daemon poll: no request is judged by a stale level
+      await send({ type: 'config', permission: bridge.askedLevel(machineId), ...(bridge.machines.get(machineId)?.label ? { name: bridge.machines.get(machineId)!.label } : {}) }) // before `connected`, which makes the daemon poll: no request is judged by a stale level
       await send({ type: 'connected', serverTime: Date.now() })
       if (bridge.pending(machineId) > 0) await send({ type: 'notify', pendingCount: bridge.pending(machineId) })
       while (!stream.aborted) {
