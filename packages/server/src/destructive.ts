@@ -130,6 +130,67 @@ export const unwrap = (argv: string[]): { name: string; args: string[] } | undef
   return { name: base(a[0]), args }
 }
 
+const HEREDOC = /^<<(-?)[ \t]*(?:'(\w+)'|"(\w+)"|\\([A-Za-z_]\w*)|([A-Za-z_]\w*))(?=[\s;&|)<>]|$)/
+const DATA_READER = /^(python[\d.]*|node|ruby|perl|cat|tee)$/ // programs that read stdin as data, not as shell
+/** Does the heredoc on this line feed a data-reading program? `before` is the line text up to the `<<`; env, VAR=x and a path prefix are looked through. */
+const readsAsData = (before: string): boolean => {
+  const w = parse(before).at(-1)?.slice() ?? []
+  for (;;) {
+    while (w.length && ASSIGN.test(w[0])) w.shift()
+    if (base(w[0] ?? '') !== 'env') break
+    w.shift()
+    while (w.length && (isFlag(w[0]) || ASSIGN.test(w[0]))) w.shift()
+  }
+  return DATA_READER.test(base(w[0] ?? ''))
+}
+/**
+ * A shell command with the body of every inert heredoc removed, so the floor and owner-data checks scan what runs, not text the program only reads. A body is inert only when it is
+ * terminated, its tag is quoted (or it has no `$` or backtick for the shell to expand), a DATA_READER reads it and nothing pipes it onward; anything else is kept whole.
+ * ponytail: a `<<` inside `$(...)` within double quotes is not seen, so that body is kept (scanned, never wrongly skipped).
+ */
+export function stripInertHeredocs(cmd: string): string {
+  if (!cmd.includes('<<')) return cmd
+  type Op = { tag: string; dash: boolean; quoted: boolean; before: string; at: number }
+  let out = '', from = 0, q = '', lineStart = 0
+  let ops: Op[] = []
+  for (let i = 0; i < cmd.length;) {
+    const c = cmd[i]
+    if (q) {
+      if (c === '\\' && q !== "'") i += 2
+      else { if (c === (q === "$'" ? "'" : q)) q = ''; i++ }
+    } else if (c === '\\') i += 2
+    else if (c === "'" || c === '"') { q = c; i++ }
+    else if (c === '$' && cmd[i + 1] === "'") { q = "$'"; i += 2 }
+    else if (c === '#' && (i === 0 || /[\s;&|(]/.test(cmd[i - 1]))) { const e = cmd.indexOf('\n', i); i = e < 0 ? cmd.length : e }
+    else if (c === '<' && cmd[i + 1] === '<' && cmd[i - 1] !== '<' && cmd[i + 2] !== '<') {
+      const m = HEREDOC.exec(cmd.slice(i))
+      if (m) ops.push({ tag: m[2] ?? m[3] ?? m[4] ?? m[5], dash: m[1] === '-', quoted: m[5] === undefined, before: cmd.slice(lineStart, i), at: i + m[0].length })
+      i += m ? m[0].length : 2
+    } else if (c === '\n') {
+      lineStart = ++i
+      if (!ops.length) continue
+      const nl = i - 1
+      let pos = i // where the next body starts
+      for (const op of ops) {
+        let p = pos, end = -1
+        while (p <= cmd.length) { // the first line that is exactly the tag (`<<-` also allows leading tabs, which `<<` and spaces do not)
+          const e = cmd.indexOf('\n', p), line = cmd.slice(p, e < 0 ? cmd.length : e)
+          if ((op.dash ? line.replace(/^\t+/, '') : line) === op.tag) { end = p + line.length; break }
+          if (e < 0) break
+          p = e + 1
+        }
+        if (end < 0) { pos = i = cmd.length; break } // unterminated: bash reads to the end, everything stays
+        const rest = cmd.slice(op.at, nl) // what else the command line does with it: a pipe, a process substitution or a continued line hands it to another program
+        if (readsAsData(op.before) && (op.quoted || !/[$`]/.test(cmd.slice(pos, p))) && !/(^|[^|])\|(?!\|)|[<>]\(|\\$/.test(rest)) { out += cmd.slice(from, pos); from = end }
+        pos = end + 1
+        i = end
+      }
+      ops = []
+    } else i++
+  }
+  return out + cmd.slice(from)
+}
+
 /** `git push` with a force in any spelling (-f, --force*, an abbreviated --force-w, +refspec) or `git reset --hard`; `args` are the argv after `git`. */
 export const gitForceOrReset = (args: string[]): boolean => {
   let i = 0
