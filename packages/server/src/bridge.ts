@@ -62,7 +62,11 @@ export class Bridge {
       )
       .run(machineId, sha(credential), label, Date.now())
     if (home) kvSet(this.db, `bridge_home:${machineId}`, '1')
-    else this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
+    else {
+      this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
+      const m = this.machines.get(machineId) // the row keeps `home` until the next hello otherwise
+      if (m?.home) this.machines.put({ ...m, home: undefined })
+    }
     this.opts.audit?.('credential_mint', undefined, { machineId, label }) // never the credential itself
     return credential
   }
@@ -71,6 +75,16 @@ export class Bridge {
     if (!r || Date.now() - r.created_at > CRED_TTL_MS) return false
     const a = Buffer.from(r.hash), b = Buffer.from(sha(credential))
     return a.length === b.length && crypto.timingSafeEqual(a, b)
+  }
+
+  /** A machine this server already knows by id: it said hello or holds a credential. */
+  known(machineId: string): boolean {
+    return !!this.machines.get(machineId) || !!this.db.prepare('SELECT 1 FROM credentials WHERE machine_id=?').get(machineId)
+  }
+
+  /** The home computer: its machine row says so, or its credential was minted as home (the row may not exist yet). */
+  isHome(machineId: string): boolean {
+    return this.machines.get(machineId)?.home === true || kvGet(this.db, `bridge_home:${machineId}`) === '1'
   }
 
   revokeCredential(machineId: string): void {
