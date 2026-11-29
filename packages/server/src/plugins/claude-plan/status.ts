@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import type { ClaudePlanStatus } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { forgetModels } from '../../providers/keys.js'
 import { resolveClaudeCli } from '../claude-code/cli.js'
 import { cliEnv } from './client.js'
 import { offline } from '../../offline.js'
@@ -21,6 +22,7 @@ export function planConfig(ctx: Ctx): PlanConfig {
 export function setPlanConfig(ctx: Ctx, patch: Partial<PlanConfig>): PlanConfig {
   const next = { ...planConfig(ctx), ...patch }
   kvSet(ctx.db, CFG, JSON.stringify(next))
+  forgetModels(ctx, 'claude-cli') // a chat's model pick on the plan must follow the switch at once (this was the key routes' job)
   return next
 }
 

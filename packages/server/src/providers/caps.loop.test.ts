@@ -20,16 +20,16 @@ async function notices(model: string, o: { overrides?: Record<string, { vision?:
 test('PDFs go to the attachments hook as native documents only when the model\'s caps say so', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    ctx.settings.put({ customProviders: [acme] }, 'owner')
     const main = ctx.agents.ensureMain()
     const owner = ctx.plugins.list().find((p) => p.attachments)!
     const seen: boolean[] = []
     const orig = owner.attachments!
     owner.attachments = async (c, refs, caps) => (seen.push(caps.documents), orig(c, refs, caps))
-    for (const model of ['anthropic:claude-sonnet-5-5', 'openai:gpt-6.1-sol', 'fireworks:accounts/x/models/y', 'local:z', 'acme:m', 'claude-cli:claude-sonnet-5-5']) {
+    // No model that can be chosen takes a native document block now (the Anthropic API was the only one), so every row is false; the hook still passes the cap through.
+    for (const model of ['openai:gpt-6.1-sol', 'local:z', 'claude-cli:claude-sonnet-5-5']) {
       ctx.agents.update(main.id, { model })
       await (ctx.loop as any).attachmentContent(ctx.agents.get(main.id), [{ id: 'nope', name: 'f.pdf' }])
     }
-    assert.deepEqual(seen, [true, false, false, false, false, false])
+    assert.deepEqual(seen, [false, false, false])
   } finally { cleanup() }
 })

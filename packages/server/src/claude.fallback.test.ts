@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { guardTiming, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
 import { PlanStop } from './plugins/chatgpt/pay.js'
 import { ProviderError } from './providers/wire.js'
-import { setModelConfig } from './providers/registry.js'
+import { REVIEWER_MODEL } from '@boathouse/protocol'
 import { FakeClaude, makeCtx, text } from './testutil.js'
 
 guardTiming.retryMs = 1
@@ -78,22 +78,21 @@ test('fallback: never after output was streamed, never after a Stop', async () =
 })
 
 test('fallback: only when the fallback can do what the request needs (images, PDFs, tools)', async () => {
-  setModelConfig([{ id: 'acme', name: 'Acme', baseUrl: 'https://acme.test/v1', keyRef: 'custom:acme' }], {})
-  try {
+  {
     const png = [{ role: 'user', content: [{ type: 'text', text: 'see' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }] }]
-    const blind = rig({ broken: { 'openai:gpt-6.1-sol': down }, fallback: 'acme:plain-text-model' })
+    const blind = rig({ broken: { 'openai:gpt-6.1-sol': down }, fallback: 'local:plain-text-model' })
     await assert.rejects(blind.c.stream(R({ messages: png as any }), H))
-    assert.deepEqual(blind.calls.filter((m) => m.startsWith('acme')), [], 'a model that cannot see images is not asked to')
-    const sighted = rig({ broken: { 'openai:gpt-6.1-sol': down }, fallback: 'acme:gpt-4o' })
+    assert.deepEqual(blind.calls.filter((m) => m.startsWith('local')), [], 'a model that cannot see images is not asked to')
+    const sighted = rig({ broken: { 'openai:gpt-6.1-sol': down }, fallback: 'local:llava-vision' })
     await sighted.c.stream(R({ messages: png as any }), H)
-    assert.equal(sighted.calls.at(-1), 'acme:gpt-4o')
+    assert.equal(sighted.calls.at(-1), 'local:llava-vision')
     const pdf = [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'AAAA' } }] }]
     const noPdf = rig({ broken: { 'anthropic:claude-sonnet-5-5': () => new ProviderError('Anthropic', 529, 'overloaded') }, fallback: 'openai:gpt-6.1-sol' })
     await assert.rejects(noPdf.c.stream(R({ model: 'anthropic:claude-sonnet-5-5', messages: pdf as any }), H))
     assert.equal(noPdf.calls.includes('openai:gpt-6.1-sol'), false)
     const huge = rig({ broken: { 'openai:gpt-6.1-sol': down } , fallback: 'anthropic:claude-sonnet-5-5' })
-    await assert.rejects(huge.c.stream(R({ messages: [{ role: 'user', content: 'x'.repeat(4_500_000) }] as any }), H), 'a request that cannot fit the fallback window is not sent') // Sonnet 5.5 has a 1M window
-  } finally { setModelConfig([], {}) }
+    await assert.rejects(huge.c.stream(R({ messages: [{ role: 'user', content: 'x'.repeat(4_500_000) }] as any }), H), 'a request that cannot fit the fallback window is not sent') // a plan Sonnet has a 200k window
+  }
 })
 
 test('fallback: when the fallback fails too the original error surfaces, and it never falls back again', async () => {
@@ -128,21 +127,21 @@ test('fallback through a real ctx: the chat gets one notice per turn, naming bot
   }
   const { ctx, cleanup } = makeCtx(claude)
   try {
-    ctx.settings.put({ fallbackModel: 'anthropic:claude-haiku-5-5' }, 'owner')
+    ctx.settings.put({ fallbackModel: 'openai:gpt-6-luna' }, 'owner') // priced like Haiku 5.5 was ($0.10 / $0.50 per 1M): a plan fallback has no price to bill
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { model: 'openai:gpt-6.1-sol' })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'hello' })
     await ctx.loop.idle(main.id)
     const page = ctx.tx.page(main.id)
     const notices = page.flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
-    assert.deepEqual(notices.filter((t) => /unavailable/.test(t)), ['GPT-6.1 Sol was unavailable, so this reply used Claude Haiku 5.5.'])
+    assert.deepEqual(notices.filter((t) => /unavailable/.test(t)), ['GPT-6.1 Sol was unavailable, so this reply used GPT-6 Luna.'])
     assert.ok(page.some((e) => e.body.kind === 'assistant_text' && e.body.text.includes('answer from fallback')))
     const rows = ctx.db.prepare("SELECT model FROM usage WHERE source='user'").all() as { model: string }[]
-    assert.ok(rows.length > 0 && rows.every((r) => r.model === 'anthropic:claude-haiku-5-5'), JSON.stringify(rows))
+    assert.ok(rows.length > 0 && rows.every((r) => r.model === 'openai:gpt-6-luna'), JSON.stringify(rows))
     assert.ok(n >= 1)
     // the per-turn cost the owner sees uses the model that answered, not the one that failed
     const turn = page.flatMap((e) => ((e.body as { turn?: { model: string; usd: number; priced: boolean } }).turn ? [(e.body as { turn: { model: string; usd: number; priced: boolean } }).turn] : []))
-    assert.ok(turn.length > 0 && turn.every((t) => t.model === 'anthropic:claude-haiku-5-5' && t.priced && t.usd === (7 * 0.1 + 3 * 0.5) / 1e6), JSON.stringify(turn))
+    assert.ok(turn.length > 0 && turn.every((t) => t.model === 'openai:gpt-6-luna' && t.priced && t.usd === (7 * 0.1 + 3 * 0.5) / 1e6), JSON.stringify(turn))
   } finally { cleanup() }
 })
 
@@ -158,10 +157,10 @@ test('fallback: a Claude plan limit in a background run is answered by the Backg
     await assert.rejects(a.c.stream(R({ model: plan, source: source as never }), H), PlanStop)
     assert.deepEqual(a.calls, [plan], source)
   }
-  const auto = rig({ broken, fallback: 'openai:gpt-5-mini', settings: { reviewerModel: 'anthropic:claude-haiku-5-5' } })
+  const auto = rig({ broken, fallback: 'openai:gpt-5-mini', settings: { reviewerModel: REVIEWER_MODEL } })
   await auto.c.stream(R({ model: plan, source: 'heartbeat' }), H)
   assert.deepEqual(auto.calls, [plan, 'openai:gpt-5-mini'], 'Automatic uses the owner fallback model')
-  const none = rig({ broken, fallback: '', settings: { reviewerModel: 'anthropic:claude-haiku-5-5' } })
+  const none = rig({ broken, fallback: '', settings: { reviewerModel: REVIEWER_MODEL } })
   await assert.rejects(none.c.stream(R({ model: plan, source: 'routine' }), H), PlanStop)
 })
 

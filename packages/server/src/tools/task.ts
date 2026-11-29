@@ -32,9 +32,10 @@ const failText = (e: unknown): string => { const d = describeApiError(e); return
 
 /** An explicit model id, checked against the models the picker offers; the error names a few valid ones. */
 export async function resolveModel(ctx: ToolCtx['ctx'], raw: string): Promise<string> {
-  const want = normModel(raw.trim())
+  const want = raw.trim()
   const ok = await usableModels(ctx)
-  const hit = ok.find((m) => normModel(m) === want)
+  // Exact id, or an old `anthropic:` / bare Claude id (read as the plan). normModel alone would turn any unknown id into the plan default, so a typo ran on Opus instead of failing.
+  const hit = ok.find((m) => m === want) ?? (/^(anthropic:)?claude-/.test(want) ? ok.find((m) => m === normModel(want)) : undefined)
   if (!hit) throw new Error(`task failed because model "${raw}" is not an enabled model. Use one of: ${ok.slice(0, 6).join(', ') || 'none are enabled'}${ok.length > 6 ? ', ...' : ''}, or omit model.`)
   return hit
 }
