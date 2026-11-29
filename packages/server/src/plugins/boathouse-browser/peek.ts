@@ -3,7 +3,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { BrowserServerMsg } from '@boathouse/protocol'
 import { makeAuthenticate, trackSession } from '../../auth.js'
-import { actAs } from '../../actor.js'
+import { actAs, bindActor } from '../../actor.js'
 import { ensureToken } from '../../config.js'
 import type { Ctx } from '../../ctx.js'
 import { ALLOWED_ORIGINS } from '../../http.js'
@@ -103,7 +103,7 @@ export function peekUpgrades(ctx: Ctx) {
         p.add(ws)
         ws.on('error', () => {})
         ws.on('message', () => {}) // read-only: nothing a watcher sends is acted on
-        ws.once('close', () => { unsub?.(); p.remove(ws) })
+        ws.once('close', bindActor(() => { unsub?.(); p.remove(ws) }))
       }))
     },
   }]

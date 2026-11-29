@@ -460,3 +460,37 @@ test('F: an owner code is 8 digits and redeems; a device code stays 6 digits', a
     assert.match((await r.mint({ grant: 'device', secrets: true })).code, /^\d{6}$/)
   } finally { r.close() }
 })
+
+// ---- second review ----
+
+const waitFor = async (f: () => boolean, ms = 3000) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await new Promise((x) => setTimeout(x, 15)); return f() }
+
+test('R1: websocket message and close handlers write audit rows stamped with the device (view socket, relay disconnect)', async () => {
+  const r = await rig()
+  const sockets: WebSocket[] = []
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-ws')
+    ;(r.server as Server).on('upgrade', upgradeListener(r.ctx))
+    const port = Number(new URL(r.base).port)
+    const open = (path: string, token: string) => new Promise<WebSocket>((res, rej) => { const w = new WebSocket(`ws://127.0.0.1:${port}${path}`, [`bearer.${token}`]); sockets.push(w); w.once('open', () => res(w)); w.once('error', rej) })
+    const botId = r.ctx.agents.ensureMain().id
+    // the view socket: a control message is handled in the socket's own context, after the upgrade callback returned
+    const v = await open(`/api/boathouse-browser/${botId}/ws`, a.deviceToken)
+    v.send(JSON.stringify({ t: 'control', on: true }))
+    assert.ok(await waitFor(() => r.ctx.audit.list({ kinds: ['browser_control'] }).length > 0), 'control row written')
+    assert.equal(r.ctx.audit.list({ kinds: ['browser_control'] })[0]!.data.viaDevice, 'm-ws')
+    // the relay: the disconnect row is written from the close listener
+    const rel = await open('/api/boathouse-browser/relay', a.deviceToken)
+    rel.close()
+    assert.ok(await waitFor(() => r.ctx.audit.list({ kinds: ['browser_relay'] }).some((e) => e.data.event === 'disconnect')), 'disconnect row written')
+    const rows = r.ctx.audit.list({ kinds: ['browser_relay'] })
+    assert.equal(rows.find((e) => e.data.event === 'connect')!.data.viaDevice, 'm-ws')
+    assert.equal(rows.find((e) => e.data.event === 'disconnect')!.data.viaDevice, 'm-ws')
+    // a plain owner's socket is not stamped
+    const o = await open('/api/boathouse-browser/relay', r.owner.authorization.slice(7))
+    o.close()
+    assert.ok(await waitFor(() => r.ctx.audit.list({ kinds: ['browser_relay'] }).filter((e) => e.data.event === 'disconnect').length === 2))
+    assert.equal(r.ctx.audit.list({ kinds: ['browser_relay'] })[0]!.data.viaDevice, undefined)
+  } finally { for (const w of sockets) w.terminate(); r.close() }
+})
+
