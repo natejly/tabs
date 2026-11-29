@@ -5,7 +5,7 @@ import { afterEach, test } from 'node:test'
 import WebSocket from 'ws'
 import type { RelayReply, RelayRequest } from '@boathouse/protocol'
 import { ensureToken } from '../../config.js'
-import { FakeClaude, makeCtx } from '../../testutil.js'
+import { FakeClaude, makeCtx, mintTestDevice } from '../../testutil.js'
 import boathouseBrowser from './index.js'
 import { softHeld } from './control.js'
 import { RelayLost, isRelayLost, relayOf, relayOpts, relayUpgrades } from './relay.js'
@@ -222,4 +222,14 @@ test('halted: Boathouse.releaseAll still reaches the desktop, every other call i
   await relay.call(t.bot.id, 'Boathouse.releaseAll')
   assert.deepEqual(d.seen.map((r) => r.method), ['Boathouse.releaseAll'])
   d.ws.close()
+})
+
+test('an owner-grant device that opens the relay socket has its connect audited with the device id', async () => {
+  const t = await mk()
+  const { deviceToken } = mintTestDevice(t.ctx, 'd-owner', 'Remote Mac', 'darwin')
+  t.ctx.store<any>('devices').put({ ...t.ctx.store<any>('devices').get('d-owner'), grant: 'owner' })
+  const ok = await t.dial({ token: deviceToken }) as { ws: WebSocket }
+  await settle()
+  assert.equal(t.ctx.audit.list({ kinds: ['browser_relay'] }).find((e) => e.data.event === 'connect')!.data.viaDevice, 'd-owner')
+  ok.ws.close()
 })

@@ -3,7 +3,7 @@ import { redact } from '@boathouse/protocol/redact'
 import type { RoutineRun } from './plugins/routines/runs'
 import type { HealthSummary } from './lib/health'
 import type {
-  Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, OpenCodeStatus, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
+  Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, Device, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
 import type { BotLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
@@ -24,7 +25,7 @@ declare global {
 let connPromise: Promise<ServerConnection> | null = null
 /** Server URL + token come only from the preload bridge. Retries after a failure. */
 export function getConnection(): Promise<ServerConnection> {
-  connPromise ??= window.desktop.getServerConnection().catch((e) => {
+  connPromise ??= window.desktop.getServerConnection().then((c) => (setWorkspace(c.workspace, c.url), c)).catch((e) => {
     connPromise = null
     throw e
   })
@@ -493,28 +494,19 @@ export const api = {
   claudeSigninOpen: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/open'),
   claudeSigninCode: (code: string) => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin/code', { code }),
   claudeSigninCancel: () => req<ClaudePlanSignin>('DELETE', '/api/claude-plan/signin'),
-  opencodeStatus: (fresh = false) => req<OpenCodeStatus>('GET', `/api/opencode/status${fresh ? '?fresh=1' : ''}`),
-  setOpenCodeBotModels: (enabled: boolean) => req<OpenCodeStatus>('PUT', '/api/opencode/bot-models', { enabled }),
-  setCodingEngine: (engine: CodeEngineId) => req<OpenCodeStatus>('PUT', '/api/opencode/default-engine', { engine }),
-  clearOpenCodeApprovals: () => req<{ cleared: number; status: OpenCodeStatus }>('POST', '/api/opencode/clear-saved-approvals'),
+  defaultCodingEngine: () => req<{ engine: CodeEngineId }>('GET', '/api/claude-code/default-engine'),
+  setCodingEngine: (engine: CodeEngineId) => req<{ engine: CodeEngineId }>('PUT', '/api/claude-code/default-engine', { engine }),
   setClaudePlan: (patch: { enabled?: boolean; prewarm?: boolean }) => req<ClaudePlanStatus>('PUT', '/api/claude-plan/config', patch),
   chatgpt: () => req<{ status: string; sharing: boolean; email?: string; name?: string; usage: number | null; usageNote: string; manageUrl: string; planFallback: boolean }>('GET', '/api/chatgpt'),
   localRuntimes: () => req<{ active: string; endpoint: string; last4?: string; quickEngine?: string | null; runtimes: { id: string; label: string; installed: boolean; running: boolean; logprobs: boolean; embeddings: boolean }[] }>('GET', '/api/local-runtimes'),
   saveLocalEndpoint: (url: string, key?: string) => req<{ url: string }>('PUT', '/api/local-endpoint', { url, ...(key ? { key } : {}) }),
-  setProviderKey: (id: string, key: string) => req<ProviderInfo>('PUT', `/api/providers/${id}`, { key }),
-  removeProvider: (id: string) => req<ProviderInfo>('DELETE', `/api/providers/${id}`),
   // owner-defined OpenAI-compatible providers
-  testCustomProvider: (b: { baseUrl: string; key?: string; id?: string }) => req<{ ok: true; models: { id: string; label: string }[] } | { ok: false; error: string }>('POST', '/api/providers/custom/test', b),
-  addCustomProvider: (b: { name: string; baseUrl: string; key?: string }) => req<ProviderInfo>('POST', '/api/providers/custom', b),
-  editCustomProvider: (id: string, b: { name?: string; baseUrl?: string; key?: string }) => req<ProviderInfo>('PATCH', `/api/providers/custom/${id}`, b),
-  addCustomModel: (id: string, model: string) => req<ProviderInfo>('POST', `/api/providers/custom/${id}/models`, { model }),
-  customProviderUsers: (id: string) => req<{ bots: string[]; settings: string[] }>('GET', `/api/providers/custom/${id}/users`),
-  removeCustomProvider: (id: string, confirm = false) => req<{ ok: boolean }>('DELETE', `/api/providers/custom/${id}${confirm ? '?confirm=1' : ''}`),
   /** What Boathouse believes about a model (context window, vision, ...), after the owner's overrides. */
   modelCaps: (model: string) => req<ModelCapsInfo>('GET', `/api/providers/caps?model=${encodeURIComponent(model)}`),
   machines: async () => list<Machine>(await req('GET', '/api/machines'), 'machines'),
   devices: async () => list<Device>(await req('GET', '/api/devices'), 'devices'),
   pairStart: (url: string) => req<PairStartResponse>('POST', '/api/devices/pair/start', { url }),
+  setDeviceSecrets: (id: string, on: boolean) => req<{ id: string; label: string; secrets: boolean }>('PUT', `/api/devices/${id}/secrets`, { on }),
   revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${id}`),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),

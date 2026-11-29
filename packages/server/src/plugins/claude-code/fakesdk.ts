@@ -1,7 +1,6 @@
 // Test helper (not a test file): a scripted stand-in for the SDK's query().
 import type { Options, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { Ctx } from '../../ctx.js'
-import { storeKey } from '../../providers/keys.js'
 import { env as runnerEnv } from './runner.js'
 import { DEFAULT_CONFIG, saveConfig, type Rec } from './store.js'
 
@@ -77,7 +76,6 @@ export const done = (o: { cost?: number; turns?: number; models?: Record<string,
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
-  if (key) storeKey(ctx, 'anthropic', 'sk-ant-test-1234')
 }
 let n = 0
 export const newRec = (agentId: string, cwd: string, over: Partial<Rec> = {}): Rec => ({

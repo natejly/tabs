@@ -192,3 +192,81 @@ test('the credential and machines routes refuse a missing or wrong owner token',
     assert.equal((await fetch(base + '/api/uc/credential', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${ensureToken(root)}` }, body })).status, 200)
   } finally { server.close(); cleanup() }
 })
+
+const helloP = (ctx: ReturnType<typeof makeCtx>['ctx'], id: string, label: string, platform: 'darwin' | 'linux', o: { home?: boolean; capabilities?: Record<string, boolean> } = {}) =>
+  ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: (o.capabilities ?? { shell: true }) as unknown as UcHelloRequest['capabilities'], platform }, o.home ?? false)
+
+test('bridge: hello stores capabilities', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  helloP(ctx, 'm', 'Mac', 'darwin', { capabilities: { shell: true, chrome: true } })
+  assert.equal(ctx.bridge.listMachines()[0].capabilities?.chrome, true)
+  cleanup()
+})
+
+test('bridge: machineFor picks by platform, not home', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  helloP(ctx, 'srv', 'Server', 'linux', { home: true })
+  helloP(ctx, 'mac', 'Mac', 'darwin')
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' })?.machineId, 'mac')
+  assert.equal(ctx.bridge.machineFor({ platform: 'linux' })?.machineId, 'srv')
+  assert.equal(ctx.bridge.machineFor({ platform: 'win32' }), undefined)
+  cleanup()
+})
+
+test('bridge: machineFor honours preferred, then home, then recency', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  helloP(ctx, 'a', 'A', 'darwin')
+  helloP(ctx, 'b', 'B', 'darwin')
+  helloP(ctx, 'h', 'H', 'darwin', { home: true })
+  age(ctx, 'h', 5000)
+  age(ctx, 'a', 2000) // b is newest
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' }, 'a')?.machineId, 'a')
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' })?.machineId, 'h')
+  ctx.bridge.machines.put({ ...ctx.bridge.machines.get('h')!, home: undefined })
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' })?.machineId, 'b')
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' }, 'gone')?.machineId, 'b')
+  cleanup()
+})
+
+test('bridge: machineFor skips offline machines', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  helloP(ctx, 'mac', 'Mac', 'darwin')
+  age(ctx, 'mac', 60_000)
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' }), undefined)
+  assert.equal(ctx.bridge.machineFor({ platform: 'darwin' }, 'mac'), undefined)
+  cleanup()
+})
+
+test('bridge: an old daemon with no capabilities matches a capability on darwin only', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const old = (id: string, platform: 'darwin' | 'linux') =>
+    ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', platform } as unknown as UcHelloRequest)
+  old('oldmac', 'darwin')
+  old('oldlinux', 'linux')
+  assert.equal(ctx.bridge.machineFor({ capability: 'chrome' })?.machineId, 'oldmac')
+  age(ctx, 'oldmac', 60_000)
+  assert.equal(ctx.bridge.machineFor({ capability: 'chrome' }), undefined)
+  // a daemon that advertises capabilities is taken at its word
+  helloP(ctx, 'newmac', 'New', 'darwin', { capabilities: { shell: true } })
+  assert.equal(ctx.bridge.machineFor({ capability: 'imsg' }), undefined)
+  cleanup()
+})
+
+test('bridge: setSecrets survives a hello and is cleared by revokeCredential', () => {
+  const audits: [string, unknown][] = []
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const bridge = ctx.bridge as unknown as { opts: { audit?: (k: string, a: unknown, d: unknown) => void } }
+  const prev = bridge.opts.audit
+  bridge.opts.audit = (k, a, d) => { audits.push([k, d]); prev?.(k, a, d) }
+  helloP(ctx, 'box', 'Box', 'linux')
+  assert.equal(ctx.bridge.canReceiveSecrets(ctx.bridge.listMachines()[0]), false)
+  ctx.bridge.setSecrets('box', true)
+  assert.deepEqual(audits.find(([k]) => k === 'machine_secrets')?.[1], { machineId: 'box', on: true })
+  assert.equal(helloP(ctx, 'box', 'Box', 'linux').secrets, true) // a reconnect keeps it
+  assert.equal(ctx.bridge.canReceiveSecrets(ctx.bridge.machines.get('box')!), true)
+  ctx.bridge.revokeCredential('box')
+  assert.equal(helloP(ctx, 'box', 'Box', 'linux').secrets, undefined)
+  assert.equal(ctx.bridge.canReceiveSecrets(ctx.bridge.machines.get('box')!), false)
+  assert.equal(ctx.bridge.canReceiveSecrets({ home: true } as never), true) // home implies it
+  cleanup()
+})

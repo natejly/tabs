@@ -14,7 +14,7 @@ import { done, Gate, init, installFake, newRec, setup } from './fakesdk.js'
 import { mem } from './memory.js'
 import { classify } from './policy.js'
 import { cancelLogin, deps as authDeps, loginState, profileStatus, startLogin, submitCode } from './profileauth.js'
-import { claudeConfigRoot, createProfile, cursorProfileHome, getProfile, listProfiles, matchProfile, profileDir, profileEnv, profilesRoot, removeProfile, renameProfile } from './profiles.js'
+import { claudeConfigRoot, createProfile, getProfile, listProfiles, matchProfile, profileDir, profileEnv, profilesRoot, removeProfile, renameProfile } from './profiles.js'
 import { create, resume, stop } from './runner.js'
 import { saveConfig, DEFAULT_CONFIG, sessions } from './store.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -49,9 +49,8 @@ test('profiles: add makes a 0700 folder under the data root, names are unique an
   assert.doesNotThrow(() => createProfile(ctx, 'codex', 'work')) // the same name on another engine is fine
   for (const bad of ['', '   ', 'a'.repeat(41), '../x', 'a/b', 'Default', ' default ', 'main', 'claude', 'Claude Code', ' CODEX ', 'cursor', 'OpenCode']) assert.throws(() => createProfile(ctx, 'claude-code', bad), `${bad}`)
   for (const e of ['opencode', 'acp', 'nope']) assert.throws(() => createProfile(ctx, e, 'x'), /Accounts are for/)
-  for (let i = 0; i < 7; i++) createProfile(ctx, 'cursor', `acct ${i}`)
-  createProfile(ctx, 'cursor', 'acct 7')
-  assert.throws(() => createProfile(ctx, 'cursor', 'acct 8'), /At most 8/)
+  for (let i = 0; i < 7; i++) createProfile(ctx, 'codex', `acct ${i}`)
+  assert.throws(() => createProfile(ctx, 'codex', 'acct 7'), /At most 8/)
   assert.deepEqual(listProfiles(ctx, 'claude-code').map((p) => p.name), ['Default', 'Work'])
   assert.deepEqual(listProfiles(ctx, 'opencode'), [])
   assert.equal(listProfiles(ctx, 'claude-code')[0]!.default, true)
@@ -101,16 +100,11 @@ test('profiles: words name an account ("work", "my personal claude", an id); unk
   assert.equal(id(matchProfile(ctx, 'codex', 'work')), undefined) // another engine's account is not offered
 }))
 
-test('env per engine: Claude gets CLAUDE_CONFIG_DIR, Codex CODEX_HOME, Cursor a home folder; the Default adds nothing; a removed account throws', bare((ctx) => {
-  const c = createProfile(ctx, 'claude-code', 'C'), x = createProfile(ctx, 'codex', 'X'), u = createProfile(ctx, 'cursor', 'U')
+test('env per engine: Claude gets CLAUDE_CONFIG_DIR, Codex CODEX_HOME; the Default adds nothing; a removed account throws', bare((ctx) => {
+  const c = createProfile(ctx, 'claude-code', 'C'), x = createProfile(ctx, 'codex', 'X')
   assert.deepEqual(profileEnv(ctx, { profile: { id: c.id, name: 'C' } }), { CLAUDE_CONFIG_DIR: profileDir(ctx, c) })
   assert.deepEqual(profileEnv(ctx, { engine: 'codex', profile: { id: x.id, name: 'X' } }), { CODEX_HOME: profileDir(ctx, x) })
-  assert.equal(profileEnv(ctx, { engine: 'cursor', profile: { id: u.id, name: 'U' } }), undefined)
-  const home = cursorProfileHome(ctx, { engine: 'cursor', profile: { id: u.id, name: 'U' } })!
-  assert.equal(home, path.join(profileDir(ctx, u), 'home'))
-  assert.equal(mode(path.join(home, '.cursor')), 0o700)
   assert.equal(profileEnv(ctx, {}), undefined)
-  assert.equal(cursorProfileHome(ctx, { engine: 'cursor' }), undefined)
   // a record naming another engine's profile is refused, not mapped
   assert.throws(() => profileEnv(ctx, { engine: 'codex', profile: { id: c.id, name: 'C' } }), /was removed/)
   assert.equal(claudeConfigRoot(ctx, { profile: { id: c.id, name: 'C' } }, '/home/x'), profileDir(ctx, c))
@@ -231,7 +225,7 @@ t('routes: the owner adds, lists, renames and removes (delete needs confirm); a 
   const w = await made.json() as { id: string; name: string }
   const list = await (await x.http('/profiles')).json() as Record<string, { name: string }[]>
   assert.deepEqual(list['claude-code']!.map((p) => p.name), ['Default', 'Work'])
-  assert.deepEqual(Object.keys(list).sort(), ['claude-code', 'codex', 'cursor'])
+  assert.deepEqual(Object.keys(list).sort(), ['claude-code', 'codex'])
   assert.equal((await x.http('/profiles', 'GET', undefined, 'dev-tok')).status, 200)
   for (const [p, m, b] of [['/profiles', 'POST', { engine: 'claude-code', name: 'Phone' }], [`/profiles/${w.id}`, 'PATCH', { name: 'P' }], [`/profiles/${w.id}?confirm=1`, 'DELETE', undefined], ['/profile-login', 'POST', { engine: 'claude-code', profile: w.id }], ['/profile-login/cancel', 'POST', { engine: 'claude-code', profile: w.id }], ['/profile-login/code', 'POST', { engine: 'claude-code', profile: w.id, code: 'x' }], [`/profile-status?engine=claude-code&profile=${w.id}`, 'GET', undefined], [`/profile-login?engine=claude-code&profile=${w.id}`, 'GET', undefined]] as const) assert.equal((await x.http(p, m, b, 'dev-tok')).status, 403, `${m} ${p}`)
   assert.equal(listProfiles(x.ctx, 'claude-code').length, 2) // nothing changed

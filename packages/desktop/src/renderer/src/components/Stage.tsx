@@ -10,7 +10,6 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { toastedAsks } from '../lib/askToast'
 import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
@@ -404,7 +403,6 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   // A heads-up, not a fixture: after a few seconds it hands over to the bell instead of sitting on the Stage for as long as the ask is open.
   useEffect(() => {
     if (!hitId) return
-    toastedAsks.add(hitId) // the Waiting toast skips an ask this one already shows: one toast per ask
     const t = setTimeout(() => setGone((g) => new Set([...g, hitId])), 6000)
     return () => clearTimeout(t)
   }, [hitId])

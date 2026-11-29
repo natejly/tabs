@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { parsePopItem } from '../renderer/src/lib/popout'
-import type { DesktopApi, NotchCommand, NotchPrefs, NotchState, OverlaySettings } from '@boathouse/protocol'
+import type { DesktopApi, OverlaySettings } from '@boathouse/protocol'
 
 const VIBRANCY_ARG = '--boathouse-vibrancy' // set by main/window.ts for the vibrant main window only
 
@@ -13,6 +13,7 @@ const sub = <T>(ch: string, fn: (v: T) => void) => {
 const api: DesktopApi = {
   environment: { platform: process.platform, isDesktop: true, vibrancy: process.argv.includes(VIBRANCY_ARG) },
   getServerConnection: () => ipcRenderer.invoke('desktop:getServerConnection'),
+  tryHome: () => ipcRenderer.invoke('desktop:tryHome'),
   getLocalToolPermission: () => ipcRenderer.invoke('desktop:getLocalToolPermission'),
   setLocalToolPermission: (p) => ipcRenderer.invoke('desktop:setLocalToolPermission', p),
   setTheme: (t) => ipcRenderer.invoke('desktop:setTheme', t),
@@ -149,14 +150,6 @@ const api: DesktopApi = {
     },
   },
   pluginsRefresh: () => ipcRenderer.invoke('plugins:refresh'),
-  notch: {
-    getSettings: () => ipcRenderer.invoke('notch:getSettings'),
-    setSettings: (patch: Partial<NotchPrefs>) => ipcRenderer.invoke('notch:setSettings', patch),
-    displays: () => ipcRenderer.invoke('notch:displays'),
-    state: (s: NotchState) => ipcRenderer.invoke('notch:state', s),
-    reply: (text: string) => ipcRenderer.invoke('notch:reply', text),
-    onCommand: (cb: (c: NotchCommand) => void) => sub('notch:cmd', (c: NotchCommand) => { if (c && typeof c === 'object' && typeof c.op === 'string') cb(c) }),
-  },
   shortcuts: {
     getQuick: () => ipcRenderer.invoke('shortcuts:getQuick'),
     setQuick: (accel) => ipcRenderer.invoke('shortcuts:setQuick', accel),

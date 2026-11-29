@@ -45,7 +45,7 @@ const OPAQUE = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'sudo', 'doas', 'env
  * never remembered (empty list). Upgrade to destructive.parse argv matching if the ceiling bites.
  */
 export function allowKeys(toolName: string, input: Record<string, unknown>): string[] {
-  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion' || toolName.startsWith('mcp__acp__')) return [] // an ACP agent names its own tools: its label is not a thing to trust for the rest of the session
+  if (toolName === 'ExitPlanMode' || toolName === 'AskUserQuestion') return []
   if (toolName !== 'Bash') return [toolName]
   const cmd = typeof input.command === 'string' ? input.command : ''
   if (!cmd.trim() || /\$\(|`|>|<\(|(^|[^&])&([^&]|$)/.test(cmd)) return []

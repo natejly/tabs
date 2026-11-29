@@ -65,6 +65,7 @@ test('loop jsonl records ttft, cache hit, tokens, latency, cost and tool duratio
   }
   const { ctx, cleanup } = makeCtx(claude)
   try {
+    ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // a plan model has no price, so no cost to record
     const id = ctx.agents.ensureMain().id
     await ctx.loop.sendPrompt({ agentId: id, messageId: 'm1', text: 'plan' })
     await ctx.loop.idle(id)

@@ -52,6 +52,9 @@ export function descends(pid: number, root: number, parent: Map<number, number>)
   return false
 }
 
+/** The app's own server is never a preview of the session's work (an agent that runs or probes Boathouse itself would otherwise offer the owner's own app). */
+export const notOwn = (ports: SessionPort[], own: number): SessionPort[] => ports.filter((p) => p.port !== own)
+
 /** The session's listeners, sorted by port. */
 export function attribute(listeners: Listener[], owners: Map<number, string>, sessionId: string): SessionPort[] {
   return listeners.filter((l) => owners.get(l.pid) === sessionId).map((l) => ({ port: l.port, pid: l.pid, process: l.command })).sort((a, b) => a.port - b.port)

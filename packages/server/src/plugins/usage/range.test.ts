@@ -25,14 +25,14 @@ test('periods and the one before them', () => {
 test('fold: buckets, top model, main/background split, plan calls are included', () => {
   const r = (bucket: string, agent_id: string, source: string, model: string, billing: 'api_key' | 'subscription' | 'local', n: number, usd: number) => ({ bucket, agent_id, source, model, billing, n, usd, tokens: 10 })
   const f = foldRows([
-    r('d1', 'a', 'user', 'anthropic:claude-sonnet-5-5', 'api_key', 2, 3),
+    r('d1', 'a', 'user', 'openai:gpt-6.1-sol', 'api_key', 2, 3),
     r('d1', 'a', 'thread-title', 'anthropic:claude-haiku-5', 'api_key', 1, 0.5),
     r('d2', 'b', 'user', 'openai:gpt-6.1-sol', 'subscription', 4, 0),
   ], ['d1', 'd2', 'd3'])
   assert.equal(f.total, 3.5); assert.equal(f.calls, 7)
   assert.deepEqual(f.buckets.map((b) => b.usd), [3.5, 0, 0]); assert.equal(f.buckets[0]!.byBot.a, 3.5)
-  assert.equal(f.bots[0]!.id, 'a'); assert.equal(f.bots[0]!.topModel, 'anthropic:claude-sonnet-5-5')
-  const sonnet = f.models.find((m) => m.model.endsWith('sonnet-5-5'))!
+  assert.equal(f.bots[0]!.id, 'a'); assert.equal(f.bots[0]!.topModel, 'openai:gpt-6.1-sol')
+  const sonnet = f.models.find((m) => m.model.endsWith('gpt-6.1-sol'))!
   assert.equal(sonnet.mainUsd, 3); assert.equal(sonnet.backgroundUsd, 0)
   assert.equal(f.models.find((m) => m.model.endsWith('haiku-5'))!.backgroundUsd, 0.5)
   const plan = f.routes.find((x) => x.route === 'chatgpt_plan')!
@@ -44,9 +44,9 @@ test('rangeReport reads the ledger: today by hour, previous period totals', () =
   const { ctx } = makeCtx({ async stream() { throw new Error('no') }, async review() { return { verdict: 'allow', reason: '' } as never } } as never)
   const tok = (n: number) => ({ input: n, output: 0, cacheRead: 0, cacheWrite: 0, serverTools: 0 })
   ctx.usage.now = () => Date.parse('2026-11-11T12:00:00Z')
-  ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(1e6) })
+  ctx.usage.record({ agentId: 'a', source: 'user', model: 'openai:gpt-6.1-sol', tokens: tok(1e6) })
   ctx.usage.now = () => Date.parse('2026-11-12T12:30:00Z')
-  ctx.usage.record({ agentId: 'a', source: 'user', model: 'anthropic:claude-sonnet-5-5', tokens: tok(2e6) })
+  ctx.usage.record({ agentId: 'a', source: 'user', model: 'openai:gpt-6.1-sol', tokens: tok(2e6) })
   const rep = usageRangeReport(ctx, 'today')
   assert.equal(rep.buckets.length, 24)
   assert.ok(rep.total > rep.prevTotal && rep.prevTotal > 0, `${rep.total} vs ${rep.prevTotal}`)

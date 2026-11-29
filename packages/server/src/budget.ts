@@ -2,7 +2,7 @@ import type { Ctx } from './ctx.js'
 // Core reaches into the notify plugin on purpose: a plugin hook for usage records does not exist yet.
 import { push } from './plugins/notify/push.js'
 
-const PROVIDERS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local' }
+const PROVIDERS: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', fireworks: 'Fireworks', local: 'Local', 'claude-cli': 'Claude plan' }
 const FEATURES: Record<string, string> = { chat: 'Chat', routines: 'Routines', tasks: 'Tasks', heartbeat: 'Heartbeat', agents: 'Bot-to-Bot', 'claude-code': 'Claude Code', background: 'Background' }
 const usd = (n: number) => `$${n.toFixed(2)}`
 
