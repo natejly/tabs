@@ -67,3 +67,26 @@ test('13. the switches default off and persist in a plugin row', () => {
     assert.deepEqual(planConfig(m.ctx), { enabled: false, prewarm: true })
   } finally { m.cleanup() }
 })
+
+test('13. status: an unreadable auth check keeps the last answer, a real signed-out answer still flips it', async (t) => {
+  resetStatus()
+  const r = rig({ auth: signedIn, turns: [[]] })
+  const m = makeCtx(new FakeClaude([]))
+  const now = Date.now()
+  let skew = 0
+  t.mock.method(Date, 'now', () => now + skew)
+  const settle = async (n: number) => { // the stale refresh runs in the background
+    for (let i = 0; i < 100 && fs.readFileSync(path.join(r.dir, 'log.jsonl'), 'utf8').split('\n').filter((l) => l.includes('"status"')).length < n; i++) await new Promise((res) => setTimeout(res, 50))
+    await new Promise((res) => setTimeout(res, 400))
+  }
+  try {
+    assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_in')
+    skew = 61_000
+    fsWrite(r.dir, { authRaw: '', turns: [[]] })
+    await claudeStatus(m.ctx, FAKE); await settle(2)
+    assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_in')
+    fsWrite(r.dir, { auth: { loggedIn: false, authMethod: 'none' }, turns: [[]] })
+    await claudeStatus(m.ctx, FAKE); await settle(3)
+    assert.equal((await claudeStatus(m.ctx, FAKE)).state, 'signed_out')
+  } finally { r.cleanup(); m.cleanup(); resetStatus() }
+})

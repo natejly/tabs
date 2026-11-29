@@ -16,16 +16,16 @@ public struct LocalFallback: Equatable, Sendable {
         }
         if let q = quickModel, q.hasPrefix("decisions:") || q.hasPrefix("openai:"), !openaiKey, !chatgptPlan {
             out.append(LocalFallback(feature: .quickChecks, title: "Quick checks", note: quickLocal
-                ? "Without an OpenAI key or ChatGPT plan, quick checks run on a small local model (Qwen3 1.7B). It is less accurate than the cloud model."
-                : "Without an OpenAI key or ChatGPT plan, quick checks are off. Pick a local model under Quick checks to download one (about 2 GB)."))
+                ? "Without a ChatGPT sign-in, quick checks run on a small local model (Qwen3 1.7B). It is less accurate than the cloud model."
+                : "Without a ChatGPT sign-in, quick checks are off. Pick a local model under Quick checks to download one (about 2 GB)."))
         }
         if let b = backgroundModel {
             let p = b.split(separator: ":", maxSplits: 1).first.map(String.init) ?? ""
             let keyed = p == "anthropic" ? anthropicKey : p == "openai" ? (openaiKey || chatgptPlan) : p == "fireworks" ? fireworksKey : true
             if !keyed {
                 out.append(LocalFallback(feature: .background, title: "Background jobs", note: localRuntime
-                    ? "Without a key for the background model, memory capture, summaries and approval reviews run on a local model. They are slower and less accurate."
-                    : "Without a key for the background model, background jobs (memory capture, summaries, approval reviews) will not run until you add a key or start a local model runtime."))
+                    ? "Without a connected background model, memory capture, summaries and approval reviews run on a local model. They are slower and less accurate."
+                    : "Without a connected background model, background jobs (memory capture, summaries, approval reviews) will not run until you turn on the Claude plan, sign in with ChatGPT or start a local model runtime."))
             }
         }
         return out

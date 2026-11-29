@@ -37,6 +37,6 @@ test('package.mjs stages every sandbox runtime file and the deck scripts, and ea
   assert.ok(['render.py', 'grid.py', 'check.py'].every((f) => existsSync(join(src, 'plugins/genui/deck/py', f))))
   const pkg = readFileSync(join(import.meta.dirname, 'package.mjs'), 'utf8')
   assert.match(pkg, /for \(const f of SANDBOX_FILES\) cpSync\(resolve\(root, 'packages\/server\/src\/sandbox', f\), `\$\{stage\}\/sandbox\/\$\{f\}`/)
-  assert.match(pkg, /cpSync\(resolve\(root, 'packages\/server\/src\/plugins\/deck\/py'\), `\$\{stage\}\/deck\/py`/)
+  assert.match(pkg, /cpSync\(resolve\(root, 'packages\/server\/src\/plugins\/genui\/deck\/py'\), `\$\{stage\}\/deck\/py`/)
   assert.ok(keepFile('/x/py/render.py'), 'filter keeps the vendored scripts')
 })

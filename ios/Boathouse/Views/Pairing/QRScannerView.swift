@@ -24,7 +24,7 @@ struct QRScannerView: View {
                 Overlay()
                 VStack {
                     Spacer()
-                    Text(invalid ? "That QR code is not a Boathouse pairing code." : "Point the camera at the QR code on your Mac.")
+                    Text(invalid ? "That QR code is not a Boathouse pairing code." : "Point the camera at the QR code on the computer that runs the server.")
                         .font(.footnote.weight(.medium)).foregroundStyle(invalid ? Theme.bad : .white).multilineTextAlignment(.center)
                         .padding(.horizontal, 24).padding(.bottom, 60)
                 }

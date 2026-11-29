@@ -39,7 +39,7 @@ const REASONS: Record<string, string> = {
   data_loss: 'Could lose data',
   sends_out: 'Sends data outside',
   unclear: 'Unclear intent',
-  touches_mac: 'Touches your Mac',
+  touches_mac: 'Touches your computer',
   risky: 'Risky command',
 }
 

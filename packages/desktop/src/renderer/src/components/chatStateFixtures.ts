@@ -58,8 +58,8 @@ export const tools = {
 
 type A = Extract<EntryBody, { kind: 'approval' }>
 const approval = (id: string, over: Partial<A> = {}): Entry => entry({
-  kind: 'approval', approvalId: id, toolUseId: `tu-${id}`, surface: 'host_shell', title: 'Run a command on your Mac?', summary: 'Deletes the build folder and rebuilds it.', detail: '', status: 'pending',
-  presentation: { title: 'Run a command on your Mac?', summary: 'Deletes the build folder and rebuilds it.', fields: [{ label: 'Command', value: 'rm -rf build\npnpm install\npnpm build' }] },
+  kind: 'approval', approvalId: id, toolUseId: `tu-${id}`, surface: 'host_shell', title: 'Run a command on nates-computer?', summary: 'Deletes the build folder and rebuilds it.', detail: '', status: 'pending',
+  presentation: { title: 'Run a command on nates-computer?', summary: 'Deletes the build folder and rebuilds it.', fields: [{ label: 'Command', value: 'rm -rf build\npnpm install\npnpm build' }] },
   intent: 'Rebuild from a clean folder so the migration compiles', actionHash: 'h', ...over,
 }) 
 export const approvals = {
