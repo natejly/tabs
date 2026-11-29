@@ -6,7 +6,7 @@ import { localExecContract } from '../../slots.contract.js'
 import { buildSnapshot, buildSystem } from '../../snapshot.js'
 import { addMac, FakeClaude, makeCtx } from '../../testutil.js'
 import { SHELL_FG_MAX_SEC, type ToolCtx } from '../../tools/types.js'
-import { zshExec } from './exec.js'
+import { shExec, zshExec } from './exec.js'
 import { hostTools } from './tools.js'
 
 const UNDO_ID = '11111111-2222-3333-4444-555555555555'
@@ -38,6 +38,7 @@ function fakeDaemon() {
 }
 
 localExecContract('zsh', () => { const d = fakeDaemon(); return { impl: zshExec(d.ctx), lastAuth: d.lastAuth } })
+localExecContract('sh', () => { const d = fakeDaemon(); return { impl: shExec(d.ctx), lastAuth: d.lastAuth } })
 
 const tool = (name: string) => hostTools.find((t) => t.name === name)!
 
@@ -71,6 +72,30 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
   const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
   assert.match(await sys(), /The owner's computer runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
   cleanup()
+})
+
+test('mac: the context line names the target machine\'s shell and path style (Linux box: sh, /home)', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const hello = (id: string, platform: 'linux' | 'darwin', home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform }, home)
+  hello('srv', 'linux', true)
+  hello('mac', 'darwin', false)
+  const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
+  const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
+  assert.match(await sys(), /runs sh on Linux; host_shell runs sh -lc\. Paths look like \/home\/…\./)
+  ctx.settings.put({ agentBox: 'mac' }, 'owner')
+  assert.match(await sys(), /runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
+  cleanup()
+})
+
+test('mac: the exec frame carries sh when the box is a Linux machine', async () => {
+  const d = fakeDaemon()
+  d.ctx.bridge.hello('srv', { label: 'srv', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'linux' }, true)
+  const agent = d.ctx.agents.ensureMain()
+  const c = { ctx: d.ctx, t: { agent }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as unknown as ToolCtx
+  await tool('host_shell').run({ command: 'echo hi', deviceId: 'srv' }, c)
+  const f = d.frames[0]!
+  assert.deepEqual([f.type, f.type === 'exec' && f.shell], ['exec', 'sh'])
+  d.cleanup()
 })
 
 test('mac: with no darwin daemon paired it is needs_connection and its tools are not in the snapshot', async () => {
@@ -120,13 +145,38 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.deepEqual(seen, ['m2'])
   assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
 
-  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets stay on your home device; this would send \{\{vault:foo\}\} to Box Two/)
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings › Devices\./)
 
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
   const f = await prep({ command: 'ls' })
   assert.deepEqual([f.device, f.deviceId], ['Home Mac (agent box Box Two is offline)', 'home'])
   assert.ok(ctx.tx.page(agent.id).some((e) => e.body.kind === 'notice' && /Box Two is offline. Running on Home Mac instead/.test(e.body.text)))
   assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='agent_box_fallback'").get())
+  d.cleanup()
+})
+
+test('mac: the secrets gate tests the per-machine flag, and a model-supplied deviceId cannot pick the target', async () => {
+  const d = fakeDaemon()
+  const { ctx } = d
+  const hello = (id: string, label: string, home = false) => ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, home)
+  hello('home', 'Home Mac', true)
+  hello('m2', 'Box Two')
+  hello('m3', 'Box Three')
+  const agent = ctx.agents.ensureMain()
+  const c = { ctx, t: { agent, tAgentId: agent.id, tSessionId: 's' }, turn: { quiet: false }, signal: new AbortController().signal, authorizedBy: 'approval', tail() {} } as never as ToolCtx & Parameters<NonNullable<ReturnType<typeof tool>['prepare']>>[1]
+  const prep = (i: Record<string, unknown>) => tool('host_shell').prepare!(i, c)
+  ctx.settings.put({ agentBox: 'm2' }, 'owner')
+  const withSecret = { command: 'curl -H {{vault:x}} y' }
+  await assert.rejects(prep(withSecret), /Box Two.*Settings › Devices/)
+  ctx.bridge.setSecrets('m2', true)
+  const ok = await prep(withSecret)
+  assert.deepEqual([ok.device, ok.deviceId], ['Box Two', 'm2'])
+  // m3 is untrusted: the model naming it (or trusted m2 while the box is m3) must not move the secret
+  ctx.bridge.setSecrets('m2', false)
+  ctx.bridge.setSecrets('m3', true)
+  await assert.rejects(prep({ ...withSecret, deviceId: 'm3' }), /Box Two/) // box is m2 (untrusted); the model chose trusted m3
+  const toTrusted = await prep({ command: 'ls', deviceId: 'm3' })
+  assert.equal(toTrusted.deviceId, 'm2') // overwritten by the server
   d.cleanup()
 })
 
