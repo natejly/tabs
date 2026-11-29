@@ -16,11 +16,13 @@ export function fixture(o: { remote?: boolean } = {}): Fix {
   if (o.remote === false) {
     fs.mkdirSync(repo)
     sh(repo, 'init', '-q', '-b', 'main')
+    sh(repo, 'config', 'user.name', 't'); sh(repo, 'config', 'user.email', 't@t') // the code under test commits with the repo's own identity: a host with no global one (CI, a fresh machine) must not fail these
     fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n')
     sh(repo, 'add', '.'); sh(repo, 'commit', '-q', '-m', 'init')
   } else {
     sh(dir, 'init', '-q', '--bare', '-b', 'main', bare)
     sh(dir, 'clone', '-q', bare, repo)
+    sh(repo, 'config', 'user.name', 't'); sh(repo, 'config', 'user.email', 't@t')
     sh(repo, 'checkout', '-q', '-b', 'main')
     fs.writeFileSync(path.join(repo, 'README.md'), 'hi\n')
     sh(repo, 'add', '.'); sh(repo, 'commit', '-q', '-m', 'init')
