@@ -3,6 +3,7 @@ import { Cron } from 'croner'
 import { MIN_ROUTINE_INTERVAL_MIN, type Routine, type RoutineTrigger } from '@boathouse/protocol'
 import { proactivityOf } from './agents.js'
 import type { Ctx } from './ctx.js'
+import { outsideActor } from './actor.js'
 import { Coll } from './db.js'
 import { deliverDigest, inActiveHours } from './heartbeat.js'
 import { checkTrigger, dropSecret, newSecret, pub, type Stored } from './plugins/routines/triggers.js'
@@ -15,8 +16,9 @@ const CATCH_UP_MS = 12 * 3_600_000
 /** Who acted, for the audit row (E26): the route's principal; the device id rides along when a device did it. */
 export type Actor = { principal: 'owner' | 'device'; deviceId?: string }
 export const actorOf = (c: { get(k: string): unknown }): Actor => {
-  const p = c.get('principal') as { kind?: string; deviceId?: string } | undefined
-  return p?.kind === 'device' ? { principal: 'device', ...(p.deviceId ? { deviceId: p.deviceId } : {}) } : { principal: 'owner' }
+  const p = c.get('principal') as { kind?: string; deviceId?: string; via?: string } | undefined
+  if (p?.kind === 'device') return { principal: 'device', ...(p.deviceId ? { deviceId: p.deviceId } : {}) }
+  return { principal: 'owner', ...(p?.via ? { deviceId: p.via } : {}) } // owner-grant device: still the owner, but say which device
 }
 
 /** One croner job per active routine. On fire: routine_event + a queued turn. */
@@ -175,6 +177,9 @@ export class Scheduler {
 
   /** Arm the trigger (unless paused or done) and record nextRunAt. */
   private arm(r: Stored): void {
+    outsideActor(() => this.armJob(r)) // the timers outlive the request that armed them: later firings are not that request's device
+  }
+  private armJob(r: Stored): void {
     r.nextRunAt = null
     this.ctx.triggers.disarm(r.id)
     if (r.state !== 'active') return

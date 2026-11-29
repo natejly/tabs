@@ -1,5 +1,5 @@
 import type { PluginManifest } from '../types.js'
-import { publicStatus, readFlag, signIn, signOut } from './session.js'
+import { beginSignIn, cancelSignIn, finishSignIn, publicStatus, readFlag, signOut } from './session.js'
 
 const chatgpt: PluginManifest = {
   id: 'chatgpt',
@@ -25,10 +25,18 @@ const chatgpt: PluginManifest = {
     return s.email ? { label: s.email } : undefined
   },
   async connect(ctx, input) {
-    if (input.step !== 'start') throw new Error('step must be "start"')
-    const s = await signIn(ctx)
-    ctx.audit.log('chatgpt_connected', undefined, { email: s.identity?.email })
-    return { step: 'done', ...(s.identity?.email ? { email: s.identity.email } : {}) }
+    const done = (s: { identity?: { email?: string } }) => {
+      ctx.audit.log('chatgpt_connected', undefined, { email: s.identity?.email })
+      return { step: 'done', ...(s.identity?.email ? { email: s.identity.email } : {}) }
+    }
+    if (input.step === 'start') {
+      const r = await beginSignIn(ctx)
+      // No browser on this machine (a headless server): the client shows the URL to open on another computer, then sends `paste`.
+      return 'url' in r ? { step: 'open_url', url: r.url } : done(r.session)
+    }
+    if (input.step === 'paste') return done(await finishSignIn(ctx, typeof input.url === 'string' ? input.url : ''))
+    if (input.step === 'cancel') { cancelSignIn(ctx); return { step: 'cancelled' } }
+    throw new Error('step must be "start", "paste" or "cancel"')
   },
   async disconnect(ctx) { await signOut(ctx) },
   routes: (app, ctx) => {
