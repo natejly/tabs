@@ -16,7 +16,7 @@ import { engineFor, pickEngine, shipsItself } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
-import { pickSession, readIntent, switchPhrase, wantsScratch } from './intent.js'
+import { JOIN_USE, pickSession, readIntent, switchPhrase, wantsScratch } from './intent.js'
 import { continueOn, fork, modelProblem, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { shipItself } from './shipself.js'
@@ -26,7 +26,7 @@ import { measuredLine, prLine } from './facts.js'
 import { factsText, reviewFacts } from './reviewguide.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
-import { config, events, sessions, type Rec } from './store.js'
+import { config, events, originOf, sessions, type Rec } from './store.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -397,7 +397,10 @@ export const codeTools: ToolDef[] = [
       if (!opt(i.session)) {
         const all = visibleTo(c.ctx, c.t.agent.id)
         all.forEach((s) => readTainted(c, s)) // each row carries the worker's step text
-        return all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.'
+        // Live owner-started sessions this Bot is not part of: named (no transcript) so "it's dead" is not guessed; join stays the owner's card.
+        const away = joinable(c.ctx, c.t.agent.id).filter((s) => s.live && originOf(s) === 'user').sort((a, b) => b.createdAt - a.createdAt)
+        const note = away.length ? `\n${away.length} running session${away.length > 1 ? 's' : ''} you are not part of: ${away.slice(0, 3).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${s.state})`).join('; ')}. ${JOIN_USE}` : ''
+        return (all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.') + note
       }
       const s = which(c, i.session)
       readTainted(c, s) // the whole final text (16 KB) is worker output
