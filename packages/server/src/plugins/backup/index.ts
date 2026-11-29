@@ -12,11 +12,14 @@ import { errMsg, HttpError } from '../../util.js'
 import { freeBytes } from '../../uploads/blobs.js'
 import { DISK_BACKUP_MIN_FREE } from '../../uploads/limits.js'
 import type { PluginManifest } from '../types.js'
-import { checkOf, deriveKey, keychain, newKdf, type Kdf, type KeyStore } from './crypto.js'
+import { checkOf, deriveKey, keychain, newKdf, sealedKeys, type Kdf, type KeyStore } from './crypto.js'
 import { backup, listFiles, openRepo, prune, quarantine, REPO_DIR, restore, snapshots, verify, type Mode } from './engine.js'
 
-/** Swapped by tests: the key store (keychain), the home folder and the volumes folder. */
-export const deps: { keys: KeyStore; home: string; volumes: string } = { keys: keychain, home: os.homedir(), volumes: '/Volumes' }
+/** Swapped by tests: the key store (unset = the platform's own, see `keysOf`), the home folder, the volumes folder and the platform. */
+export const deps: { keys?: KeyStore; home: string; volumes: string; platform: NodeJS.Platform } = { home: os.homedir(), volumes: '/Volumes', platform: process.platform }
+const mac = () => deps.platform === 'darwin'
+/** macOS: the login keychain. Elsewhere: the server's sealed credential store, so unattended runs work without a keychain. */
+const keysOf = (ctx: Ctx): KeyStore => deps.keys ?? (mac() ? keychain : sealedKeys(ctx.cfg.dataRoot))
 
 type TargetId = 'local' | 'external' | 'cloud'
 const TARGETS = ['local', 'external', 'cloud'] as const
@@ -29,8 +32,14 @@ const FULL_VERIFY_MS = 24 * 3600_000
 interface Runs { id: 'runs'; at: number; targets: Partial<Record<TargetId, Run>> }
 
 const store = (ctx: Ctx) => ctx.store<Config | Runs>('backup_config')
-const localPath = () => path.join(deps.home, 'Library', 'Application Support', 'Boathouse Backups')
-const config = (ctx: Ctx): Config => (store(ctx).get('main') as Config | undefined) ?? { id: 'main', enabled: false, mode: 'keychain', intervalHours: 24, keep: 14, targets: { local: { path: localPath() } } }
+const MAC_LOCAL = path.join('Library', 'Application Support', 'Boathouse Backups')
+const localPath = () => mac() ? path.join(deps.home, MAC_LOCAL) : path.join(deps.home, '.local', 'share', 'boathouse-backups')
+const config = (ctx: Ctx): Config => {
+  const c = (store(ctx).get('main') as Config | undefined) ?? { id: 'main', enabled: false, mode: mac() ? 'keychain' : 'passphrase', intervalHours: 24, keep: 14, targets: { local: { path: localPath() } } }
+  if (mac()) return c
+  // A config copied from a Mac: there is no keychain here, and its Library folder is a Mac path.
+  return { ...c, mode: 'passphrase', targets: { ...c.targets, local: c.targets.local.path.includes(MAC_LOCAL) ? { path: localPath() } : c.targets.local } }
+}
 /** This install's repo name: minted once, kept in server.db (so a restored data folder keeps it). It is also the keychain account. */
 const repoIdOf = (ctx: Ctx): string => {
   const c = config(ctx)
@@ -84,7 +93,7 @@ export async function runBackup(ctx: Ctx, passphrase?: string): Promise<Runs> {
       if (t !== 'local' && !isDir(base)) { r.targets[t] = { at, status: 'skipped', message: t === 'external' ? 'not mounted' : 'folder not found' }; continue }
       try {
         const repo = path.join(base, REPO_DIR, mid)
-        const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: deps.keys, account: mid })
+        const key = await openRepo(repo, { create: true, mode: c.mode, kdf: c.kdf, passphrase, keys: keysOf(ctx), account: mid })
         const res = await backup(repo, key, ctx.cfg.dataRoot, db, files)
         const lastFull = runs(ctx).targets[t]?.fullAt
         const full = !lastFull || at - lastFull > FULL_VERIFY_MS // otherwise only what this run wrote
@@ -143,7 +152,7 @@ async function open(ctx: Ctx, t: TargetId, passphrase?: string, name?: string) {
   const repo = path.join(base, REPO_DIR, id)
   if (!isDir(repo)) throw new HttpError(400, 'No backup found here')
   if (passphrase) rememberSecret(passphrase)
-  try { return { repo, key: await openRepo(repo, { create: false, mode: c.mode, passphrase, keys: deps.keys, account: id, foreign: id !== mine }) } } catch (e) { throw new HttpError(400, errMsg(e)) }
+  try { return { repo, key: await openRepo(repo, { create: false, mode: c.mode, passphrase, keys: keysOf(ctx), account: id, foreign: id !== mine }) } } catch (e) { throw new HttpError(400, errMsg(e)) }
 }
 
 function routes(app: Hono, ctx: Ctx): void {
@@ -158,6 +167,7 @@ function routes(app: Hono, ctx: Ctx): void {
       keep: z.number().int().min(1).max(365).optional(),
       targets: z.object({ external: z.object({ volume: z.string() }).nullish(), cloud: z.object({ path: z.string() }).nullish() }).optional(),
     }).merge(body).parse(await json(c).then((r: any) => (r && typeof r.config === 'object' ? { ...r.config, passphrase: r.passphrase } : r))) // accepts { ...config, passphrase } or { config, passphrase }
+    if (b.mode === 'keychain' && !mac()) throw new HttpError(400, 'Backups on this computer need a passphrase: there is no keychain to keep a random key in, and a lost key means lost backups')
     const cur = config(ctx)
     const next: Config = { ...cur, ...(b.enabled !== undefined && { enabled: b.enabled }), ...(b.mode && { mode: b.mode }), ...(b.intervalHours && { intervalHours: b.intervalHours }), ...(b.keep && { keep: b.keep }), targets: { local: { path: localPath() } } }
     // Full config: when `targets` is sent, an absent external/cloud is cleared.
@@ -186,9 +196,9 @@ function routes(app: Hono, ctx: Ctx): void {
             if (r.check !== checkOf(deriveKey(b.passphrase, r.kdf))) throw new HttpError(400, 'Wrong passphrase')
             next.kdf = r.kdf
           }
-          await deps.keys.set(`${mid}.passphrase`, deriveKey(b.passphrase, next.kdf!)) // the derived key is cached; the passphrase is not
-        } else if (!(await deps.keys.get(`${mid}.passphrase`))) throw new HttpError(400, 'Enter a passphrase')
-      } else if (!(await deps.keys.get(mid))) await deps.keys.set(mid, crypto.randomBytes(32))
+          await keysOf(ctx).set(`${mid}.passphrase`, deriveKey(b.passphrase, next.kdf!)) // the derived key is cached; the passphrase is not
+        } else if (!(await keysOf(ctx).get(`${mid}.passphrase`))) throw new HttpError(400, 'Enter a passphrase')
+      } else if (!(await keysOf(ctx).get(mid))) await keysOf(ctx).set(mid, crypto.randomBytes(32))
     }
     store(ctx).put(next)
     return c.json(view(ctx))

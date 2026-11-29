@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import { ClaudeSignIn } from '../../plugins/claude-plan/ClaudeSignIn'
 import { CLAUDE_INSTALL_URL } from '../../plugins/claude-plan/state'
+import { ChatGptPaste } from '../ChatGptPaste'
 import { ExtLink } from '../ExtLink'
 import { Icon } from '../icons'
 import { providersChanged } from '../ModelSelect'
@@ -22,6 +23,8 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
   const [busy, setBusy] = useState<Route | ''>('')
   const [fail, setFail] = useState<{ route: Route; text: string } | null>(null)
   const [open, setOpen] = useState<'' | 'claude'>('')
+  const [pasteUrl, setPasteUrl] = useState<string | null>(null) // the server has no browser: finish ChatGPT by pasting the address
+
   const load = useCallback(async () => {
     const [p, g, c] = await Promise.all([api.providers().catch(() => [] as ProviderInfo[]), api.chatgpt().catch(() => null), api.claudePlan().catch(() => null)])
     setProviders(p); setChatgpt(g); setClaude(c)
@@ -46,7 +49,8 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
         setClaude(on)
         if (claudeOn(on)) providersChanged(); else bad(r)
       } else {
-        await api.connectApp('chatgpt', { step: 'start' })
+        const res = await api.connectApp('chatgpt', { step: 'start' })
+        if (res.step === 'open_url') { setPasteUrl(String(res.url)); return }
         const { g } = await load()
         if (g?.status === 'connected' && g.sharing) providersChanged(); else bad(r)
       }
@@ -70,6 +74,7 @@ export function Connect({ onNext, onLater }: { onNext(): void; onLater(): void }
         ))}
       </div>
       {open === 'claude' && !claudeOn(claude) && <div className="setup-panel"><ClaudeSignIn primary disabled={busy !== ''} onDone={() => void signedIn()} /></div>}
+      {pasteUrl && !done('chatgpt') && <div className="setup-panel"><ChatGptPaste url={pasteUrl} onDone={() => { setPasteUrl(null); void load().then(({ g }) => { if (g?.status === 'connected' && g.sharing) providersChanged() }) }} onCancel={() => setPasteUrl(null)} /></div>}
       {fail && <p className="setup-bad" role="alert">{fail.text}{fail.route === 'claude' && claude?.state === 'not_installed' && <> <ExtLink href={CLAUDE_INSTALL_URL}>Install Claude Code</ExtLink></>}</p>}
       <p className="setup-note" role="status">{connected ? 'Ready. You can continue.' : 'No model yet. Bots cannot reply until you add one in Settings, Models.'}</p>
       <div className="setup-nav">
