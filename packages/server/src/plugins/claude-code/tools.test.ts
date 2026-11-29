@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
-import type { CodeEvent, CodeSession } from '@boathouse/protocol'
+import type { CodeEvent, CodeSession, Initiator } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { appRows } from '../../apps.js'
 import { createApp } from '../../http.js'
@@ -32,7 +32,7 @@ const g = (cwd: string, ...a: string[]) => execFileSync('git', a, { cwd, encodin
 
 interface X {
   ctx: Ctx; repo: string; agentId: string; other: string; fakes: ReturnType<typeof installFake>['fakes']
-  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean; turn?: { tainted: boolean; sources: Set<string> } }): Promise<string>
+  call(agentId: string, tool: string, input: Record<string, unknown>, o?: { signal?: AbortSignal; tainted?: boolean; source?: Initiator; turn?: { tainted: boolean; sources: Set<string> } }): Promise<string>
   http(p: string, method?: string, body?: unknown, token?: string): Promise<Response>
 }
 const cards = (x: X) => x.ctx.tx.page(x.agentId).filter((e) => e.body.kind === 'widget' && e.body.type === 'claude-code.allow_repo')
@@ -52,7 +52,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
     try {
       await fn({
         ctx, repo, agentId, other, fakes: fake.fakes,
-        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: o?.turn ?? { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: 'user' as const } } as never),
+        call: (id, tool, input, o) => ctx.plugins.get('claude-code')!.tools.find((x) => x.name === tool)!.run(input, { ctx, source: o?.source ?? 'user', signal: o?.signal ?? new AbortController().signal, widget: (type: string, data: unknown, fallback: string) => ctx.tx.add(id, ctx.agents.get(id)!.currentSessionId, { kind: 'widget', pluginId: 'claude-code', type, data, fallback, state: 'active' }).entryId, t: { agent: ctx.agents.get(id)!, tAgentId: id, tSessionId: ctx.agents.get(id)!.currentSessionId, mSessionId: 's' }, turn: o?.turn ?? { quiet: false, tainted: !!o?.tainted, sources: new Set<string>(), source: o?.source ?? 'user' as const } } as never),
         http: async (p, method = 'GET', body, token = 'tok') => app.request(`/api/claude-code${p}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) }),
       })
     } finally {
@@ -65,6 +65,7 @@ function t(name: string, scripts: () => Parameters<typeof installFake>[0], fn: (
   })
 }
 const hold = () => [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]]
+const OWNER = { kind: 'owner' } as const
 const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: two tools; the acting one is gated per action through its surface, not a blanket write flag', () => [], async (x) => {
@@ -519,23 +520,65 @@ t('allow action: adds the repo, starts the stored brief, a second tap is refused
     await x.call(x.agentId, 'code', { action: 'start', repo: dir, prompt: 'Build it', title: 'Build', worktree: 'none' })
     await x.call(x.agentId, 'code', { action: 'start', repo: dir2, prompt: 'No', title: 'No', worktree: 'none' })
     const [id, id2] = cards(x).map((c) => c.entryId)
-    const nope = await runWidgetAction(x.ctx, id2!, 'decline', {})
+    const nope = await runWidgetAction(x.ctx, id2!, 'decline', {}, OWNER)
     assert.ok(nope.body.state === 'done' && nope.body.note === 'Not now')
     assert.equal(sessions(x.ctx).list().length, 0)
     assert.equal(config(x.ctx).repos.length, 1)
-    const w = await runWidgetAction(x.ctx, id!, 'allow', {})
+    const w = await runWidgetAction(x.ctx, id!, 'allow', {}, OWNER)
     assert.ok(w.body.state === 'done' && w.body.note === `Started in ${path.basename(dir)}`)
     const ss = sessions(x.ctx).list()
     assert.equal(ss.length, 1)
     assert.deepEqual([ss[0]!.title, ss[0]!.prompt, ss[0]!.cwd, ss[0]!.agentId, ss[0]!.source, ss[0]!.origin], ['Build', 'Build it', dir, x.agentId, 'user', 'agent'])
     assert.equal((w.body.data as { result: { sessionId: string } }).result.sessionId, ss[0]!.id)
-    await assert.rejects(runWidgetAction(x.ctx, id!, 'allow', {}), /Already done/)
+    await assert.rejects(runWidgetAction(x.ctx, id!, 'allow', {}, OWNER), /Already done/)
     assert.equal(sessions(x.ctx).list().length, 1)
     assert.equal(config(x.ctx).repos.length, 2)
     // approved now: the same folder starts with no card
     await stop(x.ctx, ss[0]!.id) // ended: the same folder may be used again
     assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: dir, prompt: 'again', worktree: 'none' }), /Started session/)
   } finally { for (const d of [dir, dir2]) fs.rmSync(d, { recursive: true, force: true }) }
+})
+
+const unapproved = async (x: X, o?: Parameters<X['call']>[3]): Promise<{ dir: string; id: string }> => {
+  const dir = mkRepo()
+  g(dir, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i')
+  await x.call(x.agentId, 'code', { action: 'start', repo: dir, prompt: 'Build it', title: 'Build', worktree: 'none' }, o)
+  return { dir, id: cards(x).at(-1)!.entryId }
+}
+
+t('allow card: a limited device token is refused and nothing starts; the owner and an owner-grant device may press it', hold, async (x) => {
+  const { dir, id } = await unapproved(x)
+  const before = config(x.ctx).repos.length
+  try {
+    await assert.rejects(runWidgetAction(x.ctx, id, 'allow', {}, { kind: 'device', deviceId: 'd1' }), (e: unknown) => e instanceof HttpError && e.status === 403)
+    await assert.rejects(runWidgetAction(x.ctx, id, 'allow', {}), (e: unknown) => e instanceof HttpError && e.status === 403, 'no principal at all')
+    assert.equal(sessions(x.ctx).list().length, 0)
+    assert.equal(config(x.ctx).repos.length, before, 'the folder was not added')
+    assert.equal((x.ctx.tx.get(id)!.body as { state: string }).state, 'active', 'the card is still waiting for the owner')
+    await runWidgetAction(x.ctx, id, 'allow', {}, { kind: 'owner', via: 'd1' })
+    assert.equal(sessions(x.ctx).list().length, 1)
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+t('allow card: the session it starts carries the source and taint of the request that raised the card', hold, async (x) => {
+  const { dir, id } = await unapproved(x, { source: 'routine', turn: { tainted: true, sources: new Set(['web', 'mcp:mail']) } })
+  try {
+    await runWidgetAction(x.ctx, id, 'allow', {}, OWNER)
+    const s = sessions(x.ctx).list()[0]!
+    assert.deepEqual([s.source, s.origin, s.tainted, [...(s.taintSources ?? [])].sort()], ['routine', 'agent', true, ['mcp:mail', 'web']])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+t('allow card: a card from before the source was stored starts tainted and unattended, never as a clean owner session', hold, async (x) => {
+  const { dir, id } = await unapproved(x)
+  try {
+    const e = x.ctx.tx.get(id)!
+    const { source: _s, tainted: _t, taintSources: _ts, ...old } = (e.body as unknown as { data: Record<string, unknown> }).data
+    x.ctx.tx.update(id, { data: old } as never)
+    await runWidgetAction(x.ctx, id, 'allow', {}, OWNER)
+    const s = sessions(x.ctx).list()[0]!
+    assert.deepEqual([s.source, s.tainted], ['agent', true])
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 })
 
 t('status shows parent, brief and turn id', hold, async (x) => {
