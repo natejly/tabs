@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { afterEach, beforeEach, test } from 'node:test'
+import { afterEach, beforeEach, mock, test } from 'node:test'
 import type { Routine } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
 import { Coll } from './db.js'
@@ -433,6 +433,31 @@ test('E27: a run past the wall clock is stopped with "stopped (30 min limit)" an
     assert.equal(get(t.ctx, r.id).errStreak ?? 0, 0)
     assert.ok(t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /30 minutes/.test(e.body.text)))
   } finally { t.cleanup() }
+})
+
+test('E27: a run that spans a macOS sleep is not stopped by the cap; awake time past it still is', async () => {
+  const t = mk([])
+  try {
+    mock.timers.enable({ apis: ['setInterval'] })
+    let skew = 0
+    t.ctx.triggers.now = () => Date.now() + skew
+    t.ctx.triggers.maxMs = 1000
+    const r = t.ctx.scheduler.create(t.main, { name: 'slept', prompt: 'p', trigger: { kind: 'webhook' } })
+    t.claude.script.push([text('never')])
+    let started = false
+    t.claude.stream = async (req) => { started = true; return new Promise((_, rej) => { req.signal?.addEventListener('abort', () => rej(new Error('aborted'))) }) }
+    const run = t.ctx.triggers.fireRoutine(r.id)
+    await waitFor(() => started)
+    skew += 3_600_000 // the Mac slept for an hour
+    mock.timers.tick(1000)
+    await new Promise((res) => setTimeout(res, 1100)) // monotonic time passes past maxMs while the awake count has not
+    assert.equal(get(t.ctx, r.id).lastResult?.text === 'stopped (30 min limit)', false)
+    assert.ok(!t.ctx.tx.page(t.main).some((e) => e.body.kind === 'notice' && /30 minutes/.test(e.body.text)))
+    skew += 1000 // then a full awake second
+    mock.timers.tick(1000)
+    await run
+    assert.equal(get(t.ctx, r.id).lastResult?.text, 'stopped (30 min limit)')
+  } finally { mock.timers.reset(); t.cleanup() }
 })
 
 test('E27: a Bot is capped at 50 active routines; pausing one lets routine_create succeed', async () => {
