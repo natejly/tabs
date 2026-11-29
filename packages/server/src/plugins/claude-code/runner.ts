@@ -332,7 +332,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex, OpenCode and others send nothing while a command runs); the turn cap still ends a hung one
+        if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); the turn cap still ends a hung one
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
@@ -451,10 +451,13 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
   const msg = lastFull.get(s.id) ?? s.lastText
   lastFull.delete(s.id)
   try {
-    const cur = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? s
+    const stored = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+    const cur = stored ?? s
     const result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
     // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
-    const latest = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id) ?? cur
+    const now = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
+    if (stored && !now) return cur // deleted while git ran: saving would bring the session back
+    const latest = now ?? cur
     latest.result = result
     save(ctx, latest, true)
     return latest
