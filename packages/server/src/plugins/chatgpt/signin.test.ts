@@ -72,7 +72,8 @@ test('headless: cancel ends the waiting sign-in; a plain signIn with no browser 
     assert.ok('url' in start)
     cancelSignIn(ctx)
     await new Promise((r) => setTimeout(r, 20))
-    await assert.rejects(finishSignIn(ctx, `http://127.0.0.1:5/auth/callback?code=c&state=s`), /No sign-in is waiting/)
+    // Under load the flight may not be cleared yet (listener already closed): both messages mean "cancelled, nothing to finish".
+    await assert.rejects(finishSignIn(ctx, `http://127.0.0.1:5/auth/callback?code=c&state=s`), /No sign-in is waiting|no longer waiting/)
   } finally { browser.open = undefined; fake.restore(); cleanup() }
 })
 
