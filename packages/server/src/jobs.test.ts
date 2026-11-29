@@ -6,7 +6,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { SendPromptResponse } from '@boathouse/protocol'
 import { PRODUCT_PROMPT } from './prompt.js'
-import { FakeClaude, makeCtx, text } from './testutil.js'
+import { FakeBox, FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 import { taskTools } from './tools/task.js'
 import type { ToolCtx } from './tools/types.js'
 import { backgroundLaunch, boxProbeScript, commitsSince, jobContext, jobWake, parseBoxProbe, parsePid, pidAlive, progressGrounded, readTail, shellJobKind } from './jobs.js'
@@ -381,4 +381,26 @@ test('jobWake collapses runs of identical tail lines and keeps distinct ones in 
   const text = jobWake({ kind: 'subagent', title: 'bg', status: 'done', worker: 'w1', logTail: `start\n${'working\n'.repeat(28)}read file\nworking\nworking\n` })
   assert.match(text, /logTail:\nstart\nworking \(×28\)\nread file\nworking \(×2\)\ncommits:/)
   assert.match(jobWake({ kind: 'shell', title: 't', status: 'done', logTail: 'a\nb' }), /logTail:\na\nb\n/)
+})
+
+test('a sweep that waits on a box probe does not write an old row over a job that finished meanwhile, and sweeps never overlap', async () => {
+  let probes = 0, release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  class SlowBox extends FakeBox { override async exec(): Promise<{ output: string; exitCode: number }> { probes++; await gate; return { output: 'ALIVE\nBYTES:1\nCODE:\nTAIL\nx', exitCode: 0 } } }
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]), new SlowBox())
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.tasks.start(main.id, 'shell', 'box job', undefined, { where: 'box', pid: 4242, watchPid: true, boxAgentId: main.id, logPath: '/tmp/bh-0123456789abcdef0123.log' })
+    const { task: sub } = ctx.tasks.start(main.id, 'subagent', 'worker job', 'w1')
+    const p = ctx.tasks.tick()
+    await waitFor(() => probes === 1)
+    await ctx.tasks.tick() // a second sweep while the first is still probing does nothing
+    assert.equal(probes, 1)
+    fs.appendFileSync(ctx.tasks.get(sub.id)!.logPath!, 'working\n') // its log grew, then it finished, all during the probe
+    ctx.tasks.finish(sub.id, 'done', 'all done', false)
+    release()
+    await p
+    assert.equal(ctx.tasks.get(sub.id)!.status, 'done')
+    assert.ok(ctx.tasks.get(sub.id)!.endedAt)
+  } finally { cleanup() }
 })

@@ -1,4 +1,4 @@
-import { engineLabel, type CodeNoteAsk } from '@boathouse/protocol'
+import { codeBotsOf, engineLabel, type CodeNoteAsk } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { wakeFailed } from '../../errors.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -14,8 +14,8 @@ export type WakeKind = 'finished' | 'failed' | 'stopped' | 'needs'
 const SUMMARY_MAX = 600
 const sent = new CtxWeakMap<Map<string, string>>()
 
-/** Who delegated it: the Bot that started it plus every Bot the owner handed it to. An owner-started session has none until a Bot joins. */
-const botsOf = (s: Rec): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' ? [...new Set([s.agentId, ...(s.bots ?? [])])] : s.bots ?? [])
+/** Who is woken: exactly the Bots that take part (the same list that decides who can see and message it), so a Bot the owner removed, or a home Bot that never joined a fork, hears nothing. A helper wakes no Bot. An owner-started session has none until a Bot joins. */
+const botsOf = (s: Rec): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' ? codeBotsOf(s) : s.bots ?? [])
 
 const flat = (x: string, n: number): string => { const t = x.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t }
 
