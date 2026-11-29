@@ -37,6 +37,6 @@ test('quick checks say off unless the local quick model is ready', () => {
 })
 test('background jobs say they will not run unless a local runtime is running', () => {
   const note = (localRuntime?: boolean) => localFallbacks({ openaiKey: true, backgroundModel: 'anthropic:claude-haiku-5-5', ...(localRuntime ? { localRuntime } : {}) }).find((x) => x.feature === 'background')!.note
-  assert.match(note(), /will not run until you add a key or start a local model runtime/)
+  assert.match(note(), /will not run until you turn on the Claude plan, sign in with ChatGPT or start a local model runtime/)
   assert.match(note(true), /run on a local model/)
 })
