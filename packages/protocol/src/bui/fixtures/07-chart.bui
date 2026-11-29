@@ -1,0 +1,1 @@
+root = Stack([Chart("bar", ["Mon", "Tue", "Wed"], [{name: "Steps", values: [4, 7, 5]}]), Progress(40, 100, "Goal")])

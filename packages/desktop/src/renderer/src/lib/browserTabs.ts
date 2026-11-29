@@ -1,0 +1,147 @@
+import type { BrowserStep } from '@boathouse/protocol'
+import { PINNED_PANELS, type StageItem } from './stage'
+
+/**
+ * The Browser segment's tab strip: pure helpers (the UI is components/BrowserStrip.tsx). Only web pages are tabs, never chats or files:
+ * `web` (yours), `botweb` (a page a Bot opened) and `browser` (a Bot's browser as one followed page).
+ */
+export const isPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'web' || i.kind === 'botweb' || i.kind === 'browser'
+/** A tab in the rail: a page, a file, a canvas or a session log, or a panel (Details, Library, Computer, Sessions, Context, Meetings). Nothing is pinned, so every panel is a closable tab; `PINNED_PANELS` is the (empty) list of panels that would get an icon slot instead. */
+export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) || i.kind === 'newtab' || i.kind === 'subagent' || i.kind === 'file' || i.kind === 'canvas' || i.kind === 'viewer' || i.kind === 'code' || i.kind === 'codeview' || i.kind === 'computer' || i.kind === 'preview' || i.kind === 'dlview' || i.kind === 'history' || (i.kind === 'pane' && !(PINNED_PANELS as readonly string[]).includes(i.ref))
+/** What the Stage shows for the open chat: only what belongs to the Bot (a crew: its members). Your own web pages belong to the Bot they were opened in (the item's `botId`); the tab menu's Move to changes that. */
+export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => bots.has(i.botId)
+
+type Store = Pick<Storage, 'getItem' | 'setItem'>
+const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active', SPLITS = 'boathouse.browser.splits'
+const read = <T,>(k: string, d: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(k) ?? 'null') ?? d } catch { return d } }
+const write = (k: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
+
+/** Tabs to draw: your pages and the owner's Bot pages. A Bot's followed `browser` item hides while that Bot has page tabs of its own (the strip lights the one it acted on), unless it was handed over. */
+export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>, handed: (id: string) => boolean = () => false): StageItem[] {
+  const own = new Set(items.filter((i) => i.kind === 'botweb').map((i) => i.botId))
+  return items.filter((i) => isTab(i) && visibleFor(i, bots) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
+}
+/** A page of a Bot's own browser (as opposed to yours). */
+export const isBotPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'botweb' || i.kind === 'browser'
+/** The hover line saying whose browser a page is in; panels, files and the like have none. */
+export const ownerLine = (i: Pick<StageItem, 'kind'>, botName?: string): string | undefined => (i.kind === 'web' ? 'In your browser' : isBotPage(i) && botName ? `In ${botName}'s browser` : undefined)
+/** Your tabs first, then the chat's Bot pages; each group keeps its order. */
+export const groupTabs = <T extends Pick<StageItem, 'kind'>>(tabs: readonly T[]): T[] => [...tabs.filter((t) => !isBotPage(t)), ...tabs.filter(isBotPage)]
+/** The tab to light for `current`: a hidden followed `browser` item lights its Bot's page the Bot last acted on (`acted`), else the first. */
+export function lit(current: string | null, items: readonly StageItem[], tabs: readonly StageItem[], acted: (botId: string) => string | undefined): string | null {
+  if (!current || tabs.some((t) => t.id === current)) return current
+  const it = items.find((i) => i.id === current)
+  if (!it || it.kind !== 'browser') return null
+  const pages = tabs.filter((t) => t.kind === 'botweb' && t.botId === it.botId)
+  return pages.find((t) => t.id === acted(it.botId))?.id ?? pages[0]?.id ?? null
+}
+
+let order: string[] | undefined
+const orderNow = (): string[] => (order ??= read<string[]>(ORDER, []).filter((x) => typeof x === 'string'))
+/** `tabs` in the owner's own order (drag to reorder); tabs never placed keep their open order at the end. */
+export function sortByOrder<T extends { id: string }>(tabs: readonly T[], ord: readonly string[] = orderNow()): T[] {
+  const at = (id: string) => { const i = ord.indexOf(id); return i < 0 ? Infinity : i }
+  return tabs.map((t, i) => ({ t, i })).sort((a, b) => at(a.t.id) - at(b.t.id) || a.i - b.i).map((x) => x.t)
+}
+/** `ids` (the strip, left to right) with `from` moved to sit before `before`, or last when `before` is null. */
+export function moveTab(ids: readonly string[], from: string, before: string | null): string[] {
+  const rest = ids.filter((x) => x !== from)
+  const at = before === null ? rest.length : rest.indexOf(before)
+  return from === before || !ids.includes(from) ? [...ids] : [...rest.slice(0, at < 0 ? rest.length : at), from, ...rest.slice(at < 0 ? rest.length : at)]
+}
+/** What a tab dropped on the strip does. `over` is the tab it landed on (null: empty strip, or outside it); `after` is the far half of `over`. Inside a split group a drop on its partner swaps sides; a tab dragged out of the group leaves it (unsplit). `vis` is the strip as drawn (a group is one slot, at its first chip). */
+export type TabDrop = { order: string[] | null; unsplit: boolean; swap: boolean }
+export function planTabDrop(ids: readonly string[], split: readonly string[] | null, from: string, over: string | null, after = false): TabDrop {
+  const grouped = !!split?.includes(from), overIn = over !== null && !!split?.includes(over)
+  if (grouped && overIn) return { order: null, unsplit: false, swap: over !== from }
+  let before: string | null = over
+  if (over !== null && after) { // the id after `over` (after its whole group), skipping the dragged tab
+    const rest = ids.filter((x) => x !== from)
+    const i = overIn ? Math.max(...rest.map((x, k) => (split!.includes(x) ? k : -1))) : rest.indexOf(over)
+    before = rest[i + 1] ?? null
+  }
+  return { order: moveTab(ids, from, before), unsplit: grouped, swap: false }
+}
+/** Keyboard reorder: move `id` one slot left or right along the strip as drawn. */
+export function nudgeTab(ids: readonly string[], split: readonly string[] | null, id: string, dir: 1 | -1): TabDrop | null {
+  if (split?.includes(id)) return (id === split[1]) === (dir < 0) ? { order: null, unsplit: false, swap: true } : null // leaving a group is a drag, not a nudge
+  const vis = ids.filter((x) => !(split?.includes(x) && x !== ids.find((y) => split.includes(y))))
+  const at = vis.indexOf(id), to = at + dir
+  if (at < 0 || to < 0 || to >= vis.length) return null
+  return { order: moveTab(ids, id, dir < 0 ? vis[to]! : (vis[to + 1] ?? null)), unsplit: false, swap: false }
+}
+const ordSubs = new Set<() => void>()
+export function setOrder(ids: readonly string[]): void {
+  const keep = orderNow().filter((x) => !ids.includes(x))
+  order = [...ids, ...keep].slice(0, 200)
+  write(ORDER, order)
+  ordSubs.forEach((f) => f())
+}
+export const subscribeOrder = (f: () => void): (() => void) => (ordSubs.add(f), () => void ordSubs.delete(f))
+export const orderSnapshot = (): string[] => orderNow()
+
+/** The item each owner (a Bot or crew) last had in front, so switching Bots and back restores it. */
+let act: Record<string, string> | undefined
+const actNow = (): Record<string, string> => (act ??= read<Record<string, string>>(ACTIVE, {}))
+export function rememberActive(owner: string, id: string): void {
+  const a = actNow()
+  if (a[owner] === id) return
+  a[owner] = id
+  const ks = Object.keys(a)
+  for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete a[k]
+  write(ACTIVE, a)
+}
+export const activeOf = (owner: string): string | undefined => actNow()[owner]
+/** The split each owner (a Bot or crew) last had, so switching Bots and back restores it. Null clears it. */
+let spl: Record<string, [string, string]> | undefined
+const splNow = (): Record<string, [string, string]> => (spl ??= read<Record<string, [string, string]>>(SPLITS, {}))
+export function rememberSplit(owner: string, pair: readonly [string, string] | null): void {
+  const m = splNow()
+  if (!pair) { if (!(owner in m)) return; delete m[owner] } else { if (m[owner]?.[0] === pair[0] && m[owner]?.[1] === pair[1]) return; m[owner] = [pair[0], pair[1]] }
+  write(SPLITS, m)
+}
+export const splitOf = (owner: string): [string, string] | undefined => splNow()[owner]
+/** What the Stage should have in front for this owner: an item of this Bot already in front (just opened, or picked from a toast), else what they last had, else your page in front, else the first of their pages, else the first item. */
+export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string>, current: string | null, owner: string): string | undefined {
+  const vis = items.filter((i) => visibleFor(i, bots))
+  const cur = vis.find((i) => i.id === current)
+  if (cur && cur.kind !== 'web') return cur.id
+  return vis.find((i) => i.id === activeOf(owner))?.id ?? cur?.id ?? vis.find(isPage)?.id ?? vis[0]?.id
+}
+/** Test hook. */
+export function resetBrowserTabs(): void { order = []; act = {}; spl = {} }
+
+/** The tab `dir` steps from `current` in strip order, wrapping. */
+export function stepTab(ids: readonly string[], current: string | null, dir: 1 | -1): string | undefined {
+  if (!ids.length) return undefined
+  const i = current ? ids.indexOf(current) : -1
+  return ids[i < 0 ? (dir > 0 ? 0 : ids.length - 1) : (i + dir + ids.length) % ids.length]
+}
+
+export interface StepLine { id: string; text: string; state: BrowserStep['state']; n: number }
+/** The Bot's steps as lines for the drawer: runs of the same step fold into one with a count. */
+export function foldSteps(steps: readonly BrowserStep[]): StepLine[] {
+  const out: StepLine[] = []
+  for (const s of steps) {
+    const last = out[out.length - 1]
+    if (last && last.text === s.text && last.state !== 'error' && s.state !== 'error') { last.n++; last.state = s.state; last.id = s.id } else out.push({ id: s.id, text: s.text, state: s.state, n: 1 })
+  }
+  return out
+}
+
+const NOW: [RegExp, string][] = [[/^Opened /, 'Opening '], [/^Clicked /, 'Clicking '], [/^Pressed /, 'Pressing '], [/^Scrolled /, 'Scrolling '], [/^Took /, 'Taking '], [/^Closed /, 'Closing '], [/^Switched /, 'Switching '], [/^Checked /, 'Checking ']]
+const WANT: [RegExp, string][] = [[/^Clicked /, 'click '], [/^Opened /, 'open '], [/^Pressed /, 'press '], [/^Scrolled /, 'scroll '], [/^Typing /, 'type ']]
+/** A step ("Clicked Add to cart") as what the Bot is asking to do ("click Add to cart"), for "<Bot> wants to ..."; null for a step that is not an action. */
+export function wantsFromStep(text: string): string | null {
+  for (const [re, to] of WANT) if (re.test(text)) return text.replace(re, to)
+  return null
+}
+/** A step ("Clicked Add to cart") as what the Bot is doing now ("Clicking Add to cart"), for the caption on the page. */
+export function presentTense(text: string): string {
+  for (const [re, to] of NOW) if (re.test(text)) return text.replace(re, to)
+  return text
+}
+
+/** Whether the owner holds this page: its own relay id is in the held list, or a hold with no tab names the tab the Bot last acted on. False while the feed is down (a stale state would leave the Held bar up with a Give back that sends nothing). */
+export const isHeldTab = (st: { held?: boolean; heldTabs?: readonly string[]; tabId?: string } | undefined, relayTab: string | undefined, live: boolean): boolean =>
+  live && !!st && (relayTab ? !!st.heldTabs?.includes(relayTab) || (!!st.held && st.tabId === relayTab) : !!st.held)
