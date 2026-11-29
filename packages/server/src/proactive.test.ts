@@ -9,6 +9,9 @@ import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
 import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
+// The Claude plan has no built-in web search: Brave is the only search a default Bot gets, so the heartbeat allowlist's web_search needs a key to be listed.
+process.env.BRAVE_API_KEY ||= 'test-brave-key'
+
 type Script = Array<Block[] | ((req: Parameters<FakeClaude['stream']>[0]) => Block[])>
 const hm = (ms: number) => {
   const m = localMinutes(new Date(ms), 'UTC')
