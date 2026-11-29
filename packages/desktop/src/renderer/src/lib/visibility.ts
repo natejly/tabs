@@ -34,7 +34,7 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
-  if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
+  if (b.kind === 'tool_call') return true // the command list shows in every mode
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
   if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (dev) return true
