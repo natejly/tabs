@@ -27,6 +27,12 @@ export function ownerDirect(c: { get(k: string): unknown; req: { header(n: strin
   return p?.kind === 'owner' && !p.via && isLoopback(c)
 }
 
+/** The Tailscale identity header, read only from a loopback socket: there only tailscaled on this box can have set it. A tailnet peer connecting directly can send any value, so it is ignored from any other address. */
+export function tailscaleLogin(c: { req: { header(n: string): string | undefined }; env?: unknown }): string | undefined {
+  const addr = socketAddr(c)
+  return addr && LOOPBACK.includes(addr) ? c.req.header('tailscale-user-login') || undefined : undefined
+}
+
 /** The TCP peer is in 100.64.0.0/10. Headers are ignored. This does not skip the pairing code. */
 export function isTailnet(c: { env?: unknown }): boolean {
   const addr = socketAddr(c)

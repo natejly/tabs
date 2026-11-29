@@ -336,7 +336,7 @@ test('pairing: expired and wrong codes get distinct reasons; a phone can revoke 
   const app = createApp(ctx, 'tok')
   const owner = { authorization: 'Bearer tok', 'content-type': 'application/json' }
   const start = async () => (await (await app.request('/api/devices/pair/start', { method: 'POST', headers: owner, body: JSON.stringify({ url: 'http://home' }) })).json()) as { code: string }
-  const complete = (code: string) => app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }) })
+  const complete = (code: string) => app.request('/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: JSON.stringify({ code, label: 'Phone', platform: 'ios' }) }, { incoming: { socket: { remoteAddress: '127.0.0.1' } } }) // tailscaled's proxy: the header is trusted only from a loopback socket
   const realNow = Date.now
   let skew = 0
   Date.now = () => realNow() + skew // installed before the first start so Pairing captures it

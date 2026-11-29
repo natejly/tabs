@@ -15,7 +15,8 @@ const NOT_LOOPBACK = { 'x-forwarded-for': '100.64.0.9' }
 async function rig() {
   const { ctx, root, cleanup } = makeCtx(new FakeClaude([]))
   const token = ensureToken(root)
-  const server = serve({ fetch: createApp(ctx, token).fetch, port: 0, hostname: '127.0.0.1' })
+  const app = createApp(ctx, token)
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
   await new Promise((r) => server.once('listening', r))
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
@@ -31,7 +32,10 @@ async function rig() {
   }
   const call = (path: string, h: Record<string, string>, init: RequestInit = {}) => fetch(base + path, { ...init, headers: { ...h, ...(init.headers as object) } })
   const close = () => { server.close(); (server as unknown as Server).closeAllConnections(); cleanup() }
-  return { ctx, base, owner, mint, redeem, pairAs, call, close }
+  /** The same app with a chosen socket address, for peers a loopback test server cannot be (a LAN host, a tailnet peer). */
+  const fromPeer = (addr: string, path: string, init: { headers?: Record<string, string>; body?: unknown } = {}) =>
+    app.fetch(new Request('http://x' + path, { method: 'POST', headers: { 'content-type': 'application/json', ...init.headers }, body: JSON.stringify(init.body) }), { incoming: { socket: { remoteAddress: addr } } })
+  return { ctx, base, owner, mint, redeem, pairAs, call, fromPeer, close }
 }
 
 // An owner-only route (ownerOnly middleware) and an ownerOrPhone route (404 past the guard, 403 at it).
@@ -298,5 +302,54 @@ test('E: Touch ID enrolment needs the real owner token directly on loopback; a d
     assert.equal(r.ctx.store<any>('vault_meta').get('touchid'), undefined)
     assert.equal((await enroll(r.owner)).status, 200)
     assert.ok(r.ctx.store<any>('vault_meta').get('touchid'))
+  } finally { r.close() }
+})
+
+test('D: tailscale-user-login is read only from a loopback socket; a tailnet peer cannot forge it and a LAN peer is refused with or without it', async () => {
+  const r = await rig()
+  try {
+    const body = (code: string, id: string) => ({ code, label: 'Mac', platform: 'darwin', machineId: id })
+    const paired = (id: string) => r.ctx.store<{ pairedVia?: string }>('devices').get(id)
+    // a tailnet peer (socket 100.64.x) may try a code, but its header is ignored: no pairedVia, no login in the audit row
+    let res = await r.fromPeer('100.64.0.9', '/pair/complete', { headers: TS, body: body((await r.mint()).code, 'm-ts') })
+    assert.equal(res.status, 200)
+    assert.equal(paired('m-ts')!.pairedVia, undefined)
+    assert.equal(r.ctx.audit.list({ kinds: ['device_paired'] })[0]!.data.tailscaleLogin, undefined)
+    // tailscaled's own proxy (loopback socket) vouches for the header: it is stored
+    res = await r.fromPeer('127.0.0.1', '/pair/complete', { headers: { ...TS, 'x-forwarded-for': '100.64.0.9' }, body: body((await r.mint()).code, 'm-px') })
+    assert.equal(res.status, 200)
+    assert.equal(paired('m-px')!.pairedVia, 'me@x.com')
+    // neither loopback nor tailnet: 403 whatever it sends, and the code is not spent
+    const { code } = await r.mint()
+    for (const h of [{}, TS]) assert.equal((await r.fromPeer('192.168.1.5', '/pair/complete', { headers: h, body: body(code, 'm-lan') })).status, 403)
+    assert.equal((await r.fromPeer('203.0.113.7', '/pair/complete', { headers: TS, body: body(code, 'm-lan') })).status, 403)
+    assert.equal((await r.redeem(code, {}, 'm-lan')).status, 200)
+  } finally { r.close() }
+})
+
+test('pairing over HTTP: three wrong guesses burn the code, the 11th attempt in a minute is a 429, an expired code says so', async () => {
+  const r = await rig()
+  try {
+    const m = await r.mint()
+    const bad = m.code === '000000' ? '111111' : '000000'
+    for (let i = 0; i < 3; i++) assert.equal((await r.redeem(bad)).status, 400)
+    const burned = await r.redeem(m.code)
+    assert.deepEqual([burned.status, ((await burned.json()) as { reason: string }).reason], [400, 'wrong']) // the right code is gone too
+
+    const rl = await rig() // fresh limiter
+    try {
+      const statuses: number[] = []
+      for (let i = 0; i < 11; i++) statuses.push((await rl.redeem('999999')).status)
+      assert.deepEqual([statuses.slice(0, 10).every((s) => s === 400), statuses[10]], [true, 429])
+    } finally { rl.close() }
+
+    const ex = await rig()
+    const now = Date.now
+    try {
+      const { code } = await ex.mint()
+      Date.now = () => now() + 6 * 60_000
+      const res = await ex.redeem(code)
+      assert.deepEqual([res.status, ((await res.json()) as { reason: string }).reason], [400, 'expired'])
+    } finally { Date.now = now; ex.close() }
   } finally { r.close() }
 })
