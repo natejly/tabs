@@ -11,6 +11,8 @@ export const HOME_SECRET_DIRS = ['.ssh', '.aws', '.gnupg', '.kube', '.docker', '
   // Boathouse's own signing key and Electron userData (cookie stores), browsers' profiles and cookies, mail and messages, shell history, other tools' tokens
   '.boathouse-signing', 'Library/Application Support/Boathouse', 'Library/Application Support/@grokbot', 'Library/Application Support/grokbot', 'Library/Application Support/Grok Bot',
   'Library/Application Support/Google', 'Library/Application Support/BraveSoftware', 'Library/Application Support/Arc', 'Library/Application Support/Firefox', 'Library/Cookies', 'Library/Safari', 'Library/Messages', 'Library/Mail',
+  // the same stores on Linux (XDG): the app's own Electron userData, browser profiles, keyrings, cloud CLIs
+  '.config/Tabs', '.config/Boathouse', '.config/boathouse-desktop', '.config/@boathouse', '.config/google-chrome', '.config/chromium', '.config/BraveSoftware', '.config/microsoft-edge', '.mozilla', '.local/share/keyrings', '.config/gcloud', '.vault-token', '.pki',
   '.zsh_history', '.bash_history', '.supabase', '.config/github-copilot', 'Library/Application Support/com.vercel.cli', '.cache/huggingface', '.terraform.d', '.npmrc', '.pypirc', '.git-credentials']
 export const secretRoots = (i: { dataRoot?: string }): string[] => [...HOME_SECRET_DIRS.map((d) => path.join(os.homedir(), d)), ...(i.dataRoot ? [i.dataRoot] : [])].flatMap((d) => [d, real(d)])
 export const under = (p: string, d: string): boolean => p === d || p.startsWith(d + path.sep)
