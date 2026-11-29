@@ -9,7 +9,7 @@ import { NO_KEY_NOTE } from './onboarding/cards'
 const DISMISSED = 'boathouse.localFallbacksDismissed'
 const read = (): boolean => { try { return localStorage.getItem(DISMISSED) === '1' } catch { return false } }
 
-/** Features running on local stand-ins (no API key). Empty until the server has answered. */
+/** Features running on local stand-ins (no cloud model connected). Empty until the server has answered. */
 export function useLocalFallbacks(): LocalFallback[] {
   const [list, setList] = useState<LocalFallback[]>([])
   const settings = useAppOptional()?.settings
@@ -42,19 +42,19 @@ export function useLocalFallbacks(): LocalFallback[] {
 
 const openModels = () => emit('navigate', 'settings:models')
 
-/** The note for one feature, with a way to fix it. Nothing when a key is saved. */
+/** The note for one feature, with a way to fix it. Nothing when a cloud model is connected. */
 export function LocalFallbackHint({ feature }: { feature: LocalFallback['feature'] }) {
   const f = useLocalFallbacks().find((x) => x.feature === feature)
   if (!f) return null
   return (
     <p className="hint row gap wrap" role="status">
       <span>{f.note}</span>
-      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
+      <Button type="button" onClick={openModels} size="sm">Open Models</Button>
     </p>
   )
 }
 
-/** Shown once: what runs locally without a key. Dismissing it (or adding a key) is remembered. */
+/** Shown once: what runs locally without a cloud model. Dismissing it (or connecting one) is remembered. */
 export function LocalFallbackBanner() {
   const list = useLocalFallbacks()
   const [gone, setGone] = useState(read)
@@ -63,7 +63,7 @@ export function LocalFallbackBanner() {
   return (
     <Banner onDismiss={dismiss}>
       {NO_KEY_NOTE}{' '}
-      <Button type="button" onClick={openModels} size="sm">Add API key</Button>
+      <Button type="button" onClick={openModels} size="sm">Open Models</Button>
     </Banner>
   )
 }

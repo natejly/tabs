@@ -66,7 +66,7 @@ const STOP_TTL_MS = 60_000 // a Stop naming a send that never arrives is forgott
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
-const MAC_NEVER = `Not run: this Mac's Commands on this Mac setting is Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.approvalsByArea} > Commands on this Mac (Ask every time or Always allow).`
+const macNever = (machine: string) => `Not run: the local commands setting on ${machine} is Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.approvalsByArea} > Commands on this Mac (Ask every time or Always allow).`
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
@@ -1976,8 +1976,10 @@ export class Loop {
         const mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, gateSurface)
         // Mac host calls: the daemon's own Local tools setting. 'never' fails here; 'ask' takes a human tap or the Bot's Skip permissions ('skip' frame), never a bare 'standing'.
         const macHost = onMacSurface(ctx, snap.owner.get(u.name), gateSurface)
-        const macLevel = macHost ? ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined)?.localToolPermission : undefined
-        if (macLevel === 'never') return finish('error', MAC_NEVER, true)
+        const macMachine = macHost ? ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined) : undefined
+        const macLevel = macMachine?.localToolPermission
+        const hostName = macMachine?.label || 'this computer' // cards and errors name the machine the call runs on, whatever its OS
+        if (macLevel === 'never') return finish('error', macNever(hostName), true)
         const skipOn = skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions
         const macAsk = macHost && macLevel === 'ask' && source === 'user' && !o.child && !skipOn // no Skip: the plan/decide shortcuts would send 'standing', so they raise the card instead
         // A tainted turn asks (prompt injection) unless the Bot's Skip is on: Skip waives taint, only the floors (send, payment, force-push, vault, takeover) still ask. A screen click is not classified; it follows the surface mode.
@@ -2016,7 +2018,7 @@ export class Loop {
           const autoForced = !ownerRule && !floor && !destructive && !hard && mode !== 'blocked'
           const ask = async (over: Partial<Parameters<typeof ctx.approvals.gate>[0]> = {}) => ctx.approvals.gate({
             t, surface: gateSurface, toolName: u.name, toolUseId: u.id, toolEntryId: entryId, input, auditInput: redacted, auditRedact: def.auditRedact,
-            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: 'Use your Mac in this chat?' } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ownerRule, autoForced, task: turn.task, taskAuthor: turn.taskAuthor, ownerContext: turn.ownerContext, turnTainted: !!(turn.tainted || turn.chatPrior), ...(autoVet ? { autoOnly: true } : {}),
+            ...(macChat && !gd.force && !ctx.approvals.macAllowed(t.mSessionId) ? { title: `Use ${hostName} in this chat?` } : {}), summary: def.summary(input, { ctx, agent: t.agent }), detail: def.detail?.(input, { ctx, agent: t.agent }) ?? JSON.stringify(input, null, 2), presentation: await buildPresentation(ctx, def, input, { agent: t.agent, tainted: !!tainted, outbound, title: SURFACE_TITLES[gateSurface], taskGrantable: taskOk }), signal, source, force, ownerRule, autoForced, task: turn.task, taskAuthor: turn.taskAuthor, ownerContext: turn.ownerContext, turnTainted: !!(turn.tainted || turn.chatPrior), ...(autoVet ? { autoOnly: true } : {}),
             skip: skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions, floor: kFloor, pluginFloor: pFloor, // secret use has its own strict vault gate (def.vault only means the tool accepts placeholders)
             review: def.review && (() => def.review!(ctx, t, input)),
             recheck: recheckFor(ctx, t, turn, def, signal), remember: def.rememberLabel?.(input), coalesce: def.coalesceKey?.(input), tabKey: def.tabKey?.(input),
@@ -2044,7 +2046,7 @@ export class Loop {
           if (authorizedBy !== 'approval' && macAsk) { // standing, auto-review, auto-mode: none are a human tap
             if (ctx.approvals.macAllowed(t.mSessionId)) authorizedBy = 'approval'
             else {
-              const g = await ask({ title: 'Use your Mac in this chat?', skip: false, force: true, chatRule: false, grant: false, remember: undefined })
+              const g = await ask({ title: `Use ${hostName} in this chat?`, skip: false, force: true, chatRule: false, grant: false, remember: undefined })
               if (!g.ok) return finish(signal.aborted || g.steered ? 'cancelled' : 'denied', g.reason, true)
               authorizedBy = g.authorizedBy
               if (g.authorizedBy === 'approval') ctx.approvals.allowMac(t.mSessionId, turn.chat)

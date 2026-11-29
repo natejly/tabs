@@ -486,7 +486,7 @@ export const api = {
   /** The server merges a partial body; send only what changed. */
   patchSettings: (patch: Partial<Settings>) => req<Settings>('PUT', '/api/settings', patch),
   providers: () => req<ProviderInfo[]>('GET', '/api/providers'),
-  /** The API-key models that can do background work, the cheapest preselected, and what is stored. */
+  /** The models offered for background work, the cheapest preselected, and what is stored. */
   backgroundModelOptions: () => req<BackgroundModelInfo>('GET', '/api/providers/background-model'),
   claudePlan: () => req<ClaudePlanStatus>('GET', '/api/claude-plan/status'),
   claudeSignin: () => req<ClaudePlanSignin>('POST', '/api/claude-plan/signin'),

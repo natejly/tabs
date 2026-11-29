@@ -312,7 +312,8 @@ test('health: background jobs on a model that refuses them are one finding, nami
     assert.match(f[0]!.title, /^1 background job can't run on its Bot's model$/)
     assert.match(f[0]!.summary, /Weekly report/)
     assert.doesNotMatch(f[0]!.summary, /Paused one|Pay rent/)
-    assert.match(f[0]!.summary, /Fix: pick an API-key model as the Background model \(Settings › Models\), or turn the job off\.$/)
+    assert.match(f[0]!.summary, /Fix: turn on the Claude plan in .*, move the Bot to a ChatGPT or local model, or turn the job off\.$/)
+    assert.doesNotMatch(f[0]!.summary, /API/i)
     s.ctx.agents.update(s.main.id, { proactivity: { heartbeat: { enabled: true, everyMinutes: 60 }, activeHours: { start: '09:00', end: '21:00' }, digestTime: null } })
     const g = unattended(s)[0]!
     assert.deepEqual(g.parts!.sort(), [`heartbeat:${s.main.id}`, `routine:${r.id}`].sort())
