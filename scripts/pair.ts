@@ -7,7 +7,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { pathToFileURL } from 'node:url'
 import { isTailnetBindHost, type BindStatus, type PairStartResponse } from '../packages/protocol/src/index.js'
-import { resolveDataRoot } from '../packages/protocol/src/dataroot.js'
+import { dataRootId, resolveDataRoot } from '../packages/protocol/src/dataroot.js'
 import { loadEnvFiles } from '../packages/server/src/config.js'
 
 export interface Opts { owner: boolean; secrets: boolean; bind: boolean; yes: boolean; label?: string; port: number; dataRoot: string }
@@ -86,11 +86,24 @@ export async function ask(lines: string[], o: Opts): Promise<boolean> {
 }
 const real: Deps = { fetch: (...a) => fetch(...a), tailscaleIp: () => tailscaleIp(), readToken, now: Date.now, confirm: ask }
 
+/** Whatever answers on the port must be the server that owns the data root the token was read from, or the owner token goes to a stranger. /health is unauthenticated and, on loopback, names the server's data root (a short hash of the path, not secret). Sends no token. */
+async function ownsDataRoot(o: Opts, base: string, d: Deps): Promise<void> {
+  const mine = dataRootId(o.dataRoot)
+  let theirs: unknown
+  try { theirs = ((await (await d.fetch(`${base}/health`, { signal: AbortSignal.timeout(5_000) })).json()) as { dataRootId?: unknown }).dataRootId } catch {
+    throw new Fail(`Can't reach the server on 127.0.0.1:${o.port}. Start it on this box first (and pass --port if it is not on ${o.port}). Nothing was sent.`)
+  }
+  if (theirs !== mine) {
+    throw new Fail(`The server on 127.0.0.1:${o.port} ${typeof theirs === 'string' ? `uses data root id ${theirs}` : 'did not say which data root it uses'}, but the owner token comes from ${o.dataRoot} (data root id ${mine}). That is a different server (or an old one), so nothing was sent. Pass the right --port, or set BOATHOUSE_DATA_ROOT to the folder that server uses.`)
+  }
+}
+
 /** The whole command; returns the lines to print. Throws `Fail` with a message meant for the person at the terminal. */
 export async function mint(o: Opts, d: Deps = real): Promise<string[]> {
   const token = d.readToken(o.dataRoot)
-  if (!(await d.confirm(preflight(o), o))) throw new Fail('Cancelled. Nothing was sent.')
   const base = `http://127.0.0.1:${o.port}` // loopback only, by construction
+  await ownsDataRoot(o, base, d)
+  if (!(await d.confirm(preflight(o), o))) throw new Fail('Cancelled. Nothing was sent.')
   const call = async <T>(method: string, p: string, body?: unknown): Promise<T> => {
     let r: Response
     try { r = await d.fetch(base + p, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(15_000) }) } catch {
