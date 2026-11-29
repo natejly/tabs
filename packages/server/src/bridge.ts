@@ -82,6 +82,11 @@ export class Bridge {
     return !!this.machines.get(machineId) || !!this.db.prepare('SELECT 1 FROM credentials WHERE machine_id=?').get(machineId)
   }
 
+  /** The home computer: its machine row says so, or its credential was minted as home (the row may not exist yet). */
+  isHome(machineId: string): boolean {
+    return this.machines.get(machineId)?.home === true || kvGet(this.db, `bridge_home:${machineId}`) === '1'
+  }
+
   revokeCredential(machineId: string): void {
     this.db.prepare('DELETE FROM credentials WHERE machine_id=?').run(machineId)
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)

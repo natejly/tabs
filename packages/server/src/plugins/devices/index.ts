@@ -126,7 +126,8 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     // A machine id the server already knows (hello or credential) is replaceable only when its own device row is revoked or expired; a credential-only machine is never claimable here.
     const existing = b.machineId ? rows(ctx).get(b.machineId) : undefined
     const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
-    if (b.machineId && (ctx.bridge.machines.get(b.machineId)?.home === true || (existing ? !replaceable : ctx.bridge.known(b.machineId)))) return c.json({ error: 'That computer is already paired.' }, 409)
+    if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
+    if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This Mac already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
     const { grant, secrets, label: named } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
@@ -204,7 +205,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
       if (paired.has(m.machineId)) continue
-      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: false, secrets: ctx.bridge.canReceiveSecrets(m) })
+      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m) })
     }
     return c.json(out)
   })
@@ -214,15 +215,17 @@ function routes(app: Hono, ctx: Ctx): void {
     if (notPhone(p)) return c.json(PHONE_ONLY, 403)
     if (p?.kind === 'device' && ctx.bridge.machines.get(id)?.home === true) return c.json({ error: 'Only the home device can do that' }, 403)
     const d = rows(ctx).get(id)
-    if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
-    rows(ctx).put({ ...d, revokedAt: Date.now() })
+    // A machine the server knows only from a hello or a credential has no device row: removable here too (it cannot pair until it is), never the home one.
+    const machineOnly = !d && !ctx.bridge.isHome(id) && ctx.bridge.known(id)
+    if (!machineOnly && (!d || d.revokedAt)) throw new HttpError(404, 'No such device')
+    if (d) rows(ctx).put({ ...d, revokedAt: Date.now() })
     ctx.bridge.revokeCredential(id)
     ctx.bridge.machines.del(id)
     if (ctx.settings.get().agentBox === id) rawCtx(ctx).settings.put({ agentBox: null }, 'owner') // owner/home revoke resets the safety key in the kernel, not through the plugin's scoped settings
     for (const a of ctx.agents.list()) if (a.agentBox === id) rawCtx(ctx).agents.update(a.id, { agentBox: null }) // same kernel reset for per-Bot agentBox
     closeSessions(ctx, id)
-    ctx.audit.log('device_revoked', undefined, { deviceId: id, by: deviceIdOf(p) ?? 'owner' })
-    return c.json(rotatePhoneTopic(ctx, d) ? { ok: true, phoneTopicReset: true } : { ok: true })
+    ctx.audit.log('device_revoked', undefined, { deviceId: id, by: deviceIdOf(p) ?? 'owner', ...(machineOnly ? { machineOnly: true } : {}) })
+    return c.json(d && rotatePhoneTopic(ctx, d) ? { ok: true, phoneTopicReset: true } : { ok: true })
   })
   app.use('/api/devices/*', ownerOnly) // phone + pair/start stay owner-only; list/revoke above are open to paired devices
   // The owner's per-computer switch for receiving saved secrets; a phone never runs agent tools, so it has none.
