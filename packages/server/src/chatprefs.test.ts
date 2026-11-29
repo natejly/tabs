@@ -4,6 +4,9 @@ import type { ChatPrefsView } from '@boathouse/protocol'
 import { createApp } from './http.js'
 import { FakeClaude, makeCtx, text, waitFor } from './testutil.js'
 import type { PluginManifest } from './plugins/types.js'
+import { forgetPlan } from './plugins/chatgpt/session.js'
+import { planConfig, setPlanConfig } from './plugins/claude-plan/status.js'
+import { setCliProvider, setPlanModels } from './providers/keys.js'
 
 const H = { authorization: 'Bearer tok', 'content-type': 'application/json' }
 const DEV = { authorization: 'Bearer dev-token', 'content-type': 'application/json' }
@@ -11,13 +14,20 @@ const devicePlugin: PluginManifest = {
   id: 'testdev', name: 'Test device', icon: 'terminal', version: '1.0.0', description: 'device tokens', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
   principal: (_ctx, token) => (token === 'dev-token' ? ({ kind: 'device', deviceId: 'phone', platform: 'ios' } as never) : undefined),
 }
-/** A custom provider whose models are typed by hand: usable with no key and no network (its /models list fails fast). */
-const CUSTOM = { id: 'acme', name: 'Acme', baseUrl: 'http://127.0.0.1:1', keyRef: 'custom:acme', models: ['fast-1', 'deep-2'] }
+/** Two connections a chat can pick from, with no CLI or network: the Claude plan (its switch is the real one, so toggling it exercises the real signal) and the ChatGPT login (`chatgpt.on`). */
+const DEEP = 'claude-cli:claude-sonnet-5-5'
+const FAST = 'claude-cli:claude-haiku-5-5'
+const GPT = 'openai:gpt-6.1-terra'
+const chatgpt = { on: true }
 const setup = () => {
   const fake = new FakeClaude([[text('one')], [text('two')], [text('three')], [text('four')]])
   const m = makeCtx(fake, undefined, [devicePlugin])
-  m.ctx.plugins.start() // the plugin's settings and key listeners
-  m.ctx.settings.put({ customProviders: [CUSTOM], effort: 'medium' } as never, 'owner')
+  m.ctx.plugins.start() // the plugin's settings and connection listeners
+  chatgpt.on = true
+  setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: 'signed_in' }))
+  setPlanModels(async () => (chatgpt.on ? [{ id: GPT, label: 'GPT-6.1 Terra', pays: 'plan' as const }] : []))
+  setPlanConfig(m.ctx, { enabled: true })
+  m.ctx.settings.put({ effort: 'medium' } as never, 'owner')
   return { ...m, fake, app: createApp(m.ctx, 'tok') }
 }
 const turn = async (ctx: ReturnType<typeof setup>['ctx'], id: string, n: number) => { await ctx.loop.sendPrompt({ agentId: id, messageId: `m${n}`, text: `hi ${n}` }); await ctx.loop.idle(id) }
@@ -30,13 +40,13 @@ test('chatprefs: the next turn is built with the chat model and effort; clearing
     const base = fake.calls[0]!
     assert.equal(base.effort, 'medium')
     const put = async (body: unknown, h = H) => app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: h, body: JSON.stringify(body) })
-    const r = await put({ model: 'acme:deep-2', effort: 'high' })
+    const r = await put({ model: DEEP, effort: 'high' })
     assert.equal(r.status, 200)
     const v = (await r.json()) as ChatPrefsView
-    assert.deepEqual([v.model, v.effort, v.botEffort], ['acme:deep-2', 'high', 'medium'])
+    assert.deepEqual([v.model, v.effort, v.botEffort], [DEEP, 'high', 'medium'])
     assert.equal(v.botModel, base.model, 'the fallback shown is the Bot default')
     await turn(ctx, a.id, 2)
-    assert.equal(fake.calls[1]!.model, 'acme:deep-2')
+    assert.equal(fake.calls[1]!.model, DEEP)
     assert.equal(fake.calls[1]!.effort, 'high')
     assert.equal(ctx.agents.get(a.id)!.model, a.model, 'the Bot itself is untouched')
     assert.equal(ctx.settings.get().effort, 'medium', 'so is the global effort')
@@ -58,12 +68,12 @@ test('chatprefs: persists with the chat, is per chat and per Bot', async () => {
   try {
     const a = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'Other' })
-    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'acme:fast-1', effort: 'low' }) })
+    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: FAST, effort: 'low' }) })
     const get = async (id: string) => (await (await app.request(`/api/agents/${id}/chatprefs`, { headers: H })).json()) as ChatPrefsView
-    assert.equal((await get(a.id)).model, 'acme:fast-1')
+    assert.equal((await get(a.id)).model, FAST)
     assert.equal((await get(b.id)).model, undefined, 'another Bot is unaffected')
     await turn(ctx, b.id, 1)
-    assert.notEqual(fake.calls[0]!.model, 'acme:fast-1')
+    assert.notEqual(fake.calls[0]!.model, FAST)
     assert.equal(fake.calls[0]!.effort, 'medium')
     // a fresh app over the same database (a reload / restart) still has it
     assert.equal(((await (await createApp(ctx, 'tok').request(`/api/agents/${a.id}/chatprefs`, { headers: H })).json()) as ChatPrefsView).effort, 'low')
@@ -78,7 +88,7 @@ test('chatprefs: a phone can read but never write; a model that is not usable is
     assert.equal((await app.request(url, { method: 'PUT', headers: DEV, body: JSON.stringify({ effort: 'high' }) })).status, 403)
     assert.equal((await app.request(url, { headers: DEV })).status, 200)
     assert.equal((await app.request(url, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 401)
-    for (const body of [{ model: 'acme:not-listed' }, { model: 'nosuch:x' }, { effort: 'max' }, { effort: 'high', extra: 1 }, { model: '' }]) {
+    for (const body of [{ model: 'claude-cli:claude-nonesuch' }, { model: 'nosuch:x' }, { effort: 'max' }, { effort: 'high', extra: 1 }, { model: '' }]) {
       assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify(body) })).status, 400, JSON.stringify(body))
     }
     assert.equal((await app.request(url, { method: 'PUT', headers: H, body: 'nope' })).status, 400)
@@ -105,43 +115,41 @@ test('chatprefs: another Bot run on this chat (ask_bot, workers) does not inheri
   try {
     const a = ctx.agents.ensureMain()
     const b = ctx.agents.create({ name: 'Other' })
-    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'acme:deep-2', effort: 'high' }) })
+    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: DEEP, effort: 'high' }) })
     const { agentForTurn } = await import('./turnhooks.js')
     const own = agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId)
-    assert.deepEqual([own.model, own.effort], ['acme:deep-2', 'high'])
+    assert.deepEqual([own.model, own.effort], [DEEP, 'high'])
     const other = agentForTurn(ctx, ctx.agents.get(b.id)!, a.currentSessionId) // B running on A's target
     assert.equal(other.model, b.model); assert.equal(other.effort, undefined)
   } finally { cleanup() }
 })
 
-const BETA = { id: 'beta', name: 'Beta', baseUrl: 'http://127.0.0.1:1', keyRef: 'custom:beta', models: ['b-1'] }
 const notices = (ctx: ReturnType<typeof setup>['ctx'], id: string, sid: string) => ctx.tx.page(id, undefined, 100, sid).filter((e) => e.body.kind === 'notice' && /no longer connected/.test(e.body.text)).length
 
 test('chatprefs: a pick whose provider is gone is dropped; GET says so; the notice comes from a real turn only, once; effort and reset still work', async () => {
   const { ctx, fake, app, cleanup } = setup()
   try {
-    ctx.settings.put({ customProviders: [CUSTOM, BETA] } as never, 'owner')
     const a = ctx.agents.ensureMain()
     const url = `/api/agents/${a.id}/chatprefs`
     const put = (body: unknown) => app.request(url, { method: 'PUT', headers: H, body: JSON.stringify(body) })
-    assert.equal((await put({ model: 'acme:deep-2' })).status, 200)
-    ctx.settings.put({ customProviders: [BETA] } as never, 'owner') // acme disconnected
+    assert.equal((await put({ model: DEEP })).status, 200)
+    setPlanConfig(ctx, { enabled: false }) // the Claude plan disconnected; the ChatGPT login stays
     const { agentForTurn } = await import('./turnhooks.js')
-    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== 'acme:deep-2') // the settings change refreshed the cache
+    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== DEEP) // the switch refreshed the cache
     const v = (await (await app.request(url, { headers: H })).json()) as ChatPrefsView
     assert.equal(v.usable, false)
     assert.equal(notices(ctx, a.id, a.currentSessionId), 0, 'a GET and a read-path view post nothing')
     assert.equal((await put({ effort: 'low' })).status, 200, 'an effort change must not be blocked by the dead model')
     await turn(ctx, a.id, 1)
-    assert.notEqual(fake.calls[0]!.model, 'acme:deep-2')
+    assert.notEqual(fake.calls[0]!.model, DEEP)
     assert.equal(fake.calls[0]!.effort, 'low')
     await turn(ctx, a.id, 2)
     assert.equal(notices(ctx, a.id, a.currentSessionId), 1, 'told once')
     // the provider comes back, then goes again: told again
-    ctx.settings.put({ customProviders: [CUSTOM, BETA] } as never, 'owner')
-    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model === 'acme:deep-2')
-    ctx.settings.put({ customProviders: [BETA] } as never, 'owner')
-    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== 'acme:deep-2')
+    setPlanConfig(ctx, { enabled: true })
+    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model === DEEP)
+    setPlanConfig(ctx, { enabled: false })
+    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== DEEP)
     fake.script.push([text('five')]); await turn(ctx, a.id, 3)
     assert.equal(notices(ctx, a.id, a.currentSessionId), 2, 'told again after it came back and failed again')
     assert.equal((await put({ model: null, effort: null })).status, 200)
@@ -152,12 +160,13 @@ test('chatprefs: with no provider connected at all, the pick is still dropped an
   const { ctx, fake, app, cleanup } = setup()
   try {
     const a = ctx.agents.ensureMain()
-    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'acme:deep-2' }) })
-    ctx.settings.put({ customProviders: [] } as never, 'owner')
+    await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: DEEP }) })
+    chatgpt.on = false
+    setPlanConfig(ctx, { enabled: false })
     const { agentForTurn } = await import('./turnhooks.js')
-    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== 'acme:deep-2')
+    await waitFor(() => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model !== DEEP)
     await turn(ctx, a.id, 1)
-    assert.notEqual(fake.calls[0]!.model, 'acme:deep-2')
+    assert.notEqual(fake.calls[0]!.model, DEEP)
     assert.equal(notices(ctx, a.id, a.currentSessionId), 1)
   } finally { cleanup() }
 })
@@ -172,23 +181,18 @@ test('chatprefs: effort is a turn-only field: a Bot patch cannot store it', asyn
   } finally { cleanup() }
 })
 
-test('chatprefs: removing a provider key drops the pick right away, with no Settings change', async () => {
-  const saved = { fake: process.env.BOATHOUSE_FAKE_PROVIDER, fw: process.env.FIREWORKS_API_KEY }
-  process.env.BOATHOUSE_FAKE_PROVIDER = '1' // the provider list is the offline fake: no network
-  process.env.FIREWORKS_API_KEY = '' // nothing leaks in from a parent .env
+test('chatprefs: signing out of the ChatGPT login drops the pick right away, with no Settings change', async () => {
   const { ctx, app, cleanup } = setup()
   try {
     const a = ctx.agents.ensureMain()
     const url = `/api/agents/${a.id}/chatprefs`
-    assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: 'fireworks:fake-model-01' }) })).status, 200)
+    assert.equal((await app.request(url, { method: 'PUT', headers: H, body: JSON.stringify({ model: GPT }) })).status, 200)
     const { agentForTurn } = await import('./turnhooks.js')
     const model = () => agentForTurn(ctx, ctx.agents.get(a.id)!, a.currentSessionId).model
-    assert.equal(model(), 'fireworks:fake-model-01')
-    assert.equal((await app.request('/api/providers/fireworks', { method: 'DELETE', headers: H })).status, 200)
-    await waitFor(() => model() !== 'fireworks:fake-model-01')
+    assert.equal(model(), GPT)
+    chatgpt.on = false
+    forgetPlan(ctx) // what the sign-out route runs
+    await waitFor(() => model() !== GPT)
     assert.equal(((await (await app.request(url, { headers: H })).json()) as ChatPrefsView).usable, false)
-  } finally {
-    cleanup()
-    for (const [k, v] of [['BOATHOUSE_FAKE_PROVIDER', saved.fake], ['FIREWORKS_API_KEY', saved.fw]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
-  }
+  } finally { cleanup() }
 })
