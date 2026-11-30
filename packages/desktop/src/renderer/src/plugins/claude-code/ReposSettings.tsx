@@ -8,6 +8,10 @@ import { Banner, Field, Spinner, Button } from '../../ui'
 import { useDevMode } from '../../lib/devMode'
 import { useCodeConfig } from '../coding/hooks'
 import { keepWorktree } from './WorktreeSettings'
+import { EnvPicker } from './EnvPicker'
+import { useFolderPicker } from './FolderBrowser'
+import { useCodeMachines } from './useCodeMachines'
+import { repoMachine, serverMachineId } from '../../lib/codeMachines'
 
 const AUTH: { value: CodeConfig['auth']; label: string }[] = [
   { value: 'cli', label: 'Your Claude login (subscription)' },
@@ -102,17 +106,22 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
     setBranches(null)
     codeApi.branches(r.id).then(setBranches).catch(() => setBranches([])) // an unsaved repo has none yet; the current base stays listed
   }, [r.id, saved])
+  const { machines } = useCodeMachines()
+  const mid = repoMachine(r, machines)
+  const folder = useFolderPicker(machines.find((m) => m.id === mid))
   const pick = async () => {
-    const p = await window.desktop.pickFolder()
-    if (p) patch({ path: p, ...(r.label ? {} : { label: base(p) }) })
+    const p = await folder.pick()
+    if (p) patch({ path: p, machineId: mid === serverMachineId(machines) ? undefined : mid, ...(r.label ? {} : { label: base(p) }) })
   }
   return (
     <div className="card code-repo">
+      {folder.dialog}
       <div className="code-grid">
+        <Field label="Computer">{() => <EnvPicker machines={machines} value={mid} readOnly={!!r.path} onChange={(id) => patch({ machineId: id === serverMachineId(machines) ? undefined : id })} />}</Field>
         <Field label="Folder">
           {(id) => (
             <div className="row gap">
-              <input id={id} className="grow mono" value={r.path} placeholder="/Users/you/project" onChange={(e) => patch({ path: e.target.value })} />
+              <input id={id} className="grow mono" value={r.path} placeholder="/path/to/project" onChange={(e) => patch({ path: e.target.value })} />
               <Button type="button" onClick={() => void pick()} size="sm">Pick folder</Button>
             </div>
           )}

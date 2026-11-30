@@ -5,6 +5,10 @@ import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
 import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
+import { EnvPicker } from '../plugins/claude-code/EnvPicker'
+import { useFolderPicker } from '../plugins/claude-code/FolderBrowser'
+import { useCodeMachines } from '../plugins/claude-code/useCodeMachines'
+import { chooseMachine, reposOn } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
 import { AttachStrip, mentionAt, Picker, useAttach, type AttachIo, type Row } from '../plugins/claude-code/tab/ComposerExtras'
 import { startEngineId } from '../lib/startEngine'
@@ -22,7 +26,7 @@ import './newtabcoding.css'
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
-interface Prefs { repoId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
+interface Prefs { repoId?: string; /** The computer last chosen (also kept on the server). */ machineId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Prefs) } catch { return {} } }
@@ -169,7 +173,11 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const pickFile = useRef<HTMLInputElement>(null)
   const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
   const io = useMemo<AttachIo>(() => ({ upload: (f) => tabApi.stageUpload(stage.current, f), unattach: (id) => tabApi.stageRemove(stage.current, id) }), [])
-  const repos = cfg?.repos ?? null
+  const env = useCodeMachines()
+  const machineId = env.machines.length ? chooseMachine(env.machines, prefs.machineId, env.defaultId) : undefined // none listed (an older server): every repo, no machine sent
+  const machine = env.machines.find((m) => m.id === machineId)
+  const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
+  const folder = useFolderPicker(machine)
   useEffect(() => {
     let dead = false
     void codeApi.config().then((c) => { if (!dead) setCfg(c) }).catch((e) => { if (!dead) { setCfg({ repos: [] } as unknown as CodeConfig); setErr(errText(e)) } })
@@ -182,7 +190,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   useEffect(() => { if (consumeComposerFocus()) want.current = true; return on('code-compose', () => { setPrefs(load()); consumeComposerFocus(); focusBox() }) }, [focusBox])
   useEffect(() => { if (repos && engines && want.current) focusBox() }, [repos, engines, focusBox])
   const ready = useMemo(() => (engines ?? []).filter((e) => e.ready), [engines])
-  const scratch = prefs.repoId === SCRATCH
+  const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
   const engine = ready.find((e) => e.id === startEngineId(ready.map((e) => e.id), agent, prefs))
   const workspace = pickedWs ?? engine?.defaultWorkspace ?? 'current'
@@ -199,10 +207,10 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   useEffect(() => setPicked(undefined), [repoKey])
 
   const addRepo = useCallback(async () => {
-    const p = await window.desktop.pickFolder().catch(() => null)
+    const p = await folder.pick()
     if (!p) return
-    try { const out = await codeApi.addRepo(p); setCfg(out); set({ repoId: out.repoId }); setErr(null) } catch (e) { setErr(errText(e)) }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- set only reads state through setPrefs
+    try { const out = await codeApi.addRepo(p, machineId); setCfg(out); set({ repoId: out.repoId }); setErr(null) } catch (e) { setErr(errText(e)) }
+  }, [folder.pick, machineId]) // eslint-disable-line react-hooks/exhaustive-deps -- set only reads state through setPrefs
   const trust = async (r: CodeRepo) => {
     if (!r.trusted && !(await askConfirm({ title: `Trust ${r.label}?`, body: 'Sessions you start in this project begin at Act on its own: they run without asking, except sending as you, payments, force pushes and saved secrets. You can change a session\'s mode any time, or turn this off here or in Settings.', confirmLabel: 'Trust' }))) return
     if (!cfg) return
@@ -241,7 +249,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     if (!body || (!repo && !scratch) || !engine || busy || att.busy) return
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
@@ -281,7 +289,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     requestAnimationFrame(() => { el?.focus(); const c = ch === '/' ? 1 : next.length - text.slice(caret).length; el?.setSelectionRange(c, c); setCaret(c) })
   }
 
-  if (!repos || !engines) return <p className="ncs-note" role="status">Checking your coding engines…</p>
+  if (!repos || !engines || (!env.loaded && !env.err)) return <p className="ncs-note" role="status">Checking your coding engines…</p>
   if (!ready.length) return (
     <div className="ncs-empty" data-testid="ncs-empty">
       <p>Set up Claude Code or Codex in Settings → Models</p>
@@ -292,7 +300,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const bots = agents.filter((a) => a.kind === 'bot' && a.id !== home?.id)
   const lowMem = !!err && /start anyway/.test(err)
   const repoItems: MenuEntry[] = [
-    { label: 'No Repo', desc: 'A scratch folder, no project', checked: scratch, onSelect: () => set({ repoId: SCRATCH }) },
+    ...(!machine || machine.server ? [{ label: 'No Repo', desc: 'A scratch folder, no project', checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
     ...repos.map((r): MenuEntry => ({ label: r.label, checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
     { label: 'Add a project…', icon: 'plus', onSelect: () => void addRepo() },
@@ -314,11 +322,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text="This Mac" items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? 'This computer'} items={whereItems} />
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
+        <span className="grow" />
+        <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { set({ machineId: id }); void codeApi.setMachine(id).catch(() => undefined) }} />
       </div>
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+        {folder.dialog}
         {pickerOpen && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and projects' : 'Commands'} testid={at ? 'ncs-files' : 'ncs-slash'} />}
         <textarea ref={box} aria-label="Coding request" rows={2} value={text} maxLength={50_000} placeholder="Plan, Build, / for skills, @ for context" disabled={busy}
           onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart) }}
