@@ -96,3 +96,41 @@ final class BubblesTests: XCTestCase {
         XCTAssertEqual(Set(Bubbles.timestampBreaks(list).keys), ["e1", "e3"])
     }
 }
+
+final class SlashTests: XCTestCase {
+    func testParse() {
+        XCTAssertEqual(Slash.parse("/btw  hello there")?.args, "hello there")
+        XCTAssertEqual(Slash.parse("/PLAN")?.name, "plan")
+        XCTAssertNil(Slash.parse("hello /plan")); XCTAssertNil(Slash.parse("/usr/bin"))
+        XCTAssertNil(Slash.parse("/ nope")); XCTAssertNil(Slash.parse("plain"))
+    }
+    func testActionsAndAliases() {
+        XCTAssertEqual(Slash.action(for: "/clear"), .fresh); XCTAssertEqual(Slash.action(for: "/fresh"), .fresh); XCTAssertEqual(Slash.action(for: "/new"), .fresh)
+        XCTAssertEqual(Slash.action(for: "/cancel"), .stop); XCTAssertEqual(Slash.action(for: "/stop"), .stop)
+        XCTAssertEqual(Slash.action(for: "/computer"), .screen); XCTAssertEqual(Slash.action(for: "/screen"), .screen)
+        XCTAssertEqual(Slash.action(for: "/btw it is 5pm"), .aside("it is 5pm")); XCTAssertEqual(Slash.asideText("it is 5pm"), "By the way: it is 5pm")
+        XCTAssertEqual(Slash.action(for: "/btw"), .usage("Usage: /btw <text>"))
+        XCTAssertEqual(Slash.action(for: "/remember I like tea"), .remember("I like tea"))
+        XCTAssertEqual(Slash.action(for: "/model default"), .model("default"))
+        XCTAssertEqual(Slash.action(for: "/model"), .usage("Usage: /model <model|default>"))
+        XCTAssertEqual(Slash.action(for: "/plan"), .plan("")); XCTAssertEqual(Slash.action(for: "/plan fix the bug"), .plan("fix the bug"))
+        XCTAssertEqual(Slash.action(for: "/memory"), .memory); XCTAssertEqual(Slash.action(for: "/help"), .help)
+        XCTAssertEqual(Slash.action(for: "/nonsense"), .unknown("nonsense")); XCTAssertNil(Slash.action(for: "just text"))
+    }
+    func testMenuFiltersAsYouType() {
+        XCTAssertEqual(Slash.menu(for: "/").count, Slash.commands.count)
+        XCTAssertEqual(Slash.menu(for: "/c").map(\.name), ["clear", "stop", "screen"]) // /clear, and /cancel and /computer by alias
+        XCTAssertEqual(Slash.menu(for: "/pl").map(\.name), ["plan"])
+        XCTAssertTrue(Slash.menu(for: "/plan ").isEmpty); XCTAssertTrue(Slash.menu(for: "hi").isEmpty); XCTAssertTrue(Slash.menu(for: "/zzz").isEmpty)
+    }
+    func testModelPickAndChoices() throws {
+        let j = try JSONDecoder().decode(JSONValue.self, from: Data(#"[{"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-opus","label":"Opus"},{"id":"anthropic:claude-haiku","label":"Haiku"}]},{"id":"openai","connected":false,"models":[{"id":"openai:gpt","label":"GPT"}]}]"#.utf8))
+        let ms = Slash.models(fromProviders: j)
+        XCTAssertEqual(ms.map(\.id), ["anthropic:claude-opus", "anthropic:claude-haiku"])
+        XCTAssertEqual(Slash.pickModel(ms, "opus")?.id, "anthropic:claude-opus") // label, case-insensitive
+        XCTAssertEqual(Slash.pickModel(ms, "claude-haiku")?.id, "anthropic:claude-haiku") // bare id
+        XCTAssertNil(Slash.pickModel(ms, "gpt"))
+        XCTAssertEqual(Slash.modelChoices(ms, typed: "hai").map(\.label), ["Haiku"])
+        XCTAssertEqual(Slash.modelChoices(ms, typed: "").first?.id, "default")
+    }
+}

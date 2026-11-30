@@ -16,6 +16,8 @@ struct ComposerView: View {
     @State private var showCamera = false
     @State private var showImporter = false
     @FocusState private var focused: Bool
+    /// /model choices from GET /api/providers, loaded the first time `/model` is typed.
+    @State private var models: [Slash.Model]?
 
     private var agent: Agent? { state.agent(agentId) }
     /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
@@ -42,6 +44,7 @@ struct ComposerView: View {
                 .padding(.horizontal, 12)
             }
             if !images.isEmpty || !files.isEmpty { chips }
+            slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
             HStack(alignment: .bottom, spacing: 8) {
                 attachMenu
@@ -68,6 +71,7 @@ struct ComposerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         .task { if state.composerFocus == agentId { state.composerFocus = nil; try? await Task.sleep(for: .milliseconds(450)); focused = true } }
         #if DEBUG
+        .task { if ProcessInfo.processInfo.arguments.contains("-uiPreviewSlash") { text = "/" ; try? await Task.sleep(for: .milliseconds(300)); focused = true } }
         .task {
             guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
             let txt = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-notes-from-last-tuesday.txt")
@@ -76,6 +80,7 @@ struct ComposerView: View {
         }
         #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
+        .onChange(of: text) { _, t in if models == nil, t.lowercased().hasPrefix("/model") { Task { if let j = try? await state.api?.providers() { models = Slash.models(fromProviders: j) } } } }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { for u in urls { importFile(u) } }
@@ -172,18 +177,86 @@ struct ComposerView: View {
         let imgs = images.map(\.0), fs = files
         let quote = reply?.entryId
         text = ""; images = []; files = []; reply = nil
-        if !isCrew, let rest = PlanCommand.parse(t) {
-            Task {
-                await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: true)); return nil }
-                if !rest.isEmpty { await state.send(agentId: agentId, text: rest, images: imgs, files: fs, replyTo: quote, mode: mode) }
-            }
-            return
+        if imgs.isEmpty, fs.isEmpty, let a = Slash.action(for: t) {
+            if case .unknown = a {} else { run(a, original: t, mode: mode, quote: quote); return } // an unknown "/word" is sent as a message
         }
         if mode == .steer && imgs.isEmpty && fs.isEmpty && isStopIntent(t) {
             Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } }
             return
         }
         Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode) }
+    }
+
+    /// A slash command (desktop lib/commands.ts): same server calls, `original` goes back in the box when it fails.
+    private func run(_ a: Slash.Action, original: String, mode: SendPromptRequest.Mode, quote: String?) {
+        Task { @MainActor in
+            @MainActor func fail(_ e: Error, _ what: String) { text = original; state.fail(e, doing: what) }
+            switch a {
+            case .fresh:
+                if isCrew { state.show("A crew room is one continuous chat"); return }
+                do { try await state.api?.freshSession(agentId); await state.loadTranscript(agentId) } catch { fail(error, "start a fresh conversation") }
+            case .stop: if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) }
+            case .screen:
+                if isCrew { state.show("Open a Bot's chat to see its screen") } else { state.screen = ScreenRoute(id: agentId) }
+            case .memory: state.open(.memory)
+            case .help: text = "/"; focused = true
+            case .aside(let t):
+                if isCrew { state.show("/btw works in a Bot chat"); text = original; return }
+                await state.send(agentId: agentId, text: Slash.asideText(t), images: [], files: [], replyTo: nil, mode: .send) // not queued: a running turn is steered
+            case .remember(let t):
+                do { try await state.api?.remember(agentId: agentId, text: t); state.show("Remembered") } catch { fail(error, "save memories") }
+            case .model(let v):
+                if isCrew { state.show("Set a model in a Bot chat"); text = original; return }
+                do {
+                    if v.lowercased() == "default" { try await state.api?.setChatModel(agentId, model: nil); state.show("Model: default"); return }
+                    let list: [Slash.Model]
+                    if let models { list = models } else if let j = try await state.api?.providers() { list = Slash.models(fromProviders: j); models = list } else { list = [] }
+                    guard let m = Slash.pickModel(list, v) else { state.show("Unknown model. Type /model and pick one from the list."); text = original; return }
+                    try await state.api?.setChatModel(agentId, model: m.id); state.show("Model: \(m.label)")
+                } catch { fail(error, "change this chat's model") }
+            case .plan(let rest):
+                if isCrew { state.show("Plan mode works in a Bot chat"); return }
+                await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: true)); return nil }
+                if rest.isEmpty { state.show("Plan mode on") } else { await state.send(agentId: agentId, text: rest, images: [], files: [], replyTo: quote, mode: mode) }
+            case .usage(let m): state.show(m); text = original
+            case .unknown: break
+            }
+        }
+    }
+
+    /// The slash menu: command names while the first word is typed (name, usage, one line), then /model's choices.
+    @ViewBuilder private var slashMenu: some View {
+        let cmds = Slash.menu(for: text)
+        let typedModel: String? = text.lowercased().hasPrefix("/model ") ? String(text.dropFirst(7)) : nil
+        if !cmds.isEmpty || typedModel != nil {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let typedModel {
+                    ForEach(Slash.modelChoices(models ?? [], typed: typedModel).prefix(8), id: \.id) { m in
+                        Button { text = "/model " + m.id } label: { Text(m.label).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 9) }
+                    }
+                } else {
+                    ForEach(cmds) { c in
+                        Button {
+                            if c.args == nil { text = "/" + c.name } else { text = "/" + c.name + " " }
+                            focused = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.usage).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                                Text(c.description).font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7).contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+            }
+            .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.plain)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+            .padding(.horizontal, 12)
+            .accessibilityIdentifier("slashMenu")
+        }
     }
 
     private func add(_ ui: UIImage) {
