@@ -40,7 +40,7 @@ export function ContinueDialog({ s, onClose, onDone }: { s: CodeSession; onClose
     <Dialog title="Continue on…" size="sm" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" disabled={!cur || busy} onClick={() => void go()}>Continue</Button></>}>
       <div className="ct-ho" data-testid="ct-continue">
         <p className="hint">This session ends and a new one picks up in the same worktree and branch, with a summary of what happened. Nothing is deleted.</p>
-        {engines && !engines.length && <Banner kind="info">No other coding engine is set up on this Mac yet.</Banner>}
+        {engines && !engines.length && <Banner kind="info">No other coding engine is set up yet.</Banner>}
         {!!engines?.length && (
           <>
             <label className="ct-ho-row"><span>Engine</span><Select label="Engine" value={engine} options={engines.map((e) => ({ value: e.id, label: e.label }))} onChange={setEngine} /></label>

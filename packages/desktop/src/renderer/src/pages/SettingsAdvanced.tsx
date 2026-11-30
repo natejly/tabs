@@ -67,16 +67,21 @@ export function ModelsAdvanced({ save }: { save: Save }) {
   )
 }
 
-/** Dev, Engines & plugins: per-model overrides and the local model server. */
+/** Dev, Plugins: per-model overrides (context window, price). */
 export function ModelEngines({ save }: { save: Save }) {
-  const { list, reload } = useProviders()
+  const { list } = useProviders()
   return (
     <section className="sec" aria-label="Models">
       <h2 className="sec-title">Models</h2>
       <ModelDetails list={list} save={save} />
-      <LocalBackends reload={reload} />
     </section>
   )
+}
+
+/** Models page: which server runs models on this Mac. It decides where local models run, so everyone sees it. */
+export function LocalModels() {
+  const { reload } = useProviders()
+  return <Sec title="Models on this Mac"><LocalBackends reload={reload} /></Sec>
 }
 
 /** Connect: Claude plan, ChatGPT plan and API keys, then (Dev mode) models on this Mac. */
@@ -160,14 +165,14 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
-    <Field setting="models.local-backend" label="Models on this Mac">
+    <Field setting="models.local-backend" label="Server for local models">
       {(id) => (
         <>
-          <select id={id} aria-label="Models on this Mac" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+          <select id={id} aria-label="Server for local models" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
             {!rows && <option value="">Checking…</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
-          <span className="hint">The running server is used for local models.</span>
+          <span className="hint">Local models run on whichever of these servers is running on this Mac.</span>
           {active === 'openai-compat' && (
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />

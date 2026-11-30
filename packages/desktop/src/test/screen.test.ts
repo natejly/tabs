@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DisplayResponse } from '@boathouse/protocol'
-import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, escapeTarget, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/plugins/computer/screen'
+import { bearerProtocol, botUsingScreen, BOX_RESET_FAIL, BOX_STOP_FAIL, consumeTakeover, controlBar, escapeTarget, coordFromDetail, displayWsUrl, INITIAL_CONTROL, markerPercent, paceQuality, requestTakeover, RESET_CONFIRM, retryDelay, grantScreen, screenShown, screenView, stepControl, viewOnly, winningView, type ControlEvent, type ControlState } from '../renderer/src/plugins/computer/screen'
 
 const run = (events: ControlEvent[]) => {
   let s: ControlState = INITIAL_CONTROL
@@ -106,4 +106,12 @@ test('Esc closes fullscreen first, then the pop-out, and ignores other keys', ()
   assert.equal(escapeTarget('Escape', false, true), 'pop')
   assert.equal(escapeTarget('Escape', false, false), null)
   assert.equal(escapeTarget('Enter', true, true), null)
+})
+
+test('the Screen card shows in any mode once the Bot has a computer; before that only Dev mode or a handoff grant', () => {
+  assert.equal(screenShown(false, 'x-none'), false)
+  assert.equal(screenShown(false, 'x-has', true), true)
+  assert.equal(screenShown(true, 'x-none'), true)
+  grantScreen('x-granted')
+  assert.equal(screenShown(false, 'x-granted'), true)
 })

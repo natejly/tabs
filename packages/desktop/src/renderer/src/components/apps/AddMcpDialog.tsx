@@ -1,3 +1,4 @@
+import type { RecommendedHow } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText, type McpFolder, type McpLocalReview } from '../../api'
 import { mcpUrlError } from '../../lib/apps'
@@ -15,15 +16,17 @@ const Tools = ({ tools }: { tools: Review['tools'] }) => (
 )
 
 /** Name + URL + optional bearer token, or a local command; Connect lists the tools; Add approves them (nothing is stored before). */
-export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id: string): void }) {
+export function AddMcpDialog({ onClose, onAdded, preset }: { onClose(): void; onAdded(id: string): void; /** A Recommended item: fills the form (name, URL or command); the owner still reviews and presses Connect. */ preset?: { name: string; how: RecommendedHow } }) {
+  const how = preset?.how
+  const pLocal = how?.kind === 'local' ? how : undefined
   const canLocal = typeof window !== 'undefined' && !!window.desktop // a local command is added from the home Mac only
-  const [kind, setKind] = useState<Kind>('url')
-  const [name, setName] = useState('')
-  const [url, setUrl] = useState('')
+  const [kind, setKind] = useState<Kind>(pLocal ? 'local' : 'url')
+  const [name, setName] = useState(preset?.name ?? '')
+  const [url, setUrl] = useState(how?.kind === 'mcp' ? how.url : '')
   const [token, setToken] = useState('')
-  const [command, setCommand] = useState('')
-  const [argsText, setArgsText] = useState('')
-  const [env, setEnv] = useState<{ name: string; value: string }[]>([])
+  const [command, setCommand] = useState(pLocal?.command ?? '')
+  const [argsText, setArgsText] = useState(pLocal?.args.join('\n') ?? '')
+  const [env, setEnv] = useState<{ name: string; value: string }[]>(pLocal?.envNames.map((name) => ({ name, value: '' })) ?? [])
   const [folders, setFolders] = useState<McpFolder[]>([])
   const [unsandboxed, setUnsandboxed] = useState(false)
   const [paste, setPaste] = useState('')
@@ -70,6 +73,7 @@ export function AddMcpDialog({ onClose, onAdded }: { onClose(): void; onAdded(id
       </>
     }>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
+      {(how?.kind === 'mcp' || how?.kind === 'local') && how.note && <p className="hint">{how.note}</p>}
       {canLocal && !locked && (
         <>
           <Segmented<Kind> label="Kind of server" value={kind} onChange={setKind} options={[{ value: 'url', label: 'Web address' }, { value: 'local', label: 'Local command' }]} />

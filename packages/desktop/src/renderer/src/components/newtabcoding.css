@@ -44,3 +44,7 @@
 .ui-btn.mp-route[data-ready='false']:hover { background: transparent; color: var(--text-3); }
 [data-ui-layer].mp-card.ncs-sheet { height: min(340px, 44vh); }
 .ncs-setup { margin: var(--s-2) 0; }
+.env-picker { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; margin-inline-start: auto; }
+.env-picker .ui-select, .env-picker button[role="combobox"] { max-width: 320px; }
+.env-ro { font-size: var(--t-12); color: var(--text-2); }
+.env-ro svg { color: var(--text-3); }

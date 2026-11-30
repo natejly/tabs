@@ -25,7 +25,7 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
 
 const LABELS: Record<SettingsPage, string> = {
   general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
-  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
+  'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Plugins', 'advanced/server': 'Server & logs',
 }
 
 /** Every Settings page as a ⌘K command; Dev-only pages need Dev mode. */
