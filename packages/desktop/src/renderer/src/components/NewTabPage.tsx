@@ -41,7 +41,7 @@ export interface NewTabPageProps {
   focusToken?: number
 }
 
-/** The New tab: a large field, then Favorites (what you starred, when any), Library, Computer and Recent, then Start coding session; typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
+/** The New tab: a large field, then Favorites (starred docs as tiles, then sessions and the rest as rows), Library, then Computer (active first; Start coding session at its heading); typing narrows every group and puts Go first. Rows: lib/openBox.ts `tabModel`. */
 export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTabPageProps) {
   const { agents, crews, selectedCrew, settings, tasks } = useApp()
   const st = useStage()
@@ -140,7 +140,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
-              <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button variant="ghost" size="sm" className="ntp-more" tabIndex={-1} data-testid={`ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>
+              {!s.noHead && <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button variant="ghost" size="sm" className="ntp-more" tabIndex={-1} data-testid={s.id === 'computer' ? 'ntp-start-coding' : `ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>}
               {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-prev${at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
               {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
@@ -157,7 +157,6 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
           ))}
           {!sections.length && <p className="ntp-none" role="presentation">Nothing matches.</p>}
         </div>
-        {coding && !text.trim() && <Button variant="primary" icon="code" className="ntp-code" data-testid="ntp-start-coding" onClick={() => onPick({ do: 'compose' }, 'open')}>Start coding session</Button>}
       </div>
     </div>
   )
