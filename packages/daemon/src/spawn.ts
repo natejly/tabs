@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 
 type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
@@ -14,10 +15,12 @@ const KILL_GRACE_MS = 2000
 const live = new Set<number>() // pgids of running spawns
 process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
 
+const SCRIPT_BINS = ['/usr/bin/script', '/bin/script', '/usr/local/bin/script']
 const executable = (p: string): boolean => { try { accessSync(p, constants.X_OK); return statSync(p).isFile() } catch { return false } }
 
 /** Where a bare command name may live: the usual installer dirs first, then PATH, then the login shell (GUI-started daemons get a minimal PATH). */
 export async function resolveCommand(cmd: string, env: Record<string, string> = {}, home = homedir()): Promise<string | undefined> {
+  if (cmd === '$SHELL') return [process.env.SHELL, '/bin/zsh', '/bin/bash', '/bin/sh'].find((c) => c && isAbsolute(c) && executable(c)) // the owner's login shell here
   if (isAbsolute(cmd)) return executable(cmd) ? cmd : undefined
   if (!/^[\w.+-]+$/.test(cmd)) return undefined // a name, never a path or shell text
   const dirs = [join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.claude/local'), ...(env.PATH ?? process.env.PATH ?? '').split(':')]
@@ -32,20 +35,36 @@ export async function resolveCommand(cmd: string, env: Record<string, string> = 
   })
 }
 
-export interface Spawned { ctl(f: CtlFrame): void; cancel(): void; done: Promise<void> }
+/** `pty`: node-pty. `script`: a pty through script(1), no resize. `line`: no terminal possible, plain pipes (the owner is told). `pipe`: a plain spawn. */
+export type SpawnMode = 'pipe' | 'pty' | 'script' | 'line'
+export interface Spawned { ctl(f: CtlFrame): void; cancel(): void; done: Promise<void>; mode: SpawnMode }
 
 /** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
 export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void): Spawned {
   const id = f.requestId
-  const env = { ...f.env }
+  const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env }
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
-  const child: ChildProcess = spawn(command, f.args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const plain = (cmd: string, args: string[]): ChildProcess => spawn(cmd, args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  let mode: SpawnMode = 'pipe'
+  let child!: ChildProcess
+  let pty: PtyChild | undefined
+  let note = ''
+  if (f.pty) {
+    const { cols, rows } = f.pty
+    try { const p = ptyModule.get()?.spawn(command, f.args, { name: 'xterm-256color', cols, rows, cwd: f.cwd, env }); if (p) { pty = new PtyChild(p); child = pty as unknown as ChildProcess; mode = 'pty' } } catch { /* does not load or spawn here: next way */ }
+    if (!child) {
+      const sc = ptyModule.script && process.platform === 'linux' ? SCRIPT_BINS.find(executable) : undefined // BSD script(1) needs a real tty on stdin
+      if (sc) { const a = scriptArgv(command, f.args, cols, rows); child = plain(sc, a.args); mode = 'script'; note = 'Terminal through script(1): window resizing is not supported on this computer.' }
+      else { child = plain(command, f.args); mode = 'line'; note = 'No terminal is available on this computer (no node-pty, no script): line mode. Full-screen programs and colors will not work.' }
+    }
+  } else child = plain(command, f.args)
   if (child.pid) live.add(child.pid)
   let unacked = 0
   let paused = false
   let exited = false
   let killTimer: NodeJS.Timeout | undefined
-  const bufs = { stdout: '', stderr: '' }
+  const line = mode === 'line'
+  const bufs = { stdout: note ? `\x1b[2m${note}\x1b[0m\r\n` : '', stderr: '' }
   const flush = () => {
     for (const s of ['stdout', 'stderr'] as const) if (bufs[s]) { const chunk = bufs[s]; bufs[s] = ''; send({ type: 'client', requestId: id, stream: s, chunk }) }
   }
@@ -58,7 +77,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
   for (const s of ['stdout', 'stderr'] as const) {
     const dec = new StringDecoder('utf8')
     child[s]!.on('data', (b: Buffer) => {
-      const t = dec.write(b)
+      const t = line ? dec.write(b).replace(/\r?\n/g, '\r\n') : dec.write(b) // no tty to translate newlines for xterm
       bufs[s] += t
       unacked += Buffer.byteLength(t)
       if (unacked > SPAWN_WINDOW) setPaused(true)
@@ -91,19 +110,20 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
     })
   })
   return {
-    done,
+    done, mode,
     cancel: () => kill('SIGKILL'),
     ctl(c) {
       if (c.op === 'ack') { unacked = Math.max(0, unacked - (c.bytes ?? 0)); if (unacked <= SPAWN_WINDOW / 2) setPaused(false) }
       else if (c.op === 'stdin') {
-        const data = c.data ?? ''
+        let data = c.data ?? ''
+        if (line) { bufs.stdout += data.replace(/\r/g, '\r\n'); data = data.replace(/\r/g, '\n') } // no tty echo or ICRNL: do both here
         const n = Buffer.byteLength(data)
         if (child.stdin?.writable) child.stdin.write(data, () => send({ type: 'control', requestId: id, event: 'drain', bytes: n }))
         else send({ type: 'control', requestId: id, event: 'drain', bytes: n })
       }
       else if (c.op === 'eof') child.stdin?.end()
       else if (c.op === 'kill') kill(c.signal ?? 'SIGTERM')
-      // resize: no pty here (spawn with `pty` is refused), nothing to do
+      else if (c.op === 'resize') { const { cols, rows } = c; if (pty && Number.isInteger(cols) && Number.isInteger(rows) && cols! >= 2 && cols! <= 500 && rows! >= 2 && rows! <= 200) pty.resize(cols!, rows!) }
     },
   }
 }
