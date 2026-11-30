@@ -1771,7 +1771,7 @@ export interface DesktopApi {
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
   /** Mid-run outage of the connected remote: null when it answers again. `retryAt` is epoch ms of the next probe. */
-  onReconnect?(cb: (s: { name: string; retryAt: number; sustained: boolean } | null) => void): () => void
+  onReconnect?(cb: (s: { name: string; retryAt: number; others: boolean } | null) => void): () => void
   retryHomeNow?(): Promise<void>
   /** Relaunch into the local workspace (the owner chose it from the outage banner). */
   workLocally?(): Promise<void>

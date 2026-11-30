@@ -31,6 +31,18 @@ async function until(what, ms, fn) {
   fail(`timed out after ${ms / 1000}s waiting for ${what}`)
 }
 const getJson = async (url) => { const r = await fetch(url, { signal: AbortSignal.timeout(2000) }); return r.ok ? r.json() : null }
+/** The active backend (settings.json in the data root): its remote URL, else the local server. Waits for that one's /health. */
+async function waitActiveHealth() {
+  let url = 'http://127.0.0.1:4000', name = 'local server'
+  try {
+    const { resolveDataRoot } = await import(resolve(root, 'packages/protocol/src/dataroot.ts'))
+    const s = JSON.parse(readFileSync(resolve(resolveDataRoot(), 'settings.json'), 'utf8'))
+    const b = (s.backends ?? []).find((x) => x.id === s.activeBackendId && x.kind === 'remote' && x.url)
+    if (b) { url = b.url.replace(/\/+$/, ''); name = `remote backend ${b.name ?? url}` }
+  } catch {} // no settings yet: the local server
+  const health = await until(`${url}/health`, 30_000, () => getJson(`${url}/health`))
+  return { health, name }
+}
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch { return false } }
 const readOr = (f) => { try { return readFileSync(f, 'utf8').trim() } catch { return undefined } }
 /** Can Chromium's sandbox start for the app at `dir`? Reads the helper's owner and mode, the kernel switches and our AppArmor profile. */
@@ -124,8 +136,8 @@ try {
   } else {
     // 7L. launch + health
     spawn(lp.exe, [], { detached: true, stdio: 'ignore' }).unref()
-    const h = await until('http://127.0.0.1:4000/health', 30_000, () => getJson('http://127.0.0.1:4000/health'))
-    console.log(`installed app health: ${JSON.stringify(h)}`)
+    const h = await waitActiveHealth()
+    console.log(`installed app health: ${JSON.stringify(h.health)} (${h.name})`)
     ok = true
   }
   } else {
@@ -162,8 +174,8 @@ try {
 
   // 7. launch + health
   sh('open', ['-a', dest])
-  const h = await until('http://127.0.0.1:4000/health', 30_000, () => getJson('http://127.0.0.1:4000/health'))
-  console.log(`installed app health: ${JSON.stringify(h)}`)
+  const h = await waitActiveHealth()
+  console.log(`installed app health: ${JSON.stringify(h.health)} (${h.name})`)
   ok = true
   }
 } catch (e) {
