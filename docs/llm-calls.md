@@ -341,7 +341,7 @@ These bypass `ctx.claude` and the router.
   - Runs the Claude Agent SDK `query` or an interactive `claude` pty.
   - Model: `s.model ?? config.model`, else the CLI default. The Bot model is not used.
   - Auth (`CodeConfig.auth`): `cli` (default, your Claude Code login) or `apiKey` (`ANTHROPIC_API_KEY` from the stored key, non-interactive only).
-  - Budget gate: `maxBudgetUsd` (default 10).
+  - Budget gate: `maxBudgetUsd`, unset by default (no per-session cap; blank or 0 in Settings). When set, it is passed to the SDK minus what a crash-restart chain already spent.
   - Ledger: SDK sessions record per-model usage deltas from the SDK `modelUsage` as source `claude-code` (`runner.ts` `accrue`). Under the CLI login the row is `billing: subscription` ($0); under an API key it is `api_key` and priced. Live (pty) sessions keep token totals on the session only and write no ledger row.
 - **Codex** (`plugins/codex-cli`): records one ledger row per turn (`query.ts` `ledger`, source `codex`) with real billing: `subscription` ($0) under a ChatGPT sign-in, `api_key` otherwise.
 
