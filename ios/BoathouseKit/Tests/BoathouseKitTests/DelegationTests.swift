@@ -70,3 +70,97 @@ final class DelegationTests: XCTestCase {
         XCTAssertEqual(l.movingCrew("c", by: 1, crewIds: ["a", "b", "c"]).order, ["a", "b", "c"])
     }
 }
+
+final class BubblesTests: XCTestCase {
+    private func entry(_ seq: Int, _ body: String, at: Double = 1_000_000, who: String = "a") throws -> Entry {
+        try JSONDecoder().decode(Entry.self, from: Data(#"{"seq":\#(seq),"entryId":"e\#(seq)","agentId":"\#(who)","createdAt":\#(at),"body":\#(body)}"#.utf8))
+    }
+    func testSettingResolution() {
+        XCTAssertTrue(Bubbles.on(nil)); XCTAssertTrue(Bubbles.on("on")); XCTAssertTrue(Bubbles.on("auto")); XCTAssertFalse(Bubbles.on("off"))
+    }
+    func testRunsJoinAcrossToolFoldsAndBreakOnCards() throws {
+        let u = #"{"kind":"user_message","initiator":"user","text":"hi"}"#, a = #"{"kind":"assistant_text","text":"x"}"#
+        let list = [try entry(1, u), try entry(2, a), try entry(3, #"{"kind":"tool_call","toolUseId":"t","name":"x","input":{}}"#), try entry(4, a),
+                    try entry(5, #"{"kind":"approval","approvalId":"p","surface":"web","title":"t","summary":"s","status":"pending"}"#), try entry(6, a), try entry(7, u)]
+        let r = Bubbles.runs(list)
+        XCTAssertEqual(r["e1"], Bubbles.Mark(side: .user, joinsPrevious: false, tail: true))
+        XCTAssertEqual(r["e2"], Bubbles.Mark(side: .agent, joinsPrevious: false, tail: false)) // a tool fold between: still one run with e4
+        XCTAssertEqual(r["e4"], Bubbles.Mark(side: .agent, joinsPrevious: true, tail: true))
+        XCTAssertEqual(r["e6"], Bubbles.Mark(side: .agent, joinsPrevious: false, tail: true)) // the approval card ended the earlier run; e7 is the owner, so e6 closes its own run
+        XCTAssertNil(r["e3"]); XCTAssertNil(r["e5"])
+        XCTAssertEqual(r["e7"], Bubbles.Mark(side: .user, joinsPrevious: false, tail: true))
+    }
+    func testTimestampBreaks() throws {
+        let a = #"{"kind":"assistant_text","text":"x"}"#
+        let list = [try entry(1, a, at: 0 + 1_000), try entry(2, a, at: 60_000), try entry(3, a, at: 60_000 + 31 * 60_000)]
+        XCTAssertEqual(Set(Bubbles.timestampBreaks(list).keys), ["e1", "e3"])
+    }
+}
+
+final class SlashTests: XCTestCase {
+    func testParse() {
+        XCTAssertEqual(Slash.parse("/btw  hello there")?.args, "hello there")
+        XCTAssertEqual(Slash.parse("/PLAN")?.name, "plan")
+        XCTAssertNil(Slash.parse("hello /plan")); XCTAssertNil(Slash.parse("/usr/bin"))
+        XCTAssertNil(Slash.parse("/ nope")); XCTAssertNil(Slash.parse("plain"))
+    }
+    func testActionsAndAliases() {
+        XCTAssertEqual(Slash.action(for: "/clear"), .fresh); XCTAssertEqual(Slash.action(for: "/fresh"), .fresh); XCTAssertEqual(Slash.action(for: "/new"), .fresh)
+        XCTAssertEqual(Slash.action(for: "/cancel"), .stop); XCTAssertEqual(Slash.action(for: "/stop"), .stop)
+        XCTAssertEqual(Slash.action(for: "/computer"), .screen); XCTAssertEqual(Slash.action(for: "/screen"), .screen)
+        XCTAssertEqual(Slash.action(for: "/btw it is 5pm"), .aside("it is 5pm")); XCTAssertEqual(Slash.asideText("it is 5pm"), "By the way: it is 5pm")
+        XCTAssertEqual(Slash.action(for: "/btw"), .usage("Usage: /btw <text>"))
+        XCTAssertEqual(Slash.action(for: "/remember I like tea"), .remember("I like tea"))
+        XCTAssertEqual(Slash.action(for: "/model default"), .model("default"))
+        XCTAssertEqual(Slash.action(for: "/model"), .usage("Usage: /model <model|default>"))
+        XCTAssertEqual(Slash.action(for: "/plan"), .plan("")); XCTAssertEqual(Slash.action(for: "/plan fix the bug"), .plan("fix the bug"))
+        XCTAssertEqual(Slash.action(for: "/memory"), .memory); XCTAssertEqual(Slash.action(for: "/help"), .help)
+        XCTAssertEqual(Slash.action(for: "/nonsense"), .unknown("nonsense")); XCTAssertNil(Slash.action(for: "just text"))
+    }
+    func testMenuFiltersAsYouType() {
+        XCTAssertEqual(Slash.menu(for: "/").count, Slash.commands.count)
+        XCTAssertEqual(Slash.menu(for: "/c").map(\.name), ["clear", "stop", "screen"]) // /clear, and /cancel and /computer by alias
+        XCTAssertEqual(Slash.menu(for: "/pl").map(\.name), ["plan"])
+        XCTAssertTrue(Slash.menu(for: "/plan ").isEmpty); XCTAssertTrue(Slash.menu(for: "hi").isEmpty); XCTAssertTrue(Slash.menu(for: "/zzz").isEmpty)
+    }
+    func testModelPickAndChoices() throws {
+        let j = try JSONDecoder().decode(JSONValue.self, from: Data(#"[{"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-opus","label":"Opus"},{"id":"anthropic:claude-haiku","label":"Haiku"}]},{"id":"openai","connected":false,"models":[{"id":"openai:gpt","label":"GPT"}]}]"#.utf8))
+        let ms = Slash.models(fromProviders: j)
+        XCTAssertEqual(ms.map(\.id), ["anthropic:claude-opus", "anthropic:claude-haiku"])
+        XCTAssertEqual(Slash.pickModel(ms, "opus")?.id, "anthropic:claude-opus") // label, case-insensitive
+        XCTAssertEqual(Slash.pickModel(ms, "claude-haiku")?.id, "anthropic:claude-haiku") // bare id
+        XCTAssertNil(Slash.pickModel(ms, "gpt"))
+        XCTAssertEqual(Slash.modelChoices(ms, typed: "hai").map(\.label), ["Haiku"])
+        XCTAssertEqual(Slash.modelChoices(ms, typed: "").first?.id, "default")
+    }
+}
+
+final class ModelPickTests: XCTestCase {
+    private let providers = #"""
+    [{"id":"claude-cli","connected":true,"models":[{"id":"claude-cli:claude-opus-5-5","label":"Claude Opus 5.5","pays":"plan"}]},
+     {"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-haiku-5-5","label":"Haiku 5.5"},{"id":"claude-cli:claude-opus-5-5","label":"Opus dup"}]},
+     {"id":"openai","connected":false,"models":[{"id":"openai:gpt","label":"GPT"}]},
+     {"id":"local","connected":true,"models":[{"id":"local:llama","label":"Llama","extraNewField":{"x":1}}]},
+     {"id":"weird","connected":true,"models":[{"label":"no id"},{"id":"weird:ok"}]}]
+    """#
+    func testGroupsByWhoPaysAndNamedAfterTheServer() throws {
+        let j = try JSONDecoder().decode(JSONValue.self, from: Data(providers.utf8))
+        let g = ModelPick.groups(fromProviders: j, server: "sliger-ubuntu")
+        XCTAssertEqual(g.map(\.label), ["Your Claude plan", "API key (pay per use)", "On sliger-ubuntu (free)"])
+        XCTAssertEqual(g[0].options.map(\.id), ["claude-cli:claude-opus-5-5"]) // listed once, under the plan
+        XCTAssertEqual(g[1].options.map(\.id), ["anthropic:claude-haiku-5-5", "weird:ok"]) // a row with no id is skipped, not the list
+        XCTAssertEqual(g[2].options.first?.tag, "On sliger-ubuntu") // the local group follows the server's name, not "this Mac"
+        XCTAssertTrue(ModelPick.groups(fromProviders: .null, server: "x").isEmpty)
+    }
+    func testEffectiveModelAndNames() throws {
+        let p = ModelPick.Prefs(model: "openai:gpt", effort: nil, botModel: "claude-sonnet-5-5", botEffort: nil, usable: nil)
+        XCTAssertEqual(ModelPick.effective(prefs: p, botModel: nil, settingsModel: "x"), "openai:gpt")
+        var dead = p; dead.usable = false
+        XCTAssertEqual(ModelPick.effective(prefs: dead, botModel: nil, settingsModel: "x"), "anthropic:claude-sonnet-5-5") // the Bot's, with the implied provider
+        XCTAssertEqual(ModelPick.effective(prefs: nil, botModel: nil, settingsModel: "claude-cli:claude-opus-5-5"), "claude-cli:claude-opus-5-5")
+        XCTAssertEqual(ModelPick.name("anthropic:claude-sonnet-5-5-20260101", groups: []), "Claude Sonnet 5.5")
+        XCTAssertEqual(ModelPick.name("", groups: []), "Default model")
+        let d = try JSONDecoder().decode(ModelPick.Prefs.self, from: Data(#"{"botModel":"m","botEffort":"low","usable":false,"future":1}"#.utf8))
+        XCTAssertEqual(d.botModel, "m"); XCTAssertEqual(d.usable, false)
+    }
+}

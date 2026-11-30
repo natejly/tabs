@@ -44,6 +44,8 @@ struct ChatView: View {
         let queued = state.outbox.filter { $0.agentId == id }
         let visible: [Entry] = list.filter { !Typing.hidden($0) }
         let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
+        let runs: [String: Bubbles.Mark] = state.bubbles ? Bubbles.runs(visible) : [:]
+        let breaks: [String: Double] = state.bubbles ? Bubbles.timestampBreaks(visible) : [:]
         let typers: [String] = typing(list)
         let statusers: [String] = statusing(list)
         let childLine: String? = (isCrew || !typers.isEmpty || !statusers.isEmpty) ? nil : Typing.childStatus(childTasks, agentId: id)
@@ -65,7 +67,7 @@ struct ChatView: View {
                             }.frame(maxWidth: .infinity).padding(.vertical, 48)
                         }
                         ForEach(visible) { e in
-                            entryRow(e, raw: raw, marks: marks, proxy: proxy).id(e.entryId)
+                            entryRow(e, raw: raw, marks: marks, run: runs[e.entryId], stamp: breaks[e.entryId], proxy: proxy).id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
@@ -96,7 +98,7 @@ struct ChatView: View {
                             BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
                                 .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
                         }
-                        .padding(.trailing, 16).padding(.bottom, 8).transition(.opacity)
+                        .padding(.trailing, 16).padding(.bottom, 16).transition(.opacity)
                         .accessibilityLabel("Scroll to latest")
                     }
                 }
@@ -137,12 +139,18 @@ struct ChatView: View {
 
     /// Same busy condition as the composer; the typing dots cover the streaming case.
     @ViewBuilder
-    private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], proxy: ScrollViewProxy) -> some View {
+    private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], run: Bubbles.Mark?, stamp: Double?, proxy: ScrollViewProxy) -> some View {
         let (quote, tag) = extras(e, raw)
-        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, mate: !isCrew, reply: $reply, viewing: $viewing) { entryId in
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, mate: !isCrew, run: run, reply: $reply, viewing: $viewing) { entryId in
             withAnimation { proxy.scrollTo(entryId, anchor: .center) }
         }.equatable()
-        if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row }
+        let body = Group { if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row } }
+        // A run of bubbles sits 2pt apart (the stack gap is 12); a stamp above a group opens a new one.
+        VStack(spacing: 12) {
+            if let stamp { Text(RowTime.stamp(stamp)).font(.caption2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 4) }
+            body
+        }
+        .padding(.top, run?.joinsPrevious == true && stamp == nil ? -10 : 0)
     }
 
     /// The per-row lookups into the rest of the transcript, so EntryRow needs only values.
