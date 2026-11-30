@@ -559,35 +559,16 @@ test('loop: a bridged screenshot hands the program text, never the image bytes',
   } finally { s.cleanup() }
 })
 
-test('code mode is on for new Bots (no computer needed) and given once to every existing Bot; loop.codeMode hides execute', async () => {
-  assert.equal(codePlugin.defaultEnabled, true)
+test('code mode is always on (part of Core, no per-Bot switch); loop.codeMode hides execute', async () => {
+  assert.ok(codePlugin.partOfCore && codePlugin.defaultEnabled)
   const s = setup([[text('hi')]], () => {})
   try {
-    const old = s.ctx.agents.create({ name: 'Old', instructions: 'x', plugins: ['core', 'computer'] })
     const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core'] })
-    await codePlugin.migrate!(s.ctx)
-    assert.ok(s.ctx.agents.get(old.id)!.plugins!.includes('code'))
-    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core', 'code']) // a Bot without a computer gets it too
-    s.ctx.agents.update(bare.id, { plugins: ['core'] })
-    await codePlugin.migrate!(s.ctx) // flag set: an owner who turned it off stays off
-    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core'])
+    assert.ok(s.ctx.plugins.idsFor(s.ctx.agents.get(bare.id)!).includes('code'), 'on whatever the stored list says')
     const snap = () => buildSnapshot(s.ctx, s.ctx.agents.get(s.main.id)!, { provider: 'anthropic', session: s.main.currentSessionId })
     assert.ok(snap().defs.some((d) => d.name === 'execute'))
     s.ctx.settings.put({ loop: { codeMode: false } }, 'owner')
     assert.ok(!snap().defs.some((d) => d.name === 'execute'))
-  } finally { s.cleanup() }
-})
-
-test("migration: #637's lists (code only with computer) get Code back exactly once, idempotently", async () => {
-  const s = setup([[text('hi')]], () => {})
-  try {
-    kvSet(s.ctx.db, 'code.plugin_given', '1') // what #637 left behind
-    const bare = s.ctx.agents.create({ name: 'Bare', instructions: 'x', plugins: ['core', 'mac'] })
-    const had = s.ctx.agents.create({ name: 'Had', instructions: 'x', plugins: ['core', 'computer', 'code'] })
-    await codePlugin.migrate!(s.ctx)
-    await codePlugin.migrate!(s.ctx)
-    assert.deepEqual(s.ctx.agents.get(bare.id)!.plugins, ['core', 'mac', 'code']) // once, not twice
-    assert.deepEqual(s.ctx.agents.get(had.id)!.plugins, ['core', 'computer', 'code'])
   } finally { s.cleanup() }
 })
 
