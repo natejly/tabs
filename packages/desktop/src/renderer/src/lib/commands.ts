@@ -16,6 +16,8 @@ export interface CommandEnv {
   openGuide(): void
   /** `/meeting` arguments; the UI decides (start dialog, stop, show page, hint). */
   meeting(args: string): Promise<void> | void
+  /** `/btw <text>`: send a side note. Mid-turn the server steers it into the running turn (or answers it in a side turn); idle, it is an ordinary message. */
+  aside(text: string): Promise<void> | void
   /** `/plan [text]`: turn plan mode on, then send `text` (if any) as the message. */
   plan(text: string): Promise<void> | void
   notify(msg: string): void
@@ -42,7 +44,7 @@ const pane = (name: string, tab: PaneTab, description: string): Command => ({ na
 
 export const COMMANDS: Command[] = [
   { name: 'clear', aliases: ['fresh', 'new'], description: 'Start fresh: a new topic with a clean slate', run: (_, e) => e.newChat() },
-  { name: 'stop', description: "Stop the Bot's current work", run: async (_, e) => { await e.stop() } },
+  { name: 'stop', aliases: ['cancel'], description: "Stop the Bot's current work", run: async (_, e) => { await e.stop() } },
   {
     name: 'remember', args: '<text>', description: 'Save a memory without a model turn',
     async run(a, e) {
@@ -64,7 +66,7 @@ export const COMMANDS: Command[] = [
   pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {
-    name: 'model', args: '<model|default>', description: "Set this Bot's model",
+    name: 'model', args: '<model|default>', description: "Set this chat's model",
     async run(a, e) {
       const v = a.trim()
       if (!v) throw new Error('Usage: /model <model|default>')
@@ -77,6 +79,13 @@ export const COMMANDS: Command[] = [
   { name: 'guide', description: 'Open the guide', run: (_, e) => e.openGuide() },
   { name: 'meeting', args: '[title|stop]', description: 'Record a meeting and take notes', run: (a, e) => e.meeting(a) },
   { name: 'plan', args: '[text]', description: 'Plan first: the Bot explores and asks, then proposes a plan to approve', run: (a, e) => e.plan(a.trim()) },
+  {
+    name: 'btw', args: '<text>', description: 'Add a side note without derailing the current work',
+    async run(a, e) {
+      if (!a.trim()) throw new Error('Usage: /btw <text>')
+      await e.aside(a.trim())
+    },
+  },
   { name: 'dev', description: 'Toggle Dev mode (⌘⌥⇧D)', run: () => emit('toggle-dev') },
   { name: 'help', description: 'List commands', run: (_, e) => e.showHelp() },
   ...pluginCommands,

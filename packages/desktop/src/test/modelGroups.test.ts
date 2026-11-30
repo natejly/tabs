@@ -15,12 +15,12 @@ test('one picker, three groups, a model on both lists once under the plan', () =
     provider('fireworks', false, [row('fireworks:other', 'key')]),
     provider('local', true, [row('local:qwen', 'local')]),
   ], true)
-  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'API key (pay per use)', 'On this Mac (free)'])
+  assert.deepEqual(groups.map((g) => g.label), ['Your ChatGPT plan', 'API key (pay per use)', 'On the server (free)'])
   assert.deepEqual(groups[0]!.options.map((o) => o.id), ['openai:gpt-5'])
   assert.equal(groups[0]!.options[0]!.tag, 'ChatGPT plan')
   assert.match(groups[0]!.options[0]!.label, /\$1/)
   assert.deepEqual(groups[1]!.options.map((o) => [o.id, o.tag]), [['openai:gpt-5-mini', 'API key'], ['anthropic:claude-sonnet', 'API key']])
-  assert.deepEqual(groups[2]!.options.map((o) => o.tag), ['On this Mac'])
+  assert.deepEqual(groups[2]!.options.map((o) => o.tag), ['On the server'])
   assert.equal(groupModels([provider('local', false, [row('local:qwen', 'local')])]).length, 0)
 })
 test('plan-limit errors keep their wording', () => {
@@ -48,4 +48,15 @@ test('locked models never appear in groupModels, and the picker state reports em
 test('a plan-only OpenAI provider still lists its plan models', () => {
   const ids = modelOptions([provider('openai', false, [row('openai:gpt-5', 'plan')])]).map((o) => o.id)
   assert.deepEqual(ids, ['openai:gpt-5'])
+})
+
+test('the local group is named after the server, and its tag is recognised through that name', async () => {
+  const { setModelsHost, isLocalTag } = await import('../renderer/src/components/ModelSelect')
+  setModelsHost('Linux box')
+  try {
+    const groups = groupModels([provider('local', true, [row('local:qwen', 'local')])])
+    assert.deepEqual(groups.map((g) => g.label), ['On Linux box (free)'])
+    assert.ok(isLocalTag(groups[0]!.options[0]!.tag))
+    assert.ok(!isLocalTag('Claude plan'))
+  } finally { setModelsHost('the server') }
 })

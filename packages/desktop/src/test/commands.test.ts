@@ -17,7 +17,7 @@ test('aliases and advanced filtering', () => {
   assert.ok(matchCommands('', false).some((c) => c.name === 'model'))
   assert.equal(findCommand('computer', false)?.name, 'screen') // the Bot's screen is open to everyone; /computer is its old name
   assert.ok(matchCommands('', true).some((c) => c.name === 'model'))
-  assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'screen', 'context'])
+  assert.deepEqual(matchCommands('c', false).map((c) => c.name), ['clear', 'stop', 'screen', 'context'])
   assert.equal(findCommand('code', false), undefined)
   assert.equal(findCommand('edit', false), undefined)
   assert.equal(findCommand('screen', true)?.name, 'screen')
@@ -67,3 +67,15 @@ test('permission levels are configured in Settings, not as composer commands', (
   for (const name of ['ask', 'review', 'act', 'auto', 'skip']) assert.equal(findCommand(name, false), undefined)
 })
 
+
+test('/btw sends a side note, /cancel is /stop, /clear keeps its aliases, every command has a description', async () => {
+  assert.equal(findCommand('cancel', false)?.name, 'stop')
+  assert.equal(findCommand('fresh', false)?.name, 'clear')
+  const sent: string[] = []
+  const run = (t: string) => { const p = parseCommand(t)!; return findCommand(p.name, false)!.run(p.args, { aside: (x: string) => { sent.push(x) } } as never) }
+  await run('/btw  the key is in .env '); assert.deepEqual(sent, ['the key is in .env'])
+  await assert.rejects(async () => run('/btw'), /Usage: \/btw/)
+  assert.equal(sent.length, 1)
+  for (const c of COMMANDS) assert.ok(c.description, c.name)
+  for (const gone of ['switch-backend', 'backend', 'backends', 'compact']) assert.equal(findCommand(gone, true), undefined)
+})
