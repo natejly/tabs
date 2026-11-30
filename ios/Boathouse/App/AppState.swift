@@ -51,6 +51,8 @@ final class AppState {
     /// GET /api/instance of the active backend, and the paired devices/computers, for machine names.
     var instance: InstanceInfo?
     var devices: [Device] = []
+    /// nil = not probed yet; false = the last check failed.
+    var backendOK: Bool? { healthOK }
     var serverName: String { creds?.displayName ?? "" }
     func machineName(_ id: String?) -> String { MachineNames.name(for: id, machines: [], devices: devices, instance: instance) }
     var outbox: [OutboxItem] = []
@@ -92,6 +94,13 @@ final class AppState {
     private(set) var api: BoathouseAPI?
     #if DEBUG
     func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug") }
+    /// Screenshot aid: an unreachable backend with a long hostname.
+    func debugUnreachable() {
+        let c = Credentials(url: URL(string: "https://nates-macbook-pro.tail912433.ts.net")!, token: "x")
+        let o = Credentials(url: URL(string: "http://100.99.2.50:4000")!, token: "x", alias: "sliger-ubuntu")
+        saved = SavedServers(active: c.url, servers: [c, o]); creds = c; phase = .ready; locked = false; showPairing = false
+        hostReachable = false; healthOK = false; retryAt = Date().addingTimeInterval(12); recomputeBanner()
+    }
     #endif
     private var cache: Cache
     private var outboxStore: Outbox

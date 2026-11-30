@@ -35,7 +35,7 @@ struct ServersView: View {
                     }
                     .contextMenu { Button("Rename") { newName = c.alias ?? ""; renaming = c } }
                 }
-            } header: { Text("Servers") } footer: { Text("Swipe to rename or remove. Each backend keeps its own offline copy and unsent messages.") }
+            } header: { Text("Backends") } footer: { Text("Swipe to rename or remove. Each backend keeps its own offline copy and unsent messages.") }
 
             Section {
                 if state.creds != nil { Button("Edit address") { address = state.creds?.url.absoluteString ?? ""; editError = nil; editing = true } }
@@ -44,7 +44,7 @@ struct ServersView: View {
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("Servers").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Backends").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing) { PairingView() }
         .alert("Rename backend", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(renaming?.instanceName ?? "Name", text: $newName)
