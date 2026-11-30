@@ -131,7 +131,7 @@ export function stopSpawnedServer(): void {
   spawned?.kill()
 }
 
-function readLocalToken(): string {
+export function readLocalToken(): string {
   const raw = JSON.parse(readFileSync(dataFile('server.json'), 'utf8')) as { token?: string }
   if (!raw.token) throw new Error('server.json has no token')
   return raw.token

@@ -7,7 +7,7 @@ import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { machineId } from './daemon'
-import { pairWithHome } from './pairing'
+import { joinNodes, mintJoin, pairWithHome } from './pairing'
 import * as tailscale from './tailscale'
 import { homeAnswers, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
 import { toViews } from './backends'
@@ -149,6 +149,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return tailscale.reachable(String(ip ?? ''), u.port || String(process.env.PORT ?? 4000))
   })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
+  handle('desktop:mintJoinBundle', () => mintJoin())
+  handle('desktop:joinNodes', (link) => joinNodes(String(link)))
   handle('desktop:machineId', () => machineId())
   // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.
   let notified = false
