@@ -70,9 +70,8 @@ struct SidebarView: View {
                 } else {
                     if state.agents.isEmpty { emptyState }
                     ForEach(sections) { sec in
-                        sectionHeader(sec.id, sec.title)
+                        sectionHeader(sec.id, sec.title, crew: sec.crew)
                         if !collapsed.contains(sec.id) {
-                            if let c = sec.crew { CrewRow(crew: c) }
                             ForEach(sec.bots) { BotRow(agent: $0) }
                         }
                     }
@@ -121,17 +120,44 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity).padding(.vertical, 56)
     }
 
-    private func sectionHeader(_ key: String, _ title: String) -> some View {
-        Button { toggle(key) } label: {
-            HStack(spacing: 6) {
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
-                BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
+    /// A section header. A crew's header is the crew: its name opens the crew chat, the chevron collapses, long-press has the crew menu and Move up / Move down.
+    @ViewBuilder private func sectionHeader(_ key: String, _ title: String, crew: Crew? = nil) -> some View {
+        let chevron = Button { toggle(key) } label: {
+            BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed. Expand" : ", expanded. Collapse"))
+        if let crew {
+            let ids = rail.crews.map(\.crew.id), i = ids.firstIndex(of: crew.id) ?? 0
+            HStack(spacing: 2) {
+                Button { state.open(.crew(crew.id)) } label: {
+                    HStack(spacing: 6) {
+                        Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text2).lineLimit(1)
+                        Image(systemName: "bubble.left").font(.system(size: 11)).foregroundStyle(Theme.text3)
+                        if state.unreadAgents.contains(crew.id) { Circle().fill(Theme.accent).frame(width: 7, height: 7) }
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).accessibilityLabel("Open the \(title) crew chat")
+                chevron
                 Spacer()
             }
-            .contentShape(Rectangle())
+            .padding(.top, 18).padding(.bottom, 2)
+            .crewActions(crew, moveUp: i > 0 ? { moveCrew(crew.id, by: -1) } : nil, moveDown: i < ids.count - 1 ? { moveCrew(crew.id, by: 1) } : nil)
+        } else {
+            Button { toggle(key) } label: {
+                HStack(spacing: 6) {
+                    Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+                    BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).padding(.top, 18).padding(.bottom, 4)
+            .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed" : ", expanded"))
         }
-        .buttonStyle(.plain).padding(.top, 18).padding(.bottom, 4)
-        .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed" : ", expanded"))
+    }
+
+    private func moveCrew(_ id: String, by delta: Int) {
+        let layout = state.crews.layout.movingCrew(id, by: delta, crewIds: rail.crews.map(\.crew.id))
+        Task { await state.rowAction { _ = try await $0.saveLayout(layout); return nil } }
     }
 
     /// Connection state on the avatar's dot: green connected, amber reconnecting, red unreachable or unpaired.
@@ -444,7 +470,7 @@ struct BotRow: View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
                 waitingText: waiting, badge: agent.isMain == true || state.crews.layout.pins.contains(agent.id) ? "star.fill" : nil,
                 unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true,
-                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60) }
+                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60, filled: true) }
             .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
             .botActions(agent)
     }
@@ -527,9 +553,6 @@ struct BotActions: ViewModifier {
 struct CrewRow: View {
     @Environment(AppState.self) private var state
     let crew: Crew
-    @State private var showSettings = false
-    @State private var deleting = false
-    @State private var fileCount: Int?
 
     var body: some View {
         let members = crew.memberIds.compactMap { state.agent($0) }
@@ -537,7 +560,29 @@ struct CrewRow: View {
         ChatRow(dest: .crew(crew.id), name: crew.name, time: members.compactMap(\.lastActiveAt).max() ?? crew.createdAt,
                 subtitle: p.isEmpty ? "\(members.count) \(members.count == 1 ? "Bot" : "Bots")" : RowTime.plain(p),
                 unread: state.unreadAgents.contains(crew.id), open: { state.open(.crew(crew.id)) }) { CrewAvatar(members: members, size: 60) }
+            .crewActions(crew)
+    }
+}
+
+extension View {
+    /// A crew's context menu and the sheets behind it (Details, Rename, Settings, Ungroup, Delete); `move` adds Move up / Move down.
+    func crewActions(_ crew: Crew, moveUp: (() -> Void)? = nil, moveDown: (() -> Void)? = nil) -> some View { modifier(CrewActions(crew: crew, moveUp: moveUp, moveDown: moveDown)) }
+}
+
+struct CrewActions: ViewModifier {
+    @Environment(AppState.self) private var state
+    let crew: Crew
+    var moveUp: (() -> Void)?
+    var moveDown: (() -> Void)?
+    @State private var showSettings = false
+    @State private var deleting = false
+    @State private var fileCount: Int?
+
+    func body(content: Content) -> some View {
+        content
             .contextMenu {
+                if let moveUp { Button { moveUp() } label: { Label("Move up", systemImage: "arrow.up") } }
+                if let moveDown { Button { moveDown() } label: { Label("Move down", systemImage: "arrow.down") } }
                 Button { state.path.append(.crewDetails(crew.id)) } label: {
                     Label("Details", systemImage: "info.circle")
                 }
