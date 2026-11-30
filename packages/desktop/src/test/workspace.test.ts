@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { HOME_WAIT_MS, nextDrop, relaunchArgs, startState, step, tryHome, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from '../main/workspace'
+import { HEALTHY_BEAT_MS, RETRY_STEPS_MS, SUSTAINED_OUTAGE_MS, WATCH_OK, retryDelayMs, watchStep, relaunchArgs, startState, step, tryHome, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from '../main/workspace'
 
 const run = (s: LaunchState, ...evs: LaunchEvent[]) => evs.reduce(step, s)
 
@@ -40,13 +40,30 @@ test('workspaceInfo: home run, and the fallback flag only when a home is configu
   assert.deepEqual(workspaceInfo('local', 'https://h'), { mode: 'local', fallback: true, homeUrl: 'https://h' })
 })
 
-test('drop watch: needs HOME_WAIT_MS of unbroken failures, and one OK resets the clock', () => {
-  let d = nextDrop(null, false, 1000)
-  assert.deepEqual(d, { failSince: 1000, dropped: false })
-  d = nextDrop(d.failSince, false, 1000 + HOME_WAIT_MS - 1)
-  assert.equal(d.dropped, false)
-  assert.equal(nextDrop(d.failSince, true, 1000 + HOME_WAIT_MS + 5000).failSince, null)
-  assert.equal(nextDrop(1000, false, 1000 + HOME_WAIT_MS).dropped, true)
+test('retry delays: 1,2,4,8,16,30 s, capped, jitter within +-20%', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 50].map((n) => retryDelayMs(n, () => 0.5)), [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000, 30_000])
+  for (const n of [0, 3, 9]) {
+    const base = RETRY_STEPS_MS[Math.min(n, RETRY_STEPS_MS.length - 1)]!
+    assert.equal(retryDelayMs(n, () => 0), Math.round(base * 0.8))
+    assert.equal(retryDelayMs(n, () => 0.999999), Math.round(base * 1.2))
+  }
+})
+
+test('watch: failures climb the ladder, one OK resets, sustained only after the threshold', () => {
+  let w = WATCH_OK
+  const mid = () => 0.5
+  let r = watchStep(w, false, 1000, mid)
+  assert.deepEqual([r.delayMs, r.sustained, r.watch.failSince], [1000, false, 1000])
+  r = watchStep(r.watch, false, 3000, mid)
+  assert.equal(r.delayMs, 2000)
+  r = watchStep(r.watch, false, 1000 + SUSTAINED_OUTAGE_MS - 1, mid)
+  assert.equal(r.sustained, false)
+  r = watchStep(r.watch, false, 1000 + SUSTAINED_OUTAGE_MS, mid)
+  assert.equal(r.sustained, true)
+  w = r.watch
+  r = watchStep(w, true, 5e6, mid)
+  assert.deepEqual([r.watch, r.delayMs, r.sustained], [WATCH_OK, HEALTHY_BEAT_MS, false])
+  assert.equal(watchStep(r.watch, false, 6e6, mid).delayMs, 1000) // restarted from the first step
 })
 
 test('Try home again: relaunches only when home answers (no relaunch loop while it is down)', async () => {
