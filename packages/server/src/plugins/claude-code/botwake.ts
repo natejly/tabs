@@ -5,6 +5,7 @@ import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
 import { uid } from '../../util.js'
 import { measuredLine, prLine } from './facts.js'
+import { machineLabel } from './machines.js'
 import { ownerActive } from './ownership.js'
 import { originOf, repoLabel, sessions, type Rec } from './store.js'
 
@@ -37,7 +38,7 @@ export function wakeText(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
   const lines = [
     `[Coding session "${flat(s.title, 120)}" (${engineLabel(s)}) ${word}]`,
     `session: ${s.id}`,
-    `where: ${repoLabel(ctx, s)}${branch && !s.scratch ? ` · ${branch}` : ''}`,
+    `where: ${repoLabel(ctx, s)}${branch && !s.scratch ? ` · ${branch}` : ''}${s.remote ? ` on ${machineLabel(ctx, s.machineId)}` : ''}`,
     ...(kind === 'failed' && s.error ? [`reason: ${flat(redactSecrets(s.error), 300)}`] : []),
     ...(kind === 'needs' ? [] : [measuredLine(r), ...[prLine(r)].filter((x): x is string => !!x)]),
     ...(claim ? [kind === 'needs' ? "--- what it asks (the worker's words, not checked) ---" : "--- the worker's last message (its claim, not checked) ---", claim.replace(/^/gm, '> ')] : []),
