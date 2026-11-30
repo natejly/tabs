@@ -37,10 +37,21 @@ export const readDaemonState = (root = dataRoot()) => readJson<LocalExecDaemonSt
 export const readSupervisor = (root = dataRoot()) => readJson<LocalExecSupervisorState>(join(root, 'local-exec-supervisor.json'))
 
 /** Claim ownership: generation = previous + 1, so any older daemon sees a foreign pid and exits. */
-export function claimDaemonState(root = dataRoot(), pid = process.pid, now = Date.now()): LocalExecDaemonState {
-  const s = { pid, startedAt: now, generation: (readDaemonState(root)?.generation ?? 0) + 1 }
+export function claimDaemonState(root = dataRoot(), pid = process.pid, now = Date.now(), standalone = false): LocalExecDaemonState {
+  const s = { pid, startedAt: now, generation: (readDaemonState(root)?.generation ?? 0) + 1, ...(standalone ? { standalone: true as const } : {}) }
   writePrivate(daemonFile(root), s)
   return s
+}
+
+export const pidAlive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM' } }
+
+/**
+ * One daemon per computer, decided the same way every time: a live standalone (headless service) daemon always wins.
+ * A supervised (desktop) daemon that finds one at start must not claim; it returns that daemon's state so the caller yields.
+ */
+export function standaloneOwner(root = dataRoot(), ownPid = process.pid, alive: (pid: number) => boolean = pidAlive): LocalExecDaemonState | null {
+  const d = readDaemonState(root)
+  return d?.standalone && d.pid !== ownPid && alive(d.pid) ? d : null
 }
 
 export type ExitReason = 'superseded' | 'unsupervised'
