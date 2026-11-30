@@ -53,7 +53,7 @@ export class FakeQuery {
 }
 
 /** What the fake Claude Code says it offers (discovery answers). */
-export const CAPS = { models: [{ value: 'default', displayName: 'Default', description: 'Recommended' }, { value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['low', 'high', 'max'] }], commands: [{ name: 'compact', description: 'Compact the conversation', argumentHint: '' }, { name: 'context', description: 'Show context usage', argumentHint: '' }], agents: [{ name: 'reviewer', description: 'Reviews diffs' }], mcp: [{ name: 'github', status: 'connected', scope: 'user' }] }
+export const CAPS = { models: [{ value: 'default', displayName: 'Default', description: 'Recommended' }, { value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['low', 'high', 'max'] }], commands: [{ name: 'compact', description: 'Compact the conversation', argumentHint: '' }, { name: 'context', description: 'Show context usage', argumentHint: '' }, { name: 'init', description: 'Initialize a CLAUDE.md file', argumentHint: '' }, { name: 'code-review', description: 'Review the changes', argumentHint: '[focus]' }, { name: 'simplify', description: 'Simplify the code (skill)', argumentHint: '' }], agents: [{ name: 'reviewer', description: 'Reviews diffs' }], mcp: [{ name: 'github', status: 'connected', scope: 'user' }] }
 
 /** Swap the runner's SDK seam. Each query() takes the next script; `fakes` records what was created. */
 export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: { id: string; what: string }[]; restore(): void } {
