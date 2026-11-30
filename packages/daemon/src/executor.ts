@@ -114,7 +114,7 @@ export function createExecutor(o: ExecutorOpts) {
       return
     }
     if (f.type === 'spawn') {
-      if (f.pty) return refuse(id, 'This computer cannot give a process a terminal yet')
+      if (f.pty && !(Number.isInteger(f.pty.cols) && Number.isInteger(f.pty.rows) && f.pty.cols >= 2 && f.pty.cols <= 500 && f.pty.rows >= 2 && f.pty.rows <= 200)) return refuse(id, 'Bad terminal size')
       if (!Array.isArray(f.args) || !isAbsolute(f.cwd)) return refuse(id, 'Bad spawn request')
       const cwd = await realpath(f.cwd).catch(() => '')
       if (!cwd || !(await stat(cwd).then((s) => s.isDirectory(), () => false))) return refuse(id, `Folder not found on this computer: ${f.cwd}`)

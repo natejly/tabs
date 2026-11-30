@@ -10,6 +10,7 @@ import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
+import { isServerMachine, machineLabel } from './machines.js'
 import { repoOf, sessions } from './store.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
@@ -21,7 +22,7 @@ const Start = z.object({ script: z.string().max(80).optional(), command: z.strin
 const Save = z.object({ path: z.string().min(1).max(1024), text: z.string().max(MAX_PREVIEW), version: z.string().length(64) })
 const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
 
-const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
+const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
 
 /**
  * The Terminal and Files views of the coding tab. EVERY route here is owner-only (denyNonOwner: a paired phone gets 403), including the websocket.
@@ -30,13 +31,18 @@ const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, s
 export function viewRoutes(app: Hono, ctx: Ctx): void {
   const exists = (id: string) => !!sessions(ctx).get(id)
   /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
-  const wt = (id: string) => {
+  const wt = (id: string, remoteOk = false) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
+    if (onOtherComputer(s)) { // that folder is on another computer: only the terminal (over its daemon) reaches it, never this server's files
+      if (!remoteOk) throw new HttpError(409, `This session runs on ${machineLabel(ctx, s.machineId)}; its files are there, not on this server.`)
+      return s
+    }
     const bad = safeDir(s.cwd)
     if (bad) throw new HttpError(409, `The working folder is not available: ${bad}`)
     return s
   }
+  const onOtherComputer = (s: { remote?: boolean; machineId?: string }) => !!s.remote && !isServerMachine(ctx, s.machineId)
   const confine = (cwd: string) => ({ root: cwd, dataRoot: ctx.cfg.dataRoot })
   const refuse = <T>(fn: () => T): T => {
     try { return fn() } catch (e) {
@@ -80,7 +86,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
-    const s = wt(c.req.param('id'))
+    const s = wt(c.req.param('id'), true)
     if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
     if (p.data.script !== undefined) {
@@ -90,7 +96,8 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
       if (p.data.command !== hit.command) throw new HttpError(409, 'The script changed since you looked at it. Review it again.')
       script = { pm: found.pm, name: p.data.script, pmPath: refuse(() => resolvePm(found.pm, s.cwd)) }
     }
-    const sh = refuse(() => shellStart(ctx, { sessionId: s.id, cwd: s.cwd, script, cols: p.data.cols, rows: p.data.rows, exists }))
+    const remote = onOtherComputer(s) ? { machineId: s.machineId!, label: machineLabel(ctx, s.machineId), bridge: ctx.bridge } : undefined
+    const sh = refuse(() => shellStart(ctx, { sessionId: s.id, cwd: s.cwd, remote, script, cols: p.data.cols, rows: p.data.rows, exists }))
     return c.json(pubShell(sh), 201)
   })
   const one = (c: { req: { param(k: string): string } }) => {
@@ -134,7 +141,7 @@ export function shellUpgrades(ctx: Ctx) {
         let timer: ReturnType<typeof setTimeout> | undefined
         const flush = () => { timer = undefined; if (pending) send({ t: 'out', d: pending }); pending = '' }
         const snap = shellSnapshot(sh)
-        send({ t: 'hello', pty: true })
+        send({ t: 'hello', pty: true, ...(sh.machine ? { machine: sh.machine.label, cwd: sh.cwd } : {}) })
         if (snap.text) send({ t: 'out', d: snap.text })
         const sub = (chunk: string) => { if (chunk) { pending += chunk; timer ??= setTimeout(flush, 16) } }
         sh.subs.add(sub)
