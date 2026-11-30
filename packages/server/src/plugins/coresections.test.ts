@@ -14,7 +14,7 @@ const mk = () => {
   const m = makeCtx(new FakeClaude([]))
   return { ...m, app: createApp(m.ctx, 'tok') }
 }
-const SWITCHABLE = { computer: 'Computers', mac: 'Computers', code: 'Code', python: 'Code', selfimprove: 'Self-improvement' }
+const SWITCHABLE = { computer: 'Computers', mac: 'Computers', python: 'Code', selfimprove: 'Self-improvement' }
 
 test('sections: genui is always on in Generative UI, decks are not a plugin, the rest keep a switch in their section', () => {
   const { ctx, cleanup } = mk()
@@ -24,6 +24,7 @@ test('sections: genui is always on in Generative UI, decks are not a plugin, the
     assert.equal(ctx.plugins.get('deck'), undefined)
     for (const n of ['deck_build', 'deck_render', 'deck_check', 'deck_view', 'ui_render']) assert.ok(g.tools.some((t) => t.name === n), n)
     for (const [id, sec] of Object.entries(SWITCHABLE)) { const m = ctx.plugins.get(id)!; assert.deepEqual([m.coreSection, !!m.partOfCore], [sec, false], id) }
+    assert.deepEqual([ctx.plugins.get('code')!.coreSection, ctx.plugins.get('code')!.partOfCore], ['Code', true]) // always on
     // current defaults unchanged: new Bots get mac, code, python, selfimprove, not the Bot's computer
     const d = ctx.plugins.defaultIds()
     for (const id of ['mac', 'code', 'python', 'selfimprove']) assert.ok(d.includes(id), id)
@@ -69,6 +70,7 @@ test('Apps: Core lists its sections in order; always-on ones have no switch, the
     const by = (id: string) => inc.find((i) => i.id === id)!
     assert.deepEqual([by('genui').section, by('genui').optional], ['Generative UI', undefined])
     for (const [id, sec] of Object.entries(SWITCHABLE)) assert.deepEqual([by(id).section, by(id).optional], [sec, true], id)
+    assert.deepEqual([by('code').section, by('code').optional], ['Code', undefined]) // no switch
     assert.ok(by('mac').usedBy!.includes(bot.id))
     assert.equal(by('mac').defaultOn, true)
     assert.equal(by('computer').defaultOn, false)

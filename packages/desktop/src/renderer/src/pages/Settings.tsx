@@ -235,10 +235,10 @@ function PhoneAlertsSwitch({ save }: { save: Save }) {
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
 const ZONES: string[] = [...new Set([...((Intl as unknown as { supportedValuesOf?(k: string): string[] }).supportedValuesOf?.('timeZone') ?? []), 'UTC', LOCAL_ZONE])].sort()
 
-const AUTO_ZONE = 'Auto (this Mac)'
 
 function TimezoneSection({ save }: { save: Save }) {
-  const { settings } = useApp()
+  const { settings, instance } = useApp()
+  const AUTO_ZONE = `Auto (${instance?.name ?? 'the server'})` // follows the server's own zone
   return (
     <SettingRow setting="general.timezone" label="Timezone">
       {(id) => (

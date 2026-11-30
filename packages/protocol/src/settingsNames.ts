@@ -30,6 +30,7 @@ export const SETTINGS_WHERE = {
   meetings: ['connections', 'Meetings'],
   skills: ['connections', 'Skills'],
   phoneAlerts: ['connections', 'Phone alerts'],
+  devices: ['connections', 'Paired devices'],
   browser: ['general', 'Tabs browser'],
   advanced: ['advanced'],
   webhooks: ['advanced', 'Let other apps start routines'],

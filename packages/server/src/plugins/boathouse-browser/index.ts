@@ -30,7 +30,7 @@ const boathouseBrowser: PluginManifest = {
   guide: "boathouse_browser browses in your own tabs inside the app, with your own cookies: nothing is signed in until the owner shares a site with you (Hand to <Bot>). When you need to be signed in somewhere, call request_login (site, why) to ask to use the owner's login. On a sign-in wall call handoff (reason login; the owner may share their own login with one click); do not type credentials.",
   untrusted: [NAME],
   status: ready,
-  provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (this Mac's Chrome, own profile)", impl: B.hostBrowser, status: ready }],
+  provides: [{ slot: 'browser', id: 'host', label: "Tabs browser (Chrome on the server computer, own profile)", impl: B.hostBrowser, status: ready }],
   settings: { fields: [
     { key: 'window', kind: 'select', label: 'Browser window', desc: 'Visible lets you watch and take over. Hidden runs in the background and cannot hand over.', options: [{ value: 'visible', label: 'Visible' }, { value: 'hidden', label: 'Hidden' }], default: 'visible' },
     { key: 'backend', kind: 'select', label: 'Where it runs', desc: "Automatic opens the Bot's pages as tabs in this app while it is open, and uses a hidden Chromium otherwise.", options: [{ value: 'auto', label: 'Automatic' }, { value: 'headless', label: 'Hidden Chromium only' }], default: 'auto' },

@@ -4,14 +4,14 @@ import { Hono, type Context } from 'hono'
 import { cors } from 'hono/cors'
 import { streamSSE } from 'hono/streaming'
 import { z } from 'zod'
-import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
+import { AMBITION_LEVELS, AUTONOMY_LEVELS, AVATAR_ACCENTS, AVATAR_ACCESSORIES, AVATAR_BACKGROUNDS, AVATAR_BADGES, AVATAR_EXPRESSIONS, AVATAR_EYEWEAR, AVATAR_GLYPHS, AVATAR_HATS, AVATAR_OUTFITS, AVATAR_PROPS, AVATAR_SHAPES, BADGE_CHOICES, cleanAvatar, BLADE_PATTERNS, CODE_ENGINES, CODE_RUNS_ON, RUN_ON, MODES, REACTION_EMOJI, ROLE_MAX, SSE_HEARTBEAT_MS, SSE_PING, SSE_RESYNC, SURFACES } from '@boathouse/protocol'
 import type { Agent, ViewingRef, AmbitionLevel, Entry, Mode, Surface } from '@boathouse/protocol'
 import { appRoutes } from './apps.js'
 import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerOnly, recheckToken, trackSession, type Principal } from './auth.js'
+import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -34,7 +34,7 @@ const HALTED_MESSAGE = 'Tabs is stopped. Resume in Settings.'
 const modes = z.record(z.enum(SURFACES as [Surface, ...Surface[]]), z.enum(MODES as [Mode, ...Mode[]]))
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
 /** E22: fields a paired device reads but never writes (autonomy, grants, skills, which engine/computer/plugins a Bot runs with). */
-const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'plugins', 'codeRunsOn', 'codingEngine']
+const AGENT_OWNER_FIELDS = ['skills', 'skipPermissions', 'autoMode', 'allowTools', 'approvalModes', 'autonomy', 'autonomyOverride', 'agentBox', 'runOn', 'plugins', 'codeRunsOn', 'codingEngine']
 /** proactivity.heartbeat.decisionsGate is owner-only, compared to the stored value because iOS sends the whole `proactivity`. */
 const gateOf = (p: unknown): unknown => ((p as { heartbeat?: { decisionsGate?: unknown } } | undefined)?.heartbeat)?.decisionsGate
 const touchesOwnerFields = (raw: unknown, cur?: Agent) => !!raw && typeof raw === 'object' && (AGENT_OWNER_FIELDS.some((k) => k in raw) || (gateOf((raw as Record<string, unknown>).proactivity) !== undefined && !!gateOf((raw as Record<string, unknown>).proactivity) !== !!gateOf(cur?.proactivity)))
@@ -61,6 +61,7 @@ const agentPatch = z.object({
   instructions: z.string().max(20_000),
   model: z.string().max(200),
   agentBox: z.string().max(200).nullable(),
+  runOn: z.enum(RUN_ON).nullable(),
   approvalModes: modes,
   plugins: z.array(z.string().min(1).max(200)).max(200),
   skills: z.array(z.string().min(1).max(64)).max(200),
@@ -279,6 +280,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { viewing: rawViewing, ...rest } = sendPrompt.parse(await c.req.json())
     const body = { ...rest, ...(rawViewing ? { viewing: viewingOf(ctx, rawViewing) } : {}) }
     if (ctx.settings.get().halted) throw new HttpError(409, HALTED_MESSAGE) // H7
+    // Which computer the owner is typing on: a paired device's own id, or (owner token used directly on this machine) the server's own computer. A phone has no computer, so none.
+    const p = pc(c).get('principal')
+    const clientId = p.kind === 'device' ? p.deviceId : p.via ?? (ownerDirect(c) ? ctx.bridge.machines.list().find((m) => m.home)?.machineId : undefined)
+    ctx.bridge.noteClient(body.agentId, clientId)
     return c.json(await ctx.loop.sendPrompt(body))
   })
   // H7 kill switch. Order matters: halt first so nothing new starts while we tear down.
@@ -409,7 +414,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
       const j = JSON.stringify
       const r = raw as Record<string, unknown> & { assistant?: Record<string, unknown> }
       const b = before as Record<string, unknown> & { assistant?: Record<string, unknown> }
-      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
+      const top = ['customProviders', 'trustedDomains', 'toolPolicy', 'approvalModes', 'autonomy', 'autonomyOverride', 'halted', 'autoReview', 'disabledPlugins', 'allowUnsignedPlugins', 'pluginCatalog', 'allowWebhooks', 'agentBox', 'runOn', 'instanceName', 'modelOverrides', 'reviewerModel', 'fallbackModel'].some((k) => r[k] !== undefined && j(r[k]) !== j(b[k]))
       const rl = r.loop as Record<string, unknown> | undefined, bl = (b.loop ?? {}) as Record<string, unknown>
       const loop = !!rl && typeof rl === 'object' && ['profile', 'globalInstructions', 'maxRounds', 'subagentMaxConcurrent', 'subagentMaxRounds'].some((k) => rl[k] !== undefined && j(rl[k]) !== j(bl[k])) // prompt and round/subagent budgets
       if (top || loop || loosensSpend(r, b, ctx.plugins.list()) || (r.assistant && ['danger', 'decide'].some((k) => r.assistant![k] !== undefined && j(r.assistant![k]) !== j(b.assistant?.[k])))) return c.json({ error: 'Only the home device can do that' }, 403)

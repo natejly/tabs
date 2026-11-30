@@ -125,15 +125,17 @@ test('owner-removed mac/computer/code stay off after migrations; new Bots have t
     for (const m of ctx.plugins.list()) await m.migrate?.(ctx) // the first boot sets the one-time flags (code re-adds itself to Bots until then)
     ctx.plugins.extraDefaults = [] // production defaults, not the suite's
     const a = ctx.agents.create({ name: 'N', instructions: 'x' })
-    for (const id of ['mac', 'code']) assert.ok(a.plugins!.includes(id), id); assert.ok(!a.plugins!.includes('computer')) // Bot computers are off by default
+    assert.ok(a.plugins!.includes('mac')); assert.ok(ctx.plugins.idsFor(a).includes('code')); assert.ok(!a.plugins!.includes('computer')) // Bot computers are off by default
     ctx.agents.update(a.id, { plugins: a.plugins!.filter((i) => !['mac', 'computer', 'code'].includes(i)) })
     migrateFold(ctx)
     ctx.plugins.syncInstalled()
     for (const m of ctx.plugins.list()) await m.migrate?.(ctx)
     const ids = ctx.plugins.idsFor(ctx.agents.get(a.id)!)
-    for (const id of ['mac', 'computer', 'code']) assert.ok(!ids.includes(id), id)
+    for (const id of ['mac', 'computer']) assert.ok(!ids.includes(id), id)
+    assert.ok(ids.includes('code')) // part of Core: an old stored removal changes nothing
     const rows = (await (await call(app, 'GET', '/api/apps')).json()) as AppRow[]
-    for (const id of ['mac', 'code']) assert.equal(rows.find((r) => r.id === id)!.defaultOn, true, id)
+    assert.equal(rows.find((r) => r.id === 'mac')!.defaultOn, true)
+    assert.deepEqual([rows.find((r) => r.id === 'code')!.alwaysOn, rows.find((r) => r.id === 'code')!.defaultOn], [true, undefined])
     assert.equal(rows.find((r) => r.id === 'computer')!.defaultOn, false)
     const core = rows.find((r) => r.id === 'core')!
     assert.deepEqual(core.includes!.map((i) => i.id).sort(), [...FOLDED, 'genui', 'computer', 'mac', 'code', 'python', 'selfimprove'].sort())

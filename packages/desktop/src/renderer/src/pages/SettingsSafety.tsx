@@ -54,7 +54,7 @@ function LocalExecution() {
   }
   return (
     <>
-      <SettingRow setting="health.local-exec" label="Commands on this Mac" desc="Whether a Bot may run commands on this Mac.">
+      <SettingRow setting="health.local-exec" label="Commands on this computer" desc="Whether a Bot may run commands on the computer you are using. Each paired computer, including the server, has its own choice under Settings > Connections > Paired devices.">
         {(id) => (
           <>
             <select
@@ -74,7 +74,7 @@ function LocalExecution() {
       </SettingRow>
       {(pendingAlways || local === 'always') && (
         <div className="danger-panel" role="alert">
-          <strong>Bots can run commands on this Mac without asking.</strong>
+          <strong>Bots can run commands on this computer without asking.</strong>
           {pendingAlways && (
             <>
               <Checkbox checked={confirmed} onChange={(v) => setConfirmed(v)} label="I understand" />
