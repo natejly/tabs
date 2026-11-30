@@ -98,7 +98,7 @@ struct ChatView: View {
                             BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
                                 .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
                         }
-                        .padding(.trailing, 16).padding(.bottom, 8).transition(.opacity)
+                        .padding(.trailing, 16).padding(.bottom, 16).transition(.opacity)
                         .accessibilityLabel("Scroll to latest")
                     }
                 }
