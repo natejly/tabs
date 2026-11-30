@@ -20,7 +20,7 @@ const Trail = ({ open }: { open: boolean }) => <span className={`chev${open ? ' 
 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
 export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: string }) {
-  const [open, setOpen] = useState(true) // the command list is the point: open by default
+  const [open, setOpen] = useState(false) // closed until the owner opens it, running or not (the summary line carries the spinner); their toggle holds for the session
   const bodyId = useId() // before the early return: the entry list grows, hook order must not change
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [{ id: e.entryId, body: e.body }] : []))
   if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
