@@ -1740,7 +1740,8 @@ export const SEARCH_ENGINES = [
 export type SearchEngineId = (typeof SEARCH_ENGINES)[number]['id']
 export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask' }
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
-export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
+/** `standalone`: a headless daemon (no desktop app supervising it) that reads daemon-servers.json. The desktop never runs a second daemon beside a live one. */
+export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number; standalone?: boolean }
 export interface LocalExecSupervisorState { pid: number; at: number }
 /** One server a daemon serves, with the credential minted for it (never the device token behind it). */
 export interface DaemonServer { url: string; credential: string }

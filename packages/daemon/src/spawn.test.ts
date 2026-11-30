@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, realpathSync } from 'node:fs'
+import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { ptyModule, type PtyLike } from './pty.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 
 const home = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-home-')))
@@ -75,8 +76,8 @@ test('spawn: refusals (unknown command, missing cwd, pty, denied cwd, bad cwd)',
   assert.match(refusal(r.frames, 'u')!, /not installed/)
   await r.ex.handle(r.spawnF('m', [], { cwd: join(cwd, 'missing') }))
   assert.match(refusal(r.frames, 'm')!, /Folder not found/)
-  await r.ex.handle(r.spawnF('p', [], { pty: { cols: 80, rows: 24 } }))
-  assert.match(refusal(r.frames, 'p')!, /terminal/)
+  await r.ex.handle(r.spawnF('p', [], { pty: { cols: 1, rows: 24 } }))
+  assert.match(refusal(r.frames, 'p')!, /terminal size/)
   await r.ex.handle(r.spawnF('r', [], { cwd: 'relative' }))
   assert.match(refusal(r.frames, 'r')!, /Bad spawn/)
   const denied = join(home, '.ssh'); (await import('node:fs')).mkdirSync(denied, { recursive: true })
@@ -114,4 +115,89 @@ test('spawn: output backpressure pauses past the window and resumes on ack', asy
   await p
   assert.ok(r.out('w').endsWith('END'))
   assert.equal(r.out('w').length, total + 3)
+})
+
+/** node-pty stand-in: records what the daemon does to it. */
+function fakePty() {
+  const log: string[] = []
+  let data: (d: string) => void = () => {}
+  let exit: (e: { exitCode: number; signal?: number }) => void = () => {}
+  const p: PtyLike = {
+    pid: 4242, onData: (cb) => { data = cb }, onExit: (cb) => { exit = cb },
+    write: (d) => { log.push(`w:${d}`); data(`echo:${d}`) }, resize: (c, r) => { log.push(`r:${c}x${r}`) }, kill: (sg) => { log.push(`k:${sg}`); exit({ exitCode: 0, signal: 15 }) }, pause: () => {}, resume: () => {},
+  }
+  let opts: Record<string, unknown> = {}
+  ptyModule.set({ spawn: (cmd, args, o) => { log.push(`spawn:${cmd} ${args.join(' ')}`); opts = o; return p } })
+  return { log, emit: (d: string) => data(d), exit: (code: number) => exit({ exitCode: code }), opts: () => opts }
+}
+
+test('pty spawn: output, input, resize, exit through a fake node-pty', async () => {
+  const f = fakePty()
+  try {
+    const r = rig()
+    const p = r.ex.handle(r.spawnF('t1', ['-l'], { command: process.execPath, pty: { cols: 100, rows: 30 }, env: { PATH: process.env.PATH ?? '' } }))
+    await r.until(() => r.frames.some((x) => x.type === 'control' && x.event === 'started'))
+    assert.match(f.log[0]!, /^spawn:.*node -l$/)
+    assert.deepEqual([f.opts().cols, f.opts().rows, f.opts().cwd], [100, 30, cwd])
+    assert.equal((f.opts().env as Record<string, string>).TERM, 'xterm-256color')
+    f.emit('hello \x1b[1mworld\x1b[0m\r\n')
+    await r.ctl('t1', { op: 'stdin', data: 'ls\r' })
+    await r.ctl('t1', { op: 'resize', cols: 120, rows: 40 })
+    await r.ctl('t1', { op: 'resize', cols: 1, rows: 9999 }) // ignored
+    await r.until(() => r.out('t1').includes('echo:ls\r'))
+    assert.ok(r.out('t1').startsWith('hello \x1b[1mworld\x1b[0m\r\n'))
+    assert.deepEqual(f.log.slice(1), ['w:ls\r', 'r:120x40'])
+    assert.equal(r.frames.filter((x) => x.type === 'control' && x.event === 'drain').length, 1)
+    f.exit(7)
+    await p
+    assert.equal(r.exit('t1')?.exitCode, 7)
+    assert.equal(r.ex.inflight, 0)
+  } finally { ptyModule.set(undefined) }
+})
+
+test('pty spawn: kill reaches the pty', async () => {
+  const f = fakePty()
+  try {
+    const r = rig()
+    const p = r.ex.handle(r.spawnF('t2', [], { pty: { cols: 80, rows: 24 } }))
+    await r.until(() => r.frames.some((x) => x.type === 'control' && x.event === 'started'))
+    await r.ctl('t2', { op: 'kill' })
+    await p
+    assert.ok(f.log.some((l) => l.startsWith('k:')))
+  } finally { ptyModule.set(undefined) }
+})
+
+test('pty spawn without node-pty falls back to script(1), a real pty (echo, no escapes lost)', { skip: process.platform !== 'linux' || !existsSync('/usr/bin/script') }, async () => {
+  ptyModule.set(null)
+  try {
+    const r = rig()
+    const p = r.ex.handle(r.spawnF('t3', ['-c', 'tty; read x; echo got:$x'], { command: '/bin/sh', pty: { cols: 90, rows: 20 } }))
+    await r.until(() => r.frames.some((x) => x.type === 'control' && x.event === 'started'))
+    await r.until(() => r.out('t3').includes('script(1)'))
+    await r.until(() => /\/dev\/(tty|pts)/.test(r.out('t3'))) // stdin is a terminal now
+    await r.ctl('t3', { op: 'stdin', data: 'abc\r' })
+    await p
+    assert.match(r.out('t3'), /got:abc/)
+    assert.equal(r.exit('t3')?.exitCode, 0)
+  } finally { ptyModule.set(undefined) }
+})
+
+test('login shell name resolves on the daemon, never a path from the server', async () => {
+  const { resolveCommand } = await import('./spawn.js')
+  assert.match((await resolveCommand('$SHELL'))!, /^\/.*sh$/)
+})
+
+test('no pty possible: line mode with a visible note, \\r becomes a newline and is echoed', async () => {
+  ptyModule.set(null); ptyModule.script = false
+  try {
+    const r = rig()
+    const p = r.ex.handle(r.spawnF('t4', ['-e', 'process.stdin.on("data",d=>console.log("got:"+String(d).trim()));process.stdin.on("end",()=>process.exit(0))'], { pty: { cols: 80, rows: 24 } }))
+    await r.until(() => r.frames.some((x) => x.type === 'control' && x.event === 'started'))
+    await r.ctl('t4', { op: 'stdin', data: 'hi\r' })
+    await r.until(() => r.out('t4').includes('got:hi\r\n'))
+    assert.match(r.out('t4'), /line mode/)
+    assert.ok(r.out('t4').includes('hi\r\n')) // echoed
+    await r.ctl('t4', { op: 'eof' })
+    await p
+  } finally { ptyModule.set(undefined); ptyModule.script = true }
 })
