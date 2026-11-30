@@ -251,11 +251,11 @@ struct ChatView: View {
 
     private var topBar: some View {
         // Phone Bot chat (mockup): back, 32 pt Crewmate, name over its status word, options; a hairline under it.
-        let mockup = !state.split && !isCrew
+        let mockup = !state.split
         return HStack(spacing: mockup ? 4 : 8) {
             if mockup {
                 Button { dismiss() } label: { BHIcon(name: "chevron", size: 22).rotationEffect(.degrees(180)).foregroundStyle(Theme.text).frame(width: 44, height: 44) }.accessibilityLabel("Back")
-                botHeader
+                header
                 Spacer(minLength: 8)
             } else if state.split {
                 header // top-left like the Mac app; the sidebar is the way back
@@ -286,8 +286,8 @@ struct ChatView: View {
             } label: { mockup ? AnyView(BHIcon(name: "moreH", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)) : AnyView(circle("moreH")) }.accessibilityLabel("More")
         }
         .padding(.horizontal, mockup ? 8 : 16).padding(.vertical, mockup ? 6 : 8)
-        .background(mockup ? Theme.page : Color.clear)
-        .overlay(alignment: .bottom) { if mockup { Rectangle().fill(Theme.border).frame(height: 1) } }
+        .background(Theme.page)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 1) }
     }
 
     @ViewBuilder private var header: some View {
@@ -295,37 +295,29 @@ struct ChatView: View {
     }
 
     /// Crew chats: only the member bots, compact avatar + name, centered between back and ⋯.
+    /// Crew title: an overlapping avatar stack (up to 4, then "+N"), the crew's name over "N Bots". Tapping lists the members to open. It is one compact row inside the header, so it never covers the transcript.
     private var crewHeader: some View {
-        HStack(spacing: 8) {
-            ForEach(crewMembers.prefix(4)) { a in
-                HStack(spacing: 4) {
-                    BotCrewmate(agent: a, size: 22)
-                    Text(a.name).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
+        let shown = Array(crewMembers.prefix(4)), more = crewMembers.count - shown.count
+        let sub = "\(crewMembers.count) \(crewMembers.count == 1 ? "Bot" : "Bots")" + (state.crewFloors[id]?.running == true ? " · working" : "")
+        return Menu {
+            ForEach(crewMembers) { a in Button { state.open(.chat(a.id)) } label: { Label(a.name, systemImage: "person") } }
+        } label: {
+            HStack(spacing: 10) {
+                HStack(spacing: -8) {
+                    ForEach(shown) { a in BotCrewmate(agent: a, size: 26, still: true).padding(1).background(Theme.page, in: Circle()) }
+                    if more > 0 { Text("+\(more)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.text2).frame(width: 28, height: 28).background(Theme.surface2, in: Circle()).overlay(Circle().strokeBorder(Theme.page, lineWidth: 1)) }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { state.open(.chat(a.id)) }
-                .contextMenu {
-                    Button { state.open(.chat(a.id)) } label: {
-                        Label("Open \(a.name)", systemImage: "person")
-                    }
-                    Button(role: .destructive) {
-                        Task {
-                            await state.rowAction {
-                                _ = try await $0.updateCrew(id, CrewPatch(memberIds: state.crew(id)?.memberIds.filter { $0 != a.id } ?? []))
-                                return nil
-                            }
-                        }
-                    } label: {
-                        Label("Remove from crew", systemImage: "person.badge.minus")
-                    }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(state.crew(id)?.name ?? "Crew").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+                    Text(sub).font(.system(size: 12)).foregroundStyle(Theme.text3).lineLimit(1)
                 }
             }
-            if crewMembers.count > 4 { Text("+\(crewMembers.count - 4)").font(.system(size: 13)).foregroundStyle(Theme.text3) }
+            .frame(minHeight: 44)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(crewMembers.map(\.name).joined(separator: ", "))
+        .accessibilityLabel("\(state.crew(id)?.name ?? "Crew"), " + crewMembers.map(\.name).joined(separator: ", "))
+        .accessibilityHint("Lists the crew's members")
         .accessibilityIdentifier("crewMemberStack")
-        .frame(height: 44).frame(maxWidth: 260)
     }
 
     private var botHeader: some View {
