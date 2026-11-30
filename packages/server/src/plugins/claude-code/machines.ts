@@ -35,6 +35,9 @@ export function machineLabel(ctx: Ctx, id: string | undefined | null): string {
   return (machines.find((m) => m.id === id) ?? (isServerMachine(ctx, id) ? machines.find((m) => m.server) : undefined))?.label ?? 'an unpaired computer'
 }
 
+/** For `pub`: a stored record's computer as id and current name (an old record, with none, is the server's own). */
+export const machineView = (ctx: Ctx) => (id?: string): { id: string; label: string } => ({ id: id || serverMachineId(ctx), label: machineLabel(ctx, id) })
+
 export const setLastMachine = (ctx: Ctx, id: string): void => kvSet(ctx.db, LAST, id)
 
 /** The computer a start means: `requested`, else the last one used, else the server's own. A named computer that cannot run it refuses in plain words. */

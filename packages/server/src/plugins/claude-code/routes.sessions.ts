@@ -19,7 +19,7 @@ import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
-import { isServerMachine, resolveMachine } from './machines.js'
+import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
@@ -137,13 +137,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return s
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
-  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map((s) => pub(s, ctx))))
+  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map((s) => pub(s, machineView(ctx)))))
   app.get('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
     const queued = owner ? queuedCount(ctx, s.id) : undefined // held by the server (queued behind the turn, or while it starts); not stored, not in the list
     const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
-    return c.json({ ...pub(s, ctx), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
+    return c.json({ ...pub(s, machineView(ctx)), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
   })
   app.patch('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -225,17 +225,17 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm, undefined, { from: 'owner' })
-    return r ? c.json(r) : c.json(pub(get(c.req.param('id')), ctx))
+    return r ? c.json(r) : c.json(pub(get(c.req.param('id')), machineView(ctx)))
   })
   app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    return c.json(pub(await refresh(ctx, c.req.param('id')), ctx))
+    return c.json(pub(await refresh(ctx, c.req.param('id')), machineView(ctx)))
   })
   app.post('/api/claude-code/sessions/:id/discard', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    return c.json(pub(await discard(ctx, c.req.param('id')), ctx))
+    return c.json(pub(await discard(ctx, c.req.param('id')), machineView(ctx)))
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {

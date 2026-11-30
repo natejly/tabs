@@ -78,7 +78,7 @@ function holdResume(ctx: Ctx, agent: Agent, info: { source: string }): boolean {
 
 const recovery: PluginManifest = {
   id: 'recovery',
-  capabilities: ['gate'],
+  capabilities: ['gate', 'host_shell'], // host_shell: it resumes coding sessions, and one on a paired computer starts through ctx.bridge
   halt: () => 0, // start() syncs the resume journal; auto-resume checks settings.halted, so Stop all is already respected
   name: 'Crash recovery',
   icon: 'refresh',
