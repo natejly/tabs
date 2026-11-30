@@ -32,7 +32,8 @@ struct BoathouseApp: App {
                     state.launch()
                     #if DEBUG
                     let args = ProcessInfo.processInfo.arguments
-                    if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
+                    if args.contains("-uiPreviewHomeSample") { state.seedHomeSample() }
+                    else if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
                     // Pairing diagnostics: `-probeHealth <url>` runs GET /health through the app's API client and logs the NSURLError.
                     if let i = args.firstIndex(of: "-probeHealth"), let u = URL(string: args[i + 1]) {
@@ -41,6 +42,7 @@ struct BoathouseApp: App {
                             catch { NSLog("PROBE fail %@ -> %@", u.absoluteString, "\(error)") }
                         }
                     }
+                    if let i = args.firstIndex(of: "-uiPreviewOpenRow") { state.openFromHome(agentId: args[i + 1]) } // same call a Home row tap makes
                     if args.contains("-uiPreviewUnreachable") { state.debugUnreachable() }
                     if args.contains("-uiPreviewWork") { state.path = [.work] }
                     if args.contains("-uiPreviewBackends") { state.path = [.backends] }
@@ -50,7 +52,7 @@ struct BoathouseApp: App {
                     if args.contains("-uiPreviewLibrary") { state.path = [.library] }
                     if args.contains("-uiPreviewApproval") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
-                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewApproval") {
+                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewHomeSample") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewApproval") {
                         state.phase = .ready
                         state.locked = false
                         state.showPairing = false

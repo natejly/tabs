@@ -20,6 +20,7 @@ struct RootView: View {
                     // safeAreaInset doesn't reach NavigationSplitView's columns, so stack the banner above it.
                     VStack(spacing: 0) {
                     ConnectionBannerView()
+                    PendingStrip()
                     NavigationSplitView(columnVisibility: $columns) {
                         SidebarView().navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 400)
                     } detail: {
@@ -42,6 +43,7 @@ struct RootView: View {
                     // Its own row above the stack (not a safeAreaInset: Home's header inset drew over it). The stack, and every screen in it, starts below.
                     VStack(spacing: 0) {
                         ConnectionBannerView()
+                        PendingStrip()
                         NavigationStack(path: $s.path) {
                             SidebarView()
                                 .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
@@ -61,18 +63,6 @@ struct RootView: View {
             .sheet(isPresented: $s.showQueue) { PendingQueueSheet() }
             if state.locked && state.phase == .ready { LockView() }
         }
-        .overlay(alignment: .topTrailing) {
-            // Reachable from anywhere: the Home screen shows the cards itself, every other screen gets this badge.
-            if state.phase == .ready, state.approvalBadge > 0, !state.path.isEmpty || state.split {
-                Button { state.showQueue = true } label: {
-                    Label("\(state.approvalBadge) need\(state.approvalBadge == 1 ? "s" : "") you", systemImage: "hand.raised.fill")
-                        .font(.footnote.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
-                        .background(Theme.warn, in: Capsule()).foregroundStyle(Theme.onMate)
-                }
-                .padding(.top, 56).padding(.trailing, 12)
-                .accessibilityLabel("\(state.approvalBadge) approvals waiting. Open the queue.")
-            }
-        }
         .overlay(alignment: .bottom) {
             if let t = state.toast {
                 Text(t).font(.footnote.weight(.medium)).padding(.horizontal, 16).padding(.vertical, 8)
@@ -88,6 +78,26 @@ struct RootView: View {
         if id == "preview" { return PreviewTerminalSource() }
         #endif
         return state.api
+    }
+}
+
+/// "N need you" on every screen but Home (Home shows the waiting Bots itself): its own row under the banner, opens the whole queue.
+struct PendingStrip: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        if state.phase == .ready, state.approvalBadge > 0, !state.path.isEmpty {
+            Button { state.showQueue = true } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "hand.raised.fill")
+                    Text("\(state.approvalBadge) need\(state.approvalBadge == 1 ? "s" : "") you").font(.footnote.weight(.semibold))
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                }
+                .padding(.horizontal, 16).padding(.vertical, 7).foregroundStyle(Theme.warn)
+                .background(Theme.warn.opacity(Theme.statusTint)).overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
+            }
+            .buttonStyle(.plain).accessibilityLabel("\(state.approvalBadge) approvals waiting. Open the queue.")
+        }
     }
 }
 

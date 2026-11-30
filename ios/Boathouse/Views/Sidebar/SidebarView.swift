@@ -36,59 +36,57 @@ struct SidebarView: View {
         return "\(bots.count) \(bots.count == 1 ? "Bot" : "Bots"), " + (n == 0 ? "all clear" : "\(n) \(n == 1 ? "needs" : "need") you")
     }
 
+    /// Home rows are grouped like the desktop rail: Pinned (main first), one section per crew (its chat, then its Bots), Unassigned (everyone else), then Hidden.
+    private struct HomeSection: Identifiable { var id: String; var title: String; var crew: Crew?; var bots: [Agent] }
+    private var sections: [HomeSection] {
+        let r = rail
+        let main = state.agents.first(where: { $0.isMain == true })
+        let pinned = (main.map { [$0.id] } ?? []) + r.pinned
+        var out: [HomeSection] = []
+        let pins = pinned.compactMap { state.agent($0) }
+        if !pins.isEmpty { out.append(HomeSection(id: "pinned", title: "Pinned", crew: nil, bots: pins)) }
+        var inCrew = Set<String>(pinned)
+        for t in r.crews {
+            let members = t.crew.memberIds.filter { !inCrew.contains($0) }.compactMap { state.agent($0) }.filter { $0.isMain != true && $0.hidden != true && $0.archived != true }
+            inCrew.formUnion(members.map(\.id))
+            out.append(HomeSection(id: "crew-" + t.crew.id, title: t.crew.name, crew: t.crew, bots: members))
+        }
+        let rest = r.recent.filter { !inCrew.contains($0) }.compactMap { state.agent($0) }
+        if !rest.isEmpty { out.append(HomeSection(id: "recent", title: "Unassigned", crew: nil, bots: rest)) }
+        return out
+    }
+
     var body: some View {
         @Bindable var s = state
-        let r = rail
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        List {
-            if !q.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 0) {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if !q.isEmpty {
                     let agentHits = state.agents.filter { $0.name.lowercased().contains(q) || ($0.role ?? "").lowercased().contains(q) }
                     let crewHits = state.crews.crews.filter { $0.name.lowercased().contains(q) }
                     ForEach(agentHits) { BotRow(agent: $0) }
                     ForEach(crewHits) { CrewRow(crew: $0) }
                     if agentHits.isEmpty && crewHits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
-                }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-            } else {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                } else {
                     if state.agents.isEmpty { emptyState }
-                    needsYou
-                    if let main = state.agents.first(where: { $0.isMain == true }) {
-                        sectionLabel("BOTS")
-                        LazyVGrid(columns: columns, spacing: 10) { HomeBotCard(agent: main) }
+                    ForEach(sections) { sec in
+                        sectionHeader(sec.id, sec.title)
+                        if !collapsed.contains(sec.id) {
+                            if let c = sec.crew { CrewRow(crew: c) }
+                            ForEach(sec.bots) { BotRow(agent: $0) }
+                        }
                     }
-                    group("pinned", "PINNED", ids: r.pinned)
-                }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-                ForEach(r.crews, id: \.crew.id) { t in
-                    group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: [], crew: t.crew.id)
-                }
-                .onMove(perform: moveCrews)
-                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    group("recent", "RECENT", ids: r.recent) // the Bench is Dev-only
                     let un = Rail.unlisted(agents: state.agents)
                     if !un.isEmpty {
-                        Button { withAnimation(.easeInOut(duration: 0.2)) { showHidden.toggle() } } label: {
-                            HStack(spacing: 8) {
-                                Text("HIDDEN (\(un.count))").font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3)
-                                BHIcon(name: "chevron", size: 12).foregroundStyle(Theme.text3).rotationEffect(.degrees(showHidden ? 90 : 0))
-                            }
-                        }.buttonStyle(.plain).padding(.top, 22).padding(.bottom, 8)
-                        if showHidden { LazyVGrid(columns: columns, spacing: 10) { ForEach(un) { HomeBotCard(agent: $0) } } }
+                        sectionHeader("hidden", "Hidden (\(un.count))")
+                        if !collapsed.contains("hidden") { ForEach(un) { BotRow(agent: $0) } }
                     }
                 }
-                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             }
+            .padding(.horizontal, 20).padding(.bottom, 24)
         }
-        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
-        .listStyle(.plain)
-        .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
-        .scrollContentBackground(.hidden)
-        .environment(\.editMode, $editMode)
-        .scrollDismissesKeyboard(.interactively)
         .background(Theme.page)
+        .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .top, spacing: 0) { top }
         .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         .toolbar(.hidden, for: .navigationBar)
@@ -123,100 +121,66 @@ struct SidebarView: View {
         .frame(maxWidth: .infinity).padding(.vertical, 56)
     }
 
-    private func sectionLabel(_ t: String) -> some View {
-        Text(t).font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3).padding(.bottom, 8)
-    }
-
-    private func moveCrews(from offsets: IndexSet, to destination: Int) {
-        let crewIds = rail.crews.map(\.crew.id)
-        let layout = state.crews.layout.movingCrew(from: offsets, to: destination, crewIds: crewIds)
-        Task { await state.rowAction { _ = try await $0.saveLayout(layout); return nil } }
-    }
-
-    /// Pending approvals, one card each (the newest three); answering one swaps in a one-line result.
-    @ViewBuilder private var needsYou: some View {
-        let list = Array(state.pendingList.prefix(3))
-        if !list.isEmpty || answered != nil {
-            VStack(alignment: .leading, spacing: 0) {
-                sectionLabel("NEEDS YOU")
-                VStack(spacing: 10) {
-                    if let answered {
-                        HStack(spacing: 12) {
-                            Circle().fill(Theme.ok).frame(width: 8, height: 8)
-                            Text(answered).font(.system(size: 14, weight: .medium)).foregroundStyle(Theme.text).lineLimit(2)
-                            Spacer(minLength: 0)
-                        }
-                        .padding(.horizontal, 14).frame(minHeight: 64).card(Theme.card, radius: 18)
-                    }
-                    ForEach(list) { p in NeedsYouCard(pending: p) { answered = $0; Task { try? await Task.sleep(for: .seconds(5)); answered = nil } } }
-                    if state.pendingList.count > list.count {
-                        Text("+\(state.pendingList.count - list.count) more waiting").font(.system(size: 13)).foregroundStyle(Theme.text3)
-                    }
-                }
+    private func sectionHeader(_ key: String, _ title: String) -> some View {
+        Button { toggle(key) } label: {
+            HStack(spacing: 6) {
+                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.text3).lineLimit(1)
+                BHIcon(name: "chevron", size: 11).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
+                Spacer()
             }
-            .padding(.bottom, 16)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain).padding(.top, 18).padding(.bottom, 4)
+        .accessibilityLabel(title + (collapsed.contains(key) ? ", collapsed" : ", expanded"))
     }
 
-    @ViewBuilder private func group(_ key: String, _ title: String, ids: [String], crew: String? = nil) -> some View {
-        let bots = ids.compactMap { state.agent($0) }
-        if !bots.isEmpty || crew != nil {
-            Button { toggle(key) } label: {
-                HStack(spacing: 8) {
-                    Text(title).font(.system(size: 11, weight: .semibold)).tracking(1.3).foregroundStyle(Theme.text3).lineLimit(1)
-                    BHIcon(name: "chevron", size: 12).foregroundStyle(Theme.text3).rotationEffect(.degrees(collapsed.contains(key) ? 0 : 90))
-                    Spacer()
-                }
-            }.buttonStyle(.plain).padding(.top, 18).padding(.bottom, 8)
-            if !collapsed.contains(key) {
-                if let c = crew.flatMap({ state.crew($0) }) { CrewRow(crew: c).padding(.horizontal, 12).card(Theme.card, radius: 18).padding(.bottom, 10) }
-                LazyVGrid(columns: columns, spacing: 10) { ForEach(bots) { HomeBotCard(agent: $0) } }
-            }
+    /// Connection state on the avatar's dot: green connected, amber reconnecting, red unreachable or unpaired.
+    private var dotColor: Color {
+        switch state.banner {
+        case .none: return Theme.ok
+        case .reconnecting: return Theme.warn
+        default: return Theme.bad
         }
-    }
-
-    private func circleButton<L: View>(_ label: String, action: @escaping () -> Void, @ViewBuilder _ icon: () -> L) -> some View {
-        Button(action: action) { icon().frame(width: 44, height: 44).background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1)) }
-            .accessibilityLabel(label)
     }
 
     private var top: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Your Bots").font(.system(size: 28, weight: .semibold)).foregroundStyle(Theme.text)
-                    Text(subtitle).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                circleButton("Search", action: { showSearch.toggle(); if showSearch { searching = true } else { query = ""; searching = false } }) { BHIcon(name: "search", size: 20).foregroundStyle(Theme.text2) }
-                Menu {
-                    Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
-                    Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
-                    Button { state.open(.work) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
-                    Divider()
-                    Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
-                    Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
-                    Button { editMode = editMode == .active ? .inactive : .active } label: { Label(editMode == .active ? "Done reordering" : "Reorder crews", systemImage: "arrow.up.arrow.down") }
-                } label: {
-                    Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
-                        .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                }.accessibilityLabel("New bot or crew")
-                Button { showSettings = true } label: {
-                    ZStack(alignment: .bottomTrailing) {
-                        BHIcon(name: "user", size: 20).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
-                            .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                        Circle().fill(state.banner.message == nil ? Theme.ok : Theme.warn).frame(width: 11, height: 11)
-                            .overlay(Circle().strokeBorder(Theme.page, lineWidth: 2))
-                    }
-                }.accessibilityLabel("Settings")
-            }
             if showSearch {
                 HStack(spacing: 8) {
-                    BHIcon(name: "search", size: 18).foregroundStyle(Theme.text3)
-                    TextField("Search", text: $query).focused($searching).font(.system(size: 17)).submitLabel(.search)
-                    if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
+                    HStack(spacing: 8) {
+                        BHIcon(name: "search", size: 18).foregroundStyle(Theme.text3)
+                        TextField("Search", text: $query).focused($searching).font(.system(size: 17)).submitLabel(.search)
+                        if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
+                    }
+                    .padding(.horizontal, 16).frame(height: 44).card(Theme.card, radius: 22)
+                    Button("Cancel") { showSearch = false; query = ""; searching = false }
                 }
-                .padding(.horizontal, 16).frame(height: 44).card(Theme.card, radius: 22)
+            } else {
+                HStack {
+                    Button { showSettings = true } label: {
+                        ZStack(alignment: .bottomTrailing) {
+                            Text(state.ownerInitials).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
+                                .frame(width: 44, height: 44).background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                            Circle().fill(dotColor).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.page, lineWidth: 2)).offset(x: 1, y: 1)
+                        }
+                        .overlay(alignment: .topTrailing) {
+                            if state.approvalBadge > 0 { Text("\(state.approvalBadge)").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.onMate).padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18).background(Theme.warn, in: Capsule()).offset(x: 6, y: -4) }
+                        }
+                    }
+                    .accessibilityLabel("Profile and settings, " + (state.banner.message ?? "connected") + (state.approvalBadge > 0 ? ", \(state.approvalBadge) waiting for you" : ""))
+                    Spacer()
+                    Menu {
+                        Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
+                        Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
+                        Button { state.open(.work) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
+                        Divider()
+                        Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
+                        Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
+                    } label: {
+                        Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
+                            .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    }.accessibilityLabel("New bot, task or session")
+                }
             }
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 4)
@@ -224,23 +188,26 @@ struct SidebarView: View {
     }
 
     private var bottom: some View {
-        let main = state.agents.first(where: { $0.isMain == true }) ?? state.agents.first
-        return HStack(spacing: 10) {
-            circleButton("Apps", action: { showApps = true }) { BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text) }
-                .frame(width: 52, height: 52)
-            Button {
-                if let main { state.open(.chat(main.id)); NotificationCenter.default.post(name: .focusComposer, object: nil) }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "square.and.pencil").font(.system(size: 18, weight: .medium))
-                    Text("New message").font(.system(size: 16, weight: .semibold))
+        HStack(spacing: 10) {
+            Button { showApps = true } label: {
+                ZStack(alignment: .topTrailing) {
+                    BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 52, height: 52)
+                        .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.text2).offset(x: -9, y: 10)
                 }
-                .foregroundStyle(Theme.onMate).frame(maxWidth: .infinity).frame(height: 52)
-                .background(Color(mateOf: main), in: Capsule())
-            }.accessibilityLabel("New message")
+            }.accessibilityLabel("Apps")
+            Button { showSearch = true; searching = true } label: {
+                HStack(spacing: 8) {
+                    BHIcon(name: "search", size: 18)
+                    Text("Search").font(.system(size: 17))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Theme.text3).padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 52)
+                .background(Theme.card, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
+            }.accessibilityLabel("Search")
         }
-        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 8)
-        .background(Theme.page).overlay(alignment: .top) { Rectangle().fill(Theme.border).frame(height: 1) }
+        .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
+        .background(Theme.page)
     }
 }
 
@@ -422,63 +389,70 @@ enum RowTime {
     }
 }
 
-/// The home-list row layout, shared by Bots and Crews.
+/// The home-list row, shared by Bots and Crews: big avatar, name and time, then the last message (orange "Waiting for you: ..." with a dot when it needs the owner). No card, no divider.
 struct ChatRow<Avatar: View>: View {
     @Environment(AppState.self) private var state
     let dest: NavDestination
     let name: String
     let time: Double?
     let subtitle: String
-    var waiting: AgentStatus? = nil
+    /// "Waiting for you: <what>" when the owner has to answer.
+    var waitingText: String? = nil
+    var badge: String? = nil
     var unread = false
-    var needsOK = false
+    let open: () -> Void
     @ViewBuilder let avatar: Avatar
     var body: some View {
-        rowLink {
-            HStack(spacing: 16) {
+        Button(action: open) {
+            HStack(spacing: 14) {
                 avatar
-                VStack(alignment: .leading, spacing: 4) {
+                    .overlay(alignment: .bottomTrailing) {
+                        if let badge {
+                            Image(systemName: badge).font(.system(size: 10, weight: .bold)).foregroundStyle(.white).padding(4)
+                                .background(Theme.warn, in: Circle()).overlay(Circle().strokeBorder(Theme.page, lineWidth: 2)).offset(x: 4, y: 4)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 5) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.text).lineLimit(1)
                         Spacer(minLength: 8)
                         Text(RowTime.label(time)).font(.system(size: 14)).foregroundStyle(Theme.text3).lineLimit(1)
                     }
                     HStack(spacing: 8) {
-                        if let waiting { StatusDot(status: waiting) } // other states are Dev-only; the chat shows the working mark
-                        Text(needsOK ? "Needs you" : subtitle).font(.system(size: 15, weight: needsOK ? .medium : .regular)).foregroundStyle(needsOK ? Theme.accent : Theme.text3).lineLimit(1)
+                        if let waitingText { Text(waitingText).font(.system(size: 15)).foregroundStyle(Theme.warn).lineLimit(1) }
+                        else { Text(subtitle).font(.system(size: 15)).foregroundStyle(Theme.text3).lineLimit(1) }
                         Spacer(minLength: 0)
-                        if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
+                        if waitingText != nil { Circle().fill(Theme.warn).frame(width: 10, height: 10) }
+                        else if unread { Circle().fill(Theme.accent).frame(width: 9, height: 9) }
                     }
                 }
             }
-            .padding(.vertical, 8).contentShape(Rectangle())
+            .frame(minHeight: 95).contentShape(Rectangle())
+            .padding(.horizontal, state.split ? 8 : 0)
+            .background(state.split && state.path.first == dest ? Theme.surface2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
-    }
-
-    /// Split view selects into the detail pane (highlighted); the phone pushes.
-    @ViewBuilder private func rowLink<C: View>(@ViewBuilder _ content: () -> C) -> some View {
-        if state.split {
-            Button { state.open(dest) } label: {
-                content().padding(.horizontal, 8).background(state.path.first == dest ? Theme.surface2 : .clear, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-            }
-        } else { NavigationLink(value: dest, label: content) }
     }
 }
 
 struct BotRow: View {
     @Environment(AppState.self) private var state
     let agent: Agent
+    private var pending: PendingApproval? { state.pendingList.first { $0.botId == agent.id } }
     var body: some View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
-                waiting: agent.status == .waiting ? agent.status : nil,
-                unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true, needsOK: state.approvalBotIds.contains(agent.id)) { BotCrewmate(agent: agent, size: 54) }
+                waitingText: waiting, badge: agent.isMain == true || state.crews.layout.pins.contains(agent.id) ? "star.fill" : nil,
+                unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true,
+                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60) }
             .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
             .botActions(agent)
     }
+    private var waiting: String? {
+        if let p = pending { return "Waiting for you: " + RowTime.plain(p.title) }
+        return agent.status == .waiting ? "Waiting for you" : nil
+    }
     private var subtitle: String {
-        if agent.status == .waiting { return "Needs you" }
         if let p = state.previews[agent.id], !p.isEmpty { return RowTime.plain(p) }
         return agent.role ?? ""
     }
@@ -562,7 +536,7 @@ struct CrewRow: View {
         let p = state.previews[crew.id] ?? ""
         ChatRow(dest: .crew(crew.id), name: crew.name, time: members.compactMap(\.lastActiveAt).max() ?? crew.createdAt,
                 subtitle: p.isEmpty ? "\(members.count) \(members.count == 1 ? "Bot" : "Bots")" : RowTime.plain(p),
-                unread: state.unreadAgents.contains(crew.id)) { CrewAvatar(members: members, size: 54) }
+                unread: state.unreadAgents.contains(crew.id), open: { state.open(.crew(crew.id)) }) { CrewAvatar(members: members, size: 60) }
             .contextMenu {
                 Button { state.path.append(.crewDetails(crew.id)) } label: {
                     Label("Details", systemImage: "info.circle")
