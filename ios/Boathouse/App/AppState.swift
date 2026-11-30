@@ -434,7 +434,6 @@ final class AppState {
         if saved.servers.contains(where: { $0.url == url }) { throw APIError.server(status: 409, message: "That server is already saved.") }
         do { _ = try await BoathouseAPI(baseURL: url, token: old.token).me() }
         catch APIError.unauthorized { throw APIError.server(status: 401, message: "That server does not know this phone. Pair with it instead.") }
-        catch APIError.transport { throw APIError.transport("Can't reach that address. Is Tailscale on?") }
         var c = old; c.url = url
         var next = saved
         next.servers = next.servers.map { $0.url == old.url ? c : $0 }
