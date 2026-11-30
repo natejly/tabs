@@ -66,7 +66,7 @@ const STOP_TTL_MS = 60_000 // a Stop naming a send that never arrives is forgott
 const TIMEOUT = /time(d)?[ -]?out|ETIMEDOUT/i
 /** Worth one planned-step retry: network failures and 429/5xx. Everything else (permissions, bad input, expired sign-in) fails the same way twice. */
 const transientErr = (e: unknown): boolean => isNodeNet(e) || [429, 500, 502, 503, 504].includes((e as any)?.status) || /\b(?:HTTP|status)\s*(?:429|5\d\d)\b/i.test(errMsg(e))
-const macNever = (machine: string) => `Not run: the local commands setting on ${machine} is Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.approvalsByArea} > Commands on this Mac (Ask every time or Always allow).`
+const macNever = (machine: string) => `Not run: Commands on ${machine} is set to Never, so Bots can't use it. Tell the owner to change it in ${SETTINGS_PATHS.devices} (the Commands choice on ${machine}: Ask every time or Always allow).`
 const RERUN_NOTE = 'The owner interrupted the background result above before you finished with it. Carry on with it now; do not repeat steps you already did.'
 const EMPTY_NUDGE = 'Your reply was empty. Tell the owner the result of what you just did, in a sentence or two.'
 
@@ -1289,7 +1289,7 @@ export class Loop {
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
-          ...(where ? [{ type: 'text' as const, text: `<where>${where === 'mac' ? "The owner said to work on their Mac this turn." : "The owner said to work on your computer only this turn: use box_* tools, not host_* tools."}</where>` }] : []),
+          ...(where ? [{ type: 'text' as const, text: `<where>${where === 'mac' ? "The owner said to work on their own (local) computer this turn: use the host_* tools on the local computer named in Your computers." : "The owner said to work on your computer only this turn: use box_* tools, not host_* tools."}</where>` }] : []),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.preface ? [{ type: 'text' as const, text: m.preface }] : []),
@@ -1996,7 +1996,7 @@ export class Loop {
         // Mac host calls: the daemon's own Local tools setting. 'never' fails here; 'ask' takes a human tap or the Bot's Skip permissions ('skip' frame), never a bare 'standing'.
         const macHost = onMacSurface(ctx, snap.owner.get(u.name), gateSurface)
         const macMachine = macHost ? ctx.bridge.connectedMachine(typeof input.deviceId === 'string' ? input.deviceId : undefined) : undefined
-        const macLevel = macMachine?.localToolPermission
+        const macLevel = macMachine && ctx.bridge.appliedLevel(macMachine) // what the owner chose for that computer (or its own setting), under its own ceiling
         const hostName = macMachine?.label || 'this computer' // cards and errors name the machine the call runs on, whatever its OS
         if (macLevel === 'never') return finish('error', macNever(hostName), true)
         const skipOn = skipSource(source) && !!(ctx.agents.get(t.agent.id) ?? t.agent).skipPermissions

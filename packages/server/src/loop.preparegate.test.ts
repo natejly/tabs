@@ -244,7 +244,7 @@ test('prepare-introduced danger-list hit gates, whatever raw command the model s
   assert.equal(await maskRun(cmd, { command: 'sudo true' }), 1)
 })
 
-test('surface monotone: a raw host_* surface survives a prepare that returns another, and its Mac checks still run (Commands on this Mac = Never)', async () => {
+test('surface monotone: a raw host_* surface survives a prepare that returns another, and its Mac checks still run (Commands = Never)', async () => {
   const ran: unknown[] = []
   const plugin: PluginManifest = {
     id: 'zzmac', name: 'ZZMac', icon: 'x', version: '1', description: 'zz', hot: [], outbound: [], defaultEnabled: false, capabilities: ['host_shell'],
@@ -259,7 +259,7 @@ test('surface monotone: a raw host_* surface survives a prepare that returns ano
   assert.equal(ran.length, 0, 'the Mac "never" setting still blocks the call')
   const call = m.ctx.tx.page(main.id, undefined, 200).find((e: Entry) => e.body.kind === 'tool_call')
   assert.equal((call?.body as { surface?: string }).surface, 'host_shell', 'the card keeps the raw host_* surface')
-  assert.match(String((call?.body as { output?: string }).output), /Commands on this Mac/)
+  assert.match(String((call?.body as { output?: string }).output), /Commands on Mac is set to Never.*Paired devices/)
 })
 
 test('model-supplied _ keys are stripped before prepare runs (tools with a prepare only)', async () => {

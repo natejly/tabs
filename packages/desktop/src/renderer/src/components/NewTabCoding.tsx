@@ -152,7 +152,7 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
  * (`/` for commands and skills, `@` for files and projects, engine + model + effort, mode), and `/plan` for plan-first. Enter starts the session through the owner-only start route.
  */
 export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(item: OpenItem): void }) {
-  const { settings, navigate, agents } = useApp()
+  const { settings, navigate, agents, instance } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
   const [cfg, setCfg] = useState<CodeConfig | null>(null)
   const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
@@ -323,7 +323,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? 'This computer'} items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />

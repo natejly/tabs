@@ -159,6 +159,10 @@ export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
   agentBox: string | null
+  /** Default for "Run work on" (a Bot's own choice or specific machine beats it). */
+  runOn: RunOnSetting
+  /** Owner-chosen name of this server instance ("sliger-ubuntu"); '' = the computer's own host name. Read through instanceNameOf(). */
+  instanceName: string
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
   reviewerModel: string
   effort: Effort
@@ -430,10 +434,16 @@ export const BUDGET_ALERT_PCTS = [50, 80, 100] as const
 export const systemTimezone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
 /** The effective zone for a Settings.timezone value ('' follows the system). */
 export const resolveTimezone = (tz: string | undefined): string => tz || systemTimezone()
+/** The name shown for a server instance or machine: the owner's name, else the one the computer reports, else `fallback`. Blank counts as unset. */
+export const nameOr = (...names: (string | undefined | null)[]): string => names.map((n) => n?.trim()).find((n) => !!n) ?? ''
+/** `GET /api/instance`: what this server is, so every client can name it ("Commands on sliger-ubuntu") instead of saying "this Mac". */
+export interface InstanceInfo { name: string; hostname: string; platform: Platform; /** The server's own IANA zone, which "Auto" follows. */ timezone: string; /** Where Code mode runs by default for a Bot that has not chosen: the server's sandbox on a Mac, else the Bot's computer. */ codeRunsOn: CodeRunsOn }
 
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
+  runOn: 'auto',
+  instanceName: '',
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
   timezone: '',
@@ -503,6 +513,8 @@ export interface Agent {
   planMode?: boolean
   /** Where Code mode (the `execute` tool) runs this Bot's scripts: 'mac' = a sandboxed Deno on the owner's Mac (default, needs no Bot computer), 'box' = inside the Bot's computer (needs the Bot computers plugin). Missing = 'mac'. */
   codeRunsOn?: CodeRunsOn
+  /** Where this Bot's host tools run when it names no machine: `cloud` (the server's own computer), `local` (where the owner is using Tabs). Missing = Settings.runOn. `agentBox` (a specific machine) beats it. */
+  runOn?: RunOn | null
   /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
   codingEngine?: CodeEngineId
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
@@ -561,8 +573,15 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   activeHours: { start: '09:00', end: '21:00' },
   digestTime: '08:30',
 }
+/** `mac` is the stored id of "the server's own sandbox" (kept so saved Bots still work); `box` is the Bot's computer. */
+/** "Run work on": `auto` = the cloud computer unless the task needs the local one. */
+export const RUN_ON = ['cloud', 'local'] as const
+export type RunOn = (typeof RUN_ON)[number]
+export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
+/** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
+export const defaultCodeRunsOn = (serverPlatform: string): CodeRunsOn => (serverPlatform === 'darwin' ? 'mac' : 'box')
 export const MIN_ROUTINE_INTERVAL_MIN = 15
 export const UNATTENDED_APPROVAL_TTL_MS = 600_000
 /** Attended (owner-turn) approval cards expire after this long too. 12 h: 22 of 180 cards expired unseen at 1 h. */
@@ -571,7 +590,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'runOn' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | '' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -898,6 +917,9 @@ export interface LibraryDocument {
 }
 
 export type PermissionLevel = 'ask' | 'always' | 'never'
+/** The owner's pick for "Commands on <computer>" in Settings › Devices: a level, `match` (copy the other computer's), or `own` (whatever is set on that computer itself). */
+export type CommandsSetting = PermissionLevel | 'match' | 'own'
+export const COMMANDS_SETTINGS = ['ask', 'always', 'never', 'match', 'own'] as const
 /** never < ask < always; effective permission = min(permission, ceiling). */
 export const PERMISSION_ORDER: Record<PermissionLevel, number> = { never: 0, ask: 1, always: 2 }
 
@@ -916,6 +938,10 @@ export interface Machine {
   capabilities?: Record<string, boolean>
   /** The owner allows secrets to be sent to it. Off after every pairing; `home` implies it. */
   secrets?: boolean
+  /** What its daemon calls itself (its host name). `label` is the owner's name for it when one is set, else this. */
+  hostLabel?: string
+  /** Its own settings.json ceiling; the level the owner picks here never goes above it. Absent = none (or an old daemon). */
+  localToolPermissionCeiling?: PermissionLevel
 }
 
 /** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
@@ -925,8 +951,25 @@ export type DeviceKind = 'home' | 'computer' | 'phone'
 export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
   /** Computers only: may tasks on it use saved secrets. Always true for home. */
   secrets?: boolean
+  /** Computers only: "Commands on <name>". */
+  commands?: DeviceCommands
+  /** Computers only: this is where Bots run work by default (the server's own computer). */
+  cloud?: true
+  /** Computers only: where the owner is using Tabs now (or was last). */
+  local?: true
   /** Paired devices: `owner` acts as the owner, `device` is limited. */
   grant?: PairGrant }
+/** What `GET /api/devices` says about a computer's command permission. */
+export interface DeviceCommands {
+  /** The owner's pick, or the default. */
+  setting: CommandsSetting
+  /** What applies now, after matching and the computer's own ceiling. */
+  level: PermissionLevel
+  /** `match` follows this computer. Absent when there is none. */
+  follows?: { id: string; name: string }
+  /** The computer's own ceiling is lower than the pick. */
+  capped?: boolean
+}
 /** What a pairing code grants, fixed when it is minted: `device` is the limited device token; `owner` makes the redeemed device act as the owner (still its own revocable, expiring token). */
 export type PairGrant = 'device' | 'owner'
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
@@ -1594,12 +1637,14 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true; /** Long-lived process streams (`spawn` frames): coding sessions can run here. Absent on an older daemon. */ spawn?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true; /** Long-lived process streams (`spawn` frames): coding sessions can run here. Absent on an older daemon. */ spawn?: true; /** A Tabs app is open on this computer (the daemon was started by the app, not by a service). */ app?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
   supervised: boolean
   localToolPermission: PermissionLevel
+  /** Its own ceiling (settings.json), reported so the owner sees when a chosen level is capped. */
+  localToolPermissionCeiling?: PermissionLevel
   capabilities: UcCapabilities
   /** The daemon's `process.platform`; an old daemon without it is a Mac. */
   platform?: Platform
@@ -1611,7 +1656,9 @@ export interface UcSubmitRequest { frames: ResponseFrame[] }
 export type UcWatchEvent =
   | { type: 'connected'; serverTime: number }
   | { type: 'notify'; pendingCount: number }
-  | { type: 'heartbeat'; pendingCount: number }
+  | { type: 'heartbeat'; pendingCount: number; permission?: PermissionLevel | null }
+  /** The level the owner chose for this computer, sent when it connects and when it changes; null = use your own setting. The daemon's own ceiling still caps it. */
+  | { type: 'config'; permission: PermissionLevel | null; /** The owner's name for this computer, for the daemon's refusals. */ name?: string }
 export const UC_HEARTBEAT_MS = 10_000
 export const UC_SAFETY_POLL_MS = 15_000
 export const MAX_FILE_BYTES = 100 * 1024 * 1024

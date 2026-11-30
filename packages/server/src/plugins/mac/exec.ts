@@ -13,6 +13,8 @@ function failure(f: ResponseFrame): string | undefined {
 type Shell = LocalExec['shell']
 /** `local-exec` over the daemon bridge, naming the shell on each exec frame so the daemon runs exactly that one (or refuses). */
 function bridgeExec(ctx: Ctx, shell: Shell): LocalExec {
+  /** The shell of the machine that runs the call (a Bot may name any paired computer), not of the slot's default machine. */
+  const shellFor = (machineId?: string): 'zsh' | 'sh' => { const m = machineId ? ctx.bridge.machines.get(machineId) : undefined; return m ? ((m.platform ?? 'darwin') === 'darwin' ? 'zsh' : 'sh') : (shell.id as 'zsh' | 'sh') }
   const one = async (frame: RequestFrame, machineId?: string): Promise<ResponseFrame> => {
     const f = await ctx.bridge.request(frame, { timeoutMs: 60_000, machineId })
     const bad = failure(f)
@@ -24,7 +26,7 @@ function bridgeExec(ctx: Ctx, shell: Shell): LocalExec {
     async exec(command, o) {
       const out = new Capture()
       const terminal = await ctx.bridge.request(
-        { type: 'exec', requestId: uid(), kind: 'shell', command, cwd: o.cwd, timeoutSec: o.timeoutSec, authorizedBy: o.authorizedBy, shell: shell.id as 'zsh' | 'sh' },
+        { type: 'exec', requestId: uid(), kind: 'shell', command, cwd: o.cwd, timeoutSec: o.timeoutSec, authorizedBy: o.authorizedBy, shell: shellFor(o.machineId) },
         { signal: o.signal, machineId: o.machineId, timeoutMs: (o.timeoutSec + 30) * 1000, onFrame(f) { if (f.type === 'client') { out.push(f.chunk); o.onChunk?.(f.chunk) } } },
       )
       const bad = failure(terminal)

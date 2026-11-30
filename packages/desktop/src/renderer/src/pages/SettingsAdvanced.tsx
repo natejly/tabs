@@ -148,6 +148,7 @@ function ChatGptPlan({ openaiKey }: { openaiKey: boolean }) {
 }
 
 function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
+  const { instance } = useApp()
   const [rows, setRows] = useState<{ id: string; label: string; installed: boolean; running: boolean }[] | null>(null)
   const [active, setActive] = useState('')
   const [url, setUrl] = useState('')
@@ -165,10 +166,10 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
   }
   const status = (r: { installed: boolean; running: boolean }) => r.running ? 'Running' : r.installed ? 'Installed' : 'Not installed'
   return (
-    <Field setting="models.local-backend" label="Server for local models">
+    <Field setting="models.local-backend" label={`Models on ${instance?.name ?? 'the server'}`}>
       {(id) => (
         <>
-          <select id={id} aria-label="Server for local models" value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
+          <select id={id} aria-label={`Models on ${instance?.name ?? 'the server'}`} value={rows ? active : ''} disabled={!rows} onChange={(e) => pick(e.target.value)}>
             {!rows && <option value="">Checking…</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>

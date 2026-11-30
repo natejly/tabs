@@ -2,6 +2,7 @@ import type { AppRow } from '@boathouse/protocol'
 import { SettingRow } from '../../pages/settingRow'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
+import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { Banner, Field, Spinner, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
@@ -34,7 +35,7 @@ const backupApi = {
 
 const INTERVALS = [[6, 'Every 6 hours'], [12, 'Every 12 hours'], [24, 'Daily'], [168, 'Weekly']] as const
 const KEEPS = [7, 14, 30, 60]
-const TARGETS: [BackupTarget, string][] = [['local', 'This Mac'], ['external', 'External drive'], ['cloud', 'Cloud folder']]
+const targetsOf = (server: string): [BackupTarget, string][] => [['local', `On ${server}`], ['external', 'External drive'], ['cloud', 'Cloud folder']]
 
 function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; label: string; refreshKey: number; mode: BackupConfig['mode'] }) {
   const [snaps, setSnaps] = useState<BackupSnapshot[] | null>(null)
@@ -81,6 +82,8 @@ function Snapshots({ target, label, refreshKey, mode }: { target: BackupTarget; 
 
 /** Settings > Apps > Backup: turn encrypted backups on, pick where they go, run/verify, restore. */
 export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; setting?: string }) {
+  const { instance } = useApp()
+  const server = instance?.name ?? 'the server' // backups are written by the server, to its disk
   const [st, setSt] = useState<BackupState | null>(null)
   const [cfg, setCfg] = useState<BackupConfig | null>(null)
   const [pass, setPass] = useState('')
@@ -118,9 +121,9 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
         <SettingRow label="Back up my data"><Switch label="Back up my data" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
         <Field label="Protect backups with">
           {(id) => <select id={id} className="select" value={cfg.mode} onChange={(e) => set({ mode: e.target.value as BackupConfig['mode'] })}>
-            <option value="keychain">Keychain on this Mac</option><option value="passphrase">Passphrase</option></select>}
+            <option value="keychain">Keychain on {server}</option><option value="passphrase">Passphrase</option></select>}
         </Field>
-        {!pw && <Banner kind="warn">With the keychain, you can't open these backups if this Mac is lost, so a passphrase is safer.</Banner>}
+        {!pw && <Banner kind="warn">With the keychain, you can't open these backups if {server} is lost, so a passphrase is safer.</Banner>}
         {pw && (
           <>
             <Field label="Passphrase (8+ characters)">{(id) => <input id={id} type="password" className="input" autoComplete="new-password" value={pass} onChange={(e) => setPass(e.target.value)} />}</Field>
@@ -134,7 +137,7 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
         <Field label="Backups to keep">
           {(id) => <select id={id} className="select" value={cfg.keep} onChange={(e) => set({ keep: Number(e.target.value) })}>{[...new Set([...KEEPS, cfg.keep])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n}</option>)}</select>}
         </Field>
-        <Field label="This Mac"><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
+        <Field label={`On ${server}`}><div className="mono hint pre-wrap">{cfg.targets.local.path}</div></Field>
         <Field label="External drive">
           {(id) => <select id={id} className="select" value={ext} onChange={(e) => setTargets({ external: e.target.value ? { volume: e.target.value } : undefined })}>
             <option value="">None</option>{st.volumes.map((v) => <option key={v.path} value={v.path}>{v.name}</option>)}</select>}
@@ -152,11 +155,11 @@ export function BackupView({ setting }: { plugin: AppRow; onChanged(): void; set
       </div>
       <div className="stack">
         <strong>Last run</strong>
-        {TARGETS.map(([t, l]) => { const r = st.lastRuns[t]; return (
+        {targetsOf(server).map(([t, l]) => { const r = st.lastRuns[t]; return (
           <span key={t} className="row gap"><span>{l}</span>{r ? <><span className={`badge ${r.status === 'ok' ? 'ok' : 'bad'}`}>{r.status}</span><span className="hint">{formatRelative(r.at, Date.now())}{r.message ? ` - ${r.message}` : ''}</span></> : <span className="hint">never</span>}</span>
         ) })}
       </div>
-      {TARGETS.map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
+      {targetsOf(server).map(([t, l]) => <Snapshots key={t} target={t} label={l} refreshKey={tick} mode={st.config.mode} />)}
     </Sec>
   )
 }
