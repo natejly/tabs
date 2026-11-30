@@ -35,7 +35,7 @@ export function OutsideAgents() {
         <h3 className="code-group grow">Outside agents</h3>
         <Button size="sm" icon="plus" onClick={() => setEdit('new')}>Connect an agent</Button>
       </div>
-      <p className="hint">Let Claude Code, Codex or Cursor running in your own terminal start and follow coding sessions here, over MCP on this Mac only. It is never you: you approve its starts unless you say otherwise, it cannot answer approvals, plans or questions, and its sessions ask you before every shell command.</p>
+      <p className="hint">Let Claude Code, Codex or Cursor running in your own terminal start and follow coding sessions here, over MCP on the computer that runs Tabs only. It is never you: you approve its starts unless you say otherwise, it cannot answer approvals, plans or questions, and its sessions ask you before every shell command.</p>
       {data.agents.length === 0 && <p className="hint" data-testid="oa-empty">No agents connected.</p>}
       {data.agents.length > 0 && (
         <ul className="code-list" aria-label="Connected agents">
