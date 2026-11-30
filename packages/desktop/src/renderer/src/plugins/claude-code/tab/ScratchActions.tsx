@@ -3,18 +3,22 @@ import { useState } from 'react'
 import { useApp } from '../../../context'
 import { Button, Dialog } from '../../../ui'
 import { scratchApi } from '../scratch'
+import { useFolderPicker } from '../FolderBrowser'
+import { useCodeMachines } from '../useCodeMachines'
 
 const slug = (t: string): string => t.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'project'
 const join = (a: string, b: string): string => `${a.replace(/[\\/]+$/, '')}/${b}`
 
-/** Turn into project: the owner picks a folder to put the project in (the native picker) and names it. The server refuses secret folders, the data root and a folder that already has files. */
-export function TurnIntoProjectDialog({ s, name: given, onClose, onDone }: { s: Pick<CodeSession, 'id' | 'title' | 'live'>; /** `/project my-app`: the folder name to start from. */ name?: string; onClose: () => void; onDone: (line: string) => void }) {
+/** Turn into project: the owner picks a folder to put the project in (a folder picker) and names it. The server refuses secret folders, the data root and a folder that already has files. */
+export function TurnIntoProjectDialog({ s, name: given, onClose, onDone }: { s: Pick<CodeSession, 'id' | 'title' | 'live' | 'machineId'>; /** `/project my-app`: the folder name to start from. */ name?: string; onClose: () => void; onDone: (line: string) => void }) {
   const { toast } = useApp()
   const [parent, setParent] = useState<string | null>(null)
   const [name, setName] = useState(() => slug(given || s.title))
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const pick = async () => { const p = await window.desktop.pickFolder().catch(() => null); if (p) { setParent(p); setErr(null) } }
+  const { machines } = useCodeMachines()
+  const folder = useFolderPicker(machines.find((m) => m.id === s.machineId) ?? machines.find((m) => m.server)) // the scratch folder is on the server's computer
+  const pick = async () => { const p = await folder.pick(); if (p) { setParent(p); setErr(null) } }
   const clean = name.trim()
   const bad = !clean || /[\\/\0]/.test(clean) || clean.startsWith('.') || clean.length > 80
   const go = async () => {
@@ -25,6 +29,7 @@ export function TurnIntoProjectDialog({ s, name: given, onClose, onDone }: { s: 
   return (
     <Dialog title="Turn into project" size="md" onClose={onClose} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button variant="primary" loading={busy} disabled={!parent || bad || s.live} onClick={() => void go()}>Move to project</Button></>}>
       <div className="gx-body">
+        {folder.dialog}
         <p className="gx-lead">Moves this scratch folder, with its git history, into a folder you choose and adds it to your approved repos. The session carries on there, as a task branch off <strong>main</strong>.</p>
         {s.live && <p className="gx-warn" role="alert">The session is still running. Stop it first: its folder moves.</p>}
         <span className="gx-label">Put it in</span>
