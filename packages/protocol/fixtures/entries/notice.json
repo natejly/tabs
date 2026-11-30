@@ -1,0 +1,12 @@
+{
+  "seq": 15,
+  "updatedSeq": 15,
+  "entryId": "e-notice",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "notice",
+    "text": "Switched to a new session"
+  },
+  "createdAt": 1760000000014
+}

@@ -1,0 +1,132 @@
+import { CODE_ENGINES, CODE_ENGINE_LABELS, CODE_MODES, startModeFor, type CodeEngineId, type CodeEngineView, type CodeStartRes } from '@boathouse/protocol'
+import type { Hono } from 'hono'
+import { z } from 'zod'
+import { denyNonOwner } from '../../auth.js'
+import type { Ctx } from '../../ctx.js'
+import { HttpError } from '../../util.js'
+import { adopt, resolve, STAGE } from './attach.js'
+import { assemble } from './attachmap.js'
+import { claudeCli } from './clistate.js'
+import { addBot } from './control.js'
+import { registeredEngine, type EngineStatus } from './engines.js'
+import { SCRATCH_REPO } from '@boathouse/protocol'
+import { create, defaultWorkspace, liveRec, save } from './runner.js'
+import { approveSkipped } from './prompts.js'
+import { redactSecrets } from '../../redact.js'
+import { isServerMachine, resolveMachine } from './machines.js'
+import { addRepo, repoMachine } from './repos.js'
+import { config, repoOf, sessions } from './store.js'
+import { folderCaps, peekProbe } from './caps.js'
+import { validateCc } from './ccopts.js'
+import { EFFORTS } from './modelswitch.js'
+
+/** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
+export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
+
+export type EngineView = CodeEngineView
+
+const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'
+export { setClaudeCliState } from './clistate.js'
+/** Claude Code is the built-in path: no registered engine. Ready with an Anthropic key, or with its own login (`cliState`, filled by the claude-plan plugin that reads `claude auth status`). */
+async function claudeStatus(ctx: Ctx, discover = false): Promise<EngineStatus> {
+  if (ownerEnv.fake) return { ready: true, models: CLAUDE_MODELS }
+  const ok = await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false)
+  return ok ? { ready: true, models: discover ? await discoveredModels(ctx) : known() } : { ready: false, hint: SIGN_IN, models: [] }
+}
+const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...rest.map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
+/** What the start box was shown: the cached probe's models, else the short list. A start never spawns a probe. */
+const known = (): EngineStatus['models'] => { const c = peekProbe(); return c?.models?.length ? [...new Map([...asModels(c.models), ...CLAUDE_MODELS].map((m) => [m.id, m])).values()] : CLAUDE_MODELS }
+/** The models Claude Code itself offers (supportedModels via the idle probe, caps.ts), Default first. The short list is only what is left when the CLI cannot be asked. */
+async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
+  try {
+    const caps = await Promise.race([folderCaps(ctx), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), 8000).unref())])
+    return asModels(caps.models ?? [])
+  } catch { return CLAUDE_MODELS }
+}
+
+/** An engine whose own check hangs is not ready (never guessed ready). */
+const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: 'The check took too long. Try again.', models: [] }), ms).unref())])
+
+/** `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output). Only Claude Code runs there. */
+export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false): Promise<EngineView> {
+  {
+    const e = registeredEngine(id)
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
+    try {
+      if (remote) return id === 'claude-code' ? { ...base, ready: true, models: CLAUDE_MODELS } : { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} can only run on the server for now.`, models: [] }
+      if (id !== 'claude-code') {
+        if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
+        e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
+      }
+      const s = await (id === 'claude-code' ? claudeStatus(ctx, discover) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), 8000))
+      return { ...base, ready: s.ready, ...(s.hint ? { hint: redactSecrets(s.hint) } : {}), models: s.ready ? s.models : [] }
+    } catch (e) {
+      return { ...base, ready: false, hint: redactSecrets(e instanceof Error ? e.message : 'Not available'), models: [] }
+    }
+  }
+}
+export const engineViews = (ctx: Ctx, discover = false): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, false, discover)))
+
+const Start = z.object({
+  repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
+  mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
+  /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
+  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
+  /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
+})
+
+/**
+ * The owner's own start (New tab, Coding session). The owner pressing Enter is the approval, so there is no start card; everything at run time is the same as a
+ * Bot start: per-call cards by mode, attended-only engines, one worker per worktree, worktree provenance, secret-dir policy. Owner only: a paired phone is refused.
+ * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no Bot is a participant unless the owner picked "With" (`bots: []` at create, then addBot).
+ */
+export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
+  app.get('/api/claude-code/start-engines', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const m = c.req.query('machineId')
+    return c.json({ engines: m && !isServerMachine(ctx, m) ? await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))) : await engineViews(ctx, true) }) // the start box: models as Claude Code itself lists them
+  })
+  app.post('/api/claude-code/sessions', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = Start.safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
+    const b = p.data
+    // A folder the owner picked or typed is approved by that choice (git or not; the secret-folder rule still applies inside addRepo). An id names one already approved.
+    const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
+    if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
+    const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
+    const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
+    if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
+    if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
+    const model = b.model && b.model !== 'default' ? b.model : undefined
+    const host = ctx.agents.ensureMain()
+    if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')
+    if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
+    const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
+    const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
+    const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
+    const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined
+    if (cc?.continueLatest && b.workspace !== 'current' && !b.scratch && repo?.vcs !== 'none') throw new HttpError(400, 'Continuing the latest conversation runs in the folder it was in: pick the current folder')
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
+    if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
+    const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
+    if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
+    if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
+    return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
+  })
+  // The mode chip in the session tab: only a session the owner started with a mode (startMode set) takes this; others follow their Bot's mode (Settings, chat chip).
+  app.patch('/api/claude-code/sessions/:id/mode', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ mode: z.enum(CODE_MODES) }).safeParse(await c.req.json().catch(() => null))
+    if (!p.success) throw new HttpError(400, 'mode must be ask, review, act or skip')
+    const s = sessions(ctx).get(c.req.param('id'))
+    if (!s) throw new HttpError(404, 'No such session')
+    if (!s.startMode) throw new HttpError(409, "This session follows its Bot's mode.")
+    const rec = liveRec(ctx, s.id) ?? s
+    rec.startMode = p.data.mode
+    save(ctx, rec, true)
+    if (p.data.mode === 'skip') approveSkipped(ctx, rec.agentId, rec.id) // cards already waiting that Skip now waives (never a floor)
+    return c.json({ startMode: rec.startMode })
+  })
+}

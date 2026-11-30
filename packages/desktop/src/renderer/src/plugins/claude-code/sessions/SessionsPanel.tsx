@@ -1,0 +1,152 @@
+import type { Agent, CodeSearchHit, CodeSession } from '@boathouse/protocol'
+import { engineLabel } from '@boathouse/protocol'
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { notifyError, useApp } from '../../../context'
+import { errText } from '../../../api'
+import { Icon } from '../../../components/icons'
+import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
+import { formatRelative } from '../../../lib/format'
+import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
+import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
+import { codeApi } from '../api'
+import { canPurge, deleteSession } from './deleteSession'
+import { ImportPane } from './ImportPane'
+import { byDate, group, snippetParts, stateLabel, stateOf } from './model'
+import './sessions.css'
+
+/** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
+export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
+
+const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
+
+/** The Stage's Sessions list (T3's thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a quiet search box, and a small Import link. */
+export function SessionsPanel({ agent }: { agent: Agent }) {
+  const { toast } = useApp()
+  const now = useNow(30_000)
+  const [list, setList] = useState<CodeSession[] | null>(null)
+  const [labels, setLabels] = useState<Record<string, string>>({})
+  const [q, setQ] = useState('')
+  const [hits, setHits] = useState<CodeSearchHit[] | null>(null)
+  const [importing, setImporting] = useState(false)
+  const [settledOpen, setSettledOpen] = useState(false)
+  const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 4000); return () => clearInterval(t) }, [load])
+  useEffect(() => { void codeApi.config().then((c) => setLabels(Object.fromEntries(c.repos.map((r) => [r.id, r.label])))).catch(() => undefined) }, [])
+  const label = useCallback((id: string) => labels[id] ?? id, [labels])
+  // Full-text search: two letters or more, after a short pause. The box also filters the list by title, branch and engine while the results load.
+  useEffect(() => {
+    const term = q.trim()
+    if (term.length < 2) { setHits(null); return }
+    let live = true
+    const t = setTimeout(() => void codeApi.search(term).then((h) => { if (live) setHits(h) }).catch(() => { if (live) setHits([]) }), 200)
+    return () => { live = false; clearTimeout(t) }
+  }, [q])
+  const g = useMemo(() => group(list ?? [], label, hits ? '' : q), [list, label, q, hits])
+  const byId = useMemo(() => new Map((list ?? []).map((s) => [s.id, s])), [list])
+
+  const flag = (s: CodeSession, kind: 'pin' | 'settle', on: boolean) => {
+    codeApi[kind](s.id, on).then(() => { void load(); if (kind === 'settle') toast(on ? `Settled "${s.title}"` : `Brought back "${s.title}"`, { ms: 6000, undo: { label: 'Undo', run: () => void codeApi.settle(s.id, !on).then(load).catch(notifyError) } }) }).catch(notifyError)
+  }
+  const [del, setDel] = useState<CodeSession | null>(null)
+  const [delBusy, setDelBusy] = useState(false)
+  const [delErr, setDelErr] = useState<string | null>(null)
+  const [purge, setPurge] = useState(false) // asked each time, never remembered
+  const askDelete = (s: CodeSession) => { setDelErr(null); setPurge(false); setDel(s) }
+  const remove = async (s: CodeSession) => {
+    setDelBusy(true); setDelErr(null)
+    try {
+      await deleteSession(s.id, purge && canPurge(s))
+      for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
+      setDel(null); void load()
+    } catch (e) { setDelErr(errText(e)) } finally { setDelBusy(false) }
+  }
+  const row = (s: CodeSession) => {
+    const st = stateOf(s)
+    const kid = !!s.delegatedBy && byId.has(s.delegatedBy) && !byId.get(s.delegatedBy)!.settledAt
+    return (
+      <li key={s.id} className={`item-col pane-tile ss-tile${kid ? ' ss-helper' : ''}`} data-pinned={s.pinnedAt ? '' : undefined} data-helper={s.delegatedBy ? '' : undefined}>
+        <Button variant="ghost" className="pane-row ss-row" data-session={s.id} data-state={st} onClick={(e) => openCode(s, agent.id, e.metaKey || e.ctrlKey)}>
+          <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
+          <span className="ss-main">
+            <span className="truncate item-title" title={s.title}>{s.title}</span>
+            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
+          </span>
+          {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
+        </Button>
+        <span className="ss-acts">
+          {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => flag(s, 'pin', !s.pinnedAt)} />}
+          <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => flag(s, 'settle', !s.settledAt)} />
+          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete(s)} />
+        </span>
+      </li>
+    )
+  }
+
+  const quiet = list !== null && !list.length && !q.trim() // nothing to list: the page is just the composer
+  if (importing) return <ImportPane agent={agent} onBack={() => { setImporting(false); void load() }} onOpen={(s) => { setImporting(false); void load(); openCode(s, agent.id) }} />
+  return (
+    <div className="ss" data-testid="sessions-panel" data-empty={quiet ? '' : undefined}>
+      <div className="ss-hero">
+        <CodingComposer agent={agent} onStarted={(item) => { replaceItem(itemId('pane', 'Sessions', agent.id), itemFor({ type: 'code', id: item.ref, title: item.title ?? 'Coding session' }, agent.id)); void load() }} /* the start turns this tab into the thread (replace opens it when the panel is not a tab) */ />
+      </div>
+      {!quiet && (
+        <div className="ss-recent">
+          <h3 className="ss-recent-h">Recent</h3>
+          <input className="ss-search" type="search" placeholder="Search" aria-label="Search sessions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="sessions-search" />
+          <Button variant="ghost" size="sm" className="ss-import" data-testid="sessions-import" tip="Import sessions from Claude Code or Codex" onClick={() => setImporting(true)}>Import</Button>
+        </div>
+      )}
+      {del && (
+        <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
+          <p>The session and its transcript are removed. This cannot be undone. Its worktree folder and branch stay on disk.</p>
+          {canPurge(del) && (
+            <>
+              <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />
+              <p className="hint ss-purge-hint">So it no longer shows in Claude Code's resume list. A session you imported keeps its original.</p>
+            </>
+          )}
+          {delErr && <Banner kind="error">{delErr}</Banner>}
+        </Dialog>
+      )}
+      {list === null && <Skeleton lines={4} />}
+      {hits && (
+        <section className="pane-section" aria-label="Search results" data-testid="sessions-hits">
+          <h3 className="pane-title">{hits.length} {hits.length === 1 ? 'match' : 'matches'}</h3>
+          {!hits.length && <EmptyState title="No sessions match" desc="Search covers titles, prompts, file names and what was said." />}
+          <ul className="list compact">
+            {hits.map((h) => (
+              <li key={h.sessionId} className="item-col pane-tile">
+                <Button variant="ghost" className="pane-row ss-row ss-hit" data-session={h.sessionId} onClick={(e) => { const s = byId.get(h.sessionId); if (s) openCode(s, agent.id, e.metaKey || e.ctrlKey) }}>
+                  <span className="ss-main">
+                    <span className="truncate item-title" title={h.title}>{h.title}</span>
+                    <span className="hint truncate">{[label(h.repoId), h.branch, formatRelative(h.at, now)].filter(Boolean).join(' · ')}</span>
+                    <span className="ss-snip">{snippetParts(h.snippet).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : <span key={i}>{p.text}</span>))}</span>
+                  </span>
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {!hits && list !== null && !g.groups.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
+      {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
+      {!hits && g.groups.map((x) => (
+        <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
+          <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>
+          {byDate(x.rows, now).map((b) => (
+            <Fragment key={b.label ?? 'lead'}>
+              {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
+              <ul className="list compact">{b.rows.map(row)}</ul>
+            </Fragment>
+          ))}
+        </section>
+      ))}
+      {!hits && g.settled.length > 0 && (
+        <section className="pane-section ss-group" aria-label="Settled">
+          <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" onClick={() => setSettledOpen((v) => !v)}>Settled · {g.settled.length}</Button>
+          {settledOpen && <ul className="list compact" data-testid="sessions-settled">{g.settled.map(row)}</ul>}
+        </section>
+      )}
+    </div>
+  )
+}
