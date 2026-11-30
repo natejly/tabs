@@ -565,7 +565,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
     accrue(ctx, l, mu)
   }
   let err: string | undefined
-  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? (config(ctx).maxBudgetUsd ? `Budget of $${config(ctx).maxBudgetUsd} reached` : 'Session budget reached') : r.subtype
   else if (r.is_error) err = r.result
   const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
@@ -944,8 +944,8 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
   const c = config(ctx)
-  const budgetLeft = c.maxBudgetUsd - carried // a crash restart does not get a fresh cap
-  if (budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
+  const budgetLeft = c.maxBudgetUsd ? c.maxBudgetUsd - carried : undefined // unset = no cap; a crash restart does not get a fresh cap
+  if (budgetLeft !== undefined && budgetLeft <= 0) return failNow(ctx, s, `Budget of $${c.maxBudgetUsd} reached`)
   const eng = engineFor(s)
   if (s.engine && s.engine !== 'claude-code' && !eng) return failNow(ctx, s, knownEngine(s.engine) ? `The ${engineLabel(s)} engine is not available` : `The ${engineLabel(s)} engine was removed, so this session is read-only. Start a new one on Claude Code or Codex.`)
   budgetGate(ctx, s, s.model ?? c.model)
@@ -979,7 +979,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
     const options: Options = {
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
-      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: budgetLeft,
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { machineId: s.machineId!, authorizedBy: originOf(s) === 'user' ? 'approval' : 'standing', onStderr: (d) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) } }) } : {}),
