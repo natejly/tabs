@@ -1,3 +1,0 @@
-/* The backend chip (BackendChip.tsx) sits at the right end of the window row, in the title bar. The row drags the window; the chip opts out. */
-.backend-chip { -webkit-app-region: no-drag; align-self: center; flex: none; max-width: 200px; gap: var(--s-2); color: var(--text-2); }
-.backend-chip-name { min-width: 0; }
