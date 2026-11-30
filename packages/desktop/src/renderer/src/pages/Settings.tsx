@@ -154,6 +154,7 @@ export function Settings() {
           {cur === 'shortcuts' && <ShortcutsPage />}
           {cur === 'advanced' && (
             <>
+            <Sec title="Backends"><BackendsSection setting="health.server" /></Sec>
             <Sec title="Models"><ModelsAdvanced save={save} /></Sec>
             <Sec title="Work"><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
             {blocks}
@@ -163,7 +164,6 @@ export function Settings() {
           {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
-            <Sec title="Backends"><BackendsSection setting="health.server" /></Sec>
             {blocks}
             <LoopLog /><HealthPage save={save} />
             </>
