@@ -1,13 +1,13 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { Agent } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { kvGet, kvSet } from '../../db.js'
 import { TERMINAL_TOOLS, TOOL_SEARCH_THRESHOLD } from '../../snapshot.js'
 import { rank } from '../../toolsearch.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { uid } from '../../util.js'
 import type { PluginManifest } from '../types.js'
-import { hostAvailable } from './host.js'
+import { instanceName } from '../../instance.js'
+import { hostProblem } from './host.js'
 import { LIMITS, runCode, type Bridge } from './run.js'
 import { targetOf } from './sandbox.js'
 
@@ -136,21 +136,16 @@ const code: PluginManifest = {
   hot: [NAME],
   outbound: [],
   defaultEnabled: true,
-  coreSection: 'Code', // listed under Core in Settings; keeps its own per-Bot switch
-  // Runs on This Mac by default (any Bot, no computer needed). Elsewhere only a ready sandbox slot (a Bot's computer, chosen per Bot) can run it: no way to run, no execute. Not `consumes`: that would pull the sandbox provider's own tools into Bots that turned it off.
+  partOfCore: true, // always on: no per-Bot switch (the global Code mode setting in Agent loop still turns the tool off)
+  coreSection: 'Code',
+  // Runs in the server's own sandbox (a Mac's sandbox-exec, or bubblewrap on Linux) or in a Bot's computer, per Bot. With neither there is nowhere to run, so no execute. Not `consumes`: that would pull the sandbox provider's own tools into every Bot.
   status: (ctx) => {
-    if (hostAvailable()) return { state: 'ready' }
+    const problem = hostProblem()
+    if (!problem) return { state: 'ready' }
     const st = ctx.slots.status('sandbox')
-    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode runs on a Mac, or in the Bot's computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
+    return st.state === 'ready' ? { state: 'ready' } : { state: 'needs_connection', hint: `Code mode needs a sandbox on ${instanceName(ctx.settings.get().instanceName)} (${problem}) or a Bot computer, which is not ready${st.state === 'needs_connection' && st.hint ? `: ${st.hint.replace(/[.\s]+$/, '')}` : ''}.` }
   },
   // Its Deno runs live only inside a turn and die with that turn's abort signal, which Stop all aborts; nothing else to stop.
   halt: () => 0,
-  // Once: every Bot gets Code mode (it runs on This Mac, independent of Bot computers). The old flag came from a migration that skipped Bots without a computer, so this one has its own flag and gives those Bots Code back. After it, an owner who turns it off stays off.
-  migrate: (ctx) => {
-    if (kvGet(ctx.db, 'code.on_for_all')) return
-    for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins && !a.plugins.includes('code')) ctx.agents.update(a.id, { plugins: [...a.plugins, 'code'] })
-    kvSet(ctx.db, 'code.on_for_all', '1')
-    kvSet(ctx.db, 'code.plugin_given', '1')
-  },
 }
 export default code
