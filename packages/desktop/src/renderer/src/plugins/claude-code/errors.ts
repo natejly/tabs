@@ -12,7 +12,7 @@ const RULES: [RegExp, (m: RegExpExecArray, raw: string) => string][] = [
   [/not logged in|invalid api key|authentication|unauthori[sz]ed|\b401\b|sign in/i, () => "Claude isn't signed in. Sign in again, then retry"],
   [/exited with code (\d+)/i, (m) => `Claude Code stopped unexpectedly (exit code ${m[1]})`],
   [/error_max_turns/, () => 'It hit the turn limit'],
-  [/Budget of \$[\d.]+ reached/, (m) => m[0]],
+  [/Budget of \$[\d.]+ reached|Session budget reached/, (m) => m[0]],
   [/error_during_execution/, () => 'The turn failed partway through'],
   [/ENOSPC|no space left/i, () => 'The disk is full'],
 ]

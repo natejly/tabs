@@ -338,6 +338,7 @@ const gate = new Gate()
 t('result errors are noted, the session stays idle and open; the next success clears it', [[
   init(), done({ subtype: 'error_max_budget_usd', cost: 10 }), { wait: gate.promise }, say('again'), done({ cost: 10.2 }),
 ]], async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), maxBudgetUsd: 10 }) // an owner-set cap
   const id = await x.start()
   await waitFor(() => x.get(id).error === 'Budget of $10 reached')
   assert.equal(x.get(id).state, 'idle')
@@ -633,7 +634,7 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.equal(o.permissionMode, 'default')
   assert.equal(o.includePartialMessages, false)
-  assert.equal(o.maxBudgetUsd, 10)
+  assert.ok(!('maxBudgetUsd' in o), 'no per-session cap unless the owner sets one')
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
   assert.deepEqual(o.settingSources, ['project', 'local'])

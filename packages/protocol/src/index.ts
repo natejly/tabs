@@ -2379,7 +2379,8 @@ export interface CodeConfig {
   repos: CodeRepo[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
-  maxBudgetUsd: number
+  /** Dollar cap per coding session. Unset (the default) = no cap; 0 is stored as "unset" where a number is required. */
+  maxBudgetUsd?: number
   idleCloseMin: number
   /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
   stallMin?: number
