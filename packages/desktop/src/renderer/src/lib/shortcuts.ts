@@ -37,8 +37,8 @@ export const CHEAT_SHEET: { group: string; rows: [string, string][] }[] = [
     ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
-    ['Mod Opt 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod Opt 2', 'Split: chat on one side, tabs on the other'], ['Mod Opt 3', 'Full: tabs fill the window; the chat opens from the Bot name'],
-    ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod I', 'Chat only, and back to the layout you had'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)'],
+    ['Mod U / Mod Opt 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Split: chat on one side, tabs on the other. Again: back to Chat only'], ['Mod O / Mod Opt 3', 'Full: tabs fill the window; the chat opens from the Bot name. Again: back to Chat only'],
+    ['Mod Shift B', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)'],
   ] },
   { group: 'Chat', rows: [
     ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same'], ['Esc', 'Leave the message box'],

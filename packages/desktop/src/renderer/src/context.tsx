@@ -385,7 +385,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const setAdvRef = useRef(setDevMode)
   setAdvRef.current = setDevMode
   // One path for the ⌘⌥⇧D keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
-  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).then(() => showToast(on ? 'Dev mode on' : 'Dev mode off')).catch(() => {}) }
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).catch(() => {}) }
   const toggleRef = useRef(toggleDevMode)
   toggleRef.current = toggleDevMode
   useEffect(() => {

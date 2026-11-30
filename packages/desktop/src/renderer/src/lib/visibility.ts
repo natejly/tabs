@@ -34,7 +34,7 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
-  if (b.kind === 'tool_call') return dev // reads, searches, and other tool lines stay in Dev mode
+  if (b.kind === 'tool_call') return true // the command list shows in every mode
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
   if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (dev) return true
@@ -70,48 +70,6 @@ export function errorView(b: Extract<EntryBody, { kind: 'error' }>, dev: boolean
 /** What a normal-mode banner shows. Dev mode keeps the raw message. */
 export function shownError(raw: string, dev: boolean): string {
   return dev ? raw : errorView({ kind: 'error', message: raw }, false).text
-}
-
-/** A step's reason when it has none worth showing: the owner can't retry a step, so don't say "Try again". */
-export const STEP_ERROR = 'It hit an unexpected error.'
-/** A failed step in the failed form: toolLabel is past tense, as if it worked. stepPhrase carries safe args only. */
-const failedLabel = (name: string, input: unknown): string => {
-  const doing = stepPhrase(name, input)?.doing
-  return doing ? `Couldn't finish ${doing[0]!.toLowerCase()}${doing.slice(1)}` : `Couldn't finish: ${toolLabel(name, input)}`
-}
-
-export interface FailedStep { label: string; reason: string }
-const QUIET_TOOL = new Set(['pass', 'todo_write']) // not steps the owner should hear about
-
-/**
- * Plain mode hides every tool_call, so a failed step reaches the owner only if the Bot says so. Per owner turn: tools whose newest call errored with no later success of the same tool,
- * one row per tool (a retry storm is one step), keyed by the turn's last shown entry. Denied/cancelled are the owner's own doing. `live` drops the newest turn: a retry may still land.
- */
-export function failedSteps(entries: Entry[], shown: Entry[], live = false): Map<string, FailedStep[]> {
-  const out = new Map<string, FailedStep[]>()
-  const turns: Entry[][] = [[]]
-  for (const e of entries) {
-    if (e.body.kind === 'user_message' && e.body.initiator === 'user') turns.push([])
-    turns.at(-1)!.push(e)
-  }
-  const ids = new Set(shown.map((e) => e.entryId))
-  turns.forEach((turn, i) => {
-    if (live && i === turns.length - 1) return
-    const anchor = [...turn].reverse().find((e) => ids.has(e.entryId))
-    if (!anchor) return
-    const bad = new Map<string, Extract<EntryBody, { kind: 'tool_call' }>>()
-    for (const { body: b } of turn) {
-      if (b.kind !== 'tool_call' || b.via || QUIET_TOOL.has(b.name) || botToolKind(b.name, b.input)) continue
-      if (b.status === 'done') bad.delete(b.name)
-      else if (b.status === 'error') { bad.delete(b.name); bad.set(b.name, b) }
-    }
-    if (!bad.size) return
-    out.set(anchor.entryId, [...bad.values()].map((b) => {
-      const raw = scrubSecrets((b.output ?? '').trim())
-      return { label: scrubSecrets(failedLabel(b.name, b.input)), reason: !raw || technicalError(raw) ? STEP_ERROR : raw }
-    }))
-  })
-  return out
 }
 
 /** The owner's last message, for a Try again button. */
