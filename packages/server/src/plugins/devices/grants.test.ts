@@ -37,12 +37,20 @@ async function rig() {
     const j = (await r.json()) as { deviceId: string; deviceToken: string; grant: string; secrets: boolean }
     return { ...j, h: { authorization: `Bearer ${j.deviceToken}`, 'content-type': 'application/json' } }
   }
+  /** A device paired with an owner code minted by another owner-grant device's token. */
+  const pairAs2 = async (minter: Record<string, string>, id: string) => {
+    const m = (await (await fetch(base + '/api/devices/pair/start', { method: 'POST', headers: minter, body: JSON.stringify({ url: 'http://home.ts.net', grant: 'owner' }) })).json()) as { code: string }
+    const r = await redeem(m.code, {}, id)
+    assert.equal(r.status, 200)
+    const j = (await r.json()) as { deviceId: string; deviceToken: string }
+    return { ...j, h: { authorization: `Bearer ${j.deviceToken}`, 'content-type': 'application/json' } }
+  }
   const call = (path: string, h: Record<string, string>, init: RequestInit = {}) => fetch(base + path, { ...init, headers: { ...h, ...(init.headers as object) } })
   const close = () => { server.close(); (server as unknown as Server).closeAllConnections(); cleanup() }
   /** The same app with a chosen socket address, for peers a loopback test server cannot be (a LAN host, a tailnet peer). */
   const fromPeer = (addr: string, path: string, init: { headers?: Record<string, string>; body?: unknown } = {}) =>
     app.fetch(new Request('http://x' + path, { method: 'POST', headers: { 'content-type': 'application/json', ...init.headers }, body: JSON.stringify(init.body) }), { incoming: { socket: { remoteAddress: addr } } })
-  return { ctx, base, owner, mint, redeem, pairAs, call, fromPeer, close, server }
+  return { ctx, base, owner, mint, redeem, pairAs, pairAs2, call, fromPeer, close, server }
 }
 
 // An owner-only route (ownerOnly middleware) and an ownerOrPhone route (404 past the guard, 403 at it).
@@ -264,19 +272,48 @@ test('grants: an owner-grant device\'s open stream ends on revoke', async () => 
   } finally { r.close() }
 })
 
-test('A: an owner-grant device cannot mint owner or secrets codes; only the real owner token can; a plain device code is still fine', async () => {
+test('A: an owner-grant device may mint a device or owner code but never a secrets code; a limited device mints nothing', async () => {
   const r = await rig()
   try {
     const a = await r.pairAs({ grant: 'owner' }, 'm-a')
     const start = (h: Record<string, string>, body: Record<string, unknown>) => r.call('/api/devices/pair/start', h, { method: 'POST', body: JSON.stringify({ url: 'http://home.ts.net', ...body }) })
-    assert.equal((await start(a.h, { grant: 'owner' })).status, 403)
     assert.equal((await start(a.h, { secrets: true })).status, 403)
     assert.equal((await start(a.h, { grant: 'owner', secrets: true })).status, 403)
     assert.equal((await start(a.h, {})).status, 200) // a plain device code
-    assert.equal((await start(a.h, { grant: 'device' })).status, 200)
+    assert.equal((await start(a.h, { grant: 'owner' })).status, 200) // allowed, with cascade revoke
     assert.equal((await start(r.owner, { grant: 'owner', secrets: true })).status, 200)
-    // the owner code A could not mint cannot outlive A: a machine paired with the owner's own code is separate
+    const lim = await r.pairAs({}, 'm-lim')
+    assert.equal((await start(lim.h, { grant: 'owner' })).status, 403)
+    assert.equal((await start(lim.h, {})).status, 403)
+  } finally { r.close() }
+})
+
+test('A2: a code minted by an owner-grant device records the parent, audits the minter, and revoking the parent revokes children and grandchildren', async () => {
+  const r = await rig()
+  try {
+    const a = await r.pairAs({ grant: 'owner' }, 'm-a') // minted with the real owner token: no parent
+    const b = await r.pairAs2(a.h, 'm-b') // minted by a
+    const c = await r.pairAs2(b.h, 'm-c') // minted by b
+    const sib = await r.pairAs({ grant: 'owner' }, 'm-sib') // unrelated
+    const list = async () => (await (await r.call('/api/devices', r.owner)).json()) as Array<{ id: string; parentDeviceId?: string; addedBy?: string }>
+    const by = (id: string) => (list().then((l) => l.find((d) => d.id === id)))
+    assert.equal((await by('m-a'))!.parentDeviceId, undefined)
+    assert.deepEqual([(await by('m-b'))!.parentDeviceId, (await by('m-b'))!.addedBy], ['m-a', 'Mac'])
+    assert.equal((await by('m-c'))!.parentDeviceId, 'm-b')
+    const minted = r.ctx.audit.list({ kinds: ['pair_code_minted'] })
+    assert.equal(minted.filter((e) => e.data.viaDevice === 'm-a').length, 1)
+    assert.equal(minted.filter((e) => e.data.viaDevice === 'm-b').length, 1)
+    assert.equal(r.ctx.audit.list({ kinds: ['device_paired'] }).find((e) => e.data.deviceId === 'm-b')!.data.parentDeviceId, 'm-a')
     assert.equal((await r.call('/api/devices/m-a', r.owner, { method: 'DELETE' })).status, 200)
+    for (const t of [a, b, c]) assert.equal((await r.call('/api/devices/me', t.h)).status, 401)
+    assert.equal((await r.call('/api/devices/me', sib.h)).status, 200)
+    const rev = r.ctx.audit.list({ kinds: ['device_revoked'] })
+    assert.deepEqual(rev.filter((e) => e.data.cascadeFrom === 'm-a').map((e) => e.data.deviceId).sort(), ['m-b', 'm-c'])
+    // a child forgetting itself takes its own children, not its parent
+    const d = await r.pairAs({ grant: 'owner' }, 'm-d'), e = await r.pairAs2(d.h, 'm-e'), f = await r.pairAs2(e.h, 'm-f')
+    assert.equal((await r.call('/api/devices/me', e.h, { method: 'DELETE' })).status, 200)
+    assert.equal((await r.call('/api/devices/me', f.h)).status, 401)
+    assert.equal((await r.call('/api/devices/me', d.h)).status, 200)
   } finally { r.close() }
 })
 
