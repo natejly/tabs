@@ -5,7 +5,7 @@ import { bearerProtocol, wsUrl } from '../../computer/screen'
 const B = '/api/claude-code/sessions'
 const at = (id: string) => `${B}/${encodeURIComponent(id)}`
 
-export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; startedAt: number; live: boolean; exitCode: number | null }
+export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
