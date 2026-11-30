@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { PanelItem } from './panel'
+import { onWorkspaceChange, scoped } from './workspace'
 
 /**
  * The Stage: what sits beside the chat. One current item (or two, side by side), hidden when nothing is open. Pure model, reducer and a tiny
@@ -262,26 +263,28 @@ export function sanitizeState(raw: unknown): StageState {
 
 export function loadState(st: Store = localStorage): StageState {
   try {
-    const cur = st.getItem(KEY)
+    const cur = st.getItem(scoped(KEY))
     if (cur) return sanitizeState(JSON.parse(cur))
-    const old = st.getItem(OLD_KEY)
+    const old = st.getItem(scoped(OLD_KEY))
     if (!old) return stageInit
     const s = sanitizeState(JSON.parse(old))
     saveState(s, st) // write the new key first: a quit before the next change must not lose the migrated state
-    if (!s.items.length || st.getItem(KEY)) st.removeItem(OLD_KEY) // only after the write took
+    if (!s.items.length || st.getItem(scoped(KEY))) st.removeItem(scoped(OLD_KEY)) // only after the write took
     return s
   } catch { return stageInit }
 }
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
-    if (!s.items.length) return st.removeItem(KEY)
-    st.setItem(KEY, JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    if (!s.items.length) return st.removeItem(scoped(KEY))
+    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, shown: s.shown, ratio: s.ratio, mru: s.mru }))
   } catch { /* private mode */ }
 }
 
 // ---- the store: one per window ----
 let state: StageState | undefined
 const subs = new Set<() => void>()
+// The open tabs belong to the server they were opened on: when the connection turns out to be another origin than assumed, drop what loaded early and reload under that origin's key.
+onWorkspaceChange(() => { if (state) { state = undefined; subs.forEach((f) => f()) } })
 const get = (): StageState => (state ??= typeof localStorage === 'undefined' ? stageInit : loadState())
 /** Counts opens and focuses that put something in front on purpose (never a layout restore or a quiet focus): a Stage that mounts after one (Library -> chat) must not undo it with a saved layout. */
 let fronts = 0

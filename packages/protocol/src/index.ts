@@ -1626,8 +1626,12 @@ export interface LocalSettings {
   devMode?: boolean
   /** Pre-rename name of `devMode`; read as a fallback only. */
   advancedMode?: boolean
-  /** Desktop only: use this Boathouse server instead of the local one. Holds a secret; settings.json is 0600. */
+  /** Desktop only: the old single remote server. Read as a fallback when `backends` is absent; kept mirrored to the active remote backend so an older build still follows it. Holds a secret; settings.json is 0600. */
   remoteServer?: ServerConnection | null
+  /** Desktop only: every server this computer is paired to, the Mac's own local server first. Tokens live here and never reach the renderer. */
+  backends?: Backend[]
+  /** Desktop only: the backend the next launch uses. */
+  activeBackendId?: string
   /** Desktop only: the quick-entry global shortcut (absent = default). */
   quickShortcut?: string
   /** Desktop only: left by the archived voice feature. Only `.shortcut` (the quick-entry shortcut) is still read, as a fallback for `quickShortcut`. */
@@ -1683,6 +1687,11 @@ export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential';
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
+/** One server this computer can use. `local` is this Mac's own server (token read from server.json, so `token` is empty). */
+export interface Backend { id: string; name: string; url: string; token: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; secrets?: boolean }
+/** What the renderer gets: never the token. */
+export interface BackendView { id: string; name: string; url: string; kind: 'local' | 'remote'; pairedAt: number; lastUsedAt: number; grant?: PairGrant; /** The backend the next launch uses. */ active: boolean; /** The backend this run is connected to (differs from `active` in the local fallback). */ running: boolean; removable: boolean }
+export type BackendStatus = Record<string, 'online' | 'offline'>
 /** Which server this run uses. `fallback`: the local workspace, chosen because the configured home server was unreachable. `homeUrl`: the configured home server, when there is one. */
 export interface WorkspaceInfo { mode: 'remote' | 'local'; fallback: boolean; homeUrl?: string }
 export type PermKind = 'mic' | 'notifications' | 'files'
@@ -1724,8 +1733,17 @@ export interface DesktopApi {
   tailscaleIp?(): Promise<{ installed: boolean; ip?: string }>
   /** HTTP GET `http://ip:port/health` with a short timeout. */
   tailscaleReachable?(ip: string): Promise<boolean>
-  /** Pair this computer with a home server using a code from its QR. */
-  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean }>
+  /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
+  pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
+  /** The backends list for the switcher (no tokens). */
+  listBackends?(): Promise<BackendView[]>
+  /** Health of every backend, probed in main with a short timeout. */
+  backendStatus?(): Promise<BackendStatus>
+  /** Makes `id` the active backend and relaunches. Resolves `{ ok: false }` instead of relaunching when the id is unknown. */
+  switchBackend?(id: string): Promise<{ ok: boolean; error?: string }>
+  renameBackend?(id: string, name: string): Promise<{ ok: boolean; error?: string }>
+  /** Removes a backend (never the local one). Removing the active one switches to local, relaunching. */
+  removeBackend?(id: string): Promise<{ ok: boolean; error?: string }>
   /** This computer's stable machine id (the daemon's). */
   machineId?(): Promise<string>
   getLocalToolPermission(): Promise<PermissionLevel>
@@ -1738,10 +1756,8 @@ export interface DesktopApi {
   setVisibleChat?(agentId: string | null): Promise<void>
   /** The coding sessions whose tab is on screen right now (ids), so a note about one the owner is looking at stays quiet. */
   setViewingCode?(sessionIds: string[]): Promise<void>
-  getRemoteServer(): Promise<ServerConnection | null>
-  /** Takes effect after a restart. Rejects on an invalid URL. */
-  setRemoteServer(s: ServerConnection | null): Promise<void>
-  testRemoteServer(s: ServerConnection): Promise<{ ok: boolean; error?: string; warning?: string }>
+  /** The remote server the next launch uses (url only, never its token); null when the local one is active. */
+  getRemoteServer(): Promise<{ url: string } | null>
   openExternal(url: string): Promise<void>
   /** Owner tabs only: opens the page in Chrome (the default browser when Chrome is missing). */
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>

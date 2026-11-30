@@ -14,7 +14,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
-import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, ServerSection } from './SettingsAdvanced'
+import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { CapabilityEngines, EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { NotifySetup } from '../components/apps/NotifySetup'
@@ -154,6 +154,7 @@ export function Settings() {
           {cur === 'shortcuts' && <ShortcutsPage />}
           {cur === 'advanced' && (
             <>
+            <Sec title="Backends"><BackendsSection setting="health.server" /></Sec>
             <Sec title="Models"><ModelsAdvanced save={save} /></Sec>
             <Sec title="Work"><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
             <CapabilityEngines />
@@ -165,7 +166,6 @@ export function Settings() {
           {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} />{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
-            <Sec title="Server"><ServerSection setting="health.server" /></Sec>
             {blocks}
             <LoopLog /><HealthPage save={save} />
             </>
