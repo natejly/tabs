@@ -2406,6 +2406,8 @@ export interface CodeConfig {
   worktreeFolder?: string
   /** Remove a finished or merged task's worktree when nothing can be lost. Default true. */
   autoCleanup?: boolean
+  /** More Claude Code deny rules (rule syntax, e.g. `Bash(rm -rf *)`), added to Tabs's fixed list on every session. */
+  denyRules?: string[]
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** The raw command or change as the worker gave it, without the derived `In <dir>` and `Steps:` lines that `detail` adds. The approve rule runs on this. */ command?: string; /** The server cut `command` (or `detail` when there is no `command`): its cap, as opposed to worker text that merely looks cut. */ detailCut?: true; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean; /** The SDK call that raised this ask (ExitPlanMode): the tab shows that event's text, not the newest. */ toolUseId?: string }
@@ -2456,6 +2458,7 @@ import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
 import type { CodeMode } from './codeMode.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
+import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from './codeClaude.js'
 /** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
 export interface CodeSession {
@@ -2534,6 +2537,26 @@ export interface CodeSession {
   settledAt?: number
   /** The browser pages this live session has open. Only the session route's owner answer carries it; never the list, never a paired device. */
   pages?: CodePage[]
+  /** What Claude Code reported it offers (models, commands, agents, MCP servers, tools): codeClaude.ts. */
+  caps?: CodeCaps
+  /** The Claude Code options the session was started with (flags): codeClaude.ts. */
+  cc?: CodeCcOptions
+  /** Claude Code's own permission mode now (from init, status messages and hook payloads). */
+  ccMode?: CodeCcMode | string
+  /** Context window use: getContextUsage() on the SDK path, the transcript's last usage in the terminal. */
+  context?: { pct: number; tokens: number; max: number }
+  /** Claude plan usage from the last rate_limit_event. */
+  rateLimit?: { status: string; kind?: string; resetsAt?: number; utilization?: number }
+  /** Background tasks and subagent runs Claude Code reported. */
+  tasks?: CodeTask[]
+  /** Claude Code's suggested next prompt (prompt_suggestion). */
+  suggestion?: string
+  /** An MCP server is asking the owner something (elicitation): the tab shows its card. */
+  elicit?: CodeElicit
+  /** The owner's own Claude Code status line, as it last printed (ANSI stripped). */
+  statusLine?: string
+  /** It runs (or ran) as the real `claude` TUI in a live terminal: the tab offers its Terminal view without Dev mode. */
+  pty?: boolean
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
@@ -2541,7 +2564,7 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'text'; text: string }
     | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string; /** The Task/Agent call (its tool_use id) this call ran inside; with `agent`, how the tab nests it under that subagent's card. */ parent?: string }
     | { kind: 'thinking'; text: string; /** The subagent that thought (see tool_use.agent). */ agent?: string; parent?: string }
-    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
+    | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** Pictures the tool returned (a screenshot, an image read), stored with the session's attachments. */ images?: CodeAttachmentRef[]; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true; /** The owner's steer cut this turn short; the steered message is next, so it is not an end of the queue. */ steered?: true }
     | { kind: 'status'; state: CodeSessionState }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
@@ -2683,6 +2706,7 @@ export * from './settings-registry.js'
 export * from './settingsNames.js'
 export * from './botRelay.js'
 export * from './codeSession.js'
+export * from './codeClaude.js'
 export * from './codeStart.js'
 export * from './codeMode.js'
 export * from './codeCommands.js'
