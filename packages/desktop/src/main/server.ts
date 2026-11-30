@@ -170,7 +170,7 @@ export async function homeAnswers(url: string, timeoutMs = 3000): Promise<boolea
 }
 
 /**
- * Picks home or local for this run. Remote configured: probe home with exponential backoff for LAUNCH_WAIT_MS, then ask the owner ("Work locally" or "Keep trying").
+ * Picks home or local for this run. Remote configured: probe home with exponential backoff for LAUNCH_WAIT_MS, then ask the owner ("Use local" or "Keep trying").
  * A relaunch from the prompt passes --workspace=local. The remote setting is never touched, so the next plain launch tries home again.
  */
 async function decideWorkspace(): Promise<void> {

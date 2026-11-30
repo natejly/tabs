@@ -82,7 +82,7 @@ export const activeRemote = (list: readonly Backend[], activeId: string): { url:
   return b && b.kind === 'remote' ? { url: b.url, token: b.token } : null
 }
 
-/** When home does not answer: the other remote backends to offer, online ones first (then most recently used). Local is its own button ("Work locally"). */
+/** When home does not answer: the other remote backends to offer, online ones first (then most recently used). Local is its own button ("Use local"). */
 export function fallbackChoices(list: readonly Backend[], activeId: string, online: Readonly<Record<string, boolean>>): Backend[] {
   return list.filter((b) => b.kind === 'remote' && b.id !== activeId)
     .sort((a, b) => Number(!!online[b.id]) - Number(!!online[a.id]) || b.lastUsedAt - a.lastUsedAt)

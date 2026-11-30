@@ -51,27 +51,28 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
       const others = backends.filter((b) => b.kind === 'remote' && b.id !== activeId)
       const online = Object.fromEntries(await Promise.all(others.map(async (b) => [b.id, await homeAnswers(b.url, 1500)] as const)))
       const offer = fallbackChoices(backends, activeId, online).slice(0, 3) // online first; a native box has room for a few buttons
-      const buttons = [...offer.map((b) => `${b.name}${online[b.id] ? '' : ' (offline)'}`), 'Work locally', 'Keep trying']
+      const buttons = ['Use local', ...offer.map((b) => `${b.name}${online[b.id] ? '' : ' (offline)'}`), 'Keep trying']
       const opts = {
         type: 'warning' as const,
-        message: "Can't reach your home server",
-        detail: `${backendName(homeUrl)} did not answer. You can switch to another backend, or work in a local workspace on this Mac. The local workspace has its own chats and settings, nothing in it is saved to your home server, and you can come back later.`,
+        message: `Can't reach ${backendName(homeUrl)}`,
+        detail: 'Use local to keep working on this computer; local chats stay separate.',
         buttons,
-        defaultId: buttons.length - 1, // the safe answer: no workspace change
+        defaultId: 0, // Use local
         cancelId: buttons.length - 1,
       }
       const win = getWindow()
       const r = win && win.isVisible() ? await dialog.showMessageBox(win, opts) : await dialog.showMessageBox(opts)
-      if (r.response < offer.length) { setTimeout(() => switchBackend(offer[r.response]!.id), 0); return 'keep-trying' as const } // switching relaunches; this run stays undecided until then
-      return r.response === offer.length ? ('work-locally' as const) : ('keep-trying' as const)
+      if (r.response === 0) return 'work-locally' as const
+      if (r.response <= offer.length) { setTimeout(() => switchBackend(offer[r.response - 1]!.id), 0); return 'keep-trying' as const } // switching relaunches; this run stays undecided until then
+      return 'keep-trying' as const
     } finally { open = false }
   }
   setUnreachablePrompt(ask)
 
-  // Home dropped while running: never a modal. Retry on an exponential ladder and tell the renderer (a banner); only the owner's click changes anything.
+  // Home dropped while running: never a modal. Banner at once; retry on an exponential ladder; only the owner's click changes anything.
   let watch: Watch = WATCH_OK
   let timer: NodeJS.Timeout | undefined
-  const tell = (v: { name: string; retryAt: number; sustained: boolean } | null) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('workspace:reconnect', v) }
+  const tell = (v: { name: string; retryAt: number; others: boolean } | null) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('workspace:reconnect', v) }
   const beat = async () => {
     clearTimeout(timer)
     const home = remoteServer()
@@ -79,7 +80,7 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
     const ok = await homeAnswers(home.url)
     const r = watchStep(watch, ok, Date.now())
     watch = r.watch
-    tell(ok ? null : { name: backendName(home.url), retryAt: Date.now() + r.delayMs, sustained: r.sustained })
+    tell(ok ? null : { name: backendName(home.url), retryAt: Date.now() + r.delayMs, others: getBackendState().backends.some((b) => b.kind === 'remote' && b.url !== home.url) })
     timer = setTimeout(() => void beat(), r.delayMs)
   }
   retryNow = () => void beat()
