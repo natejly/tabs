@@ -1,0 +1,22 @@
+{
+  "seq": 18,
+  "updatedSeq": 18,
+  "entryId": "e-suggestion",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "suggestion",
+    "suggestionId": "s-1",
+    "suggestionKind": "skill",
+    "payload": {
+      "kind": "skill",
+      "name": "trip-planner",
+      "description": "Plan trips",
+      "body": "Steps…"
+    },
+    "title": "Save a trip-planner skill",
+    "reason": "You planned three trips",
+    "status": "open"
+  },
+  "createdAt": 1760000000017
+}

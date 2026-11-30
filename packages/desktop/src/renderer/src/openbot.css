@@ -1,0 +1,150 @@
+/* OpenBot feel, layered on Liquid Glass. Loaded after glass.css; tokens live in styles.css (same variable names, new values).
+ *
+ * Split: glass.css keeps the chrome and floating controls (sidebar vibrancy, composer, popovers, dialogs, toasts, palette).
+ * This file is structure and content: three tinted surfaces (frame < page < card), unbubbled Bot prose, quiet tool rows,
+ * row-grammar lists and settings, decision cards, plain empty states, one strong ease, near-ink primary buttons.
+ * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
+ */
+
+:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
+body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
+
+/* ---------- three surfaces: frame, inset page panel, cards ---------- */
+.app { position: relative; background: var(--glass-rail-bg); }
+.rail { border-right: 0; background: transparent; }
+.main {
+  margin: 0 var(--s-2) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel); /* the window row is above it */
+  background: var(--bg); overflow: hidden; box-shadow: none;
+}
+html.vibrant .main { background: var(--bg); }
+.rail-tile.active, .rail-row.active { background: var(--accent-soft); box-shadow: none; }
+.rail-tile:hover:not(.active), .rail-row:hover:not(.active) { background: color-mix(in srgb, var(--text) 6%, transparent); }
+
+/* Cards are the lightest surface. Light mode strokes them; dark mode separates by tint alone. */
+.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card { border: 1px solid var(--border); border-radius: var(--radius-md); }
+:root:not([data-theme='light']) :is(.card, .list, .digest, .quiet-card, .approval:not(.resolved), .report-card, .settings-page > .sec > :not(.sec-title)) { border-color: transparent; }
+.card, .list, .digest { background: var(--surface); }
+
+/* Links are ink, underlined, not coloured. */
+a:not([class]) { text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); text-underline-offset: 2px; }
+a:not([class]):hover { text-decoration-color: currentColor; }
+:focus-visible { outline-color: var(--info); }
+input:focus-visible, select:focus-visible, textarea:focus-visible, .input:focus-visible, .select:focus-visible, .textarea:focus-visible { box-shadow: none; outline: 2px solid var(--info); outline-offset: -1px; border-color: var(--info); } /* 2px outline, -1px offset on inputs: no ring glow */
+
+/* ---------- buttons: ink primary, flat ---------- */
+.btn.primary, .btn.primary:hover:not(:disabled) { background-image: none; box-shadow: none; border-color: var(--accent); }
+.btn.primary { background-color: var(--accent); }
+.btn.primary:hover:not(:disabled) { background-color: var(--accent-hover); }
+
+/* ---------- page shell ---------- */
+.page { padding: var(--s-10) var(--s-8) var(--s-12); }
+.page > * { max-width: 768px; }
+.page > * + * { margin-top: var(--s-12); }
+.page > .page-head + * { margin-top: var(--s-6); }
+.page-title, h1 { font-size: var(--fs-5); line-height: var(--lh-5); font-weight: 600; letter-spacing: 0; }
+.page-head { align-items: baseline; }
+.page-actions { align-self: center; }
+.page-desc { color: var(--text-3); font-size: var(--fs-1); margin-top: var(--s-1); }
+.section-title { font-size: var(--fs-1); font-weight: 600; color: var(--text); }
+
+/* ---------- row grammar: settings and lists ---------- */
+.settings-page > .sec > :not(.sec-title) { position: relative; border-bottom-width: 0; border-radius: 0; }
+.settings-page > .sec > :is(.sec-title, .sec-head) + * { border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.settings-page > .sec > :last-child { border-bottom-width: 1px; border-radius: 0 0 var(--radius-md) var(--radius-md); }
+.settings-page > .sec > :is(.sec-title, .sec-head) + :last-child { border-radius: var(--radius-md); }
+.settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border); } /* hairline full-bleed inside the card */
+:root:not([data-theme='light']) .settings-page > .sec > :not(.sec-title):not(.sec-head):not(:is(.sec-title, .sec-head) + *)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
+
+.list > li, .list-item { min-height: 56px; padding: calc(var(--s-3) + 2px) var(--s-4); position: relative; }
+.list > li + li, .list-item + .list-item { border-top: 0; }
+.list > li + li::before, .list-item + .list-item::before { content: ''; position: absolute; top: 0; left: var(--s-4); right: var(--s-4); height: 1px; background: var(--border); }
+:root:not([data-theme='light']) :is(.list > li + li, .list-item + .list-item)::before { background: color-mix(in srgb, var(--text) 8%, transparent); }
+
+/* ---------- chat: Bot prose is unbubbled, only the owner's message is a bubble ---------- */
+.transcript-col { gap: var(--s-5); }
+.bubble.user { background: var(--surface-2); border: 0; border-radius: var(--radius-md); padding: var(--s-2) var(--s-3); max-width: 80%; font-size: var(--fs-3); line-height: 1.6; }
+.assistant { font-size: var(--fs-3); line-height: 1.6; }
+
+/* One-line tool rows between the prose: icon, label, detail at 70%. */
+.tool-row { margin: 0; }
+.tool-head, .tool-group-head { min-height: 26px; padding: 2px var(--s-1); border-radius: var(--radius-sm); color: var(--text-3); font-size: var(--fs-1); }
+.tool-head:hover, .tool-group-head:hover { background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text-2); }
+.tool-label { font-weight: 400; color: var(--text-3); }
+.tool-preview { color: var(--text-3); font-size: var(--fs-1); }
+.tool-row.open { background: none; border: 0; }
+.tool-row.status-running .tool-head { animation: dot-pulse 1.4s ease-in-out infinite; }
+.tool-row.status-pending_approval .tool-head, .tool-row.status-denied .tool-head { color: var(--bad); }
+.tool-row.status-error .tool-head { color: var(--warn); }
+.tool-row.status-pending_approval .tool-label, .tool-row.status-denied .tool-label { color: var(--bad); }
+.tool-row.status-error .tool-label { color: var(--warn); }
+.tool-body, .tool-group-body { margin: var(--s-1) 0 var(--s-1) var(--s-2); padding: 0 0 0 var(--s-3); border: 0; border-left: 1px solid var(--border); font-size: 12px; max-height: 280px; overflow-y: auto; }
+.tool-group-head .chev.open, .tool-head .chev.open { transform: rotate(90deg); }
+.tool-body pre { background: color-mix(in srgb, var(--text) 4%, transparent); border: 0; }
+
+/* ---------- decision and approval cards ---------- */
+.approval, .approval.pending { max-width: 672px; padding: var(--s-4); gap: var(--s-3); border-left-width: 1px; border-radius: var(--radius-md); background: var(--surface); }
+.approval.pending { border-color: color-mix(in srgb, var(--warn) 35%, var(--border)); }
+:root:not([data-theme='light']) .approval.pending { border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.approval.ok, .approval.bad, .approval.muted { border-left-color: var(--border); }
+.approval-title { font-size: 14px; font-weight: 500; }
+.approval-sub, .approval-hint { color: var(--text-3); font-size: var(--fs-0); }
+.approval-intent { font-size: var(--fs-1); }
+.approval.pending .badge.pending { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.approval-actions { justify-content: flex-end; align-items: center; gap: var(--s-2); margin-top: var(--s-1); padding-top: var(--s-3); border-top: 1px solid var(--border); }
+.approval-actions .btn, .approval-actions .ui-btn { border-radius: var(--radius-sm); }
+.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; }
+.approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; }
+.approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 1; }
+.approval-more { order: 0; margin-left: 0; margin-right: auto; }
+.approval-actions .kbd { font-family: var(--mono); font-size: 11px; }
+.approval.resolved { animation: fade 0.22s var(--ease-out); max-width: 672px; }
+.approval-line { color: var(--text-3); font-size: var(--fs-1); }
+.approval.ok .approval-line { color: var(--text-2); }
+
+/* ---------- empty states: plain, no texture ---------- */
+.empty-state { position: relative; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); padding: var(--s-10) var(--s-6); gap: var(--s-1); }
+.transcript-col > .empty-state { border: 0; }
+.empty-icon { width: 32px; height: 32px; font-size: 16px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-2); margin-bottom: var(--s-2); }
+.empty-title { font-size: var(--t-13); font-weight: 500; }
+.empty-desc { font-size: var(--fs-1); color: var(--text-3); }
+
+/* ---------- motion: one strong ease; entrances <= 250ms; dialogs scale in from .98 ---------- */
+@keyframes dialog-in { from { opacity: 0; scale: 0.98; } }
+.palette { animation: dialog-in 200ms var(--ease-out); }
+.modal-backdrop { animation: fade 160ms var(--ease-out); }
+.transcript-col > .enter > * { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
+.approval.pending { animation-duration: 220ms; animation-timing-function: var(--ease-out); }
+.btn:active:not(:disabled) { translate: 0 1px; scale: none; }
+
+/* Reduced motion keeps the fades and drops the movement. */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes fade-only { from { opacity: 0; } }
+  .palette, .modal-backdrop, .page, .chat, .approval.resolved { animation: fade-only 120ms linear !important; }
+  .tool-row.status-running .tool-head { animation: none !important; }
+}
+
+
+/* ---------- app chrome is not selectable (a stray selection painted grey boxes behind tabs); content stays selectable ---------- */
+button, [role='tab'], [role='tablist'], [role='menu'], .rail, .chat-head, .mp-rail, .mp-opt, .mp-head { -webkit-user-select: none; user-select: none; }
+
+/* ---------- hidden sidebar (⌘\): the panel takes the width, the reveal button sits beside the traffic lights ---------- */
+html[data-rail-hidden] .rail { width: 0 !important; overflow: hidden; visibility: hidden; }
+@property --rail-live-w { syntax: '<length>'; inherits: true; initial-value: 76px; }
+/* The window row's columns follow the sidebar: the same duration and easing as .rail's width, from the same variable (drags never set data-rail-anim, so they track the pointer 1:1). */
+html[data-rail-anim] { transition: --rail-live-w var(--dur-hover) var(--ease-out); }
+html[data-rail-anim] .rail { transition: width var(--dur-hover) var(--ease-out); }
+html[data-rail-anim][data-rail-hidden] .rail { transition: width var(--dur-hover) var(--ease-out), visibility 0s var(--dur-hover); }
+html { --traffic-inset: 14px; /* main/frame.ts TRAFFIC_INSET */ --rail-btn-x: var(--traffic-inset); --top-rail-cy: 20px; /* the window row's centre (main/frame.ts TOP_RAIL_CENTRE): lights, the sidebar toggle and the Bot pill share it */ --lead-end: calc(var(--rail-btn-x) + 28px + var(--s-3)); --rail-live-w: 76px; /* set by Sidebar.tsx */ }
+html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); } /* right of the 54px traffic-light cluster, one normal gap, on the same row */
+html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
+html[data-rail-hidden] { --rail-live-w: 0px !important; }
+/* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
+.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 calc(var(--s-2) + 1px) 0 calc(var(--rail-live-w) + var(--s-2) + 1px); display: flex; -webkit-app-region: drag; }
+#top-rail-slot { flex: 1; min-width: 0; display: flex; }
+#top-rail-slot > .top-rail { flex: 1; min-width: 0; }
+.app-body { flex: 1; min-height: 0; display: flex; }
+.rail-reveal { position: absolute; z-index: 8; top: calc(var(--top-rail-cy) - 14px); left: var(--rail-btn-x); width: 28px; height: 28px; -webkit-app-region: no-drag; }
+.rail-reveal-dot { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--bg); }
+
+/* A drag holding pointer capture (lib/dragShield.ts): guests would swallow the moves once the cursor crosses them. */
+html[data-dragging] webview, html[data-dragging] iframe { pointer-events: none !important; }
