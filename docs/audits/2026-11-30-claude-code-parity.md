@@ -231,3 +231,174 @@ Also worth noting:
 - **Typed slash commands on the headless path:** said to reach Claude Code because steer forwards text verbatim, but not exercised.
 - **TUI-only commands:** commands outside the `init` list (rewind, memory, permissions, hooks UIs) were not checked against 2.1.332.
 - **Other CLI agents:** Cursor and Codex sessions share the session page but were not audited.
+
+
+## After, on build (PR #1318)
+
+The audit above was written against `main` at cee73f907 (Nov 10). The live code is `build`, which had moved a long way: owner starts, model and effort switching, attachments, git checkpoints with rewind and fork, import, todos and diffs were already there. So `build` was re-audited row by row first (the "build" column), then the gaps were closed there.
+
+| | Full | Partial | Missing | N/A |
+|---|---|---|---|---|
+| main (this audit) | 24 | 54 | 36 | 8 |
+| build, before | 40 | 50 | 24 | 8 |
+| build, after | 110 | 4 | 0 | 8 |
+
+Default path: on `build` it is the headless SDK (`interactive: false` since Nov 19). The SDK path runs on the Claude login with no key passed. The live terminal is chosen in Settings, which now shows outside Dev mode.
+
+Evidence:
+- Every row has one test in `packages/server/src/plugins/claude-code/parity.test.ts`. It goes through a real entry point: an owner route, a Bot tool, or the live terminal's hooks file and a fake pty. `parity S00` is the fallback for unknown SDK messages.
+- `clibin.test.ts` runs the bundled `claude` 2.1.307 offline: flags, management commands' JSON, and discovery through `initializationResult`.
+- UI evidence: `packages/desktop/src/test/codeTabParity.test.ts`, `codeStartOptions.test.ts` and `codeSettingsParity.test.ts`, and the e2e spec `packages/desktop/e2e/pr/close-all-claude-code-aff1-build.spec.ts`.
+
+What is left, and why:
+- **Partial (4).** A20, C06 and C07 stay on purpose: each would let Claude Code approve calls without Tabs's gate. C27: API-key auth was removed from `build` on purpose.
+- **N/A (8).** Reasons are in the rows.
+
+| # | main | build | After | Evidence; notes |
+|---|---|---|---|---|
+| A01 | Partial | Full | **Full** | `parity A01` (parity.test.ts:153); owner start route and the New tab (build) |
+| A02 | Full | Full | **Full** | `parity A02` (parity.test.ts:163) |
+| A03 | Partial | Full | **Full** | `parity A03` (parity.test.ts:172); Enter queues, Cmd+Enter steers (build) |
+| A04 | Partial | Full | **Full** | `parity A04` (parity.test.ts:182); Stop button and route; Esc in the live terminal |
+| A05 | Full | Full | **Full** | `parity A05` (parity.test.ts:194) |
+| A06 | Full | Full | **Full** | `parity A06` (parity.test.ts:201) |
+| A08 | Partial | Full | **Full** | `parity A08` (parity.test.ts:219); Import pane (build) |
+| A09 | Missing | Full | **Full** | `parity A09` (parity.test.ts:229); fork into a new worktree (build) |
+| A10 | Missing | Full | **Full** | `parity A10` (parity.test.ts:241); git checkpoints with resumeSessionAt (build) |
+| A12 | Partial | Full | **Full** | `parity A12` (parity.test.ts:266); /clear starts a fresh session (build); a conversation_reset is noted |
+| A13 | Partial | Full | **Full** | `parity A13` (parity.test.ts:272) |
+| A14 | Missing | Full | **Full** | `parity A14` (parity.test.ts:280); codeTabParity.test.ts; gate modes (build) plus Claude Code's own mode: setPermissionMode, or Shift+Tab counted from the mode the terminal started in |
+| A15 | Partial | Full | **Full** | `parity A15` (parity.test.ts:304) |
+| A18 | Full | Full | **Full** | `parity A18` (parity.test.ts:328) |
+| A19 | Full | Full | **Full** | `parity A19` (parity.test.ts:334) |
+| A34 | Partial | Full | **Full** | `parity A34` (parity.test.ts:464); also renames Claude Code's own session (SDK renameSession) |
+| A36 | Missing | Full | **Full** | `parity A36` (parity.test.ts:490) |
+| A37 | Partial | Full | **Full** | `parity A37` (parity.test.ts:504) |
+| A39 | Full | Full | **Full** | `parity A39` (parity.test.ts:526) |
+| A07 | Partial | Partial | **Full** | `parity A07` (parity.test.ts:212); codeStartOptions.test.ts; start option continueLatest (SDK continue + forkSession, so the original is never appended to); Import: "Continue the most recent conversation" |
+| A11 | Partial | Partial | **Full** | `parity A11` (parity.test.ts:256); /compact in the menu and the controls menu; compaction is now marked |
+| A17 | Partial | Partial | **Full** | `parity A17` (parity.test.ts:312); start option addDirs; control addDir (typed /add-dir in the terminal, next start on the SDK path); credential folders refused |
+| A20 | Partial | Partial | **Partial** | `parity A20` (parity.test.ts:341); kept on purpose: "Always allow" stays in Tabs's gate for the session. Writing it into Claude Code's settings would let Claude Code approve later calls without the gate |
+| A21 | Partial | Partial | **Full** | `parity A21` (parity.test.ts:348); Cmd+Enter while an approval waits closes the card and the worker reads the words (the SDK aborts the call) |
+| A22 | Partial | Partial | **Full** | `parity A22` (parity.test.ts:356); /init comes from Claude Code's own command list in the "/" menu |
+| A23 | Missing | Partial | **Full** | `parity A23` (parity.test.ts:361); codeTabParity.test.ts; Details > Setup: memory files at user, project and local scope, edited in place |
+| A24 | Partial | Partial | **Full** | `parity A24` (parity.test.ts:372); /code-review and the other review commands come from Claude Code's own list; their output shows |
+| A29 | Partial | Partial | **Full** | `parity A29` (parity.test.ts:421); hooks from every settings file in Setup; failing hooks noted (includeHookEvents); project hooks edited in Files |
+| A31 | Partial | Partial | **Full** | `parity A31` (parity.test.ts:447); codeSettingsParity.test.ts; rules from every settings file in Setup; extra deny rules in Settings and per session |
+| A33 | Missing | Partial | **Full** | `parity A33` (parity.test.ts:459); the "/" menu adds Claude Code's own commands (supportedCommands through the probe) |
+| A35 | Partial | Partial | **Full** | `parity A35` (parity.test.ts:474); codeStartOptions.test.ts; delete can also remove Claude Code's own transcript (SDK deleteSession; never an adopted original) |
+| A38 | Partial | Partial | **Full** | `parity A38` (parity.test.ts:511); codeTabParity.test.ts; "!cmd" runs in the session folder; command and output ride the next message |
+| A40 | Partial | Partial | **Full** | `parity A40` (parity.test.ts:534); codeSettingsParity.test.ts; Run doctor in Settings |
+| A41 | Partial | Partial | **Full** | `parity A41` (parity.test.ts:540); codeSettingsParity.test.ts; sign-in status, sign out and a long-lived token in Settings; extra accounts sign in (build) |
+| A43 | Partial | Partial | **Full** | `parity A43` (parity.test.ts:553); codeSettingsParity.test.ts; background sessions started elsewhere: list, logs, stop, respawn, remove in Settings; Tabs's own are counted, not listed |
+| A25 | Missing | Missing | **Full** | `parity A25` (parity.test.ts:377); codeTabParity.test.ts; owner sessions: background tasks on, a task list with Stop, Run in background; Bot sessions keep them off because their turn end closes them |
+| A26 | Missing | Missing | **Full** | `parity A26` (parity.test.ts:390); codeStartOptions.test.ts; agents discovered (supportedAgents); start option agent; agent files listed in Setup |
+| A27 | Missing | Missing | **Full** | `parity A27` (parity.test.ts:398); codeSettingsParity.test.ts; codeTabParity.test.ts; status, toggle and reconnect per session; add, remove and list in Settings |
+| A28 | Missing | Missing | **Full** | `parity A28` (parity.test.ts:409); codeSettingsParity.test.ts; claude mcp login/logout from Settings, followed to the end; URL elicitation in the tab |
+| A30 | Missing | Missing | **Full** | `parity A30` (parity.test.ts:432); codeSettingsParity.test.ts; plugins and marketplaces in Settings; Reload plugins in the tab; per-session plugin folders |
+| A42 | N/A | N/A | **N/A** | `parity A42` (parity.test.ts:548); the SDK's binary ships with the app |
+| A44 | N/A | N/A | **N/A** | `parity A44` (parity.test.ts:565); cloud, teleport, remote control, IDE and Chrome hand the session to another host; Boathouse is the host |
+| A45 | N/A | N/A | **N/A** | `parity A45` (parity.test.ts:569); setup and authoring tools, not a coding session |
+| SL05 | N/A | N/A | **N/A** | `parity SL05` (parity.test.ts:606); terminal cosmetics and diagnostics |
+| C04 | N/A | N/A | **N/A** | `parity C04` (parity.test.ts:981); kept refused (the owner's call): it approves without Tabs's gate. Skip permissions covers attended sessions |
+| C33 | N/A | N/A | **N/A** | `parity C33` (parity.test.ts:1234); resume needs persisted sessions |
+| C34 | N/A | N/A | **N/A** | `parity C34` (parity.test.ts:1238); scripting formats; Tabs drives the SDK |
+| C35 | N/A | N/A | **N/A** | `parity C35` (parity.test.ts:1242); prompt-cache, screen-reader and tmux flags |
+| SL01 | Partial | Partial | **Full** | `parity SL01` (parity.test.ts:576); local_command_output is the reply; context, cost and usage chips |
+| SL02 | Partial | Partial | **Full** | `parity SL02` (parity.test.ts:581); effort chip; output style, fast mode and auto-compact in the controls menu; Settings outside Dev mode |
+| SL03 | Partial | Partial | **Full** | `parity SL03` (parity.test.ts:589); MCP and agents from Claude Code itself; Reload plugins; replies show |
+| SL04 | Partial | Partial | **Full** | `parity SL04` (parity.test.ts:598); /goal native (build); the rest from Claude Code's own list, replies shown |
+| SL06 | Partial | Partial | **Full** | `parity SL06` (parity.test.ts:611); skills and commands from the files and from Claude Code's own list |
+| S01 | Partial | Partial | **Full** | `parity S01` (parity.test.ts:630); stream_event deltas over the event stream; a live row in the tab |
+| S13 | Partial | Partial | **Full** | `parity S13` (parity.test.ts:758); tokens on the cost chip and in Details |
+| S15 | Partial | Partial | **Full** | `parity S15` (parity.test.ts:780); rate_limit_event noted and shown as a chip; the usage-limit pause (build) |
+| S16 | Partial | Partial | **Full** | `parity S16` (parity.test.ts:787); the owner's own statusLine command runs for their sessions and shows under the header (the terminal keeps its look, where Tabs uses the status line for cost) |
+| S17 | Partial | Partial | **Full** | `parity S17` (parity.test.ts:798); notification messages and non-permission Notification hooks are noted |
+| S19 | Missing | Partial | **Full** | `parity S19` (parity.test.ts:816); api_retry noted, with the retry in the step |
+| S23 | Partial | Partial | **Full** | `parity S23` (parity.test.ts:841); init tools, MCP, commands, skills, plugins and version in Details |
+| S29 | Full | Partial | **Full** | `parity S29` (parity.test.ts:882); the live terminal is chosen in Settings and opens without Dev mode for its sessions; its look is unchanged |
+| S33 | Partial | Partial | **Full** | `parity S33` (parity.test.ts:922); auth_status noted; sign-in management in Settings |
+| S02 | Full | Full | **Full** | `parity S02` (parity.test.ts:654) |
+| S03 | Partial | Full | **Full** | `parity S03` (parity.test.ts:661) |
+| S04 | Partial | Full | **Full** | `parity S04` (parity.test.ts:667) |
+| S05 | Partial | Full | **Full** | `parity S05` (parity.test.ts:680) |
+| S06 | Partial | Full | **Full** | `parity S06` (parity.test.ts:693) |
+| S07 | Full | Full | **Full** | `parity S07` (parity.test.ts:699) |
+| S08 | Missing | Full | **Full** | `parity S08` (parity.test.ts:706) |
+| S09 | Full | Full | **Full** | `parity S09` (parity.test.ts:712) |
+| S10 | Full | Full | **Full** | `parity S10` (parity.test.ts:725) |
+| S11 | Full | Full | **Full** | `parity S11` (parity.test.ts:739) |
+| S12 | Partial | Full | **Full** | `parity S12` (parity.test.ts:749) |
+| S18 | Full | Full | **Full** | `parity S18` (parity.test.ts:808) |
+| S21 | Partial | Full | **Full** | `parity S21` (parity.test.ts:829); and an option to forward subagent text |
+| S22 | Full | Full | **Full** | `parity S22` (parity.test.ts:836) |
+| S30 | Full | Full | **Full** | `parity S30` (parity.test.ts:890) |
+| S34 | Full | Full | **Full** | `parity S34` (parity.test.ts:927) |
+| S35 | Full | Full | **Full** | `parity S35` (parity.test.ts:937) |
+| S14 | Missing | Missing | **Full** | `parity S14` (parity.test.ts:764); getContextUsage, else the last usage; the transcript on the terminal; a context chip |
+| S20 | Missing | Missing | **Full** | `parity S20` (parity.test.ts:822); task_* messages and Task hooks; the tasks list |
+| S24 | Missing | Missing | **Full** | `parity S24` (parity.test.ts:852) |
+| S25 | Missing | Missing | **Full** | `parity S25` (parity.test.ts:860) |
+| S26 | Missing | Missing | **Full** | `parity S26` (parity.test.ts:866); opt-in (each suggestion is a model call); a chip fills the box |
+| S27 | Missing | Missing | **Full** | `parity S27` (parity.test.ts:872); permission_denied and the PermissionDenied hook |
+| S28 | Missing | Missing | **Full** | `parity S28` (parity.test.ts:877) |
+| S31 | Missing | Missing | **Full** | `parity S31` (parity.test.ts:897); kept beside the session, thumbnails on the row |
+| S32 | Missing | Missing | **Full** | `parity S32` (parity.test.ts:909); an elicitation card in the tab: a form or a link |
+| C01 | Full | Full | **Full** | `parity C01` (parity.test.ts:946) |
+| C12 | Missing | Full | **Full** | `parity C12` (parity.test.ts:1053) |
+| C25 | Full | Full | **Full** | `parity C25` (parity.test.ts:1159) |
+| C28 | Full | Full | **Full** | `parity C28` (parity.test.ts:1188) |
+| C02 | Full | Partial | **Full** | `parity C02` (parity.test.ts:956); Claude Code's own acceptEdits: start option and controls menu |
+| C03 | Missing | Partial | **Full** | `parity C03` (parity.test.ts:972); real plan mode: start option, controls menu, --permission-mode plan |
+| C06 | Partial | Partial | **Partial** | `parity C06` (parity.test.ts:1000); refused like bypass: Claude Code's classifier would approve calls without Tabs's gate. Tabs's own "Auto (review, then act)" plays that role |
+| C07 | Partial | Partial | **Partial** | `parity C07` (parity.test.ts:1008); Claude Code's allowedTools is refused (it skips canUseTool, so the gate would never see those calls); Tabs's own allow list, now outside Dev mode, is what runs |
+| C08 | Partial | Partial | **Full** | `parity C08` (parity.test.ts:1019); extra deny rules in Settings and per session, on both paths |
+| C10 | Partial | Partial | **Full** | `parity C10` (parity.test.ts:1035); models from Claude Code itself in the start box and the chip; the short list is only a fallback |
+| C14 | Partial | Partial | **Full** | `parity C14` (parity.test.ts:1073); SDK maxTurns; the terminal counts turns at each Stop |
+| C15 | Partial | Partial | **Full** | `parity C15` (parity.test.ts:1085); per session and in Settings outside Dev mode; the terminal is stopped at the cap at each Stop |
+| C16 | Partial | Partial | **Full** | `parity C16` (parity.test.ts:1097) |
+| C18 | Partial | Partial | **Full** | `parity C18` (parity.test.ts:1109) |
+| C19 | Partial | Partial | **Full** | `parity C19` (parity.test.ts:1116); status from Claude Code shown in Details and Settings; a project's .mcp.json can be given as the session's MCP config |
+| C20 | Missing | Partial | **Full** | `parity C20` (parity.test.ts:1123); per-session MCP config (through the 0600 file) and strict mode |
+| C21 | Partial | Partial | **Full** | `parity C21` (parity.test.ts:1136); per-session settings file (merged under Tabs's own keys on the terminal); one that turns on bypass or auto is refused |
+| C22 | Partial | Partial | **Full** | `parity C22` (parity.test.ts:1148); start option and controls menu |
+| C24 | Partial | Partial | **Full** | `parity C24` (parity.test.ts:1153); per-session env; credential-like and Tabs's own names refused |
+| C26 | Full | Partial | **Full** | `parity C26` (parity.test.ts:1167); the CLI path field is outside Dev mode now |
+| C27 | Full | Partial | **Partial** | `parity C27` (parity.test.ts:1176); the Claude login only, with extra accounts: API-key auth was removed from build on purpose (7a1a93e3b) |
+| C29 | Partial | Partial | **Full** | `parity C29` (parity.test.ts:1200); debug option and a debug log view in Details |
+| C30 | Missing | Partial | **Full** | `parity C30` (parity.test.ts:1210); start option and controls menu |
+| C39 | Full | Partial | **Full** | `parity C39` (parity.test.ts:1271); the Session terminal select and its hint are outside Dev mode |
+| C05 | Missing | Missing | **Full** | `parity C05` (parity.test.ts:991); start option; setPermissionMode on the SDK path; the terminal takes it at start (it is not in the Shift+Tab cycle) |
+| C09 | Missing | Missing | **Full** | `parity C09` (parity.test.ts:1027); start option tools |
+| C11 | Missing | Missing | **Full** | `parity C11` (parity.test.ts:1045) |
+| C13 | Missing | Missing | **Full** | `parity C13` (parity.test.ts:1062); start option; setMaxThinkingTokens from the controls menu |
+| C17 | Missing | Missing | **Full** | `parity C17` (parity.test.ts:1104) |
+| C31 | Missing | Missing | **Full** | `parity C31` (parity.test.ts:1218) |
+| C32 | Missing | Missing | **Full** | `parity C32` (parity.test.ts:1223); bare (runs on the SDK path: the terminal's approvals need hooks), restricted, safe mode |
+| C36 | Missing | Missing | **Full** | `parity C36` (parity.test.ts:1246) |
+| C37 | Missing | Missing | **Full** | `parity C37` (parity.test.ts:1251) |
+| C38 | Missing | Missing | **Full** | `parity C38` (parity.test.ts:1263); and SendUserMessage shows as a message |
+| S00 | — | — | **Full** | `parity S00` (parity.test.ts:621); any SDK message type this build does not know becomes a visible note |
+
+## T3 Code comparison
+
+T3 Code (github.com/pingdotgg/t3code at 6c54e7d, read only) drives Claude Code through the Agent SDK. It keeps one long-lived `query()` per thread, probes capabilities with `initializationResult()`, and always installs `canUseTool`.
+
+| T3 Code has | Boathouse now |
+|---|---|
+| Token and thinking streaming | Streaming over the event stream; thinking rows (build) |
+| `api_retry` items, `rate_limit_event` windows | Notes and chips |
+| Model list from init plus a manifest | Discovery from Claude Code itself (supportedModels, probe) |
+| Live `setModel`, effort through `applyFlagSettings` | Same (build), plus mode, thinking, output style, fast mode, auto-compact |
+| Images and PDFs as blocks, files as paths | Same (build) |
+| Fork with `forkSession`; "edit from here" with `resumeSessionAt` | Fork into a worktree and rewind with `resumeSessionAt` (build); continue the latest conversation as a fork |
+| TodoWrite list; `task_*` subagents; `stopTask`, `backgroundTasks` | Same (build todos; background tasks for owner sessions) |
+| Context meter | Context chip |
+| A slash menu merging init commands | The "/" menu adds Claude Code's own commands |
+| MCP OAuth sign-in, elicitation | `claude mcp login`, followed to the end; an elicitation card |
+| Prompt suggestions | Opt-in option and a chip |
+| Approve, decline with feedback, always allow (`updatedPermissions`) | Cards; Cmd+Enter steer carries the words. Always-allow stays in Tabs's gate (A20, by design) |
+| Full access (`bypassPermissions`), `auto` mode | Refused by design (C04, C06) |
+| Multi-account through `CLAUDE_CONFIG_DIR` | Extra accounts (build) |
+| AI-written commit and PR text | /commit and /pr ask the worker in words (build) |
+| Side chats (`/btw`) | Not built. `/btw` reaches Claude Code when typed, but its answer is not separated from the main conversation |
