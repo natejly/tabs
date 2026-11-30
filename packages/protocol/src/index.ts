@@ -2359,7 +2359,7 @@ export interface CodeSession {
   cwd: string
   /** The computer it runs on (bridge machine id, or CODE_LOCAL_MACHINE = the server's own). Missing on old records = the server's own. */
   machineId?: string
-  /** That computer's name (its `label`), filled in when the session is read; never stored. */
+  /** That computer's name (its `label`), a snapshot at start, refreshed from the paired machine when the session is read. */
   machineLabel?: string
   branch?: string
   title: string

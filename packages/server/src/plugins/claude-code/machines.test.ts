@@ -5,7 +5,7 @@ import { CODE_LOCAL_MACHINE, type UcHelloRequest } from '@boathouse/protocol'
 import { SPAWN_UNSUPPORTED } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx } from '../../testutil.js'
-import { isServerMachine, listCodeMachines, machineLabel, resolveMachine, setLastMachine } from './machines.js'
+import { isServerMachine, machineView, listCodeMachines, machineLabel, resolveMachine, setLastMachine } from './machines.js'
 import { pub, sessions, type Rec } from './store.js'
 
 const caps = { shell: true, read: true, ls: true, upload: true, download: true } as const
@@ -83,9 +83,9 @@ test('an old record without a machine reads as the server machine; a remote one 
     const base: Rec = { id: 's1', agentId: 'a', repoId: 'r1', cwd: '/x', title: 't', prompt: 'p', source: 'user', state: 'stopped', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1 }
     sessions(ctx).put(base)
     sessions(ctx).put({ ...base, id: 's2', machineId: 'mac', remote: true })
-    const old = pub(sessions(ctx).get('s1')!, ctx)
+    const old = pub(sessions(ctx).get('s1')!, machineView(ctx))
     assert.deepEqual([old.machineId, old.machineLabel], ['box', 'sliger-ubuntu'])
-    const rem = pub(sessions(ctx).get('s2')!, ctx)
+    const rem = pub(sessions(ctx).get('s2')!, machineView(ctx))
     assert.deepEqual([rem.machineId, rem.machineLabel], ['mac', 'Nate MacBook Pro'])
     assert.equal(pub(sessions(ctx).get('s1')!).machineId, undefined) // pub without ctx adds nothing
   } finally { cleanup() }
