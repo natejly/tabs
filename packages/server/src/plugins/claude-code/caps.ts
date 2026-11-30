@@ -1,5 +1,5 @@
 import os from 'node:os'
-import type { AgentInfo, McpServerStatus, ModelInfo, Options, Query, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import { query as sdkQuery, type AgentInfo, type McpServerStatus, type ModelInfo, type Options, type Query, type SDKUserMessage, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
 import type { CodeCaps } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { errMsg } from '../../util.js'
@@ -62,6 +62,7 @@ const probeSetup = (ctx: Ctx, owner: boolean): Partial<Options> => (owner ? { se
 
 /** What Claude Code offers in a folder: an idle query's initialize answer and MCP status. Cached 10 minutes per folder, kind and account. */
 export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<string, string> }): Promise<CodeCaps> {
+  if (process.env.NODE_TEST_CONTEXT !== undefined && runnerEnv.query === sdkQuery) return Promise.reject(new Error('Unit tests never start the real Claude Code')) // a test that wants discovery installs the fake SDK
   const key = `${o.cwd}\0${o.owner}\0${o.env?.CLAUDE_CONFIG_DIR ?? ''}`
   const hit = probes.get(key)
   if (hit && clock.now() - hit.at < PROBE_MS) return hit.p
