@@ -8,6 +8,8 @@ struct SidebarView: View {
     @State private var showSettings = false
     @State private var showApps = false
     @State private var showNewCrew = false
+    @State private var showQuick = false
+    @State private var showCode = false
     @State private var query = ""
     @State private var showSearch = false
     @FocusState private var searching: Bool
@@ -86,6 +88,8 @@ struct SidebarView: View {
         .sheet(isPresented: $showSettings) { AppSettingsSheet() }
         .sheet(isPresented: $s.showNewBot) { NewBotSheet() }
         .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
+        .sheet(isPresented: $showQuick) { QuickComposeSheet() }
+        .sheet(isPresented: $showCode) { NewCodeSessionSheet() }
         .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
     }
 
@@ -156,6 +160,10 @@ struct SidebarView: View {
                 Spacer(minLength: 8)
                 circleButton("Search", action: { showSearch.toggle(); if showSearch { searching = true } else { query = ""; searching = false } }) { BHIcon(name: "search", size: 20).foregroundStyle(Theme.text2) }
                 Menu {
+                    Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
+                    Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    Button { state.open(.work) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
+                    Divider()
                     Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                     Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
                     Button { editMode = editMode == .active ? .inactive : .active } label: { Label(editMode == .active ? "Done reordering" : "Reorder crews", systemImage: "arrow.up.arrow.down") }
@@ -314,6 +322,7 @@ struct AppsGridSheet: View {
     private struct Tile: Identifiable { let id: String; let title: String; let icon: String; let dest: NavDestination }
     private let tiles = [
         Tile(id: "library", title: "Library", icon: "library", dest: .library),
+        Tile(id: "work", title: "Work", icon: "code", dest: .work),
         Tile(id: "apps", title: "Apps", icon: "apps", dest: .apps),
         Tile(id: "settings", title: "Settings", icon: "settings", dest: .settings),
     ]

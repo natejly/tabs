@@ -42,6 +42,11 @@ struct BotEditorView: View {
                             ForEach(agentRoutines) { r in RoutineCard(routine: r) }
                         }
                     }
+                        Section {
+                            Picker("Run work on", selection: Binding(get: { RunOnChoice(stored: agent.runOn) }, set: setRunOn)) {
+                                ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) }
+                            }
+                        } header: { Text("Where it runs") } footer: { Text("Auto uses \(state.serverName.isEmpty ? "the server" : state.serverName) unless a task needs the computer you are using.") }
                     Section("Permissions") {
                         Picker("Permission level", selection: Binding(get: { PermissionSteps.chatStep(agent, global: state.autonomy) }, set: setPermission)) {
                             ForEach(PermissionSteps.steps, id: \.id) { Text($0.label).tag($0.id) }
@@ -134,6 +139,12 @@ struct BotEditorView: View {
         guard let agent else { return }
         if PermissionSteps.needsActConfirmation(from: PermissionSteps.chatStep(agent, global: state.autonomy), to: step) { confirmAct = true; return }
         applyPermission(step)
+    }
+
+    private func setRunOn(_ c: RunOnChoice) {
+        Task {
+            do { if let u = try await state.api?.setRunOn(id, c) { state.applyAgent(u) } } catch { state.fail(error, doing: "change where this Bot runs") }
+        }
     }
 
     private func applyPermission(_ step: String) {
