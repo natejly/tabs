@@ -269,7 +269,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
-  const views = secondaryViews.filter((v) => v.id === 'diff' || v.id === 'files') // the only header buttons: everything else is said in words or with a / command
+  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files') // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
   return (
     <div className="ct-frame">
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>

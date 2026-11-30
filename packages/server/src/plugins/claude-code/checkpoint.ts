@@ -39,9 +39,13 @@ const IDENT = { GIT_AUTHOR_NAME: 'Tabs', GIT_AUTHOR_EMAIL: 'checkpoint@boathouse
 /** Why a session has no turns to rewind or undo, for the tab to say (every engine: only a worktree Tabs made is recorded). */
 export const NO_CHECKPOINTS = 'Turns are recorded once the session works in a worktree of its own. This one is in the repo checkout or a worktree Tabs did not make, so there is nothing to rewind to.'
 
+/** A plain folder has no git, so nothing is recorded between turns. */
+export const NO_CHECKPOINTS_PLAIN = 'Not a git folder: Tabs cannot undo or rewind turns here because it records them with git. Changes are made in place; keep your own copy of anything you cannot lose.'
+
 /** The session's own made worktree, still on disk. */
 export function canCheckpoint(ctx: Ctx, s: Rec): boolean {
   const repo = repoOf(ctx, s.repoId)
+  if (s.vcs === 'none') return false
   return (!!repo || !!s.scratch) && ownWorktree(s, repo?.path) && fs.existsSync(s.cwd) // a scratch folder is Tabs's own checkout too
 }
 

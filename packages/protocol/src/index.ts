@@ -2352,7 +2352,7 @@ export interface MeetingNotesView {
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
 // ---- claude code (plugins/claude-code) ----
-export interface CodeRepo { id: string; path: string; label: string; base: string; /** The computer the folder is on (a bridge machine id, or CODE_LOCAL_MACHINE for the server's own). Missing = the server's own. */ machineId?: string; mergeInto?: string; qa?: string
+export interface CodeRepo { id: string; path: string; label: string; base: string; /** 'none' = a plain folder, not a git work tree: works in place, no branches, worktrees, checkpoints or pull requests. Missing = 'git' (every record from before plain folders). */ vcs?: 'git' | 'none'; /** The computer the folder is on (a bridge machine id, or CODE_LOCAL_MACHINE for the server's own). Missing = the server's own. */ machineId?: string; mergeInto?: string; qa?: string
   /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
   permissionMode?: 'ask' | 'edits'
   /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */
@@ -2423,6 +2423,8 @@ export interface CodeResult {
   baseSha?: string
   baseStale?: boolean
   commitsAhead?: number
+  /** Plain folder: what the last turn did to the files (a before/after listing, not git). `files` then lists up to 50 as A/M/D with 0 lines. */
+  plain?: { added: number; changed: number; deleted: number; /** the listing hit its cap, so counts are lower bounds */ capped?: boolean }
   filesChanged?: number
   insertions?: number
   deletions?: number
@@ -2458,6 +2460,8 @@ export interface CodeSession {
   id: string
   agentId: string
   repoId: string
+  /** 'none' = the folder is not a git work tree (hide branch, worktree, PR and Git views). Missing = git. */
+  vcs?: 'none'
   cwd: string
   /** The computer it runs on (bridge machine id, or CODE_LOCAL_MACHINE = the server's own). Missing on old records = the server's own. */
   machineId?: string

@@ -104,10 +104,16 @@ async function verifyPr(r: CodeResult, cwd: string, i: FactsIn): Promise<void> {
 }
 
 const plural = (n: number, w: string): string => `${n} ${w}${n === 1 ? '' : 's'}`
+/** "changed 3 files, added 1" (zero kinds left out); "no files changed" when none. A plain folder's counterpart of git's numbers. */
+export function plainSummary(p: NonNullable<CodeResult['plain']>): string {
+  const parts = ([[p.changed, 'changed'], [p.added, 'added'], [p.deleted, 'deleted']] as const).filter(([n]) => n > 0).map(([n, v], i) => `${v} ${i ? n : plural(n, 'file')}`)
+  return `${parts.length ? parts.join(', ') : 'no files changed'}${p.capped ? ' (large folder: counted the first 20,000 files)' : ''}`
+}
 /** The one measured line. */
 export function measuredLine(r: CodeResult | undefined): string {
   if (!r) return 'Measured: nothing could be read (the task has no recorded result).'
   if (r.worktreeGone) return 'Measured: the working folder is gone, so nothing could be read from git.'
+  if (r.plain) return `Measured: ${plainSummary(r.plain)} (not a git folder).`
   const p: string[] = []
   if (r.commitsAhead !== undefined) p.push(`${plural(r.commitsAhead, 'commit')} ahead of ${r.base ?? 'its base'}`)
   if (r.filesChanged !== undefined) p.push(`${plural(r.filesChanged, 'file')} changed (+${r.insertions ?? 0} −${r.deletions ?? 0})`)
@@ -121,6 +127,7 @@ export function measuredLine(r: CodeResult | undefined): string {
 export function plainFacts(r: CodeResult | undefined): string {
   if (!r) return 'Nothing could be read from the task.'
   if (r.worktreeGone) return 'The working folder is gone, so nothing could be read.'
+  if (r.plain) { const t = plainSummary(r.plain); return `${t[0]!.toUpperCase()}${t.slice(1)}.` }
   const p: string[] = []
   if (r.commitsAhead !== undefined) p.push(r.commitsAhead ? plural(r.commitsAhead, 'commit') : 'nothing committed yet')
   if (r.filesChanged !== undefined) p.push(`${plural(r.filesChanged, 'file')} changed (+${r.insertions ?? 0} −${r.deletions ?? 0})`)

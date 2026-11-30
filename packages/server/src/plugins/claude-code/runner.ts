@@ -16,7 +16,7 @@ import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
 import { remoteSpawner } from './remotespawn.js'
 import { isServerMachine, machineLabel, remoteExec, resolveMachine, setLastMachine, shq } from './machines.js'
-import { repoMachine } from './repos.js'
+import { redetect, repoMachine, vcsOf } from './repos.js'
 import { blockOf, contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
 import { load as loadAttachment } from './attach.js'
 import { commandRefusal, markGoal, pinnedGoal, syncGoal } from './goal.js'
@@ -26,7 +26,8 @@ import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
-import { capMessage, gather, measuredLine, prLine } from './facts.js'
+import { capMessage, gather, measuredLine, plainSummary, prLine } from './facts.js'
+import { measurePlain, snapStart } from './snapshot.js'
 import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
@@ -35,7 +36,7 @@ import { mem } from './memory.js'
 import { canUseToolFor } from './perms.js'
 import { closeBrowserMcp, ensureBrowserMcp, sdkEnv as bmEnv, sdkServers, writeMcpConfig, writeSdkMcpConfig } from './browsermcp.js'
 import { capEventInput, planOpen, trackSub } from './plan.js'
-import { SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
+import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
@@ -169,7 +170,8 @@ const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesBy
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
 /** A new turn begins: fresh turn id, remember the brief. */
-function beginTurn(s: Rec, text: string): string {
+function beginTurn(ctx: Ctx, s: Rec, text: string): string {
+  if (s.vcs === 'none') snapStart(ctx, s) // plain folder: list the files before the worker touches them
   lastFull.delete(s.id)
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
@@ -418,8 +420,12 @@ const gitLine = (dirty: boolean, c: string[]): string => redactSecrets(`Git: ${c
 const remoteGit = (): string => `Git: not checked, this session runs on another computer whose folder this server cannot read, so there is no claim either way. ${GIT_TAIL}`
 const gone = (): string => `Git: couldn't be read (the folder is gone), so there is no claim either way. ${GIT_TAIL}`
 
+/** A plain folder has no git: say so, and give the file counts the server measured. */
+const plainEvidence = (s: Rec): string => `Files: ${s.result?.plain ? `${plainSummary(s.result.plain)} in the last turn` : 'not measured'} (a plain folder, not a git repo: no commits, branches or pull requests exist here).`
+
 /** Git facts for an ended session: commits since it started and whether files are uncommitted. Read-only; says so when the folder is not a repo. Blocks the event loop while git runs: the event path uses `evidenceOfAsync`. */
 export function evidenceOf(s: Rec): string {
+  if (s.vcs === 'none') return plainEvidence(s)
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
@@ -429,6 +435,7 @@ export function evidenceOf(s: Rec): string {
 
 /** `evidenceOf` without freezing the server: each git call is bounded by `timing.gitMs`, and nothing else waits on it. */
 export async function evidenceOfAsync(s: Rec): Promise<string> {
+  if (s.vcs === 'none') return plainEvidence(s)
   if (s.remote) return remoteGit()
   if (!fs.existsSync(s.cwd)) return gone()
   let dirty: boolean
@@ -472,7 +479,7 @@ async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Prom
   try {
     const stored = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
     const cur = stored ?? s
-    const result = cur.remote ? await gatherRemote(ctx, cur, msg) : await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    const result = cur.vcs === 'none' ? await measurePlain(ctx, cur, msg) : cur.remote ? await gatherRemote(ctx, cur, msg) : await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
     if (!result) return cur // a remote folder the daemon could not read (not a repo): no facts, as before
     // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
     const now = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
@@ -521,7 +528,7 @@ function compactNotice(ctx: Ctx, s: Rec, what: string): string {
   if (s.phase !== 'ready' || !r) return noticeText(ctx, s, what)
   const branch = s.branch ?? r.branch
   const flat = (x: string): string => x.replace(/\s+/g, ' ').trim().slice(0, 200)
-  const facts = [...(r.filesChanged !== undefined ? [`${r.filesChanged} file${r.filesChanged === 1 ? '' : 's'} changed`] : []), ...(r.pr ? [`PR #${r.pr.number}`] : [])].join(', ')
+  const facts = r.plain ? plainSummary(r.plain) : [...(r.filesChanged !== undefined ? [`${r.filesChanged} file${r.filesChanged === 1 ? '' : 's'} changed`] : []), ...(r.pr ? [`PR #${r.pr.number}`] : [])].join(', ')
   return redactSecrets(`${engineLabel(s)} finished "${flat(s.title)}" (${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}${s.remote ? ` on ${machineLabel(ctx, s.machineId)}` : ''})${facts ? ` \u2014 ${facts}` : ''}. Session ${s.id}.`)
 }
 
@@ -614,7 +621,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   if (!p && !goals.length) return false
   l.seq = (l.seq ?? 0) + 1
   let first = true
-  const turn = (t: string): string => { const r = first ? beginTurn(s, t) : t; first = false; return r }
+  const turn = (t: string): string => { const r = first ? beginTurn(ctx, s, t) : t; first = false; return r }
   for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text)) // a goal change is a message of its own, before the rest
   if (p) {
     if (l.pty) { const pty = l.pty; (l.typed ??= []).push({ text: p.joined, at: clock.now() }); void (async () => { pty.write(p.joined); await new Promise((r) => setTimeout(r, timing.submitMs)); pty.write('\r') })() } // a held Bot message is typed only now, at idle
@@ -952,7 +959,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  let text = beginTurn(s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
+  let text = beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
   const brief = briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
   const withContract = !!brief?.contract
   if (brief?.contract) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
@@ -1278,8 +1285,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
   const prof = o.profile && o.profile !== 'default' ? getProfile(ctx, engine, o.profile) : undefined
   if (o.profile && o.profile !== 'default' && !prof) throw new HttpError(400, `No such ${CODE_ENGINE_LABELS[engine]} account`)
-  const repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
+  let repo = o.scratch ? undefined : repoOf(ctx, o.repoId)
   if (!repo && !o.scratch) throw new HttpError(404, `No such repo "${o.repoId}"`)
+  if (repo) repo = await redetect(ctx, repo) // a folder that gained or lost its .git since it was approved
+  const plain = !!repo && vcsOf(repo) === 'none'
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
   const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || 'Resumed session').slice(0, 200)
@@ -1289,8 +1298,8 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   const remote = !machine.server
   if (remote && o.scratch) throw new HttpError(400, `A scratch folder lives on the server, so it cannot run on ${machine.label}. Pick a project there, or run on the server.`)
   if (remote && engine !== 'claude-code') throw new HttpError(400, `Only Claude Code can run on ${machine.label} for now. Pick ${CODE_ENGINE_LABELS['claude-code']}, or run on the server.`)
-  if (remote && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
-  const wt = o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
+  if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
+  const wt = plain ? 'none' : o.worktree || (remote || o.resume || o.scratch || (o.origin === 'user' && defaultWorkspace(ctx, engine) === 'current') ? 'none' : 'new') // a resume names its own folder
   let cwd = repo?.path ?? ''
   let branch: string | undefined
   let madeWt: string | undefined
@@ -1301,6 +1310,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
       const made = await makeScratch(ctx, id)
       cwd = made.cwd; branch = SCRATCH_BRANCH; madeWt = made.cwd
       ship = { mode: 'branch', why: SCRATCH_WHY, baseSha: made.baseSha }
+    } else if (repo && plain) { // no git here: no worktree, branch, base or push; the folder itself is the workspace
+      const here = remote ? (await remoteExec(ctx, machine.id, `test -d ${shq(repo.path)}`).catch((e) => { throw new HttpError(409, errMsg(e)) })).exitCode === 0 : fs.existsSync(repo.path)
+      if (!here) throw new HttpError(400, `Folder not found${remote ? ` on ${machine.label}` : ''}: ${repo.path}`)
+      ship = { mode: 'branch', why: PLAIN_NOTE }
     } else if (repo && remote) {
       if ((await remoteExec(ctx, machine.id, `test -d ${shq(repo.path)}`).catch((e) => { throw new HttpError(409, errMsg(e)) })).exitCode !== 0) throw new HttpError(400, `Folder not found on ${machine.label}: ${repo.path}`)
       ship = await resolveShip({ freshBranch: false, hasOrigin: false })
@@ -1324,7 +1337,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1436,7 +1449,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
-  const msg = userMsg((wake ? beginTurn(s, said) : said) + tail, priority, extra?.blocks)
+  const msg = userMsg((wake ? beginTurn(ctx, s, said) : said) + tail, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
   note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
