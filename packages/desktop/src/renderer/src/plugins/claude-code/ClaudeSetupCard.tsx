@@ -152,7 +152,7 @@ export function authFacts(a: AuthInfo): [string, string][] {
 // ---- Shared pieces
 
 /** What the CLI printed for the last action, with its sign-in link as a button when it gave one. */
-export interface CliResult { title: string; text?: string; url?: string }
+export interface CliResult { title: string; text?: string; url?: string; /** A sign-in still running on the server: followed to its end. */ jobId?: string }
 export function CliOutput({ r }: { r: CliResult | null }) {
   if (!r) return null
   const url = safeLink(r.url)
@@ -160,7 +160,28 @@ export function CliOutput({ r }: { r: CliResult | null }) {
     <div className="stack gap-2" role="group" aria-label={r.title}>
       <span className="hint">{r.title}</span>
       {url && <div className="row gap wrap"><Button size="sm" variant="primary" onClick={() => { window.open(url, '_blank', 'noopener,noreferrer') }}>Open sign-in page</Button><span className="hint mono truncate">{hostOf(url)}</span></div>}
-      {r.text && <pre className="code-out">{r.text}</pre>}
+      {r.jobId ? <JobFollow id={r.jobId} initial={r.text} /> : r.text && <pre className="code-out">{r.text}</pre>}
+    </div>
+  )
+}
+
+/** Follows a sign-in to its end (setup-token prints the long-lived token there) and lets the owner type a code into it when it asks for one. */
+export function JobFollow({ id, initial }: { id: string; initial?: string }) {
+  const [st, setSt] = useState<{ out: string; done: boolean; code?: number }>({ out: initial ?? '', done: false })
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => {
+    if (st.done) return
+    let dead = false
+    const t = setInterval(() => void codeApi.cli.job(id).then((j) => { if (!dead) setSt(j) }).catch((e) => { if (!dead) { setErr(errText(e)); setSt((x) => ({ ...x, done: true })) } }), 2000)
+    return () => { dead = true; clearInterval(t) }
+  }, [id, st.done])
+  return (
+    <div className="stack gap-2">
+      {st.out && <pre className="code-out">{st.out}</pre>}
+      {!st.done && <div className="row gap"><input aria-label="Code" className="grow mono" value={code} placeholder="Paste a code if it asks for one" spellCheck={false} onChange={(e) => setCode(e.target.value)} /><Button size="sm" disabled={!code.trim()} onClick={() => void codeApi.cli.jobInput(id, code.trim()).then(() => setCode('')).catch((e) => setErr(errText(e)))}>Send</Button></div>}
+      {st.done && <span className="hint">{st.code === 0 ? 'Done.' : `Ended${st.code !== undefined ? ` (exit ${st.code})` : ''}.`}</span>}
+      {err && <span className="error-text" role="alert">{err}</span>}
     </div>
   )
 }
@@ -378,7 +399,7 @@ function McpSection() {
   const acts: McpActs = {
     remove: (name, scope) => confirmThen({ title: `Remove the ${name} MCP server?`, body: 'Claude Code forgets its config. Add it again to bring it back.', confirmLabel: 'Remove' },
       () => void run(`remove:${name}`, async () => done(`Removed ${name}`)(await codeApi.cli.removeMcp(name, scope || undefined, repoId)))),
-    login: (name) => void run(`login:${name}`, async () => { const r = await codeApi.cli.mcpLogin(name); return { title: `Sign in to ${name}`, text: r.out, url: r.url } }),
+    login: (name) => void run(`login:${name}`, async () => { const r = await codeApi.cli.mcpLogin(name); return { title: `Sign in to ${name}`, text: r.out, url: r.url, ...(r.jobId ? { jobId: r.jobId } : {}) } }),
     logout: (name) => void run(`logout:${name}`, async () => done(`Signed out of ${name}`)(await codeApi.cli.mcpLogout(name))),
     add: (b) => run('add', async () => done(`Added ${b.name}`)(await codeApi.cli.addMcp({ ...b, ...(repoId ? { repoId } : {}) }))),
   }
@@ -463,7 +484,7 @@ function AuthSection() {
   useEffect(() => { void load() }, [load])
   const onLogout = () => confirmThen({ title: 'Sign Claude Code out?', body: 'Coding sessions that use your Claude login stop working until you sign in again.', confirmLabel: 'Sign out' },
     () => void run('logout', async () => { const r = await codeApi.cli.logout(); void load(); return { title: 'Signed out', text: r.output } }))
-  const onToken = () => void run('token', async () => { const r = await codeApi.cli.setupToken(); return { title: 'Set up a long-lived token', text: r.out, url: r.url } })
+  const onToken = () => void run('token', async () => { const r = await codeApi.cli.setupToken(); return { title: 'Set up a long-lived token', text: r.out, url: r.url, ...(r.jobId ? { jobId: r.jobId } : {}) } })
   return (
     <>
       <Refresh busy={!!busy} onClick={() => void load()} />

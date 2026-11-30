@@ -43,7 +43,7 @@ import { resumeAtOptions } from './rewind.js'
 import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
-import { CARD_HINT, claudeArgs } from './interactive.js'
+import { CARD_HINT, CLI_MODE, claudeArgs } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -1233,6 +1233,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
+  s.ccMode = s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
   s.pid = proc.pid
   termSource(ctx, s.id, 'pty')
   let ready = false
