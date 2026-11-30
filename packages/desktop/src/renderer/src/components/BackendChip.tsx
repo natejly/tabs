@@ -33,7 +33,7 @@ export function BackendChip() {
   return (
     <>
       <Button ref={anchor} variant="ghost" size="sm" className="backend-chip" data-testid="backend-chip" aria-haspopup="menu" aria-expanded={open}
-        aria-label={`Backend: ${cur.name}`} tip="Switch backend" onClick={() => { if (!open) refresh(); setOpen((o) => !o) }}>
+        aria-label={`Backend: ${cur.name}`} tip="Switch backend" onClick={() => { if (!open) { reload(); refresh() } setOpen((o) => !o) }}>
         <span className={`dot ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : 'idle'}`} aria-hidden="true" />
         <span className="backend-chip-name truncate">{cur.name}</span>
         <Icon name="chevronDown" size={12} />
