@@ -4,7 +4,7 @@ export const VIEWS = ['chat', 'library', 'settings'] as const
 export type View = (typeof VIEWS)[number]
 
 /** Five everyday pages and one Advanced page, then three Dev-only pages (design-review-1115/settings-simplify.md). */
-export const SETTINGS_PAGES = ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
+export const SETTINGS_PAGES = ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
 export type SettingsPage = (typeof SETTINGS_PAGES)[number]
 /** The Dev-only pages (the name is older than the plain Advanced page, which is listed for everyone). They sit in the Dev mode group. */
 export const ADVANCED_PAGES: readonly SettingsPage[] = ['advanced/tuning', 'advanced/engines', 'advanced/server']
