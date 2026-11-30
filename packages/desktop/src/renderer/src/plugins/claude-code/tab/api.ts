@@ -1,4 +1,4 @@
-import type { EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
+import type { CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
 
 const B = '/api/claude-code/sessions'
@@ -39,5 +39,21 @@ export const tabApi = {
   attachment: async (id: string, aid: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`))).blob(),
   files: (id: string, q: string) => req<CodeMentionsRes>('GET', `${B}/${encodeURIComponent(id)}/mentions?q=${encodeURIComponent(q)}`),
   goal: (id: string, text: string | null) => req<{ goal: CodeGoal | null }>('PUT', `${B}/${encodeURIComponent(id)}/goal`, { text }),
+  /** Owner only: Claude Code's own mid-session controls (codeClaude.ts). `applied`: now (SDK), typed (live terminal) or next-start (not running). */
+  control: (id: string, c: CodeControl) => req<CodeControlRes>('POST', `${B}/${encodeURIComponent(id)}/control`, c),
+  /** What Claude Code reports it offers this session: models, slash commands, agents, MCP servers, tools. */
+  caps: (id: string) => req<CodeCaps>('GET', `${B}/${encodeURIComponent(id)}/caps`),
+  /** Owner only: answer an MCP server's request (elicitation). */
+  elicit: (id: string, a: CodeElicitAnswer) => req<{ ok: true }>('POST', `${B}/${encodeURIComponent(id)}/elicit`, a),
+  /** The Claude Code setup the session runs with: memory files, hooks, permission rules, agents. */
+  setup: (id: string) => req<CodeSetup & { userLoaded: boolean }>('GET', `${B}/${encodeURIComponent(id)}/setup`),
+  memory: (id: string, path: string) => req<{ text: string }>('GET', `${B}/${encodeURIComponent(id)}/memory?path=${encodeURIComponent(path)}`),
+  saveMemory: (id: string, path: string, text: string) => req<{ ok: true }>('PUT', `${B}/${encodeURIComponent(id)}/memory`, { path, text }),
+  /** Claude Code's debug log (a session started with the debug option). */
+  debugLog: (id: string) => req<{ text: string; on: boolean }>('GET', `${B}/${encodeURIComponent(id)}/debug-log`),
+  /** Bash mode (`!cmd`): runs in the session's folder; the command and its output ride the next message. */
+  bash: (id: string, command: string) => req<{ ok: boolean; code: number; output: string }>('POST', `${B}/${encodeURIComponent(id)}/bash`, { command }),
+  /** A picture a tool returned (its tool row's thumbnail). */
+  toolImage: async (id: string, name: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/tool-images/${encodeURIComponent(name)}`))).blob(),
 
 }

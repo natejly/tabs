@@ -28,6 +28,8 @@ import { factsText, reviewFacts } from './reviewguide.js'
 import { create, defaultBranch, evidenceOfAsync, shipNote, repoShipsRules, REPO_RULES_WARNING, liveRec, resume, save, steer, stop } from './runner.js'
 import { addBot, clashOf, goalOf, joinable, ownerActive, startCwd, visibleTo } from './control.js'
 import { config, events, originOf, sessions, type Rec } from './store.js'
+import type { CodeCaps, CodeControl } from '@boathouse/protocol'
+import { BOT_OPS, control } from './sessionctl.js'
 
 /** The session a follow-up means, from its words (id, title, repo, branch, engine) or, with none, the one running. Scoped to the calling Bot. Several fit -> a plain question for the owner, thrown so no approval card is raised first. */
 const which = (c: Pick<ToolCtx, 'ctx' | 't'>, words: unknown, o?: { live?: boolean }): Rec => {
@@ -382,6 +384,25 @@ export const codeTools: ToolDef[] = [
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
       if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
       return `Started session ${s.id} (${s.state}) in ${s.cwd}${s.branch ? ` on branch ${s.branch}` : ''}${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}${s.profile ? ` (${s.profile.name} account)` : ''}. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}${s.ship ? `${shipNote(s.ship)} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
+    },
+  },
+  {
+    name: 'code_control',
+    parentOnly: true,
+    surface: () => WRITES_SURFACE,
+    description: "Change a Claude Code session the way its owner could in Claude Code itself: op mode (Claude Code's own permission mode: default, plan, dontAsk), thinking (value: a token budget, 0 for adaptive, empty for off), outputStyle (value: a style name), compact (compact its conversation), background (move the command or subagent running now to the background), stopTask (value: a background task id from code_status), reloadPlugins, refreshCaps (the models, slash commands, agents and MCP servers Claude Code reports for it). A session not running keeps mode, thinking and output style for its next start. Accept edits, MCP servers and folders are the owner's.",
+    properties: { session: S('Session id, or words from its title, repo or engine (omit for the one running session)'), op: { type: 'string', enum: [...BOT_OPS], description: 'The control' }, value: S('mode, thinking, outputStyle or stopTask: its value') },
+    required: ['op'],
+    summary: (i) => `${String(i.op)} on coding session ${String(i.session ?? '')}`.trim(),
+    async run(i, c) {
+      const s = which(c, i.session)
+      const op = str(i.op, 'op') as CodeControl['op']
+      const v = typeof i.value === 'string' || typeof i.value === 'number' ? String(i.value).trim() : ''
+      const ctl = (op === 'thinking' ? { op, value: v ? Number(v) : null } : op === 'mode' || op === 'outputStyle' || op === 'stopTask' ? { op, value: v } : op === 'background' ? { op, ...(v ? { value: v } : {}) } : { op }) as CodeControl
+      if (op === 'thinking' && v && !Number.isFinite(Number(v))) throw new Error('thinking takes a number of tokens')
+      const r = await control(c.ctx, s.id, ctl, 'bot')
+      if (op === 'refreshCaps') { const k = r.result as CodeCaps; return `"${s.title}" can use: models ${k.models?.map((m) => m.id).join(', ') || 'unknown'}; slash commands ${k.commands?.map((x) => `/${x.name}`).join(' ') || 'none'}; agents ${k.agents?.map((a) => a.name).join(', ') || 'none'}; MCP ${k.mcp?.map((m) => `${m.name} (${m.status})`).join(', ') || 'none'}.` }
+      return `${op} ${r.applied === 'now' ? 'applied to' : r.applied === 'typed' ? 'typed into the terminal of' : 'kept for the next start of'} "${s.title}".`
     },
   },
   {
