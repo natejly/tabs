@@ -34,7 +34,7 @@ test('user and agent sessions both take input and add no controls', () => {
   assert.doesNotMatch(idle, /<button/)
 })
 
-test('summary bubbles: owner on the right, Claude on the left, no role prefix; tools only in Dev mode', () => {
+test('summary bubbles: owner on the right, Claude on the left, no role prefix; tool calls and notes for every owner (S04), raw cards in Dev mode', () => {
   const events = [
     { seq: 1, at: 1, kind: 'note', text: 'Owner: hello from me' },
     { seq: 2, at: 2, kind: 'note', text: 'orchestrator: ship it' },
@@ -51,9 +51,9 @@ test('summary bubbles: owner on the right, Claude on the left, no role prefix; t
   assert.match(html, /bub-agent/)
   assert.match(html, /On it/)
   assert.doesNotMatch(html, /Owner:|orchestrator:/)
-  assert.doesNotMatch(html, /\$ ls/)
-  assert.doesNotMatch(html, /Server restarted/)
-  assert.doesNotMatch(html, /a\.ts/)
+  assert.match(html, /\$ ls/)
+  assert.match(html, /Server restarted/)
+  assert.match(html, /a\.ts/)
   assert.doesNotMatch(html, /Steer|Resume|Queue merge|Approve|Deny/)
   const tweak = renderToStaticMarkup(createElement(ActivityStream, { events, agentId: 'a', sessionId: 's', live: true, dev: true }))
   assert.match(tweak, /\$ ls/)
