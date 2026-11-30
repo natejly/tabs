@@ -88,7 +88,7 @@ test('invalid plugins values are ignored', () => {
 
 test('manifest: safety keys excluded, halt and iOS bespoke, no cards', () => {
   const keys = plugin.settings!.fields.map((f) => f.key)
-  assert.deepEqual(keys, ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions', 'auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'globalSetup'])
+  assert.deepEqual(keys, ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions', 'auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'codingReportTo', 'globalSetup'])
   for (const k of ['repos', 'permissions', 'interactive']) assert.ok(!keys.includes(k))
   assert.equal(plugin.halt, haltSessions)
   assert.equal(plugin.client?.ios, 'bespoke')

@@ -10,7 +10,7 @@ import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
 import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAttachmentRef, type CodeConfig, type CodeEngineId, type CodeNeedsConfirm, type CodeResult, type CodeShip, type Initiator, type CodeMode } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
@@ -26,7 +26,7 @@ import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
-import { gather, measuredLine, prLine } from './facts.js'
+import { capMessage, gather, measuredLine, prLine } from './facts.js'
 import { outputTail } from './outputtail.js'
 import { save, saveWith } from './save.js'
 import { followWorktree } from './followwt.js'
@@ -455,14 +455,25 @@ export function measure(ctx: Ctx, s: Rec, quiet = false, noPr = false): Promise<
   void p.finally(() => { if (measuring.get(s.id) === p) measuring.delete(s.id) })
   return p
 }
+/** Facts for a session on another computer, read there through the daemon (its permission check applies; a refusal, timeout or offline machine throws into measureNow's catch and leaves no facts). Fewer than gather(): no base diff, push or PR check, and untracked files are not counted. ponytail: one shell round trip; per-command calls if output grows. */
+export async function gatherRemote(ctx: Ctx, s: Rec, message?: string): Promise<CodeResult | undefined> {
+  if (!s.machineId) return undefined
+  const since = new Date(s.startedAt ?? s.createdAt).toISOString()
+  const r = await remoteExec(ctx, s.machineId, `git rev-parse --abbrev-ref HEAD && echo @@ && git status --porcelain && echo @@ && git log --oneline --since=${shq(since)} && echo @@ && git diff --shortstat HEAD`, s.cwd)
+  if (r.exitCode !== 0) return undefined
+  const [branch = '', status = '', log = '', stat = ''] = r.stdout.split('@@\n')
+  const n = (re: RegExp): number => Number(re.exec(stat)?.[1] ?? 0)
+  const b = branch.trim()
+  return { ...s.result, at: clock.now(), ...(message !== undefined ? { message: capMessage(message) } : {}), ...(b && b !== 'HEAD' ? { branch: b } : {}), dirty: !!status.trim(), commitsAhead: log.split('\n').filter(Boolean).length, filesChanged: n(/(\d+) files? changed/), insertions: n(/(\d+) insertions?/), deletions: n(/(\d+) deletions?/), reviewOn: 'local' }
+}
 async function measureNow(ctx: Ctx, s: Rec, quiet: boolean, noPr: boolean): Promise<Rec> {
   const msg = lastFull.get(s.id) ?? s.lastText
   lastFull.delete(s.id)
   try {
     const stored = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
     const cur = stored ?? s
-    if (cur.remote) return cur // its folder is on another computer: nothing here to measure
-    const result = await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    const result = cur.remote ? await gatherRemote(ctx, cur, msg) : await gather({ cwd: cur.cwd, branch: cur.branch, ship: cur.ship, prev: cur.result, message: msg, now: clock.now(), fallbackBase: repoOf(ctx, cur.repoId)?.base, noPr })
+    if (!result) return cur // a remote folder the daemon could not read (not a repo): no facts, as before
     // Git took a while: a resume, a discard or a steer may have changed the record meanwhile. Merge only the measured facts into the latest copy; writing back the one read before the await would undo them.
     const now = liveRec(ctx, s.id) ?? sessions(ctx).get(s.id)
     if (stored && !now) return cur // deleted while git ran: saving would bring the session back
@@ -487,7 +498,7 @@ const quote = (m: string): string => m.replace(/^/gm, '> ')
 export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const r = s.result
   const branch = s.branch ?? r?.branch
-  const where = `${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}`
+  const where = `${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}${s.remote ? ` on ${machineLabel(ctx, s.machineId)}` : ''}`
   const failed = /^failed/.test(what)
   const cut = /^was interrupted by a server restart/.test(what)
   const flat = (x: string, n = 500): string => x.replace(/\s+/g, ' ').trim().slice(0, n) // one line: a title or reason cannot add lines of its own to the notice
@@ -502,6 +513,18 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
 }
 
+/** Turn of the last owner-session report per session: the turn end and the idle close both report the same finish. */
+const reported = new Map<string, number>()
+/** One line for an owner-started finish whose "Ready for review" card already carries the facts: no retelling of the worker's message. Without a card the full notice stands. */
+function compactNotice(ctx: Ctx, s: Rec, what: string): string {
+  const r = s.result
+  if (s.phase !== 'ready' || !r) return noticeText(ctx, s, what)
+  const branch = s.branch ?? r.branch
+  const flat = (x: string): string => x.replace(/\s+/g, ' ').trim().slice(0, 200)
+  const facts = [...(r.filesChanged !== undefined ? [`${r.filesChanged} file${r.filesChanged === 1 ? '' : 's'} changed`] : []), ...(r.pr ? [`PR #${r.pr.number}`] : [])].join(', ')
+  return redactSecrets(`${engineLabel(s)} finished "${flat(s.title)}" (${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}${s.remote ? ` on ${machineLabel(ctx, s.machineId)}` : ''})${facts ? ` \u2014 ${facts}` : ''}. Session ${s.id}.`)
+}
+
 /** One notice in the owning Bot's chat plus a phone push; no Bot turn on any backend (it never calls a model). The Bot only gets a one-line heads-up for its next turn. Never throws. */
 export function deliver(ctx: Ctx, s: Rec, what: string): void {
   if (waitingOn(what)) return
@@ -510,9 +533,12 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     const kind = /^failed/.test(what) ? 'failed' : /^was interrupted/.test(what) ? 'was interrupted by a server restart' : 'ended'
     const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
-    if (originOf(s) === 'user' && kind === 'ended') { wakeBots(ctx, s, 'finished'); return } // the owner started it and watches its tab: a plain finish posts no notice into the Bot's chat (a failure or restart still does), and wakes only a Bot the owner handed it to
-    const text = noticeText(ctx, s, what)
     const bots = new Set([s.agentId, ...(s.bots ?? [])]) // the home chat and every Bot the owner handed it to
+    if (originOf(s) === 'user' && kind === 'ended') { // the owner started it: the host Bot's chat (and any "With" Bot's) gets one compact line, never a model turn; only a Bot the owner handed it to is woken
+      if (ctx.settings.pluginSetting('claude-code', 'codingReportTo') !== 'none' && reported.get(s.id) !== s.turns) { reported.set(s.id, s.turns); const line = compactNotice(ctx, s, what); if (line) for (const b of bots) postInstead(ctx, b, line) }
+      wakeBots(ctx, s, 'finished'); return
+    }
+    const text = noticeText(ctx, s, what)
     if (text) for (const b of bots) postInstead(ctx, b, text) // (no text: the result card said it all)
     // The delegating Bot then gets a wake turn to tell the owner (botwake.ts); a restart cut stays a notice (no model turn at boot). A Bot that was woken needs no heads-up on top.
     const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
