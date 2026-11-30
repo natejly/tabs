@@ -9,14 +9,14 @@ test('whereOverride', () => {
 })
 
 test('toolWhere', () => {
-  for (const n of ['host_shell', 'host_session_read', 'claude_code_start', 'boathouse_browser']) assert.equal(toolWhere(n), 'mac', n)
+  for (const n of ['host_shell', 'host_session_read', 'boathouse_browser']) assert.equal(toolWhere(n), 'mac', n)
   for (const n of ['box_shell', 'box_read_file', 'computer', 'browser']) assert.equal(toolWhere(n), 'box', n)
-  for (const n of ['memory_note', 'write_document', 'web_fetch', 'hostile', 'boxes']) assert.equal(toolWhere(n), undefined, n)
+  for (const n of ['claude_code_start', 'memory_note', 'write_document', 'web_fetch', 'hostile', 'boxes']) assert.equal(toolWhere(n), undefined, n)
 })
 
 test('taskWhere', () => {
   assert.equal(taskWhere({ where: 'host', kind: 'shell' }), 'mac')
   assert.equal(taskWhere({ where: 'box', kind: 'shell' }), 'box')
-  assert.equal(taskWhere({ kind: 'cli' }), 'mac')
+  assert.equal(taskWhere({ kind: 'cli' }), undefined) // a coding session runs on the computer it picked
   assert.equal(taskWhere({ kind: 'subagent' }), undefined)
 })

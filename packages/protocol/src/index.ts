@@ -1526,13 +1526,21 @@ export type RequestFrame =
   /** Chrome login import (plugin `chromeimport`). The owner's click is the approval, so `authorizedBy` must be 'approval'. `profile` is a Chrome profile folder (`Default`, `Profile 1`). */
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
   | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
+  /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
+  | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy }
+  /** Act on a running `spawn` (its requestId is `spawnId`). Needs no new permission: the spawn was already allowed. `stdin`: `data` is utf8 text; the daemon answers with a `control` `drain` when it is written. */
+  | { type: 'spawn_ctl'; requestId: string; spawnId: string; op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill'; data?: string; bytes?: number; cols?: number; rows?: number; signal?: 'SIGINT' | 'SIGTERM' | 'SIGKILL' }
   | { type: 'cancel'; requestId: string }
+
+/** Unacknowledged child output the daemon holds before it pauses the process (bytes). */
+export const SPAWN_WINDOW = 1024 * 1024
 
 export interface DirEntry { name: string; type: string; size: number }
 
 export type ResponseFrame =
   | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string }
-  | { type: 'control'; requestId: string; event: 'started' | 'exit'; exitCode?: number | null; signal?: string | null }
+  /** `drain`: a spawn's stdin write (`bytes`) reached the process (non-terminal). `started` carries the pid and resolved command for a spawn. */
+  | { type: 'control'; requestId: string; event: 'started' | 'exit' | 'drain'; exitCode?: number | null; signal?: string | null; pid?: number; command?: string; bytes?: number }
   /** `undoId`: the prior state of an overwritten file was saved (restore frame). `note`: a plain line for the owner ("no undo: file too large"). */
   | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[]; undoId?: string; note?: string }
   | { type: 'file_error'; requestId: string; message: string }
@@ -1586,7 +1594,7 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true; /** Long-lived process streams (`spawn` frames): coding sessions can run here. Absent on an older daemon. */ spawn?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
@@ -2251,7 +2259,7 @@ export interface MeetingNotesView {
 export interface MeetingCardData { meetingId: string; title: string; state: 'live' | 'processing' | 'ended' | 'failed'; startedAt: number; endedAt?: number; hasThem: boolean; fileId?: string }
 
 // ---- claude code (plugins/claude-code) ----
-export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string
+export interface CodeRepo { id: string; path: string; label: string; base: string; /** The computer the folder is on (a bridge machine id, or CODE_LOCAL_MACHINE for the server's own). Missing = the server's own. */ machineId?: string; mergeInto?: string; qa?: string
   /** 'ask' (default): every edit asks. 'edits': file edits inside the task's own worktree run without a card (UI: "Auto-approve file edits in the task worktree"). Shell, web and MCP always behave as in 'ask'. */
   permissionMode?: 'ask' | 'edits'
   /** Where this repo's task worktrees go when `CodeConfig.worktreeLocation` is 'perRepo': an absolute folder. */
@@ -2358,6 +2366,10 @@ export interface CodeSession {
   agentId: string
   repoId: string
   cwd: string
+  /** The computer it runs on (bridge machine id, or CODE_LOCAL_MACHINE = the server's own). Missing on old records = the server's own. */
+  machineId?: string
+  /** That computer's name (its `label`), a snapshot at start, refreshed from the paired machine when the session is read. */
+  machineLabel?: string
   branch?: string
   title: string
   prompt: string
@@ -2578,3 +2590,24 @@ export * from './codeCommands.js'
 export * from './codeScratch.js'
 export * from './codeNote.js'
 export * from './engineProfiles.js'
+
+// ---- Coding environments (plugin claude-code): which computer a session runs on ----
+/** The server's own computer when no paired daemon stands for it (the picker shows its hostname). A paired home machine uses its own id instead. */
+export const CODE_LOCAL_MACHINE = 'local'
+/** One row of the coding environment picker (GET /api/claude-code/machines). */
+export interface CodeMachine {
+  id: string
+  /** The computer's name (daemon hello label, or the server's hostname). */
+  label: string
+  platform: Platform
+  online: boolean
+  /** The computer that runs the server: its paths are browsed and spawned directly, no daemon round-trip. */
+  server: boolean
+  /** A coding session can start here now (online, and its daemon can run processes). */
+  canRun: boolean
+  /** Why `canRun` is false, in plain words, for the disabled option. */
+  reason?: string
+}
+export interface CodeMachinesRes { machines: CodeMachine[]; /** The last one the owner started on, else the server's own. */ defaultId: string }
+/** GET /api/claude-code/browse: one folder of a computer, for the folder picker. Directories only, `.git` repos flagged. */
+export interface CodeBrowseRes { path: string; parent?: string; home: string; dirs: { name: string; repo: boolean }[]; /** This folder is a git repo. */ repo: boolean }

@@ -13,6 +13,8 @@ import { SCRATCH_REPO } from '@boathouse/protocol'
 import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
+import { isServerMachine, resolveMachine } from './machines.js'
+import { repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
@@ -33,11 +35,13 @@ async function claudeStatus(ctx: Ctx): Promise<EngineStatus> {
 /** An engine whose own check hangs is not ready (never guessed ready). */
 const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: 'The check took too long. Try again.', models: [] }), ms).unref())])
 
-export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView> {
+/** `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output). Only Claude Code runs there. */
+export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false): Promise<EngineView> {
   {
     const e = registeredEngine(id)
     const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
     try {
+      if (remote) return id === 'claude-code' ? { ...base, ready: true, models: CLAUDE_MODELS } : { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} can only run on the server for now.`, models: [] }
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
@@ -52,7 +56,7 @@ export async function engineView(ctx: Ctx, id: CodeEngineId): Promise<EngineView
 export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id)))
 
 const Start = z.object({
-  repoId: z.string().min(1).max(64), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
+  repoId: z.string().min(1).max(64), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
   workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
@@ -66,7 +70,8 @@ const Start = z.object({
 export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/start-engines', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json({ engines: await engineViews(ctx) })
+    const m = c.req.query('machineId')
+    return c.json({ engines: m && !isServerMachine(ctx, m) ? await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))) : await engineViews(ctx) })
   })
   app.post('/api/claude-code/sessions', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -75,7 +80,8 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const b = p.data
     const repo = b.scratch ? undefined : repoOf(ctx, b.repoId)
     if (!repo && !b.scratch) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
-    const eng = await engineView(ctx, b.engine) // only the chosen engine is probed
+    const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
+    const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
     if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
     const model = b.model && b.model !== 'default' ? b.model : undefined
@@ -85,7 +91,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
-    const r = await create(ctx, { agentId: host.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}) })
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
