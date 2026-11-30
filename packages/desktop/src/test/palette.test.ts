@@ -30,7 +30,7 @@ test('hitTarget: where each kind of hit opens', () => {
 })
 
 
-test('the palette has a "Switch backend…" command that the backend chip answers', () => {
-  assert.equal(SWITCH_BACKEND.label, 'Switch backend…')
-  assert.equal(SWITCH_BACKEND.run, 'switch-backend')
+test('the palette has a "Serving settings…" command that opens Settings > Serving', () => {
+  assert.equal(SWITCH_BACKEND.label, 'Serving settings…')
+  assert.equal(SWITCH_BACKEND.run, 'settings:backends')
 })

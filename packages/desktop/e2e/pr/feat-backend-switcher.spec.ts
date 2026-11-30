@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 /**
- * Backends: a list of servers this computer is paired to, switchable from the title bar chip, ⌘K and Settings > Backends.
+ * Backends: a list of servers this computer is paired to, switchable from ⌘K and Settings > Serving.
  * Never confirms a switch (that relaunches the shared app): it cancels the dialog, and removes only a non-active, unreachable backend.
  * The second backend is written into the throwaway data folder's settings.json (main reads it on each call); the file is restored afterwards.
  */
@@ -25,54 +25,31 @@ const addRemote = () => {
   writeFileSync(file, JSON.stringify({ ...cur, backends: [local, linux], activeBackendId: 'local', remoteServer: null }))
 }
 
-const chip = (page: Page) => page.getByTestId('backend-chip')
-
-test('the chip shows the running backend and lists the others with their status', async ({ page }) => {
-  addRemote()
-  await expect(chip(page)).toBeVisible()
-  await expect(chip(page)).toContainText('(local)')
-  await chip(page).click()
-  const menu = page.getByRole('menu', { name: 'Backends' })
-  await expect(menu.getByRole('menuitemcheckbox')).toHaveCount(2)
-  await expect(menu.getByRole('menuitemcheckbox', { name: /sliger-ubuntu/ })).toContainText('Not answering')
-  await expect(menu.getByRole('menuitemcheckbox', { name: /local/ })).toHaveAttribute('aria-checked', 'true')
-  await expect(menu.getByRole('menuitem', { name: 'Pair a new backend…' })).toBeVisible()
-  await page.keyboard.press('Escape')
-})
-
 test('the page never sees a token: not in the list, not in getRemoteServer', async ({ page }) => {
   const seen = await page.evaluate(async () => JSON.stringify([await window.desktop.listBackends!(), await window.desktop.getRemoteServer()]))
   expect(seen).not.toContain(SECRET)
   expect(seen).not.toMatch(/token/i)
 })
 
-test('⌘K "Switch backend…" opens the switcher; picking another asks first and Cancel changes nothing', async ({ page }) => {
+test('⌘K "Serving settings…" opens Settings > Serving', async ({ page }) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette-list').waitFor()
-  await page.keyboard.insertText('>Switch backend')
-  await page.getByRole('option', { name: /Switch backend…/ }).first().click()
-  const menu = page.getByRole('menu', { name: 'Backends' })
-  await expect(menu).toBeVisible()
-  await menu.getByRole('menuitemcheckbox', { name: /sliger-ubuntu/ }).click()
-  const dlg = page.getByRole('dialog', { name: /Switch to sliger-ubuntu\?/ })
-  await expect(dlg).toBeVisible()
-  await expect(dlg).toContainText('not answering')
-  await dlg.getByRole('button', { name: 'Cancel' }).click()
-  await expect(dlg).toBeHidden()
-  await expect(chip(page)).toContainText('(local)')
-  expect(JSON.parse(readFileSync(file, 'utf8')).activeBackendId).toBe('local')
+  await page.keyboard.insertText('>Serving settings')
+  await page.getByRole('option', { name: /Serving settings…/ }).first().click()
+  await expect(page.getByRole('button', { name: 'Pair a new server' })).toBeVisible()
+  await expect(page.getByTestId('backend-chip')).toHaveCount(0)
 })
 
-test('Settings > Backends: rename, and remove a non-active backend after confirming', async ({ page }) => {
+test('Settings > Serving: rename, and remove a non-active backend after confirming', async ({ page }) => {
   // Dev mode stays off: Backends is an everyday setting on Advanced, like the chip and the palette entry above.
   expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))).toBe(false)
   await openSettingsPage(page, 'Advanced')
   const sec = page.locator('.settings-page')
-  await expect(sec.getByRole('button', { name: 'Pair a new backend' })).toBeVisible()
+  await expect(sec.getByRole('button', { name: 'Pair a new server' })).toBeVisible()
   const row = sec.locator('.set-row').filter({ hasText: 'sliger-ubuntu' })
   await expect(row).toContainText(DEAD)
   await row.getByRole('button', { name: 'Rename' }).click()
-  const dlg = page.getByRole('dialog', { name: 'Rename backend' })
+  const dlg = page.getByRole('dialog', { name: 'Rename server' })
   await dlg.getByRole('textbox', { name: 'Name' }).fill('Linux box')
   await dlg.getByRole('button', { name: 'Save' }).click()
   const renamed = sec.locator('.set-row').filter({ hasText: 'Linux box' })

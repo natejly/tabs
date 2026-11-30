@@ -16,7 +16,7 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     public static let desktopPages = ["general", "backends", "models", "safety", "connections", "shortcuts", "advanced"]
     /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
     public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/server"]
-    /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the three it mirrors (General, Safety as Permissions, Backends as Servers).
+    /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the three it mirrors (General, Safety as Permissions, Serving as Servers).
     public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "safety" && $0 != "backends" }
 }
 
@@ -25,7 +25,7 @@ public enum SettingsIA {
     public struct Entry: Equatable, Sendable { public let id: String, title: String, symbol: String, tint: UInt32 }
     public static let entries: [Entry] = [
         Entry(id: "general", title: "General", symbol: "slider.horizontal.3", tint: 0x9B9BB0),
-        Entry(id: "backends", title: "Backends", symbol: "server.rack", tint: 0x5ED3A6),
+        Entry(id: "backends", title: "Serving", symbol: "server.rack", tint: 0x5ED3A6),
         Entry(id: "models", title: "Models", symbol: "diamond.fill", tint: 0x8E8CF8),
         Entry(id: "safety", title: "Safety", symbol: "shield.fill", tint: 0xF38DC2),
         Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
