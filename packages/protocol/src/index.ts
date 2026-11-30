@@ -2384,7 +2384,7 @@ export interface CodeConfig {
   idleCloseMin: number
   /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
   stallMin?: number
-  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Default 120. */
+  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Unset (the default) or 0 = no cap. */
   turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
