@@ -10,6 +10,14 @@ public enum PairingInput {
         return nil
     }
 
+    /// The first `boathouse://join?...` link inside arbitrary text.
+    public static func joinLink(in text: String) -> [JoinNode]? {
+        for word in text.split(whereSeparator: \.isWhitespace) where word.lowercased().hasPrefix("boathouse://join") {
+            if let u = URL(string: String(word)), let n = JoinLink.parse(u) { return n }
+        }
+        return nil
+    }
+
     /// `my-mac.ts.net` -> `https://my-mac.ts.net`; nil unless http(s) with a host.
     public static func normalizeURL(_ raw: String) -> URL? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
