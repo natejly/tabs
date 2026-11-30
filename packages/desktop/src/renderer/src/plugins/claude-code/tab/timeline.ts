@@ -1,6 +1,6 @@
 // The grouping, folding and labelling ideas follow T3 Code's MessagesTimeline.logic / work-log presentation (MIT, Copyright (c) 2026 T3 Tools Inc.);
 // this is Boathouse's own implementation over its CodeEvent log.
-import { mcpToolLabel, type CodeEvent } from '@boathouse/protocol'
+import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
 import { buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'
 
@@ -43,6 +43,8 @@ export interface Work {
   /** Whole lines of output the server left out before `output` (it keeps only the end). */
   cut?: number
   partial?: boolean
+  /** Pictures the tool returned: thumbnails under the row. */
+  images?: CodeAttachmentRef[]
 }
 
 export interface Approval { title: string; command?: string }
@@ -128,7 +130,7 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   const tone = toneOf(r)
   const i = obj(r.input)
   const status: Status = r.status
-  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}), ...(r.audit?.length ? { audit: r.audit } : {}), ...(r.cut !== undefined ? { cut: r.cut } : {}), ...(r.partial ? { partial: true } : {}) }
+  const w: Work = { seq: r.seq, id: r.id, tone, label: '', status, at, name: r.name, ...(end !== undefined ? { end } : {}), ...(r.agent ? { agent: r.agent } : {}), ...(r.notes?.length ? { notes: r.notes } : {}), ...(r.audit?.length ? { audit: r.audit } : {}), ...(r.cut !== undefined ? { cut: r.cut } : {}), ...(r.partial ? { partial: true } : {}), ...(r.images?.length ? { images: r.images } : {}) }
   const v = (k: 0 | 1 | 2) => VERB[tone === 'agent' || tone === 'thought' ? 'tool' : tone][k]
   const verb = status === 'running' ? v(0) : status === 'error' ? v(2) : v(1)
   const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)

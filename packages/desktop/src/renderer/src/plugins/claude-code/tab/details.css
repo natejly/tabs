@@ -72,3 +72,16 @@
 .dp-helpers { flex-direction: column; flex-wrap: nowrap; padding: 0; gap: 0; }
 .dp-chip { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-height: 24px; padding: 0 2px 0 var(--s-2); border: 1px solid var(--border); border-radius: 999px; font-size: var(--t-12); color: var(--text-2); }
 .dp-pick { padding: var(--s-1) var(--s-2) 0; }
+
+/* Claude Code section (CcDetails.tsx) */
+.dp-list { list-style: none; margin: 0 0 var(--s-1); padding: 0 var(--s-3) 0 var(--s-8); display: flex; flex-direction: column; gap: 2px; max-height: 200px; overflow: auto; font-size: var(--t-12); color: var(--text-2); }
+.dp-list li { min-width: 0; overflow-wrap: anywhere; }
+.dp-cc-desc, .dp-cc-st { color: var(--text-3); }
+.dp-cc-st.connected, .dp-cc-st.allow { color: var(--ok); }
+.dp-cc-st.failed, .dp-cc-st.deny, .dp-cc-err { color: var(--bad); }
+.dp-sub { margin: var(--s-2) 0 var(--s-1); padding: 0 var(--s-3); font-size: var(--t-11); font-weight: 500; color: var(--text-3); }
+.dp-mem { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-1) var(--s-2) var(--s-2); }
+.dp-mem textarea { font-family: var(--mono); font-size: var(--t-12); }
+.dp-mem-actions { display: flex; gap: var(--s-2); }
+.dp-log { margin: 0 var(--s-2) var(--s-2); padding: var(--s-2); max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); font: var(--t-11)/var(--lh-0) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.dp-log:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
