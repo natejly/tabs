@@ -111,6 +111,11 @@ const run: ToolDef = {
         card.push(deliveredFile(row, size))
       } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`); rm(rel) }
     }
+    // A run that left nothing behind must not leave an empty job folder (and an empty runs/) in the files tree.
+    if (fs.readdirSync(outDir).every((n) => n === SCRIPT || n === IN)) {
+      fs.rmSync(outDir, { recursive: true, force: true })
+      try { fs.rmdirSync(path.dirname(outDir)) } catch { /* not empty */ }
+    }
     const failed = r.code !== 0 || r.killedFor
     const wrote = out.length ? `Wrote (now in your files${failed ? '' : ', and shown to the owner as a card in chat; do not list them again'}): ${out.join(', ')}` : 'Wrote no files.'
     const notAdded = skipped.length ? `Not added to your files, and removed: ${skipped.join('; ')}` : ''
