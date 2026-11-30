@@ -1,0 +1,102 @@
+import type { CodeTask } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { redactSecrets } from '../../redact.js'
+import { addEvent, env as clock, type Rec } from './store.js'
+
+/**
+ * Every SDK message the runner's main loop does not handle itself (it does init, assistant, user, tool_progress, result, active_goal and stream_event) lands here:
+ * compaction, local slash-command output, API retries, rate limits, notifications, background tasks and subagents, status, hooks, Claude Code's own denials,
+ * model refusals, prompt suggestions, sign-in status and conversation resets. Anything this file does not know yet becomes a visible note, so a new SDK type
+ * shows up without a code change. Returns true when the record changed and should be saved.
+ */
+export type Loose = Record<string, unknown> & { type: string; subtype?: string }
+export interface MsgIo { /** Re-ask the live session what it offers (its commands changed). */ discover(): void }
+
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+/** Handled without a row: derived elsewhere (state, progress, the hook's own answer) or too chatty to show. */
+export const QUIET = new Set(['session_state_changed', 'thinking_tokens', 'control_request_progress', 'hook_started', 'hook_progress', 'worker_shutting_down', 'files_persisted', 'memory_recall', 'plugin_install'])
+const TASK_DONE = /^(completed|done|finished|stopped|failed|killed|cancel+ed|error)$/i
+
+const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text: redactSecrets(text) })
+
+/** A background task or subagent run (task_* messages, the Task hooks): kept on the record for the tab's task list. */
+export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
+  const id = str(x.task_id)
+  if (!id) return false
+  const list: CodeTask[] = (s.tasks ??= [])
+  let t = list.find((y) => y.id === id)
+  const desc = (str(x.description) || str(x.summary) || str(x.prompt) || str(x.task_type) || 'Background task').replace(/\s+/g, ' ').slice(0, 200)
+  if (!t) { t = { id, description: desc, status: 'running', ...(str(x.task_type) ? { kind: str(x.task_type) } : {}), at: clock.now() }; list.push(t); if (list.length > 30) list.splice(0, list.length - 30) }
+  if (x.subtype === 'task_notification') {
+    t.status = str(x.status) || 'completed'
+    note(ctx, s, `Task ${t.status}: ${t.description}${x.summary && x.summary !== t.description ? ` (${str(x.summary).replace(/\s+/g, ' ').slice(0, 300)})` : ''}`)
+  } else if (x.subtype === 'task_started') note(ctx, s, `Task started: ${t.description}`)
+  else if (typeof x.status === 'string') t.status = x.status
+  t.at = clock.now()
+  return true
+}
+export const runningTasks = (s: Pick<Rec, 'tasks'>): CodeTask[] => (s.tasks ?? []).filter((t) => !TASK_DONE.test(t.status))
+
+/** Any message this file does not know yet, as a session note (type, subtype and a short look at the rest). */
+export function unknownMsg(ctx: Ctx, s: Rec, x: Loose): void {
+  const { type, subtype, uuid: _u, session_id: _s, ...rest } = x
+  note(ctx, s, `Claude Code ${type}${subtype ? `/${subtype}` : ''}: ${(JSON.stringify(rest) ?? '').slice(0, 300)}`)
+}
+
+function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
+  const sub = x.subtype ?? ''
+  const n = (t: string) => note(ctx, s, t)
+  switch (sub) {
+    case 'compact_boundary': { const c = obj(x.compact_metadata); n(`Conversation compacted (${str(c.trigger) || 'auto'}): ${num(c.pre_tokens) ?? '?'} → ${num(c.post_tokens) ?? '?'} tokens`); if (s.context) s.context = { ...s.context, tokens: num(c.post_tokens) ?? s.context.tokens, pct: num(c.post_tokens) !== undefined && s.context.max ? Math.round((num(c.post_tokens)! / s.context.max) * 100) : s.context.pct }; return true }
+    case 'local_command_output': addEvent(ctx, s.id, { kind: 'text', text: str(x.content).slice(0, 20_000) }); return false // a typed /context, /usage, /cost: its output is the reply
+    case 'api_retry': { const secs = Math.round((num(x.retry_delay_ms) ?? 0) / 1000); s.step = `Retrying the API (${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'})`; n(`API retry ${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'}${x.error_status ? ` after HTTP ${x.error_status}` : ''}${secs ? `; next try in ${secs}s` : ''}`); return true }
+    case 'notification': n(`Claude Code: ${str(x.text).slice(0, 1000)}`); return false
+    case 'informational': if (x.level !== 'info' && str(x.content)) n(str(x.content).slice(0, 2000)); return false
+    case 'task_started': case 'task_updated': case 'task_notification': case 'task_progress': return taskOf(ctx, s, x)
+    case 'background_tasks_changed': {
+      const tasks = Array.isArray(x.tasks) ? (x.tasks as Loose[]) : undefined
+      if (!tasks) return false
+      for (const t of tasks) taskOf(ctx, s, { type: 'system', subtype: 'task_updated', task_id: str(t.task_id) || str(t.id), description: str(t.description), status: str(t.status) || 'running', task_type: str(t.task_type) || str(t.type) })
+      return true
+    }
+    case 'status': {
+      if (typeof x.permissionMode === 'string') s.ccMode = x.permissionMode
+      if (x.status === 'compacting') s.step = 'Compacting the conversation'
+      if (x.compact_result === 'failed') n(`Compaction failed${x.compact_error ? `: ${str(x.compact_error)}` : ''}`)
+      return true
+    }
+    case 'hook_response': if (x.outcome !== 'success') n(`Hook ${str(x.hook_name)} (${str(x.hook_event)}) ${str(x.outcome)}${x.stderr ? `: ${str(x.stderr).slice(0, 300)}` : ''}`); return false
+    case 'permission_denied': n(`Claude Code denied ${str(x.tool_name)}${x.decision_reason ? ` (${str(x.decision_reason)})` : ''}`); return false
+    case 'model_refusal_fallback': n(`The model refused; Claude Code ${x.direction === 'revert' ? 'went back to' : 'retried with'} the fallback model`); return false
+    case 'model_refusal_no_fallback': n('The model refused, and no fallback model is set'); return false
+    case 'commands_changed': io.discover(); return false
+    case 'elicitation_complete': if (s.elicit) { delete s.elicit; return true } return false
+    case 'mirror_error': n(`Claude Code could not save the session transcript: ${str(x.error).slice(0, 300)}`); return false
+    case 'tool_use_summary': return false
+    default:
+      if (QUIET.has(sub)) return false
+      unknownMsg(ctx, s, x)
+      return false
+  }
+}
+
+/** One message `handle()` passed on. */
+export function otherMessage(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
+  if (x.type === 'system') return system(ctx, s, x, io)
+  switch (x.type) {
+    case 'rate_limit_event': {
+      const i = obj(x.rate_limit_info)
+      const status = str(i.status) || 'allowed'
+      s.rateLimit = { status, ...(str(i.rateLimitType) ? { kind: str(i.rateLimitType) } : {}), ...(num(i.resetsAt) ? { resetsAt: num(i.resetsAt)! < 1e12 ? num(i.resetsAt)! * 1000 : num(i.resetsAt)! } : {}), ...(num(i.utilization) !== undefined ? { utilization: num(i.utilization)! } : {}) }
+      if (status !== 'allowed') note(ctx, s, `Claude usage ${status === 'rejected' ? 'limit reached' : 'is near its limit'}${i.rateLimitType ? ` (${str(i.rateLimitType).replace(/_/g, ' ')})` : ''}${s.rateLimit.resetsAt ? `; resets ${new Date(s.rateLimit.resetsAt).toISOString()}` : ''}`)
+      return true
+    }
+    case 'prompt_suggestion': s.suggestion = str(x.suggestion).slice(0, 500); return true
+    case 'auth_status': if (x.error) note(ctx, s, `Claude Code sign-in: ${str(x.error).slice(0, 300)}`); else if (x.isAuthenticating) s.step = 'Signing in to Claude'; return true
+    case 'conversation_reset': note(ctx, s, `Conversation cleared${x.reason ? ` (${str(x.reason)})` : ''}: earlier turns are no longer in Claude's context`); return false
+    case 'tool_use_summary': return false
+    default: unknownMsg(ctx, s, x); return false
+  }
+}
