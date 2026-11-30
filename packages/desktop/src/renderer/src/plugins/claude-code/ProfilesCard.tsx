@@ -70,7 +70,7 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
   const b = badge(st, busy)
   const rename = async () => { if (editing === null) return; try { await profilesApi.rename(p.id, editing); setEditing(null); setErr(null); reload() } catch (e) { setErr(errText(e)) } }
   const remove = async () => {
-    if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on this Mac. Sessions that ran under it can't be resumed.`, confirmLabel: 'Remove', danger: true }))) return
+    if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on the computer that runs Tabs. Sessions that ran under it can't be resumed.`, confirmLabel: 'Remove', danger: true }))) return
     try { await profilesApi.remove(p.id); reload() } catch (e) { setErr(errText(e)) }
   }
   const needsHint = !!st && st.state !== 'signed_in' && st.state !== 'signed_out' && !!st.hint
@@ -91,7 +91,7 @@ function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; r
       </div>
       {needsHint && (devMode || showHint
         ? <p className="hint" role="alert">{st!.hint}</p>
-        : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this Mac yet.' : 'Something is wrong with this account.'}</p>)}
+        : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this computer yet.' : 'Something is wrong with this account.'}</p>)}
       {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
       {err && <p className="error-text" role="alert">{err}</p>}
     </li>
