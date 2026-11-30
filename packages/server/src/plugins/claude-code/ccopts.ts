@@ -162,28 +162,3 @@ export function ccArgs(cc: CodeCcOptions | undefined, o: { debugFile?: string; p
   if (cc.autocompact !== undefined) a.push('--autocompact', String(cc.autocompact))
   return a
 }
-
-/** The plain-words list of what a session's options change, for its Details and the start card. */
-export function ccSummary(cc: CodeCcOptions | undefined): string[] {
-  if (!cc) return []
-  const out: string[] = []
-  if (cc.mode && cc.mode !== 'default') out.push(`mode ${cc.mode}`)
-  if (cc.thinking) out.push(`thinking ${cc.thinking.type}${cc.thinking.budgetTokens ? ` (${cc.thinking.budgetTokens} tokens)` : ''}`)
-  if (cc.fallbackModel) out.push(`fallback model ${cc.fallbackModel}`)
-  if (cc.tools) out.push(cc.tools.length ? `tools ${cc.tools.join(', ')}` : 'no built-in tools')
-  if (cc.disallowedTools?.length) out.push(`also denied ${cc.disallowedTools.join(', ')}`)
-  if (cc.systemPrompt) out.push(cc.systemPrompt.mode === 'replace' ? 'own system prompt' : 'system prompt addition')
-  if (cc.agent) out.push(`agent ${cc.agent}`)
-  if (cc.settingSources) out.push(`settings from ${cc.settingSources.join(', ') || 'none'}`)
-  if (cc.addDirs?.length) out.push(`extra folders ${cc.addDirs.join(', ')}`)
-  if (cc.env && Object.keys(cc.env).length) out.push(`env ${Object.keys(cc.env).join(', ')}`)
-  if (cc.maxTurns) out.push(`at most ${cc.maxTurns} turns`)
-  if (cc.maxBudgetUsd) out.push(`budget $${cc.maxBudgetUsd}`)
-  for (const [k, label] of [['debug', 'debug log'], ['sandbox', 'sandbox'], ['bare', 'bare'], ['restricted', 'restricted'], ['safeMode', 'safe mode'], ['disableSlashCommands', 'no slash commands'], ['brief', 'brief'], ['strictMcp', 'only listed MCP servers'], ['promptSuggestions', 'prompt suggestions'], ['forwardSubagentText', 'subagent text'], ['continueLatest', 'continues the latest conversation']] as const) if (cc[k]) out.push(label)
-  if (cc.pluginDirs?.length) out.push(`plugins ${cc.pluginDirs.map((p) => path.basename(p)).join(', ')}`)
-  if (cc.outputStyle) out.push(`output style ${cc.outputStyle}`)
-  if (cc.mcpConfig) out.push(`MCP config ${path.basename(cc.mcpConfig)}`)
-  if (cc.settings) out.push(`settings ${path.basename(cc.settings)}`)
-  if (cc.autocompact !== undefined) out.push(`autocompact ${cc.autocompact}`)
-  return out
-}

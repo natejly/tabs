@@ -21,7 +21,7 @@ import { resolveClaudeCli } from './cli.js'
 import { claudeCli } from './clistate.js'
 import { cliEnv, type CliOut } from './climgmt.js'
 import { engineFor, registerEngine } from './engines.js'
-import { assistant, done, Gate, init, installFake, progress, say, toolResult, toolUse, usage, type FakeQuery, type Step } from './fakesdk.js'
+import { assistant, done, Gate, init, installFake, newRec, progress, say, toolResult, toolUse, usage, type FakeQuery, type Step } from './fakesdk.js'
 import { claudeArgs } from './interactive.js'
 import { mem } from './memory.js'
 import { bashEnv } from './routes.claude.js'
@@ -292,6 +292,13 @@ p('A14', 'control mode plan calls setPermissionMode; bypassPermissions is a 400;
   assert.deepEqual(await (await x.ctl(t, { op: 'mode', value: 'plan' })).json(), { ok: true, applied: 'typed' })
   assert.deepEqual(x.pty().writes, ['\x1b[Z\x1b[Z'])
   assert.equal(x.get(t).ccMode, 'plan')
+  // Auto (the default): the terminal starts in acceptEdits, so plan is one Shift+Tab: the switch counts from the mode it really started in
+  await x.json('/config', 'PUT', { ...(await x.json('/config')), permissions: { mode: 'auto', allowedTools: [], skipPermissions: false } })
+  const u = await x.start({ prompt: 'Third' })
+  assert.ok(has(x.pty().argv, '--permission-mode', 'acceptEdits'))
+  assert.equal(x.get(u).ccMode, 'acceptEdits')
+  await x.ctl(u, { op: 'mode', value: 'plan' })
+  assert.deepEqual(x.pty().writes, ['\x1b[Z'])
 })
 
 p('A15', 'the plan route exists and answers 409 when no plan waits', HOLD, async (x) => {
@@ -439,7 +446,8 @@ p('A30', 'plugins: GET /cli/plugins lists them, POST installs with the CLI\'s ar
 
 p('A31', 'permission rules: GET /setup lists them from the settings files; config denyRules reach disallowedTools and the live terminal\'s deny list', HOLD, async (x) => {
   fs.writeFileSync(path.join(x.cfgDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(npm test)'], deny: ['Read(.env)'] } }))
-  saveConfig(x.ctx, { ...config(x.ctx), denyRules: ['Bash(curl *)'] })
+  await x.json('/config', 'PUT', { ...(await x.json('/config')), denyRules: ['Bash(curl *)'] }) // the owner's Settings save keeps them
+  assert.deepEqual(config(x.ctx).denyRules, ['Bash(curl *)'])
   const id = await x.start()
   assert.deepEqual((await x.json(`/sessions/${id}/setup`)).rules, [{ scope: 'user', kind: 'allow', rule: 'Bash(npm test)' }, { scope: 'user', kind: 'deny', rule: 'Read(.env)' }])
   assert.deepEqual(x.opts(id).disallowedTools, [...DENY_RULES, 'Bash(curl *)'])
@@ -547,6 +555,11 @@ p('A43', 'background sessions: GET /cli/agents lists them, POST /cli/agents/:id/
   assert.deepEqual(await x.json('/cli/agents'), { agents: [{ id: 'bg-1', status: 'running', cwd: '/w' }] })
   assert.deepEqual(await x.json('/cli/agents/bg-1/logs', 'POST'), { ok: true, output: 'line 1\nline 2' })
   assert.deepEqual(x.cli, [['agents', '--json', '--all'], ['logs', 'bg-1']])
+  // a session Tabs runs itself is counted, not listed, and cannot be stopped from here
+  sessions(x.ctx).put(newRec(x.agentId, x.repo, { id: 's-own', sdkSessionId: 'cc-own-1', state: 'idle' }))
+  x.cliOut = () => ({ code: 0, stdout: '[{"id":"bg-1","status":"running"},{"sessionId":"cc-own-1","status":"running"}]', stderr: '' })
+  assert.deepEqual(await x.json('/cli/agents'), { agents: [{ id: 'bg-1', status: 'running' }], tabs: 1 })
+  assert.equal((await x.http('/cli/agents/cc-own-1/stop', { method: 'POST' })).status, 409)
 })
 
 p('A44', 'N/A (cloud, teleport, remote control, IDE and Chrome hand the session to another host; Boathouse is the host): those flags are refused', none, async () => {
