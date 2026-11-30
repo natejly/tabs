@@ -93,6 +93,11 @@ extension AppState {
             let sensitive = ProcessInfo.processInfo.arguments.contains("-uiPreviewApprovalSensitive")
             entries["recruit"]! += [entry(20, #"{"kind":"approval","approvalId":"ap1","surface":"\#(sensitive ? "host_write" : "web")","title":"Download 3 PDFs to your Mac?","summary":"Save files to Downloads","intent":"Saves to Downloads on your Mac. One of them needs your publisher login.","status":"pending","actionHash":"h1","expiresAt":\#(now + 43_200_000)}"#)]
         }
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewBigCrew") { // a long crew: 9 members
+            for (i, n) in ["Planner", "Researcher", "Writer"].enumerated() { agents.append(bot("big\(i)", n, ["#E58FB5", "#7FB685", "#F39A4B"][i], "solid", "Crew", ago: Double(i + 1) * h)) }
+            let ids = ["cc", "cursor", "grok", "recruit", "inbox", "big0", "big1", "big2", "main"]
+            crews = decode(#"{"crews":[{"id":"c1","name":"Launch crew with a long name","memberIds":\#(String(data: try! JSONEncoder().encode(ids), encoding: .utf8)!)}],"layout":{"order":["c1"],"pins":[]}}"#)
+        }
         unreadAgents = ["cursor"]
         phase = .ready; locked = false
     }
