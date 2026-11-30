@@ -1,8 +1,32 @@
 import fs from 'node:fs'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { PassThrough } from 'node:stream'
+import type { AuthorizedBy } from '@boathouse/protocol'
+import type { Bridge } from '../../bridge.js'
+import { spawnRemote, type RemoteProcess } from '../../bridge-spawn.js'
 import { ptyEnv, spawnPtyAny, type PtyProc } from './term.js'
 import { absolutePath } from './worktreefiles.js'
+
+/** Test seam: the stream that carries a remote shell. */
+export const remoteShell = { spawn: spawnRemote }
+
+/** A shell on another computer: its daemon owns the pty (`spawn` with `pty`), this wraps the stream as a PtyProc. A refusal or an offline machine is printed into the terminal. */
+function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: number; rows: number; authorizedBy: AuthorizedBy }): PtyProc {
+  const p: RemoteProcess = remoteShell.spawn(bridge, { machineId: r.machineId, command: '$SHELL', args: ['-l'], lookup: true, cwd: r.cwd, env: { TERM: 'xterm-256color' }, pty: { cols: r.cols, rows: r.rows }, authorizedBy: r.authorizedBy, onStderr: () => {} })
+  const stdout = new PassThrough()
+  p.stdout.on('data', (d: string) => stdout.write(d))
+  p.on('error', (e: Error) => { stdout.write(`\r\n\x1b[31m${e.message}\x1b[0m\r\n`) })
+  const closeFns: ((code: number | null) => void)[] = []
+  p.on('exit', (code: number | null) => { stdout.end(); for (const f of closeFns) f(code) })
+  return {
+    pty: true, stdout, stderr: new PassThrough(),
+    write: (d) => { if (!p.stdin.destroyed) p.stdin.write(d, () => {}) },
+    resize: (c, rows) => p.resize(c, rows),
+    kill: (sig) => p.kill(sig === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM'),
+    on(ev, fn) { if (ev === 'close') closeFns.push(fn as (code: number | null) => void); else void fn },
+  }
+}
 
 /**
  * The owner's own terminals in a session worktree (T3's per-thread terminals) and project-script runs.
@@ -22,7 +46,10 @@ export interface OwnerShell {
   title: string
   /** The package.json script a `script` terminal runs. */
   script?: string
+  cwd?: string
   startedAt: number
+  /** The computer it runs on, when that is not the server (its daemon holds the pty). */
+  machine?: { id: string; label: string }
   /** Present while running. */
   pty?: PtyProc
   text: string
@@ -72,20 +99,22 @@ function sweep(ctx: Ctx, live: (sessionId: string) => boolean): void {
   }
 }
 
-export interface StartOpts { sessionId: string; cwd: string; script?: { pm: string; name: string; /** Absolute path from resolvePm. */ pmPath: string }; cols?: number; rows?: number; exists: (sessionId: string) => boolean }
+export interface StartOpts { sessionId: string; cwd: string; /** Run on this paired computer's daemon, in `cwd` there. */ remote?: { machineId: string; label: string; bridge: Bridge }; script?: { pm: string; name: string; /** Absolute path from resolvePm. */ pmPath: string }; cols?: number; rows?: number; exists: (sessionId: string) => boolean }
 export function shellStart(ctx: Ctx, o: StartOpts): OwnerShell {
   sweep(ctx, o.exists)
   const m = all(ctx)
   const mine = [...m.values()].filter((s) => s.sessionId === o.sessionId && !s.endedAt)
   if (mine.length >= PER_SESSION) throw new ShellRefused(409, `Close a terminal first (${PER_SESSION} at most per session).`)
   if ([...m.values()].filter((s) => !s.endedAt).length >= TOTAL) throw new ShellRefused(409, 'Too many terminals are open. Close one first.')
+  if (o.remote && o.script) throw new ShellRefused(409, 'Project scripts run on the server; open a plain terminal on this computer instead.')
   const { cmd, args } = o.script ? scriptArgv(o.script.pmPath, o.script.name) : shellArgv()
-  const pty = spawnPtyAny(cmd, args, o.cwd, o.cols ?? 100, o.rows ?? 28, ownerEnv(!!o.script))
+  const cols = o.cols ?? 100, rows = o.rows ?? 28
+  const pty = o.remote ? remotePty(o.remote.bridge, { machineId: o.remote.machineId, cwd: o.cwd, cols, rows, authorizedBy: 'approval' }) : spawnPtyAny(cmd, args, o.cwd, cols, rows, ownerEnv(!!o.script)) // 'approval': the owner opened it themselves (owner-only route)
   if (!pty) throw new ShellRefused(503, 'This machine cannot open a terminal (node-pty and tmux are both unavailable).')
   const n = [...m.values()].filter((s) => s.sessionId === o.sessionId && s.kind === (o.script ? 'script' : 'shell')).length + 1
   const sh: OwnerShell = {
     id: `sh${Math.random().toString(16).slice(2, 12)}`, sessionId: o.sessionId, kind: o.script ? 'script' : 'shell',
-    title: o.script ? `${o.script.pm} run ${o.script.name}` : `Shell ${n}`, startedAt: Date.now(), ...(o.script ? { script: o.script.name } : {}), pty, text: '', base: 0, subs: new Set(),
+    title: o.script ? `${o.script.pm} run ${o.script.name}` : `Shell ${n}`, ...(o.remote ? { machine: { id: o.remote.machineId, label: o.remote.label } } : {}), cwd: o.cwd, startedAt: Date.now(), ...(o.script ? { script: o.script.name } : {}), pty, text: '', base: 0, subs: new Set(),
   }
   m.set(sh.id, sh)
   everyone.add(sh)

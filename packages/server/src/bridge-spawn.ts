@@ -19,7 +19,7 @@ export interface RemoteSpawnOpts {
   /** How long the daemon may take to say `started` after pickup (ms). Default 40 s. */
   startTimeoutMs?: number
 }
-export type RemoteProcess = SpawnedProcess & { ready: Promise<{ pid?: number; command?: string }> }
+export type RemoteProcess = SpawnedProcess & { ready: Promise<{ pid?: number; command?: string }>; /** A `pty` spawn only: the new window size. */ resize(cols: number, rows: number): void }
 
 const LONG_MS = 24 * 3600_000
 const PART_CHARS = 16_384 // x4 bytes of utf8 = 64 KiB per stdin frame
@@ -54,7 +54,7 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
   const ready = new Promise<{ pid?: number; command?: string }>((res, rej) => { resolveReady = res; rejectReady = rej })
   ready.catch(() => {})
 
-  const ctl = (c: { op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill'; data?: string; bytes?: number; signal?: 'SIGINT' | 'SIGTERM' | 'SIGKILL' }) =>
+  const ctl = (c: { op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill'; data?: string; bytes?: number; cols?: number; rows?: number; signal?: 'SIGINT' | 'SIGTERM' | 'SIGKILL' }) =>
     bridge.send(o.machineId, { type: 'spawn_ctl', requestId: uid(), spawnId: rid, ...c })
   const ack = (n: number) => { if (n > 0 && !st.finished) ctl({ op: 'ack', bytes: n }) }
 
@@ -140,6 +140,7 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
   // defineProperties, not Object.assign: assign would copy the getters' values once
   return Object.defineProperties(ev, {
     stdin: { value: stdin }, stdout: { value: stdout }, ready: { value: ready }, kill: { value: kill },
+    resize: { value: (cols: number, rows: number) => { if (!st.finished) ctl({ op: 'resize', cols, rows }) } },
     killed: { get: () => st.killed }, exitCode: { get: () => st.exitCode }, signalCode: { get: () => st.signalCode },
   }) as unknown as RemoteProcess
 }

@@ -20,6 +20,7 @@ function Shell({ sessionId, sh, onClose, onAgain }: { sessionId: string; sh: She
   const open = useCallback(() => viewApi.shellSocket(sessionId, sh.id), [sessionId, sh.id])
   return (
     <div className="tv-pane" data-testid="code-shell" data-live={sh.live || undefined}>
+      {sh.machineLabel && <div className="tv-where" data-testid="code-shell-where" title="This shell runs on that computer, in the session's folder">{sh.machineLabel}{sh.cwd ? `: ${sh.cwd}` : ''}</div>}
       <TermView key={sh.id} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} surface />
       {!sh.live && (
         <div className="tv-exit" role="status">
