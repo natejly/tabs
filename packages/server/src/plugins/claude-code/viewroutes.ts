@@ -1,3 +1,4 @@
+import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
@@ -22,6 +23,8 @@ const Start = z.object({ script: z.string().max(80).optional(), command: z.strin
 const Save = z.object({ path: z.string().min(1).max(1024), text: z.string().max(MAX_PREVIEW), version: z.string().length(64) })
 const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
 
+/** Not a session id (those are uuids): the New tab's terminal, a shell in the owner's home folder that belongs to no session. Only the shells routes know it; files, scripts and the rest still 404. */
+const HOME_SHELLS = 'home'
 const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
 
 /**
@@ -29,7 +32,7 @@ const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, s
  * They read and spawn in the session's worktree only; no tool, Bot or hook can reach them.
  */
 export function viewRoutes(app: Hono, ctx: Ctx): void {
-  const exists = (id: string) => !!sessions(ctx).get(id)
+  const exists = (id: string) => id === HOME_SHELLS || !!sessions(ctx).get(id)
   /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
   const wt = (id: string, remoteOk = false) => {
     const s = sessions(ctx).get(id)
@@ -86,7 +89,9 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
-    const s = wt(c.req.param('id'), true)
+    const home = c.req.param('id') === HOME_SHELLS
+    if (home && p.data.script !== undefined) throw new HttpError(400, 'A home terminal runs no scripts')
+    const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
     if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
     if (p.data.script !== undefined) {
