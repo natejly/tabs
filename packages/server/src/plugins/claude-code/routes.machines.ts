@@ -39,7 +39,7 @@ function shape(dir: string, home: string, all: { name: string; repo: boolean }[]
 }
 
 /** Session routes that read the session's folder or git on the server's disk. */
-const SERVER_DISK = /^\/api\/claude-code\/sessions\/([^/]+)\/(diff|git|commits|files|checkpoints|view|rewind|review|handoff|scratch|refresh|discard)(\/|$)/
+const SERVER_DISK = /^\/api\/claude-code\/sessions\/([^/]+)\/(diff|git|commits|files|checkpoints|view|rewind|review|handoff|scratch|refresh|discard|details|branches|branch|ports)(\/|$)/
 
 export function machineRoutes(app: Hono, ctx: Ctx): void {
   // Registered before the other session routes: a session on another computer has no folder here, so these answer plainly instead of failing deep inside git.
