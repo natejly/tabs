@@ -70,3 +70,29 @@ final class DelegationTests: XCTestCase {
         XCTAssertEqual(l.movingCrew("c", by: 1, crewIds: ["a", "b", "c"]).order, ["a", "b", "c"])
     }
 }
+
+final class BubblesTests: XCTestCase {
+    private func entry(_ seq: Int, _ body: String, at: Double = 1_000_000, who: String = "a") throws -> Entry {
+        try JSONDecoder().decode(Entry.self, from: Data(#"{"seq":\#(seq),"entryId":"e\#(seq)","agentId":"\#(who)","createdAt":\#(at),"body":\#(body)}"#.utf8))
+    }
+    func testSettingResolution() {
+        XCTAssertTrue(Bubbles.on(nil)); XCTAssertTrue(Bubbles.on("on")); XCTAssertTrue(Bubbles.on("auto")); XCTAssertFalse(Bubbles.on("off"))
+    }
+    func testRunsJoinAcrossToolFoldsAndBreakOnCards() throws {
+        let u = #"{"kind":"user_message","initiator":"user","text":"hi"}"#, a = #"{"kind":"assistant_text","text":"x"}"#
+        let list = [try entry(1, u), try entry(2, a), try entry(3, #"{"kind":"tool_call","toolUseId":"t","name":"x","input":{}}"#), try entry(4, a),
+                    try entry(5, #"{"kind":"approval","approvalId":"p","surface":"web","title":"t","summary":"s","status":"pending"}"#), try entry(6, a), try entry(7, u)]
+        let r = Bubbles.runs(list)
+        XCTAssertEqual(r["e1"], Bubbles.Mark(side: .user, joinsPrevious: false, tail: true))
+        XCTAssertEqual(r["e2"], Bubbles.Mark(side: .agent, joinsPrevious: false, tail: false)) // a tool fold between: still one run with e4
+        XCTAssertEqual(r["e4"], Bubbles.Mark(side: .agent, joinsPrevious: true, tail: true))
+        XCTAssertEqual(r["e6"], Bubbles.Mark(side: .agent, joinsPrevious: false, tail: true)) // the approval card ended the earlier run; e7 is the owner, so e6 closes its own run
+        XCTAssertNil(r["e3"]); XCTAssertNil(r["e5"])
+        XCTAssertEqual(r["e7"], Bubbles.Mark(side: .user, joinsPrevious: false, tail: true))
+    }
+    func testTimestampBreaks() throws {
+        let a = #"{"kind":"assistant_text","text":"x"}"#
+        let list = [try entry(1, a, at: 0 + 1_000), try entry(2, a, at: 60_000), try entry(3, a, at: 60_000 + 31 * 60_000)]
+        XCTAssertEqual(Set(Bubbles.timestampBreaks(list).keys), ["e1", "e3"])
+    }
+}

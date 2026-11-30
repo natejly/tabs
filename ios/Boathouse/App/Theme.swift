@@ -33,6 +33,8 @@ enum Theme {
     static let onMate = Color(UIColor(red: 0x0B / 255, green: 0x0B / 255, blue: 0x10 / 255, alpha: 1))
     static let surface = dyn(\.surface)
     static let surface2 = dyn(\.surface2)
+    /// Desktop `.bubbles .bub-agent .assistant`: the raised surface (light: #F3F1EC).
+    static let agentBubble = Color(UIColor { let t = tokens($0); return hex(t.id == "light" ? t.surface2 : t.surface) })
     static let surfaceHover = dyn(\.surfaceHover)
     static let border = dyn(\.border)
     static let borderStrong = dyn(\.borderStrong)
