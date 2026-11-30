@@ -132,8 +132,9 @@ test('local-settings: migrate on first read, write back, mirror remoteServer to 
 test('no IPC handler hands a token to the renderer: the list is toViews, getRemoteServer returns only the url, and the old set/test handlers are gone', () => {
   const ipc = readFileSync(join(import.meta.dirname, 'ipc.ts'), 'utf8')
   const line = (ch: string) => ipc.split('\n').find((l) => l.includes(`'${ch}'`)) ?? ''
+  const code = (l: string) => l.replace(/\/\/.*$/, '')
   assert.match(line('desktop:listBackends'), /toViews/)
   assert.match(line('desktop:getRemoteServer'), /url: r\.url/)
-  assert.doesNotMatch(line('desktop:getRemoteServer'), /token/)
+  assert.doesNotMatch(code(line('desktop:getRemoteServer')), /token/)
   assert.doesNotMatch(ipc, /desktop:setRemoteServer|desktop:testRemoteServer/)
 })
