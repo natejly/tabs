@@ -237,7 +237,7 @@ Also worth noting:
 | | Full | Partial | Missing | N/A |
 |---|---|---|---|---|
 | Before | 24 | 54 | 36 | 8 |
-| After | 60 | 42 | 12 | 8 |
+| After | 59 | 43 | 12 | 8 |
 
 The target was 0 Missing and 0 Partial. It was not reached; the rows below say what is left. Every row has one test in `cc/parity.test.ts`, driven through the routes, the Bot tools, the SDK fake or the fake pty plus hooks file. UI evidence is in `packages/desktop/src/test/codeParity.test.ts`. `parity S00` covers the generic fallback: any unknown SDK message becomes a visible note.
 
@@ -266,7 +266,7 @@ The target was 0 Missing and 0 Partial. It was not reached; the rows below say w
 | A22 | Partial | **Partial** | `parity A22` (parity.test.ts:146); typed |
 | A23 | Missing | **Missing** | `parity A23` (parity.test.ts:147); no memory view |
 | A24 | Partial | **Partial** | `parity A24` (parity.test.ts:148); typed |
-| A25 | Missing | **Full** | `parity A25` (parity.test.ts:149); owner sessions: background on, backgroundTasks/stopTask, task list (Bot sessions keep it off: their turn end closes them) |
+| A25 | Missing | **Partial** | `parity A25` (parity.test.ts:149); owner sessions: background on, backgroundTasks/stopTask, task list (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS stays on: a turn end must mean the work is done) |
 | A26 | Missing | **Partial** | `parity A26` (parity.test.ts:153); agents discovered (supportedAgents); no picker / --agent |
 | A27 | Missing | **Partial** | `parity A27` (parity.test.ts:154); status, toggle, reconnect; no add/remove |
 | A28 | Missing | **Missing** | `parity A28` (parity.test.ts:158); no MCP OAuth |

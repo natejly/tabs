@@ -675,7 +675,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   let sdkEnv: Record<string, string | undefined>
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
-  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: originOf(s) === 'agent' ? '1' : undefined } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const text = beginTurn(s, first)
