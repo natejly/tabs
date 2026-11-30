@@ -47,9 +47,10 @@ const takeover = new Set<string>()
 /** The handoff card asked this Bot's screen to be taken. The Screen card consumes it when it mounts. */
 export function requestTakeover(id: string): void { if (id) takeover.add(id) }
 const granted = new Set<string>()
-/** The owner clicked Open screen / Take control on a handoff card: show this Bot's Screen view even in plain mode (it is otherwise Dev mode only). */
+/** The owner clicked Open screen / Take control on a handoff card: show this Bot's Screen view even without a computer yet (a handoff can start one). */
 export function grantScreen(id: string): void { if (id) granted.add(id) }
-export const screenShown = (devMode: boolean, id: string): boolean => devMode || granted.has(id)
+/** The Screen card shows (watch, take control) whenever the Bot has a computer, in any mode; a handoff click or Dev mode shows it regardless. */
+export const screenShown = (devMode: boolean, id: string, hasComputer = false): boolean => devMode || hasComputer || granted.has(id)
 export function consumeTakeover(id: string): boolean { return takeover.delete(id) }
 
 /** True while a `computer` action is in flight in the recent transcript: that's when the inline thumbnail shows. */
