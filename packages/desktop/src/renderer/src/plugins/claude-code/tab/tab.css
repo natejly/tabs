@@ -189,3 +189,29 @@
 .ct-head { container: cthead / inline-size; }
 @container cthead (max-width: 460px) { .ct-rename.ui-btn { display: none; } } /* a narrow tab has no room for the pencil beside the switcher, state chip and four buttons (the title squeezed to nothing and the row overflowed); double-click on the title still renames */
 .ct-title-err { font-size: var(--t-12); color: var(--bad); }
+
+/* Claude Code's own surfaces: the controls chip, context and limit chips, the suggestion, the status line, background tasks and an MCP server's request (claude.ts, CcChip, CcParts, Todos, ElicitCard). */
+.ct-ccbox { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 0 auto; }
+.ct-cc.ui-btn { color: var(--text-2); white-space: nowrap; }
+.ct-cc.plan.ui-btn { color: var(--info); }
+.ct-chip[tabindex]:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ct-ctx.warn, .ct-rate { color: var(--warn); }
+@container ctbar (max-width: 480px) { .ct-bar .ct-ctx { display: none; } }
+.ct-suggest-row { display: flex; min-width: 0; padding: var(--s-2) var(--s-3) 0; }
+.ct-suggest.ui-btn { max-width: 100%; min-width: 0; justify-content: flex-start; gap: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--t-12); }
+.ct-suggest > .ui-btn-label { display: contents; }
+.ct-suggest-k { flex: none; color: var(--text-3); }
+.ct-suggest-text { min-width: 0; }
+.ct-statusline { flex-wrap: nowrap; font: var(--t-12)/var(--lh-0) var(--mono); color: var(--text-3); white-space: nowrap; }
+.ct-statusline > .truncate { min-width: 0; }
+.ct-tasks .ct-todos-list li { align-items: center; }
+.ct-todos-list li.ct-task-done .ct-todo-text { color: var(--text-3); }
+.ct-task-st { flex: none; margin-left: auto; color: var(--text-3); }
+.ct-todos-list .ui-btn.ct-task-stop { flex: none; height: auto; min-height: 0; padding: 0 var(--s-1); font: inherit; text-decoration: underline; }
+.ct-elicit-msg { margin: 0; font-size: var(--t-13); line-height: var(--lh-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-elicit-link { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.ct-elicit-url { min-width: 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-elicit-field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.ct-elicit-label { font-size: var(--t-13); color: var(--text-2); }
+.ct-elicit-req { font-size: var(--t-12); color: var(--text-3); }
+.ct-elicit-desc { margin: 0; font-size: var(--t-12); color: var(--text-3); }

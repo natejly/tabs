@@ -4,7 +4,7 @@ import type { CodeSession } from '@boathouse/protocol'
 /** Extension points of the coding tab. Later PRs register here instead of editing the tab shell. */
 export interface TabCtx { session: CodeSession; /** Marks the view's tab as holding unsaved edits (closing it then asks). Absent where the view is not a tab. */ setDirty?(dirty: boolean): void }
 export interface TabAction { id: string; label: string; /** Lower sorts first. */ order?: number; show?(c: TabCtx): boolean; run(c: TabCtx): void | Promise<void>; }
-export interface TabView { id: 'diff' | 'terminal' | 'files'; label: string; /** Shown (header button, direct open) only in Dev mode. */ devOnly?: boolean; Component: ComponentType<TabCtx> }
+export interface TabView { id: 'diff' | 'terminal' | 'files'; label: string; /** Shown (header button, direct open) only in Dev mode; Terminal also for a session in the live terminal (claude.ts viewAllowed). */ devOnly?: boolean; Component: ComponentType<TabCtx> }
 
 export const composerActions: TabAction[] = []
 export const secondaryViews: TabView[] = []

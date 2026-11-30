@@ -8,6 +8,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { listFiles } from './attach.js'
 import { repoOf } from './store.js'
+import { folderCaps } from './caps.js'
 
 /**
  * The "/" menu's skills and commands for Claude Code (read-only, names and one-line descriptions only): a repo's `.claude/skills/<name>/SKILL.md` and
@@ -86,11 +87,16 @@ export const claudeDirOf = (): string => process.env.CLAUDE_CONFIG_DIR || path.j
 
 export function commandRoutes(app: Hono, ctx: Ctx): void {
   // ?repoId=: a repo's skills and commands plus the owner's own (omit, or a scratch session: the owner's only).
-  app.get('/api/claude-code/commands', (c) => {
+  app.get('/api/claude-code/commands', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const id = c.req.query('repoId')
     const repo = id ? repoOf(ctx, id) : undefined
-    return c.json({ commands: listEngineCommands({ ...(repo ? { repoPath: repo.path } : {}), claudeDir: claudeDirOf() }) } satisfies CodeCommandsRes)
+    const files = listEngineCommands({ ...(repo ? { repoPath: repo.path } : {}), claudeDir: claudeDirOf() })
+    // Then what Claude Code itself reports (its built-ins, plugin commands, bundled skills): discovery, not a list. A slow or failed ask leaves the files.
+    const caps = await Promise.race([folderCaps(ctx, repo?.path).catch(() => undefined), new Promise<undefined>((r) => setTimeout(() => r(undefined), 8000).unref())])
+    const seen = new Set(files.map((f) => f.name))
+    const own = (caps?.commands ?? []).filter((x) => !seen.has(x.name)).map((x): EngineCommand => ({ name: x.name, desc: x.description ?? '', source: 'builtin', scope: 'claude', ...(x.hint ? { arg: x.hint } : {}) }))
+    return c.json({ commands: [...files, ...own] } satisfies CodeCommandsRes)
   })
   // The @ list on the start page: files of a repo's checkout (tracked and new, never ignored, secrets removed, as the session box's list).
   app.get('/api/claude-code/repos/:id/files', async (c) => {

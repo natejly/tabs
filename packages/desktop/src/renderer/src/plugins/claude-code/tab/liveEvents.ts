@@ -37,6 +37,11 @@ export function parseFrames(buffer: string): { frames: Frame[]; rest: string } {
   return { frames, rest }
 }
 
+/** A `partial` frame's text: a string, or null (clear) for anything else. */
+export function partialText(data: string): string | null {
+  try { const t = (JSON.parse(data) as { text?: unknown } | null)?.text; return typeof t === 'string' ? t : null } catch { return null }
+}
+
 export const backoffMs = (fails: number): number => Math.min(1000 * 2 ** Math.max(fails - 1, 0), 30_000)
 
 type Opts = {
@@ -46,6 +51,8 @@ type Opts = {
   /** The server's gap was too big to replay: catch up through GET. */
   onSnapshot: () => void
   onUp: (up: boolean) => void
+  /** The assistant text of the turn in flight (token streaming); null clears it. Never stored. */
+  onPartial?: (text: string | null) => void
   sleep?: (ms: number) => Promise<void>
 }
 
@@ -70,6 +77,7 @@ export function runEventStream(o: Opts): () => void {
           for (const f of p.frames) {
             if (f.event === 'ev') { try { o.onEvents([JSON.parse(f.data) as CodeEvent]) } catch { /* not ours */ } }
             else if (f.event === 'snapshot') o.onSnapshot()
+            else if (f.event === 'partial') o.onPartial?.(partialText(f.data))
           }
         }
       } catch { /* aborted or dropped: reconnect below */ }

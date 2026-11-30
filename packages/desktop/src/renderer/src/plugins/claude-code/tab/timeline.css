@@ -100,3 +100,7 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-row.ui-btn, .tl-foldbtn.ui-btn, .tl-agent-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
 .tl-foldbtn.ui-btn { justify-content: center; white-space: nowrap; }
 .tl-row > .ui-btn-label, .tl-foldbtn > .ui-btn-label, .tl-agent-head > .ui-btn-label { display: contents; }
+
+/* Pictures a tool returned, under its row (WorkRows ToolThumbs). */
+.tl-imgs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-1) 28px; }
+.tl-img { display: inline-block; width: 64px; height: 64px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
