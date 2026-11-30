@@ -92,3 +92,23 @@ test('the Bot context lists each computer and says sessions follow the repo', ()
     assert.match(c, /never the owner's Run on dropdown/)
   } finally { cleanup() }
 })
+
+test('~ is expanded on each computer: only the Mac has ~/Desktop/Thesis, so the session path is the Mac home', async () => {
+  const { ctx, bot, root, cleanup } = world()
+  const prevHome = process.env.HOME
+  process.env.HOME = fs.mkdtempSync(path.join(root, 'home-')) // the server's own home has no Thesis, whatever this machine's real one holds
+  try {
+    const homes: Record<string, string> = { mac: '/Users/x', sliger: '/home/y' }
+    ctx.bridge.request = (async (f: RequestFrame, r: { machineId?: string; onFrame?: (x: ResponseFrame) => void }) => {
+      const rid = (f as { requestId: string }).requestId
+      if (f.type !== 'exec') throw new Error('unexpected frame')
+      const out = (s: string, code = 0): ResponseFrame => { r.onFrame?.({ type: 'client', requestId: rid, stream: 'stdout', chunk: s }); return { type: 'control', requestId: rid, event: 'exit', exitCode: code } }
+      if (f.command.includes('printf %s "$HOME"')) return out(homes[r.machineId!] ?? '')
+      return out('', r.machineId === 'mac' && f.command.startsWith(`test -e '/Users/x/Desktop/Thesis/.git'`) ? 0 : 1)
+    }) as unknown as typeof ctx.bridge.request
+    const r = await resolveBotRepo(ctx, bot, '~/Desktop/Thesis')
+    assert.deepEqual('unapproved' in r && [r.unapproved.path, r.machine], ['/Users/x/Desktop/Thesis', 'mac'])
+    const e = await resolveBotRepo(ctx, bot, '~/Desktop/Thesis', 'Nate MacBook Pro')
+    assert.equal('unapproved' in e && e.unapproved.path, '/Users/x/Desktop/Thesis')
+  } finally { if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome; cleanup() }
+})
