@@ -63,6 +63,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         let items = query.compactMap { k, v in v.map { URLQueryItem(name: k, value: $0) } }.sorted { $0.name < $1.name }
         comps.queryItems = items.isEmpty ? nil : items
         guard let u = comps.url else { throw APIError.badURL }
+        guard PairingInput.isAllowed(u) else { throw APIError.transport(PairingInput.problem(baseURL.absoluteString) ?? "That address is not allowed.") }
         return u
     }
 
@@ -92,7 +93,20 @@ public final class BoathouseAPI: @unchecked Sendable {
             try Self.check(data, resp)
             return data
         } catch let e as APIError { throw e }
-        catch { throw APIError.transport(error.localizedDescription) }
+        catch { throw APIError.transport(Self.plainReason(error, host: r.url?.host)) }
+    }
+
+    /// What a failed connection means, in plain words (instead of NSURLError text).
+    static func plainReason(_ error: Error, host: String?) -> String {
+        let who = host ?? "the server"
+        switch (error as? URLError)?.code {
+        case .appTransportSecurityRequiresSecureConnection: return "iOS blocked a plain http connection to \(who). Use an https address, or a Tailscale address (100.x.x.x or .ts.net)."
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .clientCertificateRejected, .clientCertificateRequired:
+            return "Could not make a secure connection to \(who). If the server has no certificate, use http:// with its Tailscale address."
+        case .cannotConnectToHost, .timedOut, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet, .internationalRoamingOff, .dataNotAllowed:
+            return "\(who) did not answer. Is Tailscale on, and is the server running?"
+        default: return error.localizedDescription
+        }
     }
 
     func call<T: Decodable>(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil, as: T.Type = T.self) async throws -> T {
@@ -109,7 +123,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         var r = try api.request("POST", "/pair/complete", body: try JSONEncoder().encode(PairCompleteRequest(code: code, label: label, platform: "ios")))
         r.setValue(nil, forHTTPHeaderField: "Authorization")
         let data: Data
-        do { data = try await api.perform(r) } catch APIError.transport { throw APIError.transport("Can't reach that address. Is Tailscale on?") }
+        do { data = try await api.perform(r) }
         do { return try JSONDecoder().decode(PairCompleteResponse.self, from: data) } catch { throw APIError.decoding("\(error)") }
     }
 
