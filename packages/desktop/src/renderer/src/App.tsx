@@ -5,7 +5,6 @@ import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { ReconnectBanner, WorkspaceBanner } from './components/WorkspaceBanner'
-import { BackendChip } from './components/BackendChip'
 import { RecoveryBanner } from './components/Recovery'
 import { KeyNav } from './components/KeyNav'
 import { emit } from './lib/bus'
@@ -73,7 +72,7 @@ function Shell() {
     <div className="app" data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
-      <div className="window-row"><div id="top-rail-slot" /><RailReveal hidden={railOff} /><BackendChip /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
+      <div className="window-row"><div id="top-rail-slot" /><RailReveal hidden={railOff} /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
       <div className="app-body">
       <Sidebar />
       <main className="main">

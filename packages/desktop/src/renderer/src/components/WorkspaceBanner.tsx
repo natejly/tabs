@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { errText } from '../api'
-import { emit } from '../lib/bus'
+import { useApp } from '../context'
 import { getWorkspace } from '../lib/workspace'
 import { Banner } from '../ui'
 
@@ -31,8 +31,9 @@ export function WorkspaceBanner() {
 
 type Outage = { name: string; retryAt: number; others: boolean }
 
-/** Non-blocking: the connected backend stopped answering mid-run. Main retries on a backoff ladder; nothing relaunches unless the owner picks an action. */
+/** Non-blocking: the connected server stopped answering mid-run. Main retries on a backoff ladder; nothing relaunches unless the owner picks an action. */
 export function ReconnectBanner() {
+  const { navigate } = useApp()
   const [o, setO] = useState<Outage | null>(null)
   const [now, setNow] = useState(Date.now())
   useEffect(() => window.desktop.onReconnect?.(setO), [])
@@ -50,7 +51,7 @@ export function ReconnectBanner() {
         Can't reach {o.name}. {secs > 0 ? `Retrying in ${secs}s` : 'Retrying now'}
         <span className="banner-extra">
           {' '}<button className="btn sm" onClick={() => void window.desktop.workLocally?.()}>Use local</button>
-          {o.others && <>{' '}<button className="btn sm" onClick={() => emit('switch-backend')}>Switch backend…</button></>}
+          {o.others && <>{' '}<button className="btn sm" onClick={() => navigate('settings:backends')}>Switch server…</button></>}
         </span>
       </>
     </Banner>
