@@ -32,3 +32,6 @@ const LABELS: Record<SettingsPage, string> = {
 export function settingsEntries(dev: boolean): { id: SettingsPage; label: string }[] {
   return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${LABELS[id]} settings` }))
 }
+
+/** ⌘K > "Switch backend…": opens the title bar's backend switcher (components/BackendChip.tsx). */
+export const SWITCH_BACKEND = { id: 'switch-backend', label: 'Switch backend…', run: 'switch-backend', keywords: 'server home remote local pair machine computer linux' } as const

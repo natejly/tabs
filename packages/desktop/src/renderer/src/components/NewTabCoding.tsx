@@ -14,6 +14,7 @@ import { Menu, type MenuEntry } from '../ui/Menu'
 import { consumeComposerFocus, emit, on } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { Icon, type IconName } from './icons'
+import { scoped } from '../lib/workspace'
 import type { OpenItem } from '../lib/stage'
 import '../plugins/claude-code/tab/tab.css'
 import './modelpicker.css'
@@ -25,8 +26,8 @@ const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder
 interface Prefs { repoId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
-const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(KEY) ?? '{}') as Prefs) } catch { return {} } }
-const keep = (p: Prefs): void => { try { localStorage.setItem(KEY, JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
+const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
+const keep = (p: Prefs): void => { try { localStorage.setItem(scoped(KEY), JSON.stringify(clean(p))) } catch { /* private window: the choices just are not remembered */ } }
 /** `/clear` in a session: set the start box up with that session's repo, engine, model and (non-Skip) mode, to type the next prompt into. */
 export function primeStartBox(o: { repoId: string; engine: string; botId?: string; model?: string; mode?: PermissionStep }): void {
   const p = load()

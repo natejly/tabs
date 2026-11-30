@@ -65,3 +65,35 @@ test('the origin (not the path or a trailing slash) names the home scope; a plai
   setWorkspace({ mode: 'local', fallback: false }, 'http://localhost:4000')
   assert.equal(scoped('k'), 'k')
 })
+
+// Several backends: every remote origin gets its own keys, local keeps the plain ones.
+const LINUX = 'http://100.99.2.50:4000'
+const goBackend = (url: string) => setWorkspace({ mode: 'remote', fallback: false, homeUrl: url }, url)
+
+test('two remote backends and local never share chats, trees, drafts or the saved selection', async () => {
+  fresh()
+  const { saveState, loadState, stageInit } = await import('../renderer/src/lib/stage')
+  goBackend(LINUX); putChat(chatKey('a', 's'), { entries: [entry('linux')], hasMore: false, hasPrev: false }); setDraft('a', 'to linux')
+  goBackend(HOME); putChat(chatKey('a', 's'), { entries: [entry('other home')], hasMore: false, hasPrev: false }); setDraft('a', 'to other')
+  goLocal(); putChat(chatKey('a', 's'), { entries: [entry('mac')], hasMore: false, hasPrev: false })
+  flushChatCache(); resetChatCache(); resetDraftsCache()
+  assert.equal(textOf(getChat(chatKey('a', 's'))!.entries[0]), 'mac')
+  assert.equal(getDraft('a'), '')
+  goBackend(LINUX)
+  assert.equal(textOf(getChat(chatKey('a', 's'))!.entries[0]), 'linux')
+  assert.equal(getDraft('a'), 'to linux')
+  goBackend(`${HOME}/`) // the same origin written with a slash is the same backend
+  assert.equal(textOf(getChat(chatKey('a', 's'))!.entries[0]), 'other home')
+  assert.equal(scoped('boathouse.selected'), `${HOME}|boathouse.selected`)
+
+  // open tabs: saved per origin, so Linux's tabs never open on another server
+  const mem = new Map<string, string>()
+  const st = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) }
+  const tab = { id: 'web:1', kind: 'web', ref: '1', botId: 'a', title: 'linux tab' }
+  goBackend(LINUX)
+  saveState({ ...stageInit, items: [tab as never], current: 'web:1' }, st)
+  goLocal()
+  assert.equal(loadState(st).items.length, 0)
+  goBackend(LINUX)
+  assert.equal(loadState(st).items.length, 1)
+})

@@ -14,7 +14,7 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
-import { LimitsPage, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, ServerSection } from './SettingsAdvanced'
+import { LimitsPage, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
 import { EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { NotifySetup } from '../components/apps/NotifySetup'
@@ -163,7 +163,7 @@ export function Settings() {
           {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
-            <Sec title="Server"><ServerSection setting="health.server" /></Sec>
+            <Sec title="Backends"><BackendsSection setting="health.server" /></Sec>
             {blocks}
             <LoopLog /><HealthPage save={save} />
             </>

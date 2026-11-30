@@ -7,7 +7,7 @@ import { toggleRail } from './railHidden'
 import { plural } from './crew'
 import { desktopPlugins } from './pluginHost'
 import { loadPaletteActions, type PaletteAction } from './pluginActions'
-import { settingsEntries } from './palette'
+import { settingsEntries, SWITCH_BACKEND } from './palette'
 import { moreEntries, rowsForMore } from './plugins'
 import { useDesktopPlugins } from './useDesktopPlugins'
 import { BOT_TEMPLATES } from './templates'
@@ -61,6 +61,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: `${MOD}${ALT}2` })
     add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: `${MOD}${ALT}3` })
     add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
+    if (window.desktop.listBackends) add(SWITCH_BACKEND.id, SWITCH_BACKEND.label, SWITCH_BACKEND.run, { keywords: SWITCH_BACKEND.keywords })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })
     for (const t of BOT_TEMPLATES) add(`tpl-${t.id}`, `Template: ${t.label}`, `template:${t.id}`, { create: true, keywords: 'template new bot' })
     for (const a of plug) add(`plug-${a.id}`, a.label, `plugin:${a.id}`)
@@ -104,6 +105,7 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'toggle-panel') toggleStage()
     else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
     else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
+    else if (cmd === SWITCH_BACKEND.run) emit('switch-backend')
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
     else if (cmd.startsWith('template:')) {
