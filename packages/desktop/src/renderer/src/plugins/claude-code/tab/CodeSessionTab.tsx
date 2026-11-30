@@ -27,6 +27,10 @@ import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, to
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
+import { Tasks } from './Tasks'
+import { ElicitCard } from './ElicitCard'
+import { StatusLine } from './CcParts'
+import { viewAllowed } from './claude'
 import { forkAndOpen, HandoffLinks } from './Handoff'
 import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
@@ -174,7 +178,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (!dock) requestAnimationFrame(() => root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus())
   }, [dock, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
-  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); noEvents.current = false }, [id])
+  const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
+  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); setPartial(null); noEvents.current = false }, [id])
   const live = !!s?.live
   const lastState = s?.state
   const pulling = useRef(false)
@@ -189,6 +194,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     if (r.take.length) {
       after.current = r.after
       setEvents((e) => [...e, ...r.take])
+      if (r.take.some((e) => e.kind === 'text')) setPartial(null)
       if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
     }
     if (r.gap) { force.current = true; setTick((n) => n + 1) }
@@ -220,10 +226,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       getAfter: () => after.current,
       onEvents: (b) => take(b, mine),
       onSnapshot: () => { force.current = true; setTick((n) => n + 1) },
-      onUp: (v) => { if (idNow.current === mine) setUp(v) },
+      onUp: (v) => { if (idNow.current === mine) { setUp(v); if (!v) setPartial(null) } },
+      onPartial: (t) => { if (idNow.current === mine) setPartial(t) },
     })
   }, [id, hasS, gone, front, visible, take])
   useEffect(() => { if (s?.queued !== undefined) setQueued(s.queued) }, [s]) // the server's count is the truth after every read (a reload, a second window); the local bump only covers the gap between reads
+  const turnOn = !!s?.live && (s.state === 'running' || s.state === 'waiting')
+  useEffect(() => { if (!turnOn) setPartial(null) }, [turnOn]) // a turn that ended leaves no streamed text behind
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
@@ -256,7 +265,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
-  const hasView = (v: string) => secondaryViews.some((x) => x.id === v && (!x.devOnly || devMode)) // Terminal is Dev mode only
+  const hasView = (v: string) => secondaryViews.some((x) => x.id === v && viewAllowed(x, devMode, s)) // Terminal: Dev mode, or a session in the live terminal
   keyAct.current = (k) => {
     if (k === 'dock') setDock((o) => !o)
     else if (k === 'composer') root.current?.querySelector<HTMLTextAreaElement>('.ct-composer textarea:not(:disabled)')?.focus()
@@ -269,7 +278,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const planAsk = planAskId(s)
   const inlineAsk = !!(planAsk || (w?.kind === 'approval' && w.approvalId) || ((w?.kind === 'question' || w?.kind === 'resume') && w.entryId))
   const afterAnswer = () => { void run.reload(); emit('code:update', { sessionId: id }) }
-  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files') // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
+  const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || (v.id === 'terminal' && !!s.pty)) // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
   return (
     <div className="ct-frame">
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
@@ -282,8 +291,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
-          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
+        {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
         {s.goal && <GoalLine goal={s.goal} busy={busy} onClear={() => void setGoal(null)} />}
       </header>
@@ -294,7 +304,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">
@@ -304,7 +314,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
             : <Button size="sm" variant="primary" onClick={() => (w.entryId && selectedId ? openHref(`chat/${selectedId}?entry=${w.entryId}`) : undefined)}>Answer in chat</Button>}
         </div>
       )}
+      {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <Todos todos={todos} />
+      <Tasks tasks={s.tasks ?? []} onStop={(tid) => act(() => tabApi.control(id, { op: 'stopTask', value: tid }))} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} onSendNow={sendNow} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}

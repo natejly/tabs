@@ -17,6 +17,8 @@ import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
+import { CcDetails } from './CcDetails'
+import { isClaude } from './claude'
 import './details.css'
 
 /*
@@ -182,6 +184,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             )}
           </Section>
         )}
+
+        {isClaude(s) && <CcDetails s={s} />}
 
         <Section label="shared" title="Shared with">
           <ul className="dp-chips" data-testid="dp-shared">

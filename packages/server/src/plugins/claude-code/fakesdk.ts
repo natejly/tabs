@@ -18,6 +18,9 @@ export class FakeQuery {
   interrupts = 0
   models: (string | undefined)[] = []
   flags: unknown[] = []
+  /** Every other control call the runner made: [method, args]. */
+  calls: [string, unknown[]][] = []
+  private c = (name: string, ret?: unknown) => async (...a: unknown[]) => { this.calls.push([name, a]); return ret }
   private onClose!: () => void
   private closedP = new Promise<void>((r) => (this.onClose = r))
   constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
@@ -41,9 +44,16 @@ export class FakeQuery {
   }
   asQuery() {
     const g = this.run()
-    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close() })
+    const c = this.c
+    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close(),
+      setPermissionMode: c('setPermissionMode'), setMaxThinkingTokens: c('setMaxThinkingTokens'), backgroundTasks: c('backgroundTasks', true), stopTask: c('stopTask'), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), reloadPlugins: c('reloadPlugins', {}),
+      supportedModels: c('supportedModels', CAPS.models), supportedCommands: c('supportedCommands', CAPS.commands), supportedAgents: c('supportedAgents', CAPS.agents), mcpServerStatus: c('mcpServerStatus', CAPS.mcp),
+      getContextUsage: c('getContextUsage', { percentage: 42, totalTokens: 84_000, maxTokens: 200_000 }), initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default', available_output_styles: ['default', 'Explanatory'], claude_code_version: '2.1.307' }) })
   }
 }
+
+/** What the fake Claude Code says it offers (discovery answers). */
+export const CAPS = { models: [{ value: 'default', displayName: 'Default', description: 'Recommended' }, { value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['low', 'high', 'max'] }], commands: [{ name: 'compact', description: 'Compact the conversation', argumentHint: '' }, { name: 'context', description: 'Show context usage', argumentHint: '' }, { name: 'init', description: 'Initialize a CLAUDE.md file', argumentHint: '' }, { name: 'code-review', description: 'Review the changes', argumentHint: '[focus]' }, { name: 'simplify', description: 'Simplify the code (skill)', argumentHint: '' }], agents: [{ name: 'reviewer', description: 'Reviews diffs' }], mcp: [{ name: 'github', status: 'connected', scope: 'user' }] }
 
 /** Swap the runner's SDK seam. Each query() takes the next script; `fakes` records what was created. */
 export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: { id: string; what: string }[]; restore(): void } {

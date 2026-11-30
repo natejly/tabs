@@ -7,8 +7,9 @@ import { Icon } from '../../../components/icons'
 import { NewTabCoding as CodingComposer } from '../../../components/NewTabCoding'
 import { formatRelative } from '../../../lib/format'
 import { itemFor, itemId, openItem, replaceItem, stageDispatch, stageGet } from '../../../lib/stage'
-import { Banner, Button, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
+import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
+import { canPurge, deleteSession } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { byDate, group, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
@@ -49,10 +50,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [del, setDel] = useState<CodeSession | null>(null)
   const [delBusy, setDelBusy] = useState(false)
   const [delErr, setDelErr] = useState<string | null>(null)
+  const [purge, setPurge] = useState(false) // asked each time, never remembered
+  const askDelete = (s: CodeSession) => { setDelErr(null); setPurge(false); setDel(s) }
   const remove = async (s: CodeSession) => {
     setDelBusy(true); setDelErr(null)
     try {
-      await codeApi.del(s.id)
+      await deleteSession(s.id, purge && canPurge(s))
       for (const i of stageGet().items) if (i.kind === 'code' && i.ref === s.id) stageDispatch({ t: 'close', id: i.id }) // its open tab goes with it
       setDel(null); void load()
     } catch (e) { setDelErr(errText(e)) } finally { setDelBusy(false) }
@@ -73,7 +76,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
         <span className="ss-acts">
           {!s.settledAt && <Button variant="ghost" size="sm" className="icon" icon="pin" aria-label={s.pinnedAt ? `Unpin ${s.title}` : `Pin ${s.title}`} aria-pressed={!!s.pinnedAt} tip={s.pinnedAt ? 'Unpin' : 'Pin'} onClick={() => flag(s, 'pin', !s.pinnedAt)} />}
           <Button variant="ghost" size="sm" className="icon" icon={s.settledAt ? 'redo' : 'check'} aria-label={s.settledAt ? `Bring back ${s.title}` : `Settle ${s.title}`} disabled={!s.settledAt && s.live} tip={s.settledAt ? 'Bring back' : s.live ? 'Stop it to settle it' : 'Settle: put it away'} onClick={() => flag(s, 'settle', !s.settledAt)} />
-          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => { setDelErr(null); setDel(s) }} />
+          <Button variant="ghost" size="sm" className="icon" icon="trash" aria-label={`Delete ${s.title}`} data-testid="ss-delete" disabled={s.live} tip={s.live ? 'Stop it to delete it' : 'Delete'} onClick={() => askDelete(s)} />
         </span>
       </li>
     )
@@ -96,6 +99,12 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
       {del && (
         <Dialog role="alertdialog" size="sm" title={`Delete "${del.title}"?`} onClose={() => setDel(null)} footer={<><Button variant="ghost" onClick={() => setDel(null)}>Cancel</Button><Button variant="danger" loading={delBusy} onClick={() => void remove(del)} data-testid="ss-delete-confirm">Delete</Button></>}>
           <p>The session and its transcript are removed. This cannot be undone. Its worktree folder and branch stay on disk.</p>
+          {canPurge(del) && (
+            <>
+              <Checkbox checked={purge} onChange={setPurge} label="Also delete Claude Code's own transcript" data-testid="ss-delete-purge" />
+              <p className="hint ss-purge-hint">So it no longer shows in Claude Code's resume list. A session you imported keeps its original.</p>
+            </>
+          )}
           {delErr && <Banner kind="error">{delErr}</Banner>}
         </Dialog>
       )}

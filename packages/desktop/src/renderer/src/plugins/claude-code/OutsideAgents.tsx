@@ -117,7 +117,7 @@ function EditDialog({ agent, onClose, onSaved }: { agent?: OutsideAgent; onClose
         <div className="oa-field"><span>Repos</span><Select label="Repos" value={s.repos === 'all' ? 'all' : 'some'} options={REPO_MODES} onChange={(v) => setS({ ...s, repos: v === 'all' ? 'all' : [] })} /></div>
         {s.repos !== 'all' && (repos.length
           ? <div className="stack gap-1 oa-repos">{repos.map((r) => <Checkbox key={r.id} label={r.label} checked={picked.includes(r.id)} onChange={(on) => setS({ ...s, repos: on ? [...picked, r.id] : picked.filter((x) => x !== r.id) })} />)}</div>
-          : <p className="hint">Add a repo first (Dev mode › Repos).</p>)}
+          : <p className="hint">Add a repo first (Claude Code › Repos).</p>)}
         <div className="oa-field"><span>Start sessions</span><Select label="Start sessions" value={s.start} options={STARTS} onChange={(v) => setS({ ...s, start: v as OutsideStart })} /></div>
         {s.start === 'auto' && <p className="hint">Engines that only you may drive still refuse, and engines that cannot ask first still show you a card.</p>}
         {yn('message', 'Message its sessions')}
