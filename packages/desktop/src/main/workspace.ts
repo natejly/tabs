@@ -3,8 +3,17 @@ import type { WorkspaceInfo } from '@boathouse/protocol'
 // Which server this run uses when a home (remote) server is configured. Pure (no electron) so it can be unit-tested.
 // The choice is fixed for the run: switching either way relaunches the app (see main/server.ts).
 
-/** How long home gets to answer /health at launch, and how long it must keep failing before a running app calls it dropped. */
-export const HOME_WAIT_MS = 8000
+/** How long home gets to answer /health at launch before the owner is asked (a restart usually takes less). */
+export const LAUNCH_WAIT_MS = 30_000
+/** Mid-run: probe this often while home is healthy. */
+export const HEALTHY_BEAT_MS = 12_000
+/** Mid-run: this long of unbroken failures and the banner also offers "Switch backend…" / "Work locally". */
+export const SUSTAINED_OUTAGE_MS = 120_000
+/** Retry schedule while home is down, capped at the last step. */
+export const RETRY_STEPS_MS = [1000, 2000, 4000, 8000, 16_000, 30_000]
+/** Delay before retry number `attempt` (0-based), ±20% jitter so many clients don't hit a restarting server together. */
+export const retryDelayMs = (attempt: number, rand: () => number = Math.random): number =>
+  Math.round(RETRY_STEPS_MS[Math.min(Math.max(0, attempt), RETRY_STEPS_MS.length - 1)]! * (0.8 + 0.4 * rand()))
 
 /** 'home' / 'local' are final for the run; 'probing' and 'asking' are the undecided states. */
 export type LaunchState = 'probing' | 'asking' | 'home' | 'local'
@@ -25,11 +34,13 @@ export function step(s: LaunchState, ev: LaunchEvent): LaunchState {
   return s
 }
 
-/** Mid-run watch on home: the first failure starts the clock; still failing HOME_WAIT_MS later means dropped. One OK resets it. */
-export function nextDrop(failSince: number | null, ok: boolean, now: number): { failSince: number | null; dropped: boolean } {
-  if (ok) return { failSince: null, dropped: false }
-  const since = failSince ?? now
-  return { failSince: since, dropped: now - since >= HOME_WAIT_MS }
+/** Mid-run watch on home. A failure starts the clock and the retry ladder; one OK resets both. Never "drops" on its own: the owner decides. */
+export interface Watch { failSince: number | null; attempt: number }
+export const WATCH_OK: Watch = { failSince: null, attempt: 0 }
+export function watchStep(w: Watch, ok: boolean, now: number, rand: () => number = Math.random): { watch: Watch; delayMs: number; sustained: boolean } {
+  if (ok) return { watch: WATCH_OK, delayMs: HEALTHY_BEAT_MS, sustained: false }
+  const failSince = w.failSince ?? now
+  return { watch: { failSince, attempt: w.attempt + 1 }, delayMs: retryDelayMs(w.attempt, rand), sustained: now - failSince >= SUSTAINED_OUTAGE_MS }
 }
 
 /** "Try home again": relaunch into the home workspace only when home answers; otherwise stay and say so. */

@@ -1,7 +1,7 @@
 import { SSE_CHANNELS, SSE_PING, SSE_RESYNC, SSE_STALL_MS } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, getConnection } from './api'
-import { backoffMs, buildEventsUrl, decodeFrame, type SseMessage } from './lib/sse'
+import { backoffMs, buildEventsUrl, decodeFrame, jitter, type SseMessage } from './lib/sse'
 
 // Reconnects are batched so a flapping network sends one small POST per 10 s, not one per drop.
 let pending = 0
@@ -85,7 +85,7 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
     }
     const retry = () => {
       if (stopped) return
-      timer = setTimeout(connect, backoffMs(attempt++))
+      timer = setTimeout(connect, jitter(backoffMs(attempt++)))
     }
     void connect()
     // Don't sit out a backoff once the network or the window is back: retry now, whichever view is open.
