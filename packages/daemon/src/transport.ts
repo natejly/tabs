@@ -52,6 +52,8 @@ export interface TransportOpts {
   stallQuietMs?: number
 }
 
+/** ±20% so a restarting server is not hit by every daemon in lockstep. */
+const jitter = (ms: number) => Math.round(ms * (0.8 + 0.4 * Math.random()))
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((r) => {
     const t = setTimeout(r, ms)
@@ -100,8 +102,8 @@ export function createTransport(o: TransportOpts) {
             drop()
             continue
           }
-          log(`submit failed: ${(e as Error).message}; retry in ${delay} ms`)
-          await sleep(delay, o.signal)
+          log(`submit failed: ${(e as Error).message}; retry in ~${delay} ms`)
+          await sleep(jitter(delay), o.signal)
           delay = Math.min(delay * 2, max)
         }
       }
@@ -203,10 +205,10 @@ export function createTransport(o: TransportOpts) {
       try { await watchOnce(() => { backoff = min; clearTimeout(flush); if (held) o.debug?.(held); held = undefined; log('connected') }) } catch (e) {
         if (o.signal.aborted) break
         report() // an earlier stall that never reconnected keeps its normal line
-        const m = `disconnected: ${(e as Error).message}; retry in ${backoff} ms`
+        const m = `disconnected: ${(e as Error).message}; retry in ~${backoff} ms`
         if (stalled) { held = m; flush = setTimeout(report, o.stallQuietMs ?? 5000); flush.unref?.() } else log(m)
       }
-      await sleep(backoff, o.signal)
+      await sleep(jitter(backoff), o.signal)
       backoff = Math.min(backoff * 2, max)
     }
   }

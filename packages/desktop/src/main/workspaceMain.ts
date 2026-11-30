@@ -5,7 +5,7 @@ import { fallbackChoices } from './backends'
 import { getBackendState, removeBackend, setActiveBackend } from './local-settings'
 import { homeAnswers, remoteServer, runsOnHome, setUnreachablePrompt, workspace } from './server'
 import { lifecycle } from './state'
-import { nextDrop, relaunchArgs, tryHome } from './workspace'
+import { HEALTHY_BEAT_MS, WATCH_OK, relaunchArgs, tryHome, watchStep, type Watch } from './workspace'
 
 /** The server connection is fixed for a run, so switching either way is a relaunch. The remote setting is left alone. */
 export function relaunchInto(target: 'home' | 'local'): void {
@@ -39,7 +39,7 @@ export function tryHomeAgain(): Promise<{ ok: boolean; error?: string }> {
 
 export function installWorkspace(getWindow: () => BrowserWindow | null): void {
   let open = false
-  const ask = async (homeUrl: string, when: 'launch' | 'running') => {
+  const ask = async (homeUrl: string, when: 'launch') => {
     if (open) return 'keep-trying' as const
     open = true
     console.warn(`[desktop] home server ${homeUrl} unreachable (${when}): asking`)
@@ -55,7 +55,7 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
       const opts = {
         type: 'warning' as const,
         message: "Can't reach your home server",
-        detail: `${homeUrl} did not answer${when === 'running' ? ' and the app is still open' : ''}. You can switch to another backend, or work in a local workspace on this Mac. The local workspace has its own chats and settings, nothing in it is saved to your home server, and you can come back later.`,
+        detail: `${backendName(homeUrl)} did not answer. You can switch to another backend, or work in a local workspace on this Mac. The local workspace has its own chats and settings, nothing in it is saved to your home server, and you can come back later.`,
         buttons,
         defaultId: buttons.length - 1, // the safe answer: no workspace change
         cancelId: buttons.length - 1,
@@ -68,18 +68,28 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
   }
   setUnreachablePrompt(ask)
 
-  // Home dropped while running: same message and choice. Only a run connected to home watches it.
-  let failSince: number | null = null
-  const timer = setInterval(() => {
+  // Home dropped while running: never a modal. Retry on an exponential ladder and tell the renderer (a banner); only the owner's click changes anything.
+  let watch: Watch = WATCH_OK
+  let timer: NodeJS.Timeout | undefined
+  const tell = (v: { name: string; retryAt: number; sustained: boolean } | null) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('workspace:reconnect', v) }
+  const beat = async () => {
+    clearTimeout(timer)
     const home = remoteServer()
-    if (!home || !runsOnHome() || lifecycle.isQuitting) return
-    void homeAnswers(home.url).then(async (ok) => {
-      const d = nextDrop(failSince, ok, Date.now())
-      failSince = d.failSince
-      if (!d.dropped) return
-      failSince = Date.now() // "Keep trying": ask again only after another full wait
-      if ((await ask(home.url, 'running')) === 'work-locally') relaunchInto('local')
-    })
-  }, 5000)
+    if (!home || !runsOnHome() || lifecycle.isQuitting) { timer = setTimeout(() => void beat(), HEALTHY_BEAT_MS); return }
+    const ok = await homeAnswers(home.url)
+    const r = watchStep(watch, ok, Date.now())
+    watch = r.watch
+    tell(ok ? null : { name: backendName(home.url), retryAt: Date.now() + r.delayMs, sustained: r.sustained })
+    timer = setTimeout(() => void beat(), r.delayMs)
+  }
+  retryNow = () => void beat()
+  timer = setTimeout(() => void beat(), HEALTHY_BEAT_MS)
   timer.unref()
 }
+
+/** Banner "Retry now": probe at once (the ladder keeps its place until an OK resets it). Set by installWorkspace. */
+let retryNow: () => void = () => {}
+export const retryHomeNow = (): void => retryNow()
+
+/** The backend's name for copy, never its URL. */
+const backendName = (url: string): string => getBackendState().backends.find((b) => b.url === url)?.name ?? 'your home server'
