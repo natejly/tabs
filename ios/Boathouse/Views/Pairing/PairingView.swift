@@ -23,7 +23,7 @@ struct PairingView: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Server address").font(.footnote).foregroundStyle(Theme.text3)
-                    TextField("https://your-mac.your-tailnet.ts.net", text: $url)
+                    TextField("http://100.x.y.z:4000 or https://name.ts.net", text: $url)
                         .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         .onChange(of: url) { _, v in if let l = PairingInput.link(in: v) { url = l.url.absoluteString; code = l.code } }
                         .padding(12).card()
@@ -71,7 +71,7 @@ struct PairingView: View {
 
     private func pair() async {
         error = nil
-        guard let u = PairingInput.normalizeURL(url) else { error = "That address does not look right."; return }
+        guard let u = PairingInput.normalizeURL(url) else { error = PairingInput.problem(url) ?? "That address does not look right."; return }
         busy = true; defer { busy = false }
         do { try await state.pair(url: u, code: code); dismiss() } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }

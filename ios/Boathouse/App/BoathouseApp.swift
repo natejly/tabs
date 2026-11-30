@@ -34,6 +34,13 @@ struct BoathouseApp: App {
                     let args = ProcessInfo.processInfo.arguments
                     if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
+                    // Pairing diagnostics: `-probeHealth <url>` runs GET /health through the app's API client and logs the NSURLError.
+                    if let i = args.firstIndex(of: "-probeHealth"), let u = URL(string: args[i + 1]) {
+                        Task {
+                            do { try await BoathouseAPI(baseURL: u, token: "").health(); NSLog("PROBE ok %@", u.absoluteString) }
+                            catch { NSLog("PROBE fail %@ -> %@", u.absoluteString, "\(error)") }
+                        }
+                    }
                     if args.contains("-uiPreviewUnreachable") { state.debugUnreachable() }
                     if args.contains("-uiPreviewWork") { state.path = [.work] }
                     if args.contains("-uiPreviewBackends") { state.path = [.backends] }
