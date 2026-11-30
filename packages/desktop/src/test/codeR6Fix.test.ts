@@ -26,7 +26,7 @@ test('#3 a steer-cut result does not end the queue: the queued message stays Que
   ]
   const rows = buildRows(evs, { engine: 'claude-code' })
   assert.equal(rows.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.kind === 'owner' && r.queued) !== undefined, true, 'still queued after the cut-short turn')
-  assert.equal(rows.find((r) => r.kind === 'turn')?.text, 'Cut short')
+  assert.equal(rows.find((r) => r.kind === 'turn')?.text, '', 'no "Cut short" label')
   const turnEnd = buildRows([...evs, result()], { engine: 'claude-code' })
   assert.equal(turnEnd.find((r) => r.kind === 'owner' && r.text === 'also add a README' && r.queued) !== undefined, true, 'a turn end alone does not release it: the server says when it is delivered')
   const after = buildRows([...evs, result(), ev({ kind: 'queue', state: 'sent', count: 1 })], { engine: 'claude-code' })
@@ -103,4 +103,19 @@ test('gap 5 switching Bots and back puts the session tab you had in front back, 
   assert.equal(pickActive(items, new Set(['a']), 'pane:b:Sessions', 'a'), 'code:s1', 'Bot b was in front: a gets its session back')
   assert.equal(pickActive(items, new Set(['b']), 'code:s1', 'b'), 'pane:b:Sessions')
   assert.equal(pickActive(items, new Set(['a']), null, 'a'), 'code:s1')
+})
+
+test('task notes: a running task is one short line, replaced by one Finished line with the detail behind it', () => {
+  const long = 'cd packages/server && sed -i s/a/b/ ' + 'x'.repeat(300)
+  const started = [ev({ kind: 'status', state: 'running' }), ev({ kind: 'note', text: `Task started: ${long}` })]
+  const run = buildRows(started, { engine: 'claude-code' }).filter((r) => r.kind === 'task')
+  assert.equal(run.length, 1)
+  assert.ok(run[0]!.text.startsWith('Running: ') && run[0]!.text.length < 100)
+  const rows = buildRows([...started, ev({ kind: 'note', text: `Task completed: ${long} (The server now reads PATH)` })], { engine: 'claude-code' })
+  const tasks = rows.filter((r) => r.kind === 'task')
+  assert.equal(tasks.length, 1, 'the running line is gone')
+  assert.ok(tasks[0]!.text.startsWith('Finished: ') && tasks[0]!.text.length < 100)
+  assert.equal((tasks[0] as { detail?: string }).detail, 'The server now reads PATH')
+  assert.equal(rows.some((r) => r.kind === 'note'), false)
+  assert.equal(buildRows([...started, ev({ kind: 'status', state: 'idle' })], { engine: 'claude-code' }).some((r) => r.kind === 'task'), false, 'a stopped session has no running task')
 })
