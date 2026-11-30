@@ -12,6 +12,7 @@ import { config } from './store.js'
 
 const caps = { shell: true, read: true, ls: true, upload: true, download: true, spawn: true } as const
 const GONE = '/Users/nate/not-on-the-server/proj'
+const PLAIN = '/Users/nate/Documents/notes'
 
 /** A paired Mac whose daemon answers exec and ls from a tiny fake disk; every frame it sees is recorded. */
 function pairMac() {
@@ -26,8 +27,9 @@ function pairMac() {
     if (frame.type !== 'exec') throw new Error('unexpected frame')
     const out = (s: string, code = 0): ResponseFrame => { o.onFrame?.({ type: 'client', requestId: rid, stream: 'stdout', chunk: s }); return { type: 'control', requestId: rid, event: 'exit', exitCode: code } }
     if (frame.command.includes('printf %s "$HOME"')) return out('/Users/nate')
-    if (frame.command.startsWith(`test -e '${GONE}/.git'`)) return out('')
-    if (frame.command.startsWith('test -e')) return out('', 1)
+    if (frame.command.startsWith(`test -e '${GONE}/.git'`) || frame.command === `test -d '${GONE}'`) return out('')
+    if (frame.command === `test -d '${PLAIN}'`) return out('')
+    if (frame.command.startsWith('test -e') || frame.command.startsWith('test -d')) return out('', 1)
     if (frame.command.includes('rev-parse --show-toplevel')) return out(`${GONE}\n`)
     if (frame.command.includes('symbolic-ref')) return out('origin/main\n')
     if (frame.command.includes('--abbrev-ref')) return out('main\n')
@@ -45,15 +47,15 @@ test('adding a repo on a paired computer validates through its daemon, never the
     assert.ok(frames.length >= 2 && frames.every((f) => f.type === 'exec'))
     assert.equal((await addRepo(ctx, GONE, undefined, 'mac')).repo.id, repo.id) // idempotent
     assert.equal(config(ctx).repos.length, 1)
-    await assert.rejects(addRepo(ctx, '/Users/nate/nope', undefined, 'mac'), /git repo/)
-    await assert.rejects(addRepo(ctx, GONE), /git repo/) // the same path on the server is a different (missing) folder
+    await assert.rejects(addRepo(ctx, '/Users/nate/nope', undefined, 'mac'), /does not exist on/)
+    await assert.rejects(addRepo(ctx, GONE), /does not exist/) // the same path on the server is a different (missing) folder
   } finally { cleanup() }
 })
 
 test('the same path on two computers is two repos', async () => {
   const { ctx, root, cleanup } = pairMac()
   try {
-    const dir = fs.mkdtempSync(path.join(root, 'r-'))
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'r-'))) // outside the test data root, which the secret-folder rule refuses
     execFileSync('git', ['init', '-q', dir])
     const local = (await addRepo(ctx, dir)).repo
     assert.equal(local.machineId, undefined)

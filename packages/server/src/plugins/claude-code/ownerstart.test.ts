@@ -301,3 +301,20 @@ test('Claude Code lists efforts to pick; the other engines list none', opts, () 
   assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high'])
   assert.equal(v.find((e) => e.id === 'codex')!.efforts, undefined)
 }))
+
+test('the owner picking any folder starts there and approves it: a plain folder, workspace new forced in place, a secret folder refused', opts, () => world(async (w) => {
+  const app = w.as('owner')
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plainstart-')))
+  try {
+    const r = await w.post(app, { path: dir, engine: 'claude-code', prompt: 'tidy these notes', workspace: 'new' })
+    assert.equal(r.status, 200)
+    const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+    assert.deepEqual([s.cwd, s.branch, s.vcs], [dir, undefined, 'none'])
+    const rec = config(w.ctx).repos.find((x) => x.path === dir)!
+    assert.deepEqual([rec.vcs, s.repoId], ['none', rec.id]) // recorded as an approved folder by the choice itself
+    const bad = await w.post(app, { path: w.ctx.cfg.dataRoot, engine: 'claude-code', prompt: 'x' })
+    assert.equal(bad.status, 400)
+    assert.match(((await bad.json()) as { error: string }).error, /credentials/)
+    assert.equal((await w.post(app, { engine: 'claude-code', prompt: 'x' })).status, 400) // neither an id nor a path
+  } finally { fs.rmSync(dir, { recursive: true, force: true }) }
+}))

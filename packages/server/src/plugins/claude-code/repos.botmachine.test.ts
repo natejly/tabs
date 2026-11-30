@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { CODE_LOCAL_MACHINE, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
@@ -23,10 +24,10 @@ function world(o: { both?: boolean } = {}) {
     if (frame.type !== 'exec') throw new Error('unexpected frame')
     asked.push(`${r.machineId}:${frame.command}`)
     const out = (s: string, code = 0): ResponseFrame => { r.onFrame?.({ type: 'client', requestId: rid, stream: 'stdout', chunk: s }); return { type: 'control', requestId: rid, event: 'exit', exitCode: code } }
-    if (r.machineId === 'mac' && frame.command.startsWith(`test -e '${THESIS}/.git'`)) return out('')
+    if (r.machineId === 'mac' && (frame.command.startsWith(`test -e '${THESIS}/.git'`) || frame.command === `test -d '${THESIS}'`)) return out('')
     return out('', 1)
   }
-  const dir = fs.mkdtempSync(path.join(m.root, 'srv-'))
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'srv-'))) // outside the test data root, which the secret-folder rule refuses
   execFileSync('git', ['init', '-q', dir])
   return { ...m, asked, dir, bot: m.ctx.agents.ensureMain() }
 }
@@ -64,7 +65,7 @@ test('a path on several computers goes to the cloud one (the server)', async () 
   try {
     ctx.bridge.request = ((orig) => async (f: RequestFrame, r: { machineId?: string; timeoutMs: number; onFrame?: (x: ResponseFrame) => void }) => {
       const rid = (f as { requestId: string }).requestId
-      return f.type === 'exec' && f.command.startsWith(`test -e '${dir}/.git'`) && r.machineId === 'mac' ? ({ type: 'control', requestId: rid, event: 'exit', exitCode: 0 } as ResponseFrame) : orig(f, r)
+      return f.type === 'exec' && (f.command.startsWith(`test -e '${dir}/.git'`) || f.command === `test -d '${dir}'`) && r.machineId === 'mac' ? ({ type: 'control', requestId: rid, event: 'exit', exitCode: 0 } as ResponseFrame) : orig(f, r)
     })(ctx.bridge.request) as typeof ctx.bridge.request
     const r = await resolveBotRepo(ctx, bot, dir)
     assert.ok('unapproved' in r)
@@ -104,7 +105,7 @@ test('~ is expanded on each computer: only the Mac has ~/Desktop/Thesis, so the 
       if (f.type !== 'exec') throw new Error('unexpected frame')
       const out = (s: string, code = 0): ResponseFrame => { r.onFrame?.({ type: 'client', requestId: rid, stream: 'stdout', chunk: s }); return { type: 'control', requestId: rid, event: 'exit', exitCode: code } }
       if (f.command.includes('printf %s "$HOME"')) return out(homes[r.machineId!] ?? '')
-      return out('', r.machineId === 'mac' && f.command.startsWith(`test -e '/Users/x/Desktop/Thesis/.git'`) ? 0 : 1)
+      return out('', r.machineId === 'mac' && (f.command.startsWith(`test -e '/Users/x/Desktop/Thesis/.git'`) || f.command === `test -d '/Users/x/Desktop/Thesis'`) ? 0 : 1)
     }) as unknown as typeof ctx.bridge.request
     const r = await resolveBotRepo(ctx, bot, '~/Desktop/Thesis')
     assert.deepEqual('unapproved' in r && [r.unapproved.path, r.machine], ['/Users/x/Desktop/Thesis', 'mac'])

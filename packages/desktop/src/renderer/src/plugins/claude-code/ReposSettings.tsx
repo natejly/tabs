@@ -1,4 +1,4 @@
-import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
+import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
@@ -61,7 +61,7 @@ export function ReposSettings() {
     <div className="stack gap-4">
       <section className="stack gap-3">
         <h3 className="code-group">Repos</h3>
-        {draft.repos.length === 0 && <p className="hint">No repos yet. Add the folder of a git repo to start sessions in it.</p>}
+        {draft.repos.length === 0 && <p className="hint">No folders yet. Add any folder to start sessions in it; a git repo also gets branches and pull requests.</p>}
         {draft.repos.map((r) => <RepoCard key={r.id} r={r} saved={saved} patch={(p) => patch(r.id, p)} remove={() => { setOk(false); setDraft({ ...draft, repos: draft.repos.filter((x) => x.id !== r.id) }) }} />)}
         <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
@@ -102,10 +102,12 @@ export function ReposSettings() {
 
 function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; patch(p: Partial<CodeRepo>): void; remove(): void }) {
   const [branches, setBranches] = useState<string[] | null>(null)
+  const plain = isPlainFolder(r) // no base branch, git host, hooks or worktree edits to configure
   useEffect(() => {
     setBranches(null)
+    if (plain) return
     codeApi.branches(r.id).then(setBranches).catch(() => setBranches([])) // an unsaved repo has none yet; the current base stays listed
-  }, [r.id, saved])
+  }, [r.id, saved, plain])
   const { machines } = useCodeMachines()
   const mid = repoMachine(r, machines)
   const folder = useFolderPicker(machines.find((m) => m.id === mid))
@@ -127,17 +129,17 @@ function RepoCard({ r, saved, patch, remove }: { r: CodeRepo; saved: number; pat
           )}
         </Field>
         <Field label="Name">{(id) => <input id={id} value={r.label} placeholder={base(r.path) || 'Project'} onChange={(e) => patch({ label: e.target.value })} />}</Field>
-        <Field label="Base branch">{(id) => <select id={id} className="mono" value={r.base} disabled={!branches} onChange={(e) => patch({ base: e.target.value })}>{[...new Set([r.base, ...(branches ?? [])])].map((b) => <option key={b} value={b}>{b}</option>)}</select>}</Field>
+        {plain ? <p className="hint" data-testid="repo-plain">{PLAIN_NOTE}</p> : <Field label="Base branch">{(id) => <select id={id} className="mono" value={r.base} disabled={!branches} onChange={(e) => patch({ base: e.target.value })}>{[...new Set([r.base, ...(branches ?? [])])].map((b) => <option key={b} value={b}>{b}</option>)}</select>}</Field>}
       </div>
-      <Field label="Git host">
+      {!plain && <Field label="Git host">
         {(id) => <><select id={id} value={r.forge ?? ''} onChange={(e) => patch({ forge: (e.target.value || undefined) as CodeForge | undefined })}><option value="">Detect from the remote (default)</option>{(Object.keys(CODE_FORGE_LABELS) as CodeForge[]).map((k) => <option key={k} value={k}>{CODE_FORGE_LABELS[k]}</option>)}</select><span className="hint">Pick this only for a self-hosted server the remote's name does not give away. Pull requests open through that host's own command-line tool (gh, glab, az, tea) signed in on this Mac; Bitbucket has none, so its tasks end on the branch.</span></>}
-      </Field>
-      <Field label="File edits">
+      </Field>}
+      {!plain && <Field label="File edits">
         {(id) => <><select id={id} value={r.permissionMode ?? 'ask'} onChange={(e) => patch({ permissionMode: e.target.value as NonNullable<CodeRepo['permissionMode']> })}><option value="ask">Ask for each edit (default)</option><option value="edits">Auto-approve in the task worktree (off by default)</option></select><span className="hint">Shell commands, pushes, web and edits outside the worktree or to sensitive files (.git*, .claude, .env*, package.json, lockfiles, scripts/, Makefile) still ask.</span></>}
-      </Field>
-      <Field label="Git hooks on Commit and Push buttons">
+      </Field>}
+      {!plain && <Field label="Git hooks on Commit and Push buttons">
         {(id) => <><select id={id} value={r.gitHooks ? 'on' : 'off'} onChange={(e) => patch({ gitHooks: e.target.value === 'on' })}><option value="off">Skip hooks (default)</option><option value="on">Run the repo's git hooks</option></select><span className="hint">Applies to the Commit and Push buttons in a coding session's tab. A hook a worker wrote runs as you, so leave it off unless you rely on one.</span></>}
-      </Field>
+      </Field>}
       <Field label="Trust this project">
         {(id) => <><select id={id} value={r.trusted ? 'on' : 'off'} onChange={(e) => patch({ trusted: e.target.value === 'on' })}><option value="off">Not trusted (default)</option><option value="on">Trusted: new sessions start at Act on its own</option></select><span className="hint">Sessions you start here run without asking, except sending as you, payments, force pushes and saved secrets. You can still pick another mode per session.</span></>}
       </Field>
