@@ -26,7 +26,7 @@ export function useBackends(): { list: BackendView[]; status: BackendStatus | nu
 export async function switchTo(b: BackendView, status: Status): Promise<string | undefined> {
   const ok = await askConfirm({
     title: `Switch to ${b.name}?`,
-    body: `Tabs restarts and connects to ${b.kind === 'local' ? 'this computer’s own server' : hostOf(b.url)}. You will see that backend's chats, files and settings.${status === 'offline' ? ' It is not answering right now; Tabs will offer other choices if it stays down.' : ''}`,
+    body: `Tabs restarts and connects to ${b.kind === 'local' ? 'this computer’s own server' : hostOf(b.url)}. You will see that server's chats, files and settings.${status === 'offline' ? ' It is not answering right now; Tabs will offer other choices if it stays down.' : ''}`,
     confirmLabel: 'Switch and restart',
   })
   if (!ok) return undefined
@@ -36,7 +36,7 @@ export async function switchTo(b: BackendView, status: Status): Promise<string |
   } catch (e) { return errText(e) }
 }
 
-/** Remove (confirmed). Removing the active backend switches to this computer's local server first, which restarts the app. */
+/** Remove (confirmed). Removing the active server switches to this computer's local server first, which restarts the app. */
 export async function removeConfirmed(b: BackendView): Promise<string | undefined> {
   const ok = await askConfirm({
     title: `Remove ${b.name}?`,
