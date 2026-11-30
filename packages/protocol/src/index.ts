@@ -958,7 +958,9 @@ export interface Device { id: string; label: string; platform: Platform; kind: D
   /** Computers only: where the owner is using Tabs now (or was last). */
   local?: true
   /** Paired devices: `owner` acts as the owner, `device` is limited. */
-  grant?: PairGrant }
+  grant?: PairGrant
+  /** The owner-grant device that minted the code this one redeemed, and its name; revoking that device revokes this one. */
+  parentDeviceId?: string; addedBy?: string }
 /** What `GET /api/devices` says about a computer's command permission. */
 export interface DeviceCommands {
   /** The owner's pick, or the default. */
@@ -972,6 +974,12 @@ export interface DeviceCommands {
 }
 /** What a pairing code grants, fixed when it is minted: `device` is the limited device token; `owner` makes the redeemed device act as the owner (still its own revocable, expiring token). */
 export type PairGrant = 'device' | 'owner'
+/** One server in a join link: where it is and its one-time pairing code. */
+export interface JoinNode { name: string; url: string; code: string }
+/** "Add a phone" on the desktop: the link for the QR, and which nodes made it in (or why not). */
+export interface JoinBundle { link: string; expiresAt: number; included: Array<{ name: string; url: string }>; skipped: Array<{ name: string; reason: string }> }
+/** Result of redeeming a join link here, one row per node. */
+export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
@@ -1788,6 +1796,8 @@ export interface DesktopApi {
   /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
   pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
   /** The backends list for the switcher (no tokens). */
+  mintJoinBundle?(): Promise<JoinBundle>
+  joinNodes?(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }>
   listBackends?(): Promise<BackendView[]>
   /** Health of every backend, probed in main with a short timeout. */
   backendStatus?(): Promise<BackendStatus>
