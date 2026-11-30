@@ -83,15 +83,15 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Autonomy
   e('autonomy.level', 'How much Bots do on their own', 'safety', { key: 'autonomy', ios: true, kw: ['autonomy level', 'ask first', 'review then act', 'act on its own', 'permissions'], was: ['Approvals', 'Permissions'] }),
-  e('autonomy.override', 'Custom settings', 'advanced/tuning', { tier: 'dev', key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
+  e('autonomy.override', 'Custom settings', 'safety', { key: 'autonomyOverride', cond: true, kw: ['manual', 'switches', 'set these myself'], was: ['Set these myself'] }), // shown once a per-area choice made the level Custom
   e('autonomy.danger', 'Always ask me before', 'safety', { key: 'assistant.danger', kw: ['danger', 'destructive', 'delete', 'purchase'] }),
-  e('autonomy.allow-rules', 'Always allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.allowInstructions', kw: ['standing rules'], was: ['Allow rules'] }),
-  e('autonomy.block-rules', 'Never allow', 'advanced/tuning', { tier: 'dev', key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
+  e('autonomy.allow-rules', 'Always allow', 'safety', { key: 'autoReview.allowInstructions', kw: ['standing rules'], was: ['Allow rules'] }),
+  e('autonomy.block-rules', 'Never allow', 'safety', { key: 'autoReview.blockInstructions', kw: ['standing rules'], was: ['Block rules'] }),
   e('autonomy.standing', 'Always allowed', 'bot/permissions', { scope: 'bot', ios: true, kw: ['always allow', 'standing permissions', 'tools'] }),
   e('autonomy.trusted-domains', 'Trusted sites', 'safety', { key: 'trustedDomains', ios: true, was: ['Trusted domains'], kw: ['sites', 'web fetch', 'allowlist'] }),
   e('autonomy.skip-permissions', 'Permission level', 'bot/permissions', { scope: 'bot', kw: ['chats acting on their own', 'ask first', 'act on its own', 'bypass', 'skip permissions', 'never asks'], was: ['Skip permissions by Bot', 'Bots that never ask'] }),
   e('autonomy.resume', 'Unfinished work', 'general', { scope: 'mac', kw: ['crash', 'recovery', 'restart'], was: ['Resume interrupted work on launch'] }),
-  ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'advanced/tuning', { tier: 'dev', g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
+  ...SETTINGS_SURFACES.map(([s, label]) => e(`autonomy.mode.${s}`, label, 'safety', { g: 'approvals', scope: 'bot', key: `approvalModes.${s}`, kw: ['approval mode', 'per-action'] })),
 
   // Apps
   e('apps.list', 'Apps', 'connections', { ios: true, kw: ['accounts', 'google', 'mcp', 'integrations'], was: ['Plugins'] }),
@@ -99,7 +99,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('apps.plugins', 'Built-in features', 'advanced/engines', { tier: 'dev', kw: ['packages', 'built in', 'plugins'], was: ['Plugins'] }),
   e('apps.recommended', 'Recommended', 'connections', { kw: ['suggested', 'connect', 'github', 'gmail', 'linear'] }),
   e('apps.skills', 'Skills', 'connections', { kw: ['add skill', 'prompts', 'instructions'], was: ['Add skill'] }),
-  e('apps.engines', 'Engines', 'advanced/engines', { tier: 'dev', kw: ['capabilities', 'providers', 'implementation'] }),
+  e('apps.engines', 'Engines', 'advanced', { kw: ['capabilities', 'providers', 'implementation'] }),
   e('apps.catalog', 'Get more plugins', 'advanced/engines', { tier: 'dev', kw: ['install', 'catalog', 'url'] }),
   e('apps.unsigned', 'Allow unsigned plugins', 'advanced/engines', { tier: 'dev', key: 'allowUnsignedPlugins', kw: ['signature', 'signed', 'third-party', 'install'] }),
   e('apps.used-by', 'Used by', 'bot/permissions', { g: 'detail', scope: 'bot', cond: true, kw: ['which bots'] }),
@@ -148,7 +148,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('models.claude-plan', 'Claude plan', 'models', { cond: true, kw: ['claude code', 'subscription', 'cli'], was: ['Claude plan (CLI)'] }),
   e('models.model-details', 'Model details', 'advanced/engines', { tier: 'dev', key: 'modelOverrides', kw: ['context window', 'vision', 'price', 'reasoning', 'override'] }),
   e('models.providers', 'Connect', 'models', { kw: ['api key', 'anthropic', 'openai', 'fireworks', 'providers'], was: ['Providers'] }),
-  e('models.local-backend', 'Models on this Mac', 'advanced/engines', { tier: 'dev', kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend'] }),
+  e('models.local-backend', 'Server for local models', 'models', { kw: ['llama', 'ollama', 'openai compatible', 'local backend'], was: ['Local backend', 'Models on this Mac'] }),
 
   // Usage (the Usage page: spend and spending caps)
   e('usage.details', 'Today', 'models', { cond: true, kw: ['usage details', 'usage', 'range', 'today', 'daily spend', 'spend by bot', 'where it goes', 'spend by model', 'paid with', 'chart', 'cost', 'tokens', 'breakdown'], was: ['Range', 'Today', 'Daily spend', 'Spend by Bot', 'Where it goes', 'Spend by model', 'Paid with'] }),
@@ -159,10 +159,10 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('usage.hard-stop', 'Stop at the limit', 'models', { key: 'budget.hardStop', kw: ['hard stop'], was: ['Stop calls at the limit'] }),
 
   // Health (System)
-  e('health.checklist', 'Setup', 'advanced/engines', { tier: 'dev', cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
+  e('health.checklist', 'Setup', 'advanced', { cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
   e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
-  e('health.local-exec', 'Commands on this Mac', 'advanced/tuning', { tier: 'dev', scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
+  e('health.local-exec', 'Commands on this Mac', 'safety', { scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
 
   // Memory
@@ -177,9 +177,9 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('activity.feed', 'Activity', 'safety', { tier: 'dev', kw: ['bot to bot', 'bot messages', 'audit', 'undo', 'log'], was: ['Bot messages'] }),
 
   // Computer
-  e('computer.runtime', 'Bot computers run in', 'advanced/engines', { cond: true, kw: ['docker', 'apple container', 'sandbox'] }),
-  e('computer.boxes', 'Bot computers', 'bot/computer', { scope: 'bot', cond: true, kw: ['memory limit', 'dock', 'snapshot', 'reset', 'update'] }),
-  e('computer.unused-storage', 'Unused storage', 'advanced/engines', { cond: true, kw: ['clean up', 'volumes'] }),
+  e('computer.runtime', 'Bot computers run in', 'advanced', { tier: 'everyday', cond: true, kw: ['docker', 'apple container', 'sandbox'] }),
+  e('computer.boxes', 'Bot computers', 'bot/computer', { tier: 'everyday', scope: 'bot', cond: true, kw: ['memory limit', 'dock', 'snapshot', 'reset', 'update'] }),
+  e('computer.unused-storage', 'Unused storage', 'advanced', { tier: 'everyday', cond: true, kw: ['clean up', 'volumes'] }),
 
   // Context
   e('context.tree', 'Conversation tree', 'advanced/tuning', { key: 'loop.ctxtree', kw: ['summaries', 'fold'] }),

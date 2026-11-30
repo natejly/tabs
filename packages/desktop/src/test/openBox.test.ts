@@ -127,14 +127,16 @@ test('New tab, empty: Favorites (only with items), Library, Computer, Recent; no
   assert.deepEqual(bare.map((x) => x.title), ['Library']) // an empty Favorites is not shown; Library stays (empty, with Show library) so a Bot with no files still reaches it
   assert.equal(bare[0]!.empty, 'No files yet')
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
-  const t = tabModel('', src({ pages, computer, computerPanel: true, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
+  const t = tabModel('', src({ pages, computer, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
   assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer', 'Recent'])
   assert.deepEqual(t.sections[0]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // newest 8 as preview tiles (6 here)
   assert.equal(t.sections[0]!.rows[0]!.age, '5 h')
   assert.equal(t.sections[0]!.layout, 'previews')
   assert.equal(t.sections[0]!.more!.label, 'Show library')
   assert.deepEqual(t.sections[0]!.more!.act, { do: 'library' })
-  assert.equal(t.sections[1]!.rows[0]!.label, 'Computer') // the row the Computer pin was
+  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'computer' || r.label === 'Computer')) // no generic Computer row: the Bot's screen is the way in
+  assert.equal(t.sections[1]!.rows[0]!.label, "Scout's screen")
+  assert.equal(t.sections[1]!.rows[0]!.sub, 'Live')
   assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // the page has the Start coding session button instead
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
@@ -205,4 +207,13 @@ test('New tab: page starters fill the composer about the page last open, and onl
   assert.equal(s.rows.length, 3)
   assert.deepEqual(s.rows[0]!.act, { do: 'prefill', text: 'Summarize this page: https://a.test/x' })
   assert.ok(!tabModel('hello', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.some((x) => x.id === 'starters'))
+})
+
+test("a stopped computer still lists the Bot's screen, marked Stopped, and no generic Computer row anywhere", () => {
+  const stopped: BoxComputer = { screens: [{ botId: 'a', name: 'Scout', state: 'stopped' }], sessions: [] }
+  const t = tabModel('', src({ computer: stopped, botId: 'a' }))
+  const rows = t.sections.find((x) => x.id === 'computer')!.rows
+  assert.deepEqual(rows.map((r) => [r.label, r.sub, r.live]), [["Scout's screen", 'Stopped', false]])
+  assert.deepEqual(rows[0]!.act, { do: 'screen', botId: 'a' })
+  for (const m of [boxModel('', src({ computer, botId: 'a' })).all, tabModel('', src({ computer, botId: 'a' })).all, boxModel('comp', src({ computer })).results]) assert.ok(!m.some((r) => r.label === 'Computer'))
 })
