@@ -20,6 +20,7 @@ test('Hand to Bot imports a terminal session and makes the Bot a participant', a
   const lines = [{ type: 'user', cwd, gitBranch: 'main', timestamp: '2026-11-10T09:00:00Z', message: { role: 'user', content: 'Block the ads' } }, { type: 'assistant', timestamp: '2026-11-10T09:01:00Z', message: { role: 'assistant', content: [{ type: 'text', text: 'On it.' }] } }]
   writeFileSync(join(proj, `${ID}.jsonl`), lines.map((x) => JSON.stringify(x)).join('\n') + '\n')
 
+  test.info().annotations.push({ type: 'allow-console-error', description: '503' }) // the opened tab probes caps, which the fake provider cannot answer
   await openBotChat(page, 'Throwaway')
   await showChat(page)
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
