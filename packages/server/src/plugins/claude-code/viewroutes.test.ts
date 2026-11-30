@@ -245,6 +245,24 @@ test('the owner opens a shell (cwd = worktree); bad requests are refused; it is 
   assert.equal((await call(a, 'DELETE', `${B}/shells/${made.id}`)).status, 200)
   assert.deepEqual(shellList(ctx, 's1', () => true), [])
 })
+test('the New tab terminal: `home` opens a shell in the home folder, runs no script, serves no files, and is owner-only', async () => {
+  const H = '/api/claude-code/sessions/home'
+  const home = process.env.HOME
+  process.env.HOME = outside // os.homedir() reads it
+  try {
+    for (const kind of ['device', undefined]) assert.equal((await call(app(kind).a, 'POST', `${H}/shells`, {})).status, 403)
+    const { a, ctx } = app('owner')
+    assert.equal((await call(a, 'POST', `${H}/shells`, { script: 'hello', command: 'x' })).status, 400)
+    assert.equal((await call(a, 'GET', `${H}/files`)).status, 404) // only the shells routes know the sentinel
+    const r = await call(a, 'POST', `${H}/shells`, {})
+    assert.equal(r.status, 201)
+    const made = (await r.json()) as { id: string; cwd: string }
+    assert.equal(made.cwd, outside)
+    assert.deepEqual(shellList(ctx, 'home', () => true).map((x) => x.id), [made.id])
+    assert.deepEqual(shellList(ctx, 's1', () => true), []) // not a session's shell
+    assert.equal((await call(a, 'DELETE', `${H}/shells/${made.id}`)).status, 200)
+  } finally { if (home === undefined) delete process.env.HOME; else process.env.HOME = home }
+})
 test('a script run needs the exact body the owner confirmed; it runs as argv without a shell and exits; the cap holds', async () => {
   const d = scriptTree({ prehello: 'echo PRE' })
   const { a, ctx } = app('owner', d)
