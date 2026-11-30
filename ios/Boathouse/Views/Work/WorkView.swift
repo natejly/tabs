@@ -316,9 +316,9 @@ struct FolderBrowser: View {
             .navigationTitle("Choose a folder").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Use this folder") { if let r = res { pick(r.path); dismiss() } }.disabled(res?.repo != true) }
+                ToolbarItem(placement: .confirmationAction) { Button("Use this folder") { if let r = res { pick(r.path); dismiss() } }.disabled(res == nil) }
             }
-            .safeAreaInset(edge: .bottom) { if let r = res, !r.repo { Text("Pick a folder that is a git repo (it has a checkmark badge).").font(.caption).foregroundStyle(Theme.text3).padding(8) } }
+            .safeAreaInset(edge: .bottom) { if let r = res, !r.repo { Text("Not a git folder: works in place, no branches or pull requests").font(.caption).foregroundStyle(Theme.text3).padding(8) } }
             .task { await open(nil) }
         }
     }

@@ -3,7 +3,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { log } from '../../log.js'
 import { HttpError, errMsg } from '../../util.js'
-import { NO_CHECKPOINTS, applyMove, canCheckpoint, previewMove, refs, setUndoNote, settled, turnsOf, type Opts } from './checkpoint.js'
+import { NO_CHECKPOINTS, NO_CHECKPOINTS_PLAIN, applyMove, canCheckpoint, previewMove, refs, setUndoNote, settled, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
 import { forgetRestarts } from './recover.js'
 import { closeIdle, isIdleLive } from './runner.js'
@@ -74,7 +74,7 @@ export function rewindRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/rewind-points`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = sessions(ctx).get(c.req.param('id'))
-    if (!s || !canCheckpoint(ctx, s)) return c.json({ points: [], ...(s ? { none: NO_CHECKPOINTS } : {}) }) // say why, so the divider is not just missing a button
+    if (!s || !canCheckpoint(ctx, s)) return c.json({ points: [], ...(s ? { none: s.vcs === 'none' ? NO_CHECKPOINTS_PLAIN : NO_CHECKPOINTS } : {}) }) // say why, so the divider is not just missing a button
     const done = new Set(turnsOf(await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')).filter((t) => t.pre && t.end).map((t) => t.turn))
     const pts = (s.rewindPts ?? []).filter((p) => done.has(p.turn))
     return c.json({ points: pts.slice(0, -1).map((p) => ({ turn: p.turn, seq: p.seq, conversation: !conversationProblem(ctx, s, p.turn) })) }) // the latest turn has nothing after it to rewind

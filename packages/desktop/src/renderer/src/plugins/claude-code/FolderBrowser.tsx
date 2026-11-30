@@ -1,4 +1,4 @@
-import type { CodeBrowseRes } from '@boathouse/protocol'
+import { PLAIN_NOTE, type CodeBrowseRes } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../api'
 import { nativePicker } from '../../lib/codeMachines'
@@ -6,7 +6,7 @@ import { Icon } from '../../components/icons'
 import { Button, Dialog } from '../../ui'
 import { codeApi } from './api'
 
-/** Folders of one computer, listed by the server (its own disk, or the paired computer's daemon). Directories only; a typed path is only a "Go to", the server validates it. */
+/** Folders of one computer, listed by the server (its own disk, or the paired computer's daemon). Directories only, any of them can be chosen (a git folder shows a git badge); a typed path is only a "Go to", the server validates it. */
 export function FolderBrowser({ machineId, machineName, start, onPick, onClose }: { machineId: string; machineName?: string; start?: string; onPick(path: string): void; onClose(): void }) {
   const [r, setR] = useState<CodeBrowseRes | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -31,11 +31,11 @@ export function FolderBrowser({ machineId, machineName, start, onPick, onClose }
         {err && <p className="error-text" role="alert">{err}</p>}
         <ul className="stack" aria-label="Folders" style={{ maxHeight: 320, overflow: 'auto', listStyle: 'none', padding: 0, margin: 0 }}>
           {r?.dirs.map((d) => (
-            <li key={d.name}><Button variant="ghost" className="grow" onClick={() => void go(`${r.path.replace(/\/$/, '')}/${d.name}`)}><Icon name="folder" size={14} /><span className="truncate">{d.name}</span>{d.repo && <span className="hint">git repo</span>}</Button></li>
+            <li key={d.name}><Button variant="ghost" className="grow" onClick={() => void go(`${r.path.replace(/\/$/, '')}/${d.name}`)}><Icon name="folder" size={14} /><span className="truncate">{d.name}</span>{d.repo && <span className="hint" title="A git repo" data-testid="fb-git">git</span>}</Button></li>
           ))}
           {r && !r.dirs.length && <li className="hint">No folders here.</li>}
         </ul>
-        {r?.repo && <p className="hint">This folder is a git repo.</p>}
+        {r && <p className="hint">{r.repo ? 'This folder is a git repo.' : PLAIN_NOTE}</p>}
       </div>
     </Dialog>
   )

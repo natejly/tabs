@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
-import { codeCommands, decidesSentence, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
+import { codeCommands, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
 import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
@@ -194,7 +194,8 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const scratch = prefs.repoId === SCRATCH && (!machine || machine.server) // a scratch folder is made on the server's computer
   const repo: CodeRepo | undefined = scratch ? undefined : repos?.find((r) => r.id === prefs.repoId) ?? repos?.[0]
   const engine = ready.find((e) => e.id === startEngineId(ready.map((e) => e.id), agent, prefs))
-  const workspace = pickedWs ?? engine?.defaultWorkspace ?? 'current'
+  const plain = isPlainFolder(repo) // not a git folder: no worktree to make, so it always works in place
+  const workspace = effectiveWorkspace(repo, pickedWs ?? engine?.defaultWorkspace ?? 'current')
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
@@ -302,13 +303,14 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const lowMem = !!err && /start anyway/.test(err)
   const repoItems: MenuEntry[] = [
     ...(!machine || machine.server ? [{ label: 'No Repo', desc: 'A scratch folder, no project', checked: scratch, onSelect: () => set({ repoId: SCRATCH }) } satisfies MenuEntry] : []),
-    ...repos.map((r): MenuEntry => ({ label: r.label, checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
+    ...repos.map((r): MenuEntry => ({ label: r.label, ...(isPlainFolder(r) ? { desc: 'Not a git folder' } : {}), checked: !scratch && r.id === repo?.id, onSelect: () => set({ repoId: r.id }) })),
     'sep',
-    { label: 'Add a project…', icon: 'plus', onSelect: () => void addRepo() },
+    { label: 'Choose a folder…', icon: 'plus', onSelect: () => void addRepo() },
     ...(repo ? ['sep' as const, { label: 'Trust this project', desc: 'New sessions here start at Act on its own', checked: !!repo.trusted, onSelect: () => void trust(repo) } satisfies MenuEntry] : []),
   ]
   const whereItems: MenuEntry[] = scratch
     ? [{ label: 'Scratch folder', desc: 'A fresh folder of its own, no worktree', checked: true, onSelect: () => undefined }]
+    : plain ? [{ label: 'Current folder', desc: PLAIN_NOTE, checked: true, onSelect: () => undefined }] // a plain folder has no worktree option
     : WORKSPACES.map((w): MenuEntry => ({ label: w.label, desc: w.value === 'new' ? 'A fresh git worktree off the base branch' : 'Start in the repo folder; Claude Code makes its own worktree to edit', checked: w.value === workspace, onSelect: () => setWorkspace(w.value as 'new' | 'current') }))
   const plusItems: MenuEntry[] = [
     { label: 'Attach files…', desc: 'Pictures, PDFs and text files', icon: 'attach', onSelect: () => pickFile.current?.click() },
@@ -323,7 +325,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
     <div className="ncs" data-testid="ncs" onKeyDown={(e) => { if (!e.metaKey && !e.ctrlKey) e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); (e.target as HTMLElement).blur() } }}>
       <div className="ncs-context">
         <CtxChip name={`Project: ${scratch ? 'No Repo' : repo?.label ?? 'No Repo'}`} text={scratch || !repo ? 'No Repo' : repo.label} items={repoItems} />
-        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
+        <CtxChip icon="laptop" name={`Workspace: ${scratch ? 'Scratch folder' : plain ? 'Current folder' : WORKSPACES.find((w) => w.value === workspace)!.label}`} text={machine?.label ?? instance?.name ?? 'the server'} items={whereItems} />
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />
@@ -347,6 +349,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
         <input ref={pickFile} type="file" multiple hidden data-testid="ncs-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
+        {plain && !scratch && <p className="ncs-note" role="status" data-testid="ncs-plain">{PLAIN_NOTE}</p>}
         {engine?.decides && workspace === 'current' && !scratch && <p className="ncs-warn" role="status" data-testid="ncs-warn"><Icon name="warn" size={14} />{decidesSentence(engine.label)} This runs in your current checkout.</p>}
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
