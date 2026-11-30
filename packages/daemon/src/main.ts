@@ -3,6 +3,7 @@ import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@boathouse/protocol'
 import { leaveAppBundle } from '@boathouse/protocol/dataroot'
+import { resolveLoginPath } from '@boathouse/protocol/loginpath'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { machineId as readMachineId } from './machine-id.js'
@@ -16,6 +17,7 @@ const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.BOATHOUSE_SERVER_URL || 'http://localhost:4000'
 const root = dataRoot()
+resolveLoginPath() // GUI-started daemon has a bare PATH; host_shell, ptys and tools inherit this one
 const left = leaveAppBundle(root) // shells and tools inherit cwd; never the signed bundle
 if (left) log(left)
 const envCredential = process.env.BOATHOUSE_UC_CREDENTIAL
