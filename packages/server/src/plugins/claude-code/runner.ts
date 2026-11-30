@@ -8,8 +8,10 @@ import { commitsSince, commitsSinceAsync, killPid, pidAlive } from '../../jobs.j
 import { ntfyNotifier } from '../notify/push.js'
 import os from 'node:os'
 import path from 'node:path'
-import { query as sdkQuery, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
-import { scrubSecrets, stepPhrase, type CodeConfig, type CodeNeedsConfirm, type Initiator } from '@boathouse/protocol'
+import { randomUUID } from 'node:crypto'
+import { forkSession as sdkFork, query as sdkQuery, type AgentInfo, type ModelInfo, type ModelUsage, type Options, type Query, type SDKMessage, type SDKUserMessage, type SlashCommand } from '@anthropic-ai/claude-agent-sdk'
+import { CODE_PERMISSION_MODES, scrubSecrets, stepPhrase, type CodeCaps, type CodeConfig, type CodeControl, type CodeEffort, type CodeNeedsConfirm, type CodePermissionMode, type Initiator } from '@boathouse/protocol'
+import { FALLBACK_PRICE, priceOf } from '../../providers/models.js'
 import type { Ctx } from '../../ctx.js'
 import { resolveKey } from '../../providers/keys.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
@@ -37,7 +39,9 @@ const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOU
 export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => { if (/^is waiting/.test(what)) return report(ctx, s, what); void evidenceOfAsync(s).then((ev) => report(ctx, s, what, ev)) }, resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
-  kill: (pid: number): void => killPid(pid) }
+  kill: (pid: number): void => killPid(pid),
+  /** SDK forkSession: copies the transcript (optionally up to one message) into a new resumable session. */
+  fork: (id: string, o: { dir: string; upToMessageId?: string }): Promise<{ sessionId: string }> => sdkFork(id, o) }
 
 /** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
 export const HALTED = 'Boathouse is stopped. Resume in Settings.'
@@ -96,6 +100,10 @@ interface Live {
   pty?: PtyProc
   /** Interactive mode: clears the hooks tail and the startup timer. */
   unwatch?: () => void
+  /** Assistant text streaming in (stream_event deltas), shown until the finished message lands. */
+  partial?: string
+  /** Context tokens of the last main-thread assistant message (input + cache), for context % without getContextUsage. */
+  ctxTokens?: number
 }
 const livesByCtx = new CtxWeakMap<Map<string, Live>>()
 /** The live session's shared record, if it is running. */
@@ -105,6 +113,8 @@ export const termSize = (ctx: Ctx, id: string): { cols?: number; rows?: number }
   const l = livesByCtx.get(ctx)?.get(id)
   return l ? { cols: l.cols, rows: l.rows } : undefined
 }
+/** Streaming text of a live session, merged into the session read (never stored). */
+export const livePartial = (ctx: Ctx, id: string): string | undefined => livesByCtx.get(ctx)?.get(id)?.partial || undefined
 const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesByCtx.set(ctx, new Map()), livesByCtx.get(ctx)!)
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
@@ -125,7 +135,8 @@ const stale = (s: Rec, expected?: string): void => {
   if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check claude_code_status and retry`)
 }
 
-const userMsg = (text: string, priority?: 'now' | 'next'): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+/** Each owner message gets a uuid: the owner note keeps it, so rewind and branch can target that message. */
+const userMsg = (text: string, priority?: 'now' | 'next', blocks: object[] = []): SDKUserMessage => ({ type: 'user', uuid: randomUUID(), message: { role: 'user', content: blocks.length ? ([{ type: 'text', text }, ...blocks] as never) : text }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
 /** Persist, and sync the chat card: at most one update per 500 ms per session unless `force` (a trailing flush follows a skipped one). */
 export function save(ctx: Ctx, s: Rec, force = false): void {
@@ -147,7 +158,7 @@ export function save(ctx: Ctx, s: Rec, force = false): void {
     } catch { /* ctx closed */ }
   }, SYNC_MS).unref())
 }
-export const note = (ctx: Ctx, s: Rec, text: string): void => void addEvent(ctx, s.id, { kind: 'note', text })
+export const note = (ctx: Ctx, s: Rec, text: string, uuid?: string): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(uuid ? { uuid } : {}) })
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -214,34 +225,169 @@ const addFile = (s: Rec, p: string): void => {
   const r = relTo(s.cwd, p)
   if (!s.files.includes(r) && s.files.length < 200) s.files.push(r)
 }
-const capInput = (i: unknown): unknown => {
+/** Edits and todo lists keep 20 KB so the UI can draw the diff or checklist; other inputs 2 KB. */
+const RICH = new Set([...EDIT, 'TodoWrite'])
+const capInput = (i: unknown, name = ''): unknown => {
   const j = JSON.stringify(i) ?? ''
-  return j.length <= 2048 ? i : `${j.slice(0, 2048)}...`
+  const cap = RICH.has(name) ? 20_000 : 2048
+  return j.length <= cap ? i : `${j.slice(0, cap)}...`
 }
-const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+const textOf = (c: unknown): string => {
+  if (typeof c === 'string') return c
+  if (!Array.isArray(c)) return ''
+  const imgs = c.filter((x) => (x as { type?: string } | null)?.type === 'image').length
+  return c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') + (imgs ? `\n[${imgs} image${imgs > 1 ? 's' : ''} returned]` : '')
+}
+/** Hook tool_response: a string, or an object whose useful text sits in stdout/content/output/error. */
+const responseText = (r: unknown): string => (typeof r === 'string' ? r : !r || typeof r !== 'object' ? '' : (['stdout', 'content', 'output', 'error'].map((k) => (r as Record<string, unknown>)[k]).find((v) => typeof v === 'string' && v) as string | undefined) ?? (JSON.stringify(r) ?? ''))
 
 // ---- message loop ----
-type Block = { type: string; text?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+type Block = { type: string; text?: string; thinking?: string; id?: string; name?: string; input?: Record<string, unknown>; tool_use_id?: string; content?: unknown; is_error?: boolean }
+type Loose = Record<string, unknown> & { type: string; subtype?: string }
+const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+const strs = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+/** Handled without a note: derived elsewhere (state, progress) or too chatty to show. */
+const QUIET = new Set(['session_state_changed', 'thinking_tokens', 'control_request_progress', 'hook_started', 'hook_progress', 'task_progress', 'worker_shutting_down', 'files_persisted', 'tool_use_summary', 'memory_recall'])
+
+const capsFrom = (o: { models?: ModelInfo[]; commands?: SlashCommand[]; agents?: AgentInfo[] }): Partial<CodeCaps> => ({
+  ...(o.models ? { models: o.models.map((m) => ({ value: m.value, label: m.displayName || m.value, ...(m.description ? { description: m.description } : {}), ...(m.supportedEffortLevels?.length ? { efforts: [...m.supportedEffortLevels] } : {}) })) } : {}),
+  ...(o.commands ? { commands: o.commands.map((c) => ({ name: c.name, ...(c.description ? { description: c.description } : {}), ...(c.argumentHint ? { hint: c.argumentHint } : {}) })) } : {}),
+  ...(o.agents ? { agents: o.agents.map((a) => ({ name: a.name, ...(a.description ? { description: a.description } : {}) })) } : {}),
+})
+const mcpOf = (v: unknown): CodeCaps['mcp'] => (Array.isArray(v) ? v.map((y: { name?: unknown; status?: unknown } | null) => ({ name: String(y?.name ?? '?'), status: String(y?.status ?? 'unknown') })) : [])
+/** system/init: names only (descriptions come from supportedCommands and friends). */
+const initCaps = (x: Loose): Partial<CodeCaps> => ({
+  commands: strs(x.slash_commands).map((name) => ({ name })), tools: strs(x.tools), mcp: mcpOf(x.mcp_servers),
+  ...(strs(x.agents).length ? { agents: strs(x.agents).map((name) => ({ name })) } : {}), ...(typeof x.output_style === 'string' ? { outputStyle: x.output_style } : {}),
+})
+
+/** Ask the live SDK session what it offers. The live terminal has no control channel: `probe` asks a short-lived idle query instead. */
+async function discover(ctx: Ctx, l: Live): Promise<void> {
+  const q = l.query as Partial<Query>
+  if (l.pty || !q.supportedModels || !q.supportedCommands) return
+  try {
+    const [models, commands, agents, mcp] = await Promise.all([q.supportedModels(), q.supportedCommands(), q.supportedAgents?.() ?? Promise.resolve(undefined), q.mcpServerStatus?.() ?? Promise.resolve(undefined)])
+    l.rec.caps = { ...l.rec.caps, ...capsFrom({ models, commands, agents }), ...(mcp ? { mcp: mcpOf(mcp) } : {}), at: clock.now() }
+    save(ctx, l.rec)
+  } catch { /* the session closed first */ }
+}
+const probes = new Map<string, { at: number; p: Promise<CodeCaps> }>()
+export const PROBE_MS = 10 * 60_000
+/** Claude Code's own model, command, agent and MCP lists for a folder, from an idle query's initialize answer (no model call). Cached 10 min per folder. */
+export function probe(ctx: Ctx, cwd: string): Promise<CodeCaps> {
+  const hit = probes.get(cwd)
+  if (hit && clock.now() - hit.at < PROBE_MS) return hit.p
+  const c = config(ctx)
+  const input = new PushQueue<SDKUserMessage>()
+  const abort = new AbortController()
+  const run = (async (): Promise<CodeCaps> => {
+    const cli = env.resolveCli(c.cliPath)
+    const options: Options = { cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, settingSources: ['user', 'project', 'local'], env: buildEnv(ctx, c.auth), ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
+    assertSafe(options)
+    const q = env.query({ prompt: input, options })
+    let timer: NodeJS.Timeout | undefined
+    try {
+      const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error('Claude Code did not answer the capability probe')), 20_000); timer.unref() })
+      const [init, mcp] = await Promise.race([Promise.all([q.initializationResult(), q.mcpServerStatus().catch(() => undefined)]), late])
+      return { ...capsFrom(init), ...(mcp ? { mcp: mcpOf(mcp) } : {}), ...(init.output_style ? { outputStyle: init.output_style } : {}), at: clock.now() }
+    } finally { clearTimeout(timer); input.close(); abort.abort(); try { q.close() } catch { /* gone */ } }
+  })()
+  probes.set(cwd, { at: clock.now(), p: run })
+  run.catch(() => probes.delete(cwd))
+  return run
+}
+/** A session's caps: the live SDK session's answers, else the folder probe (live terminal, ended sessions). */
+export async function capsFor(ctx: Ctx, id: string): Promise<CodeCaps> {
+  const s = need(ctx, id)
+  const l = livesOf(ctx).get(id)
+  if (l && !l.pty) { await discover(ctx, l); if (l.rec.caps?.models) return l.rec.caps }
+  const p = await probe(ctx, s.cwd)
+  return { ...p, ...(s.caps?.tools ? { tools: s.caps.tools } : {}) }
+}
+
+function partialOf(l: Live, x: Loose): void {
+  const e = (x.event ?? {}) as { type?: string; delta?: { type?: string; text?: string } }
+  if (x.parent_tool_use_id) return // subagent text arrives whole
+  if (e.type === 'message_start') l.partial = ''
+  else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') l.partial = ((l.partial ?? '') + (e.delta.text ?? '')).slice(-20_000)
+  else if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta') l.rec.step = 'Thinking'
+}
+
+/** Background tasks and subagents, from task_* messages or the Task hooks. */
+function taskOf(ctx: Ctx, s: Rec, x: Loose): void {
+  const id = str(x.task_id)
+  if (!id) return
+  const list = (s.tasks ??= [])
+  let t = list.find((y) => y.id === id)
+  if (!t) { t = { id, description: (str(x.description) || str(x.summary) || str(x.task_type) || 'Background task').slice(0, 200), status: 'running' }; list.push(t); if (list.length > 30) list.shift() }
+  if (x.subtype === 'task_notification') { t.status = str(x.status) || 'done'; note(ctx, s, `Task ${t.status}: ${t.description}${x.summary && x.summary !== t.description ? ` (${str(x.summary).slice(0, 300)})` : ''}`) }
+  else if (x.subtype === 'task_started') note(ctx, s, `Task started: ${t.description}`)
+  else if (typeof x.status === 'string') t.status = x.status
+}
+
+/** Any message this file does not know yet still shows, as a session note, so new SDK types surface without a code change. */
+function unknownMsg(ctx: Ctx, s: Rec, x: Loose): void {
+  const { type, subtype, uuid: _u, session_id: _s, ...rest } = x
+  note(ctx, s, `Claude Code ${type}${subtype ? `/${subtype}` : ''}: ${(JSON.stringify(rest) ?? '').slice(0, 300)}`)
+}
+
+function systemMsg(ctx: Ctx, l: Live, x: Loose): void {
+  const s = l.rec
+  const sub = x.subtype ?? ''
+  const n = (t: string) => note(ctx, s, t)
+  if (sub === 'compact_boundary') { const c = (x.compact_metadata ?? {}) as { trigger?: string; pre_tokens?: number; post_tokens?: number }; n(`Conversation compacted (${c.trigger ?? 'auto'}): ${c.pre_tokens ?? '?'} → ${c.post_tokens ?? '?'} tokens`) }
+  else if (sub === 'local_command_output') addEvent(ctx, s.id, { kind: 'text', text: str(x.content).slice(0, 20_000) }) // a typed /context, /usage, /cost: its output is the reply
+  else if (sub === 'api_retry') { s.step = `Retrying the API (${x.attempt}/${x.max_retries})`; n(`API retry ${x.attempt}/${x.max_retries}${x.error_status ? ` after HTTP ${x.error_status}` : ''}; next try in ${Math.round(Number(x.retry_delay_ms) / 1000)}s`) }
+  else if (sub === 'notification') n(`Claude Code: ${str(x.text).slice(0, 1000)}`)
+  else if (sub === 'informational') { if (x.level !== 'info') n(str(x.content).slice(0, 2000)) }
+  else if (sub === 'task_started' || sub === 'task_updated' || sub === 'task_notification') taskOf(ctx, s, x)
+  else if (sub === 'status') {
+    if (typeof x.permissionMode === 'string') s.permissionMode = x.permissionMode
+    if (x.status === 'compacting') s.step = 'Compacting the conversation'
+    if (x.compact_result === 'failed') n(`Compaction failed${x.compact_error ? `: ${str(x.compact_error)}` : ''}`)
+  } else if (sub === 'hook_response') { if (x.outcome !== 'success') n(`Hook ${str(x.hook_name)} (${str(x.hook_event)}) ${str(x.outcome)}${x.stderr ? `: ${str(x.stderr).slice(0, 300)}` : ''}`) }
+  else if (sub === 'permission_denied') n(`Claude Code denied ${str(x.tool_name)}${x.decision_reason ? ` (${str(x.decision_reason)})` : ''}`)
+  else if (sub === 'model_refusal_fallback') n(`The model refused; Claude Code ${x.direction === 'revert' ? 'went back to' : 'retried with'} the fallback model`)
+  else if (sub === 'model_refusal_no_fallback') n('The model refused and no fallback model is set')
+  else if (sub === 'commands_changed') void discover(ctx, l)
+  else if (!QUIET.has(sub)) unknownMsg(ctx, s, x)
+  save(ctx, s)
+}
 
 function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   const s = l.rec
   l.activeAt = clock.now()
+  const x = m as unknown as Loose
+  if (m.type === 'stream_event') return partialOf(l, x) // per token: no save, no job beat
   if (m.type === 'system' && m.subtype === 'init') {
     s.sdkSessionId = m.session_id
     s.model = m.model
+    s.caps = { ...s.caps, ...initCaps(x), at: clock.now() }
+    if (typeof x.permissionMode === 'string') s.permissionMode = x.permissionMode
     s.startedAt ??= clock.now()
     if (s.state !== 'waiting') setState(ctx, s, 'running')
     else save(ctx, s, true)
+    void discover(ctx, l)
   } else if (m.type === 'assistant') {
     delete s.error // the turn is progressing again
     if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
+    const parent = m.parent_tool_use_id ?? undefined
+    const by = parent ? { parent } : {}
+    if (!parent) {
+      delete l.partial
+      const u = (m.message as unknown as { usage?: Record<string, number> }).usage
+      const n = u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0
+      if (n > 0) l.ctxTokens = n
+    }
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'text' && b.text?.trim()) {
-        s.lastText = redactSecrets(b.text.slice(0, LAST))
-        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
+        if (!parent) s.lastText = redactSecrets(b.text.slice(0, LAST))
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000), ...by })
+      } else if (b.type === 'thinking' && b.thinking?.trim()) {
+        addEvent(ctx, s.id, { kind: 'thinking', text: b.thinking.slice(0, 20_000), ...by })
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
-        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capInput(input) })
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capInput(input, b.name), ...by })
         l.base = s.step = stepOf(s.cwd, b.name, input)
         const p = EDIT.has(b.name) ? pathOf(input) : undefined
         if (p) addFile(s, p)
@@ -249,6 +395,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     }
     save(ctx, s)
   } else if (m.type === 'user') {
+    if ((m as { isReplay?: boolean }).isReplay) return
     const content = m.message.content
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
       if (b.type === 'tool_result' && b.tool_use_id) addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, tail: tailOf(textOf(b.content), 2048), isError: !!b.is_error })
@@ -259,16 +406,40 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   } else if (m.type === 'tool_progress') {
     s.step = `${l.base ?? stepPhrase(m.tool_name)?.doing ?? 'Working'} · ${Math.round(m.elapsed_time_seconds)}s`
     save(ctx, s)
-  } else if (m.type === 'result') result(ctx, l, m)
+  } else if (m.type === 'result') {
+    contextOf(ctx, l, m.modelUsage ?? {})
+    result(ctx, l, m)
+  } else if (x.type === 'system') systemMsg(ctx, l, x)
+  else if (x.type === 'rate_limit_event') rateOf(ctx, s, x)
+  else if (x.type === 'prompt_suggestion') (s.suggestion = str(x.suggestion).slice(0, 500), save(ctx, s))
+  else if (x.type === 'auth_status') { if (x.error) note(ctx, s, `Claude Code sign-in: ${str(x.error)}`) }
+  else if (x.type === 'conversation_reset') note(ctx, s, `Conversation cleared${x.reason ? ` (${str(x.reason)})` : ''}: earlier turns are no longer in Claude's context`)
+  else unknownMsg(ctx, s, x)
   try { ctx.tasks.touchHandle(`claude-code:${s.id}`, l.base ?? s.step ?? 'working') } catch { /* not registered */ }
 }
 
+/** Context %: the last main-thread message's tokens over the model's window; getContextUsage() refines it while the query is open. */
+function contextOf(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
+  const max = Object.values(mu).map((u) => u.contextWindow).find((n) => n > 0)
+  if (l.ctxTokens && max) l.rec.context = { pct: Math.min(100, Math.round((l.ctxTokens / max) * 100)), tokens: l.ctxTokens, max }
+  const q = l.query as Partial<Query>
+  if (!q.getContextUsage) return
+  void q.getContextUsage().then((u) => { l.rec.context = { pct: Math.round(u.percentage), tokens: u.totalTokens, max: u.maxTokens }; save(ctx, l.rec) }).catch(() => { /* closed: Bot-run sessions shut at turn end */ })
+}
+function rateOf(ctx: Ctx, s: Rec, x: Loose): void {
+  const i = (x.rate_limit_info ?? {}) as { status?: string; resetsAt?: number; rateLimitType?: string; utilization?: number }
+  s.rateLimit = { status: i.status ?? 'allowed', ...(i.rateLimitType ? { kind: i.rateLimitType } : {}), ...(i.resetsAt ? { resetsAt: i.resetsAt } : {}), ...(typeof i.utilization === 'number' ? { utilization: i.utilization } : {}) }
+  if (i.status && i.status !== 'allowed') note(ctx, s, `Claude usage ${i.status === 'rejected' ? 'limit reached' : 'is near its limit'}${i.rateLimitType ? ` (${i.rateLimitType.replace(/_/g, ' ')})` : ''}${i.resetsAt ? `; resets ${new Date(i.resetsAt < 1e12 ? i.resetsAt * 1000 : i.resetsAt).toISOString()}` : ''}`)
+  save(ctx, s)
+}
+
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
-function transcriptTokens(file: unknown): Rec['tokens'] | undefined {
+function transcriptTokens(file: unknown): { tokens: Rec['tokens']; last: number } | undefined {
   const root = path.resolve(process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude'))
   if (typeof file !== 'string' || !path.isAbsolute(file) || !file.endsWith('.jsonl') || !path.resolve(file).startsWith(root + path.sep)) return undefined // hook payload is not trusted to name any file
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const ids = new Set<string>()
+  let last = 0
   let raw: string
   try { if (fs.statSync(file).size > 50e6) return undefined; raw = fs.readFileSync(file, 'utf8') } catch { return undefined } // ponytail: whole-file read per turn, 50 MB cap; tail by offset if transcripts get huge
   for (const ln of raw.split('\n')) {
@@ -281,9 +452,13 @@ function transcriptTokens(file: unknown): Rec['tokens'] | undefined {
     tot.output += u.output_tokens ?? 0
     tot.cacheRead += u.cache_read_input_tokens ?? 0
     tot.cacheWrite += u.cache_creation_input_tokens ?? 0
+    last = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
   }
-  return tot
+  return { tokens: tot, last }
 }
+/** The live terminal reports no cost: price its transcript tokens. An estimate (login vs key billing is unknown), so it feeds the per-session cap and the header, never ctx.usage. */
+const estimate = (model: string | undefined, t: Rec['tokens']): number => { const p = priceOf(model ?? '') ?? FALLBACK_PRICE; return (t.input * p.in + t.output * p.out + t.cacheRead * p.cr + t.cacheWrite * p.cw) / 1e6 }
+const okMode = (m?: string): CodePermissionMode | undefined => ((CODE_PERMISSION_MODES as readonly string[]).includes(m ?? '') ? (m as CodePermissionMode) : undefined)
 
 /** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
 function accrue(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
@@ -500,7 +675,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
   if (!fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   let sdkEnv: Record<string, string | undefined>
   // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a turn's end means the session is finished, so background agents/commands would be lost
-  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  try { sdkEnv = { ...buildEnv(ctx, c.auth), BOATHOUSE_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: originOf(s) === 'agent' ? '1' : undefined } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   const text = beginTurn(s, first)
@@ -515,7 +690,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
-      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      permissionMode: okMode(s.permissionMode) ?? (c.permissions.mode === 'plan' ? 'plan' : 'default'), disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: true, enableFileCheckpointing: true,
+      ...(s.effort ?? c.effort ? { effort: s.effort ?? c.effort } : {}), maxBudgetUsd: c.maxBudgetUsd,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
@@ -549,7 +725,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
 export const timing = { startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000 }
-const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure']
+const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted']
 // eslint-disable-next-line no-control-regex
 /** The TUI lays words out with cursor-column moves, not spaces: CSI n G / n C become one space before everything else is stripped. */
 const stripAnsi = (t: string): string => t.replace(/\x1b\[[0-9;]*[GC]/g, ' ').replace(/\x1b[_P][^\x1b]*(?:\x1b\\|$)|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-9;?<=>]*[ -/]*[@-~]|\x1b[()][A-Z0-9]/g, '').replace(/\r/g, '').replace(/[ \t]+/g, ' ')
@@ -561,6 +737,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   if (l.done) return
   l.activeAt = clock.now()
   if (ev !== 'Notification') delete l.blocked // any real progress means the terminal prompt was answered
+  if (typeof h.permission_mode === 'string') s.permissionMode = h.permission_mode
   const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
   if (ev === 'SessionStart') {
     if (typeof h.session_id === 'string') s.sdkSessionId = h.session_id
@@ -578,13 +755,15 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   } else if (ev === 'PreToolUse' && typeof h.tool_name === 'string') {
     const input = (h.tool_input && typeof h.tool_input === 'object' ? h.tool_input : {}) as Record<string, unknown>
     s.step = stepOf(s.cwd, h.tool_name, input)
+    addEvent(ctx, s.id, { kind: 'tool_use', id: str(h.tool_use_id) || uid(), name: h.tool_name, input: capInput(input, h.tool_name) }) // same summary rows as the SDK path
     l.toolSince = clock.now()
     const p = EDIT.has(h.tool_name) ? pathOf(input) : undefined
     if (p) addFile(s, p)
     running()
     save(ctx, s, true)
-  } else if (ev === 'PostToolUse') {
+  } else if (ev === 'PostToolUse' || ev === 'PostToolUseFailure') {
     delete l.toolSince
+    if (typeof h.tool_use_id === 'string') addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: h.tool_use_id, tail: tailOf(ev === 'PostToolUse' ? responseText(h.tool_response) : str(h.error), 2048), isError: ev !== 'PostToolUse' })
     if (s.state === 'waiting') (setState(ctx, s, 'running'), s.step = 'Thinking')
   } else if (ev === 'Notification') {
     if (h.notification_type !== 'permission_prompt') return
@@ -594,11 +773,19 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     env.report(ctx, s, 'is waiting for the owner to approve a step in its terminal')
   } else if (ev === 'Stop') {
     s.turns++ // no SDK result on this path: a Stop is one turn
-    s.tokens = transcriptTokens(h.transcript_path) ?? s.tokens // transcript totals include earlier turns of a resumed session
+    const t = transcriptTokens(h.transcript_path)
+    if (t) {
+      s.tokens = t.tokens // transcript totals include earlier turns of a resumed session
+      if (t.last) { const max = /\[1m\]/i.test(s.model ?? '') ? 1_000_000 : 200_000; s.context = { pct: Math.min(100, Math.round((t.last / max) * 100)), tokens: t.last, max } }
+      s.costUsd = Math.max(s.costUsd, estimate(s.model, t.tokens))
+      s.costEstimated = true
+    }
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
+    const cap = config(ctx).maxBudgetUsd
+    if (t && cap && s.costUsd > cap) { finish(ctx, l, 'failed', `Budget of $${cap} reached (about $${s.costUsd.toFixed(2)}, priced from the transcript)`); return shut(l) } // the SDK path's maxBudgetUsd, checked at each Stop
     turnEnded(ctx, l)
   } else if (ev === 'StopFailure') {
     const err = typeof h.error === 'string' ? h.error : 'unknown error'
@@ -611,7 +798,12 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     l.idleAt = clock.now()
     setState(ctx, s, 'idle')
     env.report(ctx, s, `failed: ${s.error}`)
-  }
+  } else if (ev === 'SubagentStart' || ev === 'SubagentStop') note(ctx, s, `Subagent ${str(h.agent_type) || str(h.agent_id) || ''} ${ev === 'SubagentStart' ? 'started' : 'finished'}`.replace(/ {2}/, ' '))
+  else if (ev === 'PreCompact') (s.step = 'Compacting the conversation', save(ctx, s, true))
+  else if (ev === 'PostCompact') note(ctx, s, `Conversation compacted${h.trigger ? ` (${str(h.trigger)})` : ''}`)
+  else if (ev === 'PermissionDenied') note(ctx, s, `Claude Code denied ${str(h.tool_name)}${h.reason ? ` (${str(h.reason)})` : ''}`)
+  else if (ev === 'TaskCreated' || ev === 'TaskCompleted') (taskOf(ctx, s, { type: 'system', subtype: ev === 'TaskCreated' ? 'task_started' : 'task_notification', task_id: str(h.task_id) || str(h.id), description: str(h.task_subject) || str(h.subject) || str(h.description), status: 'completed' }), save(ctx, s, true))
+  else if (!['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'Notification', 'Stop', 'StopFailure', 'PostToolUse', 'PostToolUseFailure'].includes(String(ev))) note(ctx, s, `Claude Code hook ${String(ev)}`) // new hook events show up without a code change
 }
 
 /**
@@ -637,7 +829,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, settings, addDirs, permissionMode: okMode(s.permissionMode), effort: s.effort ?? config(ctx).effort })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
@@ -718,7 +910,7 @@ export const startSession = async (ctx: Ctx, rec: Rec): Promise<void> => {
 const slug = (t: string): string => t.toLowerCase().replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'session'
 
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent'] }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; resume?: string; confirm?: boolean; tainted?: boolean; parent?: Rec['parent']; forkOf?: string; effort?: CodeEffort; permissionMode?: CodePermissionMode }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const ask = admit(ctx, o.confirm, o.agentId)
   if (ask) return ask
@@ -748,6 +940,7 @@ export async function create(ctx: Ctx, o: { agentId: string; source: Initiator; 
   const rec: Rec = {
     id: uid(), agentId: o.agentId, repoId: repo.id, cwd, ...(branch ? { branch } : {}), title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent',
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true } : {}),
+    ...(o.forkOf ? { forkOf: o.forkOf } : {}), ...(o.effort ? { effort: o.effort } : {}), ...(okMode(o.permissionMode) ? { permissionMode: o.permissionMode } : {}),
   }
   await startSession(ctx, rec)
   return sessions(ctx).get(rec.id) ?? rec
@@ -759,28 +952,44 @@ const need = (ctx: Ctx, id: string): Rec => {
   return s
 }
 
-export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string): Promise<void> {
+export interface Attachment { name: string; mime: string; data: string }
+const BLOCK = /^(image\/(png|jpeg|gif|webp)|application\/pdf)$/
+/** Files the SDK can't take as content blocks (and every file on the live terminal) land in <cwd>/.boathouse-attachments, git-ignored by its own .gitignore; the message names their paths. */
+function saveFiles(cwd: string, files: Attachment[]): string[] {
+  if (!files.length) return []
+  const dir = path.join(cwd, '.boathouse-attachments')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(path.join(dir, '.gitignore'), '*\n')
+  return files.map((f) => { const p = path.join(dir, `${uid().slice(0, 6)}-${path.basename(f.name).replace(/[^\w.-]+/g, '_').slice(0, 80) || 'file'}`); fs.writeFileSync(p, Buffer.from(f.data, 'base64')); return p })
+}
+const blockOf = (f: Attachment): object => ({ type: f.mime === 'application/pdf' ? 'document' : 'image', source: { type: 'base64', media_type: f.mime, data: f.data } })
+
+export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' | 'next' = 'now', size?: { cols: number; rows: number }, expectedTurnId?: string, files: Attachment[] = []): Promise<void> {
   assertRunning(ctx)
   const s = need(ctx, id)
   stale(s, expectedTurnId)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running; resume it first')
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
-  if (!text.trim()) {
+  if (!text.trim() && !files.length) {
     if (size) return
     throw new HttpError(400, 'Nothing to send')
   }
+  const refs = saveFiles(s.cwd, files.filter((f) => !!l.pty || !BLOCK.test(f.mime))).map((p) => `[Attached file saved at: ${p}]`)
+  const tag = files.length ? ` (+${files.length} attachment${files.length > 1 ? 's' : ''})` : ''
   if (l.pty) {
-    l.pty.write(text) // typed into the TUI; it decides whether that queues or interrupts
+    l.pty.write([text.trim(), ...refs].filter(Boolean).join(' ')) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
-    return note(ctx, s, `Owner: ${text.slice(0, 500)}`)
+    return note(ctx, s, `Owner: ${text.slice(0, 500)}${tag}`)
   }
+  const body = [text.trim(), ...refs].filter(Boolean).join('\n')
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const wake = s.state === 'idle'
-  l.input.push(userMsg(wake ? beginTurn(s, text) : text, priority))
+  const msg = userMsg(wake ? beginTurn(s, body) : body, priority, files.filter((f) => BLOCK.test(f.mime)).map(blockOf))
+  l.input.push(msg)
   if (!wake) (s.lastBrief = text, save(ctx, s))
-  note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}`)
+  note(ctx, s, `Owner${priority === 'next' ? ' (queued)' : ''}: ${text.slice(0, 500)}${tag}`, msg.uuid)
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
@@ -801,6 +1010,109 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   denyWaiting(ctx, s)
   l.idleAt = clock.now()
   setState(ctx, s, 'idle')
+}
+
+const SAFE_ARG = /^[\w.:[\]/-]{1,100}$/
+/** Settings the control may set in the session's flag layer; permissions and hooks stay out of reach (they would bypass the gate). */
+const SETTINGS_OK = new Set(['effortLevel', 'fastMode', 'alwaysThinkingEnabled', 'outputStyle', 'autoCompactEnabled'])
+const PTY_MODES = ['default', 'acceptEdits', 'plan']
+/** Why a control has no live-terminal equivalent (Boathouse has no control channel into the TUI, only its keyboard). */
+export const PTY_NO: Partial<Record<CodeControl['op'], string>> = {
+  thinking: 'The live terminal has no thinking-budget control; set effort instead.',
+  stopTask: 'Stop background tasks from the Terminal view (the task list there is interactive).',
+  mcpToggle: 'Toggle MCP servers with /mcp in the Terminal view.',
+  mcpReconnect: 'Reconnect MCP servers with /mcp in the Terminal view.',
+  settings: 'Change session settings with /config in the Terminal view.',
+  rewind: "Rewind a live terminal session in the Terminal view: press Esc twice for Claude Code's rewind menu.",
+}
+const label = (c: CodeControl): string => `${c.op}${'value' in c && c.value !== undefined ? ` ${typeof c.value === 'object' && c.value ? JSON.stringify(c.value).slice(0, 80) : String(c.value)}` : 'name' in c ? ` ${c.name}` : ''}`
+const typeIn = async (l: Live, text: string): Promise<void> => { l.pty!.write(text); await new Promise((r) => setTimeout(r, timing.submitMs)); l.pty!.write('\r') }
+
+async function ptyControl(ctx: Ctx, l: Live, c: CodeControl): Promise<unknown> {
+  const s = l.rec
+  switch (c.op) {
+    case 'model': s.model = c.value ?? s.model; return typeIn(l, `/model ${c.value ?? 'default'}`)
+    case 'effort': s.effort = c.value; return typeIn(l, `/effort ${c.value}`)
+    case 'outputStyle': return typeIn(l, `/output-style ${c.value}`)
+    case 'compact': case 'clear': return typeIn(l, `/${c.op}`)
+    case 'reloadPlugins': return typeIn(l, '/reload-plugins')
+    case 'background': return void l.pty!.write('\x02') // Ctrl+B: the TUI's own "run in background"
+    case 'refreshCaps': return capsFor(ctx, s.id)
+    case 'permissionMode': {
+      const from = PTY_MODES.indexOf(s.permissionMode ?? 'default')
+      const to = PTY_MODES.indexOf(c.value)
+      if (from < 0 || to < 0) throw new HttpError(409, `The live terminal cycles default, acceptEdits and plan with Shift+Tab; switch ${from < 0 ? `from ${s.permissionMode}` : `to ${c.value}`} in the Terminal view`)
+      l.pty!.write('\x1b[Z'.repeat((to - from + PTY_MODES.length) % PTY_MODES.length)) // Shift+Tab presses; the next hook's permission_mode corrects any drift
+      s.permissionMode = c.value
+      return
+    }
+    default: throw new HttpError(409, PTY_NO[c.op] ?? 'Not available in the live terminal')
+  }
+}
+
+async function sdkControl(ctx: Ctx, l: Live, c: CodeControl): Promise<unknown> {
+  const q = l.query
+  const s = l.rec
+  switch (c.op) {
+    case 'model': await q.setModel(c.value); s.model = c.value ?? s.model; return
+    case 'effort': await q.applyFlagSettings({ effortLevel: c.value }); s.effort = c.value; return
+    case 'thinking': return q.setMaxThinkingTokens(c.value)
+    case 'permissionMode': await q.setPermissionMode(c.value); s.permissionMode = c.value; return
+    case 'stopTask': return q.stopTask(c.value)
+    case 'background': return { moved: await q.backgroundTasks(c.value) }
+    case 'mcpToggle': await q.toggleMcpServer(c.name, c.enabled); return discover(ctx, l)
+    case 'mcpReconnect': await q.reconnectMcpServer(c.name); return discover(ctx, l)
+    case 'settings': return q.applyFlagSettings(c.value as never)
+    case 'outputStyle': return q.updateSettings('localSettings', { outputStyle: c.value })
+    case 'rewind': return q.rewindFiles(c.messageId, { dryRun: c.dryRun })
+    case 'reloadPlugins': await q.reloadPlugins(); return discover(ctx, l)
+    case 'refreshCaps': return capsFor(ctx, s.id)
+    case 'compact': case 'clear': return steer(ctx, s.id, `/${c.op}`)
+  }
+}
+
+/**
+ * Every session control (route, Bot tool, desktop). SDK sessions use the Query control call; the live terminal gets the keys a person would press, or a 409 naming why
+ * it can't. An ended session keeps model, effort and permission mode for its next start.
+ */
+export async function control(ctx: Ctx, id: string, c: CodeControl): Promise<unknown> {
+  const s = need(ctx, id)
+  if (c.op === 'permissionMode' && !okMode(c.value)) throw new HttpError(400, `Permission mode ${String(c.value)} is not allowed: Boathouse never runs bypassPermissions or auto`)
+  if ((c.op === 'model' && c.value !== undefined && !SAFE_ARG.test(c.value)) || (c.op === 'outputStyle' && !/^[\w .-]{1,60}$/.test(c.value))) throw new HttpError(400, 'Invalid value')
+  if (c.op === 'settings' && Object.keys(c.value).some((k) => !SETTINGS_OK.has(k))) throw new HttpError(400, `Only ${[...SETTINGS_OK].join(', ')} can be set here`)
+  const l = livesOf(ctx).get(id)
+  if (!l) {
+    if (c.op === 'refreshCaps') return capsFor(ctx, id)
+    if (c.op === 'model') s.model = c.value
+    else if (c.op === 'effort') s.effort = c.value
+    else if (c.op === 'permissionMode') s.permissionMode = c.value
+    else throw new HttpError(409, 'The session is not running; resume it first')
+    note(ctx, s, `Control: ${label(c)} (applies when it next starts)`)
+    save(ctx, s, true)
+    return { ok: true, applies: 'next start' }
+  }
+  const out = await (l.pty ? ptyControl(ctx, l, c) : sdkControl(ctx, l, c))
+  if (c.op !== 'refreshCaps' && c.op !== 'compact' && c.op !== 'clear') note(ctx, s, `Control: ${label(c)}`)
+  save(ctx, s, true)
+  return out ?? { ok: true }
+}
+
+/** Branch a session: SDK forkSession copies its conversation (up to `at`, an owner message uuid) into a new Claude Code session that a new Boathouse session resumes, in the same folder, on either path. */
+export async function fork(ctx: Ctx, id: string, o: { at?: string; prompt?: string; source: Initiator; origin?: 'user' | 'agent' }): Promise<Rec | CodeNeedsConfirm> {
+  assertRunning(ctx)
+  const s = need(ctx, id)
+  if (!s.sdkSessionId) throw new HttpError(409, 'This session has no Claude Code conversation to branch yet')
+  const r = await env.fork(s.sdkSessionId, { dir: s.cwd, ...(o.at ? { upToMessageId: o.at } : {}) }).catch((e: unknown) => { throw new HttpError(400, `Could not branch: ${errMsg(e)}`) })
+  return create(ctx, { agentId: s.agentId, source: o.source, origin: o.origin ?? 'user', repoId: s.repoId, worktree: s.cwd, prompt: o.prompt?.trim() || 'Continue from here.', title: `${s.title} (branch)`.slice(0, 200), resume: r.sessionId, forkOf: s.id, ...(s.model ? { model: s.model } : {}), ...(s.effort ? { effort: s.effort } : {}), ...(s.tainted ? { tainted: true } : {}) })
+}
+
+export function rename(ctx: Ctx, id: string, title: string): Rec {
+  const s = need(ctx, id)
+  const t = title.trim().slice(0, 200)
+  if (!t) throw new HttpError(400, 'A title is needed')
+  s.title = t
+  save(ctx, s, true)
+  return s
 }
 
 /** Queue FYI context for the session's next turn. Never wakes it or touches the live input. */

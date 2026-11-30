@@ -2093,7 +2093,7 @@ export interface MeetingCardData { meetingId: string; title: string; state: 'liv
 export interface CodeRepo { id: string; path: string; label: string; base: string; mergeInto?: string; qa?: string }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
-  mode: 'ask' | 'auto' | 'allowed'
+  mode: 'ask' | 'auto' | 'allowed' | 'plan'
   /** For 'allowed': SDK tool names (Edit, WebFetch, mcp__x__y) or shell command prefixes (git, gh, pnpm test). */
   allowedTools: string[]
   /** Ignored since E16 (kept so stored configs parse): only the Bot's own Skip waives prompts. */
@@ -2113,6 +2113,8 @@ export interface CodeConfig {
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
+  /** Default reasoning effort (--effort / the SDK's effort option). Empty = Claude Code's default. */
+  effort?: CodeEffort
   /** Absolute path to the claude CLI; empty = auto-detect. */
   cliPath?: string
   defaultAgentId?: string
@@ -2124,6 +2126,28 @@ export interface CodeConfig {
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }
+export const CODE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
+export type CodeEffort = (typeof CODE_EFFORTS)[number]
+/** Permission modes a session may switch to. bypassPermissions and auto are refused by design: they approve without Boathouse's gate. */
+export const CODE_PERMISSION_MODES = ['default', 'acceptEdits', 'plan', 'dontAsk'] as const
+export type CodePermissionMode = (typeof CODE_PERMISSION_MODES)[number]
+/** What Claude Code itself reports it offers (system/init, supportedModels/Commands/Agents, mcpServerStatus). Never a hard-coded list. */
+export interface CodeCaps {
+  models?: { value: string; label: string; description?: string; efforts?: string[] }[]
+  commands?: { name: string; description?: string; hint?: string }[]
+  agents?: { name: string; description?: string }[]
+  mcp?: { name: string; status: string }[]
+  tools?: string[]
+  outputStyle?: string
+  at: number
+}
+/** Session controls, one shape for the route, the Bot tool and the desktop. */
+export type CodeControl =
+  | { op: 'model'; value?: string } | { op: 'effort'; value: CodeEffort } | { op: 'thinking'; value: number | null }
+  | { op: 'permissionMode'; value: CodePermissionMode } | { op: 'stopTask'; value: string } | { op: 'background'; value?: string }
+  | { op: 'mcpToggle'; name: string; enabled: boolean } | { op: 'mcpReconnect'; name: string } | { op: 'settings'; value: Record<string, unknown> }
+  | { op: 'outputStyle'; value: string } | { op: 'rewind'; messageId: string; dryRun?: boolean }
+  | { op: 'compact' } | { op: 'clear' } | { op: 'reloadPlugins' } | { op: 'refreshCaps' }
 export const CODE_SESSION_STATES = ['queued', 'running', 'waiting', 'idle', 'stopped', 'failed'] as const
 export type CodeSessionState = (typeof CODE_SESSION_STATES)[number]
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
@@ -2157,16 +2181,34 @@ export interface CodeSession {
   startedAt?: number
   endedAt?: number
   merge?: { jobId: string; state: CodeMergeJob['state'] }
+  caps?: CodeCaps
+  /** Current permission mode (init, status messages and hook payloads keep it current). */
+  permissionMode?: string
+  effort?: CodeEffort
+  /** Context window use: getContextUsage() on the SDK path, the transcript's last usage on the live terminal. */
+  context?: { pct: number; tokens: number; max: number }
+  /** True when costUsd is priced from transcript tokens (the live terminal reports no cost). */
+  costEstimated?: boolean
+  /** Assistant text still streaming (stream_event deltas); not stored. */
+  partial?: string
+  /** Background tasks and subagents (task_* messages, Task hooks). */
+  tasks?: { id: string; description: string; status: string }[]
+  rateLimit?: { status: string; kind?: string; resetsAt?: number; utilization?: number }
+  /** Claude Code's suggested next prompt (prompt_suggestion). */
+  suggestion?: string
+  /** Branched from this session (fork). */
+  forkOf?: string
 }
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
-    | { kind: 'text'; text: string }
-    | { kind: 'tool_use'; id: string; name: string; input: unknown }
+    | { kind: 'text'; text: string; parent?: string }
+    | { kind: 'thinking'; text: string; parent?: string }
+    | { kind: 'tool_use'; id: string; name: string; input: unknown; parent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string }
     | { kind: 'status'; state: CodeSessionState }
-    | { kind: 'note'; text: string }
+    | { kind: 'note'; text: string; /** The SDK user message uuid of an owner message: rewind and branch target it. */ uuid?: string }
   )
 export interface CodeMergeJob {
   id: string

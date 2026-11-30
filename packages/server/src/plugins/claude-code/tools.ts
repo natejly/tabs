@@ -7,7 +7,8 @@ import { HttpError } from '../../util.js'
 import { enqueue, qaReview } from './merge.js'
 import { guardQuickFile } from '../coding/gate.js'
 import { addRepo, matchRepo, pickChoices } from './repos.js'
-import { create, evidenceOfAsync, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
+import type { CodeControl } from '@boathouse/protocol'
+import { control, create, evidenceOfAsync, fork, interrupt, repoShipsRules, REPO_RULES_WARNING, liveRec, queueNote, resume, save, steer, stop } from './runner.js'
 import { codeBus, events, sessions, type Rec } from './store.js'
 
 /** Scoped to the calling Bot, like meetings. */
@@ -27,6 +28,7 @@ const cost = (s: Rec): string => (s.costUsd === 0 && s.turns > 0 ? 'cost n/a' : 
 const oneLine = (e: CodeEvent): string => {
   switch (e.kind) {
     case 'text': return `text: ${e.text.slice(0, 120)}`
+    case 'thinking': return `thinking: ${e.text.slice(0, 120)}`
     case 'tool_use': return `tool: ${e.name} ${JSON.stringify(e.input).slice(0, 100)}`
     case 'tool_result': return `${e.isError ? 'error' : 'result'}: ${e.tail.slice(0, 100)}`
     case 'result': return `turn done · ${usd(e.costUsd)} · ${e.subtype}`
@@ -140,6 +142,36 @@ export const codeTools: ToolDef[] = [
       const s = own(c, i.id)
       await interrupt(c.ctx, s.id, opt(i.expectedTurnId))
       return `Interrupted "${s.title}".`
+    },
+  },
+  {
+    name: 'claude_code_control',
+    description: 'Change a Claude Code session mid-run. op: model, effort (low..max), permissionMode (default, plan, dontAsk), compact, clear, background, stopTask, mcpToggle, mcpReconnect, reloadPlugins, rewind, refreshCaps (lists the models, slash commands, agents and MCP servers Claude Code reports). SDK sessions use the control channel; live-terminal sessions get the typed equivalent or an error naming why it is unavailable.',
+    properties: { id: S('Session id'), op: S('Control name'), value: S('Model id, effort level, permission mode, or task id'), name: S('MCP server name'), enabled: { type: 'boolean', description: 'mcpToggle: on or off' }, messageId: S('rewind: the owner message uuid') },
+    required: ['id', 'op'],
+    write: true,
+    summary: (i) => `Control coding session ${String(i.id)}: ${String(i.op)}`,
+    async run(i, c) {
+      const s = own(c, i.id)
+      const op = str(i.op, 'op')
+      if (op === 'settings') throw new Error('Session settings are owner-only')
+      if (op === 'permissionMode' && i.value === 'acceptEdits') throw new Error('Only the owner can let a session accept edits on its own')
+      const out = await control(c.ctx, s.id, { op, ...(i.value !== undefined ? { value: op === 'thinking' ? Number(i.value) : i.value } : {}), ...(i.name !== undefined ? { name: i.name } : {}), ...(i.enabled !== undefined ? { enabled: i.enabled } : {}), ...(i.messageId !== undefined ? { messageId: i.messageId } : {}) } as CodeControl)
+      return `${op} sent to "${s.title}".${out && typeof out === 'object' && !('ok' in out) ? ` ${JSON.stringify(out).slice(0, 1500)}` : ''}`
+    },
+  },
+  {
+    name: 'claude_code_fork',
+    description: 'Branch a Claude Code session into a new session in the same folder that starts from its conversation, optionally only up to one owner message (at: its uuid from the session events).',
+    properties: { id: S('Session id'), at: S('Owner message uuid to branch from (default: the end)'), prompt: S('First message for the branch') },
+    required: ['id'],
+    write: true,
+    summary: (i) => `Branch coding session ${String(i.id)}`,
+    async run(i, c) {
+      const s = own(c, i.id)
+      mark(c, s)
+      const r = await fork(c.ctx, s.id, { at: opt(i.at), prompt: opt(i.prompt), source: 'agent', origin: 'agent' })
+      return 'needsConfirmation' in r ? `Not branched: free memory is ${r.freeMemoryPct}%.` : `Branched "${s.title}" into session ${r.id}.`
     },
   },
   {
