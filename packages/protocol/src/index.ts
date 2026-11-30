@@ -1738,7 +1738,14 @@ export const DEFAULT_LOCAL_SETTINGS: LocalSettings = { localToolPermission: 'ask
 export type LocalAction = 'run-command' | 'read-file' | 'list-directory' | 'write-file' | 'read-messages' | 'send-message' | 'read-desktop' | 'act-desktop'
 export interface LocalExecDaemonState { pid: number; startedAt: number; generation: number }
 export interface LocalExecSupervisorState { pid: number; at: number }
-export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string }
+/** One server a daemon serves, with the credential minted for it (never the device token behind it). */
+export interface DaemonServer { url: string; credential: string }
+/** Desktop -> supervised daemon at start. `servers` (the whole mesh) wins over `credential` (the single active server) when present. */
+export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string; servers?: DaemonServer[] }
+/** Desktop -> daemon later: the full list changed (a server added, removed, or a credential re-minted). */
+export interface DaemonServersIpcMessage { type: 'boathouse-daemon-servers'; servers: DaemonServer[] }
+/** Daemon -> desktop: this server rejected the credential (401); mint a fresh one and send the list again. */
+export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-credential'; url: string }
 
 // ---- Desktop preload API (section 5) ----
 export interface ServerConnection { url: string; token: string }
