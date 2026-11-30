@@ -15,7 +15,7 @@ test('coding settings: per-session budget is blank (no limit) by default, a set 
   await expect(budget).toBeVisible()
   await expect(budget).toHaveValue('')
   await expect(budget).toHaveAttribute('placeholder', 'No limit')
-  await expect(page.getByText('Blank means no limit.')).toBeVisible()
+  await expect(page.getByText('Blank means no limit.').first()).toBeVisible() // the turn cap has the same hint
 
   const save = page.getByRole('button', { name: 'Save', exact: true }).last()
   const put = () => page.waitForResponse((r) => r.url().includes('/api/claude-code/config') && r.request().method() === 'PUT')
