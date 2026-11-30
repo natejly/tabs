@@ -25,3 +25,6 @@ export function decodeFrame(channel: string, data: string): SseMessage | null {
 
 /** Reconnect delay: 1 s doubling to 15 s. */
 export const backoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
+
+/** ±20% jitter so every window and daemon doesn't hammer a restarting server in lockstep. */
+export const jitter = (ms: number, rand: () => number = Math.random): number => Math.round(ms * (0.8 + 0.4 * rand()))

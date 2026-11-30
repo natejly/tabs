@@ -13,7 +13,7 @@ import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { lifecycle } from './state'
-import { HOME_WAIT_MS, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
+import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
 const scrubUndefined = (e: NodeJS.ProcessEnv): Record<string, string> => Object.fromEntries(Object.entries(e).filter((kv): kv is [string, string] => kv[1] !== undefined))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -170,7 +170,7 @@ export async function homeAnswers(url: string, timeoutMs = 3000): Promise<boolea
 }
 
 /**
- * Picks home or local for this run. Remote configured: probe home for HOME_WAIT_MS, then ask the owner ("Work locally" or "Keep trying").
+ * Picks home or local for this run. Remote configured: probe home with exponential backoff for LAUNCH_WAIT_MS, then ask the owner ("Work locally" or "Keep trying").
  * A relaunch from the prompt passes --workspace=local. The remote setting is never touched, so the next plain launch tries home again.
  */
 async function decideWorkspace(): Promise<void> {
@@ -179,20 +179,21 @@ async function decideWorkspace(): Promise<void> {
   if (s === 'local') return void (run = 'local')
   await new Promise<void>((resolve, reject) => {
     let timer: NodeJS.Timeout | undefined
+    let attempt = 0
     const apply = (ev: LaunchEvent) => {
       const next = step(s, ev)
       if (next === s) return
       s = next
       clearTimeout(timer)
-      if (s === 'probing') timer = setTimeout(() => apply('wait-elapsed'), HOME_WAIT_MS)
+      if (s === 'probing') (attempt = 0, timer = setTimeout(() => apply('wait-elapsed'), LAUNCH_WAIT_MS)) // "Keep trying" restarts the backoff
       else if (s === 'asking') void askUnreachable(home!.url, 'launch').then((choice) => apply(choice))
       else (run = s, resolve())
     }
-    timer = setTimeout(() => apply('wait-elapsed'), HOME_WAIT_MS)
+    timer = setTimeout(() => apply('wait-elapsed'), LAUNCH_WAIT_MS)
     void (async () => {
       while (!lifecycle.isQuitting && s !== 'home' && s !== 'local') {
         if (await healthy()) apply('ok')
-        await sleep(1000) // also while asking: an OK there is ignored, so do not spin
+        await sleep(s === 'probing' ? retryDelayMs(attempt++) : 1000) // also while asking: an OK there is ignored, so do not spin
       }
       if (lifecycle.isQuitting && run === undefined) { clearTimeout(timer); reject(new Error('Quit while choosing a workspace')) }
     })()
@@ -200,7 +201,7 @@ async function decideWorkspace(): Promise<void> {
 }
 
 /** Set by index.ts: shows the native "Can't reach your home server" choice. Injected so this file keeps no dialog code. */
-let askUnreachable: (homeUrl: string, when: 'launch' | 'running') => Promise<'work-locally' | 'keep-trying'> = async () => 'keep-trying'
+let askUnreachable: (homeUrl: string, when: 'launch') => Promise<'work-locally' | 'keep-trying'> = async () => 'keep-trying'
 export function setUnreachablePrompt(fn: typeof askUnreachable): void { askUnreachable = fn }
 
 export async function mintCredential(machineId: string, label: string): Promise<string> {

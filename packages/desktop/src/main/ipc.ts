@@ -12,7 +12,7 @@ import * as tailscale from './tailscale'
 import { homeAnswers, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
 import { toViews } from './backends'
 import { LOCAL_URL } from './remote'
-import { removeBackendAndSwitch, switchBackend, tryHomeAgain } from './workspaceMain'
+import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
 import { state } from './state'
@@ -93,6 +93,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     return { url: serverUrl(), token: serverToken(), workspace: workspace() }
   })
   handle('desktop:tryHome', () => tryHomeAgain())
+  handle('desktop:retryHomeNow', () => retryHomeNow())
+  handle('desktop:workLocally', () => relaunchInto('local'))
   handle('desktop:setVisibleChat', (id) => { state.visibleChat = typeof id === 'string' ? id : null })
   handle('desktop:setViewingCode', (ids) => { state.viewingCode = Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string').slice(0, 8) : [] })
   handle('desktop:getLocalToolPermission', () => getLocalToolPermission())
