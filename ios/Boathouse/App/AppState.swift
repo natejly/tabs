@@ -341,6 +341,28 @@ final class AppState {
         showPairing = false
     }
 
+    /// What joining one node of a join link came to: nil error = paired.
+    struct JoinOutcome: Identifiable { let id = UUID(); let name: String; let error: String? }
+
+    /// Pairs with every node in a join link, one after another. Each paired node is added to the list (the same URL updates its token); the first node that paired, the one scanned from, becomes active.
+    func join(_ nodes: [JoinNode]) async -> [JoinOutcome] {
+        var outcomes: [JoinOutcome] = [], paired: [Credentials] = []
+        for n in nodes {
+            do {
+                let r = try await BoathouseAPI.pairComplete(baseURL: n.url, code: n.code, label: UIDevice.current.name)
+                paired.append(Credentials(url: n.url, token: r.deviceToken, lastRefreshed: Date(), expiresAt: r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }))
+                outcomes.append(JoinOutcome(name: n.name, error: nil))
+            } catch { outcomes.append(JoinOutcome(name: n.name, error: Visibility.errorText(error.localizedDescription))) }
+        }
+        guard let first = paired.first else { return outcomes }
+        var next = saved
+        for c in paired { next.servers.removeAll { $0.url == c.url }; next.servers.append(c) }
+        next.active = first.url
+        guard Keychain.save(next) else { return outcomes.map { $0.error == nil ? JoinOutcome(name: $0.name, error: "Could not save the pairing to the Keychain.") : $0 } }
+        activate(first, next, keepData: creds?.url == first.url) // showPairing stays up: the sheet shows the per-node results
+        return outcomes
+    }
+
     private func storeDir(_ url: URL) -> URL { baseDir.appendingPathComponent("servers/" + BackendKey.id(url), isDirectory: true) }
 
     /// Points the cache and unsent-message store at this backend's own folder.
@@ -457,10 +479,15 @@ final class AppState {
         case .pair(let u, let code):
             pendingPair = (u, code)
             showPairing = true
+        case .join(let nodes):
+            pendingJoin = nodes
+            showPairing = true
         }
     }
     /// A pairing QR/link received while unpaired; PairingView picks it up.
     var pendingPair: (URL, String)?
+    /// A join link (every node of the network) received by link; PairingView picks it up.
+    var pendingJoin: [JoinNode]?
 
     func open(agentId: String, entry: String? = nil) {
         focusEntry = entry

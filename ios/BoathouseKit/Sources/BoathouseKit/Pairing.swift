@@ -10,6 +10,14 @@ public enum PairingInput {
         return nil
     }
 
+    /// The first `boathouse://join?...` link inside arbitrary text.
+    public static func joinLink(in text: String) -> [JoinNode]? {
+        for word in text.split(whereSeparator: \.isWhitespace) where word.lowercased().hasPrefix("boathouse://join") {
+            if let u = URL(string: String(word)), let n = JoinLink.parse(u) { return n }
+        }
+        return nil
+    }
+
     /// 100.64.0.0/10 (Tailscale), exactly four dotted numbers.
     public static func isTailnetIPv4(_ host: String) -> Bool {
         let p = host.split(separator: ".", omittingEmptySubsequences: false).map { Int($0) }
