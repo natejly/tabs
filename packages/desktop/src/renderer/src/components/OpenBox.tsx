@@ -39,7 +39,7 @@ export function OpenBox() {
   const [home, setHome] = useState<{ bookmarks: OwnerSite[]; recent: OwnerSite[] }>({ bookmarks: [], recent: [] })
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
-  const [boxUp, setBoxUp] = useState(false)
+  const [boxState, setBoxState] = useState('')
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
   const listId = useId()
@@ -63,8 +63,8 @@ export function OpenBox() {
     const o = window.desktop.chromeOwner
     void Promise.all([o?.favorites?.().catch(() => []) ?? [], o?.home?.().catch(() => null) ?? null]).then(([favs, h]) => { if (!dead) setHome({ bookmarks: favs.length ? favs : (h?.favorites ?? []), recent: h?.recent ?? [] }) })
     // The Bot's computer (screen, when it has a box) and its coding terminals: read the way the Stage's Computer segment does.
-    setBoxUp(false); setTerms([])
-    if (owner && !selectedCrew && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(owner.id).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
+    setBoxState(''); setTerms([])
+    if (owner && !selectedCrew && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(owner.id).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     if (owner && !selectedCrew) terminalsApi.list(owner.id).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     api.library({ limit: 200 }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId: i.agentId ?? owner?.id ?? '', updatedAt: i.updatedAt ?? 0 }] : [] }))
@@ -89,8 +89,8 @@ export function OpenBox() {
       ...mine.map((t): BoxSession => ({ id: t.handle?.replace(/^claude-code:/, '') ?? t.id, botId: owner.id, title: t.title, status: SESSION_STATUS[t.status] ?? 'done', startedAt: t.startedAt, repo: baseName(t.cwd) })),
       ...terms.filter((t) => !ids.has(t.id)).map((t): BoxSession => ({ id: t.id, botId: owner.id, title: t.title, status: t.live ? 'running' : 'done', terminal: true, startedAt: t.startedAt })),
     ]
-    return { screens: boxUp ? [{ botId: owner.id, name: owner.name, state: 'running' }] : [], sessions }
-  }, [owner, selectedCrew, tasks, terms, boxUp])
+    return { screens: boxExists(boxState) ? [{ botId: owner.id, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
+  }, [owner, selectedCrew, tasks, terms, boxState])
   const codingOn = useDesktopPlugins().enabled.includes('coding') // coding is on: the Sessions panel exists
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const cmds = useCommands(open && text.startsWith('>'), text.slice(1).trim())
