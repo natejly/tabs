@@ -2,7 +2,6 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
-import { devOn } from '../devMode'
 import { openSettingsPage } from '../settingsNav'
 
 /**
@@ -65,8 +64,9 @@ test('⌘K "Switch backend…" opens the switcher; picking another asks first an
 })
 
 test('Settings > Backends: rename, and remove a non-active backend after confirming', async ({ page }) => {
-  await devOn(page)
-  await openSettingsPage(page, 'Server & logs')
+  // Dev mode stays off: Backends is an everyday setting on Advanced, like the chip and the palette entry above.
+  expect(await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))).toBe(false)
+  await openSettingsPage(page, 'Advanced')
   const sec = page.locator('.settings-page')
   await expect(sec.getByRole('button', { name: 'Pair a new backend' })).toBeVisible()
   const row = sec.locator('.set-row').filter({ hasText: 'sliger-ubuntu' })
