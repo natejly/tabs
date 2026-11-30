@@ -5,7 +5,8 @@ import type { CredentialResponse } from '@boathouse/protocol'
 import { writePrivateText } from './state.js'
 
 /** A server this computer joined as a computer (`pnpm daemon-join`): its address and this computer's own device token there. */
-export interface ServerEntry { url: string; deviceToken: string; label?: string }
+/** `source: 'desktop'`: handed over by the Tabs app on this computer (its stored device token); the app owns and prunes these entries. */
+export interface ServerEntry { url: string; deviceToken: string; label?: string; source?: 'desktop' }
 
 export const serversFile = (root: string): string => join(root, 'daemon-servers.json')
 /** Same server regardless of a trailing slash or host case. */
@@ -20,7 +21,7 @@ export function loadServers(root: string): ServerEntry[] {
   return raw.flatMap((e: Partial<ServerEntry>) => {
     if (typeof e?.url !== 'string' || typeof e.deviceToken !== 'string' || !e.url || !e.deviceToken || seen.has(urlKey(e.url))) return []
     seen.add(urlKey(e.url))
-    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}) }]
+    return [{ url: e.url.replace(/\/+$/, ''), deviceToken: e.deviceToken, ...(typeof e.label === 'string' && e.label ? { label: e.label } : {}), ...(e.source === 'desktop' ? { source: 'desktop' as const } : {}) }]
   })
 }
 

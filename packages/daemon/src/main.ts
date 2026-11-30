@@ -10,7 +10,7 @@ import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
 import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
 import { dataRoot, loadSettings } from './settings.js'
-import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor } from './state.js'
+import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
 
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
 const supervised = process.argv.includes('--supervised')
@@ -62,9 +62,26 @@ function standaloneSpecs(id: string): ServerSpec[] {
   return specs
 }
 
+/** A desktop-supervised daemon also serves servers listed in daemon-servers.json that the app did not send itself (entries the app handed over are in its own list already). */
+function extraSpecs(id: string, have: readonly ServerSpec[]): ServerSpec[] {
+  const seen = new Set(have.map((s) => urlKey(s.url)))
+  return loadServers(root).filter((e) => e.source !== 'desktop' && !seen.has(urlKey(e.url))).map((e) => ({ url: e.url, mint: () => mintCredential(e.url, e.deviceToken, id) }))
+}
+
+/** Exit code the desktop reads as "a standalone daemon owns this computer: do not respawn". */
+const YIELD_EXIT = 4
+
 async function main() {
-  const { specs, standalone, machineId: id } = await initialServers(readMachineId(root))
-  const me = claimDaemonState(root)
+  const { specs: first, standalone, machineId: id } = await initialServers(readMachineId(root))
+  const owner = supervised && !standalone ? standaloneOwner(root) : null
+  if (owner) { // one daemon per computer: the headless service wins, the app hands its servers to it
+    log(`yielding: a standalone daemon (pid ${owner.pid}) already serves this computer; this supervised one (pid ${process.pid}) exits and will not be respawned`)
+    process.exit(YIELD_EXIT)
+  }
+  const me = claimDaemonState(root, process.pid, Date.now(), standalone && !supervised)
+  let ipcSpecs = first
+  const withExtras = (l: readonly ServerSpec[]) => (supervised && !envCredential ? [...l, ...extraSpecs(id, l)] : [...l])
+  const specs = standalone ? first : withExtras(first)
   log(`serving ${specs.map((x) => x.url).join(', ')} as ${id} (pid ${me.pid}, generation ${me.generation}${supervised ? ', supervised' : ''})`)
 
   const audit = createAudit(root)
@@ -88,21 +105,22 @@ async function main() {
   // Desktop: the app sends the whole list again when a server is added or removed or a credential is re-minted.
   if (!standalone) onDesktopMessage((m) => {
     const d = m as DaemonServersIpcMessage
-    if (d?.type === 'boathouse-daemon-servers' && Array.isArray(d.servers)) mesh.sync(specsFrom(d.servers))
+    if (d?.type === 'boathouse-daemon-servers' && Array.isArray(d.servers)) { ipcSpecs = specsFrom(d.servers); mesh.sync(withExtras(ipcSpecs)) }
   })
-  // Headless: a server joined with `pnpm daemon-join` (file changed) or SIGHUP picks up without a restart.
-  const reload = () => { try { mesh.sync(standaloneSpecs(id)) } catch (e) { log(`reload failed: ${(e as Error).message}`) } }
-  if (standalone) {
+  // A server joined with `pnpm daemon-join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
+  const reload = () => { try { mesh.sync(standalone ? standaloneSpecs(id) : withExtras(ipcSpecs)) } catch (e) { log(`reload failed: ${(e as Error).message}`) } }
+  const watching = standalone || (supervised && !envCredential)
+  if (watching) {
     watchFile(serversFile(root), { interval: 2000 }, reload)
     process.on('SIGHUP', reload)
   }
 
-  const quit = (why: string) => {
+  const quit = (why: string, code = 0) => {
     log(`exiting: ${why}`)
-    if (standalone) unwatchFile(serversFile(root))
+    if (watching) unwatchFile(serversFile(root))
     mesh.cancelAll()
     void mesh.close()
-    setTimeout(() => process.exit(0), 300).unref()
+    setTimeout(() => process.exit(code), 300).unref()
   }
   let lastTick = Date.now()
   setInterval(() => {
@@ -112,7 +130,8 @@ async function main() {
       startedAt: me.startedAt, inflight: mesh.inflight, now, lastTick,
     })
     lastTick = now
-    if (why) quit(why)
+    if (why === 'superseded' && supervised && readDaemonState(root)?.standalone) quit('superseded by the standalone daemon (one daemon per computer); the desktop app will hand its servers over', YIELD_EXIT)
+    else if (why) quit(why)
   }, STATE_CHECK_MS).unref()
   for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => quit(sig))
   setInterval(() => {}, 1 << 30) // the transports are not awaited here; keep the process alive
