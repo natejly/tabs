@@ -15,7 +15,7 @@ test('blob round-trips; tampering or placeholder yields undefined', () => {
   assert.equal(decryptClient({ ...b, clientId: 'other.apps.googleusercontent.com' }), undefined)
   assert.equal(decryptClient({ ...b, data: Buffer.from('x').toString('base64') }), undefined)
   assert.equal(decryptClient({ v: 1, clientId: '', iv: '', tag: '', data: '' }), undefined)
-  assert.equal(builtinClient(), decryptClient(BLOB)) // committed placeholder: undefined until embedded
+  assert.deepEqual(builtinClient(), decryptClient(BLOB)) // same client whether embedded or the placeholder (undefined)
 })
 
 test('creds: settings > env > builtin; client info never carries the secret', async () => {
