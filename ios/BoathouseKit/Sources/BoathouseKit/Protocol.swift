@@ -522,9 +522,11 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var autonomy: String?
     /// Tools the Bot may use without asking (set by "Always allow" on an approval card).
     public var allowTools: [String]?
+    /// "Run work on": `cloud` (the server's computer) or `local` (where the owner uses Tabs); nil follows Settings (Auto).
+    public var runOn: String?
 
     private enum CodingKeys: String, CodingKey {
-        case allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode, autonomy
+        case runOn, allowTools, avatar, avatarBy, planMode, skipPermissions, autoMode, autonomy
         case id, name, emoji, color, instructions, model, kind, isMain, status, currentSessionId, proactivity, plugins, skills
         case lastActiveAt, archived, pauseBotMessages, hidden, markedUnread, role, roleBy, createdAt, blade, badge
     }
@@ -560,6 +562,7 @@ public struct Agent: Codable, Equatable, Hashable, Sendable, Identifiable {
         autoMode = try? c.decodeIfPresent(Bool.self, forKey: .autoMode)
         autonomy = try? c.decodeIfPresent(String.self, forKey: .autonomy)
         allowTools = try? c.decodeIfPresent([String].self, forKey: .allowTools)
+        runOn = try? c.decodeIfPresent(String.self, forKey: .runOn)
     }
 }
 
@@ -779,7 +782,7 @@ public struct AuditEvent: Codable, Equatable, Sendable, Identifiable {
 public struct PairCompleteRequest: Codable, Sendable { public var code: String; public var label: String; public var platform: String }
 /// `expiresAt` (ms since epoch, sliding 30 days) is absent from older servers.
 public struct PairCompleteResponse: Codable, Sendable { public var deviceId: String; public var deviceToken: String; public var expiresAt: Double? }
-public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double? }
+public struct DeviceMe: Codable, Sendable { public var deviceId: String; public var label: String?; public var expiresAt: Double?; /** "owner" when this token acts as the owner (paired with `pnpm pair --owner`); absent on a limited device. */ public var grant: String?; public var isOwner: Bool { grant == "owner" } }
 /// GET /api/devices row; mirrors protocol `Device`. `kind` is phone|computer|home.
 public struct Device: Codable, Sendable, Identifiable { public var id: String; public var label: String; public var platform: String; public var kind: String; public var online: Bool; public var lastSeen: Double; public var canRunAgents: Bool; public var revocable: Bool; public var expiresAt: Double?; /** "owner" acts as the owner, "device" is limited; nil on rows without one (the home computer). */ public var grant: String? }
 /// POST /api/devices/me/refresh: the rotated token (the old one dies in ~60s).
