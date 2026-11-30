@@ -46,6 +46,14 @@ test('silence past stallMin stalls; a tool in flight does not, the cap still fai
   assert.equal(kind({ activeAt: NOW - 6 * 60_000, transcript: { at: NOW - 60_000, endTurn: false } }), 'running') // transcript growth counts
   assert.equal(kind({ activeAt: NOW - 30 * 60_000, toolSince: NOW - 30 * 60_000 }), 'running')
   assert.deepEqual(judge(sig({ turnAt: NOW - 121 * 60_000, toolSince: 1 }), NOW, lim), { kind: 'failed', reason: 'Hit the 120 min turn cap' })
+  assert.deepEqual(judge(sig({ turnAt: NOW - 31 * 60_000, toolSince: 1 }), NOW, { ...lim, capMs: 30 * 60_000 }), { kind: 'failed', reason: 'Hit the 30 min turn cap' })
+})
+
+test('no turn cap when unset: a long turn keeps running, silence still stalls', () => {
+  const open = { idleMs: lim.idleMs }
+  assert.deepEqual(judge(sig({ turnAt: NOW - 24 * 60 * 60_000, activeAt: NOW - 60_000, toolSince: 1 }), NOW, open), { kind: 'running' })
+  assert.deepEqual(judge(sig({ turnAt: NOW - 24 * 60 * 60_000, activeAt: NOW - 60_000 }), NOW, open), { kind: 'running' })
+  assert.deepEqual(judge(sig({ turnAt: NOW - 24 * 60 * 60_000, activeAt: NOW - 6 * 60_000 }), NOW, open), { kind: 'stalled', reason: 'No activity for 5 min' })
 })
 
 test('transcriptTail reads the last turn entry from any project folder', () => {
