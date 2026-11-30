@@ -171,7 +171,7 @@ test('Setup checklist (Dev mode, Engines & Macs): Phone access reports and links
     BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!.webContents.send('desktop:navigate', 'settings:advanced/server')
   })
   await expect(page.locator('.set-nav').getByRole('tab', { name: 'Server & logs', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.getByText('Current server')).toBeVisible()
+  await expect(page.getByText('Errors by surface')).toBeVisible() // the server list is Backends on Advanced now
   await setDev(page, false)
 })
 
