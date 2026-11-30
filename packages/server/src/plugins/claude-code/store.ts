@@ -25,25 +25,25 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 export const briefOf = (b: string): string => b.replace(/<\s*(attachment|file)\b[\s\S]*?(?:<\s*\/\s*\1\s*>|$)/gi, '').replace(/\([^)]{1,80} attached these\.[^)]*\)/gi, '').trim().slice(0, 1000)
 export const pub = ({ cardId: _c, stderrTail: _s, control: _k, handedTo: _h, ownerInputAt: _i, taskWoke: _w, wakeOwed: _o, held: _q, ...s }: Rec & { handedTo?: unknown }, machine?: (id?: string) => { id: string; label: string }): CodeSession => ({ ...s, ...(machine ? (({ id, label }) => ({ machineId: id, machineLabel: label }))(machine(s.machineId)) : {}), ...(s.lastBrief ? { lastBrief: briefOf(s.lastBrief) } : {}), origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}), ...(s.result?.message && s.result.message.length > 2048 ? { result: { ...s.result, message: s.result.message.slice(0, 2048) } } : {}) }) // the full worker message stays server-side (Bot status, notice)
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: false }
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], idleCloseMin: 30, stallMin: 5, auth: 'cli', interactive: false }
 /** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
 export const MAX_SESSIONS = 4
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
 export const SCALAR = {
-  maxBudgetUsd: z.number().min(0).max(1000).optional(), // absent or 0 = no cap
-  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']).transform(() => 'cli' as const), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
+  maxBudgetUsd: z.number().min(0).max(1000).optional(), // absent or 0 = no cap (turnCapMin too)
+  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(0).max(1440).optional(), auth: z.enum(['apiKey', 'cli']).transform(() => 'cli' as const), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
   maxSessions: z.number().int().min(1).max(20).optional(),
 }
 type Key = keyof typeof SCALAR
 const TEXT: Key[] = ['model', 'cliPath', 'defaultAgentId']
-// maxBudgetUsd: 0 is the settings.plugins spelling of "no cap" (a plugin number field cannot be blank).
-const OPT_NUM = { maxBudgetUsd: 0, stallMin: DEFAULT_CONFIG.stallMin!, turnCapMin: DEFAULT_CONFIG.turnCapMin!, maxSessions: MAX_SESSIONS } as Partial<Record<Key, number>>
+// maxBudgetUsd, turnCapMin: 0 is the settings.plugins spelling of "no cap" (a plugin number field cannot be blank).
+const OPT_NUM = { maxBudgetUsd: 0, stallMin: DEFAULT_CONFIG.stallMin!, turnCapMin: 0, maxSessions: MAX_SESSIONS } as Partial<Record<Key, number>>
 /** Non-safety scalars only. repos, permissions (approval modes) and interactive (turns off approval gating) stay in the claude_code_config collection. Desktop keeps its bespoke ReposSettings page, so no generic form renders this. */
 export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'maxBudgetUsd', kind: 'number', label: 'Budget per session (USD)', desc: 'Blank or 0 means no limit.', min: 0, max: 1000, default: 0 },
   { key: 'idleCloseMin', kind: 'number', label: 'Close idle sessions after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.idleCloseMin },
   { key: 'stallMin', kind: 'number', label: 'Stop a silent session after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.stallMin! },
-  { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', min: 1, max: 1440, default: DEFAULT_CONFIG.turnCapMin! },
+  { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', desc: 'Blank or 0 means no limit.', min: 0, max: 1440, default: 0 },
   { key: 'maxSessions', kind: 'number', label: 'Max concurrent sessions', min: 1, max: 20, default: MAX_SESSIONS },
   { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }], default: 'cli' },
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
@@ -81,6 +81,7 @@ export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } 
   if (interactiveV !== INTERACTIVE_V) delete c.interactive // saved while Live CLI was the default (and so persisted on every save): structured is the default now, an old value is not a choice
   const out = { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), repos: (c.repos ?? []).map((r) => ({ ...r, permissionMode: r.permissionMode === 'edits' ? 'edits' as const : 'ask' as const })), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
   if (!out.maxBudgetUsd) delete out.maxBudgetUsd // 0 = no cap
+  if (!out.turnCapMin) delete out.turnCapMin
   return out
 }
 /** One-time: the per-session budget had a default of $10 that every save persisted, so a stored 10 cannot be told from an owner's choice. Drop it once (no cap is the default now); the marker keeps a later explicit 10 from being dropped at the next boot. */
@@ -95,6 +96,19 @@ export function migrateBudgetUnset(ctx: Ctx): void {
     kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
   }
   if (ctx.settings.get().plugins?.['claude-code']?.maxBudgetUsd === 10) ctx.settings.put({ plugins: { 'claude-code': { maxBudgetUsd: 0 } } }, 'owner')
+}
+/** One-time, as migrateBudgetUnset: the 120 min turn cap was a default every save persisted, so a stored 120 is dropped once (no cap is the default now). */
+export function migrateTurnCapUnset(ctx: Ctx): void {
+  const MARK = 'claude_code.turncap_unset_v1'
+  if (kvGet(ctx.db, MARK)) return
+  kvSet(ctx.db, MARK, '1')
+  const rec = configs(ctx).get('main')
+  if (rec?.turnCapMin === 120) {
+    const { turnCapMin: _t, ...rest } = rec
+    configs(ctx).put(rest)
+    kvSet(ctx.db, SYNCED, JSON.stringify(configs(ctx).get('main')))
+  }
+  if (ctx.settings.get().plugins?.['claude-code']?.turnCapMin === 120) ctx.settings.put({ plugins: { 'claude-code': { turnCapMin: 0 } } }, 'owner')
 }
 /** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
 const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {

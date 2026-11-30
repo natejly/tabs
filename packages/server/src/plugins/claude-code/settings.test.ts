@@ -124,6 +124,45 @@ test('migration: a stored $10 (the old default every save persisted) is dropped 
   } finally { b.cleanup() }
 })
 
+test('turn cap: unset by default; a set value round-trips; clearing it (or 0) means no cap', () => {
+  const { ctx, cleanup } = setup()
+  try {
+    assert.equal('turnCapMin' in DEFAULT_CONFIG, false)
+    assert.equal('turnCapMin' in config(ctx), false)
+    saveConfig(ctx, { ...OLD, turnCapMin: 45 })
+    assert.equal(config(ctx).turnCapMin, 45)
+    assert.equal(stored(ctx)!.turnCapMin, 45)
+    saveConfig(ctx, OLD)
+    assert.equal(stored(ctx)!.turnCapMin, 0) // plugins held one: 0 is its "no cap"
+    assert.equal('turnCapMin' in config(ctx), false)
+    saveConfig(ctx, { ...OLD, turnCapMin: 0 })
+    assert.equal('turnCapMin' in config(ctx), false)
+  } finally { cleanup() }
+})
+
+test('migration: a stored 120 min turn cap (the old default every save persisted) is dropped once; other values and a later explicit 120 survive', async () => {
+  const { ctx, cleanup } = setup()
+  try {
+    saveConfig(ctx, { ...OLD, turnCapMin: 120 })
+    assert.equal(config(ctx).turnCapMin, 120)
+    await plugin.migrate!(ctx)
+    assert.equal('turnCapMin' in config(ctx), false)
+    assert.equal('turnCapMin' in col(ctx).get('main')!, false)
+    assert.equal(stored(ctx)!.turnCapMin, 0)
+    assert.equal(config(ctx).idleCloseMin, 12) // nothing else touched
+    assert.equal(kvGet(ctx.db, 'claude_code.turncap_unset_v1'), '1')
+    saveConfig(ctx, { ...config(ctx), turnCapMin: 120 }) // the owner sets 120 on purpose
+    await plugin.migrate!(ctx) // next boot
+    assert.equal(config(ctx).turnCapMin, 120)
+  } finally { cleanup() }
+  const b = setup()
+  try {
+    saveConfig(b.ctx, { ...OLD, turnCapMin: 60 })
+    await plugin.migrate!(b.ctx)
+    assert.equal(config(b.ctx).turnCapMin, 60)
+  } finally { b.cleanup() }
+})
+
 test('manifest: safety keys excluded, halt and iOS bespoke, no cards', () => {
   const keys = plugin.settings!.fields.map((f) => f.key)
   assert.deepEqual(keys, ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions', 'auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'codingReportTo', 'globalSetup'])
