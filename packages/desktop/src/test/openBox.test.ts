@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
 import type { OCommand } from '../renderer/src/lib/omnibox'
-import { ago, boxModel, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
+import { ago, boxModel, computerRows, starSplit, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
 const none = { bookmarks: [], recent: [] }
@@ -122,13 +122,13 @@ test('Tab and ⇧Tab jump between groups, wrapping', () => {
 
 const lib = (n: number) => Array.from({ length: n }, (_, i) => ({ item: { type: i % 2 ? 'canvas' as const : 'file' as const, id: `f${i}`, title: `File ${i}` }, botId: 'a', updatedAt: 1_000_000 + i * 3_600_000 }))
 
-test('New tab, empty: Favorites (only with items), Library, Computer, Recent; no Bookmarks; empty groups are left out (open pages are the strip chips)', () => {
+test('New tab, empty: Favorites (only with items), Library, Computer; no Recent, no Bookmarks; empty groups are left out (open pages are the strip chips)', () => {
   const bare = tabModel('', src()).sections
   assert.deepEqual(bare.map((x) => x.title), ['Library']) // an empty Favorites is not shown; Library stays (empty, with Show library) so a Bot with no files still reaches it
   assert.equal(bare[0]!.empty, 'No files yet')
   const pages = pagesOf([{ id: 'web:w1', kind: 'web', botId: 'a', ref: 'w1', title: 'Lisbon' }], () => 'https://t.test/x')
   const t = tabModel('', src({ pages, computer, botId: 'a', files: lib(6), home: { bookmarks: Array.from({ length: 10 }, (_, i) => site(`https://f${i}.test/`, `F${i}`, 'bookmark')), recent: [site('https://news.test/', 'News')] } }), 1_000_000 + 10 * 3_600_000)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer', 'Recent'])
+  assert.deepEqual(t.sections.map((x) => x.title), ['Library', 'Computer'])
   assert.deepEqual(t.sections[0]!.rows.map((r) => r.label), ['File 5', 'File 4', 'File 3', 'File 2', 'File 1', 'File 0']) // newest 8 as preview tiles (6 here)
   assert.equal(t.sections[0]!.rows[0]!.age, '5 h')
   assert.equal(t.sections[0]!.layout, 'previews')
@@ -141,7 +141,7 @@ test('New tab, empty: Favorites (only with items), Library, Computer, Recent; no
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
 
-test('New tab, before any Chrome import: no Recent', () => {
+test('New tab, before any Chrome import', () => {
   assert.deepEqual(tabModel('', src({ files: lib(2) })).sections.map((x) => x.title), ['Library'])
 })
 
@@ -149,11 +149,11 @@ test('Favorites are what is starred in Tabs, never bookmarks: pinned Bots, canva
   const pinned = (n: number) => ({ ...lib(2)[1]!, pinned: true, updatedAt: n })
   const stars = { bots: [{ id: 'b1', name: 'Ada' }], files: [pinned(50), { ...lib(1)[0]!, updatedAt: 99 }], sessions: [{ id: 's1', botId: 'a', title: 'Fix login', status: 'done' as const, startedAt: 1, pinnedAt: 70 }] }
   const t = tabModel('', src({ stars, home: { bookmarks: [site('https://mail.test/', 'Mail', 'bookmark')], recent: [] } }))
-  const fav = t.sections[0]!
-  assert.deepEqual(fav.rows.map((r) => r.label), ['Ada', 'Fix login', 'File 1']) // Bots first, then newest pin; the unpinned file is not a favorite
-  assert.deepEqual(fav.rows[0]!.act, { do: 'bot', botId: 'b1' })
+  const fav = { rows: [...t.sections[0]!.rows, ...t.sections[1]!.rows] }
+  assert.deepEqual(fav.rows.map((r) => r.label), ['File 1', 'Fix login', 'Ada']) // doc tiles, then sessions, then Bots; the unpinned file is not a favorite
+  assert.deepEqual(fav.rows[2]!.act, { do: 'bot', botId: 'b1' })
   assert.ok(fav.rows.every((r) => r.group === 'Favorites' && r.url !== 'https://mail.test/'))
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library']) // the bookmark has no group of its own on the empty page
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Favorites', 'Library']) // the bookmark has no group of its own on the empty page
 })
 
 test('New tab, typed: Go, Library, Open pages, Computer, History, Bookmarks', () => {
@@ -174,7 +174,7 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
   const s = src({ botId: 'a', files, pages, computer: comp, stars, home: { bookmarks: [site('https://bm.test/', 'BM', 'bookmark')], recent: [site('https://news.test/', 'News')] }, sites: [site('https://h.test/a', 'hist a')] })
   const labels = (t: ReturnType<typeof tabModel>) => t.all.map((r) => r.label)
   const t = tabModel('', s)
-  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Library', 'Computer', 'Recent'])
+  assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Favorites', 'Library', 'Computer'])
   const l = labels(t)
   assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's screen"))
   assert.ok(!l.some((x) => /^b-|B job|B's screen|Bee|News|BM/.test(x)))
@@ -216,4 +216,31 @@ test("a stopped computer still lists the Bot's screen, marked Stopped, and no ge
   assert.deepEqual(rows.map((r) => [r.label, r.sub, r.live]), [["Scout's screen", 'Stopped', false]])
   assert.deepEqual(rows[0]!.act, { do: 'screen', botId: 'a' })
   for (const m of [boxModel('', src({ computer, botId: 'a' })).all, tabModel('', src({ computer, botId: 'a' })).all, boxModel('comp', src({ computer })).results]) assert.ok(!m.some((r) => r.label === 'Computer'))
+})
+
+test('Computer: active first (live screen, running sessions), then sessions newest first', () => {
+  const c: BoxComputer = { screens: [{ botId: 'a', name: 'S', state: 'stopped' }, { botId: 'b', name: 'L', state: 'running' }], sessions: [
+    { id: 'o', botId: 'a', title: 'old', status: 'done', startedAt: 1 }, { id: 'r', botId: 'a', title: 'run', status: 'running', startedAt: 2 }, { id: 'n', botId: 'a', title: 'new', status: 'stopped', startedAt: 9 }] }
+  assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's screen", 'run', 'new', 'old', "S's screen"])
+})
+
+test('Computer header carries Start coding session only when coding is on', () => {
+  const sec = (coding: boolean) => tabModel('', src({ coding, computer })).sections.find((x) => x.id === 'computer')
+  assert.equal(sec(true)!.more!.label, 'Start coding session')
+  assert.deepEqual(sec(true)!.more!.act, { do: 'compose' })
+  assert.equal(sec(false)!.more, undefined)
+})
+
+test('Favorites split: docs to preview tiles, sessions then Bots to rows, running sessions first', () => {
+  const f = (id: string, pinned: boolean, updatedAt: number) => ({ item: { type: 'canvas' as const, id, title: id }, botId: 'a', updatedAt, pinned })
+  const ss = (id: string, status: 'running' | 'done', pinnedAt: number) => ({ id, botId: 'a', title: id, status, startedAt: 1, pinnedAt })
+  const stars = { bots: [{ id: 'b1', name: 'Ada' }], files: [f('d1', true, 1), f('d2', true, 2), f('x', false, 3)], sessions: [ss('s1', 'done', 50), ss('s2', 'done', 60), ss('s3', 'running', 10)] }
+  const x = starSplit(stars, 100)
+  assert.deepEqual(x.docs.map((r) => r.label), ['d2', 'd1'])
+  assert.deepEqual(x.rows.map((r) => r.label), ['s3', 's2', 's1', 'Ada'])
+  const t = tabModel('', src({ stars }), 100)
+  assert.deepEqual(t.sections.slice(0, 2).map((s) => [s.layout, s.noHead ?? false]), [['previews', false], ['list', true]])
+  const none = tabModel('', src({ stars: { ...stars, files: [] } }), 100)
+  assert.deepEqual(none.sections[0]!.noHead, false) // no doc favorites: no empty tile area, the rows keep the heading
+  assert.equal(none.sections[0]!.layout, 'list')
 })

@@ -30,7 +30,7 @@ public enum DeepLink: Equatable, Sendable {
         case "inbox":
             return .mainChat
         case "pair":
-            guard let raw = q["url"], let u = URL(string: raw), u.scheme == "https" || u.scheme == "http", let code = q["code"], !code.isEmpty else { return nil }
+            guard let raw = q["url"], let u = URL(string: raw), PairingInput.isAllowed(u), let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)
         case "join":
             return JoinLink.parse(url).map { .join(nodes: $0) }
