@@ -267,7 +267,7 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
   )
 }
 
-/** Backends: every server this computer is paired to. Switching relaunches onto the chosen one; tokens stay in main and never reach this page. */
+/** Serving: every server this computer is paired to. Switching relaunches onto the chosen one; tokens stay in main and never reach this page. */
 export function BackendsSection({ setting }: { setting?: string }) {
   const { list, status, refresh, reload } = useBackends()
   const [msg, setMsg] = useState<string | null>(null)
@@ -285,10 +285,10 @@ export function BackendsSection({ setting }: { setting?: string }) {
   }
   return (
     <>
-      <p className="hint">A backend is the Tabs server that holds your chats and runs your Bots. Switching restarts the app.</p>
+      <p className="hint">Serving: which Tabs server holds your chats and runs your Bots. Switching restarts the app.</p>
       <div className="row gap-3">
         {window.desktop.mintJoinBundle && <Button onClick={() => setAddPhone(true)} variant="primary" icon="plus">Add a phone</Button>}
-        <Button onClick={() => setPairing(true)} icon="plus">Pair a new backend</Button>
+        <Button onClick={() => setPairing(true)} icon="plus">Pair a new server</Button>
         <Button onClick={refresh} variant="ghost">Re-check</Button>
       </div>
       {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
@@ -306,10 +306,10 @@ export function BackendsSection({ setting }: { setting?: string }) {
         )
       })}
       {msg && <div className="error-text" role="alert">{msg}</div>}
-      {pairing && <Dialog title="Pair a new backend" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome />{window.desktop.joinNodes && <JoinWithLink onDone={reload} />}</Dialog>}
+      {pairing && <Dialog title="Pair a new server" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome />{window.desktop.joinNodes && <JoinWithLink onDone={reload} />}</Dialog>}
       {addPhone && <AddPhoneDialog onClose={() => setAddPhone(false)} />}
       {renaming && (
-        <Dialog title="Rename backend" size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>Save</Button></>}>
+        <Dialog title="Rename server" size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>Save</Button></>}>
           <Field label="Name">{(id) => <input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void saveName() }} />}</Field>
         </Dialog>
       )}

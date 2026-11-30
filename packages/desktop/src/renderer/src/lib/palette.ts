@@ -24,7 +24,7 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
 }
 
 const LABELS: Record<SettingsPage, string> = {
-  general: 'General', backends: 'Backends', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
+  general: 'General', backends: 'Serving', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Plugins', 'advanced/server': 'Server & logs',
 }
 
@@ -33,5 +33,5 @@ export function settingsEntries(dev: boolean): { id: SettingsPage; label: string
   return SETTINGS_PAGES.filter((p) => dev || !ADVANCED_PAGES.includes(p)).map((id) => ({ id, label: `${LABELS[id]} settings` }))
 }
 
-/** ⌘K > "Switch backend…": opens the title bar's backend switcher (components/BackendChip.tsx). */
-export const SWITCH_BACKEND = { id: 'switch-backend', label: 'Switch backend…', run: 'switch-backend', keywords: 'server home remote local pair machine computer linux' } as const
+/** ⌘K > "Serving settings…": opens Settings > Serving. */
+export const SWITCH_BACKEND = { id: 'switch-backend', label: 'Serving settings…', run: 'settings:backends', keywords: 'server home remote local pair machine computer linux' } as const
