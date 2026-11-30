@@ -1,11 +1,13 @@
 import { hostname } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
-import type { PairGrant } from '@boathouse/protocol'
+import type { JoinResult, PairGrant } from '@boathouse/protocol'
 import { machineId } from './daemon'
-import { addBackend } from './local-settings'
-import { nameForUrl } from './backends'
+import { addBackend, getBackendState } from './local-settings'
+import { mintJoinBundle, parseJoin } from './join'
+import { readLocalToken } from './server'
+import { instanceNameOf, nameForUrl } from './backends'
 import { switchBackend } from './workspaceMain'
-import { isPairableUrl, normalizeServerUrl } from './remote'
+import { isPairableUrl, LOCAL_URL, normalizeServerUrl } from './remote'
 
 /** Native yes/no before this computer is paired with another server; the renderer cannot answer it. What the code grants is not known until it is redeemed, so the result says it afterwards. */
 export async function confirmServerSwitch(url: string): Promise<boolean> {
@@ -43,4 +45,29 @@ export async function pairWithHome(s: { url: string; code: string }): Promise<{ 
   } catch (e) {
     return { ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }
   }
+}
+
+/** "Add a phone" QR content: a code for every node this computer can reach. Tokens stay here. */
+export const mintJoin = () => mintJoinBundle({ backends: getBackendState().backends, localUrl: LOCAL_URL, localToken: readLocalToken, fetch })
+
+/** Redeems a join link: pairs this computer with every node in it (one confirmation for all), adding each to the list (the same URL updates its token). The active backend does not change. */
+export async function joinNodes(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }> {
+  const nodes = parseJoin(String(link))
+  if (!nodes) return { ok: false, error: 'That is not a valid join link' }
+  const opts = { type: 'question' as const, message: `Join ${nodes.length} server${nodes.length === 1 ? '' : 's'}?`, detail: `${nodes.map((n) => `${n.name} (${n.url})`).join('\n')}\n\nThis computer will be able to use these servers. Only continue if you made this link yourself.`, buttons: ['Join', 'Cancel'], defaultId: 1, cancelId: 1 }
+  const win = BrowserWindow.getFocusedWindow()
+  if ((await (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))).response !== 0) return { ok: false, error: 'Cancelled' }
+  const results: JoinResult[] = []
+  for (const n of nodes) { // one at a time: each node has one live code and a rate limit
+    const r = { name: n.name, url: n.url }
+    try {
+      const res = await fetch(`${n.url}/pair/complete`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: n.code, label: hostname(), platform: process.platform, machineId: machineId() }), signal: AbortSignal.timeout(15_000) })
+      const j = (await res.json().catch(() => null)) as { deviceToken?: string; error?: string; grant?: PairGrant; secrets?: boolean } | null
+      if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: j?.error ?? `Pairing failed (${res.status})` }); continue }
+      const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
+      addBackend({ url: n.url, token: j.deviceToken, name: instanceNameOf(health) ?? n.name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true })
+      results.push({ ...r, ok: true })
+    } catch (e) { results.push({ ...r, ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }) }
+  }
+  return { ok: results.some((x) => x.ok), results }
 }
