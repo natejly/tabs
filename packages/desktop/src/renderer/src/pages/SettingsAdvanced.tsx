@@ -15,6 +15,7 @@ import type { BackendView } from '@boathouse/protocol'
 import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { PairWithHome } from '../plugins/devices/SettingsDevices'
 import { AddPhoneDialog, JoinWithLink } from '../plugins/devices/JoinNodes'
+import { ServeComputers } from '../plugins/devices/ServeComputers'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -291,6 +292,7 @@ export function BackendsSection({ setting }: { setting?: string }) {
         <Button onClick={() => setPairing(true)} icon="plus">Pair a new server</Button>
         <Button onClick={refresh} variant="ghost">Re-check</Button>
       </div>
+      {window.desktop.localServing && <ServeComputers />}
       {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
       {list.map((b) => {
         const st = statusOf(status, b.id)
