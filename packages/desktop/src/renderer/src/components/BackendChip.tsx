@@ -1,6 +1,6 @@
 import type { BackendView } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
-import { notifyError } from '../context'
+import { notifyError, useApp } from '../context'
 import { on } from '../lib/bus'
 import { runningOf, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
 import { Button, Dialog, Menu, type MenuEntry } from '../ui'
@@ -13,6 +13,7 @@ export function BackendChip() {
   const { list, status, refresh, reload } = useBackends()
   const [open, setOpen] = useState(false)
   const [pairing, setPairing] = useState(false)
+  const { navigate } = useApp()
   const anchor = useRef<HTMLButtonElement>(null)
   useEffect(() => on('switch-backend', () => { reload(); refresh(); setOpen(true) }), [reload, refresh])
   const cur = runningOf(list)
@@ -28,6 +29,7 @@ export function BackendChip() {
     })),
     'sep',
     { label: 'Pair a new backend…', icon: 'plus', onSelect: () => setPairing(true) },
+    { label: 'Backend settings…', icon: 'settings', onSelect: () => navigate('settings:backends') },
   ]
   const st = statusOf(status, cur.id)
   return (
