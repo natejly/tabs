@@ -107,3 +107,13 @@ test('iOS marks match the Swift Settings views', () => {
   const ios = SETTINGS_REGISTRY.filter((x) => x.platforms.includes('ios')).map((x) => x.id).sort()
   assert.deepEqual(ios, ['apps.list', 'autonomy.level', 'autonomy.standing', 'autonomy.trusted-domains', 'general.notifications'])
 })
+
+test('where-it-runs and permission rows are everyday and live on a page everyone sees', () => {
+  const shown = SETTINGS_PAGES.filter((p) => !ADVANCED_PAGES.includes(p))
+  const ids = ['health.local-exec', 'autonomy.override', 'autonomy.allow-rules', 'autonomy.block-rules', 'autonomy.mode.host_shell', 'models.local-backend', 'apps.engines', 'health.checklist', 'computer.runtime', 'computer.boxes', 'computer.unused-storage']
+  for (const id of ids) {
+    const e = settingsEntry(id)!
+    assert.equal(e.tier, 'everyday', id)
+    assert.ok(shown.includes(e.section as never) || e.section.startsWith('bot/'), `${id} sits on ${e.section}`)
+  }
+})
