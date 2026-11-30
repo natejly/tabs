@@ -69,7 +69,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the state-changing tools are write tools', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_interrupt', true], ['claude_code_note', true], ['claude_code_wait', false], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['claude_code_start', true], ['claude_code_status', false], ['claude_code_steer', true], ['claude_code_interrupt', true], ['claude_code_control', true], ['claude_code_fork', true], ['claude_code_note', true], ['claude_code_wait', false], ['claude_code_resume', true], ['claude_code_logs', false], ['claude_code_stop', false], ['claude_code_merge', true]])
 })
 
 t('claude_code_start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
@@ -223,9 +223,14 @@ t('E21: a fourth concurrent start is refused naming the cap; maxSessions in the 
   assert.match(await x.call(x.agentId, 'claude_code_start', { repo: 'r1', prompt: 'x', branch: 'cap-4' }), /Started session/)
 })
 
-t('there is no HTTP route to start a session', hold, async (x) => {
-  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 404)
+t('the owner starts a session over HTTP (A01); a bad token cannot', hold, async (x) => {
+  assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', worktree: 'none' }, 'bad')).status, 401)
   assert.equal(x.fakes.length, 0)
+  const r = await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x', worktree: 'none' })
+  assert.equal(r.status, 200)
+  const s = await r.json() as { origin: string; agentId: string }
+  assert.equal(s.origin, 'user')
+  assert.equal(x.fakes.length, 1)
 })
 
 t('claude_code_resume resumes an own stopped session, refuses when memory is low', hold, async (x) => {

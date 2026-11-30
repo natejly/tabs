@@ -413,7 +413,8 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   const id = await x.start({ model: 'claude-opus-4-1' })
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.equal(o.permissionMode, 'default')
-  assert.equal(o.includePartialMessages, false)
+  assert.equal(o.includePartialMessages, true) // token streaming (S01)
+  assert.equal(o.enableFileCheckpointing, true) // rewindFiles (A10)
   assert.equal(o.maxBudgetUsd, 10)
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
@@ -760,7 +761,7 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   // E17: deny rules ride in the --settings file; a denied tool cannot be re-allowed by repo settings
   const deny = (cfg as unknown as { permissions: { deny: string[] } }).permissions.deny
   for (const need of ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']) assert.ok(deny.includes(need), need)
-  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure'])
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Notification', 'Stop', 'StopFailure', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   await waitFor(() => x.get(id).step === 'Thinking')

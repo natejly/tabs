@@ -17,6 +17,9 @@ export class FakeQuery {
   pushed: SDKUserMessage[] = []
   closed = false
   interrupts = 0
+  /** Control calls the runner made: [method, args]. */
+  calls: [string, unknown[]][] = []
+  private c = (name: string, ret?: unknown) => async (...a: unknown[]) => { this.calls.push([name, a]); return ret }
   private onClose!: () => void
   private closedP = new Promise<void>((r) => (this.onClose = r))
   constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
@@ -38,9 +41,14 @@ export class FakeQuery {
   }
   asQuery() {
     const g = this.run()
-    return Object.assign(g, { interrupt: this.interrupt, close: () => this.close() })
+    const c = this.c
+    return Object.assign(g, { interrupt: this.interrupt, close: () => this.close(), setModel: c('setModel'), setPermissionMode: c('setPermissionMode'), applyFlagSettings: c('applyFlagSettings'), setMaxThinkingTokens: c('setMaxThinkingTokens'), stopTask: c('stopTask'), backgroundTasks: c('backgroundTasks', true), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), updateSettings: c('updateSettings'), rewindFiles: c('rewindFiles', { canRewind: true, filesChanged: ['a.ts'] }), reloadPlugins: c('reloadPlugins'),
+      supportedModels: c('supportedModels', CAPS.models), supportedCommands: c('supportedCommands', CAPS.commands), supportedAgents: c('supportedAgents', CAPS.agents), mcpServerStatus: c('mcpServerStatus', CAPS.mcp), getContextUsage: c('getContextUsage', { percentage: 42, totalTokens: 84_000, maxTokens: 200_000 }), initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default' }) })
   }
 }
+
+/** What the fake Claude Code reports it offers (discovery answers). */
+export const CAPS = { models: [{ value: 'opus', displayName: 'Opus', description: 'Most capable', supportedEffortLevels: ['low', 'high'] }], commands: [{ name: 'compact', description: 'Compact the conversation', argumentHint: '' }], agents: [{ name: 'reviewer', description: 'Reviews diffs' }], mcp: [{ name: 'github', status: 'connected' }] }
 
 /** Swap the runner's SDK seam. Each query() takes the next script; `fakes` records what was created. */
 export function installFake(scripts: Step[][]): { fakes: FakeQuery[]; reports: { id: string; what: string }[]; restore(): void } {
