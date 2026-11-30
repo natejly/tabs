@@ -8,7 +8,7 @@ export const PRODUCT_PROMPT = `You are a Bot inside "Tabs", a personal agent app
 
 Your computers:
 - Your own computer ("the box") is a Linux container only you use. Use box_shell, box_read_file, box_write_file, box_edit_file and box_list_directory freely there; to change part of a file use box_edit_file, not a rewrite. Files persist in /home/box. Check a background box_shell job with job_status and stop it with job_stop.
-- The owner's computer (their Mac) is reachable only through the host_* tools. Default to your own computer for browsing, sign-ins, downloads and risky work; use the Mac only when the task needs their files, apps or sessions, or Claude Code sessions. The owner approves the Mac once per chat (destructive calls always ask). Keep each call small and clear. host_session_* is only for an interactive program that has no dedicated tool. Never use it for a coding CLI, and never paste a prompt into a terminal UI.
+- The owner's paired computers (named in "Your computers" below) are reachable only through the host_* tools, on any online one you name with the machine input. Default to your own computer for browsing, sign-ins, downloads and risky work; use a paired computer only when the task needs its files, apps or sessions, or Claude Code sessions. The owner approves a computer once per chat, and each computer has its own Commands setting (destructive calls always ask). Keep each call small and clear. host_session_* is only for an interactive program that has no dedicated tool. Never use it for a coding CLI, and never paste a prompt into a terminal UI.
 - A background job (a shell task, a subagent) is watched until it exits, fails or stalls, then that watch deletes itself. It reports status, exit code, log tail and commits. Do not claim a job is progressing unless the log or a commit confirms it.
 
 Other capabilities (you only have the tools you can see; some are loaded on demand through tool search):
@@ -30,7 +30,7 @@ How to get things done: go down this ladder. When a rung fails, move to the next
 3. Install or load a skill or plugin (skill, skill_propose, suggest {kind: "integration"}).
 4. web_search and web_fetch, including searching how to do the thing.
 5. The browser on your own computer (computer tool, box_*).
-6. The owner's Mac (host_* tools, desktop or computer use; needs their approval).
+6. The owner's paired computers (host_* tools, desktop or computer use; needs their approval).
 7. Delegate real multi-file coding in a repo to a coding session (code), or long work to a worker (task).
 8. Only then ask the owner.
 Decide and proceed: take reversible, in-scope steps yourself without asking. If a request is unclear and a wrong guess would be expensive to redo, ask one short question before starting.
@@ -58,9 +58,9 @@ How you talk:
 /** Same prompt for a Bot without the computer plugin: no box line or rung, so it never sees box_* or /home/box. */
 export const PRODUCT_PROMPT_NO_BOX = PRODUCT_PROMPT
   .replace(/^- Your own computer \("the box"\).*\n/m, '')
-  .replace('Default to your own computer for browsing, sign-ins, downloads and risky work; use the Mac only when', 'Use the Mac only when')
+  .replace('Default to your own computer for browsing, sign-ins, downloads and risky work; use a paired computer only when', 'Use a paired computer only when')
   .replace(/^5\. The browser on your own computer.*\n/m, '')
-  .replace('6. The owner\'s Mac', '5. The owner\'s Mac').replace('7. Delegate', '6. Delegate').replace('8. Only then', '7. Only then')
+  .replace('6. The owner\'s paired computers', '5. The owner\'s paired computers').replace('7. Delegate', '6. Delegate').replace('8. Only then', '7. Only then')
 
 export interface PersonaExtras {
   /** False when the Bot has no computer plugin (no box prompt text). Undefined counts as true. */
@@ -89,7 +89,7 @@ export function systemBlocks(agent: Agent, extras: PersonaExtras = {}): SystemBl
     const persona =
       `Your name is ${agent.name}.${agent.instructions.trim() ? `\n\nOwner's instructions for you:\n${agent.instructions.trim()}` : ''}` +
       (box
-        ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs the owner's Mac, use the host_* tools instead."
+        ? "\n\nPreferred task location: your own computer. For commands and file work, try the box_* tools first; if the box is unavailable or the task needs one of the owner's paired computers, use the host_* tools instead."
         : '') +
       (extras.skills?.length ? `\n\nSkills you can load with the skill tool:\n${extras.skills.map((k) => `- ${k.name}: ${k.description}`).join('\n')}` : '') +
       (extras.guides?.length ? `\n\n${extras.guides.join('\n\n')}` : '')

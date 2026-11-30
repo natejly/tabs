@@ -207,14 +207,16 @@ function routes(app: Hono, ctx: Ctx): void {
   app.get('/api/devices', (c) => {
     if (notPhone(c.get('principal' as never) as Principal | undefined)) return c.json(PHONE_ONLY, 403)
     const machines = new Map(ctx.bridge.listMachines().map((m) => [m.machineId, m]))
+    const local = ctx.bridge.lastApp(), cloud = ctx.bridge.cloudMachine(local) // roles for the list: no one Bot's turn here, so "local" is where Tabs was seen open last
+    const roles = (id: string) => ({ ...(id === cloud?.machineId ? { cloud: true as const } : {}), ...(id === local?.machineId ? { local: true as const } : {}) })
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m) } : {}) }) }
+      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m), ...roles(d.id) } : {}) }) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
       if (paired.has(m.machineId)) continue
-      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m), commands: commandsView(ctx, m) })
+      out.push({ id: m.machineId, label: m.label, platform: m.platform, kind: m.home ? 'home' : 'computer', online: !!m.online, lastSeen: m.lastSeen, canRunAgents: true, revocable: !m.home, secrets: ctx.bridge.canReceiveSecrets(m), commands: commandsView(ctx, m), ...roles(m.machineId) })
     }
     return c.json(out)
   })

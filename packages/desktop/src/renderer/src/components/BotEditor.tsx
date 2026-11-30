@@ -5,7 +5,7 @@ import { useEffect, useState, type CSSProperties, type FormEvent, type ReactNode
 
 import { api, errText, type BotIdSuggestion } from '../api'
 import { confirmText, defaultLabel, labelOf, optionDisabled, optionLabel, visibleSlots } from '../lib/capabilities'
-import { agentBoxLabel } from '../plugins/devices/devices'
+import { instanceLabel, runOnLabelOf, runOnOf, runOnPatch, type RunOnValue } from '../plugins/devices/devices'
 import { roleFields } from '../lib/botIdForm'
 import { contrastOn } from '../lib/botColor'
 import { botDeleteCopy } from '../lib/undoDelete'
@@ -76,23 +76,25 @@ function BotEngines({ agentId, current, onSaved }: { agentId: string; current: R
 }
 
 /** Dev mode: which device this Bot's tools run on; empty = the Settings default. */
-function BotAgentBox({ agentId, current, onSaved }: { agentId: string; current: string | null | undefined; onSaved(): Promise<void> | void }) {
+function BotRunOn({ agentId, current, runOn, onSaved }: { agentId: string; current: string | null | undefined; runOn: string | null | undefined; onSaved(): Promise<void> | void }) {
   const { settings } = useApp()
   const [devices, setDevices] = useState<Device[]>([])
-  const [mine, setMine] = useState(current ?? '')
+  const [mine, setMine] = useState<RunOnValue>(runOnOf({ agentBox: current, runOn }))
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { api.devices().then(setDevices).catch((e) => setErr(errText(e))) }, [])
-  const set = async (v: string) => {
+  const set = async (v: RunOnValue) => {
     setErr(null)
-    try { await api.updateAgent(agentId, { agentBox: v || null }); setMine(v); await onSaved() } catch (e) { setErr(errText(e)) }
+    try { await api.updateAgent(agentId, runOnPatch(v)); setMine(v); await onSaved() } catch (e) { setErr(errText(e)) }
   }
   return (
-    <Field label="Agent box" error={err}>{(id) => (
-      <select id={id} value={mine} onChange={(e) => set(e.target.value)}>
-        <option value="">Default ({agentBoxLabel(settings, devices)})</option>
-        {devices.filter((d) => d.canRunAgents).map((d) => <option key={d.id} value={d.id}>{d.label}</option>)}
+    <Field label="Run work on" error={err}>{(id) => (<>
+      <select id={id} value={mine} onChange={(e) => void set(e.target.value as RunOnValue)}>
+        <option value="default">Same as Settings ({runOnLabelOf(runOnOf(settings, 'auto'), devices)})</option>
+        <option value="cloud">Cloud</option><option value="local">Local</option>
+        {devices.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => <option key={d.id} value={`machine:${d.id}`}>{d.label}</option>)}
       </select>
-    )}</Field>
+      <span className="hint desc">Where this Bot runs commands and files when it does not pick a computer. Cloud is the computer the server runs on; Local is where you are using Tabs. Auto (in Settings) uses Cloud, and Local only when a task needs it.</span>
+    </>)}</Field>
   )
 }
 
@@ -169,7 +171,7 @@ function EditorShell({ inline, title, onClose, footer, children }: { inline: boo
 }
 
 export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; more?: boolean } } = {}) {
-  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings } = useApp()
+  const { editor, setEditor, agents, devMode, refreshAgents, select, removeAgent, settings, routines, tasks, patchSettings, instance } = useApp()
   const ed = embed ?? editor
   const existing = ed?.agent
   const initialPro: Proactivity = existing?.proactivity ?? DEFAULT_PROACTIVITY
@@ -178,7 +180,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
   const [instructions, setInstructions] = useState(existing?.instructions ?? '')
   const [model, setModel] = useState(existing?.model ?? '')
   const [ambition, setAmbition] = useState<AmbitionLevel>(existing?.ambition ?? 'high')
-  const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? 'mac')
+  const [codeRunsOn, setCodeRunsOn] = useState<CodeRunsOn>(existing?.codeRunsOn ?? instance?.codeRunsOn ?? 'mac')
   const [codingEngine, setCodingEngine] = useState<CodeEngineId | ''>(existing?.codingEngine ?? '')
   const [hbOn, setHbOn] = useState(initialPro.heartbeat.enabled)
   const [hbGate, setHbGate] = useState(!!initialPro.heartbeat.decisionsGate)
@@ -263,9 +265,9 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
         ...roleFields({ value: role, owner: roleOwner, regen, creating: !existing }),
       }
       let saved
-      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
+      if (existing) saved = await api.updateAgent(existing.id, { ...input, ...(proChanged ? { proactivity: pro } : {}), ...(ambition !== (existing.ambition ?? 'high') ? { ambition } : {}), ...(codeRunsOn !== (existing.codeRunsOn ?? instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine !== (existing.codingEngine ?? '') ? { codingEngine } : {}), ...(devMode && ctxChanged ? { context: ctxOverride } : {}) })
       else {
-        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== 'mac' ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
+        saved = await api.createAgent({ ...input, ...(ambition !== 'high' ? { ambition } : {}), ...(codeRunsOn !== (instance?.codeRunsOn ?? 'mac') ? { codeRunsOn } : {}), ...(codingEngine ? { codingEngine } : {}) })
         const plugins = applyToolChoices(saved.plugins ?? [], shownTools)
         if (JSON.stringify(plugins) !== JSON.stringify(saved.plugins ?? [])) saved = await api.updateAgent(saved.id, { plugins })
         if (proChanged) {
@@ -491,9 +493,9 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
                 <Field setting="models.per-bot" label="Model">{(id) => <ModelField id={id} value={model} none="Use default" onChange={setModel} />}</Field>
                 <Field setting="models.per-bot-coding-engine" label="Coding engine">{(id) => <><select id={id} value={codingEngine} onChange={(e) => setCodingEngine(e.target.value as CodeEngineId | '')}><option value="">Use default</option>{CODE_ENGINES.map((e) => <option key={e} value={e}>{CODE_ENGINE_LABELS[e]}</option>)}</select><span className="hint desc">Which CLI runs this Bot's coding sessions. The default is in {SETTINGS_PATHS.codingAgents}.</span></>}</Field>
                 <Field label="Ambition">{(id) => <><select id={id} value={ambition} onChange={(e) => setAmbition(e.target.value as AmbitionLevel)}>{AMBITION_LEVELS.map((l) => <option key={l} value={l}>{l[0]!.toUpperCase() + l.slice(1)}</option>)}</select><span className="hint desc">How far the Bot pushes past the literal ask: plans real tasks, aims higher and checks its work.</span></>}</Field>
-                <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">This Mac</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. This Mac works for every Bot, in a sandbox with no network, files or secrets. Bot's computer needs Bot computers turned on for this Bot.</span></>}</Field>
+                <Field label="Code mode runs on">{(id) => <><select id={id} value={codeRunsOn} onChange={(e) => setCodeRunsOn(e.target.value as CodeRunsOn)}><option value="mac">Server sandbox ({instanceLabel(instance)})</option><option value="box">Bot's computer</option></select><span className="hint desc">Where the Bot's scripts run. The server sandbox works for every Bot, with no network, files or secrets, when {instanceLabel(instance)} supports it. Bot's computer needs Bot computers turned on for this Bot. If the first is not available the other is used.</span></>}</Field>
                 {existing && <BotPermissions agent={agents.find((a) => a.id === existing.id) ?? existing} devMode={devMode} onSaved={refreshAgents} />} {/* live row: the editor's own copy is from when it opened, so a Remove would not show */}
-                {devMode && existing && <BotAgentBox agentId={existing.id} current={existing.agentBox} onSaved={refreshAgents} />}
+                {existing && <BotRunOn agentId={existing.id} current={existing.agentBox} runOn={existing.runOn} onSaved={refreshAgents} />}
                 {devMode && existing && <BotEngines agentId={existing.id} current={existing.capabilities ?? {}} onSaved={refreshAgents} />}
               </div>
             </details>

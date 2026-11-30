@@ -4,6 +4,7 @@ import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
 import type { Agent, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
 import { resolveCommands, type Resolved } from './bridgePermission.js'
+import { cloudOf, resolvePlacement, type PlaceOut, type RunMode } from './bridgePlacement.js'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
 import type { Hub } from './events.js'
 import { uid } from './util.js'
@@ -216,13 +217,52 @@ export class Bridge {
     const up = this.machines.list().filter((m) => this.isConnected(m) && ok(m)).sort((a, b) => b.lastSeen - a.lastSeen)
     return up.find((m) => m.machineId === preferred) ?? up.find((m) => m.home) ?? up[0]
   }
-  /** Where an agent's host tools run: its box (else the global one, else home). An offline box falls back to home/most recent and says which one it skipped. */
-  resolveBox(agent: Agent, settings: { agentBox: string | null }): { machine: Machine; fallbackFrom?: Machine } | undefined {
-    const wanted = agent.agentBox ?? settings.agentBox
-    const machine = this.connectedMachine(wanted ?? undefined)
-    if (!machine) return undefined
-    if (!wanted || machine.machineId === wanted) return { machine }
-    return { machine, fallbackFrom: this.machines.get(wanted) ?? ({ machineId: wanted, label: 'an unpaired computer' } as Machine) } // a forgotten box is still announced
+  // ---- where the owner is (the "local" computer) ----
+  private clients = new Map<string, string>() // agentId -> machine id of the client that last sent the owner's message
+  /** An owner message arrived from the client on `machineId` (undefined = a client with no computer of its own, such as a phone). */
+  noteClient(agentId: string, machineId: string | undefined): void {
+    if (machineId) this.clients.set(agentId, machineId)
+    else this.clients.delete(agentId)
+  }
+  /** The connected computer with a Tabs app open that was seen last. */
+  lastApp(): Machine | undefined {
+    return this.listMachines().filter((m) => m.online && m.capabilities?.app === true).sort((a, b) => b.lastSeen - a.lastSeen)[0]
+  }
+  /**
+   * The owner's local computer for a turn: the computer their client runs on, else the one with a Tabs app open that was seen last.
+   * Unattended runs (a routine, a heartbeat, a worker) have none: nobody is using Tabs for them.
+   */
+  localMachine(agentId: string, interactive: boolean): Machine | undefined {
+    if (!interactive) return undefined
+    const own = this.clients.get(agentId)
+    const m = own ? this.listMachines().find((x) => x.machineId === own && x.online) : undefined
+    return m ?? this.lastApp()
+  }
+  /** The cloud computer: the server's own when it is connected, else another that is not the local one. */
+  cloudMachine(local?: Machine): Machine | undefined {
+    return cloudOf(this.listMachines(), local)
+  }
+  /** Is this computer one that may be named by `ref` (its owner-given name, host name or id)? Only paired, connected computers count. Throws a plain error that lists what is there. */
+  named(ref: string): Machine {
+    const want = ref.trim().toLowerCase()
+    const all = this.listMachines().filter((m) => m.platform !== 'ios' && this.known(m.machineId))
+    const m = all.find((x) => x.machineId === ref) ?? all.find((x) => x.label.toLowerCase() === want || x.hostLabel?.toLowerCase() === want)
+    const list = (xs: Machine[]) => (xs.length ? xs.map((x) => `"${x.label}"`).join(', ') : 'none')
+    if (!m) throw new Error(`No paired computer is called "${ref}". Connected computers: ${list(all.filter((x) => x.online))}.`)
+    if (!m.online) throw new Error(`"${m.label}" is offline. Connected computers: ${list(all.filter((x) => x.online))}.`)
+    return m
+  }
+  /**
+   * Where an agent's host tools run. See `resolvePlacement`: the model's own pick, a local-only need, the owner's pinned machine (`agentBox`), their Cloud/Local choice, else Auto = cloud.
+   * An offline wish falls back and says which one it skipped. `interactive` is whether the owner started this turn.
+   */
+  resolveBox(agent: Agent, settings: { agentBox: string | null; runOn?: RunMode }, o: { interactive?: boolean; explicit?: string; needsLocal?: string; secrets?: boolean } = {}): (PlaceOut & { machine: Machine }) | undefined {
+    const machines = this.listMachines()
+    const local = this.localMachine(agent.id, o.interactive ?? true)
+    return resolvePlacement({
+      machines, explicit: o.explicit, pinned: agent.agentBox ?? settings.agentBox, mode: agent.runOn ?? settings.runOn ?? 'auto', local, lastApp: this.lastApp(),
+      needsLocal: o.needsLocal, secrets: !!o.secrets, canSecrets: (m) => this.canReceiveSecrets(m),
+    })
   }
 
   // ---- daemon-facing ----
