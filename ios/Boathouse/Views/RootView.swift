@@ -39,11 +39,14 @@ struct RootView: View {
                     }
                     }
                 } else {
-                    NavigationStack(path: $s.path) {
-                        SidebarView()
-                            .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                    // Its own row above the stack (not a safeAreaInset: Home's header inset drew over it). The stack, and every screen in it, starts below.
+                    VStack(spacing: 0) {
+                        ConnectionBannerView()
+                        NavigationStack(path: $s.path) {
+                            SidebarView()
+                                .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                        }
                     }
-                    .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
                 }
             }
             .onAppear { state.split = split }
@@ -55,7 +58,20 @@ struct RootView: View {
                 }
             }
             .sheet(isPresented: $s.showPairing) { PairingView() }
+            .sheet(isPresented: $s.showQueue) { PendingQueueSheet() }
             if state.locked && state.phase == .ready { LockView() }
+        }
+        .overlay(alignment: .topTrailing) {
+            // Reachable from anywhere: the Home screen shows the cards itself, every other screen gets this badge.
+            if state.phase == .ready, state.approvalBadge > 0, !state.path.isEmpty || state.split {
+                Button { state.showQueue = true } label: {
+                    Label("\(state.approvalBadge) need\(state.approvalBadge == 1 ? "s" : "") you", systemImage: "hand.raised.fill")
+                        .font(.footnote.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(Theme.warn, in: Capsule()).foregroundStyle(Theme.onMate)
+                }
+                .padding(.top, 56).padding(.trailing, 12)
+                .accessibilityLabel("\(state.approvalBadge) approvals waiting. Open the queue.")
+            }
         }
         .overlay(alignment: .bottom) {
             if let t = state.toast {
@@ -78,18 +94,30 @@ struct RootView: View {
 struct ConnectionBannerView: View {
     @Environment(AppState.self) private var state
     var body: some View {
-        if let m = state.creds == nil ? "Not connected" : state.banner.message {
+        if state.creds == nil || state.banner != .none {
             let pair = state.creds == nil || state.banner == .unpaired
-            HStack(spacing: 8) {
-                Image(systemName: pair ? "link.badge.plus" : "wifi.exclamationmark")
-                Text(m).font(.footnote.weight(.medium))
-                Spacer()
-                if pair { Button(state.creds == nil ? "Pair" : "Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
+            let others = state.servers.filter { $0.url != state.creds?.url }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                let left = state.retryAt.map { Int(ceil($0.timeIntervalSince(ctx.date))) }
+                let m = state.creds == nil ? "Not connected" : state.banner.message(server: state.serverName, retryIn: left)
+                HStack(spacing: 8) {
+                    Image(systemName: pair ? "link.badge.plus" : "wifi.exclamationmark")
+                    Text(m ?? "").font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if pair { Button(state.creds == nil ? "Pair" : "Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
+                    if state.banner.isUnreachable {
+                        Button("Retry now") { state.retryNow() }.font(.caption.weight(.semibold)).fixedSize().layoutPriority(1)
+                        if !others.isEmpty {
+                            Menu { Section("Switch backend") { ForEach(others, id: \.url) { c in Button(c.displayName) { state.switchServer(to: c) } } } } label: { Image(systemName: "arrow.left.arrow.right").frame(width: 32, height: 28) }.accessibilityLabel("Switch backend")
+                        }
+                    }
+                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .foregroundStyle(Theme.warn)
+                .background(Theme.warn.opacity(Theme.statusTint), ignoresSafeAreaEdges: .top)
+                .background(Theme.bg, ignoresSafeAreaEdges: .top)
+                .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
             }
-            .padding(.horizontal, 16).padding(.vertical, 8)
-            .foregroundStyle(Theme.warn)
-            .background(Theme.warn.opacity(Theme.statusTint))
-            .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
         }
     }
 }

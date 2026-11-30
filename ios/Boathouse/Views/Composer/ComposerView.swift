@@ -30,7 +30,7 @@ struct ComposerView: View {
     var body: some View {
         VStack(spacing: 6) {
             if state.halted {
-                Text("Boathouse is stopped. Resume on your Mac.").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
+                Text("Boathouse is stopped. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).").font(.footnote.weight(.medium)).foregroundStyle(Theme.bad)
                     .frame(maxWidth: .infinity).padding(8).background(Theme.bad.opacity(Theme.statusTint))
             }
             if let reply {
