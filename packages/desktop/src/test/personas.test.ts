@@ -6,10 +6,10 @@ import { botTabOf, settingsPage, viewTarget, visibleSettingsPages } from '../ren
 import { PLAIN } from '../renderer/src/lib/plain'
 
 test('everyday: settings lists the task pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
   assert.equal(visibleSettingsPages(false).includes('advanced/engines'), false)
   const dev = visibleSettingsPages(true)
-  for (const id of ['general', 'connections', 'models', 'shortcuts', 'safety', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const) {
+  for (const id of ['general', 'backends', 'connections', 'models', 'shortcuts', 'safety', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const) {
     assert.ok(dev.includes(id), id)
   }
   assert.equal(helpLine({ view: 'chat' }), 'This is your chat. Type a message to start.')

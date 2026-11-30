@@ -41,7 +41,7 @@ test('the retired ids still aliased resolve to their new home; the rest were rem
 })
 
 test('five everyday pages and Advanced, then the three Dev-only pages', () => {
-  assert.deepEqual(visibleSettingsPages(false), ['general', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
+  assert.deepEqual(visibleSettingsPages(false), ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced'])
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(visibleSettingsPages(true), [...visibleSettingsPages(false), ...ADVANCED_PAGES])
 })

@@ -283,24 +283,25 @@ export function BackendsSection({ setting }: { setting?: string }) {
   }
   return (
     <>
+      <p className="hint">A backend is the Tabs server that holds your chats and runs your Bots. Switching restarts the app.</p>
+      <div className="row gap-3">
+        <Button onClick={() => setPairing(true)} variant="primary" icon="plus">Pair a new backend</Button>
+        <Button onClick={refresh} variant="ghost">Re-check</Button>
+      </div>
       {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
       {list.map((b) => {
         const st = statusOf(status, b.id)
         return (
-          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? 'This computer’s own server' : b.url}>
-            {b.running && <span className="badge ok">Connected</span>}
-            {b.active && !b.running && <span className="badge warn">Active (not reachable)</span>}
+          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? 'Local · this computer’s own server' : `Remote · ${b.url}`}>
+            {b.active && <span className="badge ok">Active</span>}
+            {b.active && !b.running && <span className="badge warn">Not reachable</span>}
             <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
-            <Button size="sm" disabled={b.active && b.running} onClick={() => void run(() => switchTo(b, st))}>Switch</Button>
+            {!(b.active && b.running) && <Button size="sm" variant="primary" onClick={() => void run(() => switchTo(b, st))}>Switch</Button>}
             <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>Rename</Button>
             {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>Remove</Button>}
           </SettingRow>
         )
       })}
-      <div className="row gap-3">
-        <Button onClick={() => setPairing(true)} variant="primary" icon="plus">Pair a new backend</Button>
-        <Button onClick={refresh} variant="ghost">Re-check</Button>
-      </div>
       {msg && <div className="error-text" role="alert">{msg}</div>}
       {pairing && <Dialog title="Pair a new backend" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
       {renaming && (

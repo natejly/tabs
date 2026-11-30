@@ -6,7 +6,7 @@
 
 /** Page names as the Settings page list shows them (desktop lib/nav.ts SETTINGS_PAGES keys). */
 export const SETTINGS_PAGE_LABELS = {
-  general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
+  general: 'General', backends: 'Backends', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Engines & Macs', 'advanced/server': 'Server & logs',
 } as const
 export type SettingsPageId = keyof typeof SETTINGS_PAGE_LABELS

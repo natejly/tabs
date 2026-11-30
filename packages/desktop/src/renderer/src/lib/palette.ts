@@ -24,7 +24,7 @@ export function hitTarget(h: SearchHit, tasks: { id: string; kind: string; handl
 }
 
 const LABELS: Record<SettingsPage, string> = {
-  general: 'General', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
+  general: 'General', backends: 'Backends', models: 'Models', safety: 'Safety', connections: 'Connections', shortcuts: 'Shortcuts', advanced: 'Advanced',
   'advanced/tuning': 'Agent tuning', 'advanced/engines': 'Plugins', 'advanced/server': 'Server & logs',
 }
 
