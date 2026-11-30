@@ -5,6 +5,23 @@ import UIKit
 
 /// `-uiPreviewFixtures`: sample bots, crews and messages so the home and chat screens render without pairing.
 extension AppState {
+    /// Home screenshot sample: a favourite (the main Bot and a pinned one), one Bot waiting on the owner, idle Bots, a crew section and Unassigned.
+    func seedHomeSample() {
+        seedFixtures()
+        let now = Date().timeIntervalSince1970 * 1000
+        let h = 3_600_000.0
+        if let i = agents.firstIndex(where: { $0.id == "recruit" }) {
+            agents[i].status = .waiting; agents[i].lastActiveAt = now - 0.1 * h
+            pendingList = [try! JSONDecoder().decode(PendingApproval.self, from: Data(#"{"approvalId":"ap1","botId":"recruit","title":"Send the Brain Co prep pack to Cursor","summary":"","inline":false,"actionHash":"h"}"#.utf8))]
+        }
+        if let i = agents.firstIndex(where: { $0.id == "inbox" }) { agents[i].lastActiveAt = now - 26 * h }
+        if let i = agents.firstIndex(where: { $0.id == "grok" }) { agents[i].lastActiveAt = now - 20 * 24 * h }
+        crews.layout.pins = ["recruit", "inbox"]
+        let c = Credentials(url: URL(string: "http://100.99.2.50:4000")!, token: "x", alias: "sliger-ubuntu")
+        creds = c; banner = .none
+        UserDefaults.standard.set("Nate L", forKey: "owner-name")
+    }
+
     func seedFixtures() {
         func decode<T: Decodable>(_ json: String) -> T { try! JSONDecoder().decode(T.self, from: Data(json.utf8)) }
         let now = Date().timeIntervalSince1970 * 1000
