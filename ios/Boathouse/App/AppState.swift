@@ -54,6 +54,27 @@ final class AppState {
     /// nil = not probed yet; false = the last check failed.
     var backendOK: Bool? { healthOK }
     var serverName: String { creds?.displayName ?? "" }
+    /// Initials on the Home avatar: the name set in Settings, else this phone's pairing label ("Nate's iPhone" gives "N").
+    var ownerInitials: String {
+        let name = UserDefaults.standard.string(forKey: "owner-name") ?? ""
+        let words = (name.isEmpty ? (myLabel ?? "") : name).split(whereSeparator: { !$0.isLetter }).map(String.init).filter { !["iphone", "ipad", "s", "my"].contains($0.lowercased()) }
+        let i = words.prefix(2).compactMap { $0.first.map { String($0).uppercased() } }.joined()
+        return i.isEmpty ? "•" : i
+    }
+    var myLabel: String?
+    /// Which Bot's composer to focus when its chat opens (a Home row tap), so the owner can type at once.
+    var composerFocus: String?
+    /// Home row tap: open the Bot's chat. A Bot that is waiting on the owner lands on its approval card; any other opens at the newest message with the composer ready.
+    func openFromHome(agentId: String) {
+        if let p = pendingList.first(where: { $0.botId == agentId }) {
+            func cardId() -> String? { entries[agentId]?.first { if case .approval(let a) = $0.body { return a.approvalId == p.approvalId }; return false }?.entryId }
+            open(agentId: agentId, entry: cardId())
+            if focusEntry == nil { Task { await loadTranscript(agentId); if path.last == .chat(agentId), let e = cardId() { focusEntry = e } } }
+        } else {
+            open(agentId: agentId)
+            composerFocus = agentId
+        }
+    }
     func machineName(_ id: String?) -> String { MachineNames.name(for: id, machines: [], devices: devices, instance: instance) }
     var outbox: [OutboxItem] = []
     var toast: String?
@@ -180,7 +201,7 @@ final class AppState {
             let url = creds?.url
             if api.token.isEmpty { unauthorized = true }  // token was cleared as dead; nothing to validate
             else {
-                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
+                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
                 catch APIError.unauthorized { tokenDied(url) }
                 catch { noteFailure(error) }
             }

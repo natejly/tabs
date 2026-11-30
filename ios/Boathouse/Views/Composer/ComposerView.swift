@@ -66,6 +66,7 @@ struct ComposerView: View {
         }
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
+        .task { if state.composerFocus == agentId { state.composerFocus = nil; try? await Task.sleep(for: .milliseconds(450)); focused = true } }
         #if DEBUG
         .task {
             guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
