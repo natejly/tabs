@@ -7,8 +7,6 @@ import type { WorkspaceInfo } from '@boathouse/protocol'
 export const LAUNCH_WAIT_MS = 30_000
 /** Mid-run: probe this often while home is healthy. */
 export const HEALTHY_BEAT_MS = 12_000
-/** Mid-run: this long of unbroken failures and the banner also offers "Switch backend…" / "Work locally". */
-export const SUSTAINED_OUTAGE_MS = 120_000
 /** Retry schedule while home is down, capped at the last step. */
 export const RETRY_STEPS_MS = [1000, 2000, 4000, 8000, 16_000, 30_000]
 /** Delay before retry number `attempt` (0-based), ±20% jitter so many clients don't hit a restarting server together. */
@@ -34,18 +32,17 @@ export function step(s: LaunchState, ev: LaunchEvent): LaunchState {
   return s
 }
 
-/** Mid-run watch on home. A failure starts the clock and the retry ladder; one OK resets both. Never "drops" on its own: the owner decides. */
+/** Mid-run watch on home. A failure starts the retry ladder; one OK resets both. Never "drops" on its own: the owner decides. */
 export interface Watch { failSince: number | null; attempt: number }
 export const WATCH_OK: Watch = { failSince: null, attempt: 0 }
-export function watchStep(w: Watch, ok: boolean, now: number, rand: () => number = Math.random): { watch: Watch; delayMs: number; sustained: boolean } {
-  if (ok) return { watch: WATCH_OK, delayMs: HEALTHY_BEAT_MS, sustained: false }
-  const failSince = w.failSince ?? now
-  return { watch: { failSince, attempt: w.attempt + 1 }, delayMs: retryDelayMs(w.attempt, rand), sustained: now - failSince >= SUSTAINED_OUTAGE_MS }
+export function watchStep(w: Watch, ok: boolean, now: number, rand: () => number = Math.random): { watch: Watch; delayMs: number } {
+  if (ok) return { watch: WATCH_OK, delayMs: HEALTHY_BEAT_MS }
+  return { watch: { failSince: w.failSince ?? now, attempt: w.attempt + 1 }, delayMs: retryDelayMs(w.attempt, rand) }
 }
 
 /** "Try home again": relaunch into the home workspace only when home answers; otherwise stay and say so. */
 export async function tryHome(check: () => Promise<boolean>, relaunchHome: () => void): Promise<{ ok: boolean; error?: string }> {
-  if (!(await check().catch(() => false))) return { ok: false, error: "Still can't reach your home server. Staying in the local workspace." }
+  if (!(await check().catch(() => false))) return { ok: false, error: "Still can't reach it. Staying on local." }
   relaunchHome()
   return { ok: true }
 }
