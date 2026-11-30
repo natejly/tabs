@@ -6,6 +6,7 @@ import { notifyError, useApp } from '../../../context'
 import { formatRelative } from '../../../lib/format'
 import { askConfirm, Button, EmptyState, Select, Skeleton, useNow } from '../../../ui'
 import { codeApi } from '../api'
+import { tabApi } from '../tab/api'
 
 const WHO = { 'claude-code': 'Claude Code', codex: 'Codex' } as const
 const key = (s: Pick<NativeSession, 'engine' | 'id'>) => `${s.engine}:${s.id}`
@@ -39,9 +40,10 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
     setOpen(key(s)); setView('loading')
     codeApi.nativeTranscript(s.engine, s.id).then(setView).catch(() => setView('failed'))
   }
-  const adopt = (s: NativeSession) => {
+  // Hand to Bot: the same adopt, then the owner's own add-Bot route, so this Bot can read and steer it.
+  const adopt = (s: NativeSession, hand = false) => {
     setBusy(key(s))
-    codeApi.adopt(s.engine, s.id, repo, agent.id).then((r) => { if (r.warning) toast(r.warning, { ms: 12_000 }); onOpen(r.session) }).catch(notifyError).finally(() => setBusy(null))
+    codeApi.adopt(s.engine, s.id, repo, agent.id).then(async (r) => { if (hand) await tabApi.addBot(r.session.id, agent.id); if (r.warning) toast(r.warning, { ms: 12_000 }); onOpen(r.session) }).catch(notifyError).finally(() => setBusy(null))
   }
   const continueLatest = async () => {
     setBusy('continue')
@@ -85,7 +87,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
               <Button variant="ghost" size="sm" aria-expanded={open === key(s)} onClick={() => preview(s)}>{open === key(s) ? 'Hide' : 'Preview'}</Button>
               {s.adopted
                 ? <Button size="sm" onClick={() => void codeApi.session(s.adopted!).then(onOpen).catch(notifyError)}>Open</Button>
-                : <Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>Adopt</Button>}
+                : <><Button size="sm" data-testid="import-hand" disabled={busy === key(s) || !list!.engines[s.engine]} tip={`Import it and let ${agent.name} read and steer it`} onClick={() => adopt(s, true)}>Hand to Bot</Button><Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>Adopt</Button></>}
             </div>
             {open === key(s) && (
               <div className="ss-view" data-testid="import-transcript" aria-label="Transcript preview">
