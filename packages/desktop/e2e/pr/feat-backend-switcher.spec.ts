@@ -5,7 +5,7 @@ import { expect, test } from '../fixtures'
 import { openSettingsPage } from '../settingsNav'
 
 /**
- * Backends: a list of servers this computer is paired to, switchable from the title bar chip, ⌘K and Settings > Advanced > Server & logs.
+ * Backends: a list of servers this computer is paired to, switchable from the title bar chip, ⌘K and Settings > Backends.
  * Never confirms a switch (that relaunches the shared app): it cancels the dialog, and removes only a non-active, unreachable backend.
  * The second backend is written into the throwaway data folder's settings.json (main reads it on each call); the file is restored afterwards.
  */
