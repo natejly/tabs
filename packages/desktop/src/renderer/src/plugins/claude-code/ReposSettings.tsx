@@ -45,7 +45,8 @@ export function ReposSettings() {
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
   if (!draft) return <Spinner label="Loading…" />
   const bots = agents.filter((a) => a.kind === 'bot')
-  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
+  // The budget is optional: blank or 0 = no cap (it has no default to fall back to).
+  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: k === 'maxBudgetUsd' && !Number(v) ? undefined : Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -55,7 +56,7 @@ export function ReposSettings() {
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={(limits[k]?.min ?? 0) >= 1 ? 1 : 'any'} value={draft[k] ?? limits[k]?.default ?? ''} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
+    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={(limits[k]?.min ?? 0) >= 1 ? 1 : 'any'} value={draft[k] ?? (k === 'maxBudgetUsd' ? '' : limits[k]?.default ?? '')} placeholder={k === 'maxBudgetUsd' ? 'No limit' : undefined} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
   )
   return (
     <div className="stack gap-4">
@@ -68,7 +69,7 @@ export function ReposSettings() {
       <section className="stack gap-3">
         <h3 className="code-group">Limits</h3>
         <div className="code-grid">
-          {number('Budget per session (USD)', 'maxBudgetUsd')}
+          {number('Budget per session (USD)', 'maxBudgetUsd', 'Blank means no limit.')}
           {number('Close idle sessions after (min)', 'idleCloseMin')}
           {number('Stop a silent session after (min)', 'stallMin')}
           {number('Max minutes per turn', 'turnCapMin')}

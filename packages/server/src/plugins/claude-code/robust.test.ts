@@ -246,6 +246,7 @@ t('a failure shows the scrubbed excerpt, not the raw stderr dump', [[init(), { s
 
 // ---- #9: a crash restart goes through the same checks as a resume, and the budget is the chain's ----
 t('#9: a crash restart carries the spent cost: the next process gets the cap minus what the chain spent, and none once it is spent', [[init(), done({ cost: 4 }), say('more'), { end: true }], [init(), done({ cost: 7 }), say('more'), { end: true }], [init(), say('never')]], async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), maxBudgetUsd: 10 }) // an owner-set cap
   const id = await x.start()
   await waitFor(() => x.fakes.length >= 3 || x.get(id).state === 'failed')
   assert.equal((x.fakes[0]!.options as { maxBudgetUsd?: number }).maxBudgetUsd, 10)
@@ -253,6 +254,14 @@ t('#9: a crash restart carries the spent cost: the next process gets the cap min
   await waitFor(() => x.get(id).state === 'failed')
   assert.equal(x.fakes.length, 2) // 4 + 7 >= 10: no third process
   assert.match(x.get(id).error!, /Budget of \$10 reached/)
+})
+
+t('no budget set (the default): a crash restart is not capped and no process gets maxBudgetUsd', [[init(), done({ cost: 40 }), say('more'), { end: true }], [init(), done({ cost: 70 }), say('more'), { end: true }], [init(), say('third')]], async (x) => {
+  assert.equal(config(x.ctx).maxBudgetUsd, undefined)
+  const id = await x.start()
+  await waitFor(() => x.fakes.length >= 3 || x.get(id).state === 'failed')
+  assert.equal(x.fakes.length, 3, x.get(id).error)
+  for (const f of x.fakes) assert.ok(!('maxBudgetUsd' in (f.options as object)))
 })
 
 t('#9: a crash restart does not bypass the session cap (admit)', [[init(), { wait: new Gate().promise }], [init(), say('x'), { end: true }], [init(), say('never')]], async (x) => {

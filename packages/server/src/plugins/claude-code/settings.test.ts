@@ -86,6 +86,44 @@ test('invalid plugins values are ignored', () => {
   } finally { cleanup() }
 })
 
+test('per-session budget: unset by default; a set value round-trips; clearing it (or 0) means no cap', () => {
+  const { ctx, cleanup } = setup()
+  try {
+    assert.equal('maxBudgetUsd' in DEFAULT_CONFIG, false)
+    assert.equal(config(ctx).maxBudgetUsd, undefined)
+    saveConfig(ctx, OLD)
+    assert.equal(config(ctx).maxBudgetUsd, 2.5)
+    const { maxBudgetUsd: _b, ...cleared } = OLD
+    saveConfig(ctx, cleared)
+    assert.equal(stored(ctx)!.maxBudgetUsd, 0) // plugins held one: 0 is its "no cap"
+    assert.equal('maxBudgetUsd' in config(ctx), false)
+    saveConfig(ctx, { ...OLD, maxBudgetUsd: 0 })
+    assert.equal('maxBudgetUsd' in config(ctx), false)
+  } finally { cleanup() }
+})
+
+test('migration: a stored $10 (the old default every save persisted) is dropped once; other values and a later explicit $10 survive', async () => {
+  const { ctx, cleanup } = setup()
+  try {
+    saveConfig(ctx, { ...OLD, maxBudgetUsd: 10 })
+    assert.equal(config(ctx).maxBudgetUsd, 10)
+    await plugin.migrate!(ctx)
+    assert.equal('maxBudgetUsd' in config(ctx), false)
+    assert.equal('maxBudgetUsd' in col(ctx).get('main')!, false)
+    assert.equal(stored(ctx)!.maxBudgetUsd, 0)
+    assert.equal(config(ctx).idleCloseMin, 12) // nothing else touched
+    saveConfig(ctx, { ...config(ctx), maxBudgetUsd: 10 }) // the owner sets $10 on purpose
+    await plugin.migrate!(ctx) // next boot
+    assert.equal(config(ctx).maxBudgetUsd, 10)
+  } finally { cleanup() }
+  const b = setup()
+  try {
+    saveConfig(b.ctx, OLD)
+    await plugin.migrate!(b.ctx)
+    assert.equal(config(b.ctx).maxBudgetUsd, 2.5)
+  } finally { b.cleanup() }
+})
+
 test('manifest: safety keys excluded, halt and iOS bespoke, no cards', () => {
   const keys = plugin.settings!.fields.map((f) => f.key)
   assert.deepEqual(keys, ['maxBudgetUsd', 'idleCloseMin', 'stallMin', 'turnCapMin', 'maxSessions', 'auth', 'model', 'cliPath', 'defaultAgentId', 'notify', 'codingReportTo', 'globalSetup'])
