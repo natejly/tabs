@@ -6,6 +6,8 @@ import { SettingRow } from '../../pages/settingRow'
 import { Banner, Button, Select, Switch } from '../../ui'
 import { useCodeConfig } from '../coding/hooks'
 import { codeApi } from './api'
+import { useFolderPicker } from './FolderBrowser'
+import { useCodeMachines } from './useCodeMachines'
 
 const MODES = [
   { value: 'repo', label: 'Inside the repo (.claude/worktrees)' },
@@ -25,6 +27,8 @@ export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
 /** Where session branches and worktrees go, and whether finished ones are removed. Each change saves at once through the whole-config route, on top of the latest stored config. */
 export function WorktreeSettings() {
   const { config, reload } = useCodeConfig()
+  const { machines } = useCodeMachines()
+  const folder = useFolderPicker(machines.find((m) => m.server)) // worktrees are made by the server, on its own computer
   const [prefix, setPrefix] = useState('')
   const [err, setErr] = useState<string | null>(null)
   useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -35,13 +39,14 @@ export function WorktreeSettings() {
     await reload()
   }
   const pick = async (apply: (c: CodeConfig, p: string) => CodeConfig) => {
-    const p = await window.desktop.pickFolder().catch(() => null)
+    const p = await folder.pick()
     if (p) await save((c) => apply(c, p))
   }
   const mode = config.worktreeLocation ?? 'repo'
   const commit = () => { const v = prefix.trim(); if (v !== (config.branchPrefix ?? '')) void save((c) => { const { branchPrefix: _b, ...rest } = c; return v ? { ...rest, branchPrefix: v } : rest }) }
   return (
     <section className="stack gap-3" aria-label="Worktrees">
+      {folder.dialog}
       <h3 className="code-group">Worktrees</h3>
       <SettingRow setting="coding.branch-prefix" label="Branch prefix" desc="Added in front of the name of each session branch, like tabs/.">
         {(id) => <input id={id} className="mono" value={prefix} placeholder="None" maxLength={40} onChange={(e) => setPrefix(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit() }} />}

@@ -218,7 +218,7 @@ const link = (s: Rec, engine?: CodeEngineId): NonNullable<CodeSession['continued
 
 /** Why this engine cannot take the session, or undefined. Checked before anything is stopped or created. */
 async function targetProblem(ctx: Ctx, to: CodeEngineId, by: By): Promise<string | undefined> {
-  if (!(await engineOptions(ctx)).some((e) => e.id === to)) return `${CODE_ENGINE_LABELS[to]} is not set up on this Mac (installed, turned on and signed in), so nothing was changed.`
+  if (!(await engineOptions(ctx)).some((e) => e.id === to)) return `${CODE_ENGINE_LABELS[to]} is not set up on this computer (installed, turned on and signed in), so nothing was changed.`
   try { await assertAttended(ctx, by.source, { engine: to } as Rec) } catch (e) { return `${errMsg(e)} Nothing was changed.` }
   return undefined
 }

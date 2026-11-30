@@ -67,7 +67,7 @@ let pending: Recovery[] = []
 
 const plugin: PluginManifest = {
   id: 'claude-code',
-  capabilities: ['gate'],
+  capabilities: ['gate', 'host_shell'], // host_shell: ctx.bridge only (a session on a paired computer runs and checks folders through its daemon); no host_* tool surface, so the gate is unchanged
   name: 'Claude Code',
   icon: 'code',
   version: '1.0.0',

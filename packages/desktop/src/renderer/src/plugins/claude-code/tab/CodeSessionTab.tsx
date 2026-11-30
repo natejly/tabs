@@ -1,3 +1,5 @@
+import { EnvPicker } from '../EnvPicker'
+import { useCodeMachines } from '../useCodeMachines'
 import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { errText } from '../../../api'
@@ -78,6 +80,7 @@ export const openReview = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>): vo
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
 export function CodeSessionTab({ tab }: TabViewProps) {
+  const envs = useCodeMachines() // only for the name when the record has none; one machine = nothing extra to show
   usePanelOpen()
   const id = tab.ref
   const { agents, openHref, selectedId, offline, devMode, toast } = useApp()
@@ -231,7 +234,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   // The pages chip follows the session's browser: a finished browser tool call (tab opened or closed) re-reads the session, which carries the page list.
   const browserDone = (() => { const ids = new Set(events.filter((e) => e.kind === 'tool_use' && e.name.endsWith('boathouse_browser')).map((e) => (e as { id: string }).id)); return events.filter((e) => e.kind === 'tool_result' && ids.has(e.toolUseId)).length })()
   useEffect(() => { if (browserDone && live) void run.reload() }, [browserDone]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
-  const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}` : undefined
+  const hint = s ? `${engineLabel(s)} · ${s.scratch ? 'scratch folder, no project' : s.repoId}${s.machineLabel ? ` · ${s.machineLabel}` : ''}` : undefined
   useEffect(() => { if (hint) stageDispatch({ t: 'patch', id: tab.id, patch: { hint } }) }, [hint, tab.id])
   const title = s?.title
   useEffect(() => { if (title && tab.title === 'Coding session') stageDispatch({ t: 'patch', id: tab.id, patch: { title } }) }, [title, tab.id, tab.title]) // opened from a notification, before the title was known
@@ -285,6 +288,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <Chip tone={chip.tone}>{chip.label}</Chip>
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
+          {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}

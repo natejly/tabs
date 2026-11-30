@@ -19,6 +19,7 @@ import { checkPrefix, diffFiles, git, worktrees } from './git.js'
 import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
+import { isServerMachine, machineView, resolveMachine } from './machines.js'
 import { addRepo, isRepo } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
@@ -107,11 +108,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return c.json(config(ctx))
   })
 
-  app.get('/api/claude-code/repos/candidates', async (c) => c.json(await candidates(config(ctx).repos.map((r) => r.path), 8, claudeConfigDirs(ctx))))
+  app.get('/api/claude-code/repos/candidates', async (c) => c.json(isServerMachine(ctx, c.req.query('machineId')) ? await candidates(config(ctx).repos.filter((r) => isServerMachine(ctx, r.machineId)).map((r) => r.path), 8, claudeConfigDirs(ctx)) : [])) // another computer's folders are browsed, not guessed
   app.post('/api/claude-code/repos', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional() }))
-    const { cfg, repo } = await addRepo(ctx, b.path, b.label)
+    const b = await body(c, z.object({ path: z.string().min(1).max(1000), label: z.string().min(1).max(80).optional(), machineId: z.string().max(100).optional() }))
+    const m = resolveMachine(ctx, b.machineId)
+    const { cfg, repo } = await addRepo(ctx, b.path, b.label, m.server ? undefined : m.id)
     return c.json({ ...cfg, repoId: repo.id })
   })
 
@@ -135,13 +137,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return s
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
-  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map(pub)))
+  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map((s) => pub(s, machineView(ctx)))))
   app.get('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
     const queued = owner ? queuedCount(ctx, s.id) : undefined // held by the server (queued behind the turn, or while it starts); not stored, not in the list
     const pages = c.req.query('pages') === '1' && owner && s.live ? await sessionPages(ctx, s.id) : [] // only the coding tab's own read asks (a browser lookup per fetch would slow every other caller); owner only: page titles and addresses are not for a paired device
-    return c.json({ ...pub(s), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
+    return c.json({ ...pub(s, machineView(ctx)), ...(pages.length ? { pages } : {}), ...(queued !== undefined ? { queued } : {}) })
   })
   app.patch('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -223,17 +225,17 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const b = await body(c, Resume, true)
     get(c.req.param('id'))
     const r = await resume(ctx, c.req.param('id'), b.prompt, b.confirm, undefined, { from: 'owner' })
-    return r ? c.json(r) : c.json(pub(get(c.req.param('id'))))
+    return r ? c.json(r) : c.json(pub(get(c.req.param('id')), machineView(ctx)))
   })
   app.post('/api/claude-code/sessions/:id/refresh', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    return c.json(pub(await refresh(ctx, c.req.param('id'))))
+    return c.json(pub(await refresh(ctx, c.req.param('id')), machineView(ctx)))
   })
   app.post('/api/claude-code/sessions/:id/discard', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     get(c.req.param('id'))
-    return c.json(pub(await discard(ctx, c.req.param('id'))))
+    return c.json(pub(await discard(ctx, c.req.param('id')), machineView(ctx)))
   })
   // The task's changes against the base it started from, per file with a capped patch (the card's Diff). Read-only.
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
@@ -247,7 +249,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+    return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote) /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
