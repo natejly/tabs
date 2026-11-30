@@ -43,6 +43,17 @@ export async function listFor(ctx: Ctx, repoQuery: string): Promise<NativeListin
   return { repo: { id: repo.id, label: repo.label, path: repo.path }, sessions: list, engines: { 'claude-code': true, codex: engineOk(ctx, 'codex') } }
 }
 
+const TERMINAL_MS = 10 * 60_000
+/** Terminal CLI sessions written to in the last minutes and not yet imported, as a code_status paragraph. No titles: they are transcript text (untrusted). Empty when none. */
+export async function terminalNote(ctx: Ctx): Promise<string> {
+  const have = adoptedMap(ctx), now = clock.now(), rows: string[] = []
+  for (const repo of config(ctx).repos) {
+    const wts = await worktrees(repo.path).then((w) => w.map((x) => x.path)).catch(() => [])
+    for (const s of await listNative(repo.path, wts).catch(() => [])) if (now - s.updatedAt < TERMINAL_MS && !have.has(`${s.engine}:${s.id.toLowerCase()}`)) rows.push(`${s.engine}:${s.id} (${repo.label}${s.branch ? `, ${s.branch}` : ''}, ${Math.max(1, Math.round((now - s.updatedAt) / 60_000))} min ago)`)
+  }
+  return rows.length ? `\n${rows.length} terminal session${rows.length > 1 ? 's' : ''} running or recent on this computer, not imported, so you cannot read or type into ${rows.length > 1 ? 'them' : 'it'}: ${rows.slice(0, 5).join('; ')}. Only the owner can hand one to you (Coding, Import, Hand to Bot).` : ''
+}
+
 /** The approved repo a session folder belongs to: the repo, a subfolder, or one of its worktrees. */
 async function repoOfCwd(ctx: Ctx, cwd: string): Promise<{ repo: ReturnType<typeof matchRepo>; hit?: { path: string; branch?: string } } | undefined> {
   const c = real(cwd)
