@@ -218,7 +218,6 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
           if (isCrew) return setToast('Plan mode works in a Bot chat')
           await setPlan(true)
           if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
-          else setToast('Plan mode on')
         },
         remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
         edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },

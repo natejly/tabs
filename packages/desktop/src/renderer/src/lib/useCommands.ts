@@ -18,7 +18,6 @@ import type { OCommand } from './omnibox'
 
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 const MOD = MAC ? '⌘' : 'Ctrl+'
-const ALT = MAC ? '⌥' : 'Alt+'
 const keys = (id: string) => { const l = shortcutLabel(id); return l ? `${MOD}${l}` : undefined }
 
 /**
@@ -56,10 +55,10 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     add('browser', "Open the Bot's browser", 'browser', { keywords: 'web site chrome' })
     add('preview', 'Open preview…', 'preview', { keywords: 'localhost server dev site' })
     add('toggle-sidebar', 'Toggle sidebar', 'toggle-rail', { keywords: 'hide show rail', shortcut: `${MOD}B` })
-    add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide', shortcut: `${MOD}I` })
-    add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: `${MOD}${ALT}1` })
-    add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: `${MOD}${ALT}2` })
-    add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: `${MOD}${ALT}3` })
+    add('toggle-panel', 'Chat only (hide the tabs) and back', 'toggle-panel', { keywords: 'stage tabs side close open panel hide' })
+    add('layout-chat', 'Layout: Chat only', 'layout:hidden', { keywords: 'stage tabs hide panel', shortcut: `${MOD}U` })
+    add('layout-split', 'Layout: Split', 'layout:split', { keywords: 'stage tabs panel', shortcut: `${MOD}I` })
+    add('layout-full', 'Layout: Full', 'layout:full', { keywords: 'fullscreen expand stage tabs panel', shortcut: `${MOD}O` })
     add('panel-side', 'Switch panel side', 'panel-side', { keywords: 'stage left right move swap layout' })
     if (window.desktop.listBackends) add(SWITCH_BACKEND.id, SWITCH_BACKEND.label, SWITCH_BACKEND.run, { keywords: SWITCH_BACKEND.keywords })
     add('shortcuts', 'Keyboard shortcuts', 'shortcuts', { shortcut: '?' })

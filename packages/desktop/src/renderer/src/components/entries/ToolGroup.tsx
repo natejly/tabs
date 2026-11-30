@@ -1,6 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
 import { useId, useState } from 'react'
-import type { FailedStep } from '../../lib/visibility'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { Collapse } from './Collapse'
@@ -20,8 +19,8 @@ function Lead({ open, state }: { open: boolean; state?: string }) {
 const Trail = ({ open }: { open: boolean }) => <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={12} /></span>
 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
-export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summary: string; note?: string }) {
-  const [open, setOpen] = useState(false)
+export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: string }) {
+  const [open, setOpen] = useState(true) // the command list is the point: open by default
   const bodyId = useId() // before the early return: the entry list grows, hook order must not change
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [{ id: e.entryId, body: e.body }] : []))
   if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
@@ -37,7 +36,6 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
       <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
         <Lead open={open} state={state} />
         <span className="tool-group-label">{summary}</span>
-        {note && <span className="tool-group-note">{note}</span>}
         {running && <span className="spinner sm" role="img" aria-label="Running" />}
         {waiting && <span className="dot waiting" role="img" aria-label="Waiting for approval" />}
         {failed > 0 && <span className="badge bad tool-group-failed" title={failedText}>{failedText}</span>}
@@ -46,22 +44,6 @@ export function ToolGroup({ entries, summary, note }: { entries: Entry[]; summar
       <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
         : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} /> : null)}</div></Collapse>
-    </div>
-  )
-}
-
-/** Plain mode: a quiet footer under a turn whose tool steps failed (the tool cards themselves are Dev-mode only). */
-export function FailedSteps({ steps }: { steps: FailedStep[] }) {
-  const [open, setOpen] = useState(false)
-  const bodyId = useId()
-  return (
-    <div className="tool-group failed-steps bot-item">
-      <button type="button" className="tool-group-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
-        <Lead open={open} state="failed" />
-        <span className="tool-group-label">{steps.length === 1 ? '1 step failed' : `${steps.length} steps failed`}</span>
-        <Trail open={open} />
-      </button>
-      <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{steps.map((s, i) => <div key={i}><span>{s.label}:</span> <span className="hint">{s.reason}</span></div>)}</div></Collapse>
     </div>
   )
 }
