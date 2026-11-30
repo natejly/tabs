@@ -49,7 +49,7 @@ export type GooglePerms = Record<'gmail' | 'calendar' | 'drive', GoogleLevel>
 /** `GET /api/apps/google/accounts` (holdSeconds arrives with a later server; missing means 90) */
 export interface GoogleAccount { id: string; email: string; label?: string; color: string; invalid: boolean; connectedAt: number; holdSeconds?: number; perms?: GooglePerms; needsGrant?: boolean }
 /** `GET /api/apps/google/client`: the OAuth client Google sign-in uses (the secret is never returned) */
-export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | null; clientId?: string }
+export interface GoogleClientInfo { configured: boolean; source: 'settings' | 'env' | 'builtin' | null; clientId?: string }
 /** `GET /api/apps/google/accounts/:id/calendars`: `included` is what Boathouse reads (the owner's override, else Google's own flag) */
 export interface GoogleCalendar { id: string; name: string; color?: string; googleSelected: boolean; included: boolean }
 export interface GoogleBotPrefs { allowed: string[] | null; default: string | null }
