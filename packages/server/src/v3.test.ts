@@ -86,9 +86,8 @@ test('plugins: built-ins are plugins, catalog states, defaults, migration, PATCH
     await run(ctx, main.id, 'm1', 'hello')
     const persona = claude.calls[0].system.map((b) => (b as { text: string }).text).join('\n') // the list sits after the cached persona
     assert.match(persona, /Not connected: /)
-    assert.doesNotMatch(persona, /Not connected: [^\n]*(Web \(web\)|Routines \(routines\)|Subagents \(agents\)|Docs \(docs\))/) // folded into Core, never suggested
+    assert.doesNotMatch(persona, /Not connected: [^\n]*(Web \(web\)|Routines \(routines\)|Subagents \(agents\)|Docs \(docs\)|Code mode \(code\))/) // folded into Core, never suggested
     assert.match(persona, /Google Workspace \(google\)/) // has tools now, so the Bot may suggest it
-    assert.match(persona, /Code mode \(code\)/) // has tools now
     assert.doesNotMatch(persona, /Voice/) // nothing to suggest yet (no tools)
   })
 })

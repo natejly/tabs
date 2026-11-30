@@ -1,4 +1,5 @@
 import { presentShell } from '../computer/present.js'
+import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { fallbackPresentation } from '../../present.js'
 import { FETCHES_OUTSIDE, clobbersFiles, isDestructive } from '../../destructive.js'
 import { Capture, cap } from '../../util.js'
@@ -24,7 +25,7 @@ const UNDO_ID = /^Undo id: ([0-9a-f-]{36})/m
 
 const undoWrite: NonNullable<ToolDef['undo']> = (i, output) => {
   const id = UNDO_ID.exec(output)?.[1]
-  return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { deviceId: i.deviceId }) } } : undefined
+  return id ? { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: id, ...(typeof i.deviceId === 'string' && { machine: i.deviceId }) } } : undefined
 }
 
 const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
@@ -32,7 +33,7 @@ const exec = (c: ToolCtx) => c.ctx.slots.get('local-exec', { agent: c.t.agent })
 const mid = (i: Record<string, unknown>) => ({ machineId: typeof i.deviceId === 'string' ? i.deviceId : undefined })
 
 /** Where a call runs, for card wording: `prepare` put the machine's label in `device`. */
-const where = (i: Record<string, unknown>): string => (typeof i.device === 'string' && i.device ? i.device.replace(/ \(agent box .* is offline\)$/, '') : 'this computer')
+const where = (i: Record<string, unknown>): string => (typeof i.device === 'string' && i.device ? i.device.replace(/ \(.* is offline\)$/, '') : 'a paired computer')
 
 /** Card for a host tool: "<verb> on <machine>?" plus the raw fields (the machine is in the title, not a field). */
 const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> => async (_ctx, i) => {
@@ -40,19 +41,38 @@ const hostCard = (tool: string, verb: string): NonNullable<ToolDef['present']> =
   return fallbackPresentation(tool, rest, `${verb} on ${where(i)}?`)
 }
 
-/** Picks the machine this call runs on (the Bot's agent box) before the owner approves; `device`/`deviceId` are set by the server, never the model. */
-const prepare: NonNullable<ToolDef['prepare']> = async (input, c) => {
-  const box = c.ctx.bridge.resolveBox(c.t.agent, c.ctx.settings.get())
+/** The one optional input every host_* tool takes. */
+const MACHINE_PROP = { machine: S("Which computer to run this on: its name from \"Your computers\". Leave it out and Tabs picks by the owner's Run work on setting. To run the same thing on several computers, make one call per computer. Session tools (host_session_*) and host_undo_write must name the same computer as the call that began them.") }
+
+/** A path only the owner's own (local) computer is likely to have: macOS home folders, when the default computer is not a Mac. */
+const LOCAL_PATH = /^\/Users\//
+
+/**
+ * Picks the machine this call runs on before the owner approves it (the model's `machine`, else the owner's Run work on rule); `device`/`deviceId` are set here, never by the model.
+ * The secrets gate and the daemon's Commands level apply to the machine chosen, whoever chose it. Audited with why.
+ */
+const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
+  const { device: _d, deviceId: _id, machine: ref, ...input } = raw // a model-supplied deviceId must never steer a call
+  const { ctx } = c
+  const secret = !!JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
+  const explicit = typeof ref === 'string' && ref.trim() ? ctx.bridge.named(ref).machineId : undefined // unknown, unpaired or offline: a plain error that lists what is there
+  const interactive = c.turn.source === 'user'
+  let needsLocal = ctx.approvals.ownerSaidLocal(c.t.mSessionId) ? 'you asked for it' : undefined
+  if (!needsLocal && [input.path, input.cwd].some((p) => typeof p === 'string' && LOCAL_PATH.test(p))) {
+    const would = ctx.bridge.cloudMachine(ctx.bridge.localMachine(c.t.agent.id, interactive))
+    if (would && (would.platform ?? 'darwin') !== 'darwin') needsLocal = 'a /Users path exists only on a Mac'
+  }
+  const box = ctx.bridge.resolveBox(c.t.agent, ctx.settings.get(), { interactive, explicit, needsLocal, secrets: secret })
   if (!box) return input // run fails with the offline message
   const { machine, fallbackFrom } = box
-  // The gate tests the box the server chose, never a model-supplied deviceId (overwritten below).
-  const secret = !c.ctx.bridge.canReceiveSecrets(machine) && JSON.stringify(input).match(new RegExp(PLACEHOLDER.source))
-  if (secret) throw new Error(`Secrets are not allowed on ${machine.label}. Turn on "Can use saved secrets" for it in Settings › Devices.`)
+  if (secret && !ctx.bridge.canReceiveSecrets(machine)) throw new Error(`Secrets are not allowed on ${machine.label}. Turn on "Can use saved secrets" for it in ${SETTINGS_PATHS.devices}.`)
   if (fallbackFrom) {
-    if (!c.turn.quiet) c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'notice', text: `Agent box ${fallbackFrom.label} is offline. Running on ${machine.label} instead.` }, c.t.author)
-    c.ctx.audit.log('agent_box_fallback', c.t.agent.id, { wanted: fallbackFrom.machineId, wantedLabel: fallbackFrom.label, ranOn: machine.machineId })
+    const wanted = box.wanted ?? fallbackFrom.label
+    if (!c.turn.quiet) ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'notice', text: `${wanted} is offline. Running on ${machine.label} instead.` }, c.t.author)
+    ctx.audit.log('agent_box_fallback', c.t.agent.id, { wanted: fallbackFrom.machineId, wantedLabel: fallbackFrom.label, ranOn: machine.machineId })
   }
-  return { ...input, device: fallbackFrom ? `${machine.label} (agent box ${fallbackFrom.label} is offline)` : machine.label, deviceId: machine.machineId }
+  ctx.audit.log('host_machine_chosen', c.t.agent.id, { machineId: machine.machineId, machine: machine.label, why: box.why })
+  return { ...input, device: fallbackFrom ? `${machine.label} (${box.wanted ?? `agent box ${fallbackFrom.label}`} is offline)` : machine.label, deviceId: machine.machineId }
 }
 
 /** Stores of other people's words (mail, messages, browser downloads): a shell command that opens one hands untrusted bytes back, like host_read_file. */
@@ -63,11 +83,11 @@ export const hostTools: ToolDef[] = [
   {
     name: 'host_shell',
     description:
-      "Run a shell command on the OWNER's computer, not yours. Needs their approval. Use only when the task requires their machine, files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
+      "Run a shell command on one of the owner's paired computers (not your own computer); name it with `machine`, or leave it out and Tabs chooses. Needs the owner's approval. Use only when the task needs a paired computer's files or apps; browsing, sign-ins, downloads and risky work belong on your own computer if you have one. Returns combined stdout/stderr and the exit code. A command is stopped after at most 9 minutes; for longer work use host_session_start.",
     properties: {
       command: S('Shell command'),
       description: S("Short plain-English reason shown to the owner, e.g. 'List files to find the settings code'"),
-      cwd: S('Working directory on the owner computer'),
+      cwd: S('Working directory on that computer'),
       timeoutSec: { type: 'number', description: 'Timeout in seconds (default 120)' },
     },
     required: ['command'],
@@ -93,8 +113,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_read_file',
-    description: "Read a text file on the OWNER's computer. Needs their approval. from/to (1-based lines) read part of it.",
-    properties: { path: S('Path on the owner computer'), ...LINE_PROPS },
+    description: "Read a text file on a paired computer (see `machine`). Needs the owner's approval. from/to (1-based lines) read part of it.",
+    properties: { path: S('Path on that computer'), ...LINE_PROPS },
     required: ['path'],
     surface: 'host_read',
     prepare,
@@ -108,9 +128,9 @@ export const hostTools: ToolDef[] = [
   {
     name: 'host_read_pdf',
     keepImages: true,
-    description: "Read a PDF on the OWNER's computer (one they have or attached): its text by page, or pages as images for figures and scans (the latest 12 page images stay visible for the whole turn, so read each once). Needs their approval, like host_read_file. For a PDF already in your Files use file_read or attachment_read. To make a PDF from a Markdown or HTML file in your Files, use export_pdf.",
+    description: "Read a PDF on a paired computer (see `machine`): its text by page, or pages as images for figures and scans (the latest 12 page images stay visible for the whole turn, so read each once). Needs their approval, like host_read_file. For a PDF already in your Files use file_read or attachment_read. To make a PDF from a Markdown or HTML file in your Files, use export_pdf.",
     properties: {
-      path: S('Path of the PDF on the owner computer'),
+      path: S('Path of the PDF on that computer'),
       pages: S('Pages to read, 1-based: "3" or "1-5" (default: from page 1 until the output limit)'),
       mode: { type: 'string', enum: ['text', 'images'], description: 'text (default), or images: each page in the range (at most 4) as a picture' },
     },
@@ -161,8 +181,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_list_directory',
-    description: "List a directory on the OWNER's computer. Needs their approval.",
-    properties: { path: S('Directory path on the owner computer') },
+    description: "List a directory on a paired computer (see `machine`). Needs the owner's approval.",
+    properties: { path: S('Directory path on that computer') },
     required: ['path'],
     surface: 'host_read',
     prepare,
@@ -175,8 +195,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_write_file',
-    description: "Write (create or overwrite) a whole text file on the OWNER's computer. Needs their approval.",
-    properties: { path: S('Path on the owner computer'), content: S('Full file contents') },
+    description: "Write (create or overwrite) a whole text file on a paired computer (see `machine`). Needs the owner's approval.",
+    properties: { path: S('Path on that computer'), content: S('Full file contents') },
     required: ['path', 'content'],
     surface: 'host_write',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
@@ -196,8 +216,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_edit_file',
-    description: "Change part of a text file on the OWNER's computer: use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. If the file may have changed since you read it, read it again first. Needs their approval; the result has an Undo id for host_undo_write.",
-    properties: { path: S('Path on the owner computer'), ...EDIT_PROPS },
+    description: "Change part of a text file on a paired computer (see `machine`): use this instead of rewriting the whole file with host_write_file. old must match exactly, including whitespace, and occur once unless replace_all. If the file may have changed since you read it, read it again first. Needs their approval; the result has an Undo id for host_undo_write.",
+    properties: { path: S('Path on that computer'), ...EDIT_PROPS },
     required: ['path', 'old', 'new'],
     surface: 'host_write',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
@@ -235,8 +255,8 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_start',
-    description: "Start a persistent interactive terminal session (tmux) on the OWNER's computer for a program with no dedicated tool. Needs their approval. Not for a coding CLI; use Claude Code. Then host_session_send and host_session_read; stop with host_session_stop.",
-    properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on the owner computer') },
+    description: "Start a persistent interactive terminal session (tmux) on a paired computer (see `machine`) for a program with no dedicated tool. Needs their approval. Not for a coding CLI; use Claude Code. Then host_session_send and host_session_read; stop with host_session_stop.",
+    properties: { name: S('Session name: letters, digits, _ or -, up to 64'), command: S('Program to run in the session'), cwd: S('Working directory on that computer') },
     required: ['name', 'command'],
     surface: 'host_shell',
     gateWhenTainted: true, // asks after outside content this turn, or new outside sources since the chat last allowed Mac use (Skip does not waive)
@@ -262,7 +282,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_send',
-    description: "Type into a terminal session on the OWNER's computer. Needs their approval. 'input' is typed literally, then Enter is pressed unless enter=false. 'key' sends a tmux key name (Enter, Escape, C-c, Up, Down, Tab) without typing it; input may be empty if key is given. Interactive apps take time to respond: poll host_session_read afterwards.",
+    description: "Type into a terminal session on a paired computer (the one it started on). Needs their approval. 'input' is typed literally, then Enter is pressed unless enter=false. 'key' sends a tmux key name (Enter, Escape, C-c, Up, Down, Tab) without typing it; input may be empty if key is given. Interactive apps take time to respond: poll host_session_read afterwards.",
     properties: {
       name: S('Session name'),
       input: S('Text to type (may be empty if key is given)'),
@@ -283,7 +303,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_read',
-    description: "Show the current screen (recent scrollback) of a terminal session on the OWNER's computer. Needs their approval. Interactive apps take time to respond, so poll this after host_session_send.",
+    description: "Show the current screen (recent scrollback) of a terminal session on a paired computer (the one it started on). Needs their approval. Interactive apps take time to respond, so poll this after host_session_send.",
     properties: { name: S('Session name'), lines: { type: 'number', description: 'Lines of scrollback to include (default 100, max 2000)' } },
     required: ['name'],
     surface: 'host_read',
@@ -299,7 +319,7 @@ export const hostTools: ToolDef[] = [
   },
   {
     name: 'host_session_stop',
-    description: "Kill a terminal session on the OWNER's computer. Needs their approval.",
+    description: "Kill a terminal session on a paired computer (the one it started on). Needs their approval.",
     properties: { name: S('Session name') },
     required: ['name'],
     surface: 'host_shell',
@@ -316,6 +336,8 @@ export const hostTools: ToolDef[] = [
     },
   },
 ]
+
+for (const t of hostTools) t.properties = { ...t.properties, ...MACHINE_PROP }
 
 /** Single-quote a value for a POSIX shell. */
 export const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`

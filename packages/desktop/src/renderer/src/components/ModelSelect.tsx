@@ -4,11 +4,14 @@ import { api } from '../api'
 import { useAppOptional } from '../context'
 import { ModelPicker, type ModelPickerOption } from './ModelPicker'
 
+/** The server's name, set once the app learns it (context.tsx). */
+const host = { name: 'the server' }
+export const setModelsHost = (name: string): void => { host.name = name }
 const PAY = {
   plan: { label: 'Your ChatGPT plan', tag: 'ChatGPT plan' },
   claude: { label: 'Your Claude plan', tag: 'Claude plan' },
   key: { label: 'API key (pay per use)', tag: 'API key' },
-  local: { label: 'On this Mac (free)', tag: 'On this Mac' },
+  get local() { return { label: `On ${host.name} (free)`, tag: `On ${host.name}` } }, // models run on the server's computer
 } as const
 type Pay = keyof typeof PAY
 

@@ -16,7 +16,7 @@ import { decide } from './permission.js'
 import { startShell } from './shell.js'
 import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
 
-export type DaemonSettings = LocalSettings & { localRoot: string }
+export type DaemonSettings = LocalSettings & { localRoot: string; /** The owner's name for this computer, from the server; used in refusals. */ machineName?: string }
 export interface ExecutorOpts {
   getSettings: () => DaemonSettings // called per request
   send: (f: ResponseFrame) => void
