@@ -285,11 +285,12 @@ export class Slots {
     return !!w.client && (!p.platforms || p.platforms.includes(w.client))
   }
 
-  /** Platform of the machine an agent's host tools run on: its box, else the global box, else home (offline ones included, as `available` counts them). */
+  /** Platform of the machine an agent's host tools run on: the placement rule's pick, else its box, else the global box, else home (offline ones included, as `available` counts them). */
   private targetPlatform(agent?: Agent): Platform | undefined {
     const b = this.ctx.bridge
     const wanted = agent?.agentBox ?? this.ctx.settings.get().agentBox ?? undefined
-    const m = b.connectedMachine(wanted) ?? (wanted ? b.machines.get(wanted) : undefined) ?? b.machines.list().find((x) => x.home)
+    const placed = agent ? b.resolveBox(agent, this.ctx.settings.get()) : undefined // the owner's Run work on rule: pinned machine, Cloud or Local, else Auto = cloud
+    const m = placed?.machine ?? b.connectedMachine(wanted) ?? (wanted ? b.machines.get(wanted) : undefined) ?? b.machines.list().find((x) => x.home)
     return m?.platform ?? (m ? 'darwin' : undefined)
   }
 

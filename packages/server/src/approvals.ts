@@ -304,9 +304,14 @@ export class Approvals {
   forgetMac = (sid: string): void => void this.macChats.delete(sid)
   allowMac = (sid: string, seen: Iterable<string> = []): void => void this.macChats.set(sid, new Set(seen))
   macSeen = (sid: string): ReadonlySet<string> => this.macChats.get(sid) ?? new Set()
+  /** The owner's latest message said to work on their own (local) computer. */
+  private localSaid = new Set<string>()
+  ownerSaidLocal = (sid: string): boolean => this.localSaid.has(sid)
   boxOnly = (sid: string): boolean => this.boxChats.has(sid)
   /** An owner message's `whereOverride`: 'mac' counts as the chat's Mac approval, 'box' bars host_* for this turn, anything else resets the turn. */
   noteWhere(sid: string, w: 'mac' | 'box' | undefined): void {
+    if (w === 'mac') this.localSaid.add(sid)
+    else this.localSaid.delete(sid)
     if (w === 'box') this.boxChats.add(sid)
     else this.boxChats.delete(sid)
     if (w === 'mac') this.macChats.set(sid, this.macChats.get(sid) ?? new Set())

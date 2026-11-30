@@ -1,15 +1,18 @@
-import type { Device, PairStartResponse, TailscaleStatus } from '@boathouse/protocol'
+import type { CommandsSetting, Device, PairStartResponse, TailscaleStatus } from '@boathouse/protocol'
 import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf } from './devices'
+import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 
 export function DevicesPage() {
-  const { settings, patchSettings, devMode } = useApp()
+  const { settings, patchSettings, instance } = useApp()
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
+  const [nameDraft, setNameDraft] = useState(instance?.name ?? '')
+  useEffect(() => { if (instance) setNameDraft(settings.instanceName || '') }, [instance, settings.instanceName])
   const [devices, setDevices] = useState<Device[] | null>(null)
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
@@ -20,6 +23,20 @@ export function DevicesPage() {
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>
+      <Sec title="This server" setting="devices.server">
+        <Field label="Name">{(id) => (<>
+          <input id={id} value={nameDraft} placeholder={instance?.hostname || 'Computer name'} maxLength={60} onChange={(e) => setNameDraft(e.target.value)}
+            onBlur={() => { if (nameDraft.trim() !== settings.instanceName) void act(() => patchSettings({ instanceName: nameDraft.trim() })) }} />
+          <span className="hint desc">What Tabs calls the computer that runs it. Leave it blank to use {instance?.hostname || 'its own name'}.</span>
+        </>)}</Field>
+        <Field label="Run work on">{(id) => (<>
+          <select id={id} value={runOnOf(settings, 'auto')} onChange={(e) => { const p = runOnPatch(e.target.value as RunOnValue); void act(() => patchSettings({ agentBox: p.agentBox, runOn: p.runOn ?? 'auto' })) }}>
+            <option value="auto">Auto</option><option value="cloud">Cloud</option><option value="local">Local</option>
+            {devices?.filter((d) => d.canRunAgents && d.kind !== 'phone').map((d) => <option key={d.id} value={`machine:${d.id}`}>{d.label}</option>)}
+          </select>
+          <span className="hint desc">Where Bots run commands and files when they don't pick a computer. Auto uses the cloud computer, and the local one only when a task needs it. A Bot can choose its own in its settings.</span>
+        </>)}</Field>
+      </Sec>
       <Sec title="Paired devices" setting="devices.paired">
         {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
         {note && <Banner onDismiss={() => setNote(null)}>{note}</Banner>}
@@ -27,25 +44,36 @@ export function DevicesPage() {
         {!devices && !err && <Spinner label="Loading…" />}
         {!!devices?.length && <ul className="plain">
           {devices.map((d) => {
-            const isBox = settings.agentBox ? settings.agentBox === d.id : d.kind === 'home'
+            const choices = d.commands ? commandsChoices(d) : []
             return (
               <li key={d.id} className="row gap-3">
                 <span className={`dot ${d.online ? 'ok' : 'idle'}`} role="img" aria-label={d.online ? 'Online' : 'Offline'} title={d.online ? 'Online' : 'Offline'} />
                 <div className="grow stack">
-                  <span className="item-title">{d.label}</span>
+                  {renaming?.id === d.id
+                    ? <input autoFocus aria-label={`Name for ${d.label}`} value={renaming.text} maxLength={60} onChange={(e) => setRenaming({ id: d.id, text: e.target.value })}
+                      onKeyDown={(e) => { if (e.key === 'Escape') setRenaming(null); if (e.key === 'Enter') { const text = renaming.text; setRenaming(null); void act(() => api.renameDevice(d.id, text.trim() || null)) } }}
+                      onBlur={() => setRenaming(null)} />
+                    : <span className="item-title">{d.label}</span>}
                   <span className="hint">{d.online ? 'Online' : `Last seen ${formatRelative(d.lastSeen, now)}`}{d.expiresAt ? ` · Expires ${new Date(d.expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : ''}</span>
+                  {d.commands && (
+                    <label className="row gap-2 hint">Commands on {d.label}
+                      <select aria-label={`Commands on ${d.label}`} value={d.commands.setting} onChange={(e) => void act(() => api.setDeviceCommands(d.id, e.target.value as CommandsSetting))}>
+                        {choices.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {d.commands && <span className="hint">{commandsNote(d)}</span>}
                 </div>
                 {d.kind !== 'phone' && (
                   <span title="Lets tasks that run on this computer use secrets you saved">
                     <Switch checked={d.secrets === true} disabled={d.kind === 'home'} label="Can use saved secrets" showLabel onChange={(on) => void act(() => api.setDeviceSecrets(d.id, on))} />
                   </span>
                 )}
+                <Button onClick={() => setRenaming({ id: d.id, text: d.label })} size="sm" variant="ghost">Rename</Button>
+                {d.cloud && <span className="badge ok" title="The computer the server runs on: where Bots run work by default">Cloud</span>}
+                {d.local && <span className="badge" title="Where you are using Tabs now">Local</span>}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? 'Acts as you: can change settings, secrets and skills' : 'Chat and reading; settings, secrets and installs stay on the home computer'}>{grantLabel(d.grant)}</span>}
-                {devMode && isBox && <span className="badge ok">{settings.agentBox ? 'Agent box' : 'Agent box (default)'}</span>}
-                {devMode && d.canRunAgents && d.online && !isBox && (
-                  <Button onClick={() => act(() => patchSettings({ agentBox: d.kind === 'home' ? null : d.id }))} size="sm">Set as agent box</Button>
-                )}
                 {d.revocable && (revoking === d.id
                   ? <Button onClick={() => { setRevoking(null); void act(async () => {
                     const r = await api.revokeDevice(d.id)

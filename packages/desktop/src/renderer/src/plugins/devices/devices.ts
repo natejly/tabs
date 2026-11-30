@@ -1,4 +1,4 @@
-import type { Device, DeviceKind, PairGrant, Settings } from '@boathouse/protocol'
+import type { CommandsSetting, Device, DeviceKind, PairGrant, PermissionLevel, Settings } from '@boathouse/protocol'
 
 export const pairLink = (url: string, code: string) => `boathouse://pair?url=${encodeURIComponent(url)}&code=${code}`
 
@@ -43,3 +43,31 @@ export function agentBoxLabel(settings: Pick<Settings, 'agentBox'>, devices: Dev
   const d = settings.agentBox ? devices.find((x) => x.id === settings.agentBox) : devices.find((x) => x.kind === 'home')
   return d?.label ?? (settings.agentBox ? 'Unknown device' : 'Home')
 }
+
+/** "sliger-ubuntu", or "this computer" until the server says (an older server has no name). */
+export const instanceLabel = (i: { name: string } | null | undefined): string => i?.name || 'this computer'
+
+/** The Commands choices for one computer, worded with real names. `match` and `own` read differently on each machine. */
+export function commandsChoices(d: Pick<Device, 'label' | 'commands'>): { value: CommandsSetting; label: string }[] {
+  const f = d.commands?.follows
+  return [
+    { value: 'match', label: f ? `Match ${f.name}` : 'Match the other computer' },
+    { value: 'own', label: `As set on ${d.label}` },
+    { value: 'ask', label: 'Ask every time' },
+    { value: 'always', label: 'Always allow' },
+    { value: 'never', label: 'Never' },
+  ]
+}
+export const levelLabel = (l: PermissionLevel): string => (l === 'ask' ? 'Ask every time' : l === 'always' ? 'Always allow' : 'Never')
+/** One line under the choice: what applies now, and when the computer's own ceiling lowered it. */
+export const commandsNote = (d: Pick<Device, 'label' | 'commands'>): string =>
+  d.commands ? `Commands on ${d.label} apply as: ${levelLabel(d.commands.level)}${d.commands.capped ? `, because ${d.label} has its own lower limit` : ''}.` : ''
+
+/** The "Run work on" select as one value: a machine id, or Cloud / Local / Auto. */
+export type RunOnValue = 'default' | 'auto' | 'cloud' | 'local' | `machine:${string}`
+export const runOnOf = (o: { agentBox?: string | null; runOn?: string | null }, fallback: 'default' | 'auto' = 'default'): RunOnValue => (o.agentBox ? `machine:${o.agentBox}` : o.runOn === 'cloud' || o.runOn === 'local' ? o.runOn : fallback)
+/** What to send for a pick. `default` (a Bot following Settings) and `auto` clear both. */
+export const runOnPatch = (v: RunOnValue): { agentBox: string | null; runOn: 'cloud' | 'local' | null } =>
+  v.startsWith('machine:') ? { agentBox: v.slice(8), runOn: null } : v === 'cloud' || v === 'local' ? { agentBox: null, runOn: v } : { agentBox: null, runOn: null }
+export const runOnLabelOf = (v: string, devices: Pick<Device, 'id' | 'label'>[]): string =>
+  v === 'cloud' ? 'Cloud' : v === 'local' ? 'Local' : v.startsWith('machine:') ? devices.find((d) => d.id === v.slice(8))?.label ?? 'Unknown computer' : 'Auto'
