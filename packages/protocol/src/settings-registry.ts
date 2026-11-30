@@ -159,7 +159,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 
   // Health (System)
   e('health.checklist', 'Setup', 'advanced/engines', { tier: 'dev', cond: true, scope: 'mac', kw: ['bot computer checklist', 'docker', 'runtime', 'image', 'phone access'], was: ['System'] }),
-  e('health.server', 'Server', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['remote', 'url', 'token', 'local'], was: ['Server'] }),
+  e('health.server', 'Backends', 'advanced/server', { tier: 'dev', scope: 'mac', kw: ['server', 'remote', 'url', 'local', 'switch', 'pair', 'home', 'linux'], was: ['Server'] }),
   e('health.kill-switch', 'Stop all', 'safety', { kw: ['halt', 'resume', 'kill switch'] }),
   e('health.local-exec', 'Commands on this Mac', 'advanced/tuning', { tier: 'dev', scope: 'mac', kw: ['commands', 'run on this mac'], was: ['Local execution'] }),
   e('health.webhooks', 'Let other apps start routines', 'advanced', { key: 'allowWebhooks', kw: ['webhook', 'web link'], was: ['Incoming webhooks'] }),
