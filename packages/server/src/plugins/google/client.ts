@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Ctx } from '../../ctx.js'
 import { rememberSecret } from '../../redact.js'
 import { open, seal } from '../../secrets.js'
+import { builtinClient } from './builtin-client.js'
 import { fetchWithPolicy } from '../../util.js'
 import { ntfyNotifier } from '../notify/push.js'
 import { assertRoom, stageBuffer, stageStream, type Staged } from '../../uploads/blobs.js'
@@ -90,16 +91,18 @@ export const nextColor = (ctx: Ctx): string => {
 }
 interface ClientRec { id: 'google'; clientId: string; enc: string }
 const clients = (ctx: Ctx) => ctx.store<ClientRec>('google_client')
-/** Stored OAuth client (Settings) first, then the server's .env. A secret that cannot be decrypted is treated as absent. */
-export const creds = (ctx: Ctx): { id: string; secret: string; source: 'settings' | 'env' } | undefined => {
+/** Stored OAuth client (Settings) first, then the server's .env, then the built-in default. A secret that cannot be decrypted is treated as absent. */
+export const creds = (ctx: Ctx): { id: string; secret: string; source: 'settings' | 'env' | 'builtin' } | undefined => {
   const r = clients(ctx).get('google')
   if (r) {
     try { const secret = open(ctx.cfg.dataRoot, r.enc); rememberSecret(secret); return { id: r.clientId, secret, source: 'settings' } } catch { /* fall through to env */ }
   }
   const id = process.env.GOOGLE_CLIENT_ID, secret = process.env.GOOGLE_CLIENT_SECRET
-  if (!id || !secret) return undefined
-  rememberSecret(secret)
-  return { id, secret, source: 'env' }
+  if (id && secret) { rememberSecret(secret); return { id, secret, source: 'env' } }
+  const b = builtinClient()
+  if (!b) return undefined
+  rememberSecret(b.secret)
+  return { ...b, source: 'builtin' }
 }
 export const storeClient = (ctx: Ctx, clientId: string, secret: string): void => {
   rememberSecret(secret)
