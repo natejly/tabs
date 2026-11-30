@@ -32,6 +32,8 @@ final class AppState {
     var entries: [String: [Entry]] = [:]
     var activity: [String: String] = [:]
     var halted = false
+    /// Settings.messageBubbles: the texting UI (Bot replies as bubbles, owner bubbles tinted). On unless the setting says off.
+    var bubbles = true
     /// Global autonomy level ("careful" / "balanced" / "high"); a chat without its own step shows this one.
     var autonomy = "high"
     /// GET /api/approvals: the source for the "needs your OK" pill, the Bot-row mark and the app icon badge.
@@ -528,6 +530,7 @@ final class AppState {
             self.agents = agents; self.crews = crews
             for a in agents where a.status == .idle { activity[a.id] = nil }
             halted = settings["halted"]?.boolValue ?? false
+            bubbles = Bubbles.on(settings["messageBubbles"]?.stringValue)
             autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
             cache.saveAgents(agents); cache.saveCrews(crews)
@@ -685,6 +688,7 @@ final class AppState {
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .settings(let s):
             halted = s["halted"]?.boolValue ?? false
+            if let b = s["messageBubbles"] { bubbles = Bubbles.on(b.stringValue) }
             Appearance.apply(server: s) // theme/accent changed on the Mac
         }
     }
