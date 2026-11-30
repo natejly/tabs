@@ -143,7 +143,7 @@ test('Serving, the palette entry are everyday surfaces: none is gated on Dev mod
   const { settingsEntry } = await import('@boathouse/protocol')
   const e = settingsEntry('health.server')!
   assert.equal(e.tier, 'everyday')
-  assert.equal(e.section, 'advanced') // a page the nav shows with Dev mode off
+  assert.equal(e.section, 'backends') // a page the nav shows with Dev mode off
   const r = join(import.meta.dirname, '../renderer/src')
   for (const f of ['lib/backends.ts', 'lib/palette.ts']) assert.doesNotMatch(readFileSync(join(r, f), 'utf8'), /devMode|useDevMode/, f)
   assert.match(readFileSync(join(r, 'lib/useCommands.ts'), 'utf8'), /window\.desktop\.listBackends\) add\(SWITCH_BACKEND/) // gated on the API, not on Dev mode
