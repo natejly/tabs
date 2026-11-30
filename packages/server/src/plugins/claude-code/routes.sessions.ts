@@ -31,7 +31,10 @@ import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop } from './runner.js'
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
-import { config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { sdkSessions } from './sdksessions.js'
+import { sdkCwd } from './runner.js'
+import { dropImages } from './toolimages.js'
 import { codeEventText, termRead, termReady, termSeed } from './term.js'
 
 /** An existing folder: absolute, symlinks resolved, never `/`, the home folder itself, or anything inside a `.git` folder. */
@@ -53,6 +56,7 @@ const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
   ...SCALAR,
   interactive: z.boolean().optional(),
+  denyRules: z.array(z.string().trim().min(1).max(200).regex(/^[^\n\r\0]+$/)).max(50).optional(), // added to Tabs's fixed deny list on every session
   scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
@@ -157,6 +161,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const s = liveRec(ctx, c.req.param('id')) ?? get(c.req.param('id')) // the live record is the one the runner keeps writing
     s.title = b.title
     save(ctx, s, true) // the chat card follows (syncCard)
+    if (s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.rename(s.sdkSessionId, b.title, { dir: sdkCwd(s) }).catch(() => {}) // Claude Code's own session name too (what /resume lists); never the owner's adopted original
     return c.json({ title: s.title } satisfies CodeRenameRes)
   })
   app.post('/api/claude-code/sessions/:id/steer', async (c) => {
@@ -270,7 +275,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     sessions(ctx).del(s.id)
     dropAll(ctx, s.id)
     dropJobFiles(ctx, s.id)
+    dropImages(ctx, s.id)
     ctx.db.prepare('DELETE FROM claude_code_events WHERE session_id=?').run(s.id)
+    if (c.req.query('purge') === '1' && s.sdkSessionId && !s.forkOnResume && !s.remote && !s.profile && (s.engine ?? 'claude-code') === 'claude-code') await sdkSessions.del(s.sdkSessionId, { dir: sdkCwd(s) }).catch(() => {}) // the owner asked to delete Claude Code's own transcript too; an adopted original is never touched
     dropFromIndex(ctx, s.id)
     return c.json({ ok: true })
   })
@@ -300,6 +307,9 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
       const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
       const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
       stream.onAbort(off)
+      const partial = (sid: string, text: string | null) => { if (sid === s.id) send('partial', { text }) } // token streaming: the turn's text so far, never stored
+      codeBus.on('partial', partial)
+      stream.onAbort(() => void codeBus.off('partial', partial))
       stream.onAbort(trackSession(ctx, c.get('principal' as never) as Principal | undefined, () => stream.abort(), bearerOf(c)))
       while (!stream.aborted) {
         await stream.sleep(Number(process.env.BOATHOUSE_SSE_HEARTBEAT_MS) || 15_000)

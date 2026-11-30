@@ -298,7 +298,7 @@ test('the session chip can move to Skip and back (owner only), and Skip is refus
 
 test('Claude Code lists efforts to pick; the other engines list none', opts, () => world(async (w) => {
   const v = await engineViews(w.ctx)
-  assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high'])
+  assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high', 'xhigh', 'max']) // the same levels as the session's chip and Claude Code's /effort
   assert.equal(v.find((e) => e.id === 'codex')!.efforts, undefined)
 }))
 

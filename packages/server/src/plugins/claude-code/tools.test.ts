@@ -68,9 +68,11 @@ const hold = () => [[init(), { wait: new Gate().promise }], [init(), { wait: new
 const OWNER = { kind: 'owner' } as const
 const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
-t('tool metadata: two tools; the acting one is gated per action through its surface, not a blanket write flag', () => [], async (x) => {
+t('tool metadata: the acting tools are gated through their surface, not a blanket write flag', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_status', false]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_status', false]])
+  const sf = tools.find((d) => d.name === 'code_control')!.surface
+  assert.ok(typeof sf === 'function' ? sf({}) : sf, 'code_control acts on a session: it is gated like code')
 })
 
 t('code start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
