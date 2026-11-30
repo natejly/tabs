@@ -27,7 +27,9 @@ import './newtabcoding.css'
 const KEY = 'boathouse.newtab.coding'
 const ADD = '__add__'
 const SCRATCH = 'scratch' // the server's SCRATCH_REPO: coding in a fresh folder with no project
-interface Prefs { repoId?: string; /** The computer last chosen (also kept on the server). */ machineId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, Effort> }
+/** An effort the engine offers at start (Claude Code: low to max). */
+type StartEffort = NonNullable<CodeEngineView['efforts']>[number]
+interface Prefs { repoId?: string; /** The computer last chosen (also kept on the server). */ machineId?: string; engine?: string; /** The Bot whose box the engine was picked in (or primed for): any other Bot starts on its own configured engine. */ engineBot?: string; mode?: PermissionStep; models?: Record<string, string>; efforts?: Record<string, StartEffort> }
 // "Act on its own" and Skip permissions are never remembered: every start that wants them asks again (a trusted project defaults to Act without it).
 const clean = (p: Prefs): Prefs => (p.mode === 'act' ? { ...p, mode: undefined } : p)
 const load = (): Prefs => { try { return clean(JSON.parse(localStorage.getItem(scoped(KEY)) ?? '{}') as Prefs) } catch { return {} } }
@@ -69,7 +71,7 @@ function PlusMenu({ items }: { items: MenuEntry[] }) {
 }
 
 /** Engine rail + model list in the chat composer's picker card (modelpicker.css); Claude Code adds a thinking-effort row. The trigger reads `<model> <effort> ⌄`. */
-function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: Effort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: Effort | undefined): void; onSetup(): void }) {
+function EnginePicker({ engines, engine, model, effort, open, setOpen, onPick, onEffort, onSetup }: { engines: CodeEngineView[]; engine: CodeEngineView; model: string | undefined; effort: StartEffort | undefined; open: boolean; setOpen(v: boolean): void; onPick(engine: string, model: string): void; onEffort(e: StartEffort | undefined): void; onSetup(): void }) {
   const [rail, setRail] = useState(engine.id)
   const [q, setQ] = useState('')
   const trigger = useRef<HTMLButtonElement>(null)
@@ -199,7 +201,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const lastModel = engine ? prefs.models?.[engine.id] : undefined
   const model = engine ? (engine.models.find((m) => m.id === lastModel) ?? engine.models.find((m) => m.isDefault) ?? engine.models[0])?.id : undefined
   const effortPref = engine ? prefs.efforts?.[engine.id] : undefined
-  const effort = engine?.efforts?.includes(effortPref as Effort) ? effortPref : undefined
+  const effort = engine?.efforts?.includes(effortPref as StartEffort) ? effortPref : undefined
   const mode: CodeMode = picked ?? defaultCodeMode(repo, prefs.mode ?? stepOfAutonomy(settings.autonomy))
   const att = useAttach({ id: 'start', engine: engine?.id, live: true }, io)
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
@@ -354,7 +356,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         <div className="ncs-bar">
           <PlusMenu items={plusItems} />
           <span className="grow" />
-          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as Effort } })} onSetup={() => navigate('settings:models')} />}
+          {engine && <EnginePicker engines={engines} engine={engine} model={model} effort={effort} open={engineOpen} setOpen={setEngineOpen} onPick={(e, m) => set({ engine: e, engineBot: agent.id, models: { ...prefs.models, [e]: m } })} onEffort={(e) => set({ efforts: { ...prefs.efforts, [engine.id]: e as StartEffort } })} onSetup={() => navigate('settings:models')} />}
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
