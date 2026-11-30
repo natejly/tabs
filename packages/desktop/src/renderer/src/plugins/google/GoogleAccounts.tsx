@@ -142,7 +142,7 @@ function ClientSection({ info, onSaved }: { info: GoogleClientInfo | null; onSav
         </>
       ) : (
         <div className="row gap">
-          <span className="grow truncate">Client ID <strong>{info.clientId}</strong> · saved in Tabs</span>
+          <span className="grow truncate">{info.source === 'builtin' ? 'Built-in Google client (you can replace it)' : <>Client ID <strong>{info.clientId}</strong> · saved in Tabs</>}</span>
           <Button type="button" disabled={busy} onClick={() => setEditing(true)} size="sm">Replace</Button>
           {info.source === 'settings' && (confirming
             ? <><Button type="button" disabled={busy} onClick={() => void run(api.removeGoogleClient)} variant="danger" size="sm">Confirm remove</Button><Button type="button" onClick={() => setConfirming(false)} size="sm">Cancel</Button></>
