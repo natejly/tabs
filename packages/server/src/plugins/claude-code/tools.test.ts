@@ -660,3 +660,17 @@ t('prepare maps the owner\'s words: effort and model words resolve, an unknown w
   await assert.rejects(prep(x, { action: 'start', repo: 'r1', prompt: 'fix the flaky login test', engine: 'codex' }), /Not started: Codex is not installed\. Ask the owner whether to use Claude Code instead/) // asked for by name: never swapped silently
   await assert.rejects(prep(x, { action: 'message', prompt: 'x' }), /No session is running|no coding sessions/i) // nothing to talk to
 })
+
+t('code start: an unapproved folder on a paired computer raises an Allow card naming that computer, whatever the owner picked', hold, async (x) => {
+  const P = '/Users/nate/Desktop/Thesis'
+  x.ctx.bridge.hello('mac', { label: 'Nates-MacBook-Pro', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true }, platform: 'darwin' }, false)
+  x.ctx.bridge.hello('sl', { label: 'sliger-ubuntu', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true }, platform: 'linux' }, false)
+  await x.http('/machine', 'PUT', { machineId: 'sl' }) // the owner's dropdown
+  x.ctx.bridge.request = (async (f: { type: string; requestId: string; command?: string }, o: { machineId?: string; onFrame?: (e: unknown) => void }) => ({ type: 'control', requestId: f.requestId, event: 'exit', exitCode: o.machineId === 'mac' && f.command?.startsWith(`test -e '${P}/.git'`) ? 0 : 1 })) as unknown as typeof x.ctx.bridge.request
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: P, prompt: 'p' }), /Allow card/)
+  const d = (cards(x)[0]!.body as { data: { machineId?: string; question: string } }).data
+  assert.equal(d.machineId, 'mac')
+  assert.equal(d.question, `Let ${x.ctx.agents.get(x.agentId)!.name} open a coding session in ${P} on Nates-MacBook-Pro?`)
+  assert.equal(sessions(x.ctx).list().length, 0)
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: P, machine: 'sliger-ubuntu', prompt: 'p' }), /Not started: .*not a git repo/) // an explicit computer is trusted over where the folder is
+})
