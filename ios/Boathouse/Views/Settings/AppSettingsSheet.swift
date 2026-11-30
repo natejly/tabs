@@ -18,8 +18,9 @@ struct AppSettingsSheet: View {
                 } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
 
                 Section {
-                    NavigationLink { ServersView() } label: { LabeledContent("Server", value: state.creds?.url.host ?? "-") }
+                    NavigationLink { ServersView() } label: { LabeledContent("Backend", value: state.serverName.isEmpty ? "-" : state.serverName) }
                     NavigationLink { DevicesView() } label: { Text("Devices") }
+                    NavigationLink(value: NavDestination.work) { Text("Work: coding, missions, workers") }
                     if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
                 }
 
@@ -27,10 +28,10 @@ struct AppSettingsSheet: View {
 
                 Section {
                     Button("Stop everything", role: .destructive) { confirmStop = true }
-                } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on your Mac.") }
+                } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
 
                 Section {
-                    Button("Forget this server", role: .destructive) { confirmUnpair = true }
+                    Button("Remove this backend", role: .destructive) { confirmUnpair = true }
                 } footer: {
                     if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
                         Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
@@ -44,7 +45,7 @@ struct AppSettingsSheet: View {
             .confirmationDialog("Stop everything?", isPresented: $confirmStop, titleVisibility: .visible) {
                 Button("Stop everything", role: .destructive) { Task { await state.stopAll(); dismiss() } }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("You can only resume on your Mac.") }
+            } message: { Text("You can only resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
             .confirmationDialog("Forget this server?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Forget", role: .destructive) { dismiss(); state.unpair() }
                 Button("Cancel", role: .cancel) {}
@@ -93,7 +94,7 @@ struct AppearanceSection: View {
                     }.buttonStyle(.plain).accessibilityLabel(a.capitalized)
                 }
             }.padding(.vertical, 4)
-        } header: { Text("Appearance") } footer: { Text("Shared with your Mac.") }
+        } header: { Text("Appearance") } footer: { Text("Shared with every device on this backend.") }
         Section { Toggle("Animated avatar", isOn: $presence) } footer: { Text("This phone only.") }
         }
         .onChange(of: theme) { _, _ in Appearance.refresh() }

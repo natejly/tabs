@@ -20,7 +20,7 @@ struct SettingsPagesView: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
                 }
-                Text("Models and shortcuts are set up on your Mac.").font(.footnote).foregroundStyle(Theme.text3)
+                Text("Models and shortcuts are set up on the desktop app.").font(.footnote).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
@@ -50,6 +50,7 @@ struct SettingsPagesView: View {
     @ViewBuilder private func page(_ id: String, _ title: String) -> some View {
         switch id {
         case "general": GeneralSettingsView()
+        case "backends": ServersView()
         case "bots": BotsSettingsView()
         case "memory": MemoryFilesSettingsView()
         case "connections": ConnectionsSettingsView()
@@ -199,6 +200,7 @@ struct UsageSettingsView: View {
 struct GeneralSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var notify = false
+    @State private var runOn = RunOnChoice.auto
     @State private var loaded = false
     @State private var error: String?
 
@@ -208,11 +210,19 @@ struct GeneralSettingsView: View {
             Section {
                 Toggle("Notifications", isOn: $notify)
             }
+            Section {
+                Picker("Run work on", selection: $runOn) { ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) } }
+            } footer: { Text("Where Bots run commands and files by default. A Bot can choose its own in its editor.") }
+            .disabled(!loaded || !state.canWrite)
             .disabled(!loaded || !state.canWrite)
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
         .task { await load() }
+        .onChange(of: runOn) { _, v in
+            guard loaded else { return }
+            Task { do { _ = try await state.api?.patchSettings(["runOn": v.settingValue]) } catch { state.fail(error, doing: "change this setting") } }
+        }
         .onChange(of: notify) { _, v in
             guard loaded else { return }
             Task { await state.attempt { _ = try await state.api?.patchSettings(["budget": .object(["ntfy": .bool(v)])]) } } // only the changed key: the server merges budget
@@ -224,6 +234,7 @@ struct GeneralSettingsView: View {
             guard let s = try await state.api?.settings() else { error = "Not connected."; return }
             error = nil
             notify = s["budget"]?["ntfy"]?.boolValue ?? false
+            runOn = RunOnChoice(stored: s["runOn"]?.stringValue)
             loaded = true
         } catch { self.error = Visibility.errorText(error.localizedDescription) }
     }

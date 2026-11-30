@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		E0A1C0DE00000000000000F2 /* WorkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000F1 /* WorkView.swift */; };
+		E0A1C0DE00000000000000F4 /* QuickComposeSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */; };
 		255C65AA6A3E5F780DC84FC9 /* NotificationActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 741BF5C8E928E3CED6C12427 /* NotificationActions.swift */; };
 		E92BF2F8794F797FD02F8012 /* ApprovalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 692E01F8346A687C11165C58 /* ApprovalSheet.swift */; };
 		A1CREWDET0000000000B001 /* CrewDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CREWDET0000000000F001 /* CrewDetailsView.swift */; };
@@ -54,6 +56,8 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		E0A1C0DE00000000000000F1 /* WorkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkView.swift; sourceTree = "<group>"; };
+		E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickComposeSheet.swift; sourceTree = "<group>"; };
 		741BF5C8E928E3CED6C12427 /* NotificationActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationActions.swift; sourceTree = "<group>"; };
 		692E01F8346A687C11165C58 /* ApprovalSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalSheet.swift; sourceTree = "<group>"; };
 		A1CREWDET0000000000F001 /* CrewDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewDetailsView.swift; sourceTree = "<group>"; };
@@ -136,6 +140,15 @@
 /* End extra UITest phases */
 
 /* Begin PBXGroup section */
+		E0A1C0DE00000000000000F0 /* Work */ = {
+			isa = PBXGroup;
+			children = (
+				E0A1C0DE00000000000000F1 /* WorkView.swift */,
+				E0A1C0DE00000000000000F3 /* QuickComposeSheet.swift */,
+			);
+			path = Work;
+			sourceTree = "<group>";
+		};
 		003F16BF6B92343FAC1B4E6E /* Settings */ = {
 			isa = PBXGroup;
 			children = (
@@ -312,6 +325,7 @@
 				003F16BF6B92343FAC1B4E6E /* Settings */,
 				496979C04F1E975AF4323072 /* Sidebar */,
 				05972B96E842C87700ECA81C /* Viewer */,
+				E0A1C0DE00000000000000F0 /* Work */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -417,6 +431,8 @@
 			files = (
 				B7810E8EFE3FC3F2AF853C42 /* AppSettingsSheet.swift in Sources */,
 				E0A1C0DE00000000000000B2 /* ServersView.swift in Sources */,
+				E0A1C0DE00000000000000F2 /* WorkView.swift in Sources */,
+				E0A1C0DE00000000000000F4 /* QuickComposeSheet.swift in Sources */,
 				E0A1C0DE00000000000000D2 /* DevicesView.swift in Sources */,
 				F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */,
 				EDB6EA3E2A4199C2B5DC4F18 /* AppState.swift in Sources */,

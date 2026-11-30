@@ -14,7 +14,9 @@ final class DelegationTests: XCTestCase {
         XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: true, healthOK: true, unauthorized: false, reconnecting: true), .reconnecting)
         XCTAssertTrue(ConnectionBanner.reconnecting.canWrite)
         XCTAssertEqual(ConnectionBanner.reconnecting.message(server: "sliger-ubuntu"), "Reconnecting to sliger-ubuntu…")
-        XCTAssertEqual(ConnectionBanner.serverDown.message(server: "sliger-ubuntu"), "Boathouse isn't running on sliger-ubuntu")
+        XCTAssertEqual(ConnectionBanner.serverDown.message(server: "sliger-ubuntu", retryIn: 4), "Can't reach sliger-ubuntu. Retrying in 4s")
+        XCTAssertEqual(ConnectionBanner.hostUnreachable.message(server: "sliger-ubuntu"), "Can't reach sliger-ubuntu.")
+        XCTAssertTrue(ConnectionBanner.hostUnreachable.isUnreachable && !ConnectionBanner.reconnecting.isUnreachable)
         // a hard failure outranks the soft one
         XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: false, healthOK: false, unauthorized: false, reconnecting: true), .hostUnreachable)
     }
@@ -52,5 +54,11 @@ final class DelegationTests: XCTestCase {
         let inst = InstanceInfo(name: "", hostname: "sliger-ubuntu", platform: nil, timezone: nil, codeRunsOn: nil)
         XCTAssertEqual(inst.displayName, "sliger-ubuntu")
         XCTAssertEqual(MachineNames.name(for: "local", machines: [], devices: [], instance: inst), "sliger-ubuntu")
+    }
+
+    func testBackendKeyIsStableAndDistinct() {
+        let a = URL(string: "http://100.99.2.50:4000")!, b = URL(string: "https://my-mac.ts.net")!
+        XCTAssertEqual(BackendKey.id(a), BackendKey.id(URL(string: "HTTP://100.99.2.50:4000")!)) // case-insensitive, same every call
+        XCTAssertNotEqual(BackendKey.id(a), BackendKey.id(b))
     }
 }

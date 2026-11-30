@@ -237,3 +237,12 @@ public extension BoathouseAPI {
         try await call("PATCH", "/api/agents/\(id)", body: ["runOn": choice.agentValue])
     }
 }
+
+/// A stable folder name for one backend's cache and unsent messages (FNV-1a of its address; `hashValue` changes every launch).
+public enum BackendKey {
+    public static func id(_ url: URL) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in url.absoluteString.lowercased().utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return String(h, radix: 16)
+    }
+}
