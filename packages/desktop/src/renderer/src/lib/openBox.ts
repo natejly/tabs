@@ -59,8 +59,6 @@ export interface BoxSource {
   pages: OPage[]
   files: LibFile[]
   computer?: BoxComputer
-  /** The Bot has a box or any coding or terminal session (the old Computer pin's condition): the Computer row shows even when the rows above are empty. */
-  computerPanel?: boolean
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
   engine?: SearchEngineId
@@ -68,7 +66,7 @@ export interface BoxSource {
   fileMode?: boolean
   /** App commands for `>` (lib/useCommands.ts). */
   commands?: OCommand[]
-  /** The Bot whose New tab this is (the Computer row opens its panel). */
+  /** The Bot whose New tab this is (its screen and sessions show). */
   botId?: string
   /** The page the owner was last on, for the New tab's page starters. */
   page?: { url: string; title: string }
@@ -94,8 +92,6 @@ export function computerRows(c: BoxComputer | undefined, q: string, cap: number)
   const sessions = [...c.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
   return [...c.screens.map(screenRow), ...sessions.map(sessionRow)].filter(ok).slice(0, cap)
 }
-/** "Computer": the Bot's Computer panel (its screen, then its sessions) as a tab. */
-const computerRow = (botId: string): BoxRow => ({ id: 'computer', group: 'Computer', kind: 'computer', hint: 'Computer', label: 'Computer', sub: 'Screen and sessions', act: { do: 'item', item: { kind: 'pane', ref: 'Computer', botId, title: 'Computer' } } })
 const commandRow = (c: OCommand): BoxRow => ({ id: `cmd-${c.id}`, group: 'Commands', kind: 'command', hint: c.create ? 'New' : 'Command', label: c.label, sub: c.detail, age: c.shortcut, act: { do: 'cmd', c } })
 /** One-line prompts about the page the owner was last on. They fill the chat's composer and send nothing. */
 export const PAGE_STARTERS = ['Summarize this page', 'List the key facts on this page', 'Explain this page in plain words']
@@ -197,7 +193,6 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
-    if (src.computerPanel && src.botId) computer.unshift(computerRow(src.botId)) // the one row the Computer pin was
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now) },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
