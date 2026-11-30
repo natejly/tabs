@@ -13,10 +13,10 @@ import { DEFAULT_CONFIG, saveConfig } from './store.js'
 const caps = { shell: true, read: true, ls: true, upload: true, download: true, spawn: true } as const
 const THESIS = '/Users/nate/Desktop/Thesis'
 
-/** The server's own disk, a Mac that has THESIS (and, with `both`, the same path on the server) and a sliger box the owner last picked that has nothing. */
+/** The server's own disk, a Mac that has THESIS (and, with `both`, the same path on the server) and a Linux box (labelled e2e-linux-box, never a real hostname: the server's own row is os.hostname()) the owner last picked that has nothing. */
 function world(o: { both?: boolean } = {}) {
   const m = makeCtx(new FakeClaude([]))
-  for (const [id, label, platform] of [['mac', 'Nate MacBook Pro', 'darwin'], ['sliger', 'sliger-ubuntu', 'linux']] as const) m.ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform }, false)
+  for (const [id, label, platform] of [['mac', 'Nate MacBook Pro', 'darwin'], ['sliger', 'e2e-linux-box', 'linux']] as const) m.ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform }, false)
   setLastMachine(m.ctx, 'sliger') // the owner's dropdown: must never bind a Bot
   const asked: string[] = []
   m.ctx.bridge.request = async (frame: RequestFrame, r: { machineId?: string; onFrame?: (f: ResponseFrame) => void }) => {
@@ -80,8 +80,8 @@ test('a path on no computer is a plain error naming the ones checked; an offline
     const r = await resolveBotRepo(ctx, bot, '/nowhere/x')
     assert.ok('ask' in r)
     assert.match(r.ask, /Nate MacBook Pro/)
-    assert.match(r.ask, /Not checked \(offline or cannot run coding\): sliger-ubuntu/)
-    await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'sliger-ubuntu'), /offline/)
+    assert.match(r.ask, /Not checked \(offline or cannot run coding\): e2e-linux-box/)
+    await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'e2e-linux-box'), /offline/)
   } finally { cleanup() }
 })
 
