@@ -39,11 +39,14 @@ struct RootView: View {
                     }
                     }
                 } else {
-                    NavigationStack(path: $s.path) {
-                        SidebarView()
-                            .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                    // Its own row above the stack (not a safeAreaInset: Home's header inset drew over it). The stack, and every screen in it, starts below.
+                    VStack(spacing: 0) {
+                        ConnectionBannerView()
+                        NavigationStack(path: $s.path) {
+                            SidebarView()
+                                .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                        }
                     }
-                    .safeAreaInset(edge: .top, spacing: 0) { ConnectionBannerView() }
                 }
             }
             .onAppear { state.split = split }
@@ -99,19 +102,20 @@ struct ConnectionBannerView: View {
                 let m = state.creds == nil ? "Not connected" : state.banner.message(server: state.serverName, retryIn: left)
                 HStack(spacing: 8) {
                     Image(systemName: pair ? "link.badge.plus" : "wifi.exclamationmark")
-                    Text(m ?? "").font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(m ?? "").font(.caption.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7).truncationMode(.tail)
                     Spacer(minLength: 4)
                     if pair { Button(state.creds == nil ? "Pair" : "Pair again") { state.showPairing = true }.font(.footnote.weight(.semibold)) }
                     if state.banner.isUnreachable {
-                        Button("Retry now") { state.retryNow() }.font(.footnote.weight(.semibold))
+                        Button("Retry now") { state.retryNow() }.font(.caption.weight(.semibold)).fixedSize().layoutPriority(1)
                         if !others.isEmpty {
-                            Menu("Switch backend") { ForEach(others, id: \.url) { c in Button(c.displayName) { state.switchServer(to: c) } } }.font(.footnote.weight(.semibold))
+                            Menu { Section("Switch backend") { ForEach(others, id: \.url) { c in Button(c.displayName) { state.switchServer(to: c) } } } } label: { Image(systemName: "arrow.left.arrow.right").frame(width: 32, height: 28) }.accessibilityLabel("Switch backend")
                         }
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
                 .foregroundStyle(Theme.warn)
-                .background(Theme.warn.opacity(Theme.statusTint))
+                .background(Theme.warn.opacity(Theme.statusTint), ignoresSafeAreaEdges: .top)
+                .background(Theme.bg, ignoresSafeAreaEdges: .top)
                 .overlay(alignment: .bottom) { Rectangle().fill(Theme.border).frame(height: 0.5) }
             }
         }
