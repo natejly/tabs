@@ -1,6 +1,7 @@
-import type { Agent } from '@boathouse/protocol'
+import { defaultCodeRunsOn, type Agent, type CodeRunsOn } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { hostTarget } from './host.js'
+import { instanceName } from '../../instance.js'
+import { hostProblem, hostTarget } from './host.js'
 import { boxTarget, type RunTarget } from './run.js'
 
 /**
@@ -32,12 +33,33 @@ export function sandboxOf(ctx: Ctx, agent: Agent): CodeSandbox {
   }
 }
 
-/** The Bot's computer needs the Bot computers plugin; without it say so instead of failing inside the sandbox slot. */
-export const NO_COMPUTER = "Code mode is set to run in this Bot's computer, but this Bot has no computer. In the Bot's settings, set Code mode to \"This Mac\", or turn on Bot computers for it."
+/** The one wording for the two places Code mode can run, shared by the Bot editor, the status line and these errors. */
+export const SERVER_SANDBOX = (server: string): string => `Server sandbox (${server})`
 
-/** Where this Bot's scripts run: This Mac (default) or its own box. */
-export function targetOf(ctx: Ctx, agent: Agent): RunTarget {
-  if ((agent.codeRunsOn ?? 'mac') === 'mac') return hostTarget(ctx.cfg.dataRoot)
-  if (!ctx.plugins.idsFor(agent).includes('computer')) throw new Error(NO_COMPUTER)
-  return boxTarget(sandboxOf(ctx, agent), agent.id)
+/** Explicit "Bot's computer" with no computer: say how to fix it, and name the server sandbox only when it could really take over. */
+export const noComputer = (server: string, sandboxOk = true): string =>
+  `Code mode is set to run in this Bot's computer, but this Bot has no computer. In the Bot's settings, ${sandboxOk ? `set Code mode to "${SERVER_SANDBOX(server)}", or ` : ''}turn on Bot computers for it.`
+
+export type CodeRoute = 'host' | 'box'
+/**
+ * Where a run goes. Unset follows the server's default (its own sandbox on a Mac, the Bot's computer elsewhere) and falls through to the other when the first
+ * is not there; an explicit "server sandbox" falls through to the Bot's computer; an explicit "Bot's computer" never silently moves. Throws a plain error naming the server.
+ */
+export function routeCode(o: { pref?: CodeRunsOn; platform: string; problem?: string; hasComputer: boolean; server: string }): CodeRoute {
+  const hostOk = !o.problem
+  if (o.pref === 'box') {
+    if (o.hasComputer) return 'box'
+    throw new Error(noComputer(o.server, hostOk))
+  }
+  const order: CodeRoute[] = (o.pref ?? defaultCodeRunsOn(o.platform)) === 'box' ? ['box', 'host'] : ['host', 'box']
+  for (const k of order) if (k === 'box' ? o.hasComputer : hostOk) return k
+  throw new Error(`Code mode has nowhere to run on ${o.server}: its own sandbox is unavailable (${o.problem}) and this Bot has no computer. Turn on Bot computers for this Bot, or fix the sandbox on ${o.server}.`)
+}
+
+/** Where this Bot's scripts run: the server's own sandbox or the Bot's own computer (box). */
+export function targetOf(ctx: Ctx, agent: Agent, o: { platform?: string; problem?: string | null } = {}): RunTarget {
+  const platform = o.platform ?? process.platform
+  const server = instanceName(ctx.settings.get().instanceName)
+  const route = routeCode({ pref: agent.codeRunsOn, platform, problem: o.problem === undefined ? hostProblem(platform) : (o.problem ?? undefined), hasComputer: ctx.plugins.idsFor(agent).includes('computer'), server })
+  return route === 'host' ? hostTarget(ctx.cfg.dataRoot, { platform, serverName: server }) : boxTarget(sandboxOf(ctx, agent), agent.id)
 }
