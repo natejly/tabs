@@ -11,7 +11,8 @@ import { guardQuickFile } from './quickfile.js'
 import { assemble } from './attachmap.js'
 import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
-import { matchRepo, resolveRepo } from './repos.js'
+import { matchRepo, resolveBotRepo } from './repos.js'
+import { isServerMachine, machineLabel } from './machines.js'
 import { engineFor, pickEngine, shipsItself } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
 import { offerImport } from './importcard.js'
@@ -91,6 +92,7 @@ const PUSH = { _push: true, _sensitive: 'send' } as const
 const JOIN = { _join: true, _sensitive: 'override' } as const
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
 const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
+const AGENT_DECIDES_OF = (eng: CodeEngineId): Record<string, unknown> => (engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {})
 const ACTIONS = ['start', 'message', 'finish', 'stop', 'join', 'import'] as const
 type Action = (typeof ACTIONS)[number]
 const actionOf = (i: Record<string, unknown>): Action => {
@@ -228,11 +230,12 @@ export const codeTools: ToolDef[] = [
     taintGate: (i) => i.action !== 'stop' && i.action !== 'import', // stopping and offering an import carry nothing out (a join is carded in every mode already)
     destructive: (i) => i._ownerActive === true || i._join === true || i._agentDecides === true || i._push === true, // a start on an engine that does not enforce asking is the same class: one card in every mode. So is stopping a session the owner is using: never waived by Skip, Act on its own or a tainted turn
     surface: (i) => (i.action === 'stop' || i.action === 'import' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
-    description: "Coding sessions on one of the owner's computers (the computer the owner last picked, else the server's own), run and steered by language. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
+    description: "Coding sessions on any of the owner's paired computers that can run them (see Your computers), run and steered by language. A start runs where its repo lives (an approved repo's computer, or the computer that has the folder) and is never tied to the owner's Run on dropdown; pass `machine` to choose another. Real multi-file coding work in a repo only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session in its own git worktree and task branch; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); a new folder gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | join | import (offer the owner their earlier terminal sessions in a repo as a card they answer; you cannot see or import them)' },
       prompt: S('start: the brief. message: what to tell the session'),
       repo: S("start: repo name, or an absolute folder path (omit for the repo used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
+      machine: S("start: which computer runs the session: its name from Your computers. Leave it out and it runs where the repo is (a folder on several computers: the cloud one; no folder named: your Run work on rule). An offline or unpaired name is refused with the list that can run."),
       title: S('start: short title (default: first line of the brief)'),
       engine: S("start: the coding engine in the owner's words, e.g. codex, claude (default: the Bot's setting)"),
       model: S("start: the model in the owner's words, e.g. opus, sonnet, a model id (default: the engine's own)"),
@@ -268,7 +271,7 @@ export const codeTools: ToolDef[] = [
       const g = guardQuickFile(i)
       const { shipPreview: _drop, ...q } = g // a preview from the model is never trusted
       const scratch = scratchAsked(c.ctx, q)
-      const r0 = scratch ? ({} as { repo?: undefined }) : await resolveRepo(c.ctx, c.t.agent.id, opt(q.repo))
+      const r0 = scratch ? ({} as { repo?: undefined }) : await resolveBotRepo(c.ctx, c.t.agent, opt(q.repo), opt(q.machine))
       if ('ask' in r0) throw new Error(`Not started: ${r0.ask}`)
       let dflt: ReturnType<typeof pickEngine> = 'claude-code'
       try { dflt = pickEngine(c.ctx, c.t.agent.id) } catch (e) { if (!opt(q.engine)) throw new Error(`Not started: ${errMsg(e)}`) }
@@ -286,9 +289,10 @@ export const codeTools: ToolDef[] = [
       const { engine: _e, model: _m, effort: _f, profile: _p, ...rest } = q
       const mapped = { ...rest, engine: eng, ...(prof ? { profile: prof.id, profileName: prof.name } : {}), ...(it.model ? { model: it.model } : {}), ...(it.effort ? { effort: it.effort } : {}), ...(it.notes.length ? { notes: it.notes.join(' ') } : {}) }
       const repo = 'repo' in r0 ? r0.repo : undefined
+      if (repo && !isServerMachine(c.ctx, repo.machineId)) return { ...mapped, ...(AGENT_DECIDES_OF(eng)) } // a folder on another computer: no server-side worktree or git preview, and it runs in the folder itself
       const w = opt(q.worktree)
       const wk = w ?? (opt(q.resume) ? undefined : 'new') // create() applies the same default: a Bot never edits the owner's checkout unless the owner chose it
-      const mark = engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {}
+      const mark = AGENT_DECIDES_OF(eng)
       if (scratch) return { ...mapped, ...mark, scratch: true, shipPreview: { mode: 'branch', why: SCRATCH_WHY } } // the card says where it works: no repo to name, nothing to push
       if (repo) noClash(c, startCwd(repo.path, wk, opt(q.resume)), opt(q.resume)) // the same default create() uses
       if (!repo || opt(q.resume) || wk !== 'new') return { ...mapped, ...mark }
@@ -358,19 +362,21 @@ export const codeTools: ToolDef[] = [
         if ('needsConfirmation' in s) return `Not started: free memory is ${s.freeMemoryPct}%, below 20%. Close other apps or sessions and try again in a few minutes, do not give up on the task; this cannot be overridden from here.`
         return `Started session ${s.id} (${s.state}) in ${s.cwd}, a scratch folder with no project${s.engine ? ` on ${CODE_ENGINE_LABELS[s.engine]}` : ''}. Tabs's buttons never push from it (an agent's own push asks the owner); only the owner can turn the folder into a project. ${typeof i.notes === 'string' ? `${i.notes} ` : ''}When it ends, fails, is stopped by the owner or waits on the owner, they are notified directly with measured facts and you are woken to tell them in plain words: do not poll. Use code_status only when the owner asks.`
       }
-      const r = await resolveRepo(c.ctx, c.t.agent.id, opt(i.repo))
+      const r = await resolveBotRepo(c.ctx, c.t.agent, opt(i.repo), opt(i.machine))
       if ('ask' in r) return `Not started: ${r.ask}`
       if ('unapproved' in r) {
         const { path: p, label } = r.unapproved
         const home = os.homedir()
         const shown = p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
-        const question = `Let ${c.t.agent.name} work in ${label}${pm && !pm.default ? ` (${CODE_ENGINE_LABELS[eff]}, ${pm.name} account)` : ''}?`
-        const posted = c.widget('claude-code.allow_repo', { brief, path: p, shown, label, question, source: c.source, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}) }, `${question} ${shown}`)
+        const mid = r.machine && !isServerMachine(c.ctx, r.machine) ? r.machine : undefined // the card names the computer when it is not the server's own
+        const where = mid ? ` on ${machineLabel(c.ctx, mid)}` : ''
+        const question = `Let ${c.t.agent.name} ${mid ? 'open a coding session in' : 'work in'} ${mid ? p : label}${where}${pm && !pm.default ? ` (${CODE_ENGINE_LABELS[eff]}, ${pm.name} account)` : ''}?`
+        const posted = c.widget('claude-code.allow_repo', { brief, path: p, shown, label, question, ...(mid ? { machineId: mid } : {}), source: c.source, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}) }, `${question} ${shown}`)
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
       const repo = r.repo
-      const wt = opt(i.worktree) ?? (!resume ? 'new' : undefined)
+      const wt = opt(i.worktree) ?? (!resume && isServerMachine(c.ctx, repo.machineId) ? 'new' : undefined) // another computer's session works in the folder itself
       noClash(c, startCwd(repo.path, wt, resume), resume)
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'
       const s = await create(c.ctx, { agentId: c.t.agent.id, source: c.source, repoId: repo.id, ...brief, authorised, origin: 'agent', tainted: c.turn.tainted || undefined, taintSources: c.turn.tainted ? [...c.turn.sources] : undefined, parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } })
