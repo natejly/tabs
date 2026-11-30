@@ -7,7 +7,7 @@ import { useChatPrefs } from '../lib/chatPrefs'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
-import { groupModels, modelName, useProviders } from './ModelSelect'
+import { groupModels, hostName, isLocalTag, modelName, useProviders } from './ModelSelect'
 import './modelpicker.css'
 
 /** Neutral monochrome glyphs on the 16px grid (drawn here, not vendor logos). */
@@ -35,7 +35,7 @@ const FIXED: Route[] = [
   { key: 'chatgpt', mark: 'chatgpt', title: 'ChatGPT', tip: 'ChatGPT plan', pays: 'ChatGPT plan' },
   { key: 'openai', mark: 'openai', title: 'OpenAI', tip: 'Your OpenAI key', pays: 'Your OpenAI key' },
   { key: 'fireworks', mark: 'fireworks', title: 'Fireworks', tip: 'Your Fireworks key', pays: 'Your Fireworks key' },
-  { key: 'local', mark: 'local', title: 'Local', tip: 'On this Mac', pays: 'On this Mac' },
+  { key: 'local', mark: 'local', title: 'Local', tip: 'On the server', pays: 'On the server' }, // named after the server in rowsAndRoutes
 ]
 interface Row { id: string; label: string; route: string }
 /** Provider is named on the rail, so rows drop a leading "Claude " (search still matches the full label). */
@@ -46,7 +46,7 @@ const full = (id: string) => (id && !id.includes(':') ? `anthropic:${id}` : id)
 function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; routes: Route[] } {
   const rows: Row[] = groupModels(list, devMode).flatMap((g) => g.options.map((o): Row => {
     const prefix = o.id.slice(0, o.id.indexOf(':'))
-    const route = o.tag === 'Claude plan' ? 'claude-cli' : o.tag === 'ChatGPT plan' ? 'chatgpt' : o.tag === 'On this Mac' ? 'local' : prefix
+    const route = o.tag === 'Claude plan' ? 'claude-cli' : o.tag === 'ChatGPT plan' ? 'chatgpt' : isLocalTag(o.tag) ? 'local' : prefix
     return { id: o.id, label: o.label, route }
   }))
   const used = new Set(rows.map((r) => r.route))
@@ -54,7 +54,8 @@ function rowsAndRoutes(list: ProviderInfo[], devMode: boolean): { rows: Row[]; r
     const name = list.find((p) => p.id === k)?.name ?? k
     return { key: k, mark: 'custom', title: name, tip: name, pays: `Your ${name} key` }
   })
-  return { rows, routes: [...FIXED.filter((f) => used.has(f.key)), ...custom] }
+  const fixed = FIXED.filter((f) => used.has(f.key)).map((f) => (f.key === 'local' ? { ...f, tip: `On ${hostName()}`, pays: `On ${hostName()}` } : f))
+  return { rows, routes: [...fixed, ...custom] }
 }
 
 /** Does this model take a reasoning effort? Anthropic and the Claude plan always send it; the rest follow the capability data. */
