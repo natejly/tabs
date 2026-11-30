@@ -213,6 +213,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       await c.run(args, {
         agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Tabs guide' }, agentId),
         meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast(`Meetings is off. Turn it on in ${SETTINGS_PATHS.meetings}.`),
+        aside: (t) => { if (isCrew) return setToast('/btw works in a Bot chat'); void submit({ text: `By the way: ${t}`, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false }) },
         plan: async (t) => {
           if (isCrew) return setToast('Plan mode works in a Bot chat')
           await setPlan(true)
