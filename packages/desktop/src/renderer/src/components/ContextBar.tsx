@@ -32,10 +32,10 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
   }, [open])
 
   // The ring is always there for a Bot (empty until the server answers). Dev mode: a click opens the Context view as a tab; otherwise the breakdown popover.
-  const pct = data ? Math.min(100, Math.round((data.used / data.window) * 100)) : 0
-  const level = pct > 85 ? 'bad' : pct >= 60 ? 'warn' : 'ok'
-  // Before the first request `used` is 0 but the breakdown is already estimated; scale bars to whichever is larger.
+  // Before the first request, and right after Start fresh, `used` is 0 but the breakdown is already estimated: the ring shows that baseline.
   const estimate = data ? data.breakdown.reduce((n, b) => n + b.tokens, 0) : 0
+  const pct = data ? Math.min(100, Math.round(((data.used || estimate) / data.window) * 100)) : 0
+  const level = pct > 85 ? 'bad' : pct >= 60 ? 'warn' : 'ok'
   const total = Math.max(data?.used ?? 0, estimate, 1)
   return (
     <div className="ctx" ref={root} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
@@ -44,7 +44,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
       </button>
       {data && !devMode && (open || hover) && (
         <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
-          <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
+          <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens (estimate) before the next message`}</span></div>
           <ul>
             {data.breakdown.map((b) => (
               <li key={b.label}>

@@ -6,7 +6,7 @@ import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
-import { on } from '../lib/bus'
+import { emit, on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
 import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
@@ -141,6 +141,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         const b = m.data.body
         if (b.kind === 'artifact' || (b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setLive((l) => liveReduce(l, { t: 'clear' }))
         if ((b.kind === 'assistant_text' && !b.streaming) || b.kind === 'error') setCtxTick((n) => n + 1)
+        if (b.kind === 'notice' && b.fresh) { setCtxTick((n) => n + 1); emit('context-stale', { agentId }) } // Start fresh cuts the history: the ring and Context view drop at once
         // Replays of old entries must not jump the view.
         if (m.data.createdAt < mountedAt.current - 10_000) return
         if (b.kind === 'user_message' && b.initiator === 'user') { atBottom.current = true; setShowJump(false) } // sending jumps back to the newest, even when scrolled up to an old message

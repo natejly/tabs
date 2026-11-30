@@ -4,6 +4,7 @@ import { TOOL_SEARCH_MODES } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useApp } from '../context'
+import { on } from '../lib/bus'
 import { groupManifest, isOn, legendRows, pctOf, switchPatch, targetOf, tocRows, type ScopeKey } from '../lib/ctxpanel'
 import { TOOL_SEARCH_LABELS } from '../lib/context'
 import { formatTokens } from '../lib/format'
@@ -37,6 +38,7 @@ export function ContextPanel({ agent, onTab }: { agent: Agent; onTab(t: Tab): vo
   }, [agent.id, agent.currentSessionId])
   // Live: reload when a turn ends (status goes idle) and when the chat changes.
   useEffect(() => { if (agent.status === 'idle') load() }, [load, agent.status])
+  useEffect(() => on('context-stale', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agent.id) load() }), [load, agent.id])
   const open = (i: Parameters<typeof targetOf>[0]) => {
     const t = targetOf(i)
     if (!t) return

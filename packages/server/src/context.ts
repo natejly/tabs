@@ -62,7 +62,8 @@ export function messageTokens(msgs: Msg[], skip: (i: number) => boolean = () => 
 export async function contextReport(ctx: Ctx, base: Agent, preview?: ContextOverride): Promise<ContextResponse> {
   const agent = preview ? { ...base, context: preview } : agentForTurn(ctx, base, base.currentSessionId) // preview: not saved; else this chat's overrides
   if (preview) (agent as Agent & Record<symbol, true>)[Symbol.for('boathouse.contextPreview')] = true // OptMem: live wake, not the session pin
-  const last = ctx.usage.last(agent.currentSessionId)
+  const lastReq = ctx.usage.last(agent.currentSessionId)
+  const last = lastReq && lastReq.at > ctx.tx.freshAt(agent.id, agent.currentSessionId) ? lastReq : undefined // a request from before the latest Start fresh still counts the cut history
   const model = last?.model || ctx.settings.modelFor(agent)
   const used = last?.used ?? 0
   const snap = buildSnapshot(ctx, agent, { provider: providerOf(model), session: agent.currentSessionId })
