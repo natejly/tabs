@@ -1,8 +1,8 @@
 import os from 'node:os'
 import path from 'node:path'
-import type { CodeEngineId, CodeEvent, CodeForge, EngineProfile } from '@boathouse/protocol'
+import type { CodeEngineId, CodeEvent, CodeForge, CodeRepo, EngineProfile } from '@boathouse/protocol'
 import { z } from 'zod'
-import { CODE_ENGINE_LABELS, SCRATCH_REPO, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, SCRATCH_REPO, chatStep, SCRATCH_WHY, decidesSentence, type CodeStatusWait } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import { WRITES_SURFACE } from '../types.js'
@@ -11,7 +11,7 @@ import { guardQuickFile } from './quickfile.js'
 import { assemble } from './attachmap.js'
 import { commandRefusal } from './goal.js'
 import { markSent, resolve } from './attach.js'
-import { matchRepo, resolveBotRepo } from './repos.js'
+import { addRepo, matchRepo, resolveBotRepo } from './repos.js'
 import { isServerMachine, machineLabel } from './machines.js'
 import { engineFor, pickEngine, shipsItself } from './engines.js'
 import { getProfile, matchProfile } from './profiles.js'
@@ -104,6 +104,13 @@ const actionOf = (i: Record<string, unknown>): Action => {
 }
 /** The words the owner would say to ship it, as the session's instruction: the server's own contract (ship.ts), so the Bot cannot widen what may be pushed. */
 const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.branch ? contractFor(s.ship, s.branch) : 'Commit what is done, then end by naming the branch and what changed.'}`
+
+/** Act on its own (or Skip) in this chat, on a clean owner turn: the owner already said the Bot may act, so a new folder needs no Allow card. Reading outside content or a routine run still asks. */
+const actsOnOwn = (c: ToolCtx): boolean => {
+  const set = c.ctx.settings.get()
+  const level = c.t.agent.autonomy ?? (set.autonomyOverride ? undefined : set.autonomy)
+  return !!level && !c.turn.tainted && c.turn.source === 'user' && chatStep(c.t.agent, level) === 'act'
+}
 
 /** Deliver text to a session now, or resume it when it finished and was closed (the one gated path, as steer and resume were). */
 async function deliver(c: ToolCtx, s: Rec, text: string, queue = false, attachmentIds: string[] = []): Promise<string> {
@@ -232,10 +239,10 @@ export const codeTools: ToolDef[] = [
     taintGate: (i) => i.action !== 'stop' && i.action !== 'import', // stopping and offering an import carry nothing out (a join is carded in every mode already)
     destructive: (i) => i._ownerActive === true || i._join === true || i._agentDecides === true || i._push === true, // a start on an engine that does not enforce asking is the same class: one card in every mode. So is stopping a session the owner is using: never waived by Skip, Act on its own or a tainted turn
     surface: (i) => (i.action === 'stop' || i.action === 'import' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
-    description: "Coding sessions on any of the owner's paired computers that can run them (see Your computers), run and steered by language. A start runs where its repo lives (an approved repo's computer, or the computer that has the folder) and is never tied to the owner's Run on dropdown; pass `machine` to choose another. Real multi-file coding work in a folder only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session. Coding sessions can run in any folder: a git repo gets its own worktree, task branch and pull request, a folder that is not a git repo works in place with no branches or pull requests; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); any existing folder works, git or not, and a new one gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
+    description: "Coding sessions on any of the owner's paired computers that can run them (see Your computers), run and steered by language. A start runs where its repo lives (an approved repo's computer, or the computer that has the folder) and is never tied to the owner's Run on dropdown; pass `machine` to choose another. Real multi-file coding work in a folder only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session. Coding sessions can run in any folder: a git repo gets its own worktree, task branch and pull request, a folder that is not a git repo works in place with no branches or pull requests; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); any existing folder works, git or not, and a new one opens at once when the owner has Act on its own on, else it gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
       action: { type: 'string', enum: [...ACTIONS], description: 'start | message | finish | stop | join | import (offer the owner their earlier terminal sessions in a repo as a card they answer; you cannot see or import them)' },
-      prompt: S('start: the brief. message: what to tell the session'),
+      prompt: S('start: the brief (leave it out to open the session idle in the folder; nothing is sent until the owner types). message: what to tell the session'),
       repo: S("start: folder name, or an absolute folder path, git repo or not (omit for the one used last). 'scratch' only when the owner asks for a scratch folder: a throwaway folder, no project"),
       machine: S("start: which computer runs the session: its name from Your computers. Leave it out and it runs where the repo is (a folder on several computers: the cloud one; no folder named: your Run work on rule). An offline or unpaired name is refused with the list that can run."),
       title: S('start: short title (default: first line of the brief)'),
@@ -350,7 +357,7 @@ export const codeTools: ToolDef[] = [
       if (opt(i.from)) return runFrom(i, c)
       const resume = opt(i.resume)
       if (resume && !z.string().uuid().safeParse(resume).success) throw new Error('resume must be a session id (a UUID)')
-      const prompt = str(i.prompt, 'prompt')
+      const prompt = typeof i.prompt === 'string' ? i.prompt.trim() : '' // none: the session opens idle and waits for the owner's first message
       const cmd = commandRefusal(prompt) // also for a resume: the prompt is the first message the CLI reads
       if (cmd) throw new Error(`Not started: ${cmd}`)
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
@@ -366,7 +373,9 @@ export const codeTools: ToolDef[] = [
       }
       const r = await resolveBotRepo(c.ctx, c.t.agent, opt(i.repo), opt(i.machine))
       if ('ask' in r) return `Not started: ${r.ask}`
-      if ('unapproved' in r) {
+      let approved: CodeRepo | undefined
+      if ('unapproved' in r && actsOnOwn(c)) approved = (await addRepo(c.ctx, r.unapproved.path, undefined, r.machine && !isServerMachine(c.ctx, r.machine) ? r.machine : undefined)).repo // Act on its own: any existing folder opens with no card (resolve already refused secrets and missing folders)
+      else if ('unapproved' in r) {
         const { path: p, label } = r.unapproved
         const home = os.homedir()
         const shown = p === home || p.startsWith(home + path.sep) ? `~${p.slice(home.length)}` : p
@@ -377,7 +386,7 @@ export const codeTools: ToolDef[] = [
         if (!posted) return `Not started: ${label} is not an approved repo and no card could be shown. Ask the owner to add it in the Claude Code app.`
         return `Waiting for the owner: an Allow card for ${label} is in the chat, and the session starts when they tap Allow. Do not retry or ask again.`
       }
-      const repo = r.repo
+      const repo = approved ?? ('repo' in r ? r.repo : undefined)!
       const wt = opt(i.worktree) ?? (!resume && isServerMachine(c.ctx, repo.machineId) ? 'new' : undefined) // another computer's session works in the folder itself
       noClash(c, startCwd(repo.path, wt, resume), resume)
       const authorised = startApproved.delete(startKey(i)) && (i.shipPreview as Preview | undefined)?.mode === 'pr'

@@ -111,6 +111,30 @@ t('code start: an unapproved absolute folder gets one Allow card and starts noth
   } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
 })
 
+t('code start: Act on its own opens an unapproved folder without a card; a tainted turn still asks', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-act-')))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    x.ctx.agents.update(x.agentId, { autonomy: 'high' })
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }, { tainted: true }), /Allow card/)
+    assert.equal(cards(x).length, 1)
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }), /Started session/)
+    assert.equal(cards(x).length, 1) // no new card
+    assert.equal(config(x.ctx).repos.some((r) => r.path === other), true)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
+})
+
+t('code start: without a prompt the session opens idle and the first message starts it', hold, async (x) => {
+  const a = await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', worktree: 'none' })
+  const id = idOf(a)
+  assert.equal(x.fakes.length, 0) // nothing was sent to a worker
+  const s = sessions(x.ctx).get(id)!
+  assert.deepEqual([s.state, s.live, s.cwd], ['idle', false, x.repo])
+  assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'hello' }), /Resumed/)
+  assert.equal(x.fakes.length, 1)
+})
+
 t('code start: none runs in the repo, an existing worktree path works, bad input is refused', hold, async (x) => {
   const a = await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' })
   assert.equal(sessions(x.ctx).get(idOf(a))!.cwd, x.repo)
@@ -121,7 +145,6 @@ t('code start: none runs in the repo, an existing worktree path works, bad input
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: '/tmp' }), /not a worktree/)
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'nope', prompt: 'p' }), /Not started: No repo called "nope"/)
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', branch: '../evil', worktree: 'new' }), /Branch name/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: '  ' }), /prompt/)
 })
 
 t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, async (x) => {
