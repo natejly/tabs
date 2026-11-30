@@ -2,7 +2,7 @@ import type { Context, Hono } from 'hono'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
-import { applyMove, canCheckpoint, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
+import { applyMove, canCheckpoint, NO_CHECKPOINTS_PLAIN, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
 import { commitsSince, diffCommit } from './git.js'
 import { addEvent, repoOf, sessions } from './store.js'
@@ -23,7 +23,7 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const known = sessions(ctx).get(c.req.param('id'))
     // A read, not an error: the tab asks for every session. `none` says why the list is empty.
-    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'Turns are recorded once the session works in a worktree of its own (EnterWorktree). This one is in the repo checkout or a worktree Tabs did not make, so nothing is recorded.' })
+    if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: known.vcs === 'none' ? NO_CHECKPOINTS_PLAIN : 'Turns are recorded once the session works in a worktree of its own (EnterWorktree). This one is in the repo checkout or a worktree Tabs did not make, so nothing is recorded.' })
     const s = own(c.req.param('id'))
     const rs = await read(() => refs(s.cwd, s.id), 'Checkpoints could not be read')
     const done = turnsOf(rs).filter((t) => t.pre && t.end)

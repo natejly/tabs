@@ -14,7 +14,7 @@ import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
 import { isServerMachine, resolveMachine } from './machines.js'
-import { repoMachine } from './repos.js'
+import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
@@ -56,7 +56,7 @@ export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false): Pr
 export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id)))
 
 const Start = z.object({
-  repoId: z.string().min(1).max(64), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
+  repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
   mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
   workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
@@ -78,8 +78,9 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
-    const repo = b.scratch ? undefined : repoOf(ctx, b.repoId)
-    if (!repo && !b.scratch) throw new HttpError(400, 'That folder is not an approved repo. Add it first.')
+    // A folder the owner picked or typed is approved by that choice (git or not; the secret-folder rule still applies inside addRepo). An id names one already approved.
+    const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
+    if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
     const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
     const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)

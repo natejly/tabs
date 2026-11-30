@@ -69,7 +69,7 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
 
   // project is a menu, never free text, with an add item
   await ncs.getByRole('button', { name: /^Project:/ }).click()
-  await expect(page.getByRole('menuitem', { name: 'Add a project…' })).toBeVisible()
+  await expect(page.getByRole('menuitem', { name: 'Choose a folder…' })).toBeVisible()
   await page.getByRole('menuitemcheckbox', { name: 'beta-api' }).click()
   await expect(ncs.getByRole('button', { name: 'Project: beta-api' })).toBeVisible()
   await ncs.getByRole('button', { name: /^Mode:/ }).first().click()
