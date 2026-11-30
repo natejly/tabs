@@ -231,3 +231,153 @@ Also worth noting:
 - **Typed slash commands on the headless path:** said to reach Claude Code because steer forwards text verbatim, but not exercised.
 - **TUI-only commands:** commands outside the `init` list (rewind, memory, permissions, hooks UIs) were not checked against 2.1.332.
 - **Other CLI agents:** Cursor and Codex sessions share the session page but were not audited.
+
+## After (branch close-all-claude-code-aff1)
+
+| | Full | Partial | Missing | N/A |
+|---|---|---|---|---|
+| Before | 24 | 54 | 36 | 8 |
+| After | 60 | 42 | 12 | 8 |
+
+The target was 0 Missing and 0 Partial. It was not reached; the rows below say what is left. Every row has one test in `cc/parity.test.ts`, driven through the routes, the Bot tools, the SDK fake or the fake pty plus hooks file. UI evidence is in `packages/desktop/src/test/codeParity.test.ts`. `parity S00` covers the generic fallback: any unknown SDK message becomes a visible note.
+
+| # | Before | After | Evidence; what is left |
+|---|---|---|---|
+| A01 | Partial | **Full** | `parity A01` (parity.test.ts:114); POST /api/claude-code/sessions + New session form (CodeAppView) |
+| A02 | Full | **Full** | `parity A02` (parity.test.ts:115) |
+| A03 | Partial | **Partial** | `parity A03` (parity.test.ts:116); API and Bot only; the desktop input still sends now |
+| A04 | Partial | **Full** | `parity A04` (parity.test.ts:117); Interrupt button; Esc reaches xterm while the terminal has focus |
+| A05 | Full | **Full** | `parity A05` (parity.test.ts:118) |
+| A06 | Full | **Full** | `parity A06` (parity.test.ts:119) |
+| A07 | Partial | **Partial** | `parity A07` (parity.test.ts:120); internal fallback, not an owner choice |
+| A08 | Partial | **Partial** | `parity A08` (parity.test.ts:121); no list of ~/.claude sessions |
+| A09 | Missing | **Full** | `parity A09` (parity.test.ts:122); SDK forkSession on both paths; Branch / Branch from here |
+| A10 | Missing | **Full** | `parity A10` (parity.test.ts:127); enableFileCheckpointing + rewindFiles; Rewind to here; terminal: Esc Esc now reaches the TUI |
+| A11 | Partial | **Full** | `parity A11` (parity.test.ts:133); control compact + compact_boundary note |
+| A12 | Partial | **Full** | `parity A12` (parity.test.ts:134); control clear + conversation_reset note |
+| A13 | Partial | **Full** | `parity A13` (parity.test.ts:135); setModel / typed /model; Model select |
+| A14 | Missing | **Full** | `parity A14` (parity.test.ts:136); setPermissionMode / Shift+Tab; mode select |
+| A15 | Partial | **Partial** | `parity A15` (parity.test.ts:140); plan mode works; no approve-and-accept-edits choice on the plan card |
+| A17 | Partial | **Partial** | `parity A17` (parity.test.ts:141); recovery only |
+| A18 | Full | **Full** | `parity A18` (parity.test.ts:142) |
+| A19 | Full | **Full** | `parity A19` (parity.test.ts:143) |
+| A20 | Partial | **Partial** | `parity A20` (parity.test.ts:144); session-only; SDK updatedPermissions unused |
+| A21 | Partial | **Partial** | `parity A21` (parity.test.ts:145); chat reply not forwarded as feedback |
+| A22 | Partial | **Partial** | `parity A22` (parity.test.ts:146); typed |
+| A23 | Missing | **Missing** | `parity A23` (parity.test.ts:147); no memory view |
+| A24 | Partial | **Partial** | `parity A24` (parity.test.ts:148); typed |
+| A25 | Missing | **Full** | `parity A25` (parity.test.ts:149); owner sessions: background on, backgroundTasks/stopTask, task list (Bot sessions keep it off: their turn end closes them) |
+| A26 | Missing | **Partial** | `parity A26` (parity.test.ts:153); agents discovered (supportedAgents); no picker / --agent |
+| A27 | Missing | **Partial** | `parity A27` (parity.test.ts:154); status, toggle, reconnect; no add/remove |
+| A28 | Missing | **Missing** | `parity A28` (parity.test.ts:158); no MCP OAuth |
+| A29 | Partial | **Partial** | `parity A29` (parity.test.ts:159); 16 hooks injected, hook errors noted; no editor |
+| A30 | Missing | **Partial** | `parity A30` (parity.test.ts:160); reloadPlugins only; no install/enable UI |
+| A31 | Partial | **Partial** | `parity A31` (parity.test.ts:161); fixed deny list |
+| A33 | Missing | **Partial** | `parity A33` (parity.test.ts:162); discovered via supportedCommands / probe; no autocomplete menu yet |
+| A34 | Partial | **Partial** | `parity A34` (parity.test.ts:163); PATCH title; not written to Claude Code |
+| A35 | Partial | **Partial** | `parity A35` (parity.test.ts:164); route only, transcript stays |
+| A36 | Missing | **Full** | `parity A36` (parity.test.ts:165); images/PDFs as content blocks; other files (all files on the terminal) saved in .boathouse-attachments and named |
+| A37 | Partial | **Partial** | `parity A37` (parity.test.ts:172); typed |
+| A38 | Partial | **Partial** | `parity A38` (parity.test.ts:173); typed |
+| A39 | Full | **Full** | `parity A39` (parity.test.ts:174) |
+| A40 | Partial | **Partial** | `parity A40` (parity.test.ts:175); missing-CLI detection only |
+| A41 | Partial | **Partial** | `parity A41` (parity.test.ts:176); no in-app sign-in |
+| A42 | N/A | **N/A** | `parity A42` (parity.test.ts:177); bundled binary ships with the app |
+| A43 | Partial | **Partial** | `parity A43` (parity.test.ts:178); own sessions only |
+| A44 | N/A | **N/A** | `parity A44` (parity.test.ts:179); hands the session to another host; Boathouse is the host |
+| A45 | N/A | **N/A** | `parity A45` (parity.test.ts:180); setup and authoring tools, not a coding session |
+| SL01 | Partial | **Full** | `parity SL01` (parity.test.ts:182); local_command_output is the visible reply; native cost/tokens/context |
+| SL02 | Partial | **Partial** | `parity SL02` (parity.test.ts:183); model/effort/mode selects; fast/autocompact via settings control, no UI |
+| SL03 | Partial | **Partial** | `parity SL03` (parity.test.ts:184); reload + discovery; rest typed |
+| SL04 | Partial | **Partial** | `parity SL04` (parity.test.ts:185); typed |
+| SL05 | N/A | **N/A** | `parity SL05` (parity.test.ts:186); terminal cosmetics and diagnostics |
+| SL06 | Partial | **Partial** | `parity SL06` (parity.test.ts:187); discovered; no picker |
+| S01 | Partial | **Full** | `parity S01` (parity.test.ts:189); includePartialMessages + stream_event -> partial text |
+| S02 | Full | **Full** | `parity S02` (parity.test.ts:190) |
+| S03 | Partial | **Full** | `parity S03` (parity.test.ts:191); thinking events, collapsible |
+| S04 | Partial | **Full** | `parity S04` (parity.test.ts:192); every owner; PreToolUse on the terminal |
+| S05 | Partial | **Full** | `parity S05` (parity.test.ts:193); PostToolUse on the terminal; 2 KB tail |
+| S06 | Partial | **Full** | `parity S06` (parity.test.ts:194); DiffView |
+| S07 | Full | **Full** | `parity S07` (parity.test.ts:195) |
+| S08 | Missing | **Full** | `parity S08` (parity.test.ts:196); TodoList checklist |
+| S09 | Full | **Full** | `parity S09` (parity.test.ts:197) |
+| S10 | Full | **Full** | `parity S10` (parity.test.ts:198) |
+| S11 | Full | **Full** | `parity S11` (parity.test.ts:199) |
+| S12 | Partial | **Full** | `parity S12` (parity.test.ts:200); every owner; terminal cost priced from the transcript (est.) |
+| S13 | Partial | **Full** | `parity S13` (parity.test.ts:201); SessionStats |
+| S14 | Missing | **Full** | `parity S14` (parity.test.ts:202); getContextUsage / last usage; transcript on the terminal |
+| S15 | Partial | **Full** | `parity S15` (parity.test.ts:203); rate_limit_event note + header |
+| S16 | Partial | **Partial** | `parity S16` (parity.test.ts:204); Claude Code's statusLine only in the Terminal view |
+| S17 | Partial | **Full** | `parity S17` (parity.test.ts:205); notification messages noted |
+| S18 | Full | **Full** | `parity S18` (parity.test.ts:206) |
+| S19 | Missing | **Full** | `parity S19` (parity.test.ts:207); api_retry noted, step shows the retry |
+| S20 | Missing | **Full** | `parity S20` (parity.test.ts:208); task_* notes, task list |
+| S21 | Partial | **Full** | `parity S21` (parity.test.ts:209); parent_tool_use_id tag + Subagent badge; Subagent hooks |
+| S22 | Full | **Full** | `parity S22` (parity.test.ts:210) |
+| S23 | Partial | **Full** | `parity S23` (parity.test.ts:211); init tools/MCP/commands kept as caps |
+| S24 | Missing | **Full** | `parity S24` (parity.test.ts:212) |
+| S25 | Missing | **Full** | `parity S25` (parity.test.ts:213) |
+| S26 | Missing | **Partial** | `parity S26` (parity.test.ts:214); handled, but promptSuggestions stays off (it costs a model call per turn) |
+| S27 | Missing | **Full** | `parity S27` (parity.test.ts:215); permission_denied + PermissionDenied hook |
+| S28 | Missing | **Full** | `parity S28` (parity.test.ts:216) |
+| S29 | Full | **Full** | `parity S29` (parity.test.ts:217); terminal look unchanged |
+| S30 | Full | **Full** | `parity S30` (parity.test.ts:218) |
+| S31 | Missing | **Partial** | `parity S31` (parity.test.ts:219); images counted, not drawn |
+| S32 | Missing | **Missing** | `parity S32` (parity.test.ts:220); no onElicitation handler |
+| S33 | Partial | **Full** | `parity S33` (parity.test.ts:221); auth_status errors noted |
+| S34 | Full | **Full** | `parity S34` (parity.test.ts:222) |
+| S35 | Full | **Full** | `parity S35` (parity.test.ts:223) |
+| C01 | Full | **Full** | `parity C01` (parity.test.ts:226) |
+| C02 | Full | **Full** | `parity C02` (parity.test.ts:227); per-session control too |
+| C03 | Missing | **Full** | `parity C03` (parity.test.ts:228); plan in settings, --permission-mode plan, control |
+| C04 | N/A | **N/A** | `parity C04` (parity.test.ts:229); kept refused by design (anti-goal enforced in assertSafe): it approves without the owner; Skip permissions covers attended sessions |
+| C05 | Missing | **Full** | `parity C05` (parity.test.ts:230); control on SDK sessions; terminal 409: not in the Shift+Tab cycle |
+| C06 | Partial | **Partial** | `parity C06` (parity.test.ts:231); refused like bypass; Boathouse judge plays that role |
+| C07 | Partial | **Partial** | `parity C07` (parity.test.ts:232); Boathouse list |
+| C08 | Partial | **Partial** | `parity C08` (parity.test.ts:233); fixed list |
+| C09 | Missing | **Missing** | `parity C09` (parity.test.ts:234) |
+| C10 | Partial | **Full** | `parity C10` (parity.test.ts:235); supportedModels/probe -> Model select |
+| C11 | Missing | **Missing** | `parity C11` (parity.test.ts:236) |
+| C12 | Missing | **Full** | `parity C12` (parity.test.ts:237); settings, --effort/effort, applyFlagSettings, /effort |
+| C13 | Missing | **Partial** | `parity C13` (parity.test.ts:241); setMaxThinkingTokens via route/Bot; no UI; terminal 409 |
+| C14 | Partial | **Partial** | `parity C14` (parity.test.ts:242); minutes cap |
+| C15 | Partial | **Full** | `parity C15` (parity.test.ts:243); terminal budget priced at each Stop |
+| C16 | Partial | **Partial** | `parity C16` (parity.test.ts:250); fixed hint |
+| C17 | Missing | **Missing** | `parity C17` (parity.test.ts:251) |
+| C18 | Partial | **Partial** | `parity C18` (parity.test.ts:252); fixed |
+| C19 | Partial | **Partial** | `parity C19` (parity.test.ts:253); status discovered, not drawn |
+| C20 | Missing | **Missing** | `parity C20` (parity.test.ts:254) |
+| C21 | Partial | **Partial** | `parity C21` (parity.test.ts:255); Boathouse hooks only |
+| C22 | Partial | **Partial** | `parity C22` (parity.test.ts:256); control/typed; no UI |
+| C24 | Partial | **Partial** | `parity C24` (parity.test.ts:257); not editable |
+| C25 | Full | **Full** | `parity C25` (parity.test.ts:258) |
+| C26 | Full | **Full** | `parity C26` (parity.test.ts:259) |
+| C27 | Full | **Full** | `parity C27` (parity.test.ts:260) |
+| C28 | Full | **Full** | `parity C28` (parity.test.ts:261) |
+| C29 | Partial | **Partial** | `parity C29` (parity.test.ts:262); stderr tail |
+| C30 | Missing | **Partial** | `parity C30` (parity.test.ts:263); settings control; no UI |
+| C31 | Missing | **Missing** | `parity C31` (parity.test.ts:264) |
+| C32 | Missing | **Missing** | `parity C32` (parity.test.ts:265) |
+| C33 | N/A | **N/A** | `parity C33` (parity.test.ts:266); Boathouse needs persisted sessions to resume |
+| C34 | N/A | **N/A** | `parity C34` (parity.test.ts:267); scripting interfaces; Boathouse drives the SDK |
+| C35 | N/A | **N/A** | `parity C35` (parity.test.ts:268); prompt-cache, screen-reader and tmux flags |
+| C36 | Missing | **Missing** | `parity C36` (parity.test.ts:269) |
+| C37 | Missing | **Missing** | `parity C37` (parity.test.ts:270) |
+| C38 | Missing | **Missing** | `parity C38` (parity.test.ts:271) |
+| C39 | Full | **Full** | `parity C39` (parity.test.ts:272); hint fixed: approvals come to cards, each turn reports |
+
+## T3 Code comparison
+
+T3 Code (github.com/pingdotgg/t3code, HEAD 6c54e7d, read only) drives Claude Code through the Agent SDK (0.3.321): one long-lived `query()` per thread, a capability probe that calls `initializationResult()`, and `canUseTool` always on.
+
+What T3 Code had that Boathouse lacked, now closed here: token and thinking streaming, `api_retry` and `rate_limit_event` items, image attachments as base64 blocks plus other files as saved paths, branching with SDK `forkSession`, live `setModel` and effort through `applyFlagSettings`, the TodoWrite list, `task_*` subagent events with `stopTask` and `backgroundTasks`, a context meter, and discovery by an idle probe (`probe()` in `cc/runner.ts`, which follows the same approach).
+
+Still only in T3 Code:
+- **Full access (`bypassPermissions`) and `auto` mode.** Refused here by design (C04, C06).
+- **Per-turn git checkpoints and turn diffs.** T3 Code keeps refs and diffs between them. Boathouse uses SDK `rewindFiles` and per-edit diffs instead.
+- **Edit from here.** T3 Code rolls the conversation back with `resumeSessionAt`. Boathouse offers Branch from here (fork) and Rewind to here (files).
+- **Approval extras.** A typed reply declines with feedback (A21), and session-allow is written as SDK `updatedPermissions` (A20).
+- **MCP extras.** MCP OAuth (A28) and an elicitation handler (S32).
+- **A slash menu.** T3 Code merges the init commands with its own (A33: discovered here, no menu yet).
+- **Prompt suggestions.** On in T3 Code; off here because each one is an extra model call (S26).
+- **Other.** Multi-account through `CLAUDE_CONFIG_DIR`, AI-written commit and PR text, and side chats (`/btw`).
