@@ -21,7 +21,8 @@ import { assistant, done, Gate, init, installFake, newRec, progress, say, setup,
 import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
 import { termEntry } from './term.js'
-import { closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch } from './runner.js'
+import { wakeText } from './botwake.js'
+import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 
@@ -114,15 +115,64 @@ for (const can of [false, true, 'absent' as const]) test(`deliver posts the noti
   } finally { r.cleanup() }
 })
 
-test('C: an owner-started session posts no finish report to the Bot chat; a failure still does', () => {
-  const r = refusing({ origin: 'user', result: { at: 1, message: 'done' } })
+const CARD = { at: 1, branch: 'fix-1', base: 'origin/main', commitsAhead: 1, filesChanged: 3, insertions: 10, deletions: 4, dirty: false, message: 'done', pr: { url: 'https://x/pr/7', number: 7, state: 'open', draft: false, checks: 'passed', verifiedAt: 1 } } as never
+
+test('C: an owner-started finish posts one compact line to the host Bot (no model turn); a failure still posts the full notice', () => {
+  const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
   try {
     deliver(r.ctx, r.s, 'finished its turn')
-    assert.equal(r.notices().length, 0)
+    deliver(r.ctx, r.s, 'finished and was closed; code message continues it') // same finish reported twice
+    const [n, ...rest] = r.notices()
+    assert.equal(rest.length, 0)
+    assert.match(n!, /^Claude Code finished "Add route" \(r1 \u00b7 fix-1\) \u2014 3 files changed, PR #7\. Session /)
+    assert.doesNotMatch(n!, /claim|done/)
+    assert.equal(r.sent.length, 0, 'the host Bot gets no turn')
     deliver(r.ctx, r.s, 'failed: boom')
-    assert.equal(r.notices().length, 1)
-    assert.equal(r.sent.length, 0, 'no Bot delegated it: nobody is woken')
+    assert.equal(r.notices().length, 2)
   } finally { r.cleanup() }
+})
+
+test('codingReportTo none: an owner-started finish posts nothing', () => {
+  const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
+  try {
+    r.ctx.settings.put({ plugins: { 'claude-code': { codingReportTo: 'none' } } }, 'owner')
+    deliver(r.ctx, r.s, 'finished its turn')
+    assert.equal(r.notices().length, 0)
+  } finally { r.cleanup() }
+})
+
+test('owner-started finish: a "With" Bot gets the line and is still woken; the host Bot is not', () => {
+  const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
+  try {
+    const w = r.ctx.agents.create({ name: 'Helper' } as never).id
+    r.s.bots = [w]
+    deliver(r.ctx, r.s, 'finished its turn')
+    assert.equal(r.sent.length, 1)
+    assert.equal(r.sent[0]!.agentId, w)
+    assert.equal(r.notices().length, 1)
+  } finally { r.cleanup() }
+})
+
+test('remote session: facts are read through the daemon, name the computer, and fall back to none on failure', async () => {
+  const nowWas = clock.now
+  const r = refusing({ remote: true, machineId: 'mac', cwd: '/srv/app', startedAt: 1000 })
+  try {
+    r.ctx.bridge.hello('mac', { label: 'Nate MacBook Pro', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform: 'darwin' }, false)
+    let cmd = ''
+    const answer = (stdout: string, exitCode: number | null) => { r.ctx.bridge.request = (async (f: { command: string }, o: { onFrame?: (x: unknown) => void }) => { cmd = f.command; o.onFrame?.({ type: 'client', stream: 'stdout', chunk: stdout }); return { type: 'control', exitCode } }) as never }
+    answer('feat-x\n@@\n M a.ts\n@@\nabc1 one\nabc2 two\n@@\n 2 files changed, 5 insertions(+), 1 deletion(-)\n', 0)
+    const got = await measure(r.ctx, r.s, true, true)
+    assert.match(cmd, /^git rev-parse --abbrev-ref HEAD && /)
+    assert.deepEqual([got.result?.branch, got.result?.dirty, got.result?.commitsAhead, got.result?.filesChanged, got.result?.insertions, got.result?.deletions], ['feat-x', true, 2, 2, 5, 1])
+    assert.match(noticeText(r.ctx, got, 'failed: x'), /\(r1 \u00b7 feat-x on Nate MacBook Pro\)/)
+    assert.match(wakeText(r.ctx, got, 'finished'), /where: r1 \u00b7 feat-x on Nate MacBook Pro/)
+    const at = got.result?.at
+    clock.now = () => at! + 5000
+    answer('', 128)
+    assert.equal((await measure(r.ctx, got, true, true)).result?.at, at, 'not a repo: nothing re-measured')
+    r.ctx.bridge.request = (async () => ({ type: 'refused', reason: 'no' })) as never
+    assert.equal((await measure(r.ctx, got, true, true)).result?.at, at, 'refused: nothing re-measured')
+  } finally { clock.now = nowWas; r.cleanup() }
 })
 
 test('deliver: the whole message goes to the owner, beyond the old 16 KB and 600 character limits; a cut message carries its marker', () => {
