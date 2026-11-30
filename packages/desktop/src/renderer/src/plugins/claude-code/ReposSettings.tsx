@@ -45,8 +45,9 @@ export function ReposSettings() {
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
   if (!draft) return <Spinner label="Loading…" />
   const bots = agents.filter((a) => a.kind === 'bot')
-  // The budget is optional: blank or 0 = no cap (it has no default to fall back to).
-  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: k === 'maxBudgetUsd' && !Number(v) ? undefined : Number(v) })
+  // The budget and turn cap are optional: blank or 0 = no cap (they have no default to fall back to).
+  const optional = (k: string) => k === 'maxBudgetUsd' || k === 'turnCapMin'
+  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: optional(k) && !Number(v) ? undefined : Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -56,7 +57,7 @@ export function ReposSettings() {
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
   const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={(limits[k]?.min ?? 0) >= 1 ? 1 : 'any'} value={draft[k] ?? (k === 'maxBudgetUsd' ? '' : limits[k]?.default ?? '')} placeholder={k === 'maxBudgetUsd' ? 'No limit' : undefined} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
+    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={k === 'maxBudgetUsd' ? 'any' : 1} value={draft[k] ?? (optional(k) ? '' : limits[k]?.default ?? '')} placeholder={optional(k) ? 'No limit' : undefined} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
   )
   return (
     <div className="stack gap-4">
@@ -72,7 +73,7 @@ export function ReposSettings() {
           {number('Budget per session (USD)', 'maxBudgetUsd', 'Blank means no limit.')}
           {number('Close idle sessions after (min)', 'idleCloseMin')}
           {number('Stop a silent session after (min)', 'stallMin')}
-          {number('Max minutes per turn', 'turnCapMin')}
+          {number('Max minutes per turn', 'turnCapMin', 'Blank means no limit.')}
           {number('Max concurrent sessions', 'maxSessions')}
         </div>
         <Field label="Sign in with">
