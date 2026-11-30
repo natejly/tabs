@@ -77,6 +77,13 @@ async function addRemoteRepo(ctx: Ctx, p: string, label: string | undefined, mac
 
 export type Resolved = { repo: CodeRepo } | { unapproved: { path: string; label: string } } | { ask: string }
 const names = (xs: { label: string }[]): string => xs.map((x) => x.label).join(', ')
+/** `~` expanded on the computer the path is for: the server's own home, or the one the daemon's shell reports. */
+const expandOn = async (ctx: Ctx, machineId: string, p: string): Promise<string> => {
+  if (p !== '~' && !p.startsWith('~/')) return p
+  if (isServerMachine(ctx, machineId)) return home(p)
+  const h = (await remoteExec(ctx, machineId, 'printf %s "$HOME"').catch(() => ({ stdout: '' }))).stdout.trim()
+  return h ? path.posix.join(h, p.slice(1)) : p
+}
 const home = (p: string): string => (p === '~' || p.startsWith('~/') ? path.join(os.homedir(), p.slice(1)) : p)
 const byName = <T extends { label: string }>(xs: T[], q: string): T[] => {
   const l = q.toLowerCase()
@@ -89,7 +96,7 @@ export async function resolveRepo(ctx: Ctx, agentId: string, asked: string | und
   const machine = onMachine ?? resolveMachine(ctx).id // a Bot names a folder on the computer the owner last used
   const all = config(ctx)
   const cfg = { ...all, repos: all.repos.filter((r) => sameMachine(ctx, r.machineId, machine)) } // only this computer's folders
-  const q = asked?.trim() ? (isServerMachine(ctx, machine) ? home(asked.trim()) : asked.trim()) : undefined
+  const q = asked?.trim() ? await expandOn(ctx, machine, asked.trim()) : undefined
   if (!q) {
     const last = sessions(ctx).list(agentId).sort((a, b) => b.createdAt - a.createdAt).map((s) => cfg.repos.find((r) => r.id === s.repoId)).find(Boolean)
     const one = cfg.repos.length === 1 ? cfg.repos[0] : undefined
@@ -153,9 +160,8 @@ export async function resolveBotRepo(ctx: Ctx, agent: Agent, asked: string | und
     return withM(await resolveRepo(ctx, agent.id, q, m), m)
   }
   // A path: which computers have it? Approved there, or a git repo on its disk.
-  const isHome = q.startsWith('~')
-  const probe = isHome ? up.filter((m) => m.server) : up // ponytail: ~ is expanded only for the server's own home; name another computer's folder by absolute path
-  const found = (await Promise.all(probe.map(async (m) => (matchRepo(ctx, q, m.id) || (await isRepoOn(ctx, m.id, isHome ? home(q) : q)) ? m : undefined)))).filter((m): m is NonNullable<typeof m> => !!m)
+  const probe = up // `~` is expanded on each computer by itself
+  const found = (await Promise.all(probe.map(async (m) => { const p = await expandOn(ctx, m.id, q); return matchRepo(ctx, p, m.id) || (await isRepoOn(ctx, m.id, p)) ? m : undefined }))).filter((m): m is NonNullable<typeof m> => !!m)
   if (!found.length) return { ask: `${q} is not a git repo on any computer I checked: ${probe.map((m) => m.label).join(', ') || 'none online'}.${machines.some((m) => !m.canRun) ? ` Not checked (offline or cannot run coding): ${machines.filter((m) => !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
   const cloud = ctx.bridge.cloudMachine(ctx.bridge.localMachine(agent.id, false))
   const m = (found.length > 1 ? found.find((x) => x.server || x.id === cloud?.machineId) : undefined) ?? found[0]!
