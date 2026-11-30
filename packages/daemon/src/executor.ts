@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, stat } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join } from 'node:path'
 import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
@@ -14,6 +14,7 @@ import { createUndo } from './undo.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
+import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
 
 export type DaemonSettings = LocalSettings & { localRoot: string }
 export interface ExecutorOpts {
@@ -31,15 +32,16 @@ export interface ExecutorOpts {
 export const HALTED = 'Tabs is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
-const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', spawn: 'run-command', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
-type Plain = Exclude<RequestFrame, { type: 'cancel' | 'chrome_origins' | 'chrome_cookies' }>
+type Plain = Exclude<RequestFrame, { type: 'cancel' | 'spawn_ctl' | 'chrome_origins' | 'chrome_cookies' }>
 const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : f.type === 'desktop' && READ_OPS.has(f.op) ? 'read-desktop' : ACTION[f.type])
 const DEFAULT_TIMEOUT_SEC = 120
 const MAX_TIMEOUT_SEC = 3600
 
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
+  const spawns = new Map<string, Spawned>() // live `spawn` frames by requestId (spawn_ctl's spawnId)
   const audit: AuditFn = o.audit ?? (() => {})
   const imsg = o.imsg ?? createImsg()
   const cua = o.cua ?? sharedCua()
@@ -56,7 +58,7 @@ export function createExecutor(o: ExecutorOpts) {
     else if (f.type === 'refused') audit({ ev: 'refused', requestId: id, reason: f.reason })
     else if (f.type === 'file_error') audit({ ev: 'file_error', requestId: id, message: f.message })
     if (f.type === 'control' && f.event === 'exit') audit({ ev: 'exit', requestId: id, exitCode: f.exitCode, signal: f.signal, outBytes: bytes.get(id) ?? 0 })
-    if (f.type !== 'client' && !(f.type === 'control' && f.event === 'started')) bytes.delete(id)
+    if (f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))) bytes.delete(id)
     o.send(f)
   }
   const refuse = (requestId: string, reason: string) => send({ type: 'refused', requestId, reason })
@@ -109,6 +111,20 @@ export function createExecutor(o: ExecutorOpts) {
       const r = await sh.done
       if (r.timedOut) send({ type: 'client', requestId: id, stream: 'stderr', chunk: `Command timed out after ${t}s\n` })
       send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
+      return
+    }
+    if (f.type === 'spawn') {
+      if (f.pty) return refuse(id, 'This computer cannot give a process a terminal yet')
+      if (!Array.isArray(f.args) || !isAbsolute(f.cwd)) return refuse(id, 'Bad spawn request')
+      const cwd = await realpath(f.cwd).catch(() => '')
+      if (!cwd || !(await stat(cwd).then((s) => s.isDirectory(), () => false))) return refuse(id, `Folder not found on this computer: ${f.cwd}`)
+      if (deniedPath(cwd, o.deny)) return refuse(id, DENIED_PATH)
+      const command = await resolveCommand(f.command, f.env)
+      if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
+      const sp = startSpawn({ ...f, cwd }, command, send)
+      spawns.set(id, sp)
+      inflight.set(id, sp.cancel)
+      try { await sp.done } finally { spawns.delete(id) }
       return
     }
     if (f.type === 'desktop') {
@@ -188,6 +204,7 @@ export function createExecutor(o: ExecutorOpts) {
       audit({
         ev: 'frame', type: f.type, requestId: f.requestId,
         ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
+        ...(f.type === 'spawn' && { cmd: basename(f.command), cwd: f.cwd }), // never args or env
         ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
         ...((f.type === 'imsg' || f.type === 'desktop') && { op: f.op }),
         ...(f.type === 'chrome_cookies' && { origins: f.origins }), // site names only; the cookies themselves are never audited
@@ -195,6 +212,7 @@ export function createExecutor(o: ExecutorOpts) {
         ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
+      if (f.type === 'spawn_ctl') { spawns.get(f.spawnId)?.ctl(f); return } // the spawn itself passed decide()
       const settings = o.getSettings()
       if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
       // Chrome import bypasses the local tool permission on purpose: the owner's click (authorizedBy 'approval') and the Keychain prompt are the consents.

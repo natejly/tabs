@@ -102,7 +102,7 @@ function StopAll() {
   )
 }
 
-/** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules are Dev mode (Agent tuning). */
+/** Safety: the permission level, what always asks, trusted sites, your data, activity and Stop all. Per-area modes and the free-text rules follow. */
 export function SafetyPage({ save }: { save: Save }) {
   const { settings, devMode, agents, setEditor } = useApp()
   const shown = displayedAutonomy(settings)
@@ -123,7 +123,7 @@ export function SafetyPage({ save }: { save: Save }) {
       <Sec title="What Bots can do">
         {custom && (
           <Banner kind="warn" retryLabel="Reset to this level" onRetry={async () => { await setAutonomy(stepOfAutonomy(settings.autonomy)); if (customLocal) await window.desktop.setLocalToolPermission('ask').then(() => setLocal('ask')).catch(() => {}) }}>
-            Some areas have custom permissions{customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : ''}. They are set in Dev mode.
+            Some areas have custom permissions{customLocal ? ` (commands on this Mac: ${LOCAL_LABEL[local!]})` : ''}. They are set under Approvals by area below.
           </Banner>
         )}
         <SettingRow setting="autonomy.level" label="How much Bots do on their own" desc={shown === 'custom' ? 'Pick a step to reset the custom areas.' : PERMISSION_STEPS.find((p) => p.autonomy === shown)!.desc}>
@@ -142,12 +142,13 @@ export function SafetyPage({ save }: { save: Save }) {
         <AppViewBlock id="vault" />
         <AppViewBlock id="backup" />
       </Sec>
+      <ApprovalTuning save={save} />
       {devMode && <Activity />}
     </>
   )
 }
 
-/** Dev mode, Agent tuning: per-area approval modes, Custom settings, commands on this Mac, and the free-text rules. */
+/** Safety: per-area approval modes, Custom settings, commands on this Mac, and the free-text rules. They decide what a Bot may do, so they are not Dev mode. */
 export function ApprovalTuning({ save }: { save: Save }) {
   const { settings } = useApp()
   return (
