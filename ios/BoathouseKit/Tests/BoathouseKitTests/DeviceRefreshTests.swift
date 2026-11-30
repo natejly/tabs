@@ -21,7 +21,7 @@ private final class Stub: URLProtocol, @unchecked Sendable {
 private func api() -> BoathouseAPI {
     let c = URLSessionConfiguration.ephemeral
     c.protocolClasses = [Stub.self]
-    return BoathouseAPI(baseURL: URL(string: "http://h.test")!, token: "fake-token", session: URLSession(configuration: c))
+    return BoathouseAPI(baseURL: URL(string: "http://h.tail1.ts.net")!, token: "fake-token", session: URLSession(configuration: c))
 }
 
 final class DeviceRefreshTests: XCTestCase {
