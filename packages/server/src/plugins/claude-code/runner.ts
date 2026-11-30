@@ -571,7 +571,7 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   const carded = !failed && !cut && s.phase === 'ready' && !!r
   const head = failed ? `${who} ${/^failed to start/.test(what) ? 'could not start' : 'failed on'} "${flat(s.title, 200)}" (${where})` : cut ? `${who} was interrupted by a server restart on "${flat(s.title, 200)}" (${where})` : carded ? `Last message from ${who} on "${flat(s.title, 200)}"` : `${who} finished "${flat(s.title, 200)}" (${where})`
   const msg = r?.message ?? s.lastText
-  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.'] : []), ...(carded ? [] : [measuredLine(r)]), ...[prLine(r)].filter((x): x is string => !!x)]
+  const parts = [...(why ? [`Reason: ${why}`] : []), ...(cut ? ['Its work is kept. Resume continues it.', `The turn in progress was cut off${s.sdkSessionId ? '' : ' before it reported a session id, so Resume starts over from its first brief'}.`] : []), ...(carded ? [] : [measuredLine(r)]), ...[prLine(r)].filter((x): x is string => !!x)]
   if (carded && !msg && !parts.length) return ''
   return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
 }
@@ -1746,6 +1746,20 @@ export function recoverQuick(ctx: Ctx): Recovery[] {
   return jobs
 }
 
+const AUTO_RESUME_GAP_MS = 10 * 60_000
+/** A session a restart cut mid-turn continues by its engine session id. Not when it waits on a card (the card resumes it), has no id, was auto-resumed in the last 10 min (crash loop), or resume refuses (cap, folder busy). True when it went out. */
+async function autoResume(ctx: Ctx, s: Rec): Promise<boolean> {
+  const cur = sessions(ctx).get(s.id) ?? s
+  if (cur.waiting || !cur.sdkSessionId || clock.now() - (cur.autoResumedAt ?? 0) < AUTO_RESUME_GAP_MS) return false
+  try {
+    cur.autoResumedAt = clock.now(); save(ctx, cur, true)
+    if (await resume(ctx, cur.id, 'The server restarted. Continue where you left off.', undefined, undefined, { from: 'system' })) return false // a confirm card: not unattended
+  } catch { return false }
+  const line = `${engineLabel(cur)} was cut off by a server restart on "${cur.title.replace(/\s+/g, ' ').trim().slice(0, 200)}" and was resumed where it left off.`
+  for (const b of new Set([cur.agentId, ...(cur.bots ?? [])])) { try { postInstead(ctx, b, line) } catch { /* no transcript (tests) */ } }
+  return true
+}
+
 /** After boot: facts, phase and the restart notice (never a model turn). Four at a time, each git call has its own timeout (facts.ts). Never throws. */
 export async function measureRecovered(ctx: Ctx, jobs: Recovery[]): Promise<void> {
   const q = [...jobs]
@@ -1754,7 +1768,7 @@ export async function measureRecovered(ctx: Ctx, jobs: Recovery[]): Promise<void
       try {
         if (!sessions(ctx).get(j.rec.id)) continue // deleted since boot: do not resurrect it
         if (j.old) await migrateOne(ctx, j.rec)
-        else { const cur = await measure(ctx, j.rec, true, true); if (j.cut) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
+        else { const cur = await measure(ctx, j.rec, true, true); if (j.cut && !(await autoResume(ctx, cur))) deliver(ctx, cur, 'was interrupted by a server restart') } // deliver never throws
       } catch { /* one bad record must not stop the rest */ }
     }
   }))
