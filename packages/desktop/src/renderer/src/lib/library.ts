@@ -57,10 +57,13 @@ export function untitledNote(taken: Iterable<string>, dir = ''): string {
   return at(name)
 }
 
-/** Folders that hold nothing at all (no file and no sub-folder): the Library grid only lists files, so these would be invisible. */
-export function emptyFolders(folders: readonly string[], filePaths: readonly string[]): string[] {
-  const used = [...filePaths, ...folders].map((p) => p.toLowerCase())
-  return folders.filter((f) => !used.some((p) => p.startsWith(`${f.toLowerCase()}/`)))
+/** Folders for the Library tree: drops empty `runs/` job folders (leftovers of script runs) and a `runs` left with nothing. Folders the owner made stay. */
+export function hideEmptyRuns(folders: readonly string[], filePaths: readonly string[]): string[] {
+  const used = filePaths.map((p) => p.toLowerCase())
+  return folders.filter((f) => {
+    const l = f.toLowerCase()
+    return !/^runs(\/|$)/.test(l) || used.some((p) => p.startsWith(`${l}/`))
+  })
 }
 
 /** Longest one folder name (a path segment) the New folder dialog takes; the card truncates, but the name still has to be readable in a path. */

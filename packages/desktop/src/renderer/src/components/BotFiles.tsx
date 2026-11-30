@@ -7,6 +7,7 @@ import { getTree, putTree, treeKey } from '../lib/treeCache'
 import { LIBRARY_ACCEPT, libraryUploadError } from '@boathouse/protocol'
 import { displayName } from '../lib/uploads'
 import { showError } from '../lib/toast'
+import { hideEmptyRuns } from '../lib/library'
 import { trashFile, trashFolder } from '../lib/trashActions'
 import type { PanelItem } from '../lib/panel'
 import { ContextMenu, EmptyState, Modal, Skeleton, Tip, Button } from '../ui'
@@ -20,8 +21,8 @@ import { Viewer } from './Viewer'
 const BINARY = new Set(['pdf', 'docx', 'xlsx', 'pptx', 'image', 'other'])
 type FileRow = Omit<BotFile, 'text'> & { size: number; preview?: string }
 const kb = (n: number) => (n < 1024 ? `${n} B` : n < 1_048_576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1_048_576).toFixed(1)} MB`)
-/** Small trees start with every folder open. */
-const autoOpen = (t: { files: unknown[]; folders: string[] }) => new Set(t.files.length <= 40 ? t.folders : [])
+/** Every folder starts open; the owner collapses what they do not want. */
+const autoOpen = (t: { folders: string[] }) => new Set(t.folders)
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 
 /** The Bot's (or, with `section`, the crew's shared) files as a folder tree: upload (button or drop), drag to move, Reveal in Finder, Trash. Needs the Files plugin. */
@@ -56,7 +57,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   useEffect(() => { const c = getTree(tkey); setFiles(c?.files ?? null); setFolders(c?.folders ?? []); setOpen(initOpen.current ? new Set(initOpen.current) : c ? autoOpen(c) : null); initOpen.current = undefined; void load() }, [load, tkey])
   useEffect(() => subscribeCanvas(() => void load()), [subscribeCanvas, load])
   useEffect(() => { if (open) onOpenChange?.([...open]) }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
-  const tree = useMemo(() => buildTree(files ?? [], folders), [files, folders])
+  const tree = useMemo(() => buildTree(files ?? [], viewOnly ? hideEmptyRuns(folders, (files ?? []).map(pathOf)) : folders), [files, folders, viewOnly])
   const rows = useMemo(() => visible(tree, open ?? new Set()), [tree, open])
   if (viewOnly && viewing) return (
     <div className="pane-file">
