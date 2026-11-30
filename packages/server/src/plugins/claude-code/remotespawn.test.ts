@@ -6,6 +6,8 @@ import type { RemoteSpawnOpts } from '../../bridge-spawn.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { init, installFake, newRec, say, done, setup } from './fakesdk.js'
 import { mem } from './memory.js'
+import { Hono } from 'hono'
+import { machineRoutes } from './routes.machines.js'
 import { remote, remoteSpawnOptions } from './remotespawn.js'
 import { create, startSession, stop } from './runner.js'
 import { sessions, type Rec } from './store.js'
@@ -95,4 +97,22 @@ test('a session whose folder is on the server never touches the stream', async (
     assert.equal((fake.fakes[0]!.options as { spawnClaudeCodeProcess?: unknown }).spawnClaudeCodeProcess, undefined)
     assert.equal(r.remote, undefined)
   } finally { await stop(ctx, ctx.agents.ensureMain().id).catch(() => {}); fake.restore(); mem.level = origLevel; cleanup() }
+})
+
+test('server-disk session routes answer a remote session plainly instead of failing in git', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const app = new Hono()
+    machineRoutes(app, ctx)
+    app.get('/api/claude-code/sessions/:id/diff', (c) => c.json({ files: [] }))
+    app.get('/api/claude-code/sessions/:id/events', (c) => c.json({ events: [] }))
+    const me = ctx.agents.ensureMain().id
+    sessions(ctx).put(newRec(me, '/Users/nate/proj', { id: 'far', machineId: 'mac', remote: true }))
+    sessions(ctx).put(newRec(me, '/tmp', { id: 'near' }))
+    const far = await app.request('/api/claude-code/sessions/far/diff')
+    assert.equal(far.status, 409)
+    assert.match(((await far.json()) as { message: string }).message, /another computer/)
+    assert.equal((await app.request('/api/claude-code/sessions/near/diff')).status, 200)
+    assert.equal((await app.request('/api/claude-code/sessions/far/events')).status, 200) // the log is the server's own
+  } finally { cleanup() }
 })

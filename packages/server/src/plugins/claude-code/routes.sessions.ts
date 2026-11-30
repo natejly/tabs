@@ -249,7 +249,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json(await buildReport(sessions(ctx).list(), (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+    return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote) /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
