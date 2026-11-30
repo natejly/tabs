@@ -16,17 +16,22 @@ import { approvalErr } from '../../components/entries/ApprovalCardView'
 import { ActivityStream, SummaryBubbles } from './ActivityStream'
 import { usePanelOpen, usePoll, useSessionEvents } from './hooks'
 import { TermView, type TermPage } from './TermView'
+import { AttachBar, readFiles, SessionControls, SessionStats, SessionTasks, type PickedFile } from './SessionExtras'
+import type { CodeCaps, CodeControl } from '@boathouse/protocol'
 
 /** The input line. No buttons: Enter sends, Shift+Enter adds a line. Paste is the textarea's own. `origin` 'user' opens focused; either origin accepts input. */
-export function SessionInput({ origin, live, value, onChange, onSubmit }: {
+export function SessionInput({ origin, live, value, onChange, onSubmit, onFiles }: {
   origin: 'user' | 'agent' | undefined
   live: boolean
   value: string
   onChange(v: string): void
   onSubmit(): void
+  /** Pasted or dropped files (images, PDFs, anything): the caller attaches them. */
+  onFiles?(f: PickedFile[]): void
 }) {
+  const take = (l: FileList | null | undefined): boolean => { if (!onFiles || !l?.length) return false; void readFiles(l).then(onFiles); return true }
   return (
-    <textarea className="code-steer-input" aria-label="Message this session" autoFocus={origin === 'user'} disabled={!live} rows={2} value={value}
+    <textarea onPaste={(e) => { if (take(e.clipboardData?.files)) e.preventDefault() }} onDrop={(e) => { if (take(e.dataTransfer?.files)) e.preventDefault() }} className="code-steer-input" aria-label="Message this session" autoFocus={origin === 'user'} disabled={!live} rows={2} value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); onSubmit() } }} />
   )
@@ -66,12 +71,14 @@ function WaitingBanner({ w, agentId, onDone }: { w: CodeWaiting; agentId: string
 }
 
 /** Title, view toggle, Stop (live) or Resume (ended), and close. Close only detaches the viewer. */
-export function SessionChrome({ title, badge, badgeClass, view, onView, onStop, onResume, onClose }: {
+export function SessionChrome({ title, badge, badgeClass, view, onView, onInterrupt, onStop, onResume, onClose }: {
   title: string
   badge: string
   badgeClass?: string
   view: CodeView
   onView(v: CodeView): void
+  /** The turn in progress stops; the session stays live (Claude Code's Esc). */
+  onInterrupt?(): void
   onStop?(): void
   onResume?(): void
   onClose?(): void
@@ -81,6 +88,7 @@ export function SessionChrome({ title, badge, badgeClass, view, onView, onStop, 
       <h2 className="truncate">{title}</h2>
       <span className={`badge ${badgeClass ?? ''}`}>{badge}</span>
       <Segmented<CodeView> label="Coding session view" value={view} onChange={onView} options={[{ value: 'summary', label: 'Summary' }, { value: 'terminal', label: 'Terminal' }]} />
+      {onInterrupt && <button type="button" className="btn sm" onClick={onInterrupt}>Interrupt</button>}
       {onStop && <button type="button" className="btn sm" onClick={onStop}>Stop</button>}
       {onResume && <button type="button" className="btn sm" onClick={onResume}>Resume</button>}
       {onClose && <button type="button" className="btn ghost icon sm" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button>}
@@ -93,11 +101,11 @@ function useCodeView(id: string): [CodeView, (v: CodeView) => void] {
   return [view, (v) => setSessionView(id, v)]
 }
 
-/** Escape leaves the terminal view. It does not stop the session. */
+/** Escape leaves the terminal view, except while the terminal has focus: there it is Claude Code's own Esc (interrupt, double-Esc rewind). The close button always detaches. */
 function useDetach(on: boolean, onClose?: () => void) {
   useEffect(() => {
     if (!on || !onClose) return
-    const f = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose() } }
+    const f = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('.xterm'))) { e.preventDefault(); e.stopPropagation(); onClose() } }
     window.addEventListener('keydown', f, true)
     return () => window.removeEventListener('keydown', f, true)
   }, [on, onClose])
@@ -139,9 +147,12 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   useDetach(view === 'terminal', leave)
   const [active, setActive] = useState(true)
   const [text, setText] = useState('')
+  const [files, setFiles] = useState<PickedFile[]>([])
+  const [caps, setCaps] = useState<CodeCaps | undefined>()
   const [actErr, setActErr] = useState<string | null>(null)
   const frame = useRef<HTMLDivElement>(null)
   const { data: s, err, reload } = usePoll(() => codeApi.session(id), active ? 1500 : null, id)
+  useEffect(() => { void codeApi.caps(id).then(setCaps).catch(() => {}) }, [id, s?.live])
   const canChange = !s || s.live || s.state === 'queued'
   if (active !== canChange) setActive(canChange)
   const events = useSessionEvents(id, active)
@@ -150,13 +161,18 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   const loadTerm = useCallback((after: number) => codeApi.term(id, after), [id])
   const send = () => {
     const t = text.trim()
-    if (!t || !s?.live) return
+    if ((!t && !files.length) || !s?.live) return
+    const f = files
     setText('')
+    setFiles([])
     setActErr(null)
-    void codeApi.input(id, { text: t }).then(() => reload()).catch((e) => { setText(t); setActErr(errText(e)) })
+    void codeApi.input(id, { text: t, ...(f.length ? { files: f } : {}) }).then(() => reload()).catch((e) => { setText(t); setFiles(f); setActErr(errText(e)) })
   }
   const act = (run: () => Promise<unknown>) => { setActErr(null); void run().then(() => reload()).catch((e) => setActErr(errText(e))) }
   const stop = () => act(() => codeApi.stop(id))
+  const interrupt = () => act(() => codeApi.interrupt(id))
+  const ctl = (c: CodeControl) => act(() => codeApi.control(id, c))
+  const branch = (at?: string) => act(() => codeApi.fork(id, { ...(at ? { at } : {}), ...(text.trim() ? { prompt: text.trim() } : {}) }))
   const resume = () => act(async () => {
     const r = await codeApi.resume(id)
     if ('needsConfirmation' in r) throw new Error(`Only ${r.freeMemoryPct}% of memory is free. Resume it again once memory is free.`)
@@ -167,7 +183,9 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
   return (
     <div className="code-page">
       <SessionChrome title={s.title} badge={stalled ? 'Stalled' : stateLabel(s)} badgeClass={stalled ? 'warn' : stateBadge(s.state)} view={view} onView={setView}
-        onStop={s.live || s.state === 'queued' ? stop : undefined} onResume={!s.live && (s.state === 'idle' || s.state === 'stopped') ? resume : undefined} onClose={leave} />
+        onInterrupt={s.live && (s.state === 'running' || s.state === 'waiting') ? interrupt : undefined} onStop={s.live || s.state === 'queued' ? stop : undefined} onResume={!s.live && (s.state === 'idle' || s.state === 'stopped') ? resume : undefined} onClose={leave} />
+      <div className="row gap"><SessionControls s={s} caps={caps} onControl={ctl} onBranch={() => branch()} /><SessionStats s={s} /></div>
+      <SessionTasks s={s} onStop={(t) => ctl({ op: 'stopTask', value: t })} />
       {s.error && <p className="error-text" role="alert">{errText(s.error)}</p>}
       {s.waiting && <WaitingBanner w={s.waiting} agentId={s.agentId} onDone={() => void reload()} />}
       {actErr && <p className="error-text" role="alert">{actErr}</p>}
@@ -175,10 +193,12 @@ function ClaudeSession({ id, onClose }: { id: string; onClose?: () => void }) {
         ? <SessionTerm id={id} agentId={s.agentId} live={s.live} load={loadTerm} />
         : <>
           <div ref={frame} className="code-activity-wrap">
-            <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} dev={devMode} />
+            <ActivityStream events={events} agentId={s.agentId} sessionId={id} live={s.live} dev={devMode} partial={s.partial} onRewind={(u) => ctl({ op: 'rewind', messageId: u })} onBranch={(u) => branch(u)} />
           </div>
           <footer className="code-steer">
-            <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} />
+            {s.suggestion && s.live && <button type="button" className="btn sm ghost" onClick={() => setText(s.suggestion!)}>{s.suggestion}</button>}
+            <AttachBar files={files} onAdd={(f) => setFiles((x) => [...x, ...f].slice(0, 5))} onRemove={(i) => setFiles((x) => x.filter((_, j) => j !== i))} />
+            <SessionInput origin={s.origin} live={s.live} value={text} onChange={setText} onSubmit={send} onFiles={(f) => setFiles((x) => [...x, ...f].slice(0, 5))} />
           </footer>
         </>}
     </div>
