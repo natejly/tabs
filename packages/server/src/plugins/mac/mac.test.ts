@@ -70,20 +70,24 @@ test('mac: the context line names the resolved shell, only when host_shell is a 
   addMac(ctx)
   const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
   const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
-  assert.match(await sys(), /The owner's computer runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
+  assert.match(await sys(), /Your computers \(host_\* tools\):\n- [^\n]*: macOS, zsh, paths like \/Users\/…/)
   cleanup()
 })
 
-test('mac: the context line names the target machine\'s shell and path style (Linux box: sh, /home)', async () => {
+test('mac: the context lists every paired computer with its own shell and path style and marks the cloud one', async () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   const hello = (id: string, platform: 'linux' | 'darwin', home: boolean) => ctx.bridge.hello(id, { label: id, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true }, platform }, home)
   hello('srv', 'linux', true)
   hello('mac', 'darwin', false)
   const agent = ctx.agents.update(ctx.agents.ensureMain().id, { plugins: LEGACY_PLUGINS })
   const sys = async () => (await buildSystem(ctx, agent, buildSnapshot(ctx, agent, { provider: 'anthropic' }))).map((b) => b.text).join('\n')
-  assert.match(await sys(), /runs sh on Linux; host_shell runs sh -lc\. Paths look like \/home\/…\./)
+  const text = await sys()
+  assert.match(text, /- srv: Linux, sh, paths like \/home\/…, cloud \(the server runs here\)/)
+  assert.match(text, /- mac: macOS, zsh, paths like \/Users\/…\n/)
+  assert.match(text, /pass its name as `machine`/)
+  assert.doesNotMatch(text, /their Mac|your Mac/)
   ctx.settings.put({ agentBox: 'mac' }, 'owner')
-  assert.match(await sys(), /runs zsh on macOS; host_shell runs zsh -lc\. Paths look like \/Users\/…\./)
+  assert.match(await sys(), /"Run work on" setting for you: mac\./)
   cleanup()
 })
 
@@ -145,7 +149,7 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
   assert.deepEqual(seen, ['m2'])
   assert.equal((await prep({ command: 'ls' }, { ...agent, agentBox: 'm3' })).deviceId, 'm3') // per-Bot beats global
 
-  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings › Devices\./)
+  await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Connections > Paired devices\./)
 
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
   const f = await prep({ command: 'ls' })
@@ -167,7 +171,7 @@ test('mac: the secrets gate tests the per-machine flag, and a model-supplied dev
   const prep = (i: Record<string, unknown>) => tool('host_shell').prepare!(i, c)
   ctx.settings.put({ agentBox: 'm2' }, 'owner')
   const withSecret = { command: 'curl -H {{vault:x}} y' }
-  await assert.rejects(prep(withSecret), /Box Two.*Settings › Devices/)
+  await assert.rejects(prep(withSecret), /Box Two.*Paired devices/)
   ctx.bridge.setSecrets('m2', true)
   const ok = await prep(withSecret)
   assert.deepEqual([ok.device, ok.deviceId], ['Box Two', 'm2'])
@@ -188,7 +192,7 @@ test('mac: host_write_file reports the undo id, registers the inverse, and host_
   const w = tool('host_write_file')
   const out = await w.run({ path: '/x', content: 'hi', deviceId: 'm1' }, c)
   assert.match(out, /^Wrote 2 characters to \/x\nUndo id: 11111111-2222-3333-4444-555555555555/)
-  assert.deepEqual(w.undo!({ path: '/x', deviceId: 'm1' }, out, { ctx: d.ctx, t: { agent } } as never), { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: UNDO_ID, deviceId: 'm1' } })
+  assert.deepEqual(w.undo!({ path: '/x', deviceId: 'm1' }, out, { ctx: d.ctx, t: { agent } } as never), { label: 'Restore the previous file', tool: 'host_undo_write', input: { undoId: UNDO_ID, machine: 'm1' } })
   assert.equal(await tool('host_undo_write').run({ undoId: UNDO_ID, deviceId: 'm1' }, c), 'Restored the previous version of /x')
   const f = d.frames.at(-1)!
   assert.deepEqual([f.type, f.type === 'restore' && f.undoId, f.type === 'restore' && f.authorizedBy], ['restore', UNDO_ID, 'approval'])

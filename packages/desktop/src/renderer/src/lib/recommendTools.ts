@@ -1,8 +1,7 @@
-/** The capabilities shown pre-checked when a Bot is created, grouped by `section` (the Core sections, then Apps). Plain keyword rules; the user reviews them before creating. Plugins folded into Core are always on, so they have no checkbox. */
+/** The capabilities shown pre-checked when a Bot is created, grouped by `section` (the Core sections, then Apps). Plain keyword rules; the user reviews them before creating. Plugins folded into Core (including Code mode) are always on, so they have no checkbox. */
 export const TOOL_CHOICES: { id: string; label: string; section: string }[] = [
   { id: 'computer', label: 'Own computer and browser', section: 'Computers' },
-  { id: 'mac', label: 'This Mac', section: 'Computers' },
-  { id: 'code', label: 'Code mode', section: 'Code' },
+  { id: 'mac', label: 'Computers (terminal and files)', section: 'Computers' },
   { id: 'python', label: 'Python', section: 'Code' },
   { id: 'selfimprove', label: 'Self-improvement', section: 'Self-improvement' },
   { id: 'google', label: 'Gmail and Calendar', section: 'Apps' },
@@ -12,10 +11,10 @@ export const TOOL_CHOICES: { id: string; label: string; section: string }[] = [
 ]
 
 /** Cards say "Default on" for these, and a blank new Bot is created from the checked set, so they start checked (still uncheckable). Google, meetings, Messages and Logins stay keyword-driven: defaulting them on would give every Bot outside-account access. */
-const DEFAULT_ON = ['computer', 'mac', 'code', 'python', 'selfimprove']
+const DEFAULT_ON = ['computer', 'mac', 'python', 'selfimprove']
 
 const RULES: [RegExp, string[]][] = [
-  [/\b(code|coding|bug|repo|git|pr|pull request|deploy|test|refactor|program)/i, ['code', 'computer', 'mac']],
+  [/\b(code|coding|bug|repo|git|pr|pull request|deploy|test|refactor|program)/i, ['computer', 'mac']],
   [/\b(e-?mail|inbox|gmail|calendar|schedul|meeting|invite|agenda)/i, ['google', 'meetings']],
   [/\b(meet|call|zoom|transcri)/i, ['meetings']],
   [/\b(browse|website|web ?site|shop|buy|order|book|form|sign ?in|log ?in)/i, ['computer', 'vault']],

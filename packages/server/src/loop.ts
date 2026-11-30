@@ -1289,7 +1289,7 @@ export class Loop {
           ...jobBlocks(ctx.tasks.list(t.agent.id)),
           ...(m.messageId ? [{ type: 'text' as const, text: `<msg id="${m.messageId}"/>` }] : []),
           ...this.replyNote(m.replyTo),
-          ...(where ? [{ type: 'text' as const, text: `<where>${where === 'mac' ? "The owner said to work on their Mac this turn." : "The owner said to work on your computer only this turn: use box_* tools, not host_* tools."}</where>` }] : []),
+          ...(where ? [{ type: 'text' as const, text: `<where>${where === 'mac' ? "The owner said to work on their own (local) computer this turn: use the host_* tools on the local computer named in Your computers." : "The owner said to work on your computer only this turn: use box_* tools, not host_* tools."}</where>` }] : []),
           ...(m.parallel ? [{ type: 'text' as const, text: m.parallel }] : []),
           ...this.viewingNote(t.agent, m.viewing).map((n) => ({ type: 'text' as const, text: `<viewing>${n}</viewing>` })),
           ...(m.preface ? [{ type: 'text' as const, text: m.preface }] : []),

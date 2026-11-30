@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
-export const NO_BROWSER = 'No Chrome or Chromium was found on this Mac. Install Google Chrome, or set BOATHOUSE_BROWSER_BIN to a Chromium-based browser executable.'
+export const NO_BROWSER = 'No Chrome or Chromium was found on the server computer. Install Google Chrome, or set BOATHOUSE_BROWSER_BIN to a Chromium-based browser executable.'
 
 /** Playwright's downloaded Chromium, newest first. */
 function playwrightChromium(home: string): string[] {

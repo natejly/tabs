@@ -17,8 +17,8 @@ export class PluginScopeError extends Error {
   constructor(readonly plugin: string, readonly key: string, msg: string) { super(msg); this.name = 'PluginScopeError' }
 }
 
-export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox']
-export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox']
+export const SETTINGS_SAFETY = ['halted', 'autonomy', 'autonomyOverride', 'approvalModes', 'toolPolicy', 'trustedDomains', 'autoReview', 'disabledPlugins', 'capabilities', 'agentBox', 'runOn']
+export const AGENT_SAFETY = ['skipPermissions', 'allowTools', 'approvalModes', 'agentBox', 'runOn']
 
 const defaultWarn: Warn = (plugin, key, msg) => { throw new PluginScopeError(plugin, key, msg) }
 

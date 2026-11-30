@@ -76,6 +76,7 @@ export class Agents {
     if (input.codeRunsOn === 'box' || input.codeRunsOn === 'mac') agent.codeRunsOn = input.codeRunsOn
     if (input.codingEngine && (CODE_ENGINES as readonly string[]).includes(input.codingEngine)) agent.codingEngine = input.codingEngine
     if (input.agentBox) agent.agentBox = input.agentBox
+    if (input.runOn === 'cloud' || input.runOn === 'local') agent.runOn = input.runOn
     if (input.approvalModes) agent.approvalModes = this.cleanModes(input.approvalModes)
     if (input.capabilities) agent.capabilities = input.capabilities
     this.coll.put(agent)
@@ -92,6 +93,7 @@ export class Agents {
     if (patch.color !== undefined) next.color = patch.color
     if (patch.instructions !== undefined) next.instructions = patch.instructions
     if (patch.model !== undefined) next.model = patch.model
+    if (patch.runOn !== undefined) patch.runOn === 'cloud' || patch.runOn === 'local' ? (next.runOn = patch.runOn) : delete next.runOn // null = follow Settings.runOn
     if (patch.agentBox !== undefined) patch.agentBox ? (next.agentBox = patch.agentBox) : delete next.agentBox // null/'' = use Settings.agentBox
     if (patch.hidden !== undefined) patch.hidden ? (next.hidden = true) : delete next.hidden
     if (patch.archived !== undefined) patch.archived ? (next.archived = true) : delete next.archived

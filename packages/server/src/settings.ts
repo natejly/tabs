@@ -48,6 +48,7 @@ const patchSchema = z
   .object({
     model: z.string().min(1).max(200),
     agentBox: z.string().max(200).nullable(),
+    runOn: z.enum(['auto', 'cloud', 'local']),
     instanceName: z.string().trim().max(60), // '' = the computer's host name
     reviewerModel: z.string().min(1).max(200),
     fallbackModel: z.string().max(200),

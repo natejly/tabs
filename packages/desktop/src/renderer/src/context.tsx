@@ -1,9 +1,10 @@
 import { refreshPending } from './lib/botApprovals'
-import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
+import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
 import { openAppNext } from './lib/tour'
 import { unreadWatcher, upsertById } from './lib/entries'
@@ -56,6 +57,8 @@ interface AppState {
   tasks: Task[]
   routines: Routine[]
   machines: Machine[]
+  /** What this server is called ("sliger-ubuntu"), for every sentence that says where something runs. */
+  instance: InstanceInfo | null
   settings: Settings
   /** Re-read settings from the server without writing. */
   reloadSettings(): Promise<void>
@@ -175,6 +178,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<Task[]>([])
   const [routines, setRoutines] = useState<Routine[]>([])
   const [machines, setMachines] = useState<Machine[]>([])
+  const [instance, setInstance] = useState<InstanceInfo | null>(null)
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
@@ -223,6 +227,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (sec) setCrews(sec)
     setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
     setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
     setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
@@ -452,7 +457,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppState>(() => ({
     toast: showToast,
-    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, settings,
+    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
     reloadSettings: refreshSettings,
     patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
       setSettings(mergeSettingsPatch(settingsRef.current, patch))
@@ -490,7 +495,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshRoutines: async () => setRoutines(await api.routines()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, settings, selectedId, view, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

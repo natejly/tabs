@@ -159,6 +159,8 @@ export interface Settings {
   model: string
   /** Machine id of the default agent box (where host tools run); null = the home computer. */
   agentBox: string | null
+  /** Default for "Run work on" (a Bot's own choice or specific machine beats it). */
+  runOn: RunOnSetting
   /** Owner-chosen name of this server instance ("sliger-ubuntu"); '' = the computer's own host name. Read through instanceNameOf(). */
   instanceName: string
   /** The Background model (stored key kept from the old reviewer setting): titles, activity line, memory, quick checks, auto-approval, routing, workers. The default value means "the Bot's provider low tier" (server lowModel). */
@@ -440,6 +442,7 @@ export interface InstanceInfo { name: string; hostname: string; platform: Platfo
 export const DEFAULT_SETTINGS: Settings = {
   model: DEFAULT_MODEL,
   agentBox: null,
+  runOn: 'auto',
   instanceName: '',
   reviewerModel: REVIEWER_MODEL,
   effort: 'medium',
@@ -510,6 +513,8 @@ export interface Agent {
   planMode?: boolean
   /** Where Code mode (the `execute` tool) runs this Bot's scripts: 'mac' = a sandboxed Deno on the owner's Mac (default, needs no Bot computer), 'box' = inside the Bot's computer (needs the Bot computers plugin). Missing = 'mac'. */
   codeRunsOn?: CodeRunsOn
+  /** Where this Bot's host tools run when it names no machine: `cloud` (the server's own computer), `local` (where the owner is using Tabs). Missing = Settings.runOn. `agentBox` (a specific machine) beats it. */
+  runOn?: RunOn | null
   /** Which coding engine this Bot's coding sessions run on. Missing = the global default (Settings > Models). */
   codingEngine?: CodeEngineId
   /** Skip permissions: owner turns auto-approve gated tools (forced cards, blocked surfaces and unattended turns still ask or refuse). Cleared by a new chat and on server start. */
@@ -569,6 +574,10 @@ export const DEFAULT_PROACTIVITY: Proactivity = {
   digestTime: '08:30',
 }
 /** `mac` is the stored id of "the server's own sandbox" (kept so saved Bots still work); `box` is the Bot's computer. */
+/** "Run work on": `auto` = the cloud computer unless the task needs the local one. */
+export const RUN_ON = ['cloud', 'local'] as const
+export type RunOn = (typeof RUN_ON)[number]
+export type RunOnSetting = 'auto' | RunOn
 export const CODE_RUNS_ON = ['mac', 'box'] as const
 export type CodeRunsOn = (typeof CODE_RUNS_ON)[number]
 /** What a Bot that has not chosen gets: the macOS sandbox on a Mac server, the Bot's computer anywhere else. */
@@ -581,7 +590,7 @@ export const ATTENDED_APPROVAL_TTL_MS = 43_200_000
 // AUTH(?!OR(?!IZ)) skips GIT_AUTHOR_* (a name/email) but keeps SSH_AUTH_SOCK and AUTHORIZATION.
 export const SECRET_ENV_NAME = /KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH(?!OR(?!IZ))/i
 export type AgentInput = Partial<
-  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
+  Pick<Agent, 'name' | 'emoji' | 'color' | 'instructions' | 'model' | 'agentBox' | 'runOn' | 'approvalModes' | 'proactivity' | 'ambition' | 'planMode' | 'codeRunsOn' | 'skipPermissions' | 'autonomy' | 'autoMode' | 'allowTools' | 'plugins' | 'skills' | 'context' | 'capabilities' | 'hidden' | 'markedUnread' | 'archived' | 'pauseBotMessages' | 'blade' | 'role' | 'roleBy' | 'roleFrom' | 'avatar' | 'avatarBy' | 'avatarFrom'>
 > & { /** 'auto' clears the override. */ badge?: Agent['badge'] | 'auto'; /** '' clears it (back to the global default). */ codingEngine?: CodeEngineId | '' }
 
 // ---- Crews (rail folders: a group of Bots with a shared brief, files and one thread) ----
@@ -944,6 +953,10 @@ export interface Device { id: string; label: string; platform: Platform; kind: D
   secrets?: boolean
   /** Computers only: "Commands on <name>". */
   commands?: DeviceCommands
+  /** Computers only: this is where Bots run work by default (the server's own computer). */
+  cloud?: true
+  /** Computers only: where the owner is using Tabs now (or was last). */
+  local?: true
   /** Paired devices: `owner` acts as the owner, `device` is limited. */
   grant?: PairGrant }
 /** What `GET /api/devices` says about a computer's command permission. */
@@ -1616,7 +1629,7 @@ export interface ImsgRecipient { id: string; handle: string; label: string; with
 export const IMSG_PANES = ['files', 'automation', 'contacts'] as const
 export type ImsgPane = (typeof IMSG_PANES)[number]
 
-export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true }
+export interface UcCapabilities { shell: true; read: true; ls: true; upload: true; download: true; /** Reads Chrome logins (macOS); absent on an older daemon. */ chrome?: true; /** iMessage access (macOS). */ imsg?: true; /** Native screen control helper (macOS). */ desktop?: true; /** A Tabs app is open on this computer (the daemon was started by the app, not by a service). */ app?: true }
 export interface UcHelloRequest {
   label: string
   localRoot: string
