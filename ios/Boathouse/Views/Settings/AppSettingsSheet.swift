@@ -7,12 +7,15 @@ struct AppSettingsSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var lock = true
+    @AppStorage("owner-name") private var ownerName = ""
     @State private var confirmStop = false
     @State private var confirmUnpair = false
 
     var body: some View {
         NavigationStack {
             Form {
+                Section { TextField("Your name", text: $ownerName) } header: { Text("Profile") } footer: { Text("Its initials show on the Home button. This phone only.") }
+
                 Section {
                     Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
                 } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
