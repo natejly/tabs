@@ -146,8 +146,8 @@ const rows: Row[] = [
   ['A22', '/init is typed through steer (Partial)', hold2, async (x) => { const id = await start(x); await x.http(`/sessions/${id}/steer`, 'POST', { text: '/init' }); assert.match(pushedText(x), /\/init/) }],
   ['A23', 'memory files: no Boathouse view (Missing)', hold2, async (x) => { const id = await start(x); assert.equal((await x.http(`/sessions/${id}/memory`)).status, 404) }],
   ['A24', 'review commands are typed (Partial)', hold2, async (x) => { const id = await start(x); await x.http(`/sessions/${id}/steer`, 'POST', { text: '/code-review' }); assert.match(pushedText(x), /\/code-review/) }],
-  ['A25', 'background tasks: on for owner sessions, backgroundTasks()/stopTask(), task list', after(sys('task_started', { task_id: 't1', description: 'npm test' })), async (x) => {
-    const id = await start(x); assert.equal(x.fakes[0]!.options.env!.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined); await ctl(x, id, { op: 'background' }); await ctl(x, id, { op: 'stopTask', value: 't1' })
+  ['A25', 'background tasks: controls and task list wired (Partial: off by design, a turn end must mean the work is done)', after(sys('task_started', { task_id: 't1', description: 'npm test' })), async (x) => {
+    const id = await start(x); assert.equal(x.fakes[0]!.options.env!.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1'); await ctl(x, id, { op: 'background' }); await ctl(x, id, { op: 'stopTask', value: 't1' })
     assert.equal(called(x, 'backgroundTasks').length, 1); assert.deepEqual(called(x, 'stopTask')[0], ['t1']); assert.equal(rec(x, id).tasks![0]!.description, 'npm test')
   }],
   ['A26', 'agents are discovered (supportedAgents); no agent picker (Partial)', hold2, async (x) => { const id = await start(x); assert.deepEqual(rec(x, id).caps!.agents, [{ name: 'reviewer', description: 'Reviews diffs' }]) }],
