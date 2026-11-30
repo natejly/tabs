@@ -1302,7 +1302,8 @@ ti('watch: a silent session fails as Stalled, the pty is killed and the Bot is t
   assert.match(x.reports.at(-1)!.what, /^failed: Stalled/)
 })
 
-ti('watch: a tool in flight is not a stall, but the turn cap still ends it', async (x, pty) => {
+ti('watch: a tool in flight is not a stall, but a set turn cap still ends it', async (x, pty) => {
+  saveConfig(x.ctx, { ...config(x.ctx), turnCapMin: 120 }) // an owner-set cap
   const id = await started(x, pty, { origin: 'agent' })
   pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
   await waitFor(() => x.get(id).step === 'Running pnpm test')
@@ -1313,6 +1314,17 @@ ti('watch: a tool in flight is not a stall, but the turn cap still ends it', asy
   await withWatch(undefined, () => watch(x.ctx))
   assert.equal(x.get(id).state, 'failed')
   assert.match(x.get(id).error!, /^Hit the 120 min turn cap/)
+})
+
+ti('watch: no turn cap by default, a long turn with a tool in flight keeps running', async (x, pty) => {
+  assert.equal(config(x.ctx).turnCapMin, undefined)
+  const id = await started(x, pty, { origin: 'agent' })
+  pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
+  await waitFor(() => x.get(id).step === 'Running pnpm test')
+  x.h.now += 10 * 60 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.get(id).error, undefined)
 })
 
 ti('watch: agents done after a quiet spell closes the session', async (x, pty) => {
