@@ -1,11 +1,12 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
 // T3 Code's work log (MIT, Copyright (c) 2026 T3 Tools Inc.), drawn here with Boathouse's tokens and icons.
 import { pendingSummary } from './labels'
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
+import { RowSession, ToolThumbs } from './ToolThumbs'
 import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
 import './timeline.css'
 
@@ -75,6 +76,7 @@ const expandable = (w: Work): boolean =>
 /** One entry: a single collapsed line that opens to its body, in a group or alone. */
 export function WorkRow({ w }: { w: Work }) {
   const [open, setOpen] = useState(false)
+  const sid = useContext(RowSession)
   const can = expandable(w)
   const failed = w.status === 'error'
   const label = w.tone === 'thought' ? (open ? (w.status === 'running' ? 'Thinking' : 'Thought') : w.label) : visible(w.label)
@@ -86,6 +88,7 @@ export function WorkRow({ w }: { w: Work }) {
         ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} label={label} trailing={counts} at={w.at} tip={tip} /><Chev open={open} /></Button>
         : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} label={label} trailing={counts} at={w.at} tip={tip} /></div>}
       {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
+      <ToolThumbs sessionId={sid} images={w.images} />
       {open && can && <Body w={w} />}
     </div>
   )
