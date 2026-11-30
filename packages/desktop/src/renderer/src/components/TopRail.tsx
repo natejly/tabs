@@ -5,6 +5,7 @@ import { useBotPagesCount, pageItemId } from '../lib/pageCard'
 import { useBotWeb } from '../lib/botWeb'
 import { layoutOf, openPanel, setLayout, stageDispatch, useStage, type Layout } from '../lib/stage'
 import { api } from '../api'
+import { emit } from '../lib/bus'
 import { Button, MenuTrigger, type MenuEntry } from '../ui'
 import { BotPillMenu } from './BotPillMenu'
 import { BrowserStrip, useStripTabs } from './BrowserStrip'
@@ -59,6 +60,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
     ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
     ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
   ] : []
+  const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
   const pill = (
@@ -81,9 +83,10 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
       <div className="tr-stage">
         {layout !== 'hidden' && (
           <div className="tr-tabs" role="presentation">
-            <BrowserStrip bots={bots} />
+            <BrowserStrip bots={bots} end={openBtn} />
           </div>
         )}
+        {layout === 'hidden' && openBtn}
         <div className="tr-right">
           {full && <div className="tr-bot">{pill}</div>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {bar && (

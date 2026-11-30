@@ -79,7 +79,7 @@
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
   --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  --tab-hover-bg: rgb(255 255 255 / 0.04);
+  --tab-hover-bg: rgb(255 255 255 / 0.10);
   --glass-rail-bg: #101010; /* the frame behind the panel: darkest surface; opaque off macOS and under Reduce Transparency */
   --frame-tint: 65%; /* how much of the frame colour sits over native vibrancy (glass.css): rail labels keep 4.5:1 over a bright desktop */
   --glass-fill-hover: rgba(255, 255, 255, 0.08);
@@ -162,7 +162,7 @@
   --tab-raised-bg: color-mix(in oklab, var(--surface) 80%, transparent);
   --tab-highlight: inset 0 1px 0 rgb(255 255 255 / 0.5);
   --tab-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
-  --tab-hover-bg: rgb(0 0 0 / 0.04);
+  --tab-hover-bg: rgb(0 0 0 / 0.07);
   --bg-sunk: #edebe6;
   --glass-rail-bg: #f6f5f2; /* the frame behind the panel */
   --frame-tint: 55%; /* was 78%, which read as opaque. Rail labels (--text #1a1a22, forced full-strength in glass.css) over the frame: worst case is a pure black backdrop, 0.55*#f6f5f2 = #858583, contrast 4.8:1 (4.5:1 needed); a bright desktop gives ~15:1. Dark's 65% gives 5.1:1 over white. Do not go below 52% without re-deriving. */
