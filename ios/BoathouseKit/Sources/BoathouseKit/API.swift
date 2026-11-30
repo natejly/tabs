@@ -426,7 +426,7 @@ public final class EventStream: @unchecked Sendable {
                 if Task.isCancelled { return }
                 onState(.disconnected)
             }
-            try? await Task.sleep(nanoseconds: UInt64(Self.backoff(attempt: attempt) * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: UInt64(Backoff.delay(attempt: attempt, base: 1, cap: 15) * 1_000_000_000)) // Self.backoff plus up to 30% jitter
             attempt += 1
         }
     }
