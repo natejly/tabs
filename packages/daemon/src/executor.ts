@@ -1,0 +1,234 @@
+import { existsSync } from 'node:fs'
+import { lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join } from 'node:path'
+import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import type { AuditFn } from './audit.js'
+import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
+import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
+import { sharedCua, type Cua } from './cua.js'
+import { plan as desktopPlan, READ_OPS, runFrame } from './desktop.js'
+import { createImsg, type Imsg } from './imsg.js'
+import { writeAtomic } from './state.js'
+import { dataRoot } from './settings.js'
+import { createUndo } from './undo.js'
+import { OUTSIDE, resolveScoped } from './paths.js'
+import { decide } from './permission.js'
+import { startShell } from './shell.js'
+import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
+
+export type DaemonSettings = LocalSettings & { localRoot: string; /** The owner's name for this computer, from the server; used in refusals. */ machineName?: string }
+export interface ExecutorOpts {
+  getSettings: () => DaemonSettings // called per request
+  send: (f: ResponseFrame) => void
+  shell?: string
+  hasZsh?: () => boolean // injectable for tests
+  audit?: AuditFn
+  deny?: DenyCtx // injectable home/data root for tests
+  imsg?: Imsg // injectable for tests
+  chrome?: Chrome // injectable for tests
+  cua?: Cua // injectable for tests: the real one launches the helper app
+  undoRoot?: string // before-images of overwritten files; default <data root>/undo
+}
+export const HALTED = 'Tabs is stopped on this computer'
+const HALT_CHECK_MS = 1000
+
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', spawn: 'run-command', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
+/** imsg frames map per op: only `send` is the send-message action. */
+type Plain = Exclude<RequestFrame, { type: 'cancel' | 'spawn_ctl' | 'chrome_origins' | 'chrome_cookies' }>
+const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : f.type === 'desktop' && READ_OPS.has(f.op) ? 'read-desktop' : ACTION[f.type])
+const DEFAULT_TIMEOUT_SEC = 120
+const MAX_TIMEOUT_SEC = 3600
+
+export function createExecutor(o: ExecutorOpts) {
+  const inflight = new Map<string, () => void>() // requestId -> cancel
+  const spawns = new Map<string, Spawned>() // live `spawn` frames by requestId (spawn_ctl's spawnId)
+  const audit: AuditFn = o.audit ?? (() => {})
+  const imsg = o.imsg ?? createImsg()
+  const cua = o.cua ?? sharedCua()
+  const chrome = o.chrome ?? createChrome()
+  const bytes = new Map<string, number>()
+  const undo = createUndo(o.undoRoot ?? join(dataRoot(), 'undo'))
+  try { undo.prune() } catch { /* best effort */ }
+  const cancelAll = () => { for (const c of inflight.values()) c() }
+  // every outgoing frame is audited by size only; terminal frames close the request's audit trail
+  const send = (f: ResponseFrame) => {
+    const id = (f as { requestId: string }).requestId
+    if (f.type === 'client') bytes.set(id, (bytes.get(id) ?? 0) + Buffer.byteLength(f.chunk))
+    else if (f.type === 'file') bytes.set(id, (bytes.get(id) ?? 0) + (f.contentBase64?.length ?? 0))
+    else if (f.type === 'refused') audit({ ev: 'refused', requestId: id, reason: f.reason })
+    else if (f.type === 'file_error') audit({ ev: 'file_error', requestId: id, message: f.message })
+    if (f.type === 'control' && f.event === 'exit') audit({ ev: 'exit', requestId: id, exitCode: f.exitCode, signal: f.signal, outBytes: bytes.get(id) ?? 0 })
+    if (f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))) bytes.delete(id)
+    o.send(f)
+  }
+  const refuse = (requestId: string, reason: string) => send({ type: 'refused', requestId, reason })
+  // kill switch: also polled so a running shell is cancelled without waiting for a new request
+  setInterval(() => { if (o.getSettings().halted && inflight.size) { audit({ ev: 'halted-cancel', count: inflight.size }); cancelAll() } }, HALT_CHECK_MS).unref()
+
+  async function runChrome(f: Extract<RequestFrame, { type: 'chrome_origins' | 'chrome_cookies' }>) {
+    const id = f.requestId
+    try {
+      if (f.type === 'chrome_origins') {
+        const r = await chrome.origins(f.profile)
+        audit({ ev: 'chrome', requestId: id, op: 'origins', sites: r.origins.length })
+        return send({ type: 'chrome', requestId: id, profiles: r.profiles, origins: r.origins })
+      }
+      const r = await chrome.cookies(f.origins, f.profile)
+      audit({ ev: 'chrome', requestId: id, op: 'cookies', sites: f.origins.length, count: r.cookies.length, skipped: Object.values(r.skipped).reduce((a, b) => a + b, 0) })
+      send({ type: 'chrome', requestId: id, cookies: r.cookies, skipped: r.skipped })
+    } catch (e) {
+      // Only our own refusals carry a message the owner should see; anything else could echo a path or a value.
+      refuse(id, e instanceof ChromeRefused ? e.message : 'Could not read Chrome logins.')
+    }
+  }
+
+  async function run(f: Plain, settings: DaemonSettings) {
+    const id = f.requestId
+    const fileError = (message: string) => send({ type: 'file_error', requestId: id, message })
+    if (f.type === 'exec') {
+      // The shell a frame names is the shell that runs: sh anywhere, zsh only where it exists, anything else refused by name. No name: this machine's own shell.
+      if (f.shell === 'zsh' && !(o.hasZsh ?? (() => existsSync('/bin/zsh')))()) return refuse(id, 'This computer has no zsh')
+      if (f.shell && f.shell !== 'zsh' && f.shell !== 'sh') return refuse(id, `This computer has no ${f.shell}`)
+      const shell = o.shell ?? (f.shell === 'sh' ? '/bin/sh' : f.shell === 'zsh' ? '/bin/zsh' : undefined)
+      if (deniedCommand(f.command, o.deny)) return refuse(id, DENIED_COMMAND)
+      let cwd = settings.localRoot
+      let note = ''
+      if (f.cwd) {
+        const ok = await stat(f.cwd).then((s) => s.isDirectory(), () => false)
+        if (ok) cwd = f.cwd
+        else note = `cwd ${f.cwd} does not exist; using ${settings.localRoot}\n`
+      }
+      const t = Number.isFinite(f.timeoutSec) && f.timeoutSec > 0 ? Math.min(f.timeoutSec, MAX_TIMEOUT_SEC) : DEFAULT_TIMEOUT_SEC
+      const sh = startShell({
+        command: f.command, cwd, timeoutSec: t, shell,
+        onStarted: () => {
+          send({ type: 'control', requestId: id, event: 'started' })
+          if (note) send({ type: 'client', requestId: id, stream: 'stderr', chunk: note })
+        },
+        onChunk: (stream, chunk) => send({ type: 'client', requestId: id, stream, chunk }),
+      })
+      inflight.set(id, sh.cancel)
+      const r = await sh.done
+      if (r.timedOut) send({ type: 'client', requestId: id, stream: 'stderr', chunk: `Command timed out after ${t}s\n` })
+      send({ type: 'control', requestId: id, event: 'exit', exitCode: r.exitCode, signal: r.signal })
+      return
+    }
+    if (f.type === 'spawn') {
+      if (f.pty) return refuse(id, 'This computer cannot give a process a terminal yet')
+      if (!Array.isArray(f.args) || !isAbsolute(f.cwd)) return refuse(id, 'Bad spawn request')
+      const cwd = await realpath(f.cwd).catch(() => '')
+      if (!cwd || !(await stat(cwd).then((s) => s.isDirectory(), () => false))) return refuse(id, `Folder not found on this computer: ${f.cwd}`)
+      if (deniedPath(cwd, o.deny)) return refuse(id, DENIED_PATH)
+      const command = await resolveCommand(f.command, f.env)
+      if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
+      const sp = startSpawn({ ...f, cwd }, command, send)
+      spawns.set(id, sp)
+      inflight.set(id, sp.cancel)
+      try { await sp.done } finally { spawns.delete(id) }
+      return
+    }
+    if (f.type === 'desktop') {
+      const p = desktopPlan(f)
+      if ('error' in p) return refuse(id, p.error)
+      const ctl = new AbortController()
+      inflight.set(id, () => ctl.abort())
+      const r = await runFrame(f, p.argv, cua, ctl.signal)
+      audit({ ev: 'desktop', requestId: id, op: f.op, ok: r.ok, mode: r.helper?.mode, bytes: r.ok ? Buffer.byteLength(r.stdout) : 0 }) // counts only: never output
+      return send({ type: 'desktop', requestId: id, ...r })
+    }
+    if (f.type === 'imsg') {
+      // A send must carry the server's hold id (`ref`): the frame is only ever produced by the server's outbox sweep.
+      const ref = f.args && typeof f.args['ref'] === 'string' ? f.args['ref'].slice(0, 64) : ''
+      if (f.op === 'send' && !ref) return refuse(id, "That action was not approved on the user's computer")
+      const r = await imsg.handle(f.op, f.args)
+      if (r.ok) {
+        const json = JSON.stringify(r.data)
+        const rows = Object.values((r.data ?? {}) as Record<string, unknown>).find(Array.isArray)?.length ?? 0
+        audit({ ev: 'imsg', requestId: id, op: f.op, ...(f.op === 'send' && { ref }), ok: true, rows, bytes: Buffer.byteLength(json ?? '') }) // counts only: never args or content
+        return send({ type: 'imsg', requestId: id, ok: true, data: r.data })
+      }
+      audit({ ev: 'imsg', requestId: id, op: f.op, ok: false, code: r.code })
+      return send({ type: 'imsg', requestId: id, ok: false, code: r.code, message: r.message })
+    }
+    if (f.type === 'restore') {
+      try {
+        // the restore path must pass exactly what a write to it would
+        const note = await undo.restore(f.undoId, async (p) => {
+          const r = await resolveScoped(settings.localRoot, p)
+          if (deniedPath(r, o.deny)) throw new Error(DENIED_PATH)
+          return r
+        })
+        return send({ type: 'file', requestId: id, path: '', note })
+      } catch (e) {
+        const err = e as NodeJS.ErrnoException
+        return err.message === DENIED_PATH ? refuse(id, DENIED_PATH) : fileError(err.message === OUTSIDE ? OUTSIDE : `${err.code ?? 'Error'}: ${err.message}`)
+      }
+    }
+    let saved: ReturnType<typeof undo.begin> | undefined
+    try {
+      const path = await resolveScoped(settings.localRoot, f.path)
+      if (deniedPath(path, o.deny)) return refuse(id, DENIED_PATH)
+      if (f.type === 'read') {
+        const st = await stat(path)
+        if (!st.isFile()) return fileError('Not a regular file')
+        if (st.size > MAX_FILE_BYTES) return fileError('File exceeds the 100 MiB limit')
+        send({ type: 'file', requestId: id, path, contentBase64: (await readFile(path)).toString('base64') })
+      } else if (f.type === 'ls') {
+        const names = await readdir(path, { withFileTypes: true })
+        const entries = await Promise.all(names.map(async (d) => ({
+          name: d.name,
+          type: d.isDirectory() ? 'directory' : d.isSymbolicLink() ? 'symlink' : d.isFile() ? 'file' : 'other',
+          size: await lstat(`${path}/${d.name}`).then((s) => s.size, () => 0),
+        })))
+        send({ type: 'file', requestId: id, path, entries })
+      } else {
+        if (Math.floor((f.contentBase64.length * 3) / 4) > MAX_FILE_BYTES) return fileError('File exceeds the 100 MiB limit')
+        await mkdir(dirname(path), { recursive: true })
+        const body = Buffer.from(f.contentBase64, 'base64')
+        saved = undo.begin(path)
+        writeAtomic(path, body, 0o644)
+        saved.commit(body)
+        send({ type: 'file', requestId: id, path, ...(saved.id && { undoId: saved.id }), ...(saved.note && { note: saved.note }) })
+      }
+    } catch (e) {
+      saved?.discard()
+      const err = e as NodeJS.ErrnoException
+      fileError(err.message === OUTSIDE ? OUTSIDE : `${err.code ?? 'Error'}: ${err.message}`)
+    }
+  }
+
+  return {
+    get inflight() { return inflight.size },
+    cancelAll,
+    async handle(f: RequestFrame): Promise<void> {
+      audit({
+        ev: 'frame', type: f.type, requestId: f.requestId,
+        ...('authorizedBy' in f && { authorizedBy: f.authorizedBy }),
+        ...(f.type === 'spawn' && { cmd: basename(f.command), cwd: f.cwd }), // never args or env
+        ...(f.type === 'exec' && { cmdBytes: f.command.length, cwd: f.cwd }),
+        ...((f.type === 'imsg' || f.type === 'desktop') && { op: f.op }),
+        ...(f.type === 'chrome_cookies' && { origins: f.origins }), // site names only; the cookies themselves are never audited
+        ...('path' in f && { path: f.path }),
+        ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
+      })
+      if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
+      if (f.type === 'spawn_ctl') { spawns.get(f.spawnId)?.ctl(f); return } // the spawn itself passed decide()
+      const settings = o.getSettings()
+      if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
+      // Chrome import bypasses the local tool permission on purpose: the owner's click (authorizedBy 'approval') and the Keychain prompt are the consents.
+      if (f.type === 'chrome_origins' || f.type === 'chrome_cookies') {
+        if (f.authorizedBy !== 'approval') return refuse(f.requestId, "That action was not approved on the user's computer")
+        if (inflight.has(f.requestId)) return
+        inflight.set(f.requestId, () => {})
+        try { await runChrome(f) } finally { inflight.delete(f.requestId) }
+        return
+      }
+      if (!(f.type in ACTION)) return refuse((f as { requestId: string }).requestId, 'Unknown request') // never fall through to decide() with no action
+      const d = decide(actionOf(f), f.authorizedBy, settings)
+      if (!d.allow) { send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
+      if (inflight.has(f.requestId)) return // duplicate delivery
+      inflight.set(f.requestId, () => {})
+      try { await run(f, settings) } finally { inflight.delete(f.requestId) }
+    },
+  }
+}
