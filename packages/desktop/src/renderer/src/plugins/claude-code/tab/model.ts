@@ -54,10 +54,24 @@ export type Row =
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
+  /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
+  | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean }
 
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
+
+const TASK_NOTE = /^Task (started|[a-z]+): ([\s\S]+)$/i
+/** "Task started: D" becomes a Running line; "Task completed: D (summary)" replaces it with one Finished line, the summary behind an expander. */
+export function taskRow(rows: Row[], seq: number, text: string): void {
+  const [, what, rest] = TASK_NOTE.exec(text)!
+  if (what!.toLowerCase() === 'started') { rows.push({ kind: 'task', seq, text: `Running: ${short(rest!, 80)}`, key: rest!, running: true }); return }
+  const i = rows.findLastIndex((r) => r.kind === 'task' && r.running && (rest === r.key || rest!.startsWith(`${r.key} (`)))
+  const key = i >= 0 ? (rows[i] as Extract<Row, { kind: 'task' }>).key : rest!
+  if (i >= 0) rows.splice(i, 1)
+  const detail = rest!.length > key.length ? rest!.slice(key.length).replace(/^ \(([\s\S]*)\)$/, '$1') : i < 0 && rest!.length > 80 ? rest : undefined
+  rows.push({ kind: 'task', seq, text: `${what![0]!.toUpperCase()}${what!.slice(1).toLowerCase()}: ${short(key, 80)}`.replace(/^Completed:/, 'Finished:'), key, ...(detail ? { detail } : {}) })
+}
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
@@ -114,12 +128,13 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         }
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
+        else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
       case 'result': {
         shown = false
-        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : e.steered ? 'Cut short' : '', ...(e.failed ? { failed: true } : {}) }
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}) }
         const prev = rows.at(-1)
         if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
         rows.push(row)
@@ -137,6 +152,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
     }
   }
   if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
+  if (seenStatus && !busy) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // a task of a session that stopped is not running
   // A plan an engine did not wait on is answered once the owner has written after it.
   rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows

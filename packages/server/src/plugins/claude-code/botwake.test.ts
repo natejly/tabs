@@ -29,12 +29,13 @@ function h(name: string, fn: (x: { ctx: Ctx; agentId: string; sent: Record<strin
 }
 const RESULT = { at: 1, branch: 'fix-1', base: 'origin/main', commitsAhead: 1, filesChanged: 3, insertions: 10, deletions: 4, pushed: true, dirty: false, message: `Fixed the failing test. ${'x'.repeat(900)}`, pr: { url: 'https://github.com/o/r/pull/12', state: 'open', checks: 'passed' } } as unknown as Rec['result']
 
-h('a finished Bot-started session wakes no Bot turn (the home chat has the result card and the notice); the Bot gets one heads-up note', async ({ ctx, agentId, sent, mk }) => {
+h('a finished Bot-started session wakes its Bot once, with no raw line in the chat', async ({ ctx, agentId, sent, mk }) => {
   const s = mk({ result: RESULT, state: 'idle', phase: 'ready' })
   deliver(ctx, s, 'finished its turn')
   deliver(ctx, s, 'finished and was closed; code message continues it')
-  assert.equal(sent.length, 0)
-  assert.equal(ctx.suggestions.pendingNotices(agentId).length, 1)
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]!.agentId, agentId)
+  assert.equal(ctx.tx.page(agentId, undefined, 50, ctx.agents.get(agentId)!.currentSessionId).some((e) => e.body.kind === 'notice'), false)
 })
 
 h('only Bots that take part are woken: not one the owner removed, and not a home Bot that never joined', async ({ ctx, sent, mk }) => {
@@ -101,12 +102,12 @@ h('a session the owner is typing into does not wake the Bot on a plain finish', 
   assert.equal(sent.length, 0)
 })
 
-h('codex takes the same path: a failure wakes the Bot once, a clean finish none', async ({ ctx, sent, mk }) => {
+h('codex takes the same path: a failure and a clean finish each wake the Bot once', async ({ ctx, sent, mk }) => {
   const s = mk({ engine: 'codex', result: RESULT, turns: 1 })
   deliver(ctx, s, 'finished its turn')
-  assert.equal(sent.length, 0)
+  assert.equal(sent.length, 1)
   const f = mk({ engine: 'codex', error: 'sandbox denied' })
   deliver(ctx, f, 'failed: sandbox denied')
-  assert.equal(sent.length, 1)
-  assert.match(String(sent[0]!.text), /\(Codex\) failed\]/)
+  assert.equal(sent.length, 2)
+  assert.match(String(sent[1]!.text), /\(Codex\) failed\]/)
 })

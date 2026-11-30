@@ -68,13 +68,13 @@ h('D1: an ask with no card of its own (a terminal prompt) keeps the "Needs you" 
   assert.equal(sent.length, 1)
 })
 
-h('D2: a clean finish is said once (one notice in the chat) and wakes no Bot turn; a failure still wakes it', async ({ ctx, sent, agentId, mk }) => {
+h('D2: a clean finish posts no raw line and wakes the Bot once to say it; a failure wakes it again', async ({ ctx, sent, agentId, mk }) => {
   const r = mk({ state: 'idle', live: false, result: { at: 1, branch: 'b', commitsAhead: 1, dirty: false, message: 'all done' } as Rec['result'] })
   const notices = () => ctx.tx.page(agentId, undefined, 50, ctx.agents.get(agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
   deliver(ctx, r, 'finished and was closed; code message continues it') // how an agent-run session ends
-  assert.equal(notices().length, 1)
-  assert.equal(sent.length, 0)
-  assert.equal(ctx.suggestions.pendingNotices(agentId).length, 1, 'the Bot still learns of it on its next turn, with no worker text')
-  deliver(ctx, r, 'failed: boom')
+  assert.equal(notices().length, 0)
   assert.equal(sent.length, 1)
+  assert.match(String(sent[0]!.text), /plain sentences/)
+  deliver(ctx, r, 'failed: boom')
+  assert.equal(sent.length, 2)
 })
