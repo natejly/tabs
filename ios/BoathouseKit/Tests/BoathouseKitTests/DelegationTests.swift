@@ -61,4 +61,12 @@ final class DelegationTests: XCTestCase {
         XCTAssertEqual(BackendKey.id(a), BackendKey.id(URL(string: "HTTP://100.99.2.50:4000")!)) // case-insensitive, same every call
         XCTAssertNotEqual(BackendKey.id(a), BackendKey.id(b))
     }
+
+    func testMoveCrewUpAndDown() {
+        let l = CrewLayout(order: ["a", "b", "c"])
+        XCTAssertEqual(l.movingCrew("b", by: -1, crewIds: ["a", "b", "c"]).order, ["b", "a", "c"])
+        XCTAssertEqual(l.movingCrew("b", by: 1, crewIds: ["a", "b", "c"]).order, ["a", "c", "b"])
+        XCTAssertEqual(l.movingCrew("a", by: -1, crewIds: ["a", "b", "c"]).order, ["a", "b", "c"])
+        XCTAssertEqual(l.movingCrew("c", by: 1, crewIds: ["a", "b", "c"]).order, ["a", "b", "c"])
+    }
 }

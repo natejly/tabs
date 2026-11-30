@@ -40,6 +40,8 @@ struct BotCrewmate: View {
     var fixed: MateMood?
     /// Draw one frame and never animate (tiny cells in a crew icon).
     var still = false
+    /// The solid, filled shape with dark eyes (Home rows) in both themes; otherwise dark mode draws the outline.
+    var filled = false
     @State private var visible = false
 
     var body: some View {
@@ -49,7 +51,7 @@ struct BotCrewmate: View {
         PresenceMood(agent: agent, fixed: fixed) { mood in
             CrewmateView(shape: look.mateShape, color: look.hex, mood: mood, size: size, seed: CrewGeo.seed(agent?.id ?? agent?.name ?? "bot"),
                          animate: !still && presence && !reduce && visible && phase == .active, nudge: unseen,
-                         solid: scheme == .light, hole: scheme == .dark)
+                         solid: filled || scheme == .light, hole: !filled && scheme == .dark)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(agent?.name ?? "Bot"): \(Self.words[mood] ?? "idle")")
         }

@@ -17,6 +17,11 @@ extension AppState {
         if let i = agents.firstIndex(where: { $0.id == "inbox" }) { agents[i].lastActiveAt = now - 26 * h }
         if let i = agents.firstIndex(where: { $0.id == "grok" }) { agents[i].lastActiveAt = now - 20 * 24 * h }
         crews.layout.pins = ["recruit", "inbox"]
+        // A long chat whose pending approval card sits well above the newest message: opening the waiting row must land on the card.
+        var long = Fixtures.history("recruit", 1...100, now: Date(), last: false)
+        let card = try! JSONDecoder().decode(Entry.self, from: Data(#"{"seq":40,"entryId":"ap-card","agentId":"recruit","createdAt":\#(now),"body":{"kind":"approval","approvalId":"ap1","surface":"web","title":"Send the Brain Co prep pack to Cursor","summary":"Share 3 files","intent":"Sends the prep pack to Cursor.","status":"pending","actionHash":"h","expiresAt":\#(now + 43_200_000)}}"#.utf8))
+        long.removeAll { $0.seq == 40 }; long.append(card); long.sort { $0.seq < $1.seq }
+        entries["recruit"] = long
         let c = Credentials(url: URL(string: "http://100.99.2.50:4000")!, token: "x", alias: "sliger-ubuntu")
         creds = c; banner = .none
         UserDefaults.standard.set("Nate L", forKey: "owner-name")

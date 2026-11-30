@@ -626,6 +626,12 @@ extension CrewLayout {
         return l
     }
 
+    /// Move one crew up (-1) or down (+1) among `crewIds` (display order). Unchanged at either end.
+    public func movingCrew(_ id: String, by delta: Int, crewIds: [String]) -> CrewLayout {
+        guard let i = crewIds.firstIndex(of: id), crewIds.indices.contains(i + delta) else { return self }
+        return movingCrew(from: IndexSet(integer: i), to: delta < 0 ? i - 1 : i + 2, crewIds: crewIds)
+    }
+
     /// Reorder crews without changing the interleaved Bot order.
     public func movingCrew(from offsets: IndexSet, to destination: Int, crewIds: [String]) -> CrewLayout {
         let ids = Set(crewIds)
