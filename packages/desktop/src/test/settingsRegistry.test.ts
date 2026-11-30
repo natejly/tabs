@@ -88,7 +88,7 @@ test('tier gating: dev rows wait for Dev mode, everything else shows, unknown id
     assert.equal(rowShown(x.id, false), x.tier !== 'dev', x.id)
   }
   // rows that used to be listed in DEV_ONLY_ROWS / EVERYDAY_ROWS
-  for (const id of ['routines.run-now', 'models.model-details', 'autonomy.override', 'autonomy.allow-rules', 'autonomy.block-rules', 'health.local-exec', 'memory.summaries', 'autonomy.mode.host_shell', 'health.checklist']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
+  for (const id of ['routines.run-now', 'models.model-details', 'memory.summaries']) assert.equal(settingsEntry(id)?.tier, 'dev', id)
   for (const id of ['models.default', 'autonomy.level', 'general.notifications', 'general.timezone', 'general.dev-mode', 'shortcuts.quick', 'shortcuts.sidebar-key', 'memory.corrections', 'models.reviewer', 'usage.details', 'models.effort', 'health.webhooks', 'autonomy.skip-permissions']) assert.equal(settingsEntry(id)?.tier, 'everyday', id)
   // power settings fold under each page's "More" group
   for (const id of ['appearance.corner-radius', 'appearance.chat-width', 'appearance.bubbles', 'models.fallback', 'voice.model', 'voice.speed', 'voice.wake', 'voice.stt-engine', 'voice.ptt', 'voice.dictate', 'voice.commands']) assert.equal(settingsEntry(id), undefined, id) // deleted: only the control goes
@@ -106,4 +106,14 @@ test('a row carries its registry id', () => {
 test('iOS marks match the Swift Settings views', () => {
   const ios = SETTINGS_REGISTRY.filter((x) => x.platforms.includes('ios')).map((x) => x.id).sort()
   assert.deepEqual(ios, ['apps.list', 'autonomy.level', 'autonomy.standing', 'autonomy.trusted-domains', 'general.notifications'])
+})
+
+test('where-it-runs and permission rows are everyday and live on a page everyone sees', () => {
+  const shown = SETTINGS_PAGES.filter((p) => !ADVANCED_PAGES.includes(p))
+  const ids = ['health.local-exec', 'autonomy.override', 'autonomy.allow-rules', 'autonomy.block-rules', 'autonomy.mode.host_shell', 'models.local-backend', 'apps.engines', 'health.checklist', 'computer.runtime', 'computer.boxes', 'computer.unused-storage']
+  for (const id of ids) {
+    const e = settingsEntry(id)!
+    assert.equal(e.tier, 'everyday', id)
+    assert.ok(shown.includes(e.section as never) || e.section.startsWith('bot/'), `${id} sits on ${e.section}`)
+  }
 })

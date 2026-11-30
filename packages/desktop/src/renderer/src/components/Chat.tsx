@@ -426,7 +426,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{out}</Fragment> : out // the pages the work opened come before the answer that closes it
           }), items.map((it) => 'entry' in it && isDocCard(it.entry) && !failed?.has(it.entry.entryId)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
-          {agent && devMode && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
+          {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && devMode && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
