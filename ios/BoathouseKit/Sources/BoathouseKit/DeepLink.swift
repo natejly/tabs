@@ -6,6 +6,8 @@ public enum DeepLink: Equatable, Sendable {
     /// An old `boathouse://inbox/...` push link: the Inbox is gone, so it opens the main Bot's chat.
     case mainChat
     case pair(url: URL, code: String)
+    /// `boathouse://join?v=1&n=...`: pair with every node in the link; the first is the one scanned from.
+    case join(nodes: [JoinNode])
 
     /// `boathouse://chat/<agentId>?entry=<id>`, `boathouse://pair?url=<https url>&code=<code>`, and the https `/open?agent=&entry=` fallback.
     public static func parse(_ url: URL) -> DeepLink? {
@@ -30,6 +32,8 @@ public enum DeepLink: Equatable, Sendable {
         case "pair":
             guard let raw = q["url"], let u = URL(string: raw), u.scheme == "https" || u.scheme == "http", let code = q["code"], !code.isEmpty else { return nil }
             return .pair(url: u, code: code)
+        case "join":
+            return JoinLink.parse(url).map { .join(nodes: $0) }
         default:
             return nil
         }
