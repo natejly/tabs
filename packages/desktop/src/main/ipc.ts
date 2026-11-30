@@ -8,8 +8,9 @@ import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
 import { machineId } from './daemon'
 import { joinNodes, mintJoin, pairWithHome } from './pairing'
+import { enableServing, mintComputerCode, servingStatus, type ServingDeps } from './localserving'
 import * as tailscale from './tailscale'
-import { homeAnswers, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
+import { homeAnswers, readLocalToken, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
 import { toViews } from './backends'
 import { LOCAL_URL } from './remote'
 import { relaunchInto, removeBackendAndSwitch, retryHomeNow, switchBackend, tryHomeAgain } from './workspaceMain'
@@ -150,6 +151,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   })
   handle('desktop:pairWithHome', (s) => pairWithHome(s))
   handle('desktop:mintJoinBundle', () => mintJoin())
+  const localServing: ServingDeps = { localUrl: LOCAL_URL, localToken: readLocalToken, fetch, tailscaleIp: tailscale.tailscaleIp, reachable: (ip) => tailscale.reachable(ip, new URL(LOCAL_URL).port || String(process.env.PORT ?? 4000)) }
+  handle('desktop:localServing', () => servingStatus(localServing))
+  handle('desktop:localServe', () => enableServing(localServing))
+  handle('desktop:mintComputerCode', () => mintComputerCode(localServing))
   handle('desktop:joinNodes', (link) => joinNodes(String(link)))
   handle('desktop:machineId', () => machineId())
   // First-run permissions. Notifications can only be probed by showing one, so `notified` remembers that for this run.

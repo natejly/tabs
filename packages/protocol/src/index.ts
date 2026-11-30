@@ -979,6 +979,10 @@ export interface JoinNode { name: string; url: string; code: string }
 /** "Add a phone" on the desktop: the link for the QR, and which nodes made it in (or why not). */
 export interface JoinBundle { link: string; expiresAt: number; included: Array<{ name: string; url: string }>; skipped: Array<{ name: string; reason: string }> }
 /** Result of redeeming a join link here, one row per node. */
+/** The local server as other computers see it. `on`: listening on the tailnet at `address`. */
+export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-down' | 'off' | 'restart' | 'on'; ip?: string; address?: string; reachable?: boolean }
+/** A one-time code for another computer's daemon (`pnpm daemon-join`); `command` is ready to paste. */
+export interface ComputerCode { address: string; code: string; expiresAt: number; command: string }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
 export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
@@ -1804,6 +1808,10 @@ export interface DesktopApi {
   pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
   /** The backends list for the switcher (no tokens). */
   mintJoinBundle?(): Promise<JoinBundle>
+  /** The local server's tailnet listener (always the local server, whichever backend is active). */
+  localServing?(): Promise<LocalServing>
+  localServe?(): Promise<LocalServing>
+  mintComputerCode?(): Promise<ComputerCode>
   joinNodes?(link: string): Promise<{ ok: boolean; error?: string; results?: JoinResult[] }>
   listBackends?(): Promise<BackendView[]>
   /** Health of every backend, probed in main with a short timeout. */
