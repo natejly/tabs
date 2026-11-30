@@ -1,0 +1,10 @@
+/* Sidebar and status-row Crewmates (plugins/avatar). The character animates itself through the shared ticker (components/crewmate); CSS only places it and does the hover lean and the one-shot bounce, on the wrapper's compositor properties. */
+.ava-mini { position: relative; flex: none; width: 28px; height: 28px; display: block; }
+.ava-rail { position: relative; display: block; flex: none; width: var(--rail-av, 48px); height: var(--rail-av, 48px); transform-origin: 50% 90%; transition: transform .38s cubic-bezier(.3, 1.7, .5, 1); }
+:is(.rail-bot, .rail-row):is(:hover, :focus-visible) .ava-rail { transform: translateY(-2px) rotate(-3deg) scale(1.07); }
+:is(.rail-bot, .rail-row):active .ava-rail { transform: translateY(2px) scale(1.1, .86); transition-duration: .09s; }
+.ava-rail[data-bounce="1"] { animation: rail-bounce-a .62s cubic-bezier(.3, 1.2, .5, 1); }
+.ava-rail[data-bounce="2"] { animation: rail-bounce-b .62s cubic-bezier(.3, 1.2, .5, 1); }
+@keyframes rail-bounce-a { 0% { translate: 0 0; scale: 1 1; } 18% { translate: 0 1px; scale: 1.1 .88; } 45% { translate: 0 -8px; scale: .95 1.08; } 72% { translate: 0 0; scale: 1.06 .93; } 100% { translate: 0 0; scale: 1 1; } }
+@keyframes rail-bounce-b { 0% { translate: 0 0; scale: 1 1; } 18% { translate: 0 1px; scale: 1.1 .88; } 45% { translate: 0 -8px; scale: .95 1.08; } 72% { translate: 0 0; scale: 1.06 .93; } 100% { translate: 0 0; scale: 1 1; } }
+@media (prefers-reduced-motion: reduce) { .ava-rail, .rail-bot .crew-ava, .rail-row .crew-ava, .rail-folder .crew-ava { animation: none !important; transition: none !important; transform: none !important; translate: none !important; scale: none !important; } }
