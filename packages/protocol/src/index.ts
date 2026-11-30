@@ -2022,6 +2022,15 @@ export interface AppRow {
   /** Present on `GET /api/plugins/manage` rows of installed packages. */
   package?: PackageInfo
 }
+/** How a recommended connection starts: an app's own connect flow, a Settings page, or the Add MCP dialog pre-filled (remote URL or local command). */
+export type RecommendedHow =
+  | { kind: 'app'; pluginId: string }
+  | { kind: 'navigate'; target: string; label: string }
+  | { kind: 'mcp'; url: string; note?: string }
+  | { kind: 'local'; command: string; args: string[]; envNames: string[]; note?: string }
+/** One suggestion in Settings > Connections > Recommended (`GET /api/recommended`). `available: false` carries a plain `reason`. */
+export interface RecommendedItem { id: string; name: string; benefit: string; homepage?: string; icon: string; how: RecommendedHow; available: boolean; reason?: string; relevant?: boolean }
+export interface RecommendedResponse { items: RecommendedItem[]; /** Items the owner hid that would otherwise show. */ hidden: number }
 export interface PackageInfo { origin: PackageOrigin; sha256: string; installedAt: number; needsReview?: boolean; signed: boolean }
 export interface PackageOrigin { kind: 'url' | 'catalog' | 'local'; value: string }
 /** What the review dialog shows for a staged package (all text; nothing installed yet). */
