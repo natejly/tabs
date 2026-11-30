@@ -171,16 +171,6 @@ public struct QuestionsWidget: Equatable, Sendable {
     }
 }
 
-/// `/plan` or `/plan <text>` typed in the composer: turns plan mode on and sends the rest (if any).
-public enum PlanCommand {
-    public static func parse(_ text: String) -> String? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let l = t.lowercased()
-        guard l == "/plan" || l.hasPrefix("/plan ") || l.hasPrefix("/plan\n") else { return nil }
-        return String(t.dropFirst(5)).trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
-
 public struct WidgetActionBody: Codable, Equatable, Sendable {
     public var action: String
     public var input: [String: String]?

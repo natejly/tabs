@@ -16,6 +16,13 @@ struct ComposerView: View {
     @State private var showCamera = false
     @State private var showImporter = false
     @FocusState private var focused: Bool
+    /// /model choices from GET /api/providers, loaded the first time `/model` is typed.
+    @State private var models: [Slash.Model]?
+    @State private var prefs: ModelPick.Prefs?
+    @State private var groups: [ModelPick.Group] = []
+    @State private var modelError: String?
+    @State private var showModels = false
+    @State private var confirmAct = false
 
     private var agent: Agent? { state.agent(agentId) }
     /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
@@ -39,16 +46,17 @@ struct ComposerView: View {
                     Spacer()
                     Button { self.reply = nil } label: { BHIcon(name: "x", size: 16) }.accessibilityLabel("Clear reply")
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 16)
             }
             if !images.isEmpty || !files.isEmpty { chips }
+            slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
-            HStack(alignment: .bottom, spacing: 8) {
+            HStack(alignment: .bottom, spacing: 10) {
                 attachMenu
                 HStack(alignment: .bottom, spacing: 4) {
                     TextField(state.halted ? "Stopped" : "Message \(state.name(of: agentId))…", text: $text, axis: .vertical)
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
-                        .padding(.leading, 16).padding(.vertical, 11)
+                        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 11)
                         .disabled(state.halted)
                         // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
                         .onKeyPress(.return, phases: .down) { press in
@@ -59,15 +67,18 @@ struct ComposerView: View {
                 .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.53), lineWidth: 1))
                 .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.13), lineWidth: 3).padding(-1.5))
+                .frame(minHeight: 44)
                 actionButton
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
             quietRow
         }
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
         .task { if state.composerFocus == agentId { state.composerFocus = nil; try? await Task.sleep(for: .milliseconds(450)); focused = true } }
         #if DEBUG
+        .task { if ProcessInfo.processInfo.arguments.contains("-uiPreviewType") { text = "Can you check the calendar?"; try? await Task.sleep(for: .milliseconds(300)); focused = true } }
+        .task { if ProcessInfo.processInfo.arguments.contains("-uiPreviewSlash") { text = "/" ; try? await Task.sleep(for: .milliseconds(300)); focused = true } }
         .task {
             guard files.isEmpty, let p = ProcessInfo.processInfo.environment["BH_PDF"] else { return }
             let txt = FileManager.default.temporaryDirectory.appendingPathComponent("meeting-notes-from-last-tuesday.txt")
@@ -76,6 +87,7 @@ struct ComposerView: View {
         }
         #endif
         .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
+        .onChange(of: text) { _, t in if models == nil, t.lowercased().hasPrefix("/model") { Task { if let j = try? await state.api?.providers() { models = Slash.models(fromProviders: j) } } } }
         .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { for u in urls { importFile(u) } }
@@ -99,15 +111,72 @@ struct ComposerView: View {
 
     /// Under the pill, quiet: the model and a Plan toggle. Model opens the Bot's details.
     /// There is no reasoning-effort field on the phone's Bot yet, so that mockup chip is not drawn.
+    /// Under the field, left-aligned with it: the model chip (opens the picker) and the mode chip (Plan / Ask / Review / Act). Same two controls as the desktop composer.
     @ViewBuilder private var quietRow: some View {
         if !isCrew {
-            HStack(spacing: 2) {
-                NavigationLink(value: NavDestination.botEditor(agentId)) { Text(Self.modelName(agent?.model)).quietChip() }.accessibilityLabel("Model")
-                Button { Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: !plan)); return nil } } } label: { Text("Plan").quietChip(tint: plan ? Theme.warn : nil) }
-                    .accessibilityLabel("Plan").accessibilityAddTraits(plan ? .isSelected : []).disabled(!state.canWrite)
+            HStack(spacing: 8) {
+                Button { showModels = true } label: {
+                    HStack(spacing: 5) {
+                        Text(modelChipText).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }.chip()
+                }
+                .accessibilityLabel("Model: \(modelChipText)").accessibilityHint("Opens the model picker")
+                Menu {
+                    Picker("Mode", selection: Binding(get: { step }, set: setStep)) {
+                        ForEach(PermissionSteps.steps, id: \.id) { Label($0.label, systemImage: Self.stepIcon($0.id)).tag($0.id) }
+                    }
+                    Divider()
+                    Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) { Label("Plan first", systemImage: "list.clipboard") }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: plan ? "list.clipboard" : Self.stepIcon(step)).font(.system(size: 11, weight: .semibold))
+                        Text(plan ? "Plan" : PermissionSteps.label(step)).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+                    }.chip(tint: plan ? Theme.warn : nil)
+                }
+                .accessibilityLabel("Mode: \(plan ? "Plan" : PermissionSteps.label(step))").accessibilityHint("Opens the mode choices")
+                .disabled(!state.canWrite)
+                Spacer(minLength: 0)
             }
-            .buttonStyle(.plain).frame(maxWidth: .infinity)
+            .padding(.horizontal, 16).padding(.top, 2)
+            .task(id: agentId) { await loadModels() }
+            .sheet(isPresented: $showModels, onDismiss: { Task { await loadModels() } }) { ModelPickerSheet(agentId: agentId, prefs: prefs, groups: groups, loadError: modelError) }
+            .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
+                Button("Turn on", role: .destructive) { applyStep("act") }
+            } message: { Text(PermissionSteps.actConfirmationCopy) }
         }
+    }
+
+    private var step: String { PermissionSteps.chatStep(agent, global: state.autonomy) }
+    private static func stepIcon(_ id: String) -> String { id == "ask" ? "hand.raised" : id == "review" ? "checkmark.shield" : "bolt" }
+    private func setStep(_ s: String) {
+        if PermissionSteps.needsActConfirmation(from: step, to: s) { confirmAct = true } else { applyStep(s) }
+    }
+    private func applyStep(_ s: String) { Task { await state.rowAction { _ = try await $0.updateAgent(agentId, PermissionSteps.patch(s)); return nil } } }
+
+    /// The model this chat runs on: "Default (Opus 5.5)" until the owner picks one here, then the pick's name.
+    private var modelChipText: String {
+        let eff = ModelPick.effective(prefs: prefs, botModel: agent?.model, settingsModel: nil)
+        let n = ModelPick.name(eff, groups: groups).replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression)
+        if eff.isEmpty { return "Model" }
+        return (prefs?.model).map { $0.isEmpty || prefs?.usable == false } ?? true ? "Default (\(n))" : n
+    }
+
+    private func loadModels() async {
+        #if DEBUG
+        if state.api == nil, ProcessInfo.processInfo.arguments.contains("-uiPreviewFixtures") { // screenshots: sample providers shaped like GET /api/providers
+            prefs = ModelPick.Prefs(model: nil, effort: nil, botModel: "claude-cli:claude-opus-5-5", botEffort: nil, usable: nil)
+            let j = try? JSONDecoder().decode(JSONValue.self, from: Data(#"[{"id":"claude-cli","connected":true,"models":[{"id":"claude-cli:claude-opus-5-5","label":"Claude Opus 5.5","pays":"plan"},{"id":"claude-cli:claude-sonnet-5-5","label":"Claude Sonnet 5.5","pays":"plan"}]},{"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-haiku-5-5","label":"Claude Haiku 5.5"}]},{"id":"local","connected":true,"models":[{"id":"local:llama","label":"Llama 3.1 8B"}]}]"#.utf8))
+            groups = ModelPick.groups(fromProviders: j ?? .null, server: state.serverName.isEmpty ? "sliger-ubuntu" : state.serverName)
+            if ProcessInfo.processInfo.arguments.contains("-uiPreviewModels") { try? await Task.sleep(for: .milliseconds(600)); showModels = true }
+            return
+        }
+        #endif
+        guard let api = state.api, !isCrew else { return }
+        prefs = try? await api.chatPrefs(agentId)
+        do { groups = ModelPick.groups(fromProviders: try await api.providers(), server: state.serverName); modelError = nil }
+        catch { modelError = Visibility.errorText(error.localizedDescription) }
     }
 
     /// "claude-sonnet-5-5" -> "Claude Sonnet 5.5"; anything else is shown as stored.
@@ -172,18 +241,86 @@ struct ComposerView: View {
         let imgs = images.map(\.0), fs = files
         let quote = reply?.entryId
         text = ""; images = []; files = []; reply = nil
-        if !isCrew, let rest = PlanCommand.parse(t) {
-            Task {
-                await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: true)); return nil }
-                if !rest.isEmpty { await state.send(agentId: agentId, text: rest, images: imgs, files: fs, replyTo: quote, mode: mode) }
-            }
-            return
+        if imgs.isEmpty, fs.isEmpty, let a = Slash.action(for: t) {
+            if case .unknown = a {} else { run(a, original: t, mode: mode, quote: quote); return } // an unknown "/word" is sent as a message
         }
         if mode == .steer && imgs.isEmpty && fs.isEmpty && isStopIntent(t) {
             Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } }
             return
         }
         Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode) }
+    }
+
+    /// A slash command (desktop lib/commands.ts): same server calls, `original` goes back in the box when it fails.
+    private func run(_ a: Slash.Action, original: String, mode: SendPromptRequest.Mode, quote: String?) {
+        Task { @MainActor in
+            @MainActor func fail(_ e: Error, _ what: String) { text = original; state.fail(e, doing: what) }
+            switch a {
+            case .fresh:
+                if isCrew { state.show("A crew room is one continuous chat"); return }
+                do { try await state.api?.freshSession(agentId); await state.loadTranscript(agentId) } catch { fail(error, "start a fresh conversation") }
+            case .stop: if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) }
+            case .screen:
+                if isCrew { state.show("Open a Bot's chat to see its screen") } else { state.screen = ScreenRoute(id: agentId) }
+            case .memory: state.open(.memory)
+            case .help: text = "/"; focused = true
+            case .aside(let t):
+                if isCrew { state.show("/btw works in a Bot chat"); text = original; return }
+                await state.send(agentId: agentId, text: Slash.asideText(t), images: [], files: [], replyTo: nil, mode: .send) // not queued: a running turn is steered
+            case .remember(let t):
+                do { try await state.api?.remember(agentId: agentId, text: t); state.show("Remembered") } catch { fail(error, "save memories") }
+            case .model(let v):
+                if isCrew { state.show("Set a model in a Bot chat"); text = original; return }
+                do {
+                    if v.lowercased() == "default" { try await state.api?.setChatModel(agentId, model: nil); state.show("Model: default"); return }
+                    let list: [Slash.Model]
+                    if let models { list = models } else if let j = try await state.api?.providers() { list = Slash.models(fromProviders: j); models = list } else { list = [] }
+                    guard let m = Slash.pickModel(list, v) else { state.show("Unknown model. Type /model and pick one from the list."); text = original; return }
+                    try await state.api?.setChatModel(agentId, model: m.id); state.show("Model: \(m.label)")
+                } catch { fail(error, "change this chat's model") }
+            case .plan(let rest):
+                if isCrew { state.show("Plan mode works in a Bot chat"); return }
+                await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: true)); return nil }
+                if rest.isEmpty { state.show("Plan mode on") } else { await state.send(agentId: agentId, text: rest, images: [], files: [], replyTo: quote, mode: mode) }
+            case .usage(let m): state.show(m); text = original
+            case .unknown: break
+            }
+        }
+    }
+
+    /// The slash menu: command names while the first word is typed (name, usage, one line), then /model's choices.
+    @ViewBuilder private var slashMenu: some View {
+        let cmds = Slash.menu(for: text)
+        let typedModel: String? = text.lowercased().hasPrefix("/model ") ? String(text.dropFirst(7)) : nil
+        if !cmds.isEmpty || typedModel != nil {
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let typedModel {
+                    ForEach(Slash.modelChoices(models ?? [], typed: typedModel).prefix(8), id: \.id) { m in
+                        Button { text = "/model " + m.id } label: { Text(m.label).font(.system(size: 15)).foregroundStyle(Theme.text).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 9) }
+                    }
+                } else {
+                    ForEach(cmds) { c in
+                        Button {
+                            if c.args == nil { text = "/" + c.name } else { text = "/" + c.name + " " }
+                            focused = true
+                        } label: {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(c.usage).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                                Text(c.description).font(.system(size: 13)).foregroundStyle(Theme.text3).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 7).contentShape(Rectangle())
+                        }
+                    }
+                }
+            }
+            }
+            .frame(maxHeight: 220).fixedSize(horizontal: false, vertical: true)
+            .buttonStyle(.plain)
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.border, lineWidth: 1))
+            .padding(.horizontal, 16)
+            .accessibilityIdentifier("slashMenu")
+        }
     }
 
     private func add(_ ui: UIImage) {
@@ -210,6 +347,83 @@ struct ComposerView: View {
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         files.append(PendingFile(name: url.lastPathComponent, mime: mime, url: dest))
+    }
+}
+
+private extension View {
+    /// A small control pill: subtle fill, 32pt tall.
+    func chip(tint: Color? = nil) -> some View {
+        font(.system(size: 13, weight: .medium)).foregroundStyle(tint ?? Theme.text2).padding(.horizontal, 12).frame(minHeight: 32)
+            .background((tint ?? Theme.text3).opacity(0.14), in: Capsule()).contentShape(Capsule())
+    }
+}
+
+/// Pick this chat's model (PUT /api/agents/:id/chatprefs), grouped by who pays like the desktop picker. A pick lasts for this chat; "Use the Bot's model" clears it.
+struct ModelPickerSheet: View {
+    @Environment(AppState.self) private var state
+    @Environment(\.dismiss) private var dismiss
+    let agentId: String
+    @State var prefs: ModelPick.Prefs?
+    @State var groups: [ModelPick.Group]
+    var loadError: String?
+    @State private var busy = false
+
+    init(agentId: String, prefs: ModelPick.Prefs?, groups: [ModelPick.Group], loadError: String?) {
+        self.agentId = agentId; self._prefs = State(initialValue: prefs); self._groups = State(initialValue: groups); self.loadError = loadError
+    }
+
+    private var own: String? { prefs?.usable == false ? nil : prefs?.model.flatMap { $0.isEmpty ? nil : $0 } }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if let loadError {
+                    Section { Text("Couldn't load the models. \(loadError)").font(.footnote).foregroundStyle(Theme.warn) }
+                } else if groups.isEmpty {
+                    Section { Text("No models are available yet. Sign in to a plan or add a key in Settings > Models on the desktop app.").font(.footnote).foregroundStyle(Theme.text3) }
+                }
+                Section {
+                    row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }
+                } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }
+                ForEach(groups) { g in
+                    Section(g.label) {
+                        ForEach(g.options) { o in row(o.label, sub: nil, selected: own == o.id) { pick(o.id) } }
+                    }
+                }
+                if prefs?.usable == false { Section { Text("This chat's model is on a provider that is no longer connected, so the Bot's own model is used.").font(.footnote).foregroundStyle(Theme.warn) } }
+            }
+            .scrollContentBackground(.hidden).background(Theme.bg)
+            .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .disabled(busy)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func row(_ title: String, sub: String?, selected: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(Theme.text)
+                    if let sub { Text(sub).font(.caption).foregroundStyle(Theme.text3) }
+                }
+                Spacer()
+                if selected { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
+            }.contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func pick(_ id: String?) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await state.api?.setChatModel(agentId, model: id)
+                prefs = try? await state.api?.chatPrefs(agentId)
+                dismiss()
+            } catch { state.fail(error, doing: "change this chat's model") }
+        }
     }
 }
 

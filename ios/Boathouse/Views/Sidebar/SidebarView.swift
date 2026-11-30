@@ -394,6 +394,15 @@ struct StatusDot: View {
 }
 
 enum RowTime {
+    /// The centered stamp between groups of bubbles: "Today 4:56 PM", "Yesterday 4:56 PM", "Nov 15, 4:56 PM".
+    static func stamp(_ ms: Double, now: Date = Date()) -> String {
+        let d = Date(timeIntervalSince1970: ms / 1000), cal = Calendar.current
+        let t = DateFormatter(); t.timeStyle = .short; t.dateStyle = .none
+        if cal.isDateInToday(d) { return "Today " + t.string(from: d) }
+        if cal.isDateInYesterday(d) { return "Yesterday " + t.string(from: d) }
+        let f = DateFormatter(); f.dateFormat = cal.isDate(d, equalTo: now, toGranularity: .year) ? "MMM d, " : "MMM d yyyy, "
+        return f.string(from: d) + t.string(from: d)
+    }
     static func label(_ ms: Double?, now: Date = Date()) -> String {
         guard let ms, ms > 0 else { return "" }
         let d = Date(timeIntervalSince1970: ms / 1000), cal = Calendar.current
