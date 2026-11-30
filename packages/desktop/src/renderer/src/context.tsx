@@ -2,6 +2,7 @@ import { refreshPending } from './lib/botApprovals'
 import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
+import { scoped } from './lib/workspace'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
@@ -182,8 +183,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
-  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem('boathouse.selected') } catch { return null } })
-  useEffect(() => { try { if (selectedId) localStorage.setItem('boathouse.selected', selectedId); else localStorage.removeItem('boathouse.selected') } catch { /* private mode */ } }, [selectedId])
+  // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
+  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
+  const savedSelection = useRef(false)
+  useEffect(() => { try { if (selectedId) localStorage.setItem(scoped('boathouse.selected'), selectedId); else localStorage.removeItem(scoped('boathouse.selected')) } catch { /* private mode */ } }, [selectedId])
   // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
   useEffect(() => {
     if (!ready) return
@@ -230,7 +233,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
     api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
     api.failedChats().then(setFailedChats).catch(() => {})
-    setSelectedId((cur) => cur && (a.some((x) => x.id === cur) || sec?.crews.some((c) => c.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null)
+    const first = !savedSelection.current
+    let saved: string | null = null
+    if (first) { savedSelection.current = true; try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
+    setSelectedId((c) => { const cur = first ? saved : c; return cur && (a.some((x) => x.id === cur) || sec?.crews.some((cr) => cr.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null })
   }, [])
 
   const boot = useCallback(() => {

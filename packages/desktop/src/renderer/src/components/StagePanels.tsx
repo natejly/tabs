@@ -237,7 +237,6 @@ function Computer({ agent }: { agent: Agent }) {
   const [busy, setBusy] = useState<'reset' | 'stop' | 'start' | null>(null)
   const [, bump] = useState(0)
   useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
-  const showScreen = screenShown(devMode, agent.id) // the screen is Dev mode only (a handoff click grants it); sessions stay in the list below
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
   useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
   const reset = async () => {
@@ -252,6 +251,7 @@ function Computer({ agent }: { agent: Agent }) {
     try { if (k === 'stop') await api.stopBox(agent.id); else await api.boxAct(agent.id, 'start'); await loadBox() } catch { setErr(new Error(k === 'stop' ? BOX_STOP_FAIL : BOX_START_FAIL)) } finally { setBusy(null) }
   }
   const state = box?.state
+  const showScreen = screenShown(devMode, agent.id, boxExists(state)) // any mode once the Bot has a computer; a handoff click grants it before that
   return (
     <>
     <section className="pane-section">
@@ -272,7 +272,7 @@ function Computer({ agent }: { agent: Agent }) {
       </div>
     </section>
     {agent.kind === 'bot' && showScreen && <ScreenCard key={`screen:${agent.id}`} agent={agent} />}
-    {agent.kind === 'bot' && showScreen && <ChromeImport key={`chrome:${agent.id}`} agent={agent} />}
+    {agent.kind === 'bot' && screenShown(devMode, agent.id) && <ChromeImport key={`chrome:${agent.id}`} agent={agent} />}
     </>
   )
 }

@@ -10,7 +10,10 @@ import { ExtLink } from '../components/ExtLink'
 import { groupModels, modelName, modelOptions, ModelSelect, providersChanged, useProviders } from '../components/ModelSelect'
 import { PluginSettings } from '../components/PluginSurfaces'
 import { useApp } from '../context'
-import { Banner, Field, Segmented, Skeleton, Switch, Button } from '../ui'
+import { Banner, Dialog, Field, Segmented, Skeleton, Switch, Button } from '../ui'
+import type { BackendView } from '@boathouse/protocol'
+import { removeConfirmed, statusLabel, statusOf, switchTo, useBackends } from '../lib/backends'
+import { PairWithHome } from '../plugins/devices/SettingsDevices'
 import { SettingRow, rowShown } from './settingRow'
 import { billingShown, chatgptState, keyState, KEY_LINKS } from '../lib/providerStates'
 import { shownError } from '../lib/visibility'
@@ -64,16 +67,21 @@ export function ModelsAdvanced({ save }: { save: Save }) {
   )
 }
 
-/** Dev, Engines & plugins: per-model overrides and the local model server. */
+/** Dev, Plugins: per-model overrides (context window, price). */
 export function ModelEngines({ save }: { save: Save }) {
-  const { list, reload } = useProviders()
+  const { list } = useProviders()
   return (
     <section className="sec" aria-label="Models">
       <h2 className="sec-title">Models</h2>
       <ModelDetails list={list} save={save} />
-      <LocalBackends reload={reload} />
     </section>
   )
+}
+
+/** Models page: which server runs models on this Mac. It decides where local models run, so everyone sees it. */
+export function LocalModels() {
+  const { reload } = useProviders()
+  return <Sec title="Models on this Mac"><LocalBackends reload={reload} /></Sec>
 }
 
 /** Connect: Claude plan, ChatGPT plan and API keys, then (Dev mode) models on this Mac. */
@@ -165,7 +173,7 @@ function LocalBackends({ reload }: { reload(): Promise<unknown> }) {
             {!rows && <option value="">Checking…</option>}
             {rows?.map((r) => <option key={r.id} value={r.id}>{r.label} — {status(r)}</option>)}
           </select>
-          <span className="hint">The running server is used for local models.</span>
+          <span className="hint">Local models run on whichever of these servers is running on this Mac.</span>
           {active === 'openai-compat' && (
             <div className="row gap">
               <input aria-label="Server address" className="grow" placeholder="http://127.0.0.1:8000/v1" value={url} onChange={(e) => setUrl(e.target.value)} />
@@ -258,74 +266,48 @@ function UsdSelect({ id, value, presets, onPick, hint }: { id: string; value: nu
   )
 }
 
-/** Which workspace this run is in, from the connection main decided at launch. */
-function WorkspaceNow() {
+/** Backends: every server this computer is paired to. Switching relaunches onto the chosen one; tokens stay in main and never reach this page. */
+export function BackendsSection({ setting }: { setting?: string }) {
+  const { list, status, refresh, reload } = useBackends()
+  const [msg, setMsg] = useState<string | null>(null)
+  const [pairing, setPairing] = useState(false)
+  const [renaming, setRenaming] = useState<BackendView | null>(null)
+  const [name, setName] = useState('')
   const w = getWorkspace()
-  if (!w) return <span className="hint">Connecting…</span>
-  if (w.mode === 'remote') return <><span className="badge ok">Home server</span><span className="mono truncate">{w.homeUrl}</span></>
-  if (w.fallback) return <><span className="badge warn">Local workspace</span><span className="hint">Home server unreachable. Nothing here is saved to it.</span></>
-  return <span className="badge ok">Local (this computer)</span>
-}
-
-/** Local vs remote server, with a live connection check against the server this app is using now. */
-export function ServerSection({ setting }: { setting?: string }) {
-  const [remote, setRemote] = useState(false)
-  const [url, setUrl] = useState('')
-  const [token, setToken] = useState('')
-  const [msg, setMsg] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [cur, setCur] = useState<{ url: string; ms?: number; error?: string } | null>(null)
-  const check = useCallback(async () => {
-    setCur(null)
-    try {
-      const c = await getConnection()
-      const t = performance.now()
-      await api.settings()
-      setCur({ url: c.url, ms: Math.round(performance.now() - t) })
-    } catch (e) { setCur({ url: '', error: errText(e) }) }
-  }, [])
-  useEffect(() => {
-    void check()
-    window.desktop.getRemoteServer().then((r) => { if (r) { setRemote(true); setUrl(r.url); setToken(r.token) } }).catch((e) => setMsg({ kind: 'error', text: errText(e) }))
-  }, [check])
-  const run = async (fn: () => Promise<{ kind: 'ok' | 'error'; text: string }>) => {
-    setBusy(true); setMsg(null)
-    try { setMsg(await fn()) } catch (e) { setMsg({ kind: 'error', text: errText(e) }) } finally { setBusy(false) }
+  const run = async (f: () => Promise<string | undefined>) => { setMsg(null); const e = await f(); if (e) setMsg(e); reload() }
+  const saveName = async () => {
+    if (!renaming) return
+    const r = await window.desktop.renameBackend!(renaming.id, name).catch((e) => ({ ok: false, error: errText(e) }))
+    if (!r.ok) setMsg(r.error ?? 'Could not rename')
+    setRenaming(null); reload()
   }
-  const test = () => run(async () => {
-    const r = await window.desktop.testRemoteServer({ url, token })
-    return r.ok ? { kind: 'ok', text: 'Connection OK' + (r.warning ? ` (warning: ${r.warning})` : '') } : { kind: 'error', text: errText(r.error ?? 'Failed') }
-  })
-  const saveIt = () => run(async () => {
-    await window.desktop.setRemoteServer(remote ? { url, token } : null)
-    const warning = remote && /^http:\/\//i.test(url.trim()) && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/i.test(url.trim()) ? ' Warning: plain http to a non-local host is not encrypted.' : ''
-    return { kind: 'ok', text: 'Saved. Restart Tabs to switch servers.' + warning }
-  })
   return (
     <>
-      <SettingRow setting={setting} label="Current server">
-        {!cur ? <Skeleton lines={1} /> : cur.error
-          ? <div className="error-text" role="alert">Not reachable: {errText(cur.error)}</div>
-          : <><span className="badge ok">Connected</span><span className="mono truncate">{cur.url}</span><span className="hint tnum">{cur.ms} ms</span></>}
-        <Button onClick={() => void check()} size="sm">Re-check</Button>
-      </SettingRow>
-      <SettingRow label="Workspace">
-        <WorkspaceNow />
-      </SettingRow>
-      <SettingRow label="Mode">
-        <Segmented label="Server mode" value={remote ? 'remote' : 'local'} options={[{ value: 'local', label: 'Local (this computer)' }, { value: 'remote', label: 'Remote' }]} onChange={(v) => setRemote(v === 'remote')} />
-      </SettingRow>
-      {remote && (
-        <>
-          <SettingRow label="Server address"><input aria-label="Server URL" placeholder="https://my-server.example.com" value={url} onChange={(e) => setUrl(e.target.value)} /></SettingRow>
-          <SettingRow label="Owner token"><input aria-label="Server token" type="password" placeholder="Owner token (server.json on the host)" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} /></SettingRow>
-        </>
-      )}
+      {w?.fallback && <Banner kind="warn">Working in the local workspace because your home server did not answer. Nothing here is saved to it.</Banner>}
+      {list.map((b) => {
+        const st = statusOf(status, b.id)
+        return (
+          <SettingRow key={b.id} setting={b.id === list[0]?.id ? setting : undefined} label={b.name} desc={b.kind === 'local' ? 'This computer’s own server' : b.url}>
+            {b.running && <span className="badge ok">Connected</span>}
+            {b.active && !b.running && <span className="badge warn">Active (not reachable)</span>}
+            <span className={`badge ${st === 'online' ? 'ok' : st === 'offline' ? 'bad' : ''}`} aria-label={`${b.name}: ${statusLabel(st)}`}>{statusLabel(st)}</span>
+            <Button size="sm" disabled={b.active && b.running} onClick={() => void run(() => switchTo(b, st))}>Switch</Button>
+            <Button size="sm" variant="ghost" onClick={() => { setName(b.name); setRenaming(b) }}>Rename</Button>
+            {b.removable && <Button size="sm" variant="ghost" onClick={() => void run(() => removeConfirmed(b))}>Remove</Button>}
+          </SettingRow>
+        )
+      })}
       <div className="row gap-3">
-        {remote && <Button disabled={busy || !url || !token} onClick={test}>Test connection</Button>}
-        <Button disabled={busy || (remote && (!url || !token))} onClick={saveIt} variant="primary">Save</Button>
+        <Button onClick={() => setPairing(true)} variant="primary" icon="plus">Pair a new backend</Button>
+        <Button onClick={refresh} variant="ghost">Re-check</Button>
       </div>
-      {msg && <div className={msg.kind === 'error' ? 'error-text' : undefined} role={msg.kind === 'error' ? 'alert' : 'status'}>{msg.text}</div>}
+      {msg && <div className="error-text" role="alert">{msg}</div>}
+      {pairing && <Dialog title="Pair a new backend" size="md" onClose={() => { setPairing(false); reload(); refresh() }}><PairWithHome /></Dialog>}
+      {renaming && (
+        <Dialog title="Rename backend" size="sm" onClose={() => setRenaming(null)} footer={<><Button variant="ghost" onClick={() => setRenaming(null)}>Cancel</Button><Button variant="primary" disabled={!name.trim()} onClick={() => void saveName()}>Save</Button></>}>
+          <Field label="Name">{(id) => <input id={id} value={name} maxLength={60} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && name.trim()) void saveName() }} />}</Field>
+        </Dialog>
+      )}
     </>
   )
 }

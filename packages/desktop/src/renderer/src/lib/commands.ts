@@ -60,7 +60,7 @@ export const COMMANDS: Command[] = [
   { name: 'memory', description: 'Show what Bots remember', run: () => emit('navigate', 'settings:memory') },
   pane('knowledge', 'Library', 'Show instructions and files'),
   pane('library', 'Library', "Show this Bot's files"),
-  { ...pane('computer', 'Computer', "Show the Bot's computer"), advancedOnly: true },
+  { ...pane('screen', 'Computer', "Show this Bot's screen"), aliases: ['computer'] }, // the Bot's screen is the one way in; the pane opens on it
   pane('context', 'Context', "Show what is in this chat's prompt"),
   { name: 'edit', description: "Edit this Bot", advancedOnly: true, run: (_, e) => e.edit() },
   {

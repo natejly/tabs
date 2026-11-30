@@ -1,17 +1,18 @@
 import { execFile } from 'node:child_process'
 import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferences, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { resume, stopAll } from './control'
-import { getLocalToolPermission, getRemoteServer, setRemoteServer, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
+import { getLocalToolPermission, getRemoteServer, getBackendState, renameBackend, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
-import { normalizeServerUrl } from './remote'
 import { machineId } from './daemon'
-import { confirmServerSwitch, pairWithHome } from './pairing'
+import { pairWithHome } from './pairing'
 import * as tailscale from './tailscale'
-import { remoteServer, serverToken, serverUrl, testServer, workspace } from './server'
-import { tryHomeAgain } from './workspaceMain'
+import { homeAnswers, remoteServer, runningBackendId, serverToken, serverUrl, workspace } from './server'
+import { toViews } from './backends'
+import { LOCAL_URL } from './remote'
+import { removeBackendAndSwitch, switchBackend, tryHomeAgain } from './workspaceMain'
 import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
 import { state } from './state'
@@ -128,16 +129,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     if (typeof v !== 'boolean') throw new Error('Invalid value')
     setDevMode(v)
   })
-  handle('desktop:getRemoteServer', () => getRemoteServer())
-  handle('desktop:setRemoteServer', async (s) => {
-    if (s === null) return setRemoteServer(null)
-    const n = normalizeServerUrl(String(s?.url))
-    if ('error' in n) throw new Error(n.error)
-    if (typeof s.token !== 'string' || !s.token.trim()) throw new Error('Token is required')
-    if (!(await confirmServerSwitch(n.url))) throw new Error('Cancelled')
-    setRemoteServer({ url: n.url, token: s.token.trim() })
+  handle('desktop:getRemoteServer', () => { const r = getRemoteServer(); return r && { url: r.url } }) // never the token
+  handle('desktop:listBackends', () => { const { backends, activeId } = getBackendState(); return toViews(backends, activeId, runningBackendId()) })
+  handle('desktop:backendStatus', async () => {
+    const { backends } = getBackendState()
+    return Object.fromEntries(await Promise.all(backends.map(async (b) => [b.id, (await homeAnswers(b.kind === 'local' ? LOCAL_URL : b.url, 2000)) ? 'online' : 'offline'] as const)))
   })
-  handle('desktop:testRemoteServer', (s) => testServer(String(s?.url), String(s?.token ?? '').trim()))
+  handle('desktop:switchBackend', (id) => switchBackend(String(id)))
+  handle('desktop:renameBackend', (id, name) => (renameBackend(String(id), String(name)) ? { ok: true } : { ok: false, error: 'Could not rename that backend.' }))
+  handle('desktop:removeBackend', (id) => removeBackendAndSwitch(String(id)))
   handle('desktop:tailscaleStatus', () => tailscale.status())
   handle('desktop:tailscaleServe', () => tailscale.serve())
   handle('desktop:tailscaleUnserve', () => tailscale.unserve())
