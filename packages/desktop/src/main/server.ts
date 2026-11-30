@@ -3,14 +3,14 @@ import { closeSync, existsSync, openSync, readFileSync, rmSync, writeFileSync } 
 import type { WorkspaceInfo } from '@boathouse/protocol'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { rememberSecret } from '@boathouse/protocol/redact'
-import { getRemoteServer } from './local-settings'
+import { getBackendState, getRemoteServer, touchBackend } from './local-settings'
 import { attachDecision, isServerCommand, pidAlive, rotateLog, sseBackoffMs } from './logic'
 import { app } from 'electron'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { sealedSpawn } from './spawnGuard'
-import { LOCAL_URL, normalizeServerUrl, resolveServer, type RemoteServer } from './remote'
+import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
 import { lifecycle } from './state'
 import { HOME_WAIT_MS, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
@@ -61,6 +61,7 @@ let warnedUnverified = false
 /** Resolves once the server answers /health; spawns and supervises it if it is down (rejects only on a crash loop or quit). Remote mode never spawns: it retries with backoff until the app quits. E2E never spawns either: Playwright already started the server, and a second one would boot on the same data dir and mark live sessions idle. */
 export async function ensureServer(): Promise<void> {
   await decideWorkspace()
+  try { touchBackend(runningBackendId()) } catch { /* last-used is cosmetic */ }
   if (await healthy()) return
   if (process.env.BOATHOUSE_E2E === '1' && !sealedSpawn(process.env, dataRoot())) {
     const deadline = Date.now() + 20_000
@@ -138,7 +139,13 @@ function readLocalToken(): string {
 
 // The configured home server, read once per run: saving a new server in Settings only takes effect after a restart.
 let remote: RemoteServer | null | undefined
-const homeServer = (): RemoteServer | null => (remote === undefined ? (remote = getRemoteServer()) : remote)
+let homeId = 'local' // the active backend when `remote` was read: what a 'home' run is connected to
+const homeServer = (): RemoteServer | null => {
+  if (remote === undefined) { remote = getRemoteServer(); homeId = getBackendState().activeId }
+  return remote
+}
+/** The backend this run is connected to (local when the run went local, whatever is active for the next launch). */
+export const runningBackendId = (): string => (run === 'home' ? homeId : run === undefined && homeServer() ? homeId : 'local')
 
 // Which server this run uses, fixed once decided (home = the configured remote, local = this Mac's own server). Undecided counts as home so early callers (window CSP, the pending connection) see the configured server.
 let run: 'home' | 'local' | undefined
@@ -195,22 +202,6 @@ async function decideWorkspace(): Promise<void> {
 /** Set by index.ts: shows the native "Can't reach your home server" choice. Injected so this file keeps no dialog code. */
 let askUnreachable: (homeUrl: string, when: 'launch' | 'running') => Promise<'work-locally' | 'keep-trying'> = async () => 'keep-trying'
 export function setUnreachablePrompt(fn: typeof askUnreachable): void { askUnreachable = fn }
-
-/** Checks /health, then an authed endpoint. Errors never include the token. */
-export async function testServer(raw: string, token: string): Promise<{ ok: boolean; error?: string; warning?: string }> {
-  const n = normalizeServerUrl(raw)
-  if ('error' in n) return { ok: false, error: n.error }
-  try {
-    const h = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(5000) })
-    if (!h.ok) return { ok: false, error: `/health returned ${h.status}` }
-    const a = await fetch(`${n.url}/api/settings`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) })
-    if (a.status === 401 || a.status === 403) return { ok: false, error: 'Token rejected' }
-    if (!a.ok) return { ok: false, error: `Server returned ${a.status}` }
-    return { ok: true, warning: n.warning }
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'Connection failed' }
-  }
-}
 
 export async function mintCredential(machineId: string, label: string): Promise<string> {
   const res = await fetch(`${serverUrl()}/api/uc/credential`, {

@@ -976,7 +976,7 @@ ti('interactive: first-run onboarding at the startup timeout says to sign in', a
     const id = await x.start()
     pty().out.write('\u2500\u2500\u2500\nChoose the text style that looks best\n')
     await waitFor(() => x.get(id).step === 'Not responding')
-    assert.match(x.get(id).error!, /isn't signed in on this Mac/)
+    assert.match(x.get(id).error!, /isn't signed in on this computer/)
   } finally { timing.startupMs = orig }
 })
 

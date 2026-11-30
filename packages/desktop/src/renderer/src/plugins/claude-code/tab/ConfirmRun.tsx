@@ -12,7 +12,7 @@ export function ConfirmRun({ info, script, busy, onRun, onClose }: { info: Scrip
         {!info.baseKnown && <p className="hint">Could not compare with the session's starting point, so changes to package.json, .npmrc and the lockfiles are not flagged.</p>}
         {info.pmError && <Banner kind="error">{info.pmError}</Banner>}
         <p className="tv-cmd">{info.pmPath ?? info.pm} run {script.name}</p>
-        <p className="hint">This runs the project's own code on your Mac, in the session's worktree, as you.</p>
+        <p className="hint">This runs the project's own code on the computer this session runs on, in its worktree, as you.</p>
         <p className="hint">{script.name}</p>
         <pre className="tv-body">{script.command}</pre>
         {hooks.map((h) => <div key={h.label}><p className="hint">{h.label} also runs {h.label.startsWith('pre') ? 'first' : 'after'}</p><pre className="tv-body">{h.body}</pre></div>)}

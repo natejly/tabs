@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SearchHit } from '@boathouse/protocol'
-import { hitTarget, settingsEntries } from '../renderer/src/lib/palette'
+import { hitTarget, settingsEntries, SWITCH_BACKEND } from '../renderer/src/lib/palette'
 
 test('settingsEntries: every page listed, Dev mode pages gated', () => {
   assert.ok(settingsEntries(false).some((s) => s.id === 'safety'))
@@ -29,3 +29,8 @@ test('hitTarget: where each kind of hit opens', () => {
   assert.deepEqual(hitTarget(h({ kind: 'task', agentId: 'a' }), [{ id: 'x', kind: 'shell' }]), { to: 'nav', page: 'settings:bots', reveal: 'task-x' })
 })
 
+
+test('the palette has a "Switch backend…" command that the backend chip answers', () => {
+  assert.equal(SWITCH_BACKEND.label, 'Switch backend…')
+  assert.equal(SWITCH_BACKEND.run, 'switch-backend')
+})

@@ -10,7 +10,6 @@ import { useCurrentPage } from '../lib/currentPage'
 import { useCommands } from '../lib/useCommands'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
-import { useCodingSessions } from '../lib/codingSessions'
 import { webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { codeApi } from '../plugins/claude-code/api'
@@ -53,7 +52,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const [sites, setSites] = useState<{ q: string; rows: OwnerSite[] }>({ q: '', rows: [] })
   const [files, setFiles] = useState<LibFile[]>([])
   const [pinnedSessions, setPinnedSessions] = useState<(BoxSession & { pinnedAt: number })[]>([])
-  const [boxUp, setBoxUp] = useState(false)
+  const [boxState, setBoxState] = useState<string>('')
   const [terms, setTerms] = useState<{ id: string; title: string; live: boolean; startedAt: number }[]>([])
   const input = useRef<HTMLInputElement>(null)
   const ask = useRef(newestAsk()).current
@@ -68,7 +67,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     api.library({ limit: 200, agentId: botId }).then((p) => {
       if (!dead) setFiles(p.items.flatMap((i): LibFile[] => { const item = panelItemOf(i); return item && item.type !== 'attachment' ? [{ item, botId, updatedAt: i.updatedAt ?? 0, pinned: i.pinned }] : [] }))
     }).catch(() => {})
-    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxUp(boxExists(b.state)) }).catch(() => {})
+    if (owner && owner.kind === 'bot' && (!owner.plugins || owner.plugins.includes('computer'))) api.box(botId).then((b) => { if (!dead) setBoxState(b.state) }).catch(() => {})
     codeApi.sessions().then((l) => { if (!dead) setPinnedSessions(l.filter((x) => x.pinnedAt && !x.settledAt).map((x) => ({ id: x.id, botId, title: x.title, status: x.live ? 'running' : x.error ? 'failed' : 'done', startedAt: x.startedAt ?? x.createdAt, pinnedAt: x.pinnedAt! }))) }).catch(() => {})
     terminalsApi.list(botId).then((l) => { if (!dead) setTerms(l) }).catch(() => {})
     return () => { dead = true }
@@ -93,12 +92,10 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
       ...mine.map((t): BoxSession => ({ id: idOf(t), botId, title: t.title, status: SESSION_STATUS[t.status] ?? 'done', startedAt: t.startedAt, repo: baseName(t.cwd) })),
       ...terms.filter((t) => !ids.has(t.id)).map((t): BoxSession => ({ id: t.id, botId, title: t.title, status: t.live ? 'running' : 'done', terminal: true, startedAt: t.startedAt })),
     ]
-    return { screens: boxUp ? [{ botId, name: owner.name, state: 'running' }] : [], sessions }
-  }, [owner, selectedCrew, tasks, terms, boxUp, botId])
+    return { screens: boxExists(boxState) ? [{ botId, name: owner.name, state: boxState === 'running' ? 'running' : 'stopped' }] : [], sessions }
+  }, [owner, selectedCrew, tasks, terms, boxState, botId])
   const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
-  const codingSessions = useCodingSessions(computer ? botId : null, true)
-  const computerPanel = !!computer && (boxUp || codingSessions.length > 0 || computer.sessions.length > 0)
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
   const page = useCurrentPage()
   const stars = useMemo((): BoxStars => ({
@@ -106,7 +103,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     files: files.filter((f) => f.pinned),
     sessions: coding ? pinnedSessions : [],
   }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, computerPanel, botId, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, computerPanel, botId, coding, settings.searchEngine, cmds.commands, page, stars])
+  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, botId, coding, settings.searchEngine, cmds.commands, page, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])

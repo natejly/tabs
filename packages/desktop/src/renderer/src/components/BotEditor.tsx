@@ -406,7 +406,7 @@ export function BotEditor({ embed }: { embed?: { agent: Agent; tab?: BotTab; mor
       }
     >
       <form id="bot-editor" className="stack gap-4 ed" style={{ '--ed': tint } as CSSProperties} onSubmit={submit}>
-        <Tabs label="Bot sections" value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending'] as const) : []), ...(devMode && existing ? (['computer', 'context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
+        <Tabs label="Bot sections" value={tab} onChange={setTab} tabs={(['general', 'proactivity', ...(existing ? (['memory', 'routines', 'spending', 'computer'] as const) : []), ...(devMode && existing ? (['context'] as const) : [])] as const).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
 
         {tab === 'general' && (
           <>

@@ -105,7 +105,7 @@ function LlamaHint() {
   return <>{l && <span className="hint">llama-server {l.version && `b${l.version} · `}{l.path}</span>}<SearchModelStatus /></>
 }
 
-/** Dev mode: which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
+/** Which implementation runs each capability. A change that moves data asks first (two clicks, like Remove). */
 export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; reload(): void; onError(e: unknown): void }) {
   const [ask, setAsk] = useState<{ slot: CapabilitySlot; to: string } | null>(null)
   const set = async (slot: CapabilitySlot, to: string) => {
@@ -120,7 +120,7 @@ export function Engines({ slots, reload, onError }: { slots: CapabilitySlot[]; r
   return (
     <section className="stack gap" aria-label="Engines" data-setting="apps.engines">
       <h3 className="sec-title">Engines</h3>
-      <p className="hint desc">Changing one takes effect at the next turn.</p>
+      <p className="hint desc">Which service does each job. A change takes effect at the next turn.</p>
       <ul className="list">{visibleSlots(slots).filter((s) => s.id !== 'local-runtime').map((s) => {
         const value = s.global
         const shown = s.providers.find((p) => p.id === (value === 'auto' ? s.resolved : value))

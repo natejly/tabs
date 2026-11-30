@@ -1,7 +1,9 @@
-import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
+import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { dataFile } from './paths'
-import { type RemoteServer } from './remote'
+import { hostname } from 'node:os'
+import { LOCAL_URL, type RemoteServer } from './remote'
+import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, upsertRemote } from './backends'
 import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
 import { validateAccelerator } from './shortcuts'
 import { cleanSitePerms } from './sitePerms'
@@ -41,14 +43,45 @@ export function setLocalToolPermission(p: PermissionLevel): void {
   write({ ...read(), localToolPermission: p })
 }
 
-export function getRemoteServer(): RemoteServer | null {
-  const r = read().remoteServer
-  return r && typeof r.url === 'string' && typeof r.token === 'string' ? r : null
+const localInfo = () => ({ url: LOCAL_URL, name: `${hostname().replace(/\.local$/, '')} (local)` })
+
+/** The backends list and the active id. An old single `remoteServer` is migrated into it on first read (and written back). */
+export function getBackendState(): { backends: Backend[]; activeId: string } {
+  const raw = read()
+  const r = readBackends(raw, localInfo())
+  if (r.migrated) saveBackends(raw, r.backends, r.activeId)
+  return { backends: r.backends, activeId: r.activeId }
 }
 
-export function setRemoteServer(remoteServer: RemoteServer | null): void {
-  write({ ...read(), remoteServer })
+/** One atomic write. `remoteServer` stays mirrored to the active remote so an older build still follows the same server. */
+function saveBackends(raw: Partial<LocalSettings>, backends: Backend[], activeId: string): void {
+  write({ ...raw, backends, activeBackendId: activeId, remoteServer: activeRemote(backends, activeId) })
 }
+const mutate = (f: (s: { backends: Backend[]; activeId: string }) => { backends: Backend[]; activeId: string } | null): boolean => {
+  const next = f(getBackendState())
+  if (next) saveBackends(read(), next.backends, next.activeId)
+  return !!next
+}
+
+/** The remote the active backend points at, or null when the local server is active. */
+export function getRemoteServer(): RemoteServer | null {
+  const { backends, activeId } = getBackendState()
+  return activeRemote(backends, activeId)
+}
+
+/** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
+export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean }): string {
+  let id = ''
+  mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
+  return id
+}
+export const setActiveBackend = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, activeId: id, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null))
+export const renameBackend = (id: string, name: string): boolean => mutate((s) => { const b = nameBackend(s.backends, id, name); return b && { ...s, backends: b } })
+/** Removing the active backend makes local active. */
+export const removeBackend = (id: string): boolean => mutate((s) => dropBackend(s.backends, s.activeId, id))
+/** This run connected to `id`: remember when. */
+export const touchBackend = (id: string): void => { mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null)) }
+export { LOCAL_ID }
 
 /** The quick-entry shortcut. `voice.shortcut` is where an install from before voice was archived stored it, so it is read as a fallback. */
 export function getQuickShortcut(): string {

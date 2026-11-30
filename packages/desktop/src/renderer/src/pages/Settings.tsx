@@ -14,8 +14,8 @@ import { PLAIN } from '../lib/plain'
 import { shownError } from '../lib/visibility'
 import { ErrorBanner, Sec, type Save, type SettingsBlock } from './common'
 import { SettingRow } from './settingRow'
-import { LimitsPage, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, ServerSection } from './SettingsAdvanced'
-import { EnginesPage } from './SettingsEngines'
+import { LimitsPage, LocalModels, ModelDefaults, ModelEngines, ModelsAdvanced, ProvidersSec, BackendsSection } from './SettingsAdvanced'
+import { CapabilityEngines, EnginesPage } from './SettingsEngines'
 import { AppViewBlock } from '../components/apps/AppViewBlock'
 import { NotifySetup } from '../components/apps/NotifySetup'
 import { ContextPage } from './SettingsContext'
@@ -143,7 +143,7 @@ export function Settings() {
           )}
           {cur === 'models' && (usage
             ? <Usage onBack={() => setUsage(false)} />
-            : <><ModelDefaults save={save} /><ProvidersSec /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
+            : <><ModelDefaults save={save} /><ProvidersSec /><LocalModels /><CodingAgents /><Spending save={save} onUsage={() => setUsage(true)} /></>)}
           {cur === 'safety' && <SafetyPage save={save} />}
           {cur === 'connections' && (
             <>
@@ -154,16 +154,18 @@ export function Settings() {
           {cur === 'shortcuts' && <ShortcutsPage />}
           {cur === 'advanced' && (
             <>
+            <Sec title="Backends"><BackendsSection setting="health.server" /></Sec>
             <Sec title="Models"><ModelsAdvanced save={save} /></Sec>
             <Sec title="Work"><Webhooks save={save} /><DashboardStyle save={save} /></Sec>
+            <CapabilityEngines />
+            <Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>
             {blocks}
             </>
           )}
-          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><ApprovalTuning save={save} /><DevCaps /><MemoryTuning /></>}
-          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} /><Sec title="Setup"><SetupChecklist setting="health.checklist" /></Sec>{blocks}</>}</>}
+          {cur === 'advanced/tuning' && <><ContextPage save={save} /><SystemPromptView /><LimitsPage save={save} /><DevCaps /><MemoryTuning /></>}
+          {cur === 'advanced/engines' && <>{!engineOpen && <EnginesPage />}<Apps view="engines" onDetail={setEngineOpen} />{!engineOpen && <><ModelEngines save={save} />{blocks}</>}</>}
           {cur === 'advanced/server' && (
             <>
-            <Sec title="Server"><ServerSection setting="health.server" /></Sec>
             {blocks}
             <LoopLog /><HealthPage save={save} />
             </>

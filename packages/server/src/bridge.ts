@@ -27,7 +27,13 @@ export interface BridgeOpts {
   /** Overridable for tests. */
   pickupMs?: number
   onlineMs?: number
+  /** How often watchOffline re-checks a machine (ms). */
+  offlineCheckMs?: number
 }
+
+/** A daemon that did not advertise `spawn` (an old one) cannot run a coding session. */
+export const SPAWN_UNSUPPORTED = "This computer's Tabs helper is too old to run coding sessions. Update it."
+export const machineCanSpawn = (m: Pick<Machine, 'capabilities'>): boolean => m.capabilities?.spawn === true
 
 interface Pending {
   id: string
@@ -35,7 +41,7 @@ interface Pending {
   enqueuedAtMs: number
   deliveredAt?: number
 }
-const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && f.event === 'started')
+const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))
 
 /**
  * Server side of the user-computer bridge. The daemon only dials out: it holds a watch SSE, polls for
@@ -311,7 +317,7 @@ export class Bridge {
     const rid = 'requestId' in frame ? frame.requestId : uid()
     const audit = (kind: string, extra: Record<string, unknown> = {}) =>
       this.opts.audit?.(kind, undefined, { machineId: machine.machineId, requestId: rid, type: frame.type, ...extra })
-    audit('bridge_request', frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
+    audit('bridge_request', frame.type === 'spawn' ? { command: frame.command.split('/').pop(), cwd: frame.cwd } : frame.type === 'spawn_ctl' ? { op: frame.op, spawnId: frame.spawnId } : frame.type === 'upload' ? { path: frame.path } : frame.type === 'imsg' || frame.type === 'desktop' ? { op: frame.op } : { ...frame, contentBase64: undefined }) // imsg args hold message text and handles: never logged
     return new Promise((resolve, reject) => {
       const done = (fn: () => void) => {
         clearTimeout(timer)
@@ -347,6 +353,23 @@ export class Bridge {
       o.signal?.addEventListener('abort', onAbort, { once: true })
       this.enqueue(machine.machineId, frame)
     })
+  }
+
+  /** Queue a frame whose answer nobody waits for (a spawn_ctl). Refused while halted; a machine that is not connected drops it (its stream is failed by watchOffline). */
+  send(machineId: string, frame: RequestFrame): void {
+    if (this.opts.halted?.()) return
+    this.enqueue(machineId, frame)
+  }
+
+  /** Run `cb` once when the machine stops being connected (never for a machine already offline: the caller's request would have failed). Returns the unregister fn. ponytail: one timer per watcher, a shared one if there are hundreds. */
+  watchOffline(machineId: string, cb: () => void): () => void {
+    const timer = setInterval(() => {
+      const m = this.machines.get(machineId)
+      if (!m || !this.isConnected(m)) { off(); cb() }
+    }, this.opts.offlineCheckMs ?? 3000)
+    timer.unref?.()
+    const off = () => clearInterval(timer)
+    return off
   }
 
   private enqueue(machineId: string, frame: RequestFrame): void {

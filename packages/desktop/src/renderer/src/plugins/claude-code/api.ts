@@ -1,4 +1,4 @@
-import type { CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
@@ -23,8 +23,14 @@ export const codeApi = {
   summary: () => req<CodeSummary>('GET', `${B}/summary`),
   config: () => req<CodeConfig>('GET', `${B}/config`),
   putConfig: (c: CodeConfig) => req<CodeConfig>('PUT', `${B}/config`, c),
-  candidates: () => req<CodeCandidate[]>('GET', `${B}/repos/candidates`),
-  addRepo: (path: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path }),
+  candidates: (machineId?: string) => req<CodeCandidate[]>('GET', `${B}/repos/candidates${machineId ? `?machineId=${encodeURIComponent(machineId)}` : ''}`),
+  addRepo: (path: string, machineId?: string) => req<CodeConfig & { repoId: string }>('POST', `${B}/repos`, { path, ...(machineId ? { machineId } : {}) }),
+  /** The computers a session can run on, with online state and why one cannot. */
+  machines: () => req<CodeMachinesRes>('GET', `${B}/machines`),
+  /** Remember the last computer chosen (the new-session default). */
+  setMachine: (machineId: string) => req<{ ok: true }>('PUT', `${B}/machine`, { machineId }),
+  /** One folder of a computer for the folder picker; no path = its home. */
+  browse: (machineId: string, path?: string) => req<CodeBrowseRes>('GET', `${B}/browse?machineId=${encodeURIComponent(machineId)}${path ? `&path=${encodeURIComponent(path)}` : ''}`),
   /** The repo's origin branches (`origin/main`), for the Base select. */
   branches: async (repoId: string) => (await req<{ branches: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/branches`)).branches,
   /** The engines the New tab's coding composer offers, each with its readiness and models. */
