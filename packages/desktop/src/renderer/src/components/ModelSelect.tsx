@@ -14,6 +14,9 @@ const PAY = {
   get local() { return { label: `On ${host.name} (free)`, tag: `On ${host.name}` } }, // models run on the server's computer
 } as const
 type Pay = keyof typeof PAY
+/** Tag text is built from the server's name, so callers ask here instead of comparing strings. */
+export const isLocalTag = (tag?: string): boolean => tag === PAY.local.tag
+export const hostName = (): string => host.name
 
 /** One row per model. A model on both the plan and a key is listed once, under the plan. */
 export function groupModels(list: ProviderInfo[], price = false): { label: string; options: ModelPickerOption[] }[] {
