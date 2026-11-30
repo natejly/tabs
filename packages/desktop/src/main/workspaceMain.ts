@@ -1,6 +1,6 @@
 // Electron glue for the home/local choice (pure rules live in workspace.ts, the launch decision in server.ts).
 import { app, dialog, type BrowserWindow } from 'electron'
-import { stopDaemon } from './daemon'
+import { stopDaemon, syncDaemonServers } from './daemon'
 import { fallbackChoices } from './backends'
 import { getBackendState, removeBackend, setActiveBackend } from './local-settings'
 import { homeAnswers, remoteServer, runsOnHome, setUnreachablePrompt, workspace } from './server'
@@ -27,6 +27,7 @@ export function removeBackendAndSwitch(id: string): { ok: boolean; error?: strin
   const wasActive = getBackendState().activeId === id
   if (!removeBackend(id)) return { ok: false, error: 'That backend cannot be removed.' }
   if (wasActive) relaunchInto('home')
+  else void syncDaemonServers().catch(() => {}) // the daemon leaves that server
   return { ok: true }
 }
 

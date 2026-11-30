@@ -1,4 +1,4 @@
-import type { CredentialIpcMessage } from '@boathouse/protocol'
+import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServer, DaemonServersIpcMessage } from '@boathouse/protocol'
 import { redact } from '@boathouse/protocol/redact'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
@@ -8,7 +8,9 @@ import { scrubEnv } from './env'
 import { bestEffort, daemonBackoffMs } from './logic'
 import { app, powerMonitor } from 'electron'
 import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
-import { mintCredential, serverUrl } from './server'
+import { getBackendState } from './local-settings'
+import { buildServers, sameServers, touchRemotes } from './mesh'
+import { readLocalToken, serverUrl } from './server'
 import { lifecycle } from './state'
 
 export function machineId(): string {
@@ -29,7 +31,24 @@ const writeSupervisor = bestEffort(
   (e) => console.error('[desktop] supervisor heartbeat:', redact(String(e))),
 )
 
-let current: { kill(): unknown } | null = null
+type Live = { kill(): unknown; post(m: DaemonServersIpcMessage): void }
+let current: Live | null = null
+let sent: DaemonServer[] = [] // what the running daemon was last told
+const minted = new Map<string, string>() // credentials by backend; a mint replaces the server's copy, so each is made once
+const mintDeps = (stale?: ReadonlySet<string>) => ({ backends: getBackendState().backends, localToken: readLocalToken, machineId: machineId(), label: hostname(), fetch, cache: minted, ...(stale ? { stale } : {}), log: (m: string) => console.warn('[desktop]', m) })
+
+/** The daemon serves every server in the list. Call after a server is added or removed (and with `stale` when one rejected its credential): it mints what is missing and tells the daemon, which connects or drops without a restart. */
+export async function syncDaemonServers(stale?: ReadonlySet<string>): Promise<void> {
+  if (!current || lifecycle.isQuitting) return
+  const servers = await buildServers(mintDeps(stale))
+  if (!current || (!stale?.size && sameServers(servers, sent))) return
+  sent = servers
+  current.post({ type: 'boathouse-daemon-servers', servers })
+}
+const onDaemonMessage = (m: unknown) => {
+  const n = m as DaemonNeedCredentialMessage
+  if (n?.type === 'boathouse-daemon-need-credential' && typeof n.url === 'string') void syncDaemonServers(new Set([n.url.replace(/\/+$/, '')])).catch(() => {})
+}
 
 /**
  * Spawns the daemon with a fresh credential (handed over via IPC / parentPort, then dropped).
@@ -38,14 +57,19 @@ let current: { kill(): unknown } | null = null
  */
 async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null) => void): unknown }> {
   const id = machineId()
-  const credential = await mintCredential(id, hostname())
+  const servers = await buildServers(mintDeps())
+  const here = serverUrl().replace(/\/+$/, '')
+  const credential = servers.find((x) => x.url.replace(/\/+$/, '') === here)?.credential // the active server must answer: a daemon for nowhere is the old failure too
+  if (!credential) throw new Error(`could not get a credential from ${here}`)
+  sent = servers
   if (lifecycle.isQuitting) throw new Error('quitting') // a workspace switch relaunches while this was minting: no daemon for the old server
   writeSupervisor()
-  const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id }
+  const msg: CredentialIpcMessage = { type: 'boathouse-local-exec-credential', credential, machineId: id, servers }
   const env = { ...scrubEnv(process.env), BOATHOUSE_SERVER_URL: serverUrl(), BOATHOUSE_HOST_APP: 'Tabs', BOATHOUSE_DATA_ROOT: dataRoot() }
   if (app.isPackaged) {
     const child = forkPackaged('daemon', ['--supervised'], env)
-    current = child
+    current = { kill: () => child.kill(), post: (m) => child.postMessage(m) }
+    child.on('message', onDaemonMessage)
     child.postMessage(msg)
     return child
   }
@@ -57,9 +81,10 @@ async function spawnOnce(): Promise<{ once(ev: 'exit', cb: (code: number | null)
     child.once('error', reject)
     child.send(msg, (err) => (err ? reject(err) : resolve()))
   })
-  child.disconnect()
   child.unref() // 'exit' still fires while the app runs
-  current = child // dev's daemon outlives the app by design; kept so a workspace switch can stop it
+  child.channel?.unref?.() // the IPC channel (kept for later server-list updates) must not hold the app open
+  child.on('message', onDaemonMessage)
+  current = { kill: () => child.kill(), post: (m) => void child.send(m) } // dev's daemon outlives the app by design; kept so a workspace switch can stop it
   return child
 }
 
@@ -88,6 +113,9 @@ export function startDaemon(): void {
     }
   }
   void run(0)
+  // Servers that were offline when the daemon started get another try; device tokens of idle remotes are kept alive.
+  setInterval(() => void syncDaemonServers().catch(() => {}), 30_000).unref()
+  setInterval(() => void touchRemotes(getBackendState().backends, fetch), 6 * 3_600_000).unref()
 }
 
 export function stopHeartbeat(): void {
