@@ -51,9 +51,8 @@ test('the coding tab shows Claude Code\'s own surfaces, and its controls send wh
 
   // the controls menu: Mode → Normal goes to Claude Code as setPermissionMode
   await tab.getByTestId('ct-cc').click()
-  await page.keyboard.press('ArrowDown') // the first item, Mode
-  await page.keyboard.press('ArrowRight') // its submenu, on Normal
-  await page.keyboard.press('Enter')
+  await page.getByRole('menuitem', { name: /^Mode/ }).click() // opens its submenu
+  await page.getByRole('menu', { name: /^Mode/ }).locator('[role^=menuitem]', { hasText: 'Normal' }).click() // checkable entries are menuitemradio/checkbox
   await expect.poll(() => posts(page)).toContain('control:{"op":"mode","value":"default"}')
 
   // a background task's Stop
