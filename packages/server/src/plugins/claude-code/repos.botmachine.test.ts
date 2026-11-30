@@ -79,7 +79,7 @@ test('a path on no computer is a plain error naming the ones checked; an offline
     ctx.bridge.machines.put({ ...ctx.bridge.machines.get('sliger')!, lastSeen: 0 })
     const r = await resolveBotRepo(ctx, bot, '/nowhere/x')
     assert.ok('ask' in r)
-    assert.match(r.ask, /Nate MacBook Pro/)
+    assert.match(r.ask, /Nate MacBook Pro: no folder at that path/) // what each computer answered, not just who was asked
     assert.match(r.ask, /Not checked \(offline or cannot run coding\): sliger-ubuntu/)
     await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'sliger-ubuntu'), /offline/)
   } finally { cleanup() }
