@@ -958,7 +958,9 @@ export interface Device { id: string; label: string; platform: Platform; kind: D
   /** Computers only: where the owner is using Tabs now (or was last). */
   local?: true
   /** Paired devices: `owner` acts as the owner, `device` is limited. */
-  grant?: PairGrant }
+  grant?: PairGrant
+  /** The owner-grant device that minted the code this one redeemed, and its name; revoking that device revokes this one. */
+  parentDeviceId?: string; addedBy?: string }
 /** What `GET /api/devices` says about a computer's command permission. */
 export interface DeviceCommands {
   /** The owner's pick, or the default. */
