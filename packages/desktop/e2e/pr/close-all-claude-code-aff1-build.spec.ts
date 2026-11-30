@@ -31,8 +31,10 @@ test('the coding tab shows Claude Code\'s own surfaces, and its controls send wh
       if (path === '/api/claude-code/sessions') return json([session])
       if (path === '/api/claude-code/sessions/s-cc') return json(session)
       if (path === '/api/claude-code/sessions/s-cc/caps') return json(caps)
-      if (path === '/api/claude-code/sessions/s-cc/events/stream') return new Response('', { status: 404 }) // no live stream: the tab polls
+      if (path === '/api/claude-code/sessions/s-cc/events/stream') return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'content-type': 'text/event-stream' } }) // an open stream that sends nothing
       if (path === '/api/claude-code/sessions/s-cc/events') return json([])
+      if (path === '/api/claude-code/sessions/s-cc/setup') return json({ memory: [], hooks: [], rules: [], agents: [], userLoaded: true })
+      if (path.startsWith('/api/claude-code/sessions/s-cc/')) return json(null) // the Details panel's other reads: nothing to show for a stubbed session
       return orig(input, init)
     }
   }, { agentId: env.throwaway })
@@ -49,10 +51,9 @@ test('the coding tab shows Claude Code\'s own surfaces, and its controls send wh
 
   // the controls menu: Mode → Normal goes to Claude Code as setPermissionMode
   await tab.getByTestId('ct-cc').click()
-  const mode = page.getByRole('menuitem', { name: /^Mode/ })
-  await mode.focus()
-  await page.keyboard.press('ArrowRight')
-  await page.getByRole('menuitem', { name: /^Normal/ }).click()
+  await page.keyboard.press('ArrowDown') // the first item, Mode
+  await page.keyboard.press('ArrowRight') // its submenu, on Normal
+  await page.keyboard.press('Enter')
   await expect.poll(() => posts(page)).toContain('control:{"op":"mode","value":"default"}')
 
   // a background task's Stop
