@@ -89,8 +89,11 @@ const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: '
 export function computerRows(c: BoxComputer | undefined, q: string, cap: number): BoxRow[] {
   if (!c) return []
   const ok = (r: BoxRow) => !q || [r.label, r.hint, r.sub ?? ''].some((t) => textScore(q, t) > 0)
-  const sessions = [...c.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.startedAt - a.startedAt)
-  return [...c.screens.map(screenRow), ...sessions.map(sessionRow)].filter(ok).slice(0, cap)
+  // Active first (a live screen, a running session), then the rest: sessions newest first, stopped screens last.
+  const live = c.screens.filter((x) => x.state === 'running').map(screenRow)
+  const run = c.sessions.filter((x) => x.status === 'running').sort((a, b) => b.startedAt - a.startedAt).map(sessionRow)
+  const rest = c.sessions.filter((x) => x.status !== 'running').sort((a, b) => b.startedAt - a.startedAt).map(sessionRow)
+  return [...live, ...run, ...rest, ...c.screens.filter((x) => x.state !== 'running').map(screenRow)].filter(ok).slice(0, cap)
 }
 const commandRow = (c: OCommand): BoxRow => ({ id: `cmd-${c.id}`, group: 'Commands', kind: 'command', hint: c.create ? 'New' : 'Command', label: c.label, sub: c.detail, age: c.shortcut, act: { do: 'cmd', c } })
 /** One-line prompts about the page the owner was last on. They fill the chat's composer and send nothing. */
@@ -107,17 +110,17 @@ const CODE_EXT = new Set(['json', 'js', 'mjs', 'ts', 'tsx', 'jsx', 'py', 'sh', '
 export const fileIcon = (title: string): NonNullable<BoxRow['ico']> => { const e = extOf(title); return e === 'csv' || e === 'tsv' || e === 'xlsx' || e === 'xls' ? 'sheet' : e === 'html' || e === 'htm' ? 'panel' : CODE_EXT.has(e) ? 'code' : 'file' }
 const fileRow = (f: LibFile): BoxRow => ({ id: `file-${f.item.type}-${f.item.id}`, group: 'Files', kind: f.item.type === 'canvas' || f.item.type === 'doc' ? 'doc' : f.item.type === 'preview' ? 'preview' : 'file', hint: f.item.type === 'canvas' ? 'Canvas' : 'File', ico: fileIcon(f.item.title), label: displayName(f.item.title), sub: f.item.type === 'canvas' ? 'Canvas' : 'File', act: { do: 'item', item: itemFor(f.item, f.botId) }, file: f.item })
 
-/** Favorites: pinned Bots first (rail order), then pinned canvases and sessions, most recent first. At most 6. */
-export function starRows(st: BoxStars | undefined, now: number): BoxRow[] {
-  if (!st) return []
+/** Favorites, split for the New tab: pinned Library docs/files as preview tiles; then rows: sessions (running first, then newest pin), then Bots. At most 6 in all. */
+export function starSplit(st: BoxStars | undefined, now: number): { docs: BoxRow[]; rows: BoxRow[] } {
+  if (!st) return { docs: [], rows: [] }
   const fav = (r: BoxRow, id: string): BoxRow => ({ ...r, id: `star-${id}`, group: 'Favorites' })
   const bots = st.bots.map((b): BoxRow => ({ id: `star-bot-${b.id}`, group: 'Favorites', kind: 'bot', hint: 'Bot', label: b.name, sub: 'Bot', act: { do: 'bot', botId: b.id } }))
-  const rest = [
-    ...st.files.filter((f) => f.pinned).map((f) => ({ at: f.updatedAt, r: fav({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }, `${f.item.type}-${f.item.id}`) })),
-    ...st.sessions.map((s) => ({ at: s.pinnedAt, r: fav(sessionRow(s), `session-${s.id}`) })),
-  ].sort((a, b) => b.at - a.at).map((x) => x.r)
-  return [...bots, ...rest].slice(0, 6)
+  const docs = st.files.filter((f) => f.pinned).sort((a, b) => b.updatedAt - a.updatedAt).map((f) => fav({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }, `${f.item.type}-${f.item.id}`))
+  const sessions = [...st.sessions].sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || b.pinnedAt - a.pinnedAt).map((s) => fav(sessionRow(s), `session-${s.id}`))
+  return { docs: docs.slice(0, 6), rows: [...sessions, ...bots].slice(0, 6) }
 }
+/** Favorites as one flat list (docs, sessions, Bots). */
+export const starRows = (st: BoxStars | undefined, now: number): BoxRow[] => { const x = starSplit(st, now); return [...x.docs, ...x.rows] }
 
 export function boxModel(query: string, src: BoxSource): BoxModel {
   const q = query.trim()
@@ -161,14 +164,8 @@ export function groupJump(rows: { group: string }[], idx: number, dir: 1 | -1): 
 }
 
 
-/** A Bot's recent canvases and sessions, newest first, at most 5. */
-const recentOf = (src: BoxSource, now: number): BoxRow[] => [
-  ...src.files.filter((f) => f.item.type === 'canvas').map((f) => ({ at: f.updatedAt, r: { ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' } })),
-  ...(src.computer?.sessions ?? []).map((s) => ({ at: s.startedAt, r: sessionRow(s) })),
-].sort((a, b) => b.at - a.at).slice(0, 5).map((x) => x.r)
-
 /** A section of the New tab page: `tiles` (favicon tiles), `grid` (cards, two columns), `previews` (Library thumbnails) or `list`. */
-export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct } }
+export interface TabSection { id: string; title: string; layout: 'tiles' | 'grid' | 'list' | 'previews'; rows: BoxRow[]; /** Shown instead of rows when there are none (the section is kept). */ empty?: string; /** The heading's link ("Show all"). */ more?: { label: string; act: BoxAct }; /** A continuation of the section above: no heading of its own. */ noHead?: boolean }
 export interface TabModel { sections: TabSection[]; all: BoxRow[] }
 /** "3 h", "2 d": how long ago, short. */
 export function ago(at: number, now: number): string {
@@ -193,12 +190,13 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
     const computer = computerRows(src.computer, '', 6)
+    const fav = starSplit(src.stars, now)
     sections = [
-      { id: 'favorites', title: 'Favorites', layout: 'list', rows: starRows(src.stars, now) },
+      { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
+      { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
       { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
-      { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
-      { id: 'recent', title: 'Recent', layout: 'list', rows: bot ? recentOf(src, now) : src.home.recent.slice(0, 5).map((s, i) => siteRow(s, 'Recent', i)) },
+      { id: 'computer', title: 'Computer', layout: 'list', rows: computer, ...(src.coding ? { empty: 'No sessions yet', more: { label: 'Start coding session', act: { do: 'compose' } as BoxAct } } : {}) },
     ]
   } else {
     const rows = boxModel(q, src).results
