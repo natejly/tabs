@@ -1,13 +1,13 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { CODE_ENGINE_LABELS, CODE_LOCAL_MACHINE, type CodeConfig, type CodeRepo } from '@boathouse/protocol'
+import { CODE_ENGINE_LABELS, CODE_LOCAL_MACHINE, type Agent, type CodeConfig, type CodeRepo } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
 import { git } from './git.js'
 import { visibleTo } from './control.js'
-import { isServerMachine, remoteExec, resolveMachine, shq } from './machines.js'
+import { isServerMachine, listCodeMachines, machineLabel, remoteExec, resolveMachine, shq } from './machines.js'
 import { config, saveConfig, sessions } from './store.js'
 
 export const isRepo = (p: string): boolean => path.isAbsolute(p) && fs.existsSync(path.join(p, '.git'))
@@ -107,6 +107,61 @@ export async function resolveRepo(ctx: Ctx, agentId: string, asked: string | und
   return { ask: extra.length ? `"${q}" fits more than one folder: ${names(extra)}. Ask the owner which one.` : `No repo called "${q}". Approved: ${names(cfg.repos) || 'none'}. Ask the owner in plain words which folder they mean.` }
 }
 
+/** The computer a Bot's `machine` names, among those that can run coding sessions. Same plain errors as the host tools; the owner's Run on dropdown never enters. */
+export function codeMachineNamed(ctx: Ctx, ref: string): string {
+  const { machines } = listCodeMachines(ctx)
+  const want = ref.trim().toLowerCase()
+  const row = machines.find((m) => m.id === ref.trim() || m.label.toLowerCase() === want)
+  if (!row) { ctx.bridge.named(ref); throw new HttpError(409, `No computer called "${ref}" can run coding sessions. ${canRunList(ctx)}`) } // named() throws its own list for an unknown or offline one
+  if (!row.canRun) throw new HttpError(409, `${row.reason ?? `${row.label} cannot run coding sessions.`} ${canRunList(ctx)}`)
+  return row.id
+}
+const canRunList = (ctx: Ctx): string => `Computers that can run coding sessions: ${listCodeMachines(ctx).machines.filter((m) => m.canRun).map((m) => `"${m.label}"`).join(', ') || 'none'}.`
+
+type Placed = Resolved & { machine?: string }
+/**
+ * Where a Bot's coding session goes, and which folder. Never the owner's last-used picker: explicit `machine`; else the computer the repo lives on (an approved repo's
+ * own, or the one whose disk has the path, asked through its daemon; several: the cloud one); else the Bot's Run work on rule (Auto = cloud).
+ */
+export async function resolveBotRepo(ctx: Ctx, agent: Agent, asked: string | undefined, ref?: string): Promise<Placed> {
+  const withM = (r: Resolved, machine: string): Placed => ({ ...r, ...('unapproved' in r ? { machine } : {}) })
+  if (ref?.trim()) { const m = codeMachineNamed(ctx, ref); return withM(await resolveRepo(ctx, agent.id, asked, m), m) }
+  const { machines } = listCodeMachines(ctx)
+  const up = machines.filter((m) => m.canRun)
+  const q = asked?.trim()
+  const dflt = (): string => { // the Bot's own rule: pinned computer, else Run work on, Auto = cloud; a computer that cannot run coding means the server's own
+    const b = ctx.bridge.resolveBox(agent, ctx.settings.get(), { interactive: false })?.machine
+    return up.find((m) => m.id === b?.machineId)?.id ?? up.find((m) => m.server)?.id ?? CODE_LOCAL_MACHINE
+  }
+  const repoOn = (r: CodeRepo): Placed => {
+    const row = machines.find((m) => sameMachine(ctx, m.id, repoMachine(r)))
+    return row?.canRun ? { repo: r, machine: row.id } : { ask: `"${r.label}" lives on ${machineLabel(ctx, r.machineId)}, which is ${row ? 'offline or cannot run coding sessions' : 'no longer paired'} right now. Ask the owner, or pass \`machine\` to work in a copy on another computer.` }
+  }
+  if (!q || !(path.isAbsolute(q) || q.startsWith('~'))) {
+    const repos = config(ctx).repos // approved folders on every computer
+    if (!q) {
+      const last = sessions(ctx).list(agent.id).sort((a, b) => b.createdAt - a.createdAt).map((s) => repos.find((r) => r.id === s.repoId)).find(Boolean)
+      const r = last ?? (repos.length === 1 ? repos[0] : undefined)
+      return r ? repoOn(r) : { ask: repos.length ? `Which repo should this run in? Approved: ${names(repos)}. Ask the owner in plain words, then call code start again with the name.` : 'No repo is approved yet. Ask the owner in plain words which folder to work in, then call code start again with its path.' }
+    }
+    const hit = matchRepo(ctx, q)
+    if (hit) return repoOn(hit)
+    const have = byName(repos, q)
+    if (have.length === 1) return repoOn(have[0]!)
+    if (have.length > 1) return { ask: `"${q}" fits more than one repo: ${have.some((r) => !sameMachine(ctx, r.machineId, have[0]!.machineId)) ? have.map((r) => `${r.label} (on ${machineLabel(ctx, r.machineId)})`).join(', ') : names(have)}. Ask the owner which one.` }
+    const m = dflt()
+    return withM(await resolveRepo(ctx, agent.id, q, m), m)
+  }
+  // A path: which computers have it? Approved there, or a git repo on its disk.
+  const isHome = q.startsWith('~')
+  const probe = isHome ? up.filter((m) => m.server) : up // ponytail: ~ is expanded only for the server's own home; name another computer's folder by absolute path
+  const found = (await Promise.all(probe.map(async (m) => (matchRepo(ctx, q, m.id) || (await isRepoOn(ctx, m.id, isHome ? home(q) : q)) ? m : undefined)))).filter((m): m is NonNullable<typeof m> => !!m)
+  if (!found.length) return { ask: `${q} is not a git repo on any computer I checked: ${probe.map((m) => m.label).join(', ') || 'none online'}.${machines.some((m) => !m.canRun) ? ` Not checked (offline or cannot run coding): ${machines.filter((m) => !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
+  const cloud = ctx.bridge.cloudMachine(ctx.bridge.localMachine(agent.id, false))
+  const m = (found.length > 1 ? found.find((x) => x.server || x.id === cloud?.machineId) : undefined) ?? found[0]!
+  return withM(await resolveRepo(ctx, agent.id, q, m.id), m.id)
+}
+
 /** Names only, stable order: the short list the Bot picks from. */
 export const repoNames = (ctx: Ctx): string[] => config(ctx).repos.map((r) => r.label).sort((a, b) => a.localeCompare(b)).slice(0, 12)
 
@@ -114,6 +169,8 @@ export const repoNames = (ctx: Ctx): string[] => config(ctx).repos.map((r) => r.
 export function codeContext(ctx: Ctx, agentId: string): string | undefined {
   const n = repoNames(ctx)
   const live = visibleTo(ctx, agentId).filter((s) => s.live).slice(0, 4).map((s) => `"${s.title.slice(0, 50)}" (${s.repoId}, ${CODE_ENGINE_LABELS[s.engine ?? 'claude-code']})`)
-  const out = [n.length ? `Repos for code start: ${n.join(', ')}.` : '', live.length ? `Running now: ${live.join('; ')}.` : ''].filter(Boolean).join(' ')
+  const ms = listCodeMachines(ctx).machines
+  const comps = ms.length > 1 ? `Computers for code start (pass \`machine\`; sessions default to where the repo is, never the owner's Run on dropdown): ${ms.map((m) => `${m.label} (${m.canRun ? 'can run coding sessions' : m.reason ?? 'cannot run coding sessions'})`).join(', ')}.` : ''
+  const out = [n.length ? `Repos for code start: ${n.join(', ')}.` : '', comps, live.length ? `Running now: ${live.join('; ')}.` : ''].filter(Boolean).join(' ')
   return out || undefined
 }
