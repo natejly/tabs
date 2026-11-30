@@ -16,17 +16,19 @@ public enum ConnectionBanner: Equatable, Sendable {
         }
     }
 
-    /// The same text naming the server the phone is talking to ("Reconnecting to sliger-ubuntu…").
-    public func message(server: String) -> String? {
+    /// The one-line copy naming the backend: "Can't reach sliger-ubuntu. Retrying in 4s" (`retryIn` seconds, when a retry is scheduled).
+    public func message(server: String, retryIn: Int? = nil) -> String? {
         let n = server.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty else { return message }
         switch self {
-        case .serverDown: return "Boathouse isn't running on \(n)"
+        case .serverDown, .hostUnreachable: return "Can't reach \(n)." + (retryIn.map { " Retrying in \(max(0, $0))s" } ?? "")
         case .reconnecting: return "Reconnecting to \(n)…"
-        case .hostUnreachable: return "Can't reach \(n). Open Tailscale and connect"
         default: return message
         }
     }
+
+    /// Offers Retry now and Switch backend.
+    public var isUnreachable: Bool { self == .serverDown || self == .hostUnreachable }
 
     /// Writes (approvals, sends) are disabled in every state but `.none`.
     public var canWrite: Bool { self == .none || self == .reconnecting }

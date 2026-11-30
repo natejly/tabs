@@ -44,6 +44,15 @@ final class AppState {
     /// Newest message text per Bot (home list preview line).
     var previews: [String: String] = [:]
     var banner: ConnectionBanner = .none
+    /// When the next health check runs after a failure (drives "Retrying in Ns").
+    var retryAt: Date?
+    /// This phone's token acts as the owner (paired with `pnpm pair --owner`); false = limited device (some routes refuse).
+    var isOwner = false
+    /// GET /api/instance of the active backend, and the paired devices/computers, for machine names.
+    var instance: InstanceInfo?
+    var devices: [Device] = []
+    var serverName: String { creds?.displayName ?? "" }
+    func machineName(_ id: String?) -> String { MachineNames.name(for: id, machines: [], devices: devices, instance: instance) }
     var outbox: [OutboxItem] = []
     var toast: String?
     var locked = false
@@ -51,6 +60,8 @@ final class AppState {
     /// iPad regular width: sidebar + detail. The detail stack's root is the empty state, so path.first is the open chat.
     var split = false
     var showNewBot = false
+    /// The pending-approval queue sheet (the badge on every screen opens it).
+    var showQueue = false
     /// Top-level selection from the sidebar or a shortcut: replaces the detail in split, pushes on the phone.
     func open(_ d: NavDestination) { if split { path = [d] } else { path.append(d) } }
     /// Bot ids in sidebar order (main, pinned, recent), for ⌘1–9 and ⌘[ ⌘].
@@ -82,8 +93,13 @@ final class AppState {
     #if DEBUG
     func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug") }
     #endif
-    private let cache: Cache
-    private let outboxStore: Outbox
+    private var cache: Cache
+    private var outboxStore: Outbox
+    private let baseDir: URL
+    private var monitorStarted = false
+    private var streamDropped = false
+    private var probeNow: CheckedContinuation<Void, Never>?
+    private var probeWake: Task<Void, Never>?
     private var stream: EventStream?
     private var healthTask: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
@@ -99,9 +115,21 @@ final class AppState {
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
-        cache = Cache(directory: base.appendingPathComponent("cache"))
-        outboxStore = Outbox(directory: base.appendingPathComponent("outbox"))
-        saved = Keychain.load()
+        baseDir = base
+        let loaded = Keychain.load()
+        // One cache and outbox per backend. The single-server folders from before are moved under the active one.
+        let first = loaded.activeCreds?.url ?? URL(string: "about:none")!
+        let dir = base.appendingPathComponent("servers/" + BackendKey.id(first), isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let legacyOutbox = base.appendingPathComponent("outbox"), newOutbox = dir.appendingPathComponent("outbox")
+        if FileManager.default.fileExists(atPath: legacyOutbox.path) {
+            if loaded.activeCreds != nil, !FileManager.default.fileExists(atPath: newOutbox.path) { try? FileManager.default.moveItem(at: legacyOutbox, to: newOutbox) }
+            else { try? FileManager.default.removeItem(at: legacyOutbox) }
+        }
+        try? FileManager.default.removeItem(at: base.appendingPathComponent("cache"))
+        cache = Cache(directory: dir.appendingPathComponent("cache"))
+        outboxStore = Outbox(directory: newOutbox)
+        saved = loaded
         if let c = saved.activeCreds {
             creds = c
             phase = .ready
@@ -125,7 +153,7 @@ final class AppState {
                 if ok && !was { self.foreground() }
             }
         }
-        monitor.start(queue: DispatchQueue(label: "boathouse.path"))
+        if !monitorStarted { monitorStarted = true; monitor.start(queue: DispatchQueue(label: "boathouse.path")) }
         if phase == .unpaired { showPairing = true }
         guard phase == .ready else { return }
         agents = cache.agents()
@@ -143,7 +171,7 @@ final class AppState {
             let url = creds?.url
             if api.token.isEmpty { unauthorized = true }  // token was cleared as dead; nothing to validate
             else {
-                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; noteExpiry(me.expiresAt, for: url) }
+                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
                 catch APIError.unauthorized { tokenDied(url) }
                 catch { noteFailure(error) }
             }
@@ -201,8 +229,9 @@ final class AppState {
     }
 
     func background() {
+        streamDropped = false
         stream?.stop(); stream = nil; streamConnected = false
-        healthTask?.cancel(); healthTask = nil
+        healthTask?.cancel(); healthTask = nil; wakeProbe()
         flushEntries(); flushSaves()
     }
 
@@ -224,24 +253,48 @@ final class AppState {
 
     private func streamState(_ s: EventStream.State) {
         switch s {
-        case .connected: streamConnected = true; healthOK = true; hostReachable = true; unauthorized = false
+        case .connected: streamDropped = false; streamConnected = true; healthOK = true; hostReachable = true; unauthorized = false
             Task { await refresh(); await replayOutbox() }
         case .unauthorized: streamConnected = false; unauthorized = true
-        case .connecting, .disconnected: streamConnected = false; if s == .disconnected { Task { await probe() } }
+        case .connecting, .disconnected: streamConnected = false; if s == .disconnected { streamDropped = true; Task { await probe() } }
         }
         recomputeBanner()
     }
 
+    /// While unreachable or reconnecting: probe /health after 2 s doubling to 30 s plus jitter. "Retry now" skips the wait.
     private func startHealthLoop() {
         healthTask?.cancel()
         healthTask = Task { [weak self] in
+            var attempt = 0
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
                 guard let self else { return }
-                if self.banner != .none || !self.streamConnected { await self.probe() }
+                if self.banner == .none && self.streamConnected {
+                    attempt = 0; self.retryAt = nil
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    continue
+                }
+                let wait = Backoff.delay(attempt: attempt, base: 2, cap: 30)
+                self.retryAt = Date().addingTimeInterval(wait)
+                await self.sleepOrRetryNow(wait)
+                if Task.isCancelled { return }
+                attempt += 1
+                await self.probe()
             }
         }
     }
+
+    private func sleepOrRetryNow(_ seconds: TimeInterval) async {
+        await withCheckedContinuation { (k: CheckedContinuation<Void, Never>) in
+            probeNow = k
+            probeWake = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                self?.wakeProbe()
+            }
+        }
+    }
+    private func wakeProbe() { probeWake?.cancel(); probeWake = nil; let k = probeNow; probeNow = nil; k?.resume() }
+    /// The banner's "Retry now".
+    func retryNow() { wakeProbe() }
 
     /// GET /health: tells "host unreachable" (tailnet down) from "server down" (proxy answers with an error).
     func probe() async {
@@ -261,7 +314,7 @@ final class AppState {
     }
 
     private func recomputeBanner() {
-        banner = Connection.banner(pathOK: pathOK, hostReachable: hostReachable, healthOK: healthOK, unauthorized: unauthorized)
+        banner = Connection.banner(pathOK: pathOK, hostReachable: hostReachable, healthOK: healthOK, unauthorized: unauthorized, reconnecting: streamDropped && phase == .ready)
     }
 
     // MARK: pairing
@@ -279,25 +332,69 @@ final class AppState {
         showPairing = false
     }
 
-    /// Makes `c` the active server (nil = none). Unless `keepData`, the previous server's cache and unsent messages are discarded.
+    private func storeDir(_ url: URL) -> URL { baseDir.appendingPathComponent("servers/" + BackendKey.id(url), isDirectory: true) }
+
+    /// Points the cache and unsent-message store at this backend's own folder.
+    private func openStores(for url: URL?) {
+        let dir = storeDir(url ?? URL(string: "about:none")!)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        cache = Cache(directory: dir.appendingPathComponent("cache"))
+        outboxStore = Outbox(directory: dir.appendingPathComponent("outbox"))
+    }
+
+    /// Makes `c` the active server (nil = none). Each backend keeps its own cache and unsent messages, so switching discards nothing; `keepData` (same server) also keeps what is on screen.
     private func activate(_ c: Credentials?, _ list: SavedServers, keepData: Bool = false) {
         background()
         if !keepData {
-            cache.clear()
-            Task { for i in await outboxStore.items() { await outboxStore.remove(messageId: i.messageId) } }
-            agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []
+            agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; pendingList = []; previews = [:]
+            instance = nil; devices = []; isOwner = false
             maxSeq = 0; sinceSnapshot = 0
             path = []
+            openStores(for: c?.url)
         }
         saved = list
         creds = c
         api = c.map { BoathouseAPI(baseURL: $0.url, token: $0.token) }
-        unauthorized = false; healthOK = nil; hostReachable = nil
+        unauthorized = false; healthOK = nil; hostReachable = nil; retryAt = nil
         recomputeBanner()
         if c == nil { phase = .unpaired; showPairing = true; return }
         phase = .ready
         locked = false
         launch()
+    }
+
+    /// Names a backend on this phone; blank goes back to the server's own name.
+    func rename(_ c: Credentials, to name: String) {
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        update(c.url) { $0.alias = t.isEmpty ? nil : t }
+    }
+
+    private func update(_ url: URL, _ f: (inout Credentials) -> Void) {
+        guard var c = saved.servers.first(where: { $0.url == url }) else { return }
+        let before = c; f(&c)
+        guard c != before else { return }
+        var next = saved
+        next.servers = next.servers.map { $0.url == url ? c : $0 }
+        guard Keychain.save(next) else { return }
+        saved = next
+        if creds?.url == url { creds = c }
+    }
+
+    /// The active backend's own name and the computers paired with it ("sliger-ubuntu", "Nate's Mac").
+    func loadInstance() async {
+        guard let api, let url = creds?.url else { return }
+        if let i = try? await api.instance() {
+            guard creds?.url == url else { return }
+            instance = i
+            update(url) { $0.instanceName = i.displayName }
+        }
+        if let d = try? await api.devices(), creds?.url == url { devices = d }
+    }
+
+    /// A refused write as a toast: a limited phone token gets the "pair with an owner code" message.
+    func fail(_ e: Error, doing what: String = "do that") {
+        if case APIError.unauthorized = e { unauthorized = true; recomputeBanner(); return }
+        show(OwnerOnly.text(e, doing: what))
     }
 
     func switchServer(to c: Credentials) {
@@ -317,6 +414,7 @@ final class AppState {
         next.active = to?.url
         Keychain.save(next)
         if wasActive { activate(to, next) } else { saved = next }
+        try? FileManager.default.removeItem(at: storeDir(c.url))
     }
 
     func unpair() { if let c = creds { forget(c) } }
@@ -333,6 +431,9 @@ final class AppState {
         next.servers = next.servers.map { $0.url == old.url ? c : $0 }
         next.active = url
         guard Keychain.save(next) else { throw APIError.transport("Could not save to the Keychain.") }
+        try? FileManager.default.removeItem(at: storeDir(url))
+        try? FileManager.default.moveItem(at: storeDir(old.url), to: storeDir(url))
+        openStores(for: url)
         activate(c, next, keepData: true)
     }
 
@@ -609,7 +710,7 @@ final class AppState {
     }
 
     func stopAll() async {
-        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on your Mac.") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
+        do { _ = try await api?.stopAll(); halted = true; show("Everything is stopped. Resume on \(serverName.isEmpty ? "the server" : serverName).") } catch { show(Visibility.surfaceError(error.localizedDescription)) }
     }
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {

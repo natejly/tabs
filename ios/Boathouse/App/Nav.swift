@@ -10,6 +10,7 @@ enum NavDestination: Hashable {
     case files(String)         // Bot id
     case context(String)       // Bot id
     case library, apps
+    case work                  // delegate: coding sessions, missions, crews, background workers
     case settings              // the server's Settings pages (general, plugins), not the app sheet
     case viewer(ViewerItem)    // fullscreen file/canvas/doc viewer pushed from library or files
 }
@@ -27,6 +28,7 @@ struct DestinationView: View {
         case .context(let id): ContextView(agentId: id)
         case .library: LibraryView()
         case .apps: AppsView()
+        case .work: WorkView()
         case .settings: SettingsPagesView()
         case .viewer(let item): ViewerSheet(item: item, embedded: true)
         }
