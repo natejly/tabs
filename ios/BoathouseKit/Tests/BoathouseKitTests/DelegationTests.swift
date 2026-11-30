@@ -134,3 +134,33 @@ final class SlashTests: XCTestCase {
         XCTAssertEqual(Slash.modelChoices(ms, typed: "").first?.id, "default")
     }
 }
+
+final class ModelPickTests: XCTestCase {
+    private let providers = #"""
+    [{"id":"claude-cli","connected":true,"models":[{"id":"claude-cli:claude-opus-5-5","label":"Claude Opus 5.5","pays":"plan"}]},
+     {"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-haiku-5-5","label":"Haiku 5.5"},{"id":"claude-cli:claude-opus-5-5","label":"Opus dup"}]},
+     {"id":"openai","connected":false,"models":[{"id":"openai:gpt","label":"GPT"}]},
+     {"id":"local","connected":true,"models":[{"id":"local:llama","label":"Llama","extraNewField":{"x":1}}]},
+     {"id":"weird","connected":true,"models":[{"label":"no id"},{"id":"weird:ok"}]}]
+    """#
+    func testGroupsByWhoPaysAndNamedAfterTheServer() throws {
+        let j = try JSONDecoder().decode(JSONValue.self, from: Data(providers.utf8))
+        let g = ModelPick.groups(fromProviders: j, server: "sliger-ubuntu")
+        XCTAssertEqual(g.map(\.label), ["Your Claude plan", "API key (pay per use)", "On sliger-ubuntu (free)"])
+        XCTAssertEqual(g[0].options.map(\.id), ["claude-cli:claude-opus-5-5"]) // listed once, under the plan
+        XCTAssertEqual(g[1].options.map(\.id), ["anthropic:claude-haiku-5-5", "weird:ok"]) // a row with no id is skipped, not the list
+        XCTAssertEqual(g[2].options.first?.tag, "On sliger-ubuntu") // the local group follows the server's name, not "this Mac"
+        XCTAssertTrue(ModelPick.groups(fromProviders: .null, server: "x").isEmpty)
+    }
+    func testEffectiveModelAndNames() throws {
+        let p = ModelPick.Prefs(model: "openai:gpt", effort: nil, botModel: "claude-sonnet-5-5", botEffort: nil, usable: nil)
+        XCTAssertEqual(ModelPick.effective(prefs: p, botModel: nil, settingsModel: "x"), "openai:gpt")
+        var dead = p; dead.usable = false
+        XCTAssertEqual(ModelPick.effective(prefs: dead, botModel: nil, settingsModel: "x"), "anthropic:claude-sonnet-5-5") // the Bot's, with the implied provider
+        XCTAssertEqual(ModelPick.effective(prefs: nil, botModel: nil, settingsModel: "claude-cli:claude-opus-5-5"), "claude-cli:claude-opus-5-5")
+        XCTAssertEqual(ModelPick.name("anthropic:claude-sonnet-5-5-20260101", groups: []), "Claude Sonnet 5.5")
+        XCTAssertEqual(ModelPick.name("", groups: []), "Default model")
+        let d = try JSONDecoder().decode(ModelPick.Prefs.self, from: Data(#"{"botModel":"m","botEffort":"low","usable":false,"future":1}"#.utf8))
+        XCTAssertEqual(d.botModel, "m"); XCTAssertEqual(d.usable, false)
+    }
+}
