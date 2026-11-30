@@ -264,4 +264,3 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-prev .file-thumb-icon svg { width: 32px; height: 32px; }
 .ntp-prev .file-thumb-tag { display: none; }
 .ntp-more.ui-btn { height: 24px; padding: 0 var(--s-2); font-size: 13px; color: var(--text-2); text-decoration: none; border: 1px solid var(--border-strong); background: var(--surface); }
-.ntp-code { margin-top: var(--s-4); align-self: flex-start; }
