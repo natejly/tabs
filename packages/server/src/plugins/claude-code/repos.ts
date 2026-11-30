@@ -6,6 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { candidates } from './candidates.js'
 import { git } from './git.js'
+import { HOME_SECRET_DIRS, SECRET, secretDest } from './secretpaths.js'
 import { visibleTo } from './control.js'
 import { isServerMachine, listCodeMachines, machineLabel, remoteExec, resolveMachine, shq } from './machines.js'
 import { config, saveConfig, sessions } from './store.js'
@@ -34,43 +35,74 @@ export async function isRepoOn(ctx: Ctx, machineId: string | undefined, p: strin
   return (await remoteExec(ctx, machineId!, `test -e ${shq(p + '/.git')}`).catch(() => ({ exitCode: 1 }))).exitCode === 0
 }
 
-/** Add a git repo to the approved list (idempotent). Only owner paths call this: the panel, or a click on a card. */
-export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: string): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
-  if (!isServerMachine(ctx, machineId)) return addRemoteRepo(ctx, p, label, machineId!)
-  if (!isRepo(p)) throw new HttpError(400, 'Pick the folder of a git repo (an absolute path with a .git inside).')
-  const top = fs.realpathSync((await git(p, ['rev-parse', '--show-toplevel']).catch((e) => { throw new HttpError(400, `Not a git work tree: ${errMsg(e)}`.slice(0, 300)) })).trim())
+/** A record's version control: missing means git (every folder approved before plain folders existed). */
+export const vcsOf = (r: { vcs?: 'git' | 'none' } | undefined): 'git' | 'none' => r?.vcs ?? 'git'
+
+const isAbs = (p: string): boolean => path.posix.isAbsolute(p) || path.win32.isAbsolute(p)
+/** Is `p` an existing folder on that computer? The server's own through its fs, any other through its daemon. */
+export async function dirOn(ctx: Ctx, machineId: string | undefined, p: string): Promise<boolean> {
+  if (!isAbs(p)) return false
+  if (isServerMachine(ctx, machineId)) { try { return fs.statSync(p).isDirectory() } catch { return false } }
+  return (await remoteExec(ctx, machineId!, `test -d ${shq(p)}`).catch(() => ({ exitCode: 1 }))).exitCode === 0
+}
+
+/** Why a folder may not be a coding folder (credentials live there), or undefined. The same secret-folder policy as everywhere else; on another computer it is applied to that computer's home. */
+export async function secretReason(ctx: Ctx, machineId: string | undefined, p: string): Promise<string | undefined> {
+  const why = (what: string): string => `${what} holds credentials, keys or sign-in data, so Tabs will not open a coding session there. Pick a project folder instead.`
+  if (isServerMachine(ctx, machineId)) { const hit = secretDest(ctx.cfg.dataRoot, p); return hit ? why(`"${hit}"`) : undefined }
+  const h = (await remoteExec(ctx, machineId!, 'printf %s "$HOME"').catch(() => ({ stdout: '' }))).stdout.trim()
+  const low = p.replace(/\/+$/, '').toLowerCase()
+  const hit = h ? HOME_SECRET_DIRS.find((d) => { const s = `${h.replace(/\/+$/, '')}/${d}`.toLowerCase(); return low === s || low.startsWith(`${s}/`) }) : undefined
+  return hit ? why(`"${hit}"`) : SECRET.test(p) ? why(`"${path.posix.basename(p)}"`) : undefined
+}
+
+/** Detect what a folder is now, so a record whose folder gained or lost its `.git` is corrected when a session starts. Saves the change. */
+export async function redetect(ctx: Ctx, repo: CodeRepo): Promise<CodeRepo> {
+  if (!(await dirOn(ctx, repo.machineId, repo.path))) return repo // gone or its computer is offline: keep what we knew, the start says why
+  const now: 'git' | 'none' = (await isRepoOn(ctx, repo.machineId, repo.path)) ? 'git' : 'none'
+  if (now === vcsOf(repo)) return repo
   const cfg = config(ctx)
-  const have = cfg.repos.find((r) => isServerMachine(ctx, r.machineId) && fs.existsSync(r.path) && real(r.path) === top)
-  if (have) return { cfg, repo: have }
-  const name = path.basename(top)
-  const slug = name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'repo'
-  let id = slug
-  for (let n = 2; cfg.repos.some((r) => r.id === id); n++) id = `${slug}-${n}`
-  const origin = (await git(top, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']).catch(() => '')).trim()
-  const cur = (await git(top, ['rev-parse', '--abbrev-ref', 'HEAD']).catch(() => '')).trim()
-  const repo: CodeRepo = { id, label: label ?? name, path: top, base: origin || (cur && cur !== 'HEAD' ? cur : 'origin/main') }
-  saveConfig(ctx, { ...cfg, repos: [...cfg.repos, repo] })
-  return { cfg: config(ctx), repo }
+  const next: CodeRepo = { ...repo, vcs: now }
+  saveConfig(ctx, { ...cfg, repos: cfg.repos.map((x) => (x.id === repo.id ? next : x)) })
+  return next
 }
 
 const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 56) || 'repo'
 
-/** A repo on a paired computer: every check runs there through its daemon (the path does not exist on the server). */
-async function addRemoteRepo(ctx: Ctx, p: string, label: string | undefined, machineId: string): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
-  if (!(await isRepoOn(ctx, machineId, p))) throw new HttpError(400, 'Pick the folder of a git repo (an absolute path with a .git inside).')
-  const run = async (args: string): Promise<string> => { const r = await remoteExec(ctx, machineId, `git -C ${shq(p)} ${args}`); return r.exitCode === 0 ? r.stdout.trim() : '' }
-  const top = await run('rev-parse --show-toplevel')
-  if (!top) throw new HttpError(400, 'Not a git work tree on that computer.')
+/** Add a folder to the approved list (idempotent): a git repo (branches, worktrees, PRs) or any other existing folder (works in place). Only owner paths call this: the panel, the folder browser, or a click on a card. */
+export async function addRepo(ctx: Ctx, p: string, label?: string, machineId?: string): Promise<{ cfg: CodeConfig; repo: CodeRepo }> {
+  const local = isServerMachine(ctx, machineId)
+  if (!isAbs(p)) throw new HttpError(400, 'Pick a folder: an absolute path.')
+  if (!(await dirOn(ctx, machineId, p))) throw new HttpError(400, `That folder does not exist${local ? '' : ` on ${machineLabel(ctx, machineId)}`}.`)
+  const bad = await secretReason(ctx, machineId, p)
+  if (bad) throw new HttpError(400, bad)
+  // Git: where the work tree starts and its base branch. A folder with a .git that git cannot read is treated as a plain folder.
+  const run = async (args: string[]): Promise<string> => {
+    if (local) return (await git(p, args).catch(() => '')).trim()
+    const r = await remoteExec(ctx, machineId!, `git -C ${shq(p)} ${args.join(' ')}`).catch(() => ({ exitCode: 1, stdout: '' }))
+    return r.exitCode === 0 ? r.stdout.trim() : ''
+  }
+  const gitTop = (await isRepoOn(ctx, machineId, p)) ? await run(['rev-parse', '--show-toplevel']) : ''
+  const vcs: 'git' | 'none' = gitTop ? 'git' : 'none'
+  const top = local ? real(gitTop || p) : gitTop || p.replace(/(.)\/+$/, '$1')
+  if (local && !fs.existsSync(top)) throw new HttpError(400, 'That folder does not exist.')
+  const bad2 = top === p ? undefined : await secretReason(ctx, machineId, top)
+  if (bad2) throw new HttpError(400, bad2)
   const cfg = config(ctx)
-  const have = cfg.repos.find((r) => r.machineId === machineId && r.path === top)
+  const have = cfg.repos.find((r) => (local ? isServerMachine(ctx, r.machineId) && fs.existsSync(r.path) && real(r.path) === top : r.machineId === machineId && r.path === top))
   if (have) return { cfg, repo: have }
   const name = top.split(/[\\/]/).filter(Boolean).pop() ?? 'repo'
   const slug = slugOf(name)
   let id = slug
   for (let n = 2; cfg.repos.some((r) => r.id === id); n++) id = `${slug}-${n}`
-  const origin = await run('symbolic-ref --short refs/remotes/origin/HEAD')
-  const cur = await run('rev-parse --abbrev-ref HEAD')
-  const repo: CodeRepo = { id, label: label ?? name, path: top, machineId, base: origin || (cur && cur !== 'HEAD' ? cur : 'origin/main') }
+  let base = ''
+  if (vcs === 'git') {
+    const at = async (args: string[]): Promise<string> => (local ? (await git(top, args).catch(() => '')).trim() : (await remoteExec(ctx, machineId!, `git -C ${shq(top)} ${args.join(' ')}`).catch(() => ({ exitCode: 1, stdout: '' }))).stdout.trim())
+    const origin = await at(['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
+    const cur = await at(['rev-parse', '--abbrev-ref', 'HEAD'])
+    base = origin || (cur && cur !== 'HEAD' ? cur : 'origin/main')
+  }
+  const repo: CodeRepo = { id, label: label ?? name, path: top, ...(local ? {} : { machineId }), base, ...(vcs === 'none' ? { vcs } : {}) }
   saveConfig(ctx, { ...cfg, repos: [...cfg.repos, repo] })
   return { cfg: config(ctx), repo }
 }
@@ -105,7 +137,11 @@ export async function resolveRepo(ctx: Ctx, agentId: string, asked: string | und
   }
   const hit = matchRepo(ctx, q, machine)
   if (hit) return { repo: hit }
-  if (path.isAbsolute(q)) return (await isRepoOn(ctx, machine, q)) ? { unapproved: { path: q, label: path.basename(q) } } : { ask: `${q} is not a git repo. Ask the owner which folder they mean.` }
+  if (path.isAbsolute(q)) { // any existing folder can be asked about; the owner's Allow click approves it, git or not
+    if (!(await dirOn(ctx, machine, q))) return { ask: `${q} is not a folder on that computer. Ask the owner which folder they mean.` }
+    const bad = await secretReason(ctx, machine, q)
+    return bad ? { ask: `${bad} Ask the owner which folder they mean.` } : { unapproved: { path: q, label: path.basename(q) } }
+  }
   const have = byName(cfg.repos, q)
   if (have.length === 1) return { repo: have[0]! }
   if (have.length > 1) return { ask: `"${q}" fits more than one repo: ${names(have)}. Ask the owner which one.` }
@@ -159,10 +195,10 @@ export async function resolveBotRepo(ctx: Ctx, agent: Agent, asked: string | und
     const m = dflt()
     return withM(await resolveRepo(ctx, agent.id, q, m), m)
   }
-  // A path: which computers have it? Approved there, or a git repo on its disk.
+  // A path: which computers have it? Approved there, or a folder on its disk.
   const probe = up // `~` is expanded on each computer by itself
-  const found = (await Promise.all(probe.map(async (m) => { const p = await expandOn(ctx, m.id, q); return matchRepo(ctx, p, m.id) || (await isRepoOn(ctx, m.id, p)) ? m : undefined }))).filter((m): m is NonNullable<typeof m> => !!m)
-  if (!found.length) return { ask: `${q} is not a git repo on any computer I checked: ${probe.map((m) => m.label).join(', ') || 'none online'}.${machines.some((m) => !m.canRun) ? ` Not checked (offline or cannot run coding): ${machines.filter((m) => !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
+  const found = (await Promise.all(probe.map(async (m) => { const p = await expandOn(ctx, m.id, q); return matchRepo(ctx, p, m.id) || ((await dirOn(ctx, m.id, p)) && !(await secretReason(ctx, m.id, p))) ? m : undefined }))).filter((m): m is NonNullable<typeof m> => !!m)
+  if (!found.length) return { ask: `${q} is not a folder I can use on any computer I checked: ${probe.map((m) => m.label).join(', ') || 'none online'}.${machines.some((m) => !m.canRun) ? ` Not checked (offline or cannot run coding): ${machines.filter((m) => !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
   const cloud = ctx.bridge.cloudMachine(ctx.bridge.localMachine(agent.id, false))
   const m = (found.length > 1 ? found.find((x) => x.server || x.id === cloud?.machineId) : undefined) ?? found[0]!
   return withM(await resolveRepo(ctx, agent.id, q, m.id), m.id)

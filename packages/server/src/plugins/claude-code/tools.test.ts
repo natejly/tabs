@@ -93,7 +93,7 @@ t('code start with worktree new creates the worktree and branch, starts the sess
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
 })
 
-t('code start: an unapproved absolute git repo path gets one Allow card and starts nothing; a non-git dir is a plain question', hold, async (x) => {
+t('code start: an unapproved absolute folder gets one Allow card and starts nothing; a missing one is a plain question', hold, async (x) => {
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
   try {
@@ -103,9 +103,9 @@ t('code start: an unapproved absolute git repo path gets one Allow card and star
     assert.equal(sessions(x.ctx).list().length, 0)
     assert.equal(cards(x).length, 1)
     assert.equal(config(x.ctx).repos.length, 1) // the Bot cannot add it
-    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: path.join(other, 'nope-missing'), prompt: 'p' }), /Not started: .*not a git repo/)
-    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: plain, prompt: 'p' }), /Not started: .*not a git repo/)
-    assert.equal(cards(x).length, 1)
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: path.join(other, 'nope-missing'), prompt: 'p' }), /Not started: .*not a folder/)
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: plain, prompt: 'p' }), /Allow card/) // a folder that is not a git repo is fine too
+    assert.equal(cards(x).length, 2)
   } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
 })
 
@@ -155,11 +155,17 @@ t('status with an id, steer and stop through the tools', hold, async (x) => {
 })
 
 // ---- routes ----
-t('routes: config validation rejects a path that is not a git work tree', () => [], async (x) => {
+t('routes: config validation rejects a missing folder and keeps a non-git one as a plain folder', () => [], async (x) => {
   const cfg = (await (await x.http('/config')).json()) as typeof DEFAULT_CONFIG
-  const bad = await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: os.tmpdir(), base: 'main' }] })
+  const bad = await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: path.join(os.tmpdir(), 'cc-no-such-dir-xyz'), base: 'main' }] })
   assert.equal(bad.status, 400)
-  assert.match(((await bad.json()) as { error: string }).error, /Not a git work tree/)
+  assert.match(((await bad.json()) as { error: string }).error, /Folder not found/)
+  const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-cfg-plain-'))
+  try {
+    const ok = await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'p', label: 'P', path: plain, base: '' }] })
+    assert.equal(ok.status, 200)
+    assert.equal(((await ok.json()) as typeof DEFAULT_CONFIG).repos[0]!.vcs, 'none')
+  } finally { fs.rmSync(plain, { recursive: true, force: true }) }
   assert.equal((await x.http('/config', 'PUT', { ...cfg, repos: [{ id: 'z', label: 'Z', path: x.repo, base: 'main' }] })).status, 200)
 })
 
@@ -403,7 +409,7 @@ t('routes: POST /repos adds a repo, is idempotent, rejects a bad path, flips sta
     assert.equal(x.ctx.plugins.status(m).state, 'ready')
     assert.equal(((await (await x.http('/repos', 'POST', { path: dir })).json()) as typeof DEFAULT_CONFIG).repos.length, 1)
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
-  assert.equal((await x.http('/repos', 'POST', { path: os.tmpdir() })).status, 400)
+  assert.equal((await x.http('/repos', 'POST', { path: path.join(os.tmpdir(), 'cc-no-such-dir-xyz') })).status, 400)
   assert.equal((await x.http('/repos', 'POST', { path: 'relative' })).status, 400)
 })
 
@@ -666,11 +672,11 @@ t('code start: an unapproved folder on a paired computer raises an Allow card na
   x.ctx.bridge.hello('mac', { label: 'Nates-MacBook-Pro', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true }, platform: 'darwin' }, false)
   x.ctx.bridge.hello('sl', { label: 'sliger-ubuntu', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true }, platform: 'linux' }, false)
   await x.http('/machine', 'PUT', { machineId: 'sl' }) // the owner's dropdown
-  x.ctx.bridge.request = (async (f: { type: string; requestId: string; command?: string }, o: { machineId?: string; onFrame?: (e: unknown) => void }) => ({ type: 'control', requestId: f.requestId, event: 'exit', exitCode: o.machineId === 'mac' && f.command?.startsWith(`test -e '${P}/.git'`) ? 0 : 1 })) as unknown as typeof x.ctx.bridge.request
+  x.ctx.bridge.request = (async (f: { type: string; requestId: string; command?: string }, o: { machineId?: string; onFrame?: (e: unknown) => void }) => ({ type: 'control', requestId: f.requestId, event: 'exit', exitCode: o.machineId === 'mac' && (f.command?.startsWith(`test -e '${P}/.git'`) || f.command === `test -d '${P}'`) ? 0 : 1 })) as unknown as typeof x.ctx.bridge.request
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: P, prompt: 'p' }), /Allow card/)
   const d = (cards(x)[0]!.body as { data: { machineId?: string; question: string } }).data
   assert.equal(d.machineId, 'mac')
   assert.equal(d.question, `Let ${x.ctx.agents.get(x.agentId)!.name} open a coding session in ${P} on Nates-MacBook-Pro?`)
   assert.equal(sessions(x.ctx).list().length, 0)
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: P, machine: 'sliger-ubuntu', prompt: 'p' }), /Not started: .*not a git repo/) // an explicit computer is trusted over where the folder is
+  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: P, machine: 'sliger-ubuntu', prompt: 'p' }), /Not started: .*not a folder/) // an explicit computer is trusted over where the folder is
 })

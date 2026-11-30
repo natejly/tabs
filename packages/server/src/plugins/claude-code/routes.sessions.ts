@@ -20,7 +20,7 @@ import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { isServerMachine, machineView, resolveMachine } from './machines.js'
-import { addRepo, isRepo } from './repos.js'
+import { addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
 import { addBot, removeBot } from './control.js'
@@ -47,7 +47,7 @@ export function safeDir(p: string): string | undefined {
 const absDir = z.string().max(1000) // safeDir is checked in the route, only for values this save changes (a folder that has since gone must not block other saves)
 const Repo = z.object({
   id: z.string().min(1).max(64), label: z.string().min(1).max(80), path: z.string(), // isRepo is checked in the route, only for paths that changed
-  base: z.string().min(1).max(200), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), trusted: z.boolean().optional(),
+  base: z.string().max(200), vcs: z.enum(['git', 'none']).optional(), machineId: z.string().max(100).optional(), mergeInto: z.string().optional(), qa: z.string().max(1000).optional(), permissionMode: z.enum(['ask', 'edits']).optional(), worktreeDir: absDir.optional(), forge: z.enum(['github', 'gitlab', 'bitbucket', 'azure', 'forgejo']).optional(), gitHooks: z.boolean().optional(), trusted: z.boolean().optional(),
 })
 const Config = z.object({
   repos: z.array(Repo).max(50).refine((r) => new Set(r.map((x) => x.id)).size === r.length, 'Duplicate repo id'),
@@ -95,7 +95,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     for (const r of p.data.repos) {
       const was = prev.get(r.id)
       // A stale path someone else left must not block saving other settings: only paths this save changes are checked.
-      if (was?.path !== r.path && !isRepo(r.path)) throw new HttpError(400, `repos.${r.id}.path: Not a git work tree`)
+      if (was?.path !== r.path) { // any existing folder, git or not; the server decides which, whatever the client sent
+        if (!(await dirOn(ctx, r.machineId, r.path))) throw new HttpError(400, `repos.${r.id}.path: Folder not found`)
+        const bad = await secretReason(ctx, r.machineId, r.path)
+        if (bad) throw new HttpError(400, `repos.${r.id}.path: ${bad}`)
+        if (await isRepoOn(ctx, r.machineId, r.path)) delete r.vcs; else r.vcs = 'none'
+      }
+      if (r.vcs !== 'none' && !r.base) r.base = 'origin/main' // only a plain folder may have no base branch
       if (r.worktreeDir && was?.worktreeDir !== r.worktreeDir) { const m = safeDir(r.worktreeDir); if (m) throw new HttpError(400, `repos.${r.id}.worktreeDir: ${m}`) }
       if (r.mergeInto && was?.mergeInto !== r.mergeInto) {
         if (!isRepo(r.mergeInto)) throw new HttpError(400, `repos.${r.id}.mergeInto: Merge target is not a git work tree`)
@@ -242,6 +248,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const s = get(c.req.param('id'))
     if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
+    if (s.vcs === 'none') throw new HttpError(409, 'Not a git folder: there is no diff to show. What changed each turn is listed in the session.')
     const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
     try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
@@ -249,7 +256,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote) /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
+    return c.json(await buildReport(sessions(ctx).list().filter((s) => !s.remote && s.vcs !== 'none') /* plain folders have no git to report; */ /* their folders are not on this disk */, (id) => ({ label: repoOf(ctx, id)?.label ?? id, base: repoOf(ctx, id)?.base }), Date.now()))
   })
   app.delete('/api/claude-code/sessions/:id', async (c) => {
     const no = denyNonOwner(c); if (no) return no // the iOS app never calls this route
