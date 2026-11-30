@@ -28,7 +28,9 @@
 /* The tab strip lives in the rail: no row of its own. */
 .top-rail .bs { height: 100%; padding: 0; background: transparent; min-width: 0; align-items: center; }
 .top-rail .bs-list { align-items: center; flex: 0 1 auto; min-width: 0; }
-.top-rail .bs-tab:hover { background: var(--tab-hover-bg); }
+.top-rail .bs-tab { color: var(--text-2); } /* inactive chips: --text-2 clears 4.5:1 on the rail in every theme */
+.top-rail .bs-tab:hover { background: var(--tab-hover-bg); color: var(--text); }
+.stage-open { flex: none; border-radius: var(--radius-sm); align-self: center; }
 /* No backdrop-filter, or reduced transparency: solid surfaces. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .top-rail { background: var(--bg-sunk); } .top-rail .bs-tab.on, .tr-tab.on { background: var(--surface); } }
 @media (prefers-reduced-transparency: reduce) { .top-rail { background: var(--bg-sunk); -webkit-backdrop-filter: none; backdrop-filter: none; } .top-rail .bs-tab.on, .tr-tab.on { background: var(--surface); } }
@@ -78,6 +80,6 @@
 .top-rail .bs-scroll { align-items: flex-end; } /* the chips sit on the rail's foot */
 .top-rail .bs-more { align-self: center; }
 .tr-div { align-self: center; }
-.top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); box-shadow: none; position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+.top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent), inset 1px 0 0 var(--border-strong), inset -1px 0 0 var(--border-strong); /* top accent edge + side hairlines lift it off the rail */ position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
 
 /* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
