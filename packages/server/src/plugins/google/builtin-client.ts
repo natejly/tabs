@@ -25,7 +25,7 @@ export const decryptClient = (b: Blob): { id: string; secret: string } | undefin
 }
 
 // EMBEDDED-BLOB-START
-export const BLOB: Blob = { v: 1, clientId: '', iv: '', tag: '', data: '' }
+export const BLOB: Blob = {v:1,clientId:'673462381726-furo7jkilnc5t25bgluq8s9lm8om1lra.apps.googleusercontent.com',iv:'Vuv7yuw00ojwDKx9',tag:'Kqw81bqrMmtAQEwvMiPQ8A==',data:'0C9G4S5w772xg8HQcw70TWQy2fPLtfiPHRAhytibxWWcSTE='}
 // EMBEDDED-BLOB-END
 
 /** `get` is a seam so tests can stand in for an embedded client. */
