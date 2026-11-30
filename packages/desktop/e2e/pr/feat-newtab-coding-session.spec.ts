@@ -5,11 +5,12 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
+import { shotsDir } from '../shots'
 
 // Sessions panel composer (moved from the New tab, feat/sessions-tab-composer): pick project, engine, model and mode, type, Enter: the session's coding tab opens with the first message. Fake provider (no real claude, codex or model); engines are listed from a
 // stub of GET /api/claude-code/engines (the unit tests cover the real readiness), the start itself is the real owner-only POST against the throwaway server and temp git repos.
 test.use({ keys: false })
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/newtab-code'
+const SHOTS = shotsDir('newtab-code')
 // the composer is at the top of the Bot's Sessions panel
 const openComposer = async (page: Page) => { if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i'); await openSessions(page); await expect(page.getByTestId('ncs').or(page.getByTestId('ncs-empty'))).toBeVisible() }
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
@@ -102,10 +103,10 @@ test('Coding session on the New tab: choose project, engine, model, mode, Enter 
   await reply.fill('also cover the 404 case'); await reply.press('Enter')
   await expect(session.locator('.ct-owner .ct-bubble').filter({ hasText: 'also cover the 404 case' })).toBeVisible()
   const sent = await page.evaluate(() => (window as any).__starts)
-  expect(sent).toEqual([{ repoId: ids['beta-api'], engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'current', prompt: 'Add a /health route\nand a test for it' }])
+  expect(sent).toEqual([{ repoId: ids['beta-api'], machineId: 'local', engine: 'claude-code', model: 'sonnet', mode: 'review', workspace: 'current', prompt: 'Add a /health route\nand a test for it' }])
   const made = (await call(env, 'GET', '/api/claude-code/sessions')).find((s: any) => s.title.startsWith('Add a /health route'))
   expect(made.source).toBe('user'); expect(made.origin).toBe('user'); expect(made.parent.agentId).toBe('owner')
-  expect(made.cwd).not.toBe(beta) // its own worktree
+  expect(made.cwd).toBe(beta) // workspace 'current': the project folder; Claude makes its own worktree (0791361e3)
 
   // back on the Sessions panel: the box was cleared by the send and the new session is in the list
   await openSessions(page)
