@@ -41,7 +41,12 @@ targets:
         NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
         NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
         NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
-        # App Transport Security is left at its default: https only (tailscale serve provides the certificate).
+        # ATS: plain http must work to a Tailscale address such as http://100.99.2.50:4000. Measured on the simulator: the default policy
+        # fails with "App Transport Security policy requires a secure connection" (-1022), and NSAllowsLocalNetworking does not cover
+        # 100.64.0.0/10. ATS cannot except an IP range, so the only thing that works is NSAllowsArbitraryLoads. The app enforces the real
+        # rule itself (PairingInput.isAllowed: https, or http only to loopback, 100.64.0.0/10 or *.ts.net) before every request.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     settings:
       base:
         GENERATE_INFOPLIST_FILE: NO

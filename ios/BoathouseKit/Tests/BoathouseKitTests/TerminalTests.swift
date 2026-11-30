@@ -34,9 +34,9 @@ final class TerminalTests: XCTestCase {
     }
 
     func testRequestsUseOwnerBearerAndEncodedPaths() throws {
-        let api = BoathouseAPI(baseURL: URL(string: "http://mac:7777")!, token: "tok")
+        let api = BoathouseAPI(baseURL: URL(string: "http://100.64.0.1:7777")!, token: "tok")
         let r = try api.request("POST", "/api/coding/terminals/\(BoathouseAPI.seg("cc/7f3a"))/input")
-        XCTAssertEqual(r.url?.absoluteString, "http://mac:7777/api/coding/terminals/cc7f3a/input")
+        XCTAssertEqual(r.url?.absoluteString, "http://100.64.0.1:7777/api/coding/terminals/cc7f3a/input")
         XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Bearer tok")
     }
 
