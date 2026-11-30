@@ -24,6 +24,8 @@ export type BoxAct =
   | { do: 'prefill'; text: string }
   /** Open the Bot's Sessions panel with the coding composer focused. */
   | { do: 'compose' }
+  /** The New tab becomes a login-shell terminal in the owner's home folder (claude-code plugin's `terminal` tab kind). */
+  | { do: 'terminal' }
   /** An app command (`>`): lib/useCommands.ts runs it. */
   | { do: 'cmd'; c: OCommand }
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
@@ -61,6 +63,8 @@ export interface BoxSource {
   computer?: BoxComputer
   /** False when coding is off or the open chat is not a Bot: no Sessions panel, so no "Start a coding task…" row. */
   coding?: boolean
+  /** The claude-code plugin is on: the New tab offers "New terminal". */
+  terminal?: boolean
   engine?: SearchEngineId
   /** The file picker row ("Open a file…") was chosen: list files instead of the actions. */
   fileMode?: boolean
@@ -83,6 +87,7 @@ const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code',
 /** The one place a session becomes a Stage item. TODO(browser-mode 1.6): a dedicated `code` tab kind replaces the viewer item (kind 'viewer', ref `code:<id>`) with the attached terminal. */
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
+const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
 const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s screen`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
 /** The Computer group: screens, then sessions (running first, then newest), narrowed by the typed text. */
@@ -189,7 +194,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    const computer = computerRows(src.computer, '', 6)
+    const computer = [...(src.terminal ? [termRow()] : []), ...computerRows(src.computer, '', 6)]
     const fav = starSplit(src.stars, now)
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
@@ -200,6 +205,7 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
     ]
   } else {
     const rows = boxModel(q, src).results
+    if (src.terminal && ['terminal', 'shell', 'console', 'command line'].some((w) => w.startsWith(q.toLowerCase()) || q.toLowerCase().startsWith(w))) { const i = rows.findIndex((r) => r.group === 'Computer'); rows.splice(i < 0 ? rows.length : i, 0, termRow()) }
     sections = []
     for (const r of rows) {
       const [title, layout] = SECTION_TITLE[r.group] ?? [r.group, 'list' as const]

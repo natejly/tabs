@@ -96,6 +96,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   }, [owner, selectedCrew, tasks, terms, boxState, botId])
   const codingOn = useDesktopPlugins().enabled.includes('coding') // the Start coding session button: coding is on, and the owner is a Bot (not a crew)
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
+  const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
   const page = useCurrentPage()
   const stars = useMemo((): BoxStars => ({
@@ -103,7 +104,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
     files: files.filter((f) => f.pinned),
     sessions: coding ? pinnedSessions : [],
   }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, botId, coding, settings.searchEngine, cmds.commands, page, stars])
+  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, page, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
