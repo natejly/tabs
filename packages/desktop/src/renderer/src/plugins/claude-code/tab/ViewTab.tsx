@@ -1,0 +1,24 @@
+import { useEffect, useState } from 'react'
+import { ApiError } from '../../../api'
+import { on } from '../../../lib/bus'
+import type { TabViewProps } from '../../../lib/tabKinds'
+import { useApp } from '../../../context'
+import { EmptyState, Spinner } from '../../../ui'
+import { usePoll } from '../../coding/hooks'
+import { codeApi } from '../api'
+import { secondaryViews } from './index'
+
+/** `codeview` item: ref is `<view>:<sessionId>`. Renders whatever view is registered under that id for the session. A deleted session says so and stops polling. */
+export function ViewTab({ tab, setDirty }: TabViewProps) {
+  const at = tab.ref.indexOf(':')
+  const view = tab.ref.slice(0, at), id = tab.ref.slice(at + 1)
+  const { devMode } = useApp()
+  const [gone, setGone] = useState(false)
+  const { data: s, reload } = usePoll(async () => { try { return await codeApi.session(id) } catch (e) { if (e instanceof ApiError && e.status === 404) { setGone(true); return null } throw e } }, gone ? null : 3000, id)
+  useEffect(() => on('code:update', (d) => { const x = d as { sessionId?: string } | undefined; if (!x?.sessionId || x.sessionId === id) void reload() }), [id, reload]) // the session changed (a turn ended, a rename or Bot change elsewhere): the view follows at once
+  const v = secondaryViews.find((x) => x.id === view)
+  if (gone) return <div className="stage-panel"><EmptyState title="This session no longer exists" /></div>
+  if (!v || (v.devOnly && !devMode)) return <div className="stage-panel"><EmptyState title="This view isn't available" /></div>
+  if (!s) return <div className="stage-panel"><Spinner label="Loading…" /></div>
+  return <div className="wb-item" data-testid={`code-view-${view}`}><v.Component session={s} setDirty={setDirty} /></div>
+}

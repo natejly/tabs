@@ -1,0 +1,109 @@
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
+import { accessSync, constants, statSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join, isAbsolute } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
+import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+
+type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
+type CtlFrame = Extract<RequestFrame, { type: 'spawn_ctl' }>
+
+const FLUSH_MS = 25
+const DRAIN_MS = 1000
+const KILL_GRACE_MS = 2000
+const live = new Set<number>() // pgids of running spawns
+process.on('exit', () => { for (const pid of live) try { process.kill(-pid, 'SIGKILL') } catch { /* gone */ } })
+
+const executable = (p: string): boolean => { try { accessSync(p, constants.X_OK); return statSync(p).isFile() } catch { return false } }
+
+/** Where a bare command name may live: the usual installer dirs first, then PATH, then the login shell (GUI-started daemons get a minimal PATH). */
+export async function resolveCommand(cmd: string, env: Record<string, string> = {}, home = homedir()): Promise<string | undefined> {
+  if (isAbsolute(cmd)) return executable(cmd) ? cmd : undefined
+  if (!/^[\w.+-]+$/.test(cmd)) return undefined // a name, never a path or shell text
+  const dirs = [join(home, '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', join(home, '.claude/local'), ...(env.PATH ?? process.env.PATH ?? '').split(':')]
+  const hit = dirs.filter(Boolean).map((d) => join(d, cmd)).find(executable)
+  if (hit) return hit
+  const sh = process.env.SHELL || '/bin/sh'
+  return new Promise((res) => {
+    execFile(sh, ['-ilc', `command -v ${cmd}`], { timeout: 3000, encoding: 'utf8' }, (_e, out) => {
+      const p = String(out ?? '').trim().split('\n').pop() ?? ''
+      res(isAbsolute(p) && executable(p) ? p : undefined)
+    })
+  })
+}
+
+export interface Spawned { ctl(f: CtlFrame): void; cancel(): void; done: Promise<void> }
+
+/** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
+export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void): Spawned {
+  const id = f.requestId
+  const env = { ...f.env }
+  if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
+  const child: ChildProcess = spawn(command, f.args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  if (child.pid) live.add(child.pid)
+  let unacked = 0
+  let paused = false
+  let exited = false
+  let killTimer: NodeJS.Timeout | undefined
+  const bufs = { stdout: '', stderr: '' }
+  const flush = () => {
+    for (const s of ['stdout', 'stderr'] as const) if (bufs[s]) { const chunk = bufs[s]; bufs[s] = ''; send({ type: 'client', requestId: id, stream: s, chunk }) }
+  }
+  const tick = setInterval(flush, FLUSH_MS)
+  const setPaused = (p: boolean) => {
+    if (p === paused) return
+    paused = p
+    for (const s of [child.stdout, child.stderr]) if (p) s?.pause(); else s?.resume()
+  }
+  for (const s of ['stdout', 'stderr'] as const) {
+    const dec = new StringDecoder('utf8')
+    child[s]!.on('data', (b: Buffer) => {
+      const t = dec.write(b)
+      bufs[s] += t
+      unacked += Buffer.byteLength(t)
+      if (unacked > SPAWN_WINDOW) setPaused(true)
+    })
+    child[s]!.on('end', () => { bufs[s] += dec.end() })
+  }
+  child.stdin!.on('error', () => { /* child closed its stdin */ })
+  const signal = (sig: NodeJS.Signals) => { try { if (child.pid) process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch { /* gone */ } } }
+  const kill = (sig: NodeJS.Signals = 'SIGTERM') => {
+    signal(sig)
+    if (sig !== 'SIGKILL' && !killTimer) killTimer = setTimeout(() => { if (!exited) signal('SIGKILL') }, KILL_GRACE_MS)
+  }
+  const done = new Promise<void>((res) => {
+    let finished = false
+    const fin = (exitCode: number | null, sg: string | null) => {
+      if (finished) return
+      finished = true
+      exited = true
+      clearInterval(tick); clearTimeout(killTimer); flush(); if (child.pid) live.delete(child.pid)
+      send({ type: 'control', requestId: id, event: 'exit', exitCode, signal: sg })
+      res()
+    }
+    child.on('error', (e) => { bufs.stderr += `spawn failed: ${e.message}\n`; fin(127, null) })
+    child.on('spawn', () => send({ type: 'control', requestId: id, event: 'started', pid: child.pid, command }))
+    child.on('close', (code, sg) => fin(code, sg))
+    // a backgrounded grandchild can hold the pipes open: finish shortly after the child itself exits
+    child.on('exit', (code, sg) => {
+      exited = true
+      setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); fin(code, sg) }, DRAIN_MS).unref()
+    })
+  })
+  return {
+    done,
+    cancel: () => kill('SIGKILL'),
+    ctl(c) {
+      if (c.op === 'ack') { unacked = Math.max(0, unacked - (c.bytes ?? 0)); if (unacked <= SPAWN_WINDOW / 2) setPaused(false) }
+      else if (c.op === 'stdin') {
+        const data = c.data ?? ''
+        const n = Buffer.byteLength(data)
+        if (child.stdin?.writable) child.stdin.write(data, () => send({ type: 'control', requestId: id, event: 'drain', bytes: n }))
+        else send({ type: 'control', requestId: id, event: 'drain', bytes: n })
+      }
+      else if (c.op === 'eof') child.stdin?.end()
+      else if (c.op === 'kill') kill(c.signal ?? 'SIGTERM')
+      // resize: no pty here (spawn with `pty` is refused), nothing to do
+    },
+  }
+}

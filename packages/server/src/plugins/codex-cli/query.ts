@@ -1,0 +1,408 @@
+import { randomUUID } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import type { Options, Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
+import { ConfigError } from '../../claude.js'
+import type { Ctx } from '../../ctx.js'
+import { errMsg } from '../../util.js'
+import { goalFromCodex, goalOf } from '../claude-code/goal.js'
+import { save } from '../claude-code/save.js'
+import { toCodexInput } from '../claude-code/attachmap.js'
+import { profileEnv } from '../claude-code/profiles.js'
+import { real } from '../claude-code/realpath.js'
+import { gitDirOf, isScratchDir } from '../claude-code/scratch.js'
+import { config, originOf, type Rec } from '../claude-code/store.js'
+import { Chan } from './chan.js'
+import { NOT_INSTALLED, resolveCodex, SIGN_IN_HINT, SIGNED_OUT, startServer, type Server } from './cli.js'
+import { matchListedModel, type Listed } from './models.js'
+import { mcpApprovalCall, asksEscalation, commandCall, mcpCall, outsideSandbox, patchCalls, toolUse, type GateCall, type RawTurn } from './perm.js'
+import { PROFILE, profileConfig } from './profile.js'
+import { TurnConfig } from './switch.js'
+import { spawnResult, spawnUse, SubAgents } from './subagents.js'
+import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
+import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+
+/** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
+/** Codex's MCP tool approval arrives as a question with this id prefix. */
+/** Boathouse's own browser server (the name browsermcp.ts gives it). */
+const BROWSER_SERVER = 'boathouse'
+const MCP_APPROVAL = 'mcp_tool_call_approval'
+/** What a free-text question's two card options say; picking one as it is means no answer. */
+const STOCK = ['No preference', 'Decide for me']
+export const APPROVAL_POLICY = 'untrusted'
+/** The profile is not confirmed (no `activePermissionProfile`): nothing starts. */
+/** Under the profile .git is read-only and the network is off: Boathouse (the Git tab) commits, pushes and opens the PR, not Codex. */
+/**
+ * Codex is the one engine with a developer note for an owner-started session, although owner sessions are otherwise plain (Claude Code gets no prompt changes, the owner asked for that).
+ * Its sandbox makes .git read-only, so without this a plain "commit this" fails with a confusing permission error; the note sends the owner to /commit and /pr, which Tabs runs itself.
+ */
+export const OWNER_GIT_NOTE = '.git is read-only in this sandbox, so you cannot commit, push or open a pull request. If the user asks for one of those, tell them to type /commit or /pr in the message box and Tabs will do it.'
+export const GIT_NOTE = 'Tabs handles git commits, pushes and pull requests for this session. Do not run git commit, git push, git checkout, git branch or any command that writes .git; leave your changes in the working tree and say what changed.'
+export const PROFILE_REFUSED = 'Tabs did not start Codex: Codex did not confirm the Tabs file-access profile, so a command it runs could reach any file. Update Codex (`brew upgrade codex`), or, if this session is open in another Codex window or app, close it there, then start again.'
+export const ATTENDED_ONLY = 'Codex with a ChatGPT sign-in only runs attended chats; sign in with an API key (`codex login --with-api-key` in Terminal) or pick another coding engine for background work.'
+
+const text = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && typeof x === 'object' && (x as { type?: string }).type === 'text' ? String((x as { text?: unknown }).text ?? '') : '')).join('') : '')
+const promptText = (m: SDKUserMessage): string => text(m.message.content)
+
+/** A turn failure in plain words; an auth failure also says how to sign in. */
+export function failure(e: { message?: string; codexErrorInfo?: unknown } | null | undefined): string {
+  const info = typeof e?.codexErrorInfo === 'string' ? e.codexErrorInfo : ''
+  const msg = e?.message || 'Codex failed'
+  if (info === 'unauthorized') return `${msg}. ${SIGN_IN_HINT}`
+  if (info === 'usageLimitExceeded') return `Codex usage limit reached: ${msg}`
+  return msg
+}
+
+/** Test seam: where the CLI is looked up and how the server starts. */
+export const deps = { resolve: resolveCodex, start: startServer }
+
+/**
+ * The Codex engine as an SDK-shaped query: one `codex app-server` per session, its notifications turned into the messages the runner already reads.
+ * Every approval Codex asks for goes to `options.canUseTool` (the gate); nothing is answered any other way. Codex runs with `approvalPolicy: untrusted`
+ * under the `boathouse` permission profile (see APPROVAL_POLICY, profile.ts): Skip permissions is the gate's to apply, never a Codex flag.
+ */
+export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: AsyncIterable<SDKUserMessage>; options: Options }): Query {
+  const out = new Chan<SDKMessage>()
+  const cwd = options.cwd ?? rec.cwd
+  const asks = new Set<AbortController>()
+  const items = new Map<string, Record<string, any>>()
+  const raw = new Map<string, RawTurn>() // turn id -> what the model's own tool calls showed (only a thread started by us streams them)
+  const byRequest = new Map<string, AbortController>() // request id -> its open gate ask
+  const approved = new Map<string, string>() // approval id -> the gate calls the owner allowed, so a request that is asked twice shows one card
+  let server: Server | undefined
+  let oursOn = false // our `boathouse` browser server is in this thread's config (else a server of that name is the owner's)
+  let tmp = ''
+  let rpc: Rpc | undefined
+  let tid = ''
+  let turnId = ''
+  /** Turns that have completed. A `turn/start` reply can arrive in the same chunk as that turn's own `turn/completed`, so a reply id is only taken while its turn is still open (else `turnId` would stay set for a turn that is over, and nothing would ever end the next wait). */
+  const finished = new Set<string>()
+  const open = (id: string | undefined): void => { if (id && !finished.has(id)) turnId = id }
+  let closed = false
+  let turnAt = Date.now()
+  let lastText = ''
+  let interrupting = false
+  const subs = new SubAgents(() => tid)
+  const meter = new TokenMeter(!!options.resume, () => tid) // a resumed thread's first total holds earlier spend: baseline only
+  const turnCfg = new TurnConfig(rec.effort)
+  const spawned = new Set<string>() // spawn calls already drawn as a row
+  let offered: Listed[] = [] // what `model/list` returned, for a mid-session switch
+  let billing: 'subscription' | 'api_key' = 'api_key'
+  let curModel = rec.model ?? 'codex'
+
+  const msg = (m: Record<string, unknown>): void => out.push({ uuid: randomUUID(), session_id: tid, ...m } as unknown as SDKMessage)
+  const assistant = (block: Record<string, unknown>, parent: string | null = null): void => msg({ type: 'assistant', parent_tool_use_id: parent, message: { id: randomUUID(), type: 'message', role: 'assistant', model: rec.model ?? 'codex', content: [block], stop_reason: null, usage: {} } })
+  const toolResult = (id: string, content: string, isError: boolean): void => msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }] } })
+  const result = (o: { subtype: string; error?: string; empty?: boolean }): void => {
+    msg({ type: 'result', subtype: o.subtype, is_error: false, ...(o.error ? { errors: [o.error] } : {}), result: lastText, num_turns: o.empty ? 0 : 1, total_cost_usd: 0, duration_ms: Date.now() - turnAt, modelUsage: {}, usage: {} }) // Codex reports tokens, not dollars
+    lastText = ''
+  }
+  /** Everything that holds a process or a decision: the server (SIGKILL: it and the commands it started), the gate asks in flight. */
+  const teardown = (): void => { for (const c of asks) c.abort(); server?.kill(); if (tmp) fs.rmSync(tmp, { recursive: true, force: true }) }
+  // fatal: a deliberate stop (gate integrity, sign-in, unreadable output); the runner must not restart it. Only `crash` (the process died) may be restarted.
+  const fail = (e: unknown, crash = false): void => { if (closed) return; closed = true; rpc?.failAll(new Error('closed')); out.fail(Object.assign(e instanceof Error ? e : new Error(errMsg(e)), crash ? {} : { fatal: true })); teardown() } // the runner does not close a query that threw: its server must not outlive it
+
+  /** Only OUR browser server may carry the exact name the early allow in prompts.ask matches; an owner's server of the same name (ours was dropped) is gated under another one, so it gets the normal card. */
+  const named = (g: GateCall): GateCall => (oursOn || !g.toolName.startsWith(`mcp__${BROWSER_SERVER}__`) ? g : { ...g, toolName: g.toolName.replace(`mcp__${BROWSER_SERVER}__`, `mcp__${BROWSER_SERVER}(owner)__`) })
+  /** One gate decision; a throw or an abort is a denial. */
+  async function gate(g: GateCall, id: string, reqId?: number | string): Promise<{ behavior: 'allow' } | { behavior: 'deny'; message: string }> {
+    const ctl = new AbortController()
+    asks.add(ctl)
+    if (reqId !== undefined) byRequest.set(String(reqId), ctl) // `serverRequest/resolved` closes the card of a question Codex no longer waits for
+    try { return (await options.canUseTool!(g.toolName, g.input, { signal: ctl.signal, toolUseID: id, suggestions: [] } as never)) as { behavior: 'allow' } | { behavior: 'deny'; message: string } } catch (e) { return { behavior: 'deny', message: `Tabs could not decide: ${errMsg(e)}` } } finally { asks.delete(ctl); if (reqId !== undefined) byRequest.delete(String(reqId)) }
+  }
+  /** All calls must be allowed; the first denial wins and nothing after it is asked. */
+  async function allowAll(calls: GateCall[], id: string, reqId?: number | string): Promise<boolean> {
+    const key = JSON.stringify(calls)
+    if (approved.get(id) === key) return true
+    for (const g of calls) if ((await gate(g, id, reqId)).behavior !== 'allow') return false
+    if (closed) return false
+    approved.set(id, key)
+    return true
+  }
+
+  /**
+   * Codex's `item/tool/requestUserInput`. Three kinds:
+   *  - An MCP tool approval (question id `mcp_tool_call_approval…`, options Allow / Allow for this session / Allow and don't ask me again) is the MCP gate
+   *    (`mcp__server__tool`, never auto-allowed). Only "Allow" is ever answered, and only on an allow; the session and always options are never sent, because they
+   *    make Codex remember the approval.
+   *  - A secret question is never drawn, and a question that does not block (`isBlocking: false`) is not held up: both get no answer.
+   *  - Anything else is asked as Claude's AskUserQuestion (a question card in chat and in the tab; only the owner answers). Answers go back keyed by question id.
+   *    A question with fewer than two options (free text) gets two stock ones, because the card needs 2-4; the card's "Other" box takes the real answer, and a
+   *    stock option picked as it is means no answer.
+   */
+  async function askUser(r: ServerRequest): Promise<unknown> {
+    const p = r.params
+    const qs = (Array.isArray(p.questions) ? p.questions : []).slice(0, 4) as { id?: string; header?: string; question?: string; isSecret?: boolean; options?: { label?: string }[] | null }[]
+    if (!qs.length) return { answers: {} }
+    const mcp = qs.find((q) => String(q.id ?? '').startsWith(MCP_APPROVAL))
+    if (mcp) {
+      const allow = (mcp.options ?? []).find((o) => o.label === 'Allow')
+      const ok = !!allow && (await allowAll([named(mcpApprovalCall(p, mcp, typeof p.itemId === 'string' ? items.get(p.itemId) : undefined))], `mcpq:${r.id}`, r.id))
+      return { answers: ok ? { [String(mcp.id)]: { answers: ['Allow'] } } : {} }
+    }
+    if (qs.some((q) => q.isSecret)) return { answers: {} }
+    if (p.isBlocking === false) { options.stderr?.('Codex asked a question that does not wait for an answer; it was not shown\n'); return { answers: {} } }
+    const seen = new Set<string>()
+    const questions = qs.map((q, i) => {
+      const options = (q.options ?? []).map((o) => ({ label: String(o.label ?? '').slice(0, 80) })).filter((o) => o.label).slice(0, 4)
+      while (options.length < 2) options.push({ label: options.length ? STOCK[1]! : STOCK[0]! })
+      let text = String(q.question ?? '').slice(0, 290) || `Question ${i + 1}`
+      for (let n = 2; seen.has(text); n++) text = `${String(q.question ?? '').slice(0, 280)} (${n})` // the SDK shape keys answers by text: two questions never share one
+      seen.add(text)
+      return { header: String(q.header ?? '').slice(0, 24), question: text, options }
+    })
+    const g = await gate({ toolName: 'AskUserQuestion', input: { questions } }, `ask:${r.id}`, r.id)
+    if (g.behavior !== 'allow') return { answers: {} }
+    const given = ((g as { updatedInput?: { answers?: Record<string, string> } }).updatedInput?.answers ?? {})
+    return { answers: Object.fromEntries(qs.map((q, i) => { const a = String(given[questions[i]!.question] ?? ''); return [String(q.id ?? i), { answers: a && !STOCK.includes(a) ? [a] : [] }] })) }
+  }
+
+  async function onRequest(r: ServerRequest): Promise<unknown> {
+    const p = r.params
+    const item = typeof p.itemId === 'string' ? items.get(p.itemId) : undefined
+    switch (r.method) {
+      // Never acceptForSession or an exec-policy amendment. A command that may leave the sandbox is a distinct floor card (perm.ts outsideSandbox): accept is the only approve there is, and it runs as asked.
+      case 'item/commandExecution/requestApproval': return { decision: (await allowAll([commandCall(cwd, p, item, outsideSandbox(p, raw.get(String(p.turnId)) ?? { seen: false, escalated: false }))], String(p.approvalId ?? p.itemId))) ? 'accept' : 'decline' }
+      case 'item/fileChange/requestApproval': return { decision: (await allowAll(patchCalls(cwd, p, item, tmp), String(p.itemId))) ? 'accept' : 'decline' }
+      case 'mcpServer/elicitation/request': return { action: (await allowAll([named(mcpCall(p))], `mcp:${String(p.serverName)}:${r.id}`)) ? 'accept' : 'decline', content: null, _meta: null }
+      case 'item/permissions/requestApproval': return { permissions: {}, scope: 'turn' } // extra network or filesystem access: not granted
+      case 'item/tool/requestUserInput': return askUser(r)
+      // The legacy (v1) approval requests fail closed.
+      case 'execCommandApproval': case 'applyPatchApproval': return { decision: 'denied' }
+      default: throw new RpcError(-32601, `Tabs does not handle ${r.method}`)
+    }
+  }
+
+  /** Rows for an item. `parent` = the spawn call whose sub-agent made it (null: the session's own). */
+  function itemStarted(it: Record<string, any>, parent: string | null): void {
+    items.set(it.id, it)
+    if (it.type === 'collabAgentToolCall') return spawnedRow(it, parent)
+    if (it.type === 'subAgentActivity') { if (it.kind === 'started') replay(subs.link(String(it.agentThreadId))); return }
+    for (const t of toolUse(cwd, it)) assistant({ type: 'tool_use', ...t }, parent)
+  }
+  function spawnedRow(it: Record<string, any>, parent: string | null): void {
+    if (it.tool !== 'spawnAgent') return // wait / sendInput / closeAgent: no row of their own
+    if (!spawned.has(it.id)) { spawned.add(it.id); assistant({ type: 'tool_use', ...spawnUse(it) }, parent) }
+    replay(subs.spawn(it))
+  }
+  function itemDone(it: Record<string, any>, parent: string | null): void {
+    items.set(it.id, it)
+    if (it.type === 'collabAgentToolCall') {
+      if (it.tool !== 'spawnAgent') return
+      spawnedRow(it, parent)
+      const r = spawnResult(it)
+      if (it.status !== 'inProgress') toolResult(it.id, r.text, r.isError)
+    }
+    else if (it.type === 'agentMessage' && typeof it.text === 'string' && it.text.trim()) {
+      if (parent) assistant({ type: 'thinking', thinking: it.text }, parent) // a sub-agent's words: its group's detail, never the session's answer
+      else { lastText = it.text; assistant({ type: 'text', text: it.text }) }
+    }
+    else if (it.type === 'plan' && !parent && typeof it.text === 'string' && it.text.trim()) { // a proposed plan: the turn ends after it, so the tab's plan card answers with a message
+      const id = `plan-${it.id ?? randomUUID()}`
+      assistant({ type: 'tool_use', id, name: 'ExitPlanMode', input: { plan: it.text } })
+      toolResult(id, 'Plan proposed. Waiting for the owner.', false)
+    }
+    else if (it.type === 'commandExecution') toolResult(it.id, String(it.aggregatedOutput ?? ''), it.status !== 'completed' || (typeof it.exitCode === 'number' && it.exitCode !== 0))
+    else if (it.type === 'fileChange') toolUse(cwd, it).forEach((t) => toolResult(t.id, it.status === 'completed' ? 'Applied' : `Not applied (${it.status})`, it.status !== 'completed'))
+    else if (it.type === 'mcpToolCall' || it.type === 'webSearch') toolResult(it.id, JSON.stringify(it.result ?? it.error ?? ''), !!it.error)
+  }
+  /** Notifications held for a thread that just got linked to its spawn call. */
+  function replay(linked: { notes: Notification[] }[]): void { for (const l of linked) for (const n of l.notes) onNote(n) }
+  /** Cumulative totals -> this thread's delta, added to the session's tokens. The turn's sum goes to the usage ledger when it ends. */
+  function tokens(thread: string, total: Record<string, number> | undefined): void {
+    if (!total) return
+    const dt = meter.add(thread, total)
+    const t = rec.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    rec.tokens = { input: t.input + dt.input, output: t.output + dt.output, cacheRead: t.cacheRead + dt.cacheRead, cacheWrite: t.cacheWrite + dt.cacheWrite }
+  }
+  /** A Codex turn's spend, once, when it ends: a ChatGPT sign-in is the owner's own plan (recorded at no cost), an API key is metered. */
+  function ledger(): void {
+    const spent = meter.take()
+    if (!any(spent)) return
+    try { ctx.usage.record({ agentId: rec.agentId, source: 'codex', model: curModel, tokens: { ...spent, serverTools: 0 }, billing, sessionId: rec.id }) } catch { /* the ledger never fails a turn */ }
+  }
+  /** `turn/start` with whatever model or effort switch is waiting; it stays on the thread for the turns after. */
+  const turnParams = (input: unknown): Record<string, unknown> => {
+    const c = turnCfg.take()
+    if (c.model) curModel = c.model
+    return { threadId: tid, input, ...c }
+  }
+  /** Mid-session switch (modelswitch.ts): applied on the next turn. A model Codex does not list is refused. */
+  function setTurnConfig(c: { model?: string; effort?: string }): void {
+    let model = c.model
+    if (model && offered.length) {
+      const hit = matchListedModel(offered, model)
+      if (!hit.model) throw new Error(`Codex does not offer ${model}`)
+      model = hit.model
+    }
+    turnCfg.set({ ...(model ? { model } : {}), ...(c.effort ? { effort: c.effort } : {}) })
+  }
+
+  function onNote({ method, params: d }: Notification): void {
+    if (method === 'rawResponseItem/completed' && typeof d.turnId === 'string') { // before the thread filter: a sub-agent's turn is judged by its own calls too
+      const r = raw.get(d.turnId) ?? { seen: false, escalated: false }
+      r.seen = true
+      if (asksEscalation(d.item)) r.escalated = true // for the rest of the turn: a call and its approval cannot be paired, so over-warning beats under-warning
+      raw.set(d.turnId, r)
+      return
+    }
+    if (method === 'thread/started') return void replay(subs.started(d.thread))
+    if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d.rateLimits)
+    if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total) // any thread: a sub-agent's tokens are spend too
+    if (d.threadId && d.threadId !== tid) { // a sub-agent's thread: its rows go under the spawn call that made it
+      const parent = subs.parent(d.threadId)
+      if (parent === undefined) subs.hold(d.threadId, { method, params: d })
+      else if (method === 'item/started') itemStarted(d.item, parent)
+      else if (method === 'item/completed') itemDone(d.item, parent)
+      return
+    }
+    switch (method) {
+      case 'thread/goal/updated': { // Codex's own report: the pin follows it, and a finished goal unpins
+        const g = d.goal as { objective?: string; status?: string } | undefined
+        const next = goalFromCodex(rec.goal, g)
+        if (next) rec.goal = next; else if (g?.status === 'complete') delete rec.goal
+        save(ctx, rec, true)
+        break
+      }
+      case 'thread/goal/cleared': delete rec.goal; save(ctx, rec, true); break
+      case 'turn/started': turnAt = Date.now(); open(d.turn?.id); interrupting = false; break
+      case 'item/started': itemStarted(d.item, null); break
+      case 'serverRequest/resolved': byRequest.get(String(d.requestId))?.abort(); break // Codex stopped waiting (answered elsewhere, timed out, interrupted): the open card closes
+      case 'turn/plan/updated': { // the checklist: the same TodoWrite row the other engines draw
+        const plan = (Array.isArray(d.plan) ? d.plan : []) as { step?: string; status?: string }[]
+        if (!plan.length) break
+        const id = `plan-${randomUUID()}`
+        assistant({ type: 'tool_use', id, name: 'TodoWrite', input: { todos: plan.map((e) => ({ content: String(e.step ?? ''), activeForm: String(e.step ?? ''), status: e.status === 'inProgress' ? 'in_progress' : e.status === 'completed' ? 'completed' : 'pending' })) } })
+        toolResult(id, 'Plan updated', false)
+        break
+      }
+      case 'item/commandExecution/outputDelta': if (typeof d.delta === 'string') options.stderr?.(d.delta); break // streams into the session's terminal
+      case 'item/completed': itemDone(d.item, null); break
+      case 'error': if (d.willRetry) options.stderr?.(`Codex: ${d.error?.message ?? 'error'}; retrying\n`); break
+      case 'turn/completed': {
+        const t = d.turn ?? {}
+        if (d.turn?.id) finished.add(d.turn.id)
+        turnId = ''
+        ledger()
+        // Codex never completes a command the profile blocked: its row would run forever.
+        for (const it of items.values()) if (it.type === 'commandExecution' && it.status === 'inProgress') { it.status = 'blocked'; toolResult(it.id, 'Blocked by the sandbox', true) }
+        if (t.status === 'failed') { // a usage limit also says when it lifts (an ISO time the runner's usage-limit wait reads, retry.ts resetAt)
+          const at = t.error?.codexErrorInfo === 'usageLimitExceeded' ? resetAtOf(rec.id) : undefined
+          result({ subtype: 'error_during_execution', error: failure(t.error) + (at ? ` Resets at ${new Date(at).toISOString()}` : '') })
+        }
+        else if (t.status === 'interrupted') result({ subtype: 'error_during_execution', empty: true }) // the owner's own interrupt: the runner reads it as one
+        else result({ subtype: 'success' })
+        break
+      }
+    }
+  }
+
+  async function boot(): Promise<void> {
+    const bin = deps.resolve()
+    if (!bin) throw new Error(NOT_INSTALLED)
+    const useGlobal = config(ctx).codexGlobalSetup === true
+    tmp = path.join(ctx.cfg.dataRoot, 'codex-tmp', rec.id) // private to this session, deleted with it
+    fs.rmSync(tmp, { recursive: true, force: true })
+    fs.mkdirSync(tmp, { recursive: true, mode: 0o700 })
+    server = deps.start(bin, cwd, options.env ?? process.env, { onStderr: options.stderr, isolate: !useGlobal, tmpdir: tmp, home: profileEnv(ctx, rec)?.CODEX_HOME })
+    rec.pid = server.pid
+    if (closed) return void server.kill() // Stop came while it was starting: teardown ran before there was a server to kill
+    void server.exited.then((code) => { rpc?.failAll(new Error('Codex exited')); fail(new Error(`Codex exited unexpectedly (status ${code})`), true) })
+    rpc = new Rpc(server)
+    rpc.onNotification = onNote
+    rpc.onRequest = onRequest
+    await handshake(rpc, '1', true)
+    const acct = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {})).account
+    if (!acct) throw new Error(SIGNED_OUT)
+    // A ChatGPT plan is the owner's own subscription: attended chats only. An API key is metered and runs anywhere.
+    if (acct.type === 'chatgpt' && rec.source !== 'user') throw new ConfigError(ATTENDED_ONLY)
+    const listed = ((await rpc.request<{ data?: Listed[] }>('model/list', {}).catch(() => ({ data: [] }))).data ?? [])
+    offered = listed
+    billing = acct.type === 'chatgpt' ? 'subscription' : 'api_key'
+    const pick = matchListedModel(listed, options.model ?? ctx.agents.get(rec.agentId)?.model)
+    if (pick.model) curModel = pick.model
+    if (pick.wanted && !pick.fromBot) options.stderr?.(`Codex does not offer ${pick.wanted}; using its own default\n`)
+    // Not "Use my global Codex setup": every MCP server the owner configured is switched off by name (the plugin-provided ones are already gone, see ISOLATE).
+    // A name Codex cannot take an `enabled` override for (it is not defined in the config) is dropped and the call retried: failing to start would be worse than that one name staying.
+    let off: string[] = []
+    if (!useGlobal) {
+      for (let cursor: string | undefined, n = 0; n < 20; n++) {
+        const page = await rpc.request<{ data?: { name: string }[]; nextCursor?: string | null }>('mcpServerStatus/list', cursor ? { cursor } : {}).catch((e) => { throw new Error(`Tabs could not check which Codex tools are on, so it did not start Codex (${errMsg(e)}). Turn on "Use my global Codex setup" in Settings only if you accept them.`) })
+        off.push(...(page.data ?? []).map((s) => s.name))
+        if (!page.nextCursor) break
+        cursor = page.nextCursor
+      }
+    }
+    type Started = { thread: { id: string }; activePermissionProfile?: { id?: string } | null }
+    let browser = true // dropped for the session when the owner's own Codex config has a stdio server named `boathouse` (Codex cannot unset its command, so ours would be refused)
+    const start = async (): Promise<Started> => {
+      // Boathouse's own browser (browsermcp.ts): the only MCP server on (it replaces an owner's HTTP server of the same name). Read per start: a resumed or forked thread gets the current host, never a stale one.
+      const bs = options.mcpServers?.[BROWSER_SERVER] as { url?: string; headers?: Record<string, string> } | undefined // what the runner built for this spawn (browsermcp.ts sdkServers): the header names the env var that holds the bearer
+      const bh = browser && bs?.url ? { url: bs.url, http_headers: Object.fromEntries(Object.entries(bs.headers ?? {}).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => options.env?.[n] ?? '')])) } : undefined
+      oursOn = !!bh
+      const servers = { ...Object.fromEntries(off.filter((n) => !bh || n !== BROWSER_SERVER).map((n) => [n, { enabled: false }])), ...(bh ? { [BROWSER_SERVER]: { ...bh, enabled: true } } : {}) }
+      const tc = { ...profileConfig(ctx.cfg.dataRoot, undefined, isScratchDir(ctx, cwd) ? [gitDirOf(ctx, path.basename(real(cwd)))] : []), ...(Object.keys(servers).length ? { mcp_servers: servers } : {}) }
+      const base = { cwd, approvalPolicy: APPROVAL_POLICY, permissions: PROFILE, developerInstructions: originOf(rec) === 'user' ? OWNER_GIT_NOTE : GIT_NOTE, config: tc, ...(pick.model ? { model: pick.model } : {}) }
+      // `experimentalRawEvents` (thread/start only) streams the model's own tool calls, the one place a `require_escalated` shows before its approval. A resumed thread cannot ask for it.
+      // An adopted session (forkOnResume) forks: its own history stays as it is.
+      return options.resume
+        ? await rpc!.request<Started>(rec.forkOnResume ? 'thread/fork' : 'thread/resume', { threadId: options.resume, ...base }).catch((e) => { throw e instanceof RpcError && !/mcp_servers/.test(e.message) ? new Error('That Codex session no longer exists in Codex. Start a new session.') : e })
+        : await rpc!.request<Started>('thread/start', { ...base, serviceName: 'boathouse', experimentalRawEvents: true })
+    }
+    let t: Started | undefined
+    for (let n = 0; !t; n++) {
+      try { t = await start() } catch (e) {
+        const bad = /mcp_servers\.([\w.-]+)/.exec(errMsg(e))?.[1]
+        if (bad === BROWSER_SERVER && browser && n < 5) { browser = false; continue }
+        if (n >= 5 || !bad || !off.includes(bad)) throw e
+        off = off.filter((x) => x !== bad)
+      }
+    }
+    if (t.activePermissionProfile?.id !== PROFILE) throw new Error(PROFILE_REFUSED) // never fall back to a legacy sandbox mode
+    tid = t.thread.id
+    msg({ type: 'system', subtype: 'init', model: pick.model ?? 'codex', cwd, tools: [], mcp_servers: [], apiKeySource: acct.type === 'apiKey' ? 'user' : 'none', permissionMode: 'default' })
+    for await (const m of prompt) {
+      if (closed) return
+      const g = goalOf(m) // marked by the owner's goal route, never read from the words
+      if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
+      const body = toCodexInput(m.message.content)
+      // A steer ('now') cuts the running turn, as the Claude CLI does, and its words start the next one: the runner labels the cut turn and waits for that answer. Codex's own `turn/steer` only folds the words
+      // into the turn and lets it run on, so the runner would wait out its grace for an abort that never comes. If the interrupt is not confirmed in 5 s, fall back to folding in.
+      if (turnId && m.priority === 'now') {
+        const cut = turnId
+        await interrupt()
+        for (let n = 0; turnId === cut && n < 50; n++) await new Promise((r) => setTimeout(r, 100))
+      }
+      // A message while a turn runs steers it; otherwise it starts the next turn.
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body)))
+      else open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id)
+    }
+  }
+
+  /** Codex's own thread goal (app-server `thread/goal/*`, codex 0.164). Setting it also starts the work when Codex has not; the runner is waiting for a turn to end, so a clear (which runs none) ends one itself. */
+  async function goal(text: string | null): Promise<void> {
+    if (!rpc || !tid) return
+    if (text === null) { await rpc.request('thread/goal/clear', { threadId: tid, origin: 'user' }).catch(() => undefined); return result({ subtype: 'success', empty: true }) }
+    try { await rpc.request('thread/goal/set', { threadId: tid, objective: text, status: 'active', origin: 'user' }) } catch (e) { result({ subtype: 'success', empty: true }); throw e }
+    if (turnId) return
+    try { open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(toCodexInput(`Work toward this goal: ${text}`)))).turn.id) } catch { if (!turnId) result({ subtype: 'success', empty: true }) }
+  }
+
+  async function interrupt(): Promise<void> {
+    if (!rpc || !tid || !turnId || interrupting) return
+    interrupting = true
+    for (const c of asks) c.abort()
+    await rpc.request('turn/interrupt', { threadId: tid, turnId }, 10_000).catch(() => undefined)
+  }
+  function close(): void {
+    if (closed) return
+    closed = true
+    teardown()
+    out.close()
+  }
+
+  options.abortController?.signal.addEventListener('abort', close)
+  void boot().catch((e) => fail(e))
+  return { next: () => out.next(), return: async () => (close(), { value: undefined, done: true as const }), throw: async (e: unknown) => (close(), Promise.reject(e)), [Symbol.asyncIterator]() { return this }, interrupt, close, setTurnConfig } as unknown as Query
+}

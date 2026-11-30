@@ -1,0 +1,135 @@
+import { DEFAULT_QUICK_SHORTCUT, PERMISSION_ORDER, type Backend, type PairGrant, type LocalSettings, type PermissionLevel, type OverlaySettings, type OverlayShortcutKey, type SitePermissions } from '@boathouse/protocol'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { dataFile } from './paths'
+import { hostname } from 'node:os'
+import { LOCAL_URL, type RemoteServer } from './remote'
+import { activeRemote, LOCAL_ID, readBackends, removeBackend as dropBackend, renameBackend as nameBackend, upsertRemote } from './backends'
+import { overlayWithDefaults, validateOverlayPatch } from './overlayLogic'
+import { validateAccelerator } from './shortcuts'
+import { cleanSitePerms } from './sitePerms'
+
+export const isPermission = (p: unknown): p is PermissionLevel => typeof p === 'string' && p in PERMISSION_ORDER
+
+const read = (): Partial<LocalSettings> => readJsonObject<LocalSettings>(dataFile('settings.json'))
+
+/** settings.json can hold the remote token: always 0600. */
+const write = (obj: object): void => {
+  const { notch: _gone, ...keep } = obj as Record<string, unknown> // the removed menu bar pill's prefs: nothing reads them, so the next write drops them
+  writeFileAtomic(dataFile('settings.json'), JSON.stringify(keep, null, 2))
+}
+
+export const getLocalToolPermission = (): PermissionLevel => {
+  const p = read().localToolPermission
+  return isPermission(p) ? p : 'ask'
+}
+
+/** `advancedMode` is the pre-rename key: read as a fallback, dropped on the next write. */
+export const getDevMode = (): boolean => { const s = read(); return (s.devMode ?? s.advancedMode) === true }
+
+export function setDevMode(devMode: boolean): void {
+  const { advancedMode: _legacy, ...rest } = read()
+  write({ ...rest, devMode })
+}
+
+export const getHalted = (): boolean => read().halted === true
+
+/** Written first by Stop all so the daemon halts even when the server is unreachable. */
+export function setHalted(halted: boolean): void {
+  write({ ...read(), halted })
+}
+
+/** Keeps other keys (ceiling, localRoot) intact. */
+export function setLocalToolPermission(p: PermissionLevel): void {
+  write({ ...read(), localToolPermission: p })
+}
+
+const localInfo = () => ({ url: LOCAL_URL, name: `${hostname().replace(/\.local$/, '')} (local)` })
+
+/** The backends list and the active id. An old single `remoteServer` is migrated into it on first read (and written back). */
+export function getBackendState(): { backends: Backend[]; activeId: string } {
+  const raw = read()
+  const r = readBackends(raw, localInfo())
+  if (r.migrated) saveBackends(raw, r.backends, r.activeId)
+  return { backends: r.backends, activeId: r.activeId }
+}
+
+/** One atomic write. `remoteServer` stays mirrored to the active remote so an older build still follows the same server. */
+function saveBackends(raw: Partial<LocalSettings>, backends: Backend[], activeId: string): void {
+  write({ ...raw, backends, activeBackendId: activeId, remoteServer: activeRemote(backends, activeId) })
+}
+const mutate = (f: (s: { backends: Backend[]; activeId: string }) => { backends: Backend[]; activeId: string } | null): boolean => {
+  const next = f(getBackendState())
+  if (next) saveBackends(read(), next.backends, next.activeId)
+  return !!next
+}
+
+/** The remote the active backend points at, or null when the local server is active. */
+export function getRemoteServer(): RemoteServer | null {
+  const { backends, activeId } = getBackendState()
+  return activeRemote(backends, activeId)
+}
+
+/** Pairing: adds the backend (or updates the token of the same URL). Does not switch to it. */
+export function addBackend(p: { url: string; token: string; name: string; grant?: PairGrant; secrets?: boolean }): string {
+  let id = ''
+  mutate((s) => { const r = upsertRemote(s.backends, p); id = r.id; return { backends: r.backends, activeId: s.activeId } })
+  return id
+}
+export const setActiveBackend = (id: string): boolean => mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, activeId: id, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null))
+export const renameBackend = (id: string, name: string): boolean => mutate((s) => { const b = nameBackend(s.backends, id, name); return b && { ...s, backends: b } })
+/** Removing the active backend makes local active. */
+export const removeBackend = (id: string): boolean => mutate((s) => dropBackend(s.backends, s.activeId, id))
+/** This run connected to `id`: remember when. */
+export const touchBackend = (id: string): void => { mutate((s) => (s.backends.some((b) => b.id === id) ? { ...s, backends: s.backends.map((b) => (b.id === id ? { ...b, lastUsedAt: Date.now() } : b)) } : null)) }
+export { LOCAL_ID }
+
+/** The quick-entry shortcut. `voice.shortcut` is where an install from before voice was archived stored it, so it is read as a fallback. */
+export function getQuickShortcut(): string {
+  const s = read()
+  const pick = (v: unknown) => (typeof v === 'string' && validateAccelerator(v).ok ? v : undefined)
+  return pick(s.quickShortcut) ?? pick(s.voice?.shortcut) ?? DEFAULT_QUICK_SHORTCUT
+}
+
+/** Validates, applies the shortcut (registered globally) and only then persists, so a rejected shortcut changes nothing. */
+export function setQuickShortcut(accel: unknown, apply: (accel: string) => { ok: boolean; error?: string } = () => ({ ok: true })): { ok: true; shortcut: string } | { ok: false; error: string } {
+  if (typeof accel !== 'string') return { ok: false, error: 'Invalid shortcut' }
+  const v = validateAccelerator(accel)
+  if (!v.ok) return { ok: false, error: v.error }
+  const next = accel.trim()
+  if (next !== getQuickShortcut()) {
+    const r = apply(next)
+    if (!r.ok) return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+  }
+  write({ ...read(), quickShortcut: next })
+  return { ok: true, shortcut: next }
+}
+
+export const getOverlay = (): OverlaySettings => overlayWithDefaults(read().overlay)
+
+/** Apply each changed shortcut, persist only if all registered (earlier ones are rolled back on a later failure). */
+export function setOverlay(patch: unknown, apply: (key: OverlayShortcutKey, accel: string) => { ok: boolean; error?: string }): { ok: true; settings: OverlaySettings } | { ok: false; error: string } {
+  const v = validateOverlayPatch(patch)
+  if ('error' in v) return { ok: false, error: v.error }
+  const cur = getOverlay()
+  const done: OverlayShortcutKey[] = []
+  for (const [k, accel] of Object.entries(v.patch) as [OverlayShortcutKey | 'hideFromShare', string | boolean][]) {
+    if (k === 'hideFromShare' || typeof accel !== 'string' || accel === cur[k]) continue
+    const r = apply(k, accel)
+    if (!r.ok) {
+      done.forEach((d) => apply(d, cur[d]))
+      return { ok: false, error: r.error === 'in use' ? 'That shortcut is in use' : (r.error ?? 'Shortcut unavailable') }
+    }
+    done.push(k)
+  }
+  const settings = { ...cur, ...v.patch }
+  write({ ...read(), overlay: settings })
+  return { ok: true, settings }
+}
+
+/** What the owner allowed or blocked per site in the Browser tab. Always validated: only secure origins, known permissions, allow/block. */
+export const getSitePermissions = (): SitePermissions => cleanSitePerms(read().sitePermissions)
+export function setSitePermissions(next: SitePermissions): SitePermissions {
+  const clean = cleanSitePerms(next)
+  write({ ...read(), sitePermissions: clean })
+  return clean
+}
