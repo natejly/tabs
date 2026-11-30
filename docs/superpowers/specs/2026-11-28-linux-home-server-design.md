@@ -138,3 +138,11 @@ Steps 1 to 3 change nothing for today's Mac-only setup and can land before anyth
 - Whether the Linux server runs under tmux or a user service that is not enabled at boot.
 - The health-check wait and banner wording.
 - Which store backs the backup passphrase on Linux.
+
+## Mesh: every computer on every server
+
+One daemon process serves N servers (`packages/daemon/src/mesh.ts`): per server its own transport, executor, backoff, and the command level that server's owner chose (still capped by the local ceiling). The same machine id everywhere; a computer is "home" only on the server whose owner minted its credential over loopback.
+
+- Desktop-supervised daemon: main mints one credential per backend (`main/mesh.ts`: owner token for local, the stored device token for remotes, via `/api/uc/credential`) and sends `{url, credential}[]` over IPC. Add/remove sends the list again (`boathouse-daemon-servers`); a 401 asks main for a new credential (`boathouse-daemon-need-credential`). Device tokens never reach the daemon.
+- Headless daemon: its own server via `server.json`, plus `<data root>/daemon-servers.json` (`[{url, deviceToken, label}]`, 0600), re-read when the file changes or on SIGHUP. Each is minted with its device token and re-minted on 401.
+- Enroll: `pnpm daemon-join <url> <code>` (or a `boathouse://join` link) redeems a pairing code as this machine and writes the file. The code's grant decides owner vs device. Mac side: Settings > Serving > "Let other computers use this server" sets the local server's Tailscale bind and "Add a computer" mints the code and the command.

@@ -204,12 +204,3 @@ async function decideWorkspace(): Promise<void> {
 let askUnreachable: (homeUrl: string, when: 'launch') => Promise<'work-locally' | 'keep-trying'> = async () => 'keep-trying'
 export function setUnreachablePrompt(fn: typeof askUnreachable): void { askUnreachable = fn }
 
-export async function mintCredential(machineId: string, label: string): Promise<string> {
-  const res = await fetch(`${serverUrl()}/api/uc/credential`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ machineId, label }),
-  })
-  if (!res.ok) throw new Error(`credential request failed: ${res.status}`)
-  return ((await res.json()) as { credential: string }).credential
-}
