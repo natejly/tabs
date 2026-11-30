@@ -1,7 +1,7 @@
 import { hostname } from 'node:os'
 import { BrowserWindow, dialog } from 'electron'
 import type { JoinResult, PairGrant } from '@boathouse/protocol'
-import { machineId } from './daemon'
+import { machineId, syncDaemonServers } from './daemon'
 import { addBackend, getBackendState } from './local-settings'
 import { mintJoinBundle, parseJoin } from './join'
 import { readLocalToken } from './server'
@@ -37,6 +37,7 @@ export async function pairWithHome(s: { url: string; code: string }): Promise<{ 
     const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
     const name = nameForUrl(n.url, health)
     const backendId = addBackend({ url: n.url, token: j.deviceToken, name, grant, secrets: j.secrets === true })
+    void syncDaemonServers().catch(() => {}) // the daemon serves this server too, no relaunch
     const win = BrowserWindow.getFocusedWindow()
     const ask = { type: 'question' as const, message: `Paired with ${name}`, detail: 'Switch to it now? Tabs restarts to connect to it. You can switch any time from the backend menu.', buttons: ['Switch now', 'Not now'], defaultId: 1, cancelId: 1 }
     const now = (await (win ? dialog.showMessageBox(win, ask) : dialog.showMessageBox(ask))).response === 0
@@ -66,6 +67,7 @@ export async function joinNodes(link: string): Promise<{ ok: boolean; error?: st
       if (!res.ok || !j?.deviceToken) { results.push({ ...r, ok: false, error: j?.error ?? `Pairing failed (${res.status})` }); continue }
       const health = await fetch(`${n.url}/health`, { signal: AbortSignal.timeout(3000) }).then((h) => h.json()).catch(() => null)
       addBackend({ url: n.url, token: j.deviceToken, name: instanceNameOf(health) ?? n.name, grant: j.grant === 'owner' ? 'owner' : 'device', secrets: j.secrets === true })
+      void syncDaemonServers().catch(() => {})
       results.push({ ...r, ok: true })
     } catch (e) { results.push({ ...r, ok: false, error: e instanceof Error && e.name !== 'TimeoutError' ? e.message : "Can't reach that address" }) }
   }
