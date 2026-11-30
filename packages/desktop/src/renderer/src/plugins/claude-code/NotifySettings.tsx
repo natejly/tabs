@@ -32,7 +32,7 @@ export function NotifySettings() {
       <SettingRow setting="coding.notify" label="Notify me about coding sessions" desc={`A system notification on this Mac and a push to your phone. Never on this Mac while you are looking at that session's tab (your phone still gets its push). Pending approvals always notify you, as set in ${SETTINGS_PATHS.phoneAlerts}.`}>
         <Select label="Notify me about coding sessions" value={mode} options={OPTIONS} onChange={(v) => void set(v as CodeNotifyMode)} />
       </SettingRow>
-      <SettingRow setting="coding.report-to" label="When a coding session you started finishes" desc="A one-line note in the chat of the Bot that hosts it. It never starts a Bot turn.">
+      <SettingRow setting="coding.report-to" label="When a coding session you started finishes" desc="The Bot that hosts it says in a sentence or two what the session found and what is left. This is one Bot turn.">
         <Select label="When a coding session you started finishes" value={report} options={[{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }]} onChange={(v) => void setRep(v)} />
       </SettingRow>
       {err && <Banner kind="error">{err}</Banner>}

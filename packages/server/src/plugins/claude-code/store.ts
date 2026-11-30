@@ -50,7 +50,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
   { key: 'defaultAgentId', kind: 'text', label: 'Default Bot', desc: 'Empty means none.', default: '' },
   { key: 'notify', kind: 'select', label: 'Notifications', desc: 'Tell me when a coding session needs me, finishes, fails or its pull request is merged.', options: CODE_NOTIFY_MODES.map((value) => ({ value, label: CODE_NOTIFY_LABELS[value] })), default: DEFAULT_CODE_NOTIFY },
-  { key: 'codingReportTo', kind: 'select', label: 'When a coding session you started finishes', desc: "Tell the Bot in its chat with a one-line note (no Bot turn, no spend), or stay quiet.", options: [{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }], default: 'bot' },
+  { key: 'codingReportTo', kind: 'select', label: 'When a coding session you started finishes', desc: "The Bot tells you in a sentence or two what the session found and what is left (one Bot turn), or stays quiet.", options: [{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }], default: 'bot' },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 

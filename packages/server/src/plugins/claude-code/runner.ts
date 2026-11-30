@@ -576,19 +576,7 @@ export function noticeText(ctx: Ctx, s: Rec, what: string): string {
   return redactSecrets(`${head}\n${parts.join('\n\n')}${msg ? `\n\n--- the worker's final message (its claim, not checked) ---\n\n${quote(msg)}` : ''}`)
 }
 
-/** Turn of the last owner-session report per session: the turn end and the idle close both report the same finish. */
-const reported = new Map<string, number>()
-/** One line for an owner-started finish whose "Ready for review" card already carries the facts: no retelling of the worker's message. Without a card the full notice stands. */
-function compactNotice(ctx: Ctx, s: Rec, what: string): string {
-  const r = s.result
-  if (s.phase !== 'ready' || !r) return noticeText(ctx, s, what)
-  const branch = s.branch ?? r.branch
-  const flat = (x: string): string => x.replace(/\s+/g, ' ').trim().slice(0, 200)
-  const facts = r.plain ? plainSummary(r.plain) : [...(r.filesChanged !== undefined ? [`${r.filesChanged} file${r.filesChanged === 1 ? '' : 's'} changed`] : []), ...(r.pr ? [`PR #${r.pr.number}`] : [])].join(', ')
-  return redactSecrets(`${engineLabel(s)} finished "${flat(s.title)}" (${repoLabel(ctx, s)}${branch && !s.scratch ? ` \u00b7 ${branch}` : ''}${s.remote ? ` on ${machineLabel(ctx, s.machineId)}` : ''})${facts ? ` \u2014 ${facts}` : ''}. Session ${s.id}.`)
-}
-
-/** One notice in the owning Bot's chat plus a phone push; no Bot turn on any backend (it never calls a model). The Bot only gets a one-line heads-up for its next turn. Never throws. */
+/** How a session's end reaches the owner: a clean end wakes the Bot to say it in words (no raw line); a failure or restart cut posts its notice. Never throws. */
 export function deliver(ctx: Ctx, s: Rec, what: string): void {
   if (waitingOn(what)) return
   try {
@@ -597,13 +585,12 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
     const note = `${engineLabel(s)} session ${s.id} ${kind}. The owner already has the full report and result card in this chat; do not retell it unless asked.`
     pushEnded(ctx, s, what)
     const bots = new Set([s.agentId, ...(s.bots ?? [])]) // the home chat and every Bot the owner handed it to
-    if (originOf(s) === 'user' && kind === 'ended') { // the owner started it: the host Bot's chat (and any "With" Bot's) gets one compact line, never a model turn; only a Bot the owner handed it to is woken
-      if (ctx.settings.pluginSetting('claude-code', 'codingReportTo') !== 'none' && reported.get(s.id) !== s.turns) { reported.set(s.id, s.turns); const line = compactNotice(ctx, s, what); if (line) for (const b of bots) postInstead(ctx, b, line) }
-      wakeBots(ctx, s, 'finished'); return
+    if (originOf(s) === 'user' && kind === 'ended') { // the owner started it: the host Bot (and any "With" Bot) says how it went; "Don't" in Settings keeps it quiet
+      if (ctx.settings.pluginSetting('claude-code', 'codingReportTo') !== 'none') wakeBots(ctx, s, 'finished')
+      return
     }
-    const text = noticeText(ctx, s, what)
-    if (text) for (const b of bots) postInstead(ctx, b, text) // (no text: the result card said it all)
-    // The delegating Bot then gets a wake turn to tell the owner (botwake.ts); a restart cut stays a notice (no model turn at boot). A Bot that was woken needs no heads-up on top.
+    // A clean end posts no raw line: the Bot is woken and says it in plain words (botwake.ts). Only a failure or a restart cut keeps its notice.
+    if (kind !== 'ended') { const text = noticeText(ctx, s, what); if (text) for (const b of bots) postInstead(ctx, b, text) }
     const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
     for (const b of bots) if (!woken.includes(b) && !ctx.suggestions.pendingNotices(b).includes(note)) ctx.suggestions.addNotice(b, note) // once: the turn end and the idle close both report
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }
@@ -1052,7 +1039,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, 500)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   if (live.pty) s.pty = true
@@ -1445,6 +1432,8 @@ const need = (ctx: Ctx, id: string): Rec => {
 /** The word before a logged message: who sent it (the structured `from` on the event is what the UI trusts). */
 /** Bytes a terminal emulator sends by itself (focus and mouse reports, query replies): not the owner typing. */
 const isTermReply = (d: string): boolean => /^(?:\x1b\[(?:[IO]|<[\d;]*[Mm]|M[\s\S]{3}|[?>]?[\d;]*[cRnt])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/.test(d)
+/** The tab shows what the owner typed in full (a 500 cut clipped long messages mid-word); the tab folds anything past its own cap. */
+const NOTE_MAX = 20_000
 const SENDER = { owner: 'Owner', bot: 'Bot', system: 'Relay', terminal: 'Terminal' } as const
 /** Who a piece of text is from, as the worker reads it. */
 export const senderOf = (ctx: Ctx, by: By): string => (by.from === 'owner' ? 'Owner' : by.from === 'bot' ? (by.name ?? `Bot ${ctx.agents.get(by.botId ?? '')?.name ?? ''}`.trim()).replace(/[[\]\n]/g, '') : by.from === 'terminal' ? 'Terminal' : 'Relay')
@@ -1489,7 +1478,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (!text.trim()) throw new HttpError(400, 'Nothing to send')
     if (extra) throw new HttpError(409, 'The session is still starting. Send the words alone, or attach once it is up.')
     held!.push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
   }
   if (by.from === 'bot' && l.pty) text = ptyText(text)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
@@ -1499,7 +1488,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   if (l.respawn) { // a crash restart is waiting out its backoff: the new process gets it
     hold(ctx, s, by, text, extra)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, 500)}`, by, undefined, extra?.refs)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
   const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
@@ -1507,7 +1496,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
         hold(ctx, s, by, shown)
-        return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by)
+        return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by)
       }
     }
     const said = (by.from === 'bot' ? fromLine(ctx, by, shown) : shown) + tail
@@ -1515,7 +1504,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.pty.write(said) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
-    return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, 500)}`, by)
+    return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
@@ -1525,7 +1514,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
     else hold(ctx, s, by, shown, extra)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
@@ -1538,7 +1527,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const msg = userMsg((wake ? beginTurn(ctx, s, said) : said) + tail + bash, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
-  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, 500)}`, by, undefined, extra?.refs)
+  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
