@@ -1,7 +1,7 @@
 import BoathouseKit
 import SwiftUI
 
-/// Saved servers: switch, forget, edit the active address, pair another.
+/// Backends (paired servers): add by pairing, switch, rename, remove. Each keeps its own offline copy and unsent messages; tokens live in the Keychain.
 struct ServersView: View {
     @Environment(AppState.self) private var state
     @State private var switching: Credentials?
@@ -10,6 +10,8 @@ struct ServersView: View {
     @State private var address = ""
     @State private var editError: String?
     @State private var pairing = false
+    @State private var renaming: Credentials?
+    @State private var newName = ""
 
     var body: some View {
         Form {
@@ -19,42 +21,52 @@ struct ServersView: View {
                     Button { if !active { switching = c } } label: {
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(c.url.host ?? c.url.absoluteString).foregroundStyle(Theme.text)
-                                Text(c.url.absoluteString).font(.caption).foregroundStyle(Theme.text3)
+                                Text(c.displayName).foregroundStyle(Theme.text)
+                                Text(c.token.isEmpty ? "Pair again · " + c.url.absoluteString : c.url.absoluteString).font(.caption).foregroundStyle(c.token.isEmpty ? Theme.warn : Theme.text3)
+                                if active { Text(state.banner == .none ? (state.isOwner ? "Connected · full control" : "Connected · limited access") : (state.banner.message(server: c.displayName) ?? "")).font(.caption).foregroundStyle(Theme.text3) }
                             }
                             Spacer()
                             if active { Image(systemName: "checkmark").foregroundStyle(Theme.accent).accessibilityLabel("Current server") }
                         }
                     }
-                    .swipeActions { Button("Forget", role: .destructive) { forgetting = c } }
+                    .swipeActions {
+                        Button("Remove", role: .destructive) { forgetting = c }
+                        Button("Rename") { newName = c.alias ?? ""; renaming = c }.tint(Theme.accent)
+                    }
+                    .contextMenu { Button("Rename") { newName = c.alias ?? ""; renaming = c } }
                 }
-            } header: { Text("Servers") } footer: { Text("Switching servers discards messages that have not been sent yet.") }
+            } header: { Text("Backends") } footer: { Text("Swipe to rename or remove. Each backend keeps its own offline copy and unsent messages.") }
 
             Section {
                 if state.creds != nil { Button("Edit address") { address = state.creds?.url.absoluteString ?? ""; editError = nil; editing = true } }
                 Button("Re-pair this server") { pairing = true }.disabled(state.creds == nil)
-                Button("Pair a new server") { pairing = true }
+                Button("Add a backend (pair)") { pairing = true }
             }
         }
         .scrollContentBackground(.hidden).background(Theme.bg)
-        .navigationTitle("Servers").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Backends").navigationBarTitleDisplayMode(.inline)
         .sheet(isPresented: $pairing) { PairingView() }
+        .alert("Rename backend", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+            TextField(renaming?.instanceName ?? "Name", text: $newName)
+            Button("Save") { if let c = renaming { state.rename(c, to: newName) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Only this phone sees the name. Leave it blank to use the server's own.") }
         .alert("Edit address", isPresented: $editing) {
-            TextField("https://your-mac.your-tailnet.ts.net", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+            TextField("http://100.x.y.z:4000", text: $address).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
             Button("Save") { Task { await save() } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Same Mac, new address. This phone's pairing is kept if the new address accepts it.") }
+        } message: { Text("Same backend, new address. This phone's pairing is kept if the new address accepts it.") }
         .alert("Could not change the address", isPresented: Binding(get: { editError != nil }, set: { if !$0 { editError = nil } })) {
             Button("OK") {}
         } message: { Text(editError ?? "") }
         .confirmationDialog("Switch server?", isPresented: Binding(get: { switching != nil }, set: { if !$0 { switching = nil } }), titleVisibility: .visible) {
             Button("Switch") { if let c = switching { state.switchServer(to: c) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Unsent messages and the offline copy for the current server are discarded.") }
-        .confirmationDialog("Forget this server?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
-            Button("Forget", role: .destructive) { if let c = forgetting { state.forget(c) } }
+        } message: { Text("Your unsent messages and offline copy for each backend are kept.") }
+        .confirmationDialog("Remove this backend?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
+            Button("Remove", role: .destructive) { if let c = forgetting { state.forget(c) } }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("The token is removed from this phone and the server is asked to revoke it. If this is the current server, unsent messages are discarded.") }
+        } message: { Text("The token is removed from this phone and the server is asked to revoke it. Its offline copy and unsent messages are deleted.") }
     }
 
     private func save() async {

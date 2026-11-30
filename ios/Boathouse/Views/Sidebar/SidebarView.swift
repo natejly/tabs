@@ -8,6 +8,8 @@ struct SidebarView: View {
     @State private var showSettings = false
     @State private var showApps = false
     @State private var showNewCrew = false
+    @State private var showQuick = false
+    @State private var showCode = false
     @State private var query = ""
     @State private var showSearch = false
     @FocusState private var searching: Bool
@@ -47,8 +49,10 @@ struct SidebarView: View {
                     ForEach(crewHits) { CrewRow(crew: $0) }
                     if agentHits.isEmpty && crewHits.isEmpty { Text("No matches").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
                 }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             } else {
                 LazyVStack(alignment: .leading, spacing: 0) {
+                    if state.agents.isEmpty { emptyState }
                     needsYou
                     if let main = state.agents.first(where: { $0.isMain == true }) {
                         sectionLabel("BOTS")
@@ -56,9 +60,12 @@ struct SidebarView: View {
                     }
                     group("pinned", "PINNED", ids: r.pinned)
                 }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
                 ForEach(r.crews, id: \.crew.id) { t in
                     group("crew-" + t.crew.id, t.crew.name.uppercased(), ids: [], crew: t.crew.id)
-                }.onMove(perform: moveCrews)
+                }
+                .onMove(perform: moveCrews)
+                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
                 LazyVStack(alignment: .leading, spacing: 0) {
                     group("recent", "RECENT", ids: r.recent) // the Bench is Dev-only
                     let un = Rail.unlisted(agents: state.agents)
@@ -72,10 +79,13 @@ struct SidebarView: View {
                         if showHidden { LazyVGrid(columns: columns, spacing: 10) { ForEach(un) { HomeBotCard(agent: $0) } } }
                     }
                 }
+                .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
             }
         }
         .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 24)
         .listStyle(.plain)
+        .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets())
+        .scrollContentBackground(.hidden)
         .environment(\.editMode, $editMode)
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.page)
@@ -86,7 +96,31 @@ struct SidebarView: View {
         .sheet(isPresented: $showSettings) { AppSettingsSheet() }
         .sheet(isPresented: $s.showNewBot) { NewBotSheet() }
         .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
+        .sheet(isPresented: $showQuick) { QuickComposeSheet() }
+        .sheet(isPresented: $showCode) { NewCodeSessionSheet() }
         .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
+    }
+
+    /// No Bots to show: say why (unreachable, still connecting, or truly none) instead of an empty block.
+    @ViewBuilder private var emptyState: some View {
+        VStack(spacing: 14) {
+            if state.banner.isUnreachable {
+                Text("Can't reach \(state.serverName)").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text).multilineTextAlignment(.center)
+                Text("Your Bots will show up when the backend answers.").font(.system(size: 14)).foregroundStyle(Theme.text3).multilineTextAlignment(.center)
+                HStack(spacing: 10) {
+                    Button("Retry") { state.retryNow() }.buttonStyle(AccentButtonStyle())
+                    Button("Backends…") { state.open(.backends) }.buttonStyle(.bordered)
+                }
+            } else if state.backendOK == true {
+                Text("No Bots yet").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
+                Button("New Bot") { state.showNewBot = true }.buttonStyle(AccentButtonStyle())
+            } else {
+                ProgressView()
+                Text("Connecting to \(state.serverName)…").font(.system(size: 14)).foregroundStyle(Theme.text3)
+                Button("Backends…") { state.open(.backends) }.buttonStyle(.bordered)
+            }
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 56)
     }
 
     private func sectionLabel(_ t: String) -> some View {
@@ -156,6 +190,10 @@ struct SidebarView: View {
                 Spacer(minLength: 8)
                 circleButton("Search", action: { showSearch.toggle(); if showSearch { searching = true } else { query = ""; searching = false } }) { BHIcon(name: "search", size: 20).foregroundStyle(Theme.text2) }
                 Menu {
+                    Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
+                    Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
+                    Button { state.open(.work) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
+                    Divider()
                     Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                     Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
                     Button { editMode = editMode == .active ? .inactive : .active } label: { Label(editMode == .active ? "Done reordering" : "Reorder crews", systemImage: "arrow.up.arrow.down") }
@@ -314,6 +352,7 @@ struct AppsGridSheet: View {
     private struct Tile: Identifiable { let id: String; let title: String; let icon: String; let dest: NavDestination }
     private let tiles = [
         Tile(id: "library", title: "Library", icon: "library", dest: .library),
+        Tile(id: "work", title: "Work", icon: "code", dest: .work),
         Tile(id: "apps", title: "Apps", icon: "apps", dest: .apps),
         Tile(id: "settings", title: "Settings", icon: "settings", dest: .settings),
     ]

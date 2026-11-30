@@ -47,7 +47,7 @@ final class ParityTests: XCTestCase {
 
     func testSettingsIAFollowsDesktopPages() {
         XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" && $0 != "shortcuts" }) // Shortcuts is Mac-only
-        XCTAssertEqual(SettingsIA.groups.map(\.count), [4, 2])
+        XCTAssertEqual(SettingsIA.groups.map(\.count), [5, 2])
         XCTAssertEqual(SettingsIA.phoneBotEntries.map(\.id), ["bots", "memory"])
     }
 

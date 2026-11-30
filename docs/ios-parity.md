@@ -45,3 +45,27 @@ Desktop: `packages/desktop/src/renderer/src`. iOS: `ios/Boathouse` (app) and `io
 - Trust-dialog `waiting` state for Claude Code sessions (#192). Optional.
 - Text-crop file thumbnails (#128) and Dev-mode todo ids/edges (#158).
 - No feature on this list has been device-tested, and the websocket terminal hasn't been tested against a live server.
+
+## 2026-11-29: delegation from the phone
+
+Built against the current server (#1289-#1294). Compile-checked and Kit-tested only; nothing here was run against a live server or a device.
+
+| Flow | What the phone does now |
+|---|---|
+| Start work | Home `+` menu and Settings > Work: "Send a task" (pick a Bot, text, photos, opens its chat; "New Bot" from the same sheet), plus the existing composer. Uses `POST /api/sendPrompt`. |
+| Delegate / spawn | New Work screen (Apps grid, `+` menu): crews (Stop), missions (`/api/missions`: list, create, start/pause/resume/stop; plan and review cards still come in the crew chat), background workers (`/api/tasks`, Stop). Bots have no "spawn" API beyond these. |
+| Coding sessions | Work > New coding session: Run on (machines by name with Online/Offline, offline disabled), folder from approved repos or the folder browser (adds the repo), agent, task. `CodeSessionView` shows status and machine, sends follow-ups, interrupts, stops, opens the Terminals panel. |
+| Approvals | A "N need you" badge on every screen but Home opens the whole queue (`PendingQueueSheet`); Approve and Not now answer in place. App icon badge and ntfy push are unchanged. |
+| Where things run | Server and machine names come from `GET /api/instance`, `/api/devices` and `/api/claude-code/machines`, not "Mac". Bot editor and Settings > General have "Run work on" Auto/Cloud/Local (`runOn`). |
+| Backends | Settings > Backends (`ServersView`): pair to add, switch, rename (phone-only alias), remove. Tokens stay in the Keychain. Each backend has its own cache and unsent-message folder, so switching keeps both. Reconnect backoff is 2 s doubling to 30 s with jitter. Banner: "Reconnecting to <name>…" (non-blocking) and "Can't reach <name>. Retrying in Ns" with Retry now and Switch backend. |
+| Owner grant | `GET /api/devices/me` `grant` is read; with `pnpm pair --owner` the owner-only routes work. On a 403 the phone says it has limited access and to pair again with an owner code. |
+
+Also fixed: the Settings list test now includes the Backends page (#1294).
+
+Gaps:
+- Machine rename (`PUT /api/devices/:id/name`) and per-machine "Commands on" are in the Kit API but have no screen.
+- Quick compose takes photos only; documents need the chat composer. There is no "new chat" API: a chat is a Bot.
+- Session detail is status plus terminal; no transcript, diff or per-call approval card view (approve those through Needs you). Sessions on another machine have no terminal and no git views (server answers 409).
+- Missions: no plan editor or step review UI on the phone; use the crew chat cards.
+- Per-backend push (ntfy) topics are not split by backend. The backend list is not shared with the desktop's.
+- The old single-server cache is discarded once on first launch; unsent messages move under the active backend.

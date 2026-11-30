@@ -34,6 +34,9 @@ struct BoathouseApp: App {
                     let args = ProcessInfo.processInfo.arguments
                     if args.contains("-uiPreviewFixtures") { state.seedFixtures() }
                     if let i = args.firstIndex(of: "-uiPreviewServer"), let u = URL(string: args[i + 1]) { state.debugUseServer(u) }
+                    if args.contains("-uiPreviewUnreachable") { state.debugUnreachable() }
+                    if args.contains("-uiPreviewWork") { state.path = [.work] }
+                    if args.contains("-uiPreviewBackends") { state.path = [.backends] }
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
                     if args.contains("-uiPreviewSettings") { state.path = [.settings] }
