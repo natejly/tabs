@@ -1556,6 +1556,30 @@ t('boot recovery posts one notice (and one push) for a session cut off mid-turn,
   })
 })
 
+t('boot resumes a session cut off mid-turn by its engine session id, once per window; a second cut inside it is only a notice', [[init('sdk-7')], [init('sdk-7')]], async (x) => {
+  const run = newRec(x.agentId, x.root, { state: 'running', live: true, title: 'Block ads', sdkSessionId: 'sdk-7', origin: 'user' })
+  sessions(x.ctx).put(run)
+  await recoverAll(x.ctx)
+  await waitFor(() => x.fakes.length === 1)
+  assert.equal(x.fakes[0]!.options.resume, 'sdk-7')
+  assert.match(x.fakes[0]!.pushed.map((p) => String(p.message.content)).join('\n'), /The server restarted\. Continue where you left off/)
+  await stop(x.ctx, run.id)
+  sessions(x.ctx).put({ ...x.get(run.id), state: 'running', live: true }) // cut again right after
+  await recoverAll(x.ctx)
+  assert.equal(x.fakes.length, 1, 'no resume loop')
+  const notices = x.ctx.tx.page(x.agentId, undefined, 50, x.ctx.agents.get(x.agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  assert.ok(notices.some((n) => /interrupted by a server restart/.test(n)))
+})
+
+t('boot: a cut-off session with no engine session id is not resumed and the notice says what was lost', [[]], async (x) => {
+  const run = newRec(x.agentId, x.root, { state: 'running', live: true, title: 'Block ads', origin: 'agent' })
+  sessions(x.ctx).put(run)
+  await recoverAll(x.ctx)
+  assert.equal(x.fakes.length, 0)
+  const notices = x.ctx.tx.page(x.agentId, undefined, 50, x.ctx.agents.get(x.agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  assert.match(notices.join('\n'), /turn in progress was cut off[^\n]*first brief/)
+})
+
 test('the measuring is off the event path: a slow git leaves the event loop responsive, and the notice still carries the measured line', async () => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'))
   fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nsleep 1\nexit 0\n', { mode: 0o755 })
