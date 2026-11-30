@@ -139,12 +139,12 @@ test('no IPC handler hands a token to the renderer: the list is toViews, getRemo
   assert.doesNotMatch(ipc, /desktop:setRemoteServer|desktop:testRemoteServer/)
 })
 
-test('Backends, the chip and the palette entry are everyday surfaces: none is gated on Dev mode', async () => {
+test('Serving, the palette entry are everyday surfaces: none is gated on Dev mode', async () => {
   const { settingsEntry } = await import('@boathouse/protocol')
   const e = settingsEntry('health.server')!
   assert.equal(e.tier, 'everyday')
-  assert.equal(e.section, 'advanced') // a page the nav shows with Dev mode off
+  assert.equal(e.section, 'backends') // a page the nav shows with Dev mode off
   const r = join(import.meta.dirname, '../renderer/src')
-  for (const f of ['components/BackendChip.tsx', 'lib/backends.ts', 'lib/palette.ts']) assert.doesNotMatch(readFileSync(join(r, f), 'utf8'), /devMode|useDevMode/, f)
+  for (const f of ['lib/backends.ts', 'lib/palette.ts']) assert.doesNotMatch(readFileSync(join(r, f), 'utf8'), /devMode|useDevMode/, f)
   assert.match(readFileSync(join(r, 'lib/useCommands.ts'), 'utf8'), /window\.desktop\.listBackends\) add\(SWITCH_BACKEND/) // gated on the API, not on Dev mode
 })

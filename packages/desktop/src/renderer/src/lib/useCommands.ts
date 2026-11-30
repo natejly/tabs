@@ -105,7 +105,6 @@ export function useCommands(open: boolean, textQ: string): { commands: OCommand[
     else if (cmd === 'toggle-panel') toggleStage()
     else if (cmd === 'panel-side') void patchSettings({ stageSide: settings.stageSide === 'left' ? 'right' : 'left' }).catch(notifyError).finally(() => setTimeout(() => emit('focus-composer'), 60)) // the palette closes onto nothing: put focus back in the chat // same setter as Settings > Panel side; unset means right
     else if (cmd.startsWith('layout:')) setLayout(cmd.slice(7) as Layout)
-    else if (cmd === SWITCH_BACKEND.run) emit('switch-backend')
     else if (cmd === 'shortcuts') emit('cheatsheet')
     else if (cmd === 'toggle-rail') toggleRail(true)
     else if (cmd.startsWith('template:')) {
