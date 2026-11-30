@@ -1,3 +1,4 @@
+import BoathouseKit
 import Foundation
 import Security
 
@@ -8,6 +9,15 @@ struct Credentials: Codable, Equatable {
     /// Optional so Keychain blobs written before token refresh still decode.
     var lastRefreshed: Date?
     var expiresAt: Date?
+    /// The name this phone gives the backend (rename in Servers); nil = use the server's own name.
+    var alias: String?
+    /// The server's own name (GET /api/instance), kept so the list can name servers that are not connected.
+    var instanceName: String?
+    var displayName: String {
+        // A bare tailnet name ("nates-macbook-pro.tail912433.ts.net") reads as its first label.
+        let host = url.host.map { $0.hasSuffix(".ts.net") ? String($0.split(separator: ".").first ?? "") : $0 }
+        return nameOr(alias, instanceName, host, url.absoluteString)
+    }
 }
 
 /// Every paired server (URL + device token) and which one is active, in one Keychain item: this device only, never synced, readable after first unlock.

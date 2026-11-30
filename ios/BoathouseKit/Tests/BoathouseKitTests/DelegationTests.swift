@@ -1,0 +1,64 @@
+import XCTest
+@testable import BoathouseKit
+
+final class DelegationTests: XCTestCase {
+    func testBackoffGrowsCapsAndJitters() {
+        let d = (0..<8).map { Backoff.delay(attempt: $0, jitter: 0.3, random: { 0 }) }
+        XCTAssertEqual(d, [1, 2, 4, 8, 16, 30, 30, 30])
+        XCTAssertEqual(Backoff.delay(attempt: 2, jitter: 0.5, random: { 1 }), 6)
+        XCTAssertEqual(Backoff.delay(attempt: 500, random: { 0 }), 30) // no overflow
+        for _ in 0..<50 { let v = Backoff.delay(attempt: 3); XCTAssertTrue(v >= 8 && v <= 8 * 1.3 + 1e-9) }
+    }
+
+    func testBannerReconnectingIsNonBlockingAndNamed() {
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: true, healthOK: true, unauthorized: false, reconnecting: true), .reconnecting)
+        XCTAssertTrue(ConnectionBanner.reconnecting.canWrite)
+        XCTAssertEqual(ConnectionBanner.reconnecting.message(server: "sliger-ubuntu"), "Reconnecting to sliger-ubuntu…")
+        XCTAssertEqual(ConnectionBanner.serverDown.message(server: "sliger-ubuntu", retryIn: 4), "Can't reach sliger-ubuntu. Retrying in 4s")
+        XCTAssertEqual(ConnectionBanner.hostUnreachable.message(server: "sliger-ubuntu"), "Can't reach sliger-ubuntu.")
+        XCTAssertTrue(ConnectionBanner.hostUnreachable.isUnreachable && !ConnectionBanner.reconnecting.isUnreachable)
+        // a hard failure outranks the soft one
+        XCTAssertEqual(Connection.banner(pathOK: true, hostReachable: false, healthOK: false, unauthorized: false, reconnecting: true), .hostUnreachable)
+    }
+
+    func testMachinePickerDisablesOffline() throws {
+        let json = #"{"machines":[{"id":"local","label":"sliger-ubuntu","platform":"linux","online":true,"server":true,"canRun":true},{"id":"m1","label":"Nate's Mac","platform":"darwin","online":false,"server":false,"canRun":false,"reason":"Offline"}],"defaultId":"m1"}"#
+        let r = try JSONDecoder().decode(CodeMachinesRes.self, from: Data(json.utf8))
+        XCTAssertEqual(r.machines.map(\.selectable), [true, false])
+        XCTAssertEqual(r.machines[1].subtitle, "Offline")
+        XCTAssertEqual(r.initialChoice, "local") // the default is offline, so fall back to one that can run
+    }
+
+    func testRunOnChoice() {
+        XCTAssertEqual(RunOnChoice(stored: nil), .auto)
+        XCTAssertEqual(RunOnChoice(stored: "local"), .local)
+        XCTAssertEqual(RunOnChoice.auto.agentValue, .null)
+        XCTAssertEqual(RunOnChoice.cloud.label(server: "sliger-ubuntu"), "Cloud (sliger-ubuntu)")
+        let a = try? JSONDecoder().decode(Agent.self, from: Data(#"{"id":"a","name":"A","runOn":"cloud"}"#.utf8))
+        XCTAssertEqual(a?.runOn, "cloud")
+    }
+
+    func testOwnerOnlyMessage() {
+        XCTAssertNotNil(OwnerOnly.message(APIError.server(status: 403, message: "Only the home device can do that")))
+        XCTAssertNil(OwnerOnly.message(APIError.server(status: 500, message: "x")))
+    }
+
+    func testSessionAndMissionRows() throws {
+        let s = try JSONDecoder().decode([CodeSessionRow].self, from: Data(#"[{"id":"s","agentId":"a","title":"Fix","state":"waiting","live":true,"machineLabel":"sliger-ubuntu","extra":1}]"#.utf8))
+        XCTAssertEqual(s[0].stateLabel, "Needs you"); XCTAssertTrue(s[0].isActive)
+        let m = try JSONDecoder().decode(MissionRow.self, from: Data(#"{"id":"m","crewId":"c","title":"T","goal":"G","status":"running","plan":[{"id":"1","title":"a","status":"done"},{"id":"2","title":"b","status":"running"}]}"#.utf8))
+        XCTAssertEqual(m.progress, "1 of 2 steps"); XCTAssertTrue(m.canPause); XCTAssertFalse(m.canResume)
+    }
+
+    func testMachineNames() {
+        let inst = InstanceInfo(name: "", hostname: "sliger-ubuntu", platform: nil, timezone: nil, codeRunsOn: nil)
+        XCTAssertEqual(inst.displayName, "sliger-ubuntu")
+        XCTAssertEqual(MachineNames.name(for: "local", machines: [], devices: [], instance: inst), "sliger-ubuntu")
+    }
+
+    func testBackendKeyIsStableAndDistinct() {
+        let a = URL(string: "http://100.99.2.50:4000")!, b = URL(string: "https://my-mac.ts.net")!
+        XCTAssertEqual(BackendKey.id(a), BackendKey.id(URL(string: "HTTP://100.99.2.50:4000")!)) // case-insensitive, same every call
+        XCTAssertNotEqual(BackendKey.id(a), BackendKey.id(b))
+    }
+}
