@@ -159,6 +159,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
             <span className="truncate item-title grow">{n.name}</span>
             <span className="hint tnum">{n.count}</span>
           </button>
+          <Tip label="Remove folder"><Button type="button" aria-label={`Remove folder ${n.path}`} onClick={() => wantTrashDir(n)} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="x" size={14} /></Button></Tip>
           <Tip label="More"><Button type="button" aria-label={`More for ${n.name}`} aria-haspopup="menu" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setDirMenu({ x: r.left, y: r.bottom + 4, n }) }} variant="ghost" size="sm" className="icon ftree-actions"><Icon name="moreH" size={14} /></Button></Tip>
         </div>
       </li>

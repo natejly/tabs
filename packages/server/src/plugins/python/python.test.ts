@@ -413,3 +413,17 @@ import tarfile, zipfile; t = tarfile.open('t.tar.gz', 'w:gz'); t.add('d.csv'); t
   for (const re of [/pdf text: hello reportlab/, /docx paras: 1/, /xlsx A1: 7/, /pandas sum: 6 3\.0/, /png \(40, 40\)/, /tar \['d\.csv'\]/]) assert.match(out, re)
   for (const n of ['r.pdf', 'd.docx', 'x.xlsx', 'i.png', 't.tar.gz']) assert.match(out, new RegExp(`runs/libs2/${n.replace('.', '\\.')} \\(id`))
 })
+
+test('pruneEmptyJobs removes empty job folders and an emptied runs/, never real files', async () => {
+  const { pruneEmptyJobs } = await import('./tools.js')
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prune-'))
+  const runs = path.join(root, 'runs')
+  fs.mkdirSync(path.join(runs, 'a', '.in'), { recursive: true }); fs.writeFileSync(path.join(runs, 'a', '.run.py'), '')
+  fs.mkdirSync(path.join(runs, 'b')); fs.mkdirSync(path.join(runs, 'c')); fs.writeFileSync(path.join(runs, 'c', 'out.csv'), 'x')
+  pruneEmptyJobs(runs)
+  assert.deepEqual(fs.readdirSync(runs), ['c'])
+  fs.rmSync(path.join(runs, 'c'), { recursive: true })
+  pruneEmptyJobs(runs)
+  assert.equal(fs.existsSync(runs), false)
+  fs.rmSync(root, { recursive: true })
+})
