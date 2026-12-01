@@ -13,7 +13,7 @@ import './modelpicker.css'
 /** Neutral monochrome glyphs on the 16px grid (drawn here, not vendor logos). */
 const MARK: Record<string, string> = {
   'claude-cli': 'M8 2v12M2.8 5l10.4 6M2.8 11l10.4-6',
-  anthropic: 'M3 13 8 3l5 10M5.3 9.5h5.4',
+  anthropic: 'M8 2v12M2.8 5l10.4 6M2.8 11l10.4-6',
   chatgpt: 'M8 2l5 3v6l-5 3-5-3V5zM8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3z',
   openai: 'M8 2l5 3v6l-5 3-5-3V5z',
   fireworks: 'M8 2v3M8 11v3M2 8h3M11 8h3M3.8 3.8l2 2M10.2 10.2l2 2M12.2 3.8l-2 2M5.8 10.2l-2 2',
