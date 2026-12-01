@@ -18,8 +18,10 @@ import type { Align, Side } from './position'
 export type MenuLeaf = { label: string; icon?: IconName; shortcut?: string; danger?: boolean; desc?: string; checked?: boolean; disabled?: boolean; keepOpen?: boolean; onSelect(): void }
 /** A row that opens a submenu to its right. */
 export type MenuGroup = { label: string; icon?: IconName; disabled?: boolean; sub: MenuEntry[] }
+/** Non-interactive content (a usage meter, a note) between rows. */
+export type MenuNode = { label: string; node: ReactNode }
 /** A menu entry: `'sep'` is a separator line. */
-export type MenuEntry = 'sep' | MenuLeaf | MenuGroup
+export type MenuEntry = 'sep' | MenuLeaf | MenuGroup | MenuNode
 
 const ITEM = '[role^="menuitem"]:not(:disabled)'
 const hitsKeyboard = () => document.documentElement.dataset.input === 'key'
@@ -40,7 +42,7 @@ function MenuItems({ items, onClose, onLeft }: { items: MenuEntry[]; onClose: ()
   }
   return (
     <div ref={list} className="ui-menu-list" onKeyDown={key}>
-      {items.map((it, i) => it === 'sep' ? <div key={`s${i}`} className="ui-menu-sep" role="separator" /> : 'sub' in it ? (
+      {items.map((it, i) => it === 'sep' ? <div key={`s${i}`} className="ui-menu-sep" role="separator" /> : 'node' in it ? <div key={`n${i}`} role="group" aria-label={it.label}>{it.node}</div> : 'sub' in it ? (
         <div key={it.label}>
           <button type="button" role="menuitem" className="ui-menu-item" aria-haspopup="menu" aria-expanded={sub?.label === it.label} disabled={it.disabled} data-label={it.label} tabIndex={-1}
             onClick={(e) => openSub(it.label, e.currentTarget)}>

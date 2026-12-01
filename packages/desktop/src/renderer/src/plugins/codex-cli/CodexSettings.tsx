@@ -1,6 +1,7 @@
 import { SETTINGS_PATHS, type CodexStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
+import { PlanBars } from '../../components/PlanBars'
 import { Button, Skeleton } from '../../ui'
 import { codexApi } from './api'
 
@@ -24,6 +25,7 @@ export function CodexSettings() {
       {!st && <Skeleton lines={1} />}
       {st && st.state !== 'ready' && st.hint && <p className="hint">{st.hint}</p>}
       {st?.version && <p className="hint">Codex {st.version}{st.path ? ` · ${st.path}` : ''}{st.auth ? ` · signed in with ${st.auth === 'apiKey' ? 'an API key' : 'ChatGPT'}` : ''}</p>}
+      {st?.auth === 'chatgpt' && <PlanBars title="ChatGPT plan" windows={st.windows} />}
       {st && <div className="row gap"><Button disabled={busy} loading={busy} onClick={() => void check(true)} size="sm">Check again</Button></div>}
       {note && <div className="error-text" role="alert">{note}</div>}
     </div>
