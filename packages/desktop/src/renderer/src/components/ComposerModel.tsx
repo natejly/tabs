@@ -7,6 +7,7 @@ import { useChatPrefs } from '../lib/chatPrefs'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
+import { RouteMeter } from './PluginSurfaces'
 import { groupModels, hostName, isLocalTag, modelName, useProviders } from './ModelSelect'
 import './modelpicker.css'
 
@@ -249,6 +250,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               {visible.length === 0 && !sections.some((s) => s.fold) && <p className="mp-none">No models match.</p>}
             </div>
             {err && <p className="mp-err" role="alert">{err}</p>}
+            {!needle && shown && <RouteMeter route={shown.key} />}
           </div>
           {hasEffort && (
             <div className="mp-effort-col" role="radiogroup" aria-label="Thinking effort">
