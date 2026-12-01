@@ -1124,7 +1124,7 @@ export interface ReactionRequest { emoji: ReactionEmoji; on: boolean }
 
 /** Discriminated on `kind`. */
 export type EntryBody =
-  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Written by a Bot or plugin and sent on the owner's behalf (a brief), not typed by the owner: a safety check must not read it as the owner's own words. */ scripted?: boolean; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; /** Waiting behind a running turn (sent with Alt+Enter, or the turn ended before a steer landed); true until the Bot takes this very message up, then absent or false. */ queued?: boolean ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
+  | { kind: 'user_message'; text: string; images?: ImageInput[]; attachments?: AttachmentRef[]; initiator: Initiator; mentions?: MentionChip[]; from?: BotFrom; /** Written by a Bot or plugin and sent on the owner's behalf (a brief), not typed by the owner: a safety check must not read it as the owner's own words. */ scripted?: boolean; /** Sent into a running turn; true until the model picks it up. */ steering?: boolean ; /** Waiting behind a running turn (sent with Alt+Enter, or the turn ended before a steer landed); true until the Bot takes this very message up, then absent or false. */ queued?: boolean ; /** The transcript's newest seq when the queue released it: the message sits after that entry, whatever updates it later. */ deliveredSeq?: number ; /** A Stop kept it in the chat but it was never sent to the Bot. */ unsent?: boolean ; reactions?: Reaction[]; /** entryId of the message this one answers or quotes. */ replyTo?: string }
   | { kind: 'assistant_text'; text: string; streaming: boolean; /** The owner pressed Stop while this reply was streaming: it ends here. */ stopped?: boolean; turn?: TurnStats; /** Small label on the bubble, e.g. "⏰ Reminder". */ tag?: string; /** Render as plain text (no Markdown, no auto-links): text that came from untrusted content. */ plain?: boolean; proactive?: { source: 'routine' | 'heartbeat' | 'task'; why: string }; held?: boolean ; reactions?: Reaction[]; replyTo?: string; /** Thumbs on this reply. A down vote with a note is stored as a bot-scoped Correction memory. */ feedback?: { vote: 'up' | 'down'; note?: string } }
   /** Crew thread: a Bot that was picked and passed, or one whose drafted reply only agreed and was held back (shown as a reaction). */
   | { kind: 'thinking'; summary: string; streaming: boolean }
@@ -1490,7 +1490,10 @@ export interface InboxItem {
   items?: InboxRow[]
   /** A fix the client draws inline under the text (the background-model picker). `routineId` is the run its Try again repeats. */
   fix?: InboxFix
+  /** Draw the notice as one muted status row (icon by tone, title, summary) with the full text behind a click, not as a card. */
+  row?: InboxRowTone
 }
+export type InboxRowTone = 'bad' | 'ok' | 'wait'
 export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
 /** `carded`: the publisher already posted its own card for this item, so no notice card is added (retract still works). */
 export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean }

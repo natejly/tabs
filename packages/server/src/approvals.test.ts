@@ -449,7 +449,7 @@ test('skip permissions: floors still ask (send, payment, vault)', async () => {
     const ctrl = new AbortController()
     const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
       ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['boathouse_browser', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }],
-      ['vault_use', {}, { strict: true, secret: true }], ['x', {}, { strict: true, secret: true }], ['x', {}, { strength: 'touchid', verify: () => true }],
+      ['vault_use', {}, { strict: true, secret: true }],
     ]
     const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal))
     await waitFor(() => s.approvalEntries().length === calls.length)

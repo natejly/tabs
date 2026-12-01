@@ -57,6 +57,8 @@ export const clampHalf = (h: number): number => Math.min(HALF_MAX, Math.max(HALF
 export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false, closed: [] }
 
 const withBot = new Set(['browser', 'pane'])
+/** Tabs that belong to one Bot by nature (its id, its own pages, its screen): they never move. */
+export const BOUND = new Set(['browser', 'botweb', 'pane', 'computer'])
 export const itemId = (kind: string, ref: string, botId?: string): string => (withBot.has(kind) && botId ? `${kind}:${botId}:${ref}` : `${kind}:${ref}`)
 
 export type StageAction =
@@ -71,7 +73,7 @@ export type StageAction =
   /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
   | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
   | { t: 'swap' }
-  /** Move an owner's web page to another Bot's tab set. The Bot it leaves keeps its other tabs; a split holding it ends. */
+  /** Move a tab to another Bot's tab set (any kind but the ones tied to one Bot: see BOUND). The Bot it leaves keeps its other tabs; a split holding it ends. */
   | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
@@ -143,7 +145,7 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
     }
     case 'move': {
       const it = s.items.find((i) => i.id === a.id)
-      if (!it || it.kind !== 'web' || it.botId === a.botId) return s
+      if (!it || BOUND.has(it.kind) || it.botId === a.botId) return s
       const items = s.items.map((i) => (i.id === a.id ? { ...i, botId: a.botId } : i))
       const split = s.split?.includes(a.id) ? null : s.split
       let { current, shown } = s
