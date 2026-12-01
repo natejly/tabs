@@ -448,7 +448,7 @@ h('wake-gap guard: a tick gap far beyond the interval resets live activity clock
   const live = liveRec(x.ctx, s.id)!
   assert.equal(live.state, 'running', 'not failed as stalled')
   assert.ok(sessions(x.ctx).get(s.id)!.live)
-  assert.equal(((await import('./store.js')).events(x.ctx, s.id, 0, 200)).some((e) => e.kind === 'note' && /woke|sleep/i.test(e.text)), true, 'the wake is noted')
+  assert.equal(((await import('./store.js')).events(x.ctx, s.id, 0, 200)).some((e) => e.kind === 'note' && /woke|sleep|asleep/i.test(e.text)), false, 'the wake is logged, not written into the transcript')
   // without a wake (ticks keep coming) a silent session still stalls
   for (let i = 0; i < 5; i++) { x.tick(15_000); tick(x.ctx) } // 75 s of ordinary ticks, no wake
   await watch(x.ctx)

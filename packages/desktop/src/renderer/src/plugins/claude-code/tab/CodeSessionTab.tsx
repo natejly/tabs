@@ -37,6 +37,7 @@ import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Transcript } from './Transcript'
+import { isSleepNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
@@ -200,7 +201,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const r = ingest(after.current, b, page)
     if (r.take.length) {
       after.current = r.after
-      read.current = [...read.current, ...r.take]
+      read.current = [...read.current, ...r.take.filter((e) => !isSleepNote(e))] // old sessions carry the wake-from-sleep note; it is not for the owner
       setEvents(read.current)
       if (r.take.some((e) => e.kind === 'text')) setPartial(null)
       if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
