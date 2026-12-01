@@ -4,7 +4,7 @@ import { pub } from './store.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { adopt, isNativeEngine, listFor, previewFor } from './import.js'
+import { adopt, isNativeEngine, listFor, previewFor, terminalSessions } from './import.js'
 import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
@@ -20,6 +20,11 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
     const repo = c.req.query('repo')
     if (!repo) throw new HttpError(400, 'Say which repo')
     return c.json(await listFor(ctx, repo))
+  })
+  // Terminal CLI sessions on this computer (running ones in any folder): the owner's list for Hand to Bot.
+  app.get(`${B}/import/terminals`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await terminalSessions(ctx))
   })
   app.get(`${B}/import/transcript`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
