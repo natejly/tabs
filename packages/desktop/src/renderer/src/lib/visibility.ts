@@ -178,6 +178,9 @@ export function noticeBlock(text: string): { head: string; body: string } | null
   return i < 0 ? { head: text.slice(0, 120).trimEnd() + '…', body: text } : { head: text.slice(0, i), body: text.slice(i + 1) }
 }
 
+/** The raw end-of-session line older builds posted (`Claude Code finished "<title>" (<repo> · <branch>)`): the Bot now says it in words, so existing chats hide it. Failures and restart cuts keep their notices. */
+export const isFinishedLine = (text: string): boolean => /^[A-Z][\w .-]{0,40} finished "[^\n]*" \([^\n]*\)/.test(text)
+
 /** The session title in a session-start notice: the current `Started coding session "<t>"` or the older `Shared "<t>" with this Bot.` / `with a Bot.`; null for any other notice. */
 export function sessionNoticeTitle(text: string): string | null {
   const m = /^Started coding session (.+)$/s.exec(text) ?? /^Shared (.+) with (?:this|a) Bot\.$/s.exec(text)

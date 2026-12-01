@@ -46,7 +46,7 @@ async function answer(ctx: Ctx, w: WidgetEntry, label: string, sep = ' '): Promi
   if (ended(ctx, w)) return ENDED
   const title = (w.body.data as { title: string }).title
   await ctx.loop.sendPrompt({ agentId: w.agentId, messageId: uid(), text: `[Answered "${title}"]${sep}${label}`, replyTo: w.entryId, initiator: 'user', queue: true }) // a tap answers its card; it never steers a turn or skips other cards
-  return { state: 'done', note: label.replace(/\s+/g, ' ').slice(0, 200) }
+  return { state: 'done', note: 'Answered' } // the pick is already the owner's bubble right below; saying it again doubled it
 }
 
 // ---- core.questions: one card, 1-3 multiple-choice questions ----
