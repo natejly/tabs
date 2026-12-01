@@ -416,6 +416,7 @@ test('in-app sign-in: device code, completes on its own, never exposes anything 
     assert.equal(st.auth, 'chatgpt')
     assert.equal(st.models[0]?.id, 'fake-codex-1')
     assert.equal(st.version, '0.0.0')
+    assert.deepEqual(st.windows?.map((x) => [x.label, x.percent]), [['5-hour', 14], ['Weekly', 9]]) // the plan's usage rides on the status
     assert.equal(cancelLogin().phase, 'done') // nothing waiting: left as it was
   } finally { delete process.env.FAKE_CODEX_LOGIN_MS; fs.rmSync(path.join(home, 'codex', 'fake-auth'), { force: true }); resetStatus(); cleanup() }
 })

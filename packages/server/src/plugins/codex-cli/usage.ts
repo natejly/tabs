@@ -1,3 +1,4 @@
+import type { PlanWindow } from '@boathouse/protocol'
 import type { Tokens } from '../../usage.js'
 
 type Breakdown = { inputTokens?: number; cachedInputTokens?: number; cacheWriteInputTokens?: number; outputTokens?: number; reasoningOutputTokens?: number }
@@ -54,4 +55,25 @@ export function resetAtOf(sessionId: string): number | undefined {
   if (!l.reached) return undefined
   const all = [l.primary, l.secondary].map(ms).filter((x): x is number => x !== undefined)
   return all.length ? Math.min(...all) : undefined
+}
+
+/** A window's real length as a label: 300 -> "5-hour", 10080 -> "Weekly". */
+export function windowLabel(mins: number | null | undefined, fallback = 'Usage'): string {
+  if (!mins || mins <= 0) return fallback
+  if (mins === 10080) return 'Weekly'
+  if (mins % 1440 === 0) return `${mins / 1440}-day`
+  if (mins % 60 === 0) return `${mins / 60}-hour`
+  return `${mins}-minute`
+}
+/** `account/rateLimits/read`'s `rateLimits` snapshot -> plan windows (resetsAt is seconds on the wire). Anything malformed is skipped. */
+export function parseRateLimits(snap: unknown): PlanWindow[] {
+  const s = snap as { primary?: unknown; secondary?: unknown } | null | undefined
+  if (!s || typeof s !== 'object') return []
+  return ([['primary', s.primary], ['secondary', s.secondary]] as const).flatMap(([kind, v]): PlanWindow[] => {
+    const w = v as { usedPercent?: unknown; windowDurationMins?: unknown; resetsAt?: unknown } | null | undefined
+    if (!w || typeof w.usedPercent !== 'number' || !Number.isFinite(w.usedPercent)) return []
+    const mins = typeof w.windowDurationMins === 'number' ? w.windowDurationMins : null
+    const t = typeof w.resetsAt === 'number' ? w.resetsAt : 0
+    return [{ kind, label: windowLabel(mins, kind === 'primary' ? 'Usage' : 'Secondary'), percent: Math.min(100, Math.max(0, w.usedPercent)), ...(t > 0 ? { resetsAt: t < 1e12 ? t * 1000 : t } : {}) }]
+  })
 }
