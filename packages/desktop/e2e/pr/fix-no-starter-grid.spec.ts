@@ -17,7 +17,7 @@ test('a new Bot greets in its own chat, and a cleared chat shows nothing at all'
   try {
     await page.reload(); await page.locator('.rail').waitFor()
     await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-    await expect(page.getByPlaceholder('Message Greeter Gus…')).toBeVisible()
+    await expect(page.getByPlaceholder('Message Greeter Gus')).toBeVisible()
     await noGrid(page)
     // The greeting is a real assistant message (model line, or the template when no model answers), never an owner message.
     await expect.poll(async () => (await api(env, 'GET', `/api/agents/${bot.id}/transcript?limit=50`)).entries.map((e: any) => e.body.kind), { timeout: 20_000 }).toContain('assistant_text')
@@ -28,7 +28,7 @@ test('a new Bot greets in its own chat, and a cleared chat shows nothing at all'
     await api(env, 'POST', `/api/agents/${bot.id}/fresh`) // /clear
     await page.reload(); await page.locator('.rail').waitFor()
     await page.locator(`.rail-bot[data-id="${bot.id}"]`).click()
-    await expect(page.getByPlaceholder('Message Greeter Gus…')).toBeVisible()
+    await expect(page.getByPlaceholder('Message Greeter Gus')).toBeVisible()
     await page.waitForTimeout(800)
     await noGrid(page)
     await expect(page.getByRole('log', { name: 'Conversation' }).getByRole('article')).toHaveCount(0)

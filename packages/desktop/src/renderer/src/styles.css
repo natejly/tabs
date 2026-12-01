@@ -612,8 +612,6 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-0); line-height: 16px; }
 .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) 168px; /* side padding is the pane edge: 24 narrow, 32 / 40 on wide windows (see the media rules after .transcript-col) */ scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3 } /* above the floating composer (transcript bottom padding) */
-@container (max-width: 900px) { .chat-jump { right: auto; left: 50%; translate: -50% 0; } } /* the column fills the pane here, so a right-hand button sat on code Copy buttons */
 .transcript-col { width: 100%; display: flex; flex-direction: column; gap: var(--s-4); }
 /* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
@@ -911,22 +909,8 @@ button.sysline:hover { color: var(--text-2); }
 /* The wrap is height:0 (it floats over the transcript), so children must not flex-shrink or the slash popup collapses to an empty bar. */
 .composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
-.composer { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
-.composer.dragging { border-color: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* a file or page is over the chat: the ring is the drop cue */
-/* flex-end on purpose (owner decision): plus and send stay on the bottom edge as the field grows; do not change back to center */
-.composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
 .help-line { margin: var(--s-3) auto; max-width: var(--col-w); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
 .help-line p { margin: 0; }
-.composer textarea, .composer textarea:hover:not(:disabled) { width: auto; flex: 1; min-width: 0; resize: none; border: 0; background: transparent; box-shadow: none; height: auto; min-height: 32px; max-height: 180px; field-sizing: content; padding: 4px var(--s-2); font-size: var(--fs-3); line-height: var(--lh-3); }
-.composer .btn.icon.send, .composer .ui-btn.icon.send { border-radius: var(--radius-full); flex: none; }
-/* Narrow chat column (side pane dragged wide): the fixed controls take ~290px, so the text area gets its own full-width line above them and the placeholder never wraps. */
-.composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 400px) {
-  .composer-row { flex-wrap: wrap; }
-  .composer textarea, .composer textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
-  .composer .btn.icon.send, .composer .ui-btn.icon.send { margin-left: auto; }
-  .composer-row { gap: 2px; }
-}
 .reply-chip { display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0 var(--s-1) var(--s-1); font-size: var(--fs-1); color: var(--text-2); }
 .reply-mini { min-width: 0; padding: var(--s-1) var(--s-3); border: 1px solid var(--border); border-radius: 14px; background: var(--surface-2); opacity: .8; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 .reply-chip button { flex: none; display: inline-flex; padding: 4px; border: 0; background: transparent; color: var(--text-3); border-radius: var(--radius-full); cursor: pointer; }
@@ -1335,7 +1319,6 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .rail-dot.live { background: var(--st-working); }
 .proactive-why { cursor: pointer; }
 .chat-head { border-bottom: 0; position: relative; z-index: 3; background: var(--bg); } /* opaque so the transcript never reads through it; z 3 sits under chat-float (5) */
-.composer { border-color: var(--control-border); }
 .tool-row.open { border: 0; }
 .tool-body pre { border: 0; background: var(--surface); }
 .codeblock { border: 0; }
@@ -2274,12 +2257,6 @@ html.blurred *, html.blurred *::before, html.blurred *::after { animation-play-s
 .version-list { margin: 0; padding: var(--s-1) var(--s-2); list-style: none; white-space: nowrap; display: flex; flex-direction: column; gap: var(--s-1); } /* inside a Popover: the popover is the surface */
 .mode-label { flex: none; height: 28px; display: inline-flex; align-items: center; font-size: var(--fs-2); font-weight: 600; background: none; border: 0; padding: 0; white-space: nowrap; cursor: pointer; font-family: inherit; color: var(--text-2); }
 .mode-label:hover { text-decoration: underline; }
-/* Quiet row under the composer: model, effort, plan and context. Plain text, no pills. The model name gives way first. */
-.composer-meta { position: relative; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-3); min-width: 0; padding-inline: var(--s-2); margin-top: calc(var(--s-1) * -1); }
-.composer-meta .mode-label { height: 28px; font-size: 13px; color: var(--text-3); }
-.composer-meta .mode-label:hover { text-decoration: none; }
-.composer-meta .mode-label:focus-visible { outline: 2px solid var(--text-2); outline-offset: 1px; }
-.composer-meta .ctx { align-self: auto; margin: 0; flex: none; }
 .chat-float { display: flex; align-items: center; gap: var(--s-2); }
 
 /* html canvases embedded in markdown */
