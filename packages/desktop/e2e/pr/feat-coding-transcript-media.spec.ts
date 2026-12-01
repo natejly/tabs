@@ -75,8 +75,8 @@ test('a Read of a picture opens a lightbox; Esc closes; arrows move; a folded gr
   const thumbs = tab.locator('img[data-testid="tl-thumb"]')
   await expect(thumbs).toHaveCount(2) // pictures stay visible while the group is folded
   const box = await thumbs.first().boundingBox()
-  expect(box!.width).toBeGreaterThan(200)
-  expect(box!.width).toBeLessThanOrEqual(321)
+  expect(box!.height).toBeGreaterThanOrEqual(70) // a compact strip, not full size
+  expect(box!.height).toBeLessThanOrEqual(96)
   await expect(thumbs.first()).toHaveAttribute('alt', 'after-composer-900-dark.png')
   await page.screenshot({ path: `${OUT}/1-folded-group-thumbs.png` })
 
@@ -108,6 +108,8 @@ test('a Read of a picture opens a lightbox; Esc closes; arrows move; a folded gr
   await expect(rows.first()).toContainText('Read after-composer-900-dark.png')
   await expect(rows.nth(1)).toContainText('lines 10')
   await expect(rows.nth(3)).toContainText('Run the greeting tests')
+  await expect(rows.nth(3)).not.toContainText('Ran Run')
+  expect((await group.locator('.tl-list img[data-testid="tl-thumb"]').first().boundingBox())!.height).toBeLessThanOrEqual(201)
   await rows.nth(1).click()
   await expect(group.locator('.tl-body .tl-base')).toContainText('greeting.ts')
   await page.screenshot({ path: `${OUT}/4-expanded-rows.png` })
