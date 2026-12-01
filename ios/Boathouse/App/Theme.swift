@@ -104,6 +104,101 @@ extension View {
     }
 }
 
+// MARK: - Motion (desktop packages/desktop/src/renderer/src/motion.css and styles.css)
+
+/// Desktop motion tokens. Chat motion reads only these, so a change on desktop is a change here.
+/// Reduce Motion: desktop's `prefers-reduced-motion` rule drops every animation and transition, so `Motion.run` and `Entrance` apply changes at once.
+enum Motion {
+    /// Seconds. --dur-hover, --dur-snap (disclosures, chevrons), --dur-spring (message and card entrances), --dur-reveal (an answered approval).
+    static let hover = 0.14, snap = 0.16, spring = 0.28, reveal = 0.24
+    /// .status-flip: a new status word flips in.
+    static let statusFlip = 0.12
+    /// .shimmer: one sweep of the status text.
+    static let shimmerPeriod = 2.0
+    /// .typing-bubble i: one dot cycle, and each later dot's delay.
+    static let typingPeriod = 1.2, typingStagger = 0.15
+    /// .entry-flash: a linked or quoted message holds the accent tint for 60%, then fades.
+    static let entryFlash = 2.2
+    /// .tool-group-body rows: 30ms apart, capped at the sixth row.
+    static let rowStagger = 0.03, rowStaggerCap = 5
+
+    /// Points. msg-rise, card-rise, row-in; tick-pop's starting scale.
+    static let msgRise: CGFloat = 10, cardRise: CGFloat = 6, rowRise: CGFloat = 4
+    static let tickScale: CGFloat = 0.94
+
+    /// --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1).
+    static func easeOut(_ d: Double) -> Animation { .timingCurve(0.2, 0.8, 0.2, 1, duration: d) }
+    /// CSS `ease-out` keyword: cubic-bezier(0, 0, 0.58, 1).
+    static func cssEaseOut(_ d: Double) -> Animation { .timingCurve(0, 0, 0.58, 1, duration: d) }
+    /// --spring-snappy: damped spring, zeta 0.85 (0.6% overshoot), sampled exactly as desktop's linear().
+    static func snappy(_ d: Double) -> Animation { Animation(SampledCurve(samples: snappySamples, duration: d)) }
+    /// --spring-bouncy: damped spring, zeta 0.7 (4.6% overshoot).
+    static func bouncy(_ d: Double) -> Animation { Animation(SampledCurve(samples: bouncySamples, duration: d)) }
+
+    static let snappySamples: [Double] = [0, 0.041, 0.138, 0.26, 0.388, 0.509, 0.618, 0.71, 0.786, 0.847, 0.895, 0.93, 0.956, 0.975, 0.988, 0.996, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1]
+    static let bouncySamples: [Double] = [0, 0.043, 0.146, 0.28, 0.423, 0.561, 0.685, 0.79, 0.874, 0.938, 0.984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1]
+
+    /// A state change with `animation`, or instantly under Reduce Motion.
+    static func run(_ animation: Animation, reduce: Bool, _ change: () -> Void) {
+        if reduce { change() } else { withAnimation(animation) { change() } }
+    }
+}
+
+/// A CSS `linear()` easing with evenly spaced points: straight lines between samples over `duration`.
+struct SampledCurve: CustomAnimation {
+    let samples: [Double]
+    let duration: TimeInterval
+
+    func animate<V: VectorArithmetic>(value: V, time: TimeInterval, context: inout AnimationContext<V>) -> V? {
+        guard time < duration else { return nil }
+        let x = max(0, time / duration) * Double(samples.count - 1)
+        let i = min(Int(x), samples.count - 2)
+        return value.scaled(by: samples[i] + (samples[i + 1] - samples[i]) * (x - Double(i)))
+    }
+}
+
+/// A one-shot entrance (desktop msg-rise, card-rise, row-in, tick-pop): from transparent, `y` lower and `scale` smaller to rest, on first appear.
+/// `play` is read when the view is created; `once` keys a mount that should not replay when LazyVStack rebuilds a row scrolled back into view.
+struct Entrance: ViewModifier {
+    var y: CGFloat = 0
+    var scale: CGFloat = 1
+    var anchor: UnitPoint = .center
+    var animation: Animation
+    var once: String?
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var hidden: Bool
+    private static var played = Set<String>()
+
+    init(play: Bool, y: CGFloat = 0, scale: CGFloat = 1, anchor: UnitPoint = .center, animation: Animation, once: String? = nil) {
+        self.y = y; self.scale = scale; self.anchor = anchor; self.animation = animation; self.once = once
+        _hidden = State(initialValue: play && !(once.map { Self.played.contains($0) } ?? false))
+    }
+
+    func body(content: Content) -> some View {
+        let from = hidden && !reduce
+        content
+            .opacity(from ? 0 : 1)
+            .scaleEffect(from ? scale : 1, anchor: anchor)
+            .offset(y: from ? y : 0)
+            .onAppear {
+                guard hidden else { return }
+                if let once { Self.played.insert(once) }
+                Motion.run(animation, reduce: reduce) { hidden = false }
+            }
+    }
+}
+
+extension View {
+    func entrance(_ play: Bool, y: CGFloat = 0, scale: CGFloat = 1, anchor: UnitPoint = .center, animation: Animation, once: String? = nil) -> some View {
+        modifier(Entrance(play: play, y: y, scale: scale, anchor: anchor, animation: animation, once: once))
+    }
+
+    /// Desktop .entry-flash: the accent tint behind a message the owner jumped to, held then faded. None under Reduce Motion (desktop drops the animation).
+    func entryFlash(_ on: Bool) -> some View {
+        background(Theme.accentSoft.opacity(on ? 1 : 0), in: RoundedRectangle(cornerRadius: 16)) // --radius-lg
+    }
+}
+
 enum Haptics {
     static func nudge() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
 }
