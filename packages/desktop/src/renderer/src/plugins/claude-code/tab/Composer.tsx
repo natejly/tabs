@@ -152,7 +152,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
   const go = async (steer0: boolean) => {
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
-    if ((!t && !att.ids.length) || busy || att.busy) return
+    if ((!t && !att.ids.length) || att.busy) return
     const bash = bashCommand(t, s)
     if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
       if (gitBusy) return
@@ -166,7 +166,12 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
     if (cmd) { if (await run(cmd.cmd, cmd.arg, t)) { setText(''); setRefs([]) } return }
     const mentioned = refs.filter((r) => t.includes(`@${r}`)) // a mention the owner deleted is not sent
     const others = keptSessions(t, picked)
-    if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) })) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }
+    // Words alone clear at once so the next message can be typed and sent while this one is in flight; a refusal puts them back unless something new was typed. Attachments keep the old order: cleared only once accepted.
+    const extras = { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) }
+    if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }; return }
+    const [r0, p0] = [refs, picked]
+    setText(''); setRefs([]); setPicked([]); att.setNotice(null)
+    if (!(await onSend(t, steer, extras))) { setText((cur) => cur || t); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) }
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
@@ -206,7 +211,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         <ModelChip s={s} />
         {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
-        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />
+        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />
       </div>
     </div>
   )
