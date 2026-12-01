@@ -84,8 +84,11 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const pages = useMemo(() => pagesOf(st.items, webUrlOf), [st.items])
   const computer = useMemo((): BoxComputer | undefined => {
     if (!owner || selectedCrew) return undefined
-    const mine = tasks.filter((t) => t.kind === 'cli' && t.agentId === botId)
     const idOf = (t: { id: string; handle?: string }) => t.handle?.replace(/^claude-code:/, '') ?? t.id
+    // One row per session: a session relaunched (resume, older builds) can own several task rows; the newest says its state.
+    const latest = new Map<string, (typeof tasks)[number]>()
+    for (const t of tasks) if (t.kind === 'cli' && t.agentId === botId) { const k = idOf(t), was = latest.get(k); if (!was || t.startedAt > was.startedAt) latest.set(k, t) }
+    const mine = [...latest.values()]
     const ids = new Set(mine.map(idOf))
     const sessions: BoxSession[] = [
       ...mine.map((t): BoxSession => ({ id: idOf(t), botId, title: t.title, status: SESSION_STATUS[t.status] ?? 'done', startedAt: t.startedAt, repo: baseName(t.cwd) })),

@@ -34,8 +34,8 @@ const CrewView = lazy(() => import('./CrewView').then((m) => ({ default: m.CrewV
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** A window narrower than this (a 900px window): the chat and the Stage take turns, and there is no Split. Measured on the window, not the chat area, so a layout change (the sidebar or the chat coming and going) can never flip it. */
 export const NARROW = 960
-/** Full: hovering the Bot tab or chip opens the chat after HOVER_IN ms and folds it HOVER_OUT ms after the pointer leaves all three. */
-const HOVER_IN = 200, HOVER_OUT = 350, HOVER_SEL = '.chat-edge, .top-rail .tr-bot, .cs-chat.strip .cs-chat-in'
+/** Full: hovering the Bot tab, the edge strip or the chip opens the chat after HOVER_IN ms and folds it HOVER_OUT ms after the pointer leaves all of them. */
+const HOVER_IN = 200, HOVER_OUT = 350, HOVER_SEL = '.chat-edge, .chat-edge-zone, .top-rail .tr-bot, .cs-chat.strip .cs-chat-in'
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
 /** A split pane never gets narrower (or, stacked, shorter) than this. */
@@ -90,12 +90,12 @@ export function ChatStage() {
   const wasOpen = useRef(false), morphs = useRef<Animation[]>([])
   useLayoutEffect(() => {
     // Leaving full view: the close morph runs with fill: 'forwards' (clip-path to the Bot name, children at opacity 0), and that fill outlives the strip. Drop it, or the docked chat comes back clipped and blank.
-    if (!strip) { morphs.current.forEach((x) => x.cancel()); morphs.current = []; wasOpen.current = false; return }
+    if (!strip) { morphs.current.forEach((x) => x.cancel()); morphs.current = []; wasOpen.current = false; document.querySelector('.cs-chat-in[data-closing]')?.removeAttribute('data-closing'); return }
     const was = wasOpen.current; wasOpen.current = strip && drawer
     if (was === drawer) return
     const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('.top-rail .chat-id')
     if (!win || !pill) return
-    morphs.current.forEach((a) => a.cancel()); morphs.current = []
+    morphs.current.forEach((a) => a.cancel()); morphs.current = []; win.removeAttribute('data-closing')
     const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
     const P = pill.getBoundingClientRect()
     const W = win.getBoundingClientRect()
@@ -113,6 +113,7 @@ export function ChatStage() {
       main = run(win, [{ clipPath: full }, { clipPath: small }], { duration: 160, easing: 'cubic-bezier(.4,0,.6,1)' })
       kids.forEach((k) => run(k, [{ opacity: 1 }, { opacity: 0 }], { duration: 90 }))
     }
+    if (!drawer) { win.setAttribute('data-closing', ''); const done = () => { if (!D.current.drawer || !D.current.strip) win.removeAttribute('data-closing') }; main.finished.then(done, () => win.removeAttribute('data-closing')) } // the window stays up for the morph, then hides
     if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})
   }, [strip, drawer])
   // Esc, a press outside, or the Bot name fold the open chat (unless expanded).
@@ -368,6 +369,7 @@ export function ChatStage() {
           </div>
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
+        {on_ && strip && !expanded && ownerBot && <div className="chat-edge-zone" data-testid="chat-edge-zone" aria-hidden="true" onClick={() => { pinDrawer(); setDrawer(true) }} />} {/* Full: flinging the pointer to the window's edge (lower half) works like the tab; it stays live while the chat is up so resting there keeps it open. A page's webview swallows pointer events, so this needs an element over it. */}
         {on_ && (narrow || strip) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill. Avatar only (the name is in the label and tooltip). Hover brings the chat out, a press pins it open; hidden while the window is up. A narrow window has no window to float: a press goes back to Chat only.
           <button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} tabIndex={strip && drawer ? -1 : 0} aria-hidden={strip && drawer ? true : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} title={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else { pinDrawer(); setDrawer(true) } }}>
             <Avatar agent={ownerBot} size={26} />
