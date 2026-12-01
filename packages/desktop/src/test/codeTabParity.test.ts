@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeCaps, CodeControl, CodeEvent, CodeSession, CodeSetup } from '@boathouse/protocol'
 import type { MenuEntry } from '../renderer/src/ui'
 import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, contextChip, costTip, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
-import { ContextChip, CostChip, PartialRow, RateChip, showSuggestion, StatusLine, SuggestionChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
+import { PartialRow, showSuggestion, StatusLine, SuggestionChip, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
 import { ElicitCard, elicitContent, elicitLink, elicitStart } from '../renderer/src/plugins/claude-code/tab/ElicitCard'
 import { Tasks } from '../renderer/src/plugins/claude-code/tab/Tasks'
 import { ToolThumbs } from '../renderer/src/plugins/claude-code/tab/ToolThumbs'
@@ -81,16 +81,13 @@ test('composer bar: context, plan limit and cost chips', () => {
   assert.equal(contextChip(undefined), null)
   assert.deepEqual(contextChip({ pct: 42.4, tokens: 84_000, max: 200_000 }), { text: '42% context', tip: '84,000 of 200,000 tokens in the context window', warn: false })
   assert.equal(contextChip({ pct: 91, tokens: 1, max: 2 })!.warn, true)
-  const c = html(createElement(ContextChip, { c: { pct: 42, tokens: 84_000, max: 200_000 } }))
-  assert.match(c, /data-testid="ct-context"/); assert.match(c, />42% context</)
+  const u = html(createElement(UsageChip, { s: { costUsd: 1.5, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 }, context: { pct: 42, tokens: 84_000, max: 200_000 }, rateLimit: { status: 'allowed_warning', kind: 'five_hour' } } }))
+  assert.match(u, /data-testid="ct-usage"/); assert.match(u, />\$1\.50 · 42%</); assert.match(u, /ct-usage tnum warn/)
   assert.equal(rateChip({ status: 'allowed' }), null)
   assert.deepEqual(rateChip({ status: 'allowed_warning', kind: 'five_hour', resetsAt: 5 }, (ms) => `at ${ms}`), { text: 'Near limit', tip: '5-hour limit, resets at 5' })
   assert.equal(rateChip({ status: 'rejected', kind: 'seven_day' }, () => '')!.text, 'Limit reached')
-  assert.match(html(createElement(RateChip, { r: { status: 'rejected', kind: 'seven_day' } })), /data-testid="ct-rate"[^>]*>.*Limit reached/)
-  assert.equal(html(createElement(RateChip, { r: { status: 'allowed' } })), '')
   assert.equal(costTip({ input: 1200, output: 30, cacheRead: 5000, cacheWrite: 7 }), 'Cost so far. Tokens: 1,200 input, 30 output, 5,000 cache read, 7 cache write')
-  assert.match(html(createElement(CostChip, { s: { costUsd: 1.5, tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 } } })), /data-testid="ct-cost"[^>]*>\$1\.50</)
-  assert.equal(html(createElement(CostChip, { s: { costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })), '')
+  assert.equal(html(createElement(UsageChip, { s: { costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: undefined, rateLimit: undefined } })), '')
 })
 
 test('suggestion chip: only with an empty box and no turn; picking it hands the text back', () => {

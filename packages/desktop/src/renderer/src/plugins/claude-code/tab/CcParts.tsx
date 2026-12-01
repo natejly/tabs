@@ -8,21 +8,13 @@ import { contextChip, costTip, rateChip } from './claude'
 
 /** Quiet facts on the composer bar and the header that Claude Code reports: context use, plan limits, cost with tokens, its suggestion and the owner's status line. */
 
-export function ContextChip({ c }: { c: CodeSession['context'] }) {
-  const v = contextChip(c)
-  if (!v) return null
-  return <Tip label={v.tip}><span className={`ct-chip ct-ctx tnum${v.warn ? ' warn' : ''}`} data-testid="ct-context" tabIndex={0}>{v.text}</span></Tip>
-}
-
-export function CostChip({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens'> }) {
-  if (!(s.costUsd > 0)) return null
-  return <Tip label={costTip(s.tokens)}><span className="ct-chip ct-cost tnum" data-testid="ct-cost" tabIndex={0}>{usd(s.costUsd)}</span></Tip>
-}
-
-export function RateChip({ r }: { r: CodeSession['rateLimit'] }) {
-  const v = rateChip(r)
-  if (!v) return null
-  return <Tip label={v.tip}><span className="ct-chip ct-rate" data-testid="ct-rate" data-status={r?.status} tabIndex={0}><Icon name="warn" size={12} />{v.text}</span></Tip>
+/** Cost and context window as one quiet item ("$11.74 · 3%"); the plan limit shows as a warn colour and icon, never its own text. Details sit in the tooltip. */
+export function UsageChip({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'context' | 'rateLimit'> }) {
+  const ctx = contextChip(s.context), rate = rateChip(s.rateLimit), cost = s.costUsd > 0
+  if (!ctx && !rate && !cost) return null
+  const text = [cost && usd(s.costUsd), ctx && `${Math.round(s.context!.pct)}%`].filter(Boolean).join(' \u00b7 ')
+  const tip = [ctx && `Context window: ${ctx.tip}`, cost && costTip(s.tokens), rate && `Plan usage: ${rate.text}. ${rate.tip}`].filter(Boolean).join('\n')
+  return <Tip label={tip}><span className={`ct-chip ct-usage tnum${ctx?.warn || rate ? ' warn' : ''}`} data-testid="ct-usage" data-status={s.rateLimit?.status} tabIndex={0}>{rate && <Icon name="warn" size={12} />}{text && <span className="truncate">{text}</span>}</span></Tip>
 }
 
 /** Show the suggestion only while the box is empty and no turn runs. */

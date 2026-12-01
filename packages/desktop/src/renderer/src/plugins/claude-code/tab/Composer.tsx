@@ -13,7 +13,7 @@ import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip } from '../../../ui'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
-import { ContextChip, CostChip, RateChip, showSuggestion, SuggestionChip } from './CcParts'
+import { showSuggestion, UsageChip, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { codeApi } from '../api'
 import { composerActions } from './index'
@@ -177,11 +177,12 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {queued > 0 && <span className="ct-queue" data-testid="ct-queue"><span className="truncate">{queued} queued · {queueWhen(s, limit)}</span>{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
         ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Message the session. It goes in after the current step; ⌘Enter sends it now' : 'Message the session'}
+        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -203,10 +204,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
         {s.branch && <span className="ct-chip ct-branch" data-testid="ct-branch" title={base ? `${s.branch} ← ${base}` : s.branch}><Icon name="branch" size={12} /><span className="truncate">{s.branch}{base ? ` ← ${base}` : ''}</span></span>}
-        <CostChip s={s} />
-        <ContextChip c={s.context} />
-        <RateChip r={s.rateLimit} />
-        {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued · {queueWhen(s, limit)}{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
+        <UsageChip s={s} />
         <span className="grow" />
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         <ModelChip s={s} />
