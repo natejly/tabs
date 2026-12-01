@@ -15,6 +15,7 @@ import { navigateWeb, newWebTab, webUrlOf } from '../lib/webTab'
 import { webTarget } from '../../../shared/webUrl'
 import { Favicon } from './Favicon'
 import { Icon, type IconName } from './icons'
+import { TabIcon } from './TabIcon'
 import './stage.css'
 
 /** One 16px muted icon per kind of thing a row opens. Pages with an address show their own favicon (the globe until it loads). */
@@ -148,7 +149,7 @@ export function OpenBox() {
     const i = all.indexOf(r), on = i === idx
     return (
       <li key={r.id} id={`${listId}-${i}`} role="option" aria-selected={on} className={`ob-row${on ? ' sel' : ''}`} onMouseMove={() => setIdx(i)} onClick={(e) => pick(r, modeOf(e))}>
-        <span className="ob-ico" data-kind={r.kind}>{r.id === 'go' && !r.url ? <Icon name="search" size={16} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={16} /> : <Icon name={KIND_ICON[r.kind]} size={16} />}</span>
+        <span className="ob-ico" data-kind={r.kind}>{r.id === 'go' && !r.url ? <Icon name="search" size={16} /> : r.kind === 'page' && r.url ? <Favicon url={r.url} size={16} /> : r.kind === 'code' && r.act.do === 'item' ? <TabIcon tab={{ ...r.act.item, id: '' }} size={16} /> : <Icon name={KIND_ICON[r.kind]} size={16} />}</span>
         <span className="ob-text"><span className="truncate">{r.status && <i className={`ob-dot ${r.status}`} aria-hidden="true" />}{r.label}</span>{r.sub && <span className="ob-sub truncate">{r.sub}</span>}</span>
         <span className="ob-hint">{r.hint}</span>
         {on && <kbd className="kbd">↵</kbd>}

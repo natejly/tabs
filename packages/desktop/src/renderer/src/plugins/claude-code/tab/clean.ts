@@ -10,3 +10,5 @@ export function capped(s: string, max = 20_000): string {
 
 /** The server logs a message it has no renderer for as "Claude Code <type>/<subtype>: {json}" (system/dev_intent, ...): engine plumbing, shown only in Dev mode. Notes with real wording (compaction, retries, denials, rate limits, sign-in) never match: they are not followed by a JSON object. */
 export const isEngineNote = (e: { kind: string; text?: string }): boolean => e.kind === 'note' && /^Claude Code [a-z_]+(?:\/[a-z_]+)?: \{/.test(e.text ?? '')
+/** The wake-from-sleep note older sessions carry; the server now only logs it. */
+export const isSleepNote = (e: { kind: string; text?: string }): boolean => e.kind === 'note' && /^The computer was asleep for about \d+ min; activity clocks were restarted/.test(e.text ?? '')
