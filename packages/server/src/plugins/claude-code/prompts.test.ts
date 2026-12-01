@@ -428,6 +428,13 @@ t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Ed
   assert.ok(x.audit().length === 3 && x.audit().every((a) => a.decidedBy === 'rule' && a.reason === 'skip permissions'))
 })
 
+t('Bot Skip permissions: gh pr create and other forge CLI actions are allowed with no card', async (x) => {
+  skipOn(x)
+  await allows(x, 'git push -u origin b 2>&1 | tail -2; gh pr create --base build --title "t" --body "b"')
+  await allows(x, 'gh issue comment 3 --body hi')
+  await asks(x, 'gh pr create --title t && mail -s hi a@b.co')
+})
+
 t('Bot Skip permissions: force push and hard reset are approved and audited; sends and payments still ask; deletes are allowed; a rule deny stays denied', async (x) => {
   skipOn(x)
   await allows(x, 'git push --force origin feat')
@@ -448,10 +455,10 @@ t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME 
     ['Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'process.env.CODEX_HOME' }],
   ] as const) assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', JSON.stringify(input).slice(0, 80))
   assert.equal(x.rec.waiting, undefined)
-  await asks(x, `bash <<'EOF'\ngh pr create --title x\nEOF`)
+  await asks(x, `bash <<'EOF'\nmail -s x a@b.co\nEOF`)
   await asks(x, `cat <<'EOF' | sh\nmail -s hi a@b.co\nEOF`)
   await asks(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`)
-  await asks(x, py('print(1)', 'gh pr create --title x'))
+  await asks(x, py('print(1)', 'mail -s x a@b.co'))
   await allows(x, 'force push after a heredoc', 'Bash', { command: py('print(1)', 'git push --force origin f') })
   await asks(x, 'cat ~/.boathouse/server.json')
   await asks(x, '', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' })
@@ -476,7 +483,8 @@ t('Bot Skip permissions: a tainted session is waived like an untainted one (Skip
   assert.equal((await x.ask('mcp__serena__find_symbol', {})).behavior, 'allow')
   await allows(x, 'git push -f origin feat/x')
   await allows(x, 'git reset --hard HEAD~1')
-  await asks(x, 'gh pr create --fill') // posting as the owner is the send floor
+  await allows(x, 'gh pr create --fill') // forge CLI actions are waived under Skip
+  await asks(x, 'mail -s x a@b.co') // a real send still asks
   x.rec.taintSources = ['import']
   await allows(x, 'ls')
 }, { rec: { tainted: true } })

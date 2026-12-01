@@ -434,6 +434,14 @@ test('skipFloor: only vault, force-push/reset, sends and payments', () => {
   assert.equal(skipFloor('buy_item', {}), 'payment')
 })
 
+test('skipFloor under skip: forge CLI actions are not sends', () => {
+  for (const c of ['gh pr create --title t', 'gh pr comment 1 -b x', 'gh issue create -t x', 'glab mr create -t x', 'gh api -X POST repos/o/r/issues']) {
+    assert.equal(skipFloor('host_shell', { command: c }, { skip: true }), undefined, c)
+    assert.equal(skipFloor('host_shell', { command: c }), c.startsWith('gh api') ? undefined : 'send', c)
+  }
+  assert.equal(skipFloor('host_shell', { command: 'gh pr create --title t && mail -s hi a@b.co' }, { skip: true }), 'send')
+})
+
 test('skip permissions: floors still ask (send, payment, vault)', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
