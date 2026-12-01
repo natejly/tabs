@@ -1,6 +1,8 @@
 import { type Agent, type BoxResponse, type Crew, type BoxState, type PlanItem } from '@boathouse/protocol'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
-import { onAim, takeAim } from '../lib/botSettings'
+import { aimSettings, onAim, takeAim } from '../lib/botSettings'
+import { formatRelative } from '../lib/format'
+import { oldThreads, threadTitle, useThreads } from '../lib/threads'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { ErrorBanner } from '../pages/common'
@@ -130,6 +132,7 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
   return (
     <>
       {thread && <ThreadSection agent={agent} {...thread} />}
+      <ChatActions agent={agent} sessionId={thread?.sessionId ?? agent.currentSessionId} />
       {plan && showPlan && (
         <section className="pane-section">
           <h3 className="pane-title">Todo</h3>
@@ -160,6 +163,24 @@ function Details({ agent, plan, thread, onTab }: { agent: Agent; plan?: PlanItem
       <PluginPanels slot="bot-details" agentId={agent.id} />
       <div ref={settingsRef}><Suspense fallback={null}><BotEditor key={`${agent.id}:${aim?.n ?? 0}`} embed={{ agent, tab: aim?.tab, more: aim?.more }} /></Suspense></div>
     </>
+  )
+}
+
+/** What the chat header's ⋯ menu held: Start fresh, Bot settings (the editor below), and the Bot's old threads (read-only history). */
+function ChatActions({ agent, sessionId }: { agent: Agent; sessionId: string }) {
+  const old = oldThreads(useThreads(agent.id, sessionId))
+  const current = sessionId === agent.currentSessionId // an old thread is read-only: nothing to start fresh in
+  return (
+    <section className="pane-section" aria-label="Chat" data-testid="details-chat">
+      {current && <Button variant="ghost" className="pane-row" onClick={() => { api.freshSession(agent.id).catch(notifyError) }}><Icon name="newchat" size={14} /><span className="grow">Start fresh</span></Button>}
+      <Button variant="ghost" className="pane-row" onClick={() => aimSettings(agent.id)}><Icon name="edit" size={14} /><span className="grow">Bot settings</span></Button>
+      {old.length > 0 && (
+        <>
+          <h3 className="pane-title">Past threads</h3>
+          {old.slice(0, 30).map((t) => <Button key={t.id} variant="ghost" className="pane-row" onClick={() => openItem({ kind: 'history', ref: t.id, botId: agent.id, title: t.title })}><span className="grow truncate">{threadTitle(t)}</span><span className="hint">{formatRelative(t.lastActivityAt, Date.now())}</span></Button>)}
+        </>
+      )}
+    </section>
   )
 }
 
