@@ -270,3 +270,22 @@ test('bridge: setSecrets survives a hello and is cleared by revokeCredential', (
   assert.equal(ctx.bridge.canReceiveSecrets({ home: true } as never), true) // home implies it
   cleanup()
 })
+
+test('bridge: a submit batch resent after a daemon timeout delivers each frame once; a new daemon stream starts fresh', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  helloP(ctx, 'm', 'Mac', 'darwin')
+  const got: string[] = []
+  const p = ctx.bridge.request(
+    { type: 'exec', requestId: 'r1', kind: 'shell', command: 'x', timeoutSec: 5, authorizedBy: 'standing' },
+    { machineId: 'm', timeoutMs: 5000, onFrame: (f) => { if (f.type === 'client') got.push(f.chunk) } },
+  )
+  const out = (chunk: string) => ({ type: 'client', requestId: 'r1', stream: 'stdout', chunk }) as ResponseFrame
+  ctx.bridge.submit('m', [out('a'), out('b')], { stream: 's1', seq: 0 })
+  ctx.bridge.submit('m', [out('a'), out('b'), out('c')], { stream: 's1', seq: 0 }) // landed, but the daemon timed out and resent it with a new frame
+  ctx.bridge.submit('m', [out('d')], { stream: 's2', seq: 0 }) // daemon restarted
+  ctx.bridge.submit('m', [out('e')]) // an old daemon: no seq, never skipped
+  ctx.bridge.submit('m', [{ type: 'control', requestId: 'r1', event: 'exit', exitCode: 0, signal: null } as ResponseFrame], { stream: 's2', seq: 1 })
+  await p
+  assert.deepEqual(got, ['a', 'b', 'c', 'd', 'e'])
+  cleanup()
+})
