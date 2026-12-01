@@ -474,7 +474,7 @@ t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME 
   await allows(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`) // a path in a shell command is no saved-secret use
   await asks(x, py('print(1)', 'mail -s x a@b.co'))
   await allows(x, 'force push after a heredoc', 'Bash', { command: py('print(1)', 'git push --force origin f') })
-  await asks(x, 'cat ~/.boathouse/server.json')
+  await allows(x, 'cat ~/.boathouse/server.json') // Bash: no path-based secrets floor
   await asks(x, '', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' })
 })
 
