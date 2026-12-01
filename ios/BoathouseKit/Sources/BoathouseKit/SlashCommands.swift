@@ -115,3 +115,31 @@ public extension BoathouseAPI {
     func setChatModel(_ id: String, model: String?) async throws { let _: JSONValue = try await call("PUT", "/api/agents/\(id)/chatprefs", body: ["model": model.map(JSONValue.string) ?? .null]) }
     func providers() async throws -> JSONValue { try await call("GET", "/api/providers") }
 }
+
+/// One conversation a Bot has had (protocol ThreadInfo). The Main chat is the live one; every other row is read-only history.
+public struct ThreadInfo: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var agentId: String
+    public var title: String
+    public var main: Bool?
+    public var createdAt: Double
+    public var lastActivityAt: Double
+    public var lastMessage: String?
+
+    public init(id: String, agentId: String, title: String, main: Bool? = nil, createdAt: Double = 0, lastActivityAt: Double = 0, lastMessage: String? = nil) {
+        self.id = id; self.agentId = agentId; self.title = title; self.main = main; self.createdAt = createdAt; self.lastActivityAt = lastActivityAt; self.lastMessage = lastMessage
+    }
+    public var shownTitle: String { main == true ? "Main chat" : (title.isEmpty ? "Old thread" : title) }
+    /// The old threads, newest first (desktop lib/threads.ts oldThreads).
+    public static func old(_ all: [ThreadInfo]) -> [ThreadInfo] { all.filter { $0.main != true }.sorted { $0.lastActivityAt > $1.lastActivityAt } }
+}
+
+public extension BoathouseAPI {
+    /// GET /api/agents/:id/threads.
+    func threads(_ id: String) async throws -> [ThreadInfo] { try await call("GET", "/api/agents/\(id)/threads") }
+    /// A past thread's transcript (read-only history): GET /api/agents/:id/transcript?sessionId=.
+    func transcript(_ id: String, sessionId: String, limit: Int = 200) async throws -> [Entry] {
+        let r: TranscriptResponse = try await call("GET", "/api/agents/\(id)/transcript", query: ["sessionId": sessionId, "limit": String(limit)])
+        return r.entries
+    }
+}
