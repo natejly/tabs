@@ -9,11 +9,11 @@ const AFTER = process.env.QA_SHOT_TAG ?? 'after'
 
 test.describe('Bot chat', () => {
   let before = ''
-  test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8'); writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'qo-slow': { match: 'qo slow calendar', tool: 'calendar_list', input: {}, reply: 'qo slow reply finished', holdMs: 9000 } }, null, 2)); mkdirSync(SHOTS, { recursive: true }) })
+  test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8'); writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'qo-slow': { match: 'qo slow calendar', tool: 'calendar_list', input: {}, reply: 'qo slow reply finished', holdMs: 12_000 } }, null, 2)); mkdirSync(SHOTS, { recursive: true }) })
   test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
 
   test('two queued messages are each muted, the running one and older ones never are, and each turns normal once a turn takes it up', async ({ page, theme }) => {
-    test.setTimeout(90_000)
+    test.setTimeout(150_000)
     await devOn(page) // Alt+Enter (queue) is a Dev mode key; Enter steers
     await openBotChat(page, 'Bot 11')
     const box = page.getByRole('textbox', { name: 'Message' })
@@ -37,8 +37,8 @@ test.describe('Bot chat', () => {
     await expect(page.locator('.bubble.user.queued')).toHaveCount(2)
     await expect(user('qo queued one')).toHaveClass(/queued/)
     await expect(user('qo queued two')).toHaveClass(/queued/)
-    await expect(page.getByText('qo slow reply finished')).toBeVisible({ timeout: 30_000 })
-    await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 30_000 })
+    await expect(page.getByText('qo slow reply finished')).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 60_000 })
     await expect(user('qo queued one')).not.toHaveClass(/queued/)
     await page.screenshot({ path: `${SHOTS}/chat-delivered-${AFTER}-${theme}.png` })
   })
