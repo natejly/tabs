@@ -13,10 +13,10 @@ import { DEFAULT_CONFIG, saveConfig } from './store.js'
 const caps = { shell: true, read: true, ls: true, upload: true, download: true, spawn: true } as const
 const THESIS = '/Users/nate/Desktop/Thesis'
 
-/** The server's own disk, a Mac that has THESIS (and, with `both`, the same path on the server) and a sliger box the owner last picked that has nothing. */
+/** The server's own disk, a Mac that has THESIS (and, with `both`, the same path on the server) and a Linux box (labelled e2e-linux-box, never a real hostname: the server's own row is os.hostname()) the owner last picked that has nothing. */
 function world(o: { both?: boolean } = {}) {
   const m = makeCtx(new FakeClaude([]))
-  for (const [id, label, platform] of [['mac', 'Nate MacBook Pro', 'darwin'], ['sliger', 'sliger-ubuntu', 'linux']] as const) m.ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform }, false)
+  for (const [id, label, platform] of [['mac', 'Nate MacBook Pro', 'darwin'], ['sliger', 'e2e-linux-box', 'linux']] as const) m.ctx.bridge.hello(id, { label, localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: caps, platform }, false)
   setLastMachine(m.ctx, 'sliger') // the owner's dropdown: must never bind a Bot
   const asked: string[] = []
   m.ctx.bridge.request = async (frame: RequestFrame, r: { machineId?: string; onFrame?: (f: ResponseFrame) => void }) => {
@@ -80,8 +80,8 @@ test('a path on no computer is a plain error naming the ones checked; an offline
     const r = await resolveBotRepo(ctx, bot, '/nowhere/x')
     assert.ok('ask' in r)
     assert.match(r.ask, /Nate MacBook Pro: no folder at that path/) // what each computer answered, not just who was asked
-    assert.match(r.ask, /^sliger-ubuntu is offline, so \/nowhere\/x couldn't be checked there/) // said first, before what the others answered
-    await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'sliger-ubuntu'), /offline/)
+    assert.match(r.ask, /^e2e-linux-box is offline, so \/nowhere\/x couldn't be checked there/) // said first, before what the others answered
+    await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'e2e-linux-box'), /offline/)
   } finally { cleanup() }
 })
 
@@ -94,7 +94,7 @@ test('the Mac being offline is the first thing the error says, for a path and a 
     const r = await resolveBotRepo(ctx, bot, '~/Desktop/Thesis')
     assert.ok('ask' in r)
     assert.match(r.ask, /^Nate MacBook Pro is offline, so ~\/Desktop\/Thesis couldn't be checked there\./)
-    assert.match(r.ask, /sliger-ubuntu: no folder/)
+    assert.match(r.ask, /e2e-linux-box: no folder/)
     const n = await resolveBotRepo(ctx, bot, 'Thesis-zz')
     assert.ok('ask' in n)
     assert.match(n.ask, /^Nate MacBook Pro is offline, so Thesis-zz couldn't be checked there\./)
@@ -107,7 +107,7 @@ test('a name that matches nothing is looked for on every computer and answered p
     const r = await resolveBotRepo(ctx, bot, 'nothing-here')
     assert.ok('ask' in r)
     assert.match(r.ask, /Nate MacBook Pro: .*No repo called "nothing-here"/)
-    assert.match(r.ask, /sliger-ubuntu: .*No repo called/)
+    assert.match(r.ask, /e2e-linux-box: .*No repo called/)
   } finally { cleanup() }
 })
 
