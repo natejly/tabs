@@ -129,16 +129,14 @@ for (const state of ['idle', 'running'] as const) {
     // composer bar: attach at the left, branch and cost beside it; model chip, mic (when voice is on) and send at the right
     const bar = tab.locator('.ct-composer .ct-bar')
     await expect(bar.getByRole('button', { name: 'Attach files' })).toBeVisible()
-    await expect(bar.getByTestId('ct-branch')).toContainText('plans-background-work')
-    await expect(bar.getByTestId('ct-usage')).toContainText('$0.34')
+    await expect(bar.getByTestId('ct-branch')).toHaveCount(0) // branch and usage live in Details
+    await expect(bar.getByTestId('ct-usage')).toHaveCount(0)
     const chip = bar.getByTestId('ct-model')
     await expect(chip).toContainText('Haiku')
     await expect(chip).toContainText('High')
     await expect(chip.locator('svg')).toHaveCount(1) // the engine mark
-    const [attach, branch, cost, modelBox, last] = await Promise.all([bar.getByRole('button', { name: 'Attach files' }).boundingBox(), bar.getByTestId('ct-branch').boundingBox(), bar.getByTestId('ct-usage').boundingBox(), chip.boundingBox(), bar.locator('.ui-btn').last().boundingBox()])
-    expect(attach!.x).toBeLessThan(branch!.x)
-    expect(branch!.x + branch!.width).toBeLessThanOrEqual(cost!.x + 1)
-    expect(cost!.x).toBeLessThan(modelBox!.x)
+    const [attach, modelBox, last] = await Promise.all([bar.getByRole('button', { name: 'Attach files' }).boundingBox(), chip.boundingBox(), bar.locator('.ui-btn').last().boundingBox()])
+    expect(attach!.x).toBeLessThan(modelBox!.x)
     expect(modelBox!.x + modelBox!.width).toBeLessThanOrEqual(last!.x + last!.width)
     if (state === 'running') {
       await expect(bar.getByTestId('ct-stop')).toBeVisible()
