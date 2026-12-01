@@ -663,6 +663,7 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   const goals = l.pty ? [] : l.queuedGoals?.splice(0) ?? []
   const p = takeHeld(ctx, s)
   if (!p && !goals.length) return false
+  if (goals.length) addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: goals.length }) // a queued goal is a held owner row in the tab too: without this its bubble stayed muted and a later held message's count cleared it instead
   l.seq = (l.seq ?? 0) + 1
   let first = true
   const turn = (t: string): string => { const r = first ? beginTurn(ctx, s, t) : t; first = false; return r }
