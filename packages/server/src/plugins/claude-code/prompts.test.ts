@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { skipFloor } from '../../feel.js'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
@@ -428,6 +429,17 @@ t('Skip: every Bash command runs with no card, whatever it names (the data folde
   for (const command of cmds) await allows(x, command)
 })
 
+t('Skip: Read/Edit/Write on auth.json and an MCP call with secret=true are auto-approved; only a vault_* tool still asks', async (x) => {
+  skipOn(x)
+  const h = process.env.HOME
+  await allows(x, 'read', 'Read', { file_path: `${h}/.codex/auth.json` })
+  await allows(x, 'edit', 'Edit', { file_path: `${h}/.codex/auth.json`, old_string: 'a', new_string: 'b' })
+  await allows(x, 'write', 'Write', { file_path: '$CODEX_HOME/auth.json', content: 'x' })
+  await allows(x, 'mcp', 'mcp__serena__find_symbol', { secret: true })
+  assert.equal(skipFloor('claude_code.Read', {}, { skip: true, secret: true, touchid: true }), undefined)
+  assert.equal(skipFloor('vault_reveal', {}, { skip: true }), 'vault')
+})
+
 t('Skip: a non-floor card from a subagent tool is auto-approved and audited', async (x) => {
   skipOn(x)
   await allows(x, 'edit', 'Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'b' })
@@ -475,7 +487,7 @@ t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME 
   await asks(x, py('print(1)', 'mail -s x a@b.co'))
   await allows(x, 'force push after a heredoc', 'Bash', { command: py('print(1)', 'git push --force origin f') })
   await allows(x, 'cat ~/.boathouse/server.json') // Bash: no path-based secrets floor
-  await asks(x, '', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' })
+  await allows(x, 'edit', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' }) // no path-based secrets floor for any tool
 })
 
 t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode does not beat it; an imported session is waived too', async (x) => {
