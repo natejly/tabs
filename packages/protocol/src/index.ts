@@ -2544,7 +2544,7 @@ export interface CodeSession {
   /** Claude Code's own permission mode now (from init, status messages and hook payloads). */
   ccMode?: CodeCcMode | string
   /** Context window use: getContextUsage() on the SDK path, the transcript's last usage in the terminal. */
-  context?: { pct: number; tokens: number; max: number }
+  context?: { pct: number; tokens: number; max: number; /** Claude Code's own `/context` categories that hold tokens (real counts, not estimates); absent until it has reported once. */ breakdown?: { label: string; tokens: number }[] }
   /** Claude plan usage from the last rate_limit_event. */
   rateLimit?: { status: string; kind?: string; resetsAt?: number; utilization?: number }
   /** Background tasks and subagent runs Claude Code reported. */
