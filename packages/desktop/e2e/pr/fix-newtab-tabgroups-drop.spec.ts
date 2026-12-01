@@ -89,10 +89,8 @@ test('New tab and split group screenshots', async ({ page, theme }) => {
   await page.screenshot({ path: `${SHOTS}/${theme}-newtab.png` })
   await gotoUrl(page, `http://127.0.0.1:${port}/`)
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await expect(async () => { // the loaded page's guest can swallow the first ⌘T
-    if (!(await page.getByTestId('newtab').isVisible())) await page.keyboard.press(`${MOD}+t`)
-    await expect(page.getByTestId('newtab')).toBeVisible({ timeout: 1500 })
-  }).toPass({ timeout: 15_000 })
+  await page.getByTestId('new-tab-btn').click() // the + control: a loaded page's guest can swallow the first shortcut
+  await expect(page.getByTestId('newtab')).toBeVisible()
   await page.getByTestId('newtab').getByTestId('ntp-more-library').click()
   const chips = page.locator('.top-rail .bs-tab')
   await chips.first().click({ button: 'right' })

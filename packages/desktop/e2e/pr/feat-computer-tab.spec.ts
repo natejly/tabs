@@ -22,7 +22,7 @@ test('the Computer pin’s top row and the New tab’s screen row open the Bot�
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
   const pane = await openStagePanel(page, 'Computer')
   const row = pane.getByTestId('computer-screen-row')
-  await expect(row).toContainText("Throwaway's computer")
+  await expect(row).toContainText("Throwaway's screen")
   await expect(row).toContainText('Running')
   await row.click()
   const tab = page.locator('.stage-item[data-kind="computer"]:not(.kept)')
