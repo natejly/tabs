@@ -13,7 +13,7 @@ function put(ctx: ReturnType<typeof makeCtx>['ctx'], o: Partial<OwnerShell> = {}
   ;(ctx as unknown as { __sh?: OwnerShell[] }).__sh = [sh]
   return sh
 }
-const withClaude = () => { procEnv.table = () => [{ pid: 500, ppid: 1, command: '-zsh' }, { pid: 501, ppid: 500, command: 'claude' }] }
+const withClaude = () => { procEnv.table = () => [{ pid: 500, ppid: 1, pgid: 500, tpgid: 501, command: '-zsh' }, { pid: 501, ppid: 500, pgid: 501, tpgid: 501, command: 'claude' }] }
 
 test('a terminal with claude is named to every Bot but its output and typing are for a Bot the owner handed it to', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
@@ -37,10 +37,24 @@ test('a terminal with claude is named to every Bot but its output and typing are
 test('typing stops when claude is no longer running in the terminal (the keys would reach the login shell)', () => {
   const { ctx, cleanup } = makeCtx(new FakeClaude([]))
   try {
-    const sh = put(ctx, { bots: ['botA'] }); procEnv.table = () => [{ pid: 500, ppid: 1, command: '-zsh' }]; written.length = 0
-    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'rm -rf x'), /not running Claude Code/)
+    const sh = put(ctx, { bots: ['botA'] }); procEnv.table = () => [{ pid: 500, ppid: 1, pgid: 500, tpgid: 500, command: '-zsh' }]; written.length = 0
+    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'rm -rf x'), /not in front/)
     assert.deepEqual(written, [])
     assert.equal(terminalLines(ctx, 'botA', [sh]).length, 0)
     assert.equal(shellById(ctx, 'nope'), undefined); assert.deepEqual(shellsAll(ctx), [])
   } finally { cleanup() }
+})
+
+test('claude & with the shell in front is refused (running, but not the foreground process); claude in front is allowed', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sh = put(ctx, { bots: ['botA'] }); written.length = 0
+    procEnv.table = () => [{ pid: 500, ppid: 1, pgid: 500, tpgid: 500, command: '-zsh' }, { pid: 501, ppid: 500, pgid: 501, tpgid: 500, command: 'claude' }]
+    assert.match(terminalLines(ctx, 'botA', [sh]).join('\n'), /Claude Code running/) // still named: it runs
+    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'echo pwned'), /not in front/)
+    assert.deepEqual(written, [])
+    withClaude()
+    typeInto(ctx, 'botA', [sh], 'sh1', 'ok')
+    assert.deepEqual(written, ['ok\r'])
+  } finally { procEnv.table = () => []; cleanup() }
 })
