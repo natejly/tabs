@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
 import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
+import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'
@@ -259,8 +260,10 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(shownEntries.filter((e) => visibleEntry(e, devMode) && !announcedByDock(e, dock)))), [shownEntries, devMode, dock])
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(chatOrder(shownEntries).filter((e) => visibleEntry(e, devMode) && !announcedByDock(e, dock)))), [shownEntries, devMode, dock])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
+  const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
+  const qAt = qStart < 0 ? items.length : qStart
   const [pending, setPending] = useState(false)
   const plan = useMemo(() => {
     for (let i = entries.length - 1; i >= 0; i--) {
@@ -352,19 +355,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       <div className="chat-float">{toggle}</div>
     </div>
   )
-  const body = (
-    <>
-      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
-      <div className="transcript-wrap">
-      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="polite" aria-label="Conversation">
-        <ChatEntries.Provider value={shared}>
-        <div className="transcript-col" ref={col}>
-          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
-          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
-          {!loaded && <SkeletonList rows={4} />}
-          {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
-          {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
-          {foldCards(items.map((it, i) => {
+  const nodes = items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
             if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} /></div>
@@ -399,13 +390,29 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             })()
             const eid = 'entry' in it ? it.entry.entryId : undefined
             return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
-          }), items.map((it) => 'entry' in it && isDocCard(it.entry)), (key, kids) => <div key={key} className="doc-cards bot-item">{kids}</div>)}
+  })
+  const docFlags = items.map((it) => 'entry' in it && isDocCard(it.entry))
+  const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
+  const body = (
+    <>
+      {readOnly && <div className="old-thread-banner" role="status" data-testid="old-thread-banner">Old thread · read only</div>}
+      <div className="transcript-wrap">
+      <div className={bubbles ? 'transcript bubbles' : 'transcript'} ref={scroller} data-agent={agentId} onScroll={onScroll} onWheel={onWheel} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={onTouchMove} role="log" aria-live="polite" aria-label="Conversation">
+        <ChatEntries.Provider value={shared}>
+        <div className="transcript-col" ref={col}>
+          {earlierHidden && <Button data-testid="show-earlier" onClick={() => { keepScroll(); setEarlierSeq(cut.seq) }} variant="ghost" size="sm" className="center load-earlier">Show earlier messages</Button>}
+          {hasMore && !earlierHidden && <Button onClick={() => loadEarlier()} variant="ghost" size="sm" className="center load-earlier">Load earlier messages</Button>}
+          {!loaded && <SkeletonList rows={4} />}
+          {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
+          {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
+          {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}
           {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
+          {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
