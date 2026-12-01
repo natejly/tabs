@@ -5,10 +5,13 @@ import { Button } from '../../../ui'
 export function AgentsRunning({ n }: { n: number }) {
   if (!n) return null
   const go = (e: React.MouseEvent<HTMLElement>) => {
-    const card = e.currentTarget.parentElement?.querySelector<HTMLElement>('[data-agent-running]')
-    card?.scrollIntoView({ block: 'center' })
-    const head = card?.querySelector<HTMLElement>('.tl-agent-head[aria-expanded="false"]')
-    head?.click()
+    const col = e.currentTarget.closest('.ct-agents')?.parentElement // the tab column: the transcript is a sibling of this pill
+    const open = (el: Element | null | undefined) => { const h = el?.querySelector<HTMLElement>(':scope > .tl-agent-head[aria-expanded="false"]'); h?.click() }
+    const top = col?.querySelector<HTMLElement>('[data-agent-running]')
+    if (!top) return
+    top.scrollIntoView({ block: 'center' })
+    open(top) // a collapsed "N working" group first, so its cards render
+    requestAnimationFrame(() => { const card = top.matches('.tl-agentgroup') ? top.querySelector<HTMLElement>('.tl-agent[data-agent-running]') : top; card?.scrollIntoView({ block: 'center' }); if (card !== top) open(card) })
   }
   return (
     <div className="ct-todos ct-agents" data-testid="ct-agents">
