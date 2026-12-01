@@ -5,12 +5,12 @@ import { openSessions } from '../stage'
 // The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest, an accent border while a file is dragged over, the same bottom-row order and the same metrics.
 deleteBotsItCreates()
 
-const stubRunning = (page: Page, agentId: string, sessionId: string) => page.addInitScript(({ agentId, sessionId }) => {
+const stubRunning = (page: Page, agentId: string, sessionId: string, withContext: boolean) => page.addInitScript(({ agentId, sessionId, withContext }) => {
   const orig = window.fetch.bind(window)
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
   const now = Date.now()
   const state = 'running', running = true
-  const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-opus-5-5', effort: 'high', branch: 'survey-map-app-with-a-long-branch-name', state, live: true, step: 'Running grep', phase: running ? 'running' : 'no_changes', files: [], costUsd: 0.34, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, ...(running ? { startedAt: now - 20_000 } : {}) }
+  const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-opus-5-5', effort: 'high', branch: 'survey-map-app-with-a-long-branch-name', state, live: true, step: 'Running grep', phase: running ? 'running' : 'no_changes', files: [], costUsd: 0.34, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ...(withContext ? { context: { pct: 42.4, tokens: 84_000, max: 200_000 } } : {}), createdAt: now - 200_000, ...(running ? { startedAt: now - 20_000 } : {}) }
   const data = { sessionId: 's1', title: session.title, repo: 'repo', branch: session.branch, state, live: true, phase: session.phase, files: [], filesCount: 0, costUsd: 0.34, turns: 2, startedAt: now - 200_000 }
   const w = window as unknown as { __modelPosts: unknown[] }
   w.__modelPosts = []
@@ -34,7 +34,7 @@ const stubRunning = (page: Page, agentId: string, sessionId: string) => page.add
     if (p === '/api/claude-code/sessions/s1/checkpoints') return json({ turns: [], latest: null, redo: null, none: 'No checkpoints.' })
     return orig(input, init)
   }
-}, { agentId, sessionId })
+}, { agentId, sessionId, withContext })
 
 const dragFile = (box: Locator) => box.evaluate((el) => {
   const dt = new DataTransfer()
@@ -52,15 +52,31 @@ const circle = async (b: Locator, what: string) => {
   expect(m.radius, `${what}: border-radius 50%`).toMatch(/^(50%|15px)$/) // computed 50% reads back as a percent or as half the side
   expect(m.dx, `${what}: icon centred x`).toBeLessThan(1); expect(m.dy, `${what}: icon centred y`).toBeLessThan(1)
 }
+/** Exactly one provider logo in the model button, before the name, ~14px, vertically centred with it, of the maker the name says. */
+const logo = async (btn: Locator, name: string, maker: 'claude' | 'openai', what: string) => {
+  const l = btn.locator('[data-testid^="provider-logo-"]')
+  await expect(l, `${what}: one provider logo`).toHaveCount(1)
+  await expect(l, `${what}: logo is the ${maker} one`).toHaveAttribute('data-testid', `provider-logo-${maker}`)
+  expect(await btn.locator('svg').count(), `${what}: no other glyph`).toBe(1)
+  const m = await btn.evaluate((el, n) => {
+    const svg = el.querySelector('[data-testid^="provider-logo-"]')!.getBoundingClientRect()
+    const txt = [...el.querySelectorAll('span')].find((x) => x.textContent?.trim() === n)!.getBoundingClientRect()
+    return { w: svg.width, h: svg.height, before: svg.right <= txt.left + 0.5, dy: Math.abs(svg.y + svg.height / 2 - (txt.y + txt.height / 2)) }
+  }, name)
+  expect([m.w, m.h], `${what}: ~14px`).toEqual([14, 14])
+  expect(m.before, `${what}: before the name`).toBe(true)
+  expect(m.dy, `${what}: vertically centred on the name`).toBeLessThan(2)
+}
+const makerOfName = (n: string) => (/gpt|codex|^o\d/i.test(n) ? 'openai' : 'claude') as 'claude' | 'openai'
 const ORDER = async (box: Locator, names: (string | RegExp)[]) => {
   const xs: number[] = []
   for (const n of names) { const b = box.getByRole('button', { name: n }).first(); await expect(b).toBeVisible(); xs.push((await b.boundingBox())!.x) }
   expect(xs, 'bottom-row order').toEqual([...xs].sort((a, b) => a - b))
 }
 
-async function openCoding(page: Page, env: { url: string; token: string; throwaway: string }) {
+async function openCoding(page: Page, env: { url: string; token: string; throwaway: string }, withContext = true) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
-  await stubRunning(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId)
+  await stubRunning(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId, withContext)
   await page.reload()
   await page.locator('.rail').waitFor()
   await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
@@ -91,7 +107,8 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(ph, 'bot placeholder: Message <name>, no ellipsis').toMatch(/^Message [^.…]+$/)
   await circle(bot.locator('.cshell-send'), 'bot send')
   await expect(bot.locator('.mp-effort svg')).toHaveCount(0) // no effort glyph
-  expect(await bot.locator('.cshell-model').evaluate((el) => [...el.querySelectorAll('svg')].filter((x) => getComputedStyle(x).display !== 'none').length)).toBe(0)
+  const botName = (await bot.locator('.mp-name').innerText()).trim()
+  await logo(bot.locator('.cshell-model'), botName, makerOfName(botName), 'bot')
   expect(botIdle.border, 'bot: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
   await dragFile(bot)
   await expect(bot).toHaveClass(/dragging/)
@@ -106,6 +123,7 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(attach!.x - botBar!.x, '+ sits at the left edge of the row').toBeLessThan(4)
   expect(botBar!.x + botBar!.width - (send!.x + send!.width), 'send sits at the right edge').toBeLessThan(4)
 
+  const botDial = { btn: (await bot.locator('.ctx-btn').boundingBox())!, ring: (await bot.locator('.ctx-ring').boundingBox())! } // measured now: a narrow window hides the Bot chat behind the coding tab
   const code = await openCoding(page, env)
   await expect(code).toBeVisible()
   await code.getByRole('textbox').fill(long)
@@ -122,7 +140,7 @@ test('both composers: no border at rest, accent border on file drag, same row or
   expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|\d-\d|:/)
   await circle(code.getByTestId('ct-stop'), 'coding stop')
   expect(Math.abs(codeH - botH), `empty heights equal (bot ${botH}, coding ${codeH})`).toBeLessThanOrEqual(1)
-  expect(await code.locator('.cshell-model').evaluate((el) => [...el.querySelectorAll('svg')].filter((x) => getComputedStyle(x).display !== 'none').length)).toBe(0)
+  await logo(code.getByTestId('ct-model'), codeModel, 'claude', 'coding')
   expect(codeIdle.border, 'coding: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
   await code.evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.txt')); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })) })
   await expect(code).toHaveClass(/dragging/)
@@ -133,7 +151,16 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await code.getByRole('textbox').fill('hi')
   await expect(code.getByTestId('ct-stop')).toHaveCount(0)
   await circle(code.locator('.ct-send'), 'coding send')
-  await ORDER(code, [/^Attach files/, /^Permission:/, /^Model and effort/, /^Send/])
+  await ORDER(code, [/^Attach files/, /^Permission:/, /^Context \d+% full/, /^Model and effort/, /^Send/])
+  // The coding session has usage: the same dial as the Bot's, left of the model, with the percent and tokens on hover.
+  const dial = code.locator('.ctx-btn')
+  await expect(dial).toHaveCount(1)
+  await expect(dial).toHaveAttribute('title', '42% of context \u00b7 84,000 / 200,000 tokens')
+  await expect(dial.locator('.ctx-ring')).toHaveCSS('--pct', '42%')
+  const cd = await dial.boundingBox()
+  expect([cd!.width, cd!.height], 'coding dial is the Bot ring size').toEqual([botDial.btn.width, botDial.btn.height])
+  expect((await dial.locator('.ctx-ring').boundingBox())!.width, 'same ring').toBe(botDial.ring.width)
+  await shot('code-dial')
   const codeBar = await code.locator('.cshell-bar').boundingBox()
   const send2 = await code.locator('.ct-send').boundingBox()
   expect(codeBar!.x + codeBar!.width - (send2!.x + send2!.width), 'send sits at the right edge').toBeLessThan(4)
@@ -142,6 +169,16 @@ test('both composers: no border at rest, accent border on file drag, same row or
   const sizes = (b: Locator) => b.locator('.cshell-bar').evaluate((el) => [...el.querySelectorAll('button')].map((x) => { const c = getComputedStyle(x); return `${x.className.match(/cshell-(icon|txt|send)/)?.[0]}:${c.fontSize}:${c.height}` }).filter((x) => !x.startsWith('undefined')))
   const [bs, cs] = [await sizes(bot), await sizes(code)]
   for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
+})
+
+test('coding composer: no context dial when the session has no usage yet', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  await page.locator('.rail').waitFor()
+  const code = await openCoding(page, env, false)
+  await expect(code).toBeVisible()
+  await expect(code.getByTestId('ct-model')).toBeVisible()
+  await expect(code.locator('.ctx-btn, .ctx-ring')).toHaveCount(0) // unknown is hidden, not 0%
 })
 
 test('coding transcript: Jump to latest shows when scrolled up and returns to the bottom', async ({ page, env }, info) => {

@@ -6,7 +6,7 @@ import { openPanel } from '../lib/stage'
 import { toggleRail } from '../lib/railHidden'
 import { keyAction, listIndex, msgStep, regionKey, sectionIndex, stepId } from '../lib/keynav'
 import { itemIndex, orderRegions, stepRegion } from '../lib/regions'
-import { CHEAT_SHEET, cheatText } from '../lib/shortcuts'
+import { ShortcutGroups } from './ShortcutList'
 import { VIEWS } from '../lib/nav'
 import { untitledNote } from '../lib/library'
 import { Modal } from '../ui'
@@ -49,7 +49,6 @@ function enter(id: string) {
   } else if (id === 'chat') emit('focus-composer')
 }
 const navCur = new WeakMap<HTMLElement, string>()
-const fmt = (k: string, mac: boolean) => k.replace(/\bMod\b/g, mac ? '⌘' : 'Ctrl').replace(/\bOpt\b/g, mac ? '⌥' : 'Alt').replace(/\bShift\b/g, mac ? '⇧' : 'Shift').replace(/\bCtrl\b/g, mac ? '⌃' : 'Ctrl')
 
 /** Global keyboard navigation (see lib/keynav.ts for the key map): scrolling, J/K lists, sections, shortcuts sheet. */
 export function KeyNav() {
@@ -172,17 +171,9 @@ export function KeyNav() {
     return () => { window.removeEventListener('keydown', onKey); clearTimeout(moveTimer) }
   }, [])
   if (!sheet) return null
-  const mac = /Mac/.test(navigator.platform)
   return (
     <Modal title="Keyboard shortcuts" size="lg" onClose={() => setSheet(false)}>
-      <div className="cheat">
-        {CHEAT_SHEET.map((g) => (
-          <section key={g.group}>
-            <h3 className="cheat-head">{g.group}</h3>
-            <dl>{g.rows.map(([k, d]) => <div key={k} className="cheat-row"><dt>{k.split(' / ').map((x) => <kbd key={x} className="kbd">{fmt(x, mac)}</kbd>)}</dt><dd>{cheatText(d, mac)}</dd></div>)}</dl>
-          </section>
-        ))}
-      </div>
+      <ShortcutGroups />
     </Modal>
   )
 }

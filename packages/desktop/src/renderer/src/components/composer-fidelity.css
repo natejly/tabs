@@ -1,9 +1,4 @@
 /* Bot composer leftovers; the box, bottom row and buttons are in composer-shell.css. */
-.cshell .ctx { align-self: auto; margin: 0; flex: none; }
 .cshell .mp-name { min-width: 0; }
 .cshell.cshell .cshell-model.dead { color: var(--warn, var(--text-2)); }
-.cshell .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
-.cshell .ctx-btn.ok { --c: var(--bot-strong); }
-.ctx-ring { position: relative; display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--c) 0 var(--pct), var(--border-strong) 0); }
-.ctx-ring::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
 .composer .queue-btn { flex: none; }
