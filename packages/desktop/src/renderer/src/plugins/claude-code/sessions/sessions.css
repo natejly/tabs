@@ -2,7 +2,8 @@
 .ss { display: flex; flex-direction: column; gap: var(--s-4); min-height: 0; }
 .ss-top { display: flex; flex-direction: column; gap: var(--s-2); }
 .ss-top .hint { margin: 0; }
-.ss-back { align-self: flex-start; }
+.ss-back, .ss-continue { align-self: flex-start; }
+.ss-purge-hint { margin: 0 0 0 var(--s-8); } /* under the checkbox's label, past its 24px box */
 .ss-back .ui-btn-icon, .ss-back svg { transform: rotate(180deg); }
 .ss-group { gap: var(--s-1); }
 .ss-title { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }

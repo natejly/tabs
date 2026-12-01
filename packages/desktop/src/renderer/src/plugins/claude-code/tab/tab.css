@@ -7,7 +7,7 @@
 .ct-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex-wrap: wrap; }
 .ct-title { font-size: var(--t-15); font-weight: 600; min-width: 6ch; flex: 0 1 auto; max-width: 100%; }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
-.ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; } /* never a stub: the branch and cost give way first */
+.ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
 .ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); cursor: pointer; }
 .ct-model > svg { flex: none; color: var(--text-3); }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
@@ -79,22 +79,20 @@
 .ct-composer:focus-within { border-color: var(--info); } /* the box's focus is its border, not a ring on the field */
 .ct-composer textarea:focus-visible { outline: none; }
 .ct-composer textarea:disabled { color: var(--text-3); }
-.ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: nowrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); } /* one row: the branch gives way first */
+.ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: nowrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); }
 .ct-bar .btn, .ct-bar .ui-btn { font-size: var(--t-12); }
 .ct-perm { max-width: 100%; flex: 0 0 auto; white-space: nowrap; color: var(--text-2); }
-.ct-queue { font-size: var(--t-12); color: var(--text-3); padding: 0 var(--s-2); }
-.ct-queue .ui-btn.ct-queue-now, .ui-btn.ct-resend { height: auto; min-height: 0; margin-left: var(--s-2); padding: 0 var(--s-1); font: inherit; text-decoration: underline; } /* the shared Button, shrunk to an inline action inside the chip */
+.ct-queue { display: flex; align-items: center; min-width: 0; font-size: var(--t-12); color: var(--text-3); padding: var(--s-1) var(--s-3) 0; white-space: nowrap; }
+.ct-queue > .truncate { min-width: 0; }
+.ct-queue .ui-btn.ct-queue-now, .ui-btn.ct-resend { flex: none; height: auto; min-height: 0; margin-left: var(--s-2); padding: 0 var(--s-1); font: inherit; text-decoration: underline; } /* the shared Button, shrunk to an inline action inside the chip */
 .ct-send:not(#x), .ct-stop:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: var(--radius-full); }
-/* Quiet facts (branch, cost) at the left of the bar: text, no fill */
+/* Quiet facts (scratch folder) at the left of the bar: text, no fill */
 .ct-chip { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 28px; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); white-space: nowrap; }
 .ct-chip > svg { flex: none; }
-.ct-branch { flex: 0 1 180px; min-width: 56px; }
-.ct-branch > .truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ct-bar { container: ctbar / inline-size; }
 .ct-perm-short { display: none; }
-@container ctbar (max-width: 560px) { .ct-bar .ct-perm.skip .ct-perm-full { display: none; } .ct-bar .ct-perm.skip .ct-perm-short { display: inline; } .ct-bar .ct-cost { display: none; } }
-@container ctbar (max-width: 400px) { .ct-bar .ct-cost { display: none; } .ct-bar .ct-model-eff { display: none; } }
-@container ctbar (max-width: 320px) { .ct-bar .ct-branch { display: none; } }
+@container ctbar (max-width: 560px) { .ct-bar .ct-perm.skip .ct-perm-full { display: none; } .ct-bar .ct-perm.skip .ct-perm-short { display: inline; } } 
+@container ctbar (max-width: 400px) { .ct-bar .ct-model-eff { display: none; } } 
 .ct-err { font-size: var(--t-12); }
 .ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--fs-3); line-height: var(--lh-3); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ct-botsent strong { font-weight: 500; color: var(--text); }
@@ -189,3 +187,29 @@
 .ct-head { container: cthead / inline-size; }
 @container cthead (max-width: 460px) { .ct-rename.ui-btn { display: none; } } /* a narrow tab has no room for the pencil beside the switcher, state chip and four buttons (the title squeezed to nothing and the row overflowed); double-click on the title still renames */
 .ct-title-err { font-size: var(--t-12); color: var(--bad); }
+
+/* Claude Code's own surfaces: the controls chip, context and limit chips, the suggestion, the status line, background tasks and an MCP server's request (claude.ts, CcChip, CcParts, Todos, ElicitCard). */
+.ct-ccbox { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 0 auto; }
+.ct-cc.ui-btn { color: var(--text-2); white-space: nowrap; }
+.ct-cc.plan.ui-btn { color: var(--info); }
+.ct-chip[tabindex]:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: var(--radius-sm); }
+.ct-usage { flex: none; }
+.ct-usage.warn { color: var(--warn); }
+.ct-suggest-row { display: flex; min-width: 0; padding: var(--s-2) var(--s-3) 0; }
+.ct-suggest.ui-btn { max-width: 100%; min-width: 0; justify-content: flex-start; gap: var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text-2); font-size: var(--t-12); }
+.ct-suggest > .ui-btn-label { display: contents; }
+.ct-suggest-k { flex: none; color: var(--text-3); }
+.ct-suggest-text { min-width: 0; }
+.ct-statusline { flex-wrap: nowrap; font: var(--t-12)/var(--lh-0) var(--mono); color: var(--text-3); white-space: nowrap; }
+.ct-statusline > .truncate { min-width: 0; }
+.ct-tasks .ct-todos-list li { align-items: center; }
+.ct-todos-list li.ct-task-done .ct-todo-text { color: var(--text-3); }
+.ct-task-st { flex: none; margin-left: auto; color: var(--text-3); }
+.ct-todos-list .ui-btn.ct-task-stop { flex: none; height: auto; min-height: 0; padding: 0 var(--s-1); font: inherit; text-decoration: underline; }
+.ct-elicit-msg { margin: 0; font-size: var(--t-13); line-height: var(--lh-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-elicit-link { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.ct-elicit-url { min-width: 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-elicit-field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.ct-elicit-label { font-size: var(--t-13); color: var(--text-2); }
+.ct-elicit-req { font-size: var(--t-12); color: var(--text-3); }
+.ct-elicit-desc { margin: 0; font-size: var(--t-12); color: var(--text-3); }

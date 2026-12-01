@@ -244,3 +244,12 @@ test('Favorites split: docs to preview tiles, sessions then Bots to rows, runnin
   assert.deepEqual(none.sections[0]!.noHead, false) // no doc favorites: no empty tile area, the rows keep the heading
   assert.equal(none.sections[0]!.layout, 'list')
 })
+
+test('New terminal: on the New tab only when the claude-code plugin is on; typing terminal or shell finds it', () => {
+  const rows = (q: string, terminal?: boolean) => tabModel(q, src({ terminal })).all.filter((r) => r.id === 'newterm')
+  assert.deepEqual(rows('', true).map((r) => r.act), [{ do: 'terminal' }])
+  assert.equal(rows('', false).length + rows('terminal', false).length, 0)
+  assert.equal(rows('term', true).length, 1)
+  assert.equal(rows('shell', true).length, 1)
+  assert.equal(rows('example.com', true).length, 0)
+})

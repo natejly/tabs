@@ -15,7 +15,7 @@ import { gateDecision, isOutbound, runOwnerTool, surfaceOf, targetOf } from './t
 import { clearAutoCache } from './automode.js'
 import type { ToolDef } from './tools/types.js'
 
-export async function runCall(name: string, input: Record<string, unknown>, o: { skip?: boolean; plan?: boolean | 'owner'; auto?: boolean; key?: boolean; autoVerdict?: string; mac?: boolean; pre?: [string, Record<string, unknown>][]; plugins?: never[]; settings?: Record<string, unknown>; allowMac?: boolean; initiator?: 'routine' | 'agent' | 'task' } = {}) {
+export async function runCall(name: string, input: Record<string, unknown>, o: { skip?: boolean; plan?: boolean | 'owner'; auto?: boolean; key?: boolean; autoVerdict?: string; mac?: boolean; pre?: [string, Record<string, unknown>][]; plugins?: never[]; settings?: Record<string, unknown>; allowMac?: boolean; initiator?: 'user' | 'routine' | 'agent' | 'task' | 'heartbeat' } = {}) {
   const script: ReturnType<typeof toolUse>[][] = []
   if (o.plan) script.push([toolUse('p', 'todo_write', { todos: [{ content: 'step one', status: 'in_progress' }] })])
   for (const [i, [pn, pi]] of (o.pre ?? []).entries()) script.push([toolUse('pre' + i, pn, pi)])

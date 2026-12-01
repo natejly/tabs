@@ -1,3 +1,4 @@
+import os from 'node:os'
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
 import type { Hono } from 'hono'
@@ -12,6 +13,8 @@ import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
 import { isServerMachine, machineLabel } from './machines.js'
 import { repoOf, sessions } from './store.js'
+import { claudeUnder } from './procs.js'
+import { handTerminal, takeBackTerminal } from './termhand.js'
 import { shellGet, shellKill, shellKillSession, shellList, shellLive, shellRead, shellSnapshot, shellStart, ShellRefused, type OwnerShell } from './shell.js'
 import { changedPmFiles, FileRefused, listDir, MAX_PREVIEW, projectScripts, readFile, resolvePm, SCRIPT_NAME, writeFile } from './worktreefiles.js'
 
@@ -22,14 +25,16 @@ const Start = z.object({ script: z.string().max(80).optional(), command: z.strin
 const Save = z.object({ path: z.string().min(1).max(1024), text: z.string().max(MAX_PREVIEW), version: z.string().length(64) })
 const Msg = z.union([z.object({ t: z.literal('in'), d: z.string().min(1).max(65536) }), z.object({ t: z.literal('resize') }).merge(Size)])
 
-const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null })
+/** Not a session id (those are uuids): the New tab's terminal, a shell in the owner's home folder that belongs to no session. Only the shells routes know it; files, scripts and the rest still 404. */
+const HOME_SHELLS = 'home'
+const pubShell = (s: OwnerShell) => ({ id: s.id, kind: s.kind, title: s.title, script: s.script, ...(s.machine ? { machineId: s.machine.id, machineLabel: s.machine.label } : {}), cwd: s.cwd, startedAt: s.startedAt, live: shellLive(s), exitCode: s.exitCode ?? null, ...(shellLive(s) && claudeUnder(s.pty?.pid) ? { claude: true as const } : {}), ...(s.bots?.length ? { bots: s.bots } : {}) })
 
 /**
  * The Terminal and Files views of the coding tab. EVERY route here is owner-only (denyNonOwner: a paired phone gets 403), including the websocket.
  * They read and spawn in the session's worktree only; no tool, Bot or hook can reach them.
  */
 export function viewRoutes(app: Hono, ctx: Ctx): void {
-  const exists = (id: string) => !!sessions(ctx).get(id)
+  const exists = (id: string) => id === HOME_SHELLS || !!sessions(ctx).get(id)
   /** The session and its worktree, which must still exist and not be a place Boathouse refuses to work in. */
   const wt = (id: string, remoteOk = false) => {
     const s = sessions(ctx).get(id)
@@ -86,7 +91,9 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => ({})))
     if (!p.success) throw new HttpError(400, 'Bad request')
-    const s = wt(c.req.param('id'), true)
+    const home = c.req.param('id') === HOME_SHELLS
+    if (home && p.data.script !== undefined) throw new HttpError(400, 'A home terminal runs no scripts')
+    const s = home ? { id: HOME_SHELLS, cwd: os.homedir() } as ReturnType<typeof wt> : wt(c.req.param('id'), true)
     if (ctx.settings.get().halted) throw new HttpError(409, 'Tabs is stopped. Resume in Settings.')
     let script: { pm: string; name: string; pmPath: string } | undefined
     if (p.data.script !== undefined) {
@@ -106,6 +113,17 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return sh
   }
   app.delete(`${base}/shells/:sid`, (c) => { const no = denyNonOwner(c); if (no) return no; shellKill(ctx, one(c)); return c.json({ ok: true }) })
+  // The owner hands a terminal running claude to a Bot (or takes it back): the Bot then reads its tail and types while claude runs there (termhand.ts).
+  app.post(`${base}/shells/:sid/bots`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const p = z.object({ botId: z.string().min(1).max(100) }).safeParse(await c.req.json().catch(() => null))
+    if (!p.success || !ctx.agents.get(p.data.botId)) throw new HttpError(404, 'No such Bot')
+    const sh = one(c)
+    if (!shellLive(sh) || !claudeUnder(sh.pty?.pid)) throw new HttpError(409, 'Claude Code is not running in that terminal')
+    handTerminal(sh, p.data.botId)
+    return c.json(pubShell(sh))
+  })
+  app.delete(`${base}/shells/:sid/bots/:botId`, (c) => { const no = denyNonOwner(c); if (no) return no; const sh = one(c); takeBackTerminal(sh, c.req.param('botId')); return c.json(pubShell(sh)) })
   app.get(`${base}/shells/:sid/term`, (c) => {
     const no = denyNonOwner(c); if (no) return no
     const q = Number(c.req.query('after'))

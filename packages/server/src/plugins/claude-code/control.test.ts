@@ -242,13 +242,13 @@ t('join: a Bot asking to join gets the join card class; the model cannot forge i
   assert.match(String(forged), /Not sent/, 'a non-participant cannot even message it')
   assert.deepEqual((await x.prepare(x.other, { action: 'join', session: s.id, _join: false }))._join, true, 'the class comes from prepare, not the model')
   const p = await x.prepare(x.other, { action: 'join', session: 'Owner task' })
-  assert.deepEqual([p._join, p._sensitive, p.session], [true, 'override', s.id])
+  assert.deepEqual([p._join, p._sensitive, p.session], [true, undefined, s.id]) // not an owner-active session: no override floor, so Skip waives it
   assert.equal(code.destructive!(p), true)
   assert.match(code.summary!(p, undefined as never), /Let Other take part in coding session/)
   for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
     assert.deepEqual(gateDecision({ ...f, hit: false, outbound: false, destructive: true, hard: true, planned: false, blocked: false, policy: 'auto' }), { kind: 'gate', force: true })
   }
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy } as never), /Not joined: .*approval card/)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy } as never), /Not joined: .*approval card/) // Bot without Skip: only a real card counts
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
   const out = await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy: 'approval' } as never)
   assert.match(out, /You now take part in "Owner task"/); assert.match(out, /owner goal/)
@@ -266,13 +266,13 @@ t('join: before approval a Bot learns only titles and states; a Bot-started sess
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
 })
 
-t('participants hear when the worker ends: the home chat and every handed-to Bot get the notice', async (x) => {
+t('participants hear when the worker ends: the home Bot and every handed-to Bot are woken, with no raw line', async (x) => {
   const s = put(x, { title: 'Ends', bots: [x.agentId, x.other], state: 'idle', live: false, phase: 'ready' })
   const woken: string[] = []
   x.ctx.loop.sendPrompt = (async (r: { agentId: string }) => void woken.push(r.agentId)) as never
   deliver(x.ctx, s, 'finished its turn')
-  for (const id of [x.agentId, x.other]) assert.match(notices(x, id).join('\n'), /finished "Ends"/)
-  assert.deepEqual(woken, [x.other], 'the handed-to Bot is woken once; the home chat already has the result card, so its Bot is not')
+  for (const id of [x.agentId, x.other]) assert.equal(notices(x, id).length, 0, 'no raw finished line')
+  assert.deepEqual([...woken].sort(), [x.agentId, x.other].sort(), 'the home Bot and every handed-to Bot are woken once to say it in words')
 })
 
 // ---- review probes of #1078, kept as tests ----

@@ -65,7 +65,7 @@ test('a steer says it was a steer, and which running step it interrupted; a send
     result(5), status(6, 'idle'), owner(7, 'and again'),
   ])
   const o = rows.flatMap((x) => (x.kind === 'owner' ? [x] : []))
-  assert.deepEqual(o.map((x) => [!!x.steer, x.cut]), [[false, undefined], [true, 'pnpm build'], [false, undefined]])
+  assert.deepEqual(o.map((x) => [!!x.steer, x.cut, x.waiting]), [[false, undefined, undefined], [true, undefined, true], [false, undefined, undefined]]) // the step was never aborted: the words wait for it, nothing is claimed as interrupted
 })
 
 test('/stop is the turn, /end is the session; the queue count survives a stopped turn only while the session lives', () => {

@@ -8,6 +8,20 @@ import { Button } from '../ui'
 
 const k = (n: number) => `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`
 
+/** Per-category token bars, scaled to `total`. Shared by the Bot's popover and the coding Details panel. */
+export function ContextBreakdown({ breakdown, total }: { breakdown: { label: string; tokens: number }[]; total: number }) {
+  return (
+    <ul className="ctx-list">
+      {breakdown.map((b) => (
+        <li key={b.label}>
+          <span>{b.label}</span><span className="num">{k(b.tokens)}</span>
+          <span className="ctx-track sm" aria-hidden="true"><span style={{ width: `${Math.min(100, (b.tokens / Math.max(total, 1)) * 100)}%` }} /></span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 /** How full the Bot's context is. Hidden when the server can't tell (older server, fetch failure). */
 export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick: number; onNewChat(): void }) {
   const { selected, devMode } = useApp()
@@ -45,14 +59,7 @@ export function ContextBar({ agentId, tick, onNewChat }: { agentId: string; tick
       {data && !devMode && (open || hover) && (
         <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
           <div className="ctx-head"><strong>Context {pct}% full</strong><span>{data.used ? `${data.used.toLocaleString()} / ${data.window.toLocaleString()} tokens` : `~${estimate.toLocaleString()} tokens before your first message`}</span></div>
-          <ul>
-            {data.breakdown.map((b) => (
-              <li key={b.label}>
-                <span>{b.label}</span><span className="num">{k(b.tokens)}</span>
-                <span className="ctx-track sm" aria-hidden="true"><span style={{ width: `${Math.min(100, (b.tokens / total) * 100)}%` }} /></span>
-              </li>
-            ))}
-          </ul>
+          <ContextBreakdown breakdown={data.breakdown} total={total} />
           <div className="ctx-cached">Cached: {data.cachedPct}%</div>
           {level === 'bad' && <Button type="button" onClick={() => { setOpen(false); onNewChat() }} variant="primary" size="sm"><Icon name="newchat" /> Start fresh</Button>}
           <p className="ctx-note">Older tool results are cleared and long chats are compacted automatically.</p>

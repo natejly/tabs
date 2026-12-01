@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { requestAttach } from '../lib/bus'
-import { emptyFolders, folderCaseCollision, folderNameError, panelItemOf, untitledNote } from '../lib/library'
+import { folderCaseCollision, folderNameError, panelItemOf, untitledNote } from '../lib/library'
 import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload'
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { stageDispatch } from '../lib/stage'
@@ -38,7 +38,7 @@ function TrashPane({ agent }: { agent: Agent }) {
  * The Library tab's body: search, category chips with counts, a thumbnail grid of everything this Bot (or, with the toggle, every Bot) holds, and the old Library page's actions.
  * A click is Quick Look (Space too; ←/→ step, Esc closes); double-click or Enter opens the item as a tab; Delete moves a file to Trash (the toast has Undo).
  */
-export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder tree (move, Reveal in Finder), tucked under the grid. */ folders: ReactNode }) {
+export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder tree (move, Reveal in Finder), under the grid, always expanded. */ folders: ReactNode }) {
   const { subscribeCanvas, openTab, select } = useApp()
   const [page, setPage] = useState<LibraryPage | null>(null)
   const [q, setQ] = useState('')
@@ -95,12 +95,7 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
     void trashFile({ id: i.open.id, agentId: i.agentId }).then(load).catch((e) => setErr(e))
   }
 
-  const [emptyDirs, setEmptyDirs] = useState<string[]>([])
-  const loadDirs = useCallback(() => {
-    void api.fileTree(agent.id).then((t) => setEmptyDirs(emptyFolders(t.folders, t.files.map((f) => f.path ?? f.name)))).catch(() => setEmptyDirs([]))
-  }, [agent.id])
-  useEffect(loadDirs, [loadDirs])
-  useEffect(() => subscribeCanvas(loadDirs), [subscribeCanvas, loadDirs])
+  const [treeKey, setTreeKey] = useState(0) // bumps to reload the folder tree after New folder
   const newNote = async () => {
     try {
       const taken = (await api.fileTree(agent.id)).files.map((f) => f.path ?? f.name)
@@ -125,7 +120,7 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
       const t = await api.fileTree(agent.id)
       const clash = folderCaseCollision(name, t.folders, t.files.map((f) => f.path ?? f.name))
       if (clash) { setFolderErr(`A folder called "${clash}" is already here, and names ignore capital letters, so this would merge into it. Pick another name, or use "${clash}" to add to it.`); return }
-      await api.makeFolder(agent.id, name); loadDirs(); closeFolder()
+      await api.makeFolder(agent.id, name); setTreeKey((k) => k + 1); closeFolder()
     } catch (e) { setFolderErr(errText(e)) } finally { setFolderBusy(false) }
   }
   const nameErr = folderNameError(folderName) ?? folderErr
@@ -167,19 +162,9 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
           <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
             {page.items.map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} />)}
           </ul>
-        ) : !err && !(emptyDirs.length && !term && cat === 'all') && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
-        {!term && cat === 'all' && emptyDirs.length > 0 && (
-          <ul className="lib-grid lib-folders" aria-label="Empty folders">
-            {emptyDirs.map((path) => (
-              <li key={path} className="lib-card lib-folder">
-                <span className="lib-card-main"><span className="lib-card-head"><Icon name="folder" size={16} /><span className="lib-card-name truncate" title={path}>{path}</span></span><span className="lib-card-src">Empty folder</span></span>
-                <Button type="button" variant="ghost" size="sm" aria-label={`Remove folder ${path}`} tip="Remove folder" className="icon lib-folder-rm" onClick={() => void api.deleteFolder(agent.id, path).then(loadDirs).catch((e) => setErr(e))}><Icon name="x" size={14} /></Button>
-              </li>
-            ))}
-          </ul>
-        )}
+        ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
         {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}
-        <details className="lib-folders-tree"><summary>Folders</summary>{folders}</details>
+        <div key={treeKey} className="lib-folders-tree">{folders}</div>
       </>}
       {folderOpen && (
         <Modal size="sm" title="New folder" onClose={closeFolder} footer={<>

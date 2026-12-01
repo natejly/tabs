@@ -1,24 +1,27 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
 // T3 Code's work log (MIT, Copyright (c) 2026 T3 Tools Inc.), drawn here with Boathouse's tokens and icons.
 import { pendingSummary } from './labels'
-import { useState, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
+import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
 import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
 import './timeline.css'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
+const MAX_STRIP = 6
 const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
 
 /** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
-function Line({ icon, failed, label, trailing, at, tip }: { icon: IconName; failed?: boolean; label: ReactNode; trailing?: ReactNode; at?: number; tip?: string }) {
+function Line({ icon, failed, label, verb, target, range, trailing, at, took, tip }: { icon: IconName; failed?: boolean; label: ReactNode; /** Verb and target drawn apart: the target in monospace. */ verb?: string; target?: string; range?: string; trailing?: ReactNode; at?: number; /** How long the call took, always shown at the right; the clock time shows on hover. */ took?: string; tip?: string }) {
   return (
     <>
       <span className={`tl-ico${failed ? ' bad' : ''}`}><Icon name={icon} size={14} /></span>
-      <span className="tl-label" title={tip}>{label}</span>
+      <span className="tl-label" title={tip}>{verb && target ? <><span className="tl-verb">{verb}</span> <span className="tl-target">{visible(target)}</span>{range ? <span className="tl-range"> {range}</span> : null}</> : label}</span>
       {trailing}
+      {took ? <span className="tl-took tnum">{took}</span> : null}
       {at ? <span className="tl-time tnum">{time(at)}</span> : null}
       {failed && <span className="tl-x" aria-label="failed"><Icon name="x" size={10} /></span>}
     </>
@@ -59,7 +62,7 @@ function Body({ w }: { w: Work }) {
       </div>
     )
   }
-  if (w.tone === 'read') return <div className="tl-body">{w.paths?.map((p) => <div key={p} className="tl-mono tl-path">{visible(p)}</div>)}{output && w.status === 'error' ? output : null}</div>
+  if (w.tone === 'read') return <div className="tl-body">{w.paths?.map((p) => <div key={p} className="tl-mono tl-path"><span className="tl-base">{visible(p.replace(/\/+$/, '').split('/').pop() || p)}</span>{w.range ? ` \u00b7 ${w.range}` : ''}<div>{visible(p)}</div></div>)}{output}</div>
   const entries = Object.entries(w.input ?? {})
   return (
     <div className="tl-body">
@@ -75,17 +78,21 @@ const expandable = (w: Work): boolean =>
 /** One entry: a single collapsed line that opens to its body, in a group or alone. */
 export function WorkRow({ w }: { w: Work }) {
   const [open, setOpen] = useState(false)
+  const sid = useContext(RowSession)
   const can = expandable(w)
   const failed = w.status === 'error'
   const label = w.tone === 'thought' ? (open ? (w.status === 'running' ? 'Thinking' : 'Thought') : w.label) : visible(w.label)
   const counts = w.tone === 'edit' && w.add !== undefined ? <span className="tl-counts tnum"><span className="tl-add">+{w.add}</span> <span className="tl-del">-{w.del}</span></span> : null
+  const took = w.end !== undefined && w.at && w.end - w.at >= 1000 ? duration(w.end - w.at) : undefined
+  const lp = { verb: w.verb, target: w.target, range: w.range, took }
   const tip = [w.file ?? w.paths?.[0], ...(w.audit ?? [])].filter(Boolean).map((x) => visible(x!)).join('\n') || undefined // the whole path (a long name is cut in the middle) and the auto-approval audit
   return (
     <div className={`tl-entry ${w.status}`}>
       {can
-        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} label={label} trailing={counts} at={w.at} tip={tip} /><Chev open={open} /></Button>
-        : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} label={label} trailing={counts} at={w.at} tip={tip} /></div>}
+        ? <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}><Line icon={ICON[w.tone]} failed={failed} label={label} {...lp} trailing={counts} at={w.at} tip={tip} /><Chev open={open} /></Button>
+        : <div className="tl-row static"><Line icon={ICON[w.tone]} failed={failed} label={label} {...lp} trailing={counts} at={w.at} tip={tip} /></div>}
       {w.notes?.map((n, i) => <div key={i} className="tl-note truncate" title={n}>{visible(n)}</div>)}
+      <ToolThumbs sessionId={sid} images={w.images} path={w.paths?.[0]} />
       {open && can && <Body w={w} />}
     </div>
   )
@@ -99,7 +106,23 @@ export function GroupRow({ label, works, failed, tone }: { label: string; works:
       <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)} aria-label={failed ? `${label}, tool call failed` : label}>
         <Line icon={tone === 'tool' ? 'tool' : ICON[tone]} failed={failed} label={label} at={works.at(-1)?.at} />
       </Button>
+      {!open && <GroupThumbs works={works} />}
       {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+    </div>
+  )
+}
+
+/** Pictures from the group's calls stay in view while it is folded. */
+function GroupThumbs({ works }: { works: Work[] }) {
+  const sid = useContext(RowSession)
+  const [all, setAll] = useState(false)
+  const pics = works.flatMap((w) => (w.images ?? []).map((a) => ({ a, path: w.paths?.[0] })))
+  if (!sid || !pics.length) return null
+  const shown = all ? pics : pics.slice(0, MAX_STRIP)
+  return (
+    <div className="tl-imgs compact" role="group" aria-label="Pictures the tools returned">
+      {shown.map(({ a, path }) => <ToolThumb key={a.id} sessionId={sid} a={a} path={path} />)}
+      {pics.length > shown.length && <Button variant="ghost" size="sm" className="tl-more" onClick={() => setAll(true)}>+{pics.length - shown.length}</Button>}
     </div>
   )
 }

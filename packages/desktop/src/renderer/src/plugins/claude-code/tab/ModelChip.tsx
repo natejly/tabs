@@ -5,10 +5,11 @@ import { Icon, type IconName } from '../../../components/icons'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
 import { modelLabel } from './labels'
+import { effortChoices, modelChoices, useCaps } from './claude'
 
 export { friendlyModel, modelLabel, modelShown } from './labels'
 
-const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
+export const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
 const ENGINE_ICON: Record<string, IconName> = { 'claude-code': 'asterisk', cursor: 'cube' } // the rest read as code
 
@@ -24,8 +25,10 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const [err, setErr] = useState('')
   const btn = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (CAN_SWITCH.has(eng)) void tabApi.engines().then((r) => setModels(r.engines.find((e) => e.id === eng)?.models ?? [])).catch(() => undefined) }, [eng])
+  const caps = useCaps(s, open) // Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
+  const list = modelChoices(eng, eng === 'claude-code' ? caps : null, models)
   const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const modelText = modelLabel(s.model, models) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const modelText = modelLabel(s.model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
   const effortText = EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
   const set = async (b: { model?: string; effort?: string }) => {
@@ -33,17 +36,17 @@ export function ModelChip({ s }: { s: CodeSession }) {
     try { const r = await tabApi.setModel(s.id, b); setNote(r.applied === 'now' ? 'Applied' : 'Next turn') } catch (e) { setNote('Failed'); setErr(errText(e)) }
   }
   // Two sections, each showing its current value, so neither list has to be read to know where it stands. An unset effort says so (nothing checked) instead of guessing.
-  const modelItems: MenuEntry[] = (eng === 'claude-code' && !models.some((m) => m.id === 'default') ? [{ id: 'default', label: 'Default' }] : []).concat(models).map((m) => ({ label: m.label, checked: m.id === s.model, onSelect: () => void set({ model: m.id }) }))
+  const modelItems: MenuEntry[] = list.map((m) => ({ label: m.label, checked: m.id === s.model, onSelect: () => void set({ model: m.id }) }))
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = [
-    { label: `Model \u00b7 ${modelLabel(s.model, models) || 'Default'}`, sub: modelItems },
-    { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: EFFORTS.map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
+    { label: `Model \u00b7 ${modelLabel(s.model, list) || 'Default'}`, sub: modelItems },
+    { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: effortChoices(EFFORTS, s.model, list).map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
   ]
   return (
     <span className="ct-modelbox">
       <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
         <span className={`ct-model-ico ${eng}`}><Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} /></span>
-        {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate">{effortText}</span>}</>}
+        {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{`\u00b7 ${effortText}`}</span>}</>}
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}
       <span className="sr-only" role="status">{note}</span>
