@@ -5,6 +5,9 @@ import SwiftUI
 /// Routes that refuse a limited phone token (403) say so in plain words; pair with an owner code for full control.
 struct WorkView: View {
     @Environment(AppState.self) private var state
+    /// The Bots whose coding terminals are listed on top (nil = every Bot).
+    var terminalAgents: [String]?
+    @State private var terminals: [(agent: String, t: CodingTerminal)] = []
     @State private var sessions: [CodeSessionRow] = []
     @State private var missions: [MissionRow] = []
     @State private var tasks: [TaskItem] = []
@@ -18,6 +21,21 @@ struct WorkView: View {
 
     var body: some View {
         List {
+            if !terminals.isEmpty {
+                Section("Terminals") {
+                    ForEach(terminals, id: \.t.id) { row in
+                        NavigationLink(value: row.t) {
+                            HStack(spacing: 10) {
+                                Circle().fill(row.t.live ? Theme.ok : Theme.text3).frame(width: 8, height: 8)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(row.t.cli).font(.body.weight(.medium))
+                                    Text([terminalAgents == nil || terminalAgents!.count > 1 ? state.name(of: row.agent) : nil, row.t.title].compactMap { $0 }.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.text3).lineLimit(1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Section {
                 Button { quick = true } label: { Label("Send a task to a Bot", systemImage: "paperplane") }
             }
@@ -63,7 +81,8 @@ struct WorkView: View {
                 }
             }
         }
-        .parityChrome("Work")
+        .parityChrome("Coding")
+        .navigationDestination(for: CodingTerminal.self) { TerminalScreen(terminal: $0, source: state.api ?? PreviewTerminalSource()) }
         .refreshable { await load() }
         .task { while !Task.isCancelled { await load(); try? await Task.sleep(for: .seconds(5)) } }
         .sheet(isPresented: $newSession) { NewCodeSessionSheet { Task { await load() } } }
@@ -77,6 +96,10 @@ struct WorkView: View {
         do { missions = try await api.missions(); missionNote = nil }
         catch { missionNote = OwnerOnly.message(error, doing: "see missions") ?? ((error as? APIError).map { if case .notFound = $0 { return "Missions are not turned on for this server." }; return Visibility.errorText($0.localizedDescription) } ?? nil) }
         tasks = (try? await api.tasks()) ?? tasks
+        let ids = terminalAgents ?? state.agents.filter { $0.kind == "bot" && $0.archived != true }.map(\.id)
+        var rows: [(agent: String, t: CodingTerminal)] = []
+        for id in ids { for t in (try? await api.terminals(agentId: id)) ?? [] { rows.append((id, t)) } }
+        terminals = rows
     }
 
     private func stop(_ s: CodeSessionRow) {

@@ -14,7 +14,11 @@
 		A1CREWDET0000000000B001 /* CrewDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CREWDET0000000000F001 /* CrewDetailsView.swift */; };
 		A1CONTEXTV0000000000B001 /* ContextView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CONTEXTV0000000000F001 /* ContextView.swift */; };
 		A1PLANCARD0000000000B001 /* PlanCardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1PLANCARD0000000000F001 /* PlanCardView.swift */; };
+		A1LIBHUB0000000000B001 /* LibraryHubView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1LIBHUB0000000000F001 /* LibraryHubView.swift */; };
+		A1BOTCONTROLS0000B001 /* BotControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BOTCONTROLS0000F001 /* BotControls.swift */; };
+		A1BOTDETAILS000000B001 /* BotDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1BOTDETAILS000000F001 /* BotDetailsView.swift */; };
 		007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */; };
+		A1SETMORE0000000000B001 /* SettingsMorePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1SETMORE0000000000F001 /* SettingsMorePages.swift */; };
 		F11E0002A1B2C3D4E5F60718 /* FilesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11E0001A1B2C3D4E5F60718 /* FilesView.swift */; };
 		B1UITE000000000000000012 /* IPadLayoutUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1UITE000000000000000011 /* IPadLayoutUITests.swift */; };
 		B1UITE000000000000000002 /* ScreenUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1UITE000000000000000001 /* ScreenUITests.swift */; };
@@ -63,6 +67,9 @@
 		A1CREWDET0000000000F001 /* CrewDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CrewDetailsView.swift; sourceTree = "<group>"; };
 		A1CONTEXTV0000000000F001 /* ContextView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextView.swift; sourceTree = "<group>"; };
 		A1PLANCARD0000000000F001 /* PlanCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCardView.swift; sourceTree = "<group>"; };
+		A1LIBHUB0000000000F001 /* LibraryHubView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryHubView.swift; sourceTree = "<group>"; };
+		A1BOTCONTROLS0000F001 /* BotControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotControls.swift; sourceTree = "<group>"; };
+		A1BOTDETAILS000000F001 /* BotDetailsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotDetailsView.swift; sourceTree = "<group>"; };
 		01251DA2E716F8C738B963D5 /* SidebarView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarView.swift; sourceTree = "<group>"; };
 		F11E0001A1B2C3D4E5F60718 /* FilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilesView.swift; sourceTree = "<group>"; };
 		B1UITE000000000000000011 /* IPadLayoutUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadLayoutUITests.swift; sourceTree = "<group>"; };
@@ -96,6 +103,7 @@
 		BD6BF5BE70F6946BF25D0E57 /* ApprovalCardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalCardView.swift; sourceTree = "<group>"; };
 		BEFEC110F1F53B64CB867833 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsPagesView.swift; sourceTree = "<group>"; };
+		A1SETMORE0000000000F001 /* SettingsMorePages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsMorePages.swift; sourceTree = "<group>"; };
 		DEDE8BC888A1C900F74C5AD3 /* Boathouse.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = Boathouse.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		E97E6F50E7F92E5A624BAE08 /* Lock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Lock.swift; sourceTree = "<group>"; };
 		FCBE46427CFB48D67B57552D /* ImageProcessing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageProcessing.swift; sourceTree = "<group>"; };
@@ -175,6 +183,8 @@
 				ACD320B2DADA69E5158E127E /* ChatView.swift */,
 				A09A335D0FA733EB7E1E93E7 /* EntryRow.swift */,
 				A1PLANCARD0000000000F001 /* PlanCardView.swift */,
+				A1BOTCONTROLS0000F001 /* BotControls.swift */,
+				A1BOTDETAILS000000F001 /* BotDetailsView.swift */,
 				D5F9B2C10E304B7F9C2D4E61 /* ScreenView.swift */,
 			);
 			path = Chat;
@@ -307,6 +317,8 @@
 				F11E0001A1B2C3D4E5F60718 /* FilesView.swift */,
 				82FB10EC898A522B2D8E9E71 /* LibraryView.swift */,
 				D44533D4ABD292C0F54B24F7 /* SettingsPagesView.swift */,
+				A1LIBHUB0000000000F001 /* LibraryHubView.swift */,
+				A1SETMORE0000000000F001 /* SettingsMorePages.swift */,
 				2DB639978AEACBD036FA771B /* Shared.swift */,
 			);
 			path = Parity;
@@ -452,6 +464,9 @@
 				2E177B12F272900EEB9C6467 /* CrewView.swift in Sources */,
 				85D9818462FBC9ED8B21A069 /* EntryRow.swift in Sources */,
 				A1PLANCARD0000000000B001 /* PlanCardView.swift in Sources */,
+				A1LIBHUB0000000000B001 /* LibraryHubView.swift in Sources */,
+				A1BOTCONTROLS0000B001 /* BotControls.swift in Sources */,
+				A1BOTDETAILS000000B001 /* BotDetailsView.swift in Sources */,
 				C4E8A1B09D2F4A6E8B1C3D50 /* ScreenView.swift in Sources */,
 				38E1237AF1CFF4E17EE98056 /* ImageProcessing.swift in Sources */,
 				FF869FE3DFFDBDB53D7D46A3 /* Keychain.swift in Sources */,
@@ -462,6 +477,7 @@
 				E0A1C0DE00000000000000A2 /* QRScannerView.swift in Sources */,
 				D396D4E7E1E3C9E61AAAC000 /* RootView.swift in Sources */,
 				007EE585A3002531986A03EF /* SettingsPagesView.swift in Sources */,
+				A1SETMORE0000000000B001 /* SettingsMorePages.swift in Sources */,
 				D5BE6129D159D1453A12E8C8 /* Shared.swift in Sources */,
 				8C07E1D845B6556CA0C42638 /* SidebarView.swift in Sources */,
 				F295B2AFC375E44CC038E4C7 /* Theme.swift in Sources */,

@@ -156,3 +156,25 @@ extension View {
         modifier(GlassSurface(shape: shape, interactive: interactive, tint: tint))
     }
 }
+
+// MARK: - One glass style for all floating chrome
+
+/// Neighbouring glass shapes blend and morph inside one container (iOS 26 `GlassEffectContainer`); a plain container before.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 12
+    @ViewBuilder var content: Content
+    var body: some View {
+        if #available(iOS 26, *) { GlassEffectContainer(spacing: spacing) { content } } else { content }
+    }
+}
+
+extension View {
+    /// A 44 pt (or `size`) glass circle: back, ⋯, +, avatar, grid.
+    func glassCircle(_ size: CGFloat = 44) -> some View { frame(width: size, height: size).glassSurface(Circle(), interactive: true) }
+    /// A glass capsule: the Bot pill, the Search pill.
+    func glassPill(height: CGFloat = 44) -> some View { frame(minHeight: height).glassSurface(Capsule(), interactive: true) }
+    /// Sheets get the system's glass on iOS 26 (no painted background); older systems get the themed page color.
+    @ViewBuilder func glassSheet() -> some View {
+        if #available(iOS 26, *) { scrollContentBackground(.hidden) } else { scrollContentBackground(.hidden).background(Theme.bg) }
+    }
+}
