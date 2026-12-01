@@ -77,6 +77,9 @@ export function taskRow(rows: Row[], seq: number, text: string): void {
 const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && obj(r.input).run_in_background === true && /async agent launched|running in the background/i.test(tail)
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
+/** A held message takes its chronological place when it is delivered (where the log says so), not where it was typed. */
+const toEnd = (rows: Row[], r: Row): void => { const i = rows.indexOf(r); if (i >= 0) { rows.splice(i, 1); rows.push(r) } } // held ones are pinned last later, by the timeline
+
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
   const rows: Row[] = []
   const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
@@ -135,7 +138,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
           const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
           const dup = !row.queued && !e.first && held.find((h) => h.queued && h.text === row.text) // the same words, logged again when they went in: one bubble, updated in place
-          if (dup) { dup.queued = false; break }
+          if (dup) { dup.queued = false; toEnd(rows, dup); break }
           if (row.queued) held.push(row)
           if (cut) steers.set(row, cut)
           rows.push(row)
@@ -160,7 +163,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'queue': { // the server delivered held messages (one joined message), or gave up on them
-        for (let n = 0; n < e.count; n++) { const h = held.shift(); if (!h) break; h.queued = false; if (e.state === 'dropped' && !e.stopped) h.undelivered = true }
+        for (let n = 0; n < e.count; n++) { const h = held.shift(); if (!h) break; if (h.queued) toEnd(rows, h); h.queued = false; if (e.state === 'dropped' && !e.stopped) h.undelivered = true }
         break
       }
     }

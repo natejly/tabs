@@ -897,7 +897,8 @@ export class Loop {
   private release(q: Queued): void {
     if (!q.held) return
     q.held = false
-    this.ctx.tx.update(q.messageId, { queued: false })
+    const e = this.ctx.tx.get(q.messageId)
+    this.ctx.tx.update(q.messageId, { queued: false, ...(e ? { deliveredSeq: this.ctx.tx.lastSeq(e.agentId) } : {}) }) // where it lands in the transcript: later updates (reactions) must not move it
   }
 
   /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */
