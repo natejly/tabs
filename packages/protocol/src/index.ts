@@ -2274,6 +2274,7 @@ export function isWidgetUrl(raw: unknown): raw is string {
 }
 
 export * from './botid.js'
+export * from './shortcuts.js'
 export * from './themes.js'
 export * from './avatar.js'
 export * from './archetypes.js'
