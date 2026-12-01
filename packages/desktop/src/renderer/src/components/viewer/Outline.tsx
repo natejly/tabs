@@ -6,21 +6,12 @@ import { Button } from '../../ui'
 // Remembered for this window's session, not on disk.
 const KEY = 'boathouse.viewerOutline'
 const read = (): boolean | undefined => { try { const v = sessionStorage.getItem(KEY); return v === 'open' ? true : v === 'closed' ? false : undefined } catch { return undefined } }
-const NARROW = 520
 
-/** A slim rail of a document's headings, shown from four headings on. Collapsed it is a strip with one button; in a narrow pane it starts collapsed. `scroller` is the element the page scrolls in. */
+/** A slim rail of a document's headings, shown from four headings on. Collapsed it is a strip with one button, and it starts collapsed at any width; opening or closing it is remembered for the window session. `scroller` is the element the page scrolls in. */
 export function Outline({ md, scroller }: { md: string; scroller: RefObject<HTMLElement> }) {
   const heads = useMemo(() => extractOutline(md), [md])
   const [pref, setPref] = useState(read)
-  const [wide, setWide] = useState(true)
   const [cur, setCur] = useState(0)
-  useEffect(() => {
-    const el = scroller.current?.parentElement
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => setWide(el.clientWidth >= NARROW))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [scroller, heads.length >= OUTLINE_MIN])
   const nodes = () => [...(scroller.current?.querySelectorAll<HTMLElement>('.md h1, .md h2, .md h3, .md h4, .md h5, .md h6') ?? [])]
   useEffect(() => {
     const el = scroller.current
@@ -37,7 +28,7 @@ export function Outline({ md, scroller }: { md: string; scroller: RefObject<HTML
     return () => el.removeEventListener('scroll', on, { capture: true })
   }, [scroller, md]) // eslint-disable-line react-hooks/exhaustive-deps
   if (heads.length < OUTLINE_MIN) return null
-  const open = pref ?? wide
+  const open = pref ?? false
   const set = (v: boolean) => { setPref(v); try { sessionStorage.setItem(KEY, v ? 'open' : 'closed') } catch { /* storage blocked */ } }
   const go = (i: number) => nodes()[i]?.scrollIntoView({ block: 'start', behavior: 'smooth' })
   return (
