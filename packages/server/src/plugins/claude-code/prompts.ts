@@ -369,7 +369,7 @@ export const questionsWidget: WidgetType = {
             await relay(ctx, rec, w.entryId, d.resume.toolName, ok ? 'allow' : 'deny', ok ? `The owner approved "${d.resume.title}" while Tabs was restarting. Run it now and continue where you stopped.` : `The owner denied "${d.resume.title}". Continue without it, or ask again if it still matters.`)
           } else await relay(ctx, rec, w.entryId, 'AskUserQuestion', 'allow', `The owner answered your questions while Tabs was restarting:\n${rows.map((a, i) => `${a.q.question}: ${text[i]}`).join('\n')}\nContinue with these answers.`)
         }
-        return { state: 'done', note: text.join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
+        return { state: 'done', note: [...new Set(text)].join(' / ').replace(/\s+/g, ' ').slice(0, 200) }
       },
     },
     dismiss: {

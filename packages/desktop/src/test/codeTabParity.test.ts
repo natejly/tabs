@@ -162,7 +162,10 @@ test('background tasks: a line that opens into the list; running ones have Stop'
   assert.match(shut, /data-testid="ct-tasks"/); assert.match(shut, /1 running/); assert.match(shut, /npm run dev/); assert.ok(!shut.includes('ct-task-stop'))
   const open = html(createElement(Tasks, { tasks, onStop: () => {}, defaultOpen: true }))
   assert.equal(open.match(/data-testid="ct-task-stop"/g)?.length, 1)
-  assert.match(open, /aria-label="Stop npm run dev"/); assert.match(open, /completed/)
+  assert.match(open, /aria-label="Stop npm run dev"/); assert.ok(!open.includes('Lint'), 'a finished task leaves the list')
+  const multi = html(createElement(Tasks, { tasks: [{ id: 't3', description: 'cd /x && sed -i s/a/b/ f\nrm -rf y', status: 'running', at: 3 }], defaultOpen: true }))
+  assert.ok(!multi.includes('rm -rf'), 'one truncated line, never the raw multi-line command')
+  assert.equal(html(createElement(Tasks, { tasks: [tasks[1]!] })), '', 'nothing running: no row')
   assert.ok(taskLive('running') && !taskLive('failed') && !taskLive('completed'))
 })
 
