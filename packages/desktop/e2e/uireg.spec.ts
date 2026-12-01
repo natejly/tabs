@@ -46,13 +46,7 @@ test('⌘N empty state: no Settings, Activity, or Usage; offers New crew and New
 })
 
 test('sidebar: each agent row shows its icon', async ({ page }) => {
-  await expect(page.locator('.rail .rail-bot :is(.pb, .ava)').first()).toBeVisible()
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await page.locator('.rail.wide').waitFor()
-  const row = page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 01$/ }) })
-  await expect(row).toBeVisible()
-  await expect(row.locator('.pb, .ava')).toBeVisible()
+  await expect(page.locator('.rail .rail-bot[aria-label="Bot 01"]').locator('.pb, .ava').first()).toBeVisible()
 })
 
 test('status indicator: shimmer text while active, no boat animation', async ({ page }) => {

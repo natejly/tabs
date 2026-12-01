@@ -60,10 +60,7 @@ test.use({ keys: false })
   })
 
   test('Bot editor picker is empty and its link lands on Models', async ({ page }) => {
-    await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-    await page.reload()
-    await page.locator('.rail.wide').waitFor()
-    await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
+    await page.locator('.rail-bot[aria-label="Bot 13"]').click({ button: 'right' })
     await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
     const dlg = page.getByTestId('bot-settings')
     const more = dlg.locator('details', { has: page.locator('summary', { hasText: /^More$/ }) }) // the Model field sits under the editor's More

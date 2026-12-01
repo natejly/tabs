@@ -55,7 +55,7 @@ test('#217 fullscreen: the tab × closes the viewer, Esc leaves full screen', as
   await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible()
 })
 
-test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env }) => {
+test('#160 hidden bot: Hidden tile, click unhides', async ({ page, env }) => {
   const call = api(env)
   const list = await call('GET', '/api/agents')
   const victim = list.find((a: any) => a.name === 'Bot 10')
@@ -63,7 +63,7 @@ test('#160 hidden bot: Hidden (N) section, click unhides', async ({ page, env })
   expect(pr.hidden, JSON.stringify(pr).slice(0, 200)).toBe(true)
   await page.reload() // do not depend on the live update landing in time on a loaded machine
   await page.locator('.rail').waitFor()
-  const head = page.locator('button.rail-sec-head, .rail-bench').first()
+  const head = page.locator('.rail-bench').first()
   await expect(head).toBeVisible({ timeout: 10_000 })
   await head.click()
   const row = page.locator('[aria-label*="Bot 10"], [data-agent-name="Bot 10"], .rail-bot:has-text("Bot 10")').first()

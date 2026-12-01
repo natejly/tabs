@@ -7,13 +7,9 @@ const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const api = async (env: { url: string; token: string }, path: string) => (await fetch(env.url + path, { headers: { authorization: `Bearer ${env.token}` } })).json() as Promise<any>
-// ⌘B no longer reaches the wide rail (b4ac0c05b): a dragged-wide rail is the saved width.
+// The rail is a fixed icon rail; this only settles focus on the page before keys are sent.
 const wide = async (page: Page) => {
-  if (await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide'))) return
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/)
-  await expect(page.locator('.rail .rail-row').first()).toBeVisible()
+  await expect(page.locator('.rail .rail-bot').first()).toBeVisible()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 }
