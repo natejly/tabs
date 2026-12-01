@@ -95,7 +95,7 @@ struct SidebarView: View {
         .sheet(isPresented: $showNewCrew) { NewCrewSheet() }
         .sheet(isPresented: $showQuick) { QuickComposeSheet() }
         .sheet(isPresented: $showCode) { NewCodeSessionSheet() }
-        .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.medium]) }
+        .sheet(isPresented: $showApps) { AppsGridSheet().presentationDetents([.height(260), .medium]) }
     }
 
     /// No Bots to show: say why (unreachable, still connecting, or truly none) instead of an empty block.
@@ -338,35 +338,86 @@ struct HomeBotCard: View {
     }
 }
 
-/// The apps grid behind the bottom-left button: every parity screen, with desktop icons.
+/// The grid behind the bottom-left button: the app-wide places. Computer and Terminals belong to a Bot, so they ask which one first.
 struct AppsGridSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
-    private struct Tile: Identifiable { let id: String; let title: String; let icon: String; let dest: NavDestination }
-    private let tiles = [
-        Tile(id: "library", title: "Library", icon: "library", dest: .library),
-        Tile(id: "work", title: "Work", icon: "code", dest: .work),
-        Tile(id: "apps", title: "Apps", icon: "apps", dest: .apps),
-        Tile(id: "settings", title: "Settings", icon: "settings", dest: .settings),
-    ]
+    private enum Tile: String, CaseIterable, Identifiable {
+        case library, computer, coding, terminals, crews, apps
+        var id: String { rawValue }
+        var title: String { self == .coding ? "Coding" : rawValue.capitalized }
+        var icon: String { switch self { case .library: "library"; case .computer: "computer"; case .coding: "code"; case .terminals: "terminal"; case .crews: "usersGroup"; case .apps: "apps" } }
+    }
+    @State private var picking: Tile?
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Apps").font(.system(size: 22, weight: .semibold))
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                ForEach(tiles) { t in
-                    Button { dismiss(); state.path.append(t.dest) } label: {
-                        VStack(spacing: 8) {
-                            BHIcon(name: t.icon, size: 26).foregroundStyle(Theme.text2)
-                            Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
-                        }
-                        .frame(maxWidth: .infinity).frame(height: 88)
-                        .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-                    }.buttonStyle(.plain)
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                    ForEach(Tile.allCases) { t in
+                        Button { tap(t) } label: {
+                            VStack(spacing: 8) {
+                                BHIcon(name: t.icon, size: 26).foregroundStyle(Theme.text2)
+                                Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
+                            }
+                            .frame(maxWidth: .infinity).frame(height: 88)
+                            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                        }.buttonStyle(.plain)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(20).background(Theme.bg)
+            .navigationTitle("Apps").navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $picking) { t in
+                BotPickList(title: t.title) { id in
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if t == .computer { state.screen = ScreenRoute(id: id) } else { state.terminals = ScreenRoute(id: id) } }
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(20).background(Theme.bg)
+    }
+
+    private func tap(_ t: Tile) {
+        switch t {
+        case .library: go(.library)
+        case .coding: go(.work)
+        case .crews: go(.crews)
+        case .apps: go(.apps)
+        case .computer, .terminals: picking = t
+        }
+    }
+    private func go(_ d: NavDestination) { dismiss(); state.path.append(d) }
+}
+
+/// Which Bot? For the app-wide Computer and Terminals tiles.
+struct BotPickList: View {
+    @Environment(AppState.self) private var state
+    let title: String
+    let pick: (String) -> Void
+    var body: some View {
+        List(state.agents.filter { $0.kind == "bot" && $0.archived != true }) { a in
+            Button { pick(a.id) } label: {
+                HStack(spacing: 12) { BotCrewmate(agent: a, size: 32); Text(a.name).foregroundStyle(Theme.text) }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Every crew, opening its chat.
+struct CrewsListView: View {
+    @Environment(AppState.self) private var state
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                if state.crews.crews.isEmpty { Text("No crews yet").font(.subheadline).foregroundStyle(Theme.text3).padding(.top, 40).frame(maxWidth: .infinity) }
+                ForEach(state.crews.crews) { CrewRow(crew: $0) }
+            }.padding(.horizontal, 20)
+        }
+        .background(Theme.page)
+        .navigationTitle("Crews").navigationBarTitleDisplayMode(.inline)
     }
 }
 
