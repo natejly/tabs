@@ -2,7 +2,7 @@ import http from 'node:http'
 import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 
-// The New tab's `>` commands and its page starters. A local fixture page only; nothing is sent.
+// The New tab's `>` commands. A local fixture page only; nothing is sent.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/feat-openbox-commands'
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 let srv: http.Server, base = ''
@@ -13,7 +13,7 @@ test.beforeAll(async () => {
 })
 test.afterAll(() => { srv.close() })
 
-test('New tab: > lists commands (Stop all Bots among them) and runs one; starters about the open page fill the composer', async ({ page, theme, size: vp }) => {
+test('New tab: > lists commands (Stop all Bots among them) and runs one', async ({ page, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   await page.reload(); await page.locator('.rail').waitFor()
@@ -21,15 +21,11 @@ test('New tab: > lists commands (Stop all Bots among them) and runs one; starter
   await page.keyboard.press(`${MOD}+t`)
   const body = page.getByTestId('newtab')
   const f = body.getByRole('combobox')
-  await expect(body.locator('.ntp-head h3', { hasText: 'This page' })).toHaveCount(0) // no page open yet: no starters
   await f.fill(base); await f.press('Enter') // opens the fixture page
   await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
 
   await page.keyboard.press(`${MOD}+t`)
-  await expect(body.locator('.ntp-head h3', { hasText: 'This page' })).toBeVisible()
-  await expect(body.getByRole('option', { name: 'Summarize this page' })).toBeVisible()
-  await body.getByRole('option', { name: 'Summarize this page' }).click()
-  await expect(page.locator('textarea').first()).toHaveValue(/^Summarize this page: http:\/\/127\.0\.0\.1:\d+/)
+  await expect(body.getByRole('option', { name: /^Summarize this page/ })).toHaveCount(0)
 
   await page.keyboard.press(`${MOD}+t`)
   await f.fill('>')

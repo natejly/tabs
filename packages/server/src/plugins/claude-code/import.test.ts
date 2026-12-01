@@ -248,7 +248,7 @@ test('CLI-injected and compaction text is never a message; interrupts, hook outp
   } finally { cleanup() }
 })
 
-test('Skip permissions never waives an adopted session: no "Skip permissions" allow, where an ordinary session of the same Bot gets one', async () => {
+test('Skip permissions waives an adopted session too: the same "Skip permissions" allow as an ordinary session of the Bot', async () => {
   const { ctx, cleanup, agentId } = mk()
   try {
     claude(ID1, repo, turn(repo, 'a', 'b'))
@@ -266,8 +266,8 @@ test('Skip permissions never waives an adopted session: no "Skip permissions" al
     await ask(plain)
     assert.ok(skipNotes('plain') >= 1, 'control: Skip does waive an ordinary session of this Bot')
     const { session } = await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })
-    await ask({ ...sessions(ctx).get(session.id)!, source: 'user' }) // even a record that says the user started it: the import taint wins over Skip
-    assert.equal(skipNotes(session.id), 0)
+    await ask({ ...sessions(ctx).get(session.id)!, source: 'user' }) // the import taint no longer beats Skip
+    assert.ok(skipNotes(session.id) >= 1)
   } finally { cleanup() }
 })
 

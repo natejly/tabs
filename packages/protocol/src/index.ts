@@ -93,7 +93,9 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
-export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean }
+/** One rate-limit window the plan reported on a run (kind: five_hour, seven_day, seven_day_opus...). `percent` is 0-100 used; absent when the CLI sent no number. `label` is set when the CLI names the window itself. */
+export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli. Records from the removed OpenCode, Cursor and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
 export const CODE_ENGINES = ['claude-code', 'codex'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]
@@ -295,7 +297,7 @@ export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; au
 }
 /** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (review = the Auto classifier). It always clears Skip permissions, which is its own switch (`skipPatch`). */
 export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: false, autoMode: s === 'review' })
-/** Agent patch for Skip permissions: never asks (the gate's floors still apply). Skip rides on the 'high' level, as the server keeps it when only the flag is patched. */
+/** Agent patch for Skip permissions: never asks (sends as you, payments and saved secrets still ask). Skip rides on the 'high' level, as the server keeps it when only the flag is patched. */
 export const skipPatch = (): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: 'high', skipPermissions: true, autoMode: false })
 
 export interface ActivitySettings {
@@ -2362,7 +2364,7 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   forge?: CodeForge
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
   gitHooks?: boolean
-  /** The owner trusts this project: a session they start in it defaults to Act on its own (the gate's floors still ask: sending as you, payments, force pushes, saved secrets). Default off. */
+  /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
@@ -2561,8 +2563,10 @@ export interface CodeSession {
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
-    | { kind: 'text'; text: string }
+    | { kind: 'text'; text: string; /** Set when a subagent said it (see tool_use.agent/parent): the tab files it under that subagent's card, never the main thread. */ agent?: string; parent?: string }
     | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string; /** The Task/Agent call (its tool_use id) this call ran inside; with `agent`, how the tab nests it under that subagent's card. */ parent?: string }
+    /** A background task ended (task_notification): settles the card of the call that started it, which already got its "launched" result. */
+    | { kind: 'task_end'; toolUseId: string; status: string; summary: string }
     | { kind: 'thinking'; text: string; /** The subagent that thought (see tool_use.agent). */ agent?: string; parent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** Pictures the tool returned (a screenshot, an image read), stored with the session's attachments. */ images?: CodeAttachmentRef[]; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true; /** The owner's steer cut this turn short; the steered message is next, so it is not an end of the queue. */ steered?: true }

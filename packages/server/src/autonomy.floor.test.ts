@@ -18,13 +18,16 @@ import { runCall, plug } from './autonomy.helper.js'
 
 for (const tool of ['box_shell', 'host_shell']) {
   for (const cmd of ['git reset --hard HEAD~1', 'git push origin +main']) {
-    for (const skip of [false, true]) {
-      test(`floor: ${tool} \`${cmd}\` raises a card (Skip ${skip ? 'on' : 'off'})`, async () => {
-        const r = await runCall(tool, { command: cmd }, { skip, mac: tool === 'host_shell' })
-        assert.equal(r.pending, 1)
-        assert.equal(r.ran, false)
-      })
-    }
+    test(`floor: ${tool} \`${cmd}\` raises a card (Skip off)`, async () => {
+      const r = await runCall(tool, { command: cmd }, { skip: false, mac: tool === 'host_shell' })
+      assert.equal(r.pending, 1)
+      assert.equal(r.ran, false)
+    })
+    test(`${tool} \`${cmd}\` is approved and audited under Skip (no longer a floor)`, async () => {
+      const r = await runCall(tool, { command: cmd }, { skip: true, mac: tool === 'host_shell' })
+      assert.equal(r.pending, 0)
+      assert.ok(r.audit.some((a) => a.kind === 'approval_skipped' && (a.data as { reason?: string }).reason === 'skip-permissions' && (a.data as { waivedFloor?: string }).waivedFloor === 'force-push'))
+    })
   }
 }
 

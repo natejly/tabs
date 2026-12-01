@@ -115,7 +115,7 @@ test('task notes: one live line that updates in place; a finished task leaves no
   assert.equal(done.some((r) => r.kind === 'task' || r.kind === 'note'), false, 'finished: no separate row')
   const two = buildRows([...started, ev({ kind: 'note', text: 'Task started: second' })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
   assert.equal(two.length, 1, 'several running tasks share one line')
-  assert.match(two[0]!.text, /Running: second \(\+1 more running\)/)
+  assert.match(two[0]!.text, /Running: second \(\+1 more tasks running\)/)
   const failed = buildRows([...started, ev({ kind: 'note', text: `Task failed: ${long} (exit 1)` })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
   assert.equal(failed.length, 1)
   assert.ok(failed[0]!.text.startsWith('Failed: '))

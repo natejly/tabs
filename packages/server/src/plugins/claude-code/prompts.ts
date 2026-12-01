@@ -149,14 +149,13 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 /** approvalId -> the call behind a pending card, so turning Skip on can approve it. */
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
- * The owner's Skip permissions on the Bot that owns this session (any source): everything but rule denies and the floors (force-push/hard reset, sends, payments,
- * vault). Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
+ * The owner's Skip permissions on the Bot that owns this session (any source): everything but rule denies and the floors (sends, payments,
+ * vault); force pushes, hard resets and adopted (imported) sessions are approved. Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (toolName === 'ExitPlanMode') return false // a plan is only ever accepted by the owner: ask() and approveSkipped share this one eligibility
-  if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (!skipSource(rec.source) || !skipOn(ctx, rec) || dangerous(toolName, input)) return false
-  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
+  if (!skipSource(rec.source) || !skipOn(ctx, rec)) return false // force push, hard reset and imported sessions: Skip approves them
+  return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { skip: true, secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
 export function approveSkipped(ctx: Ctx, agentId: string, sessionId?: string): void {
@@ -274,7 +273,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     ...(keys.length ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(rec.title ? { context: scrub(rec.title).slice(0, 120) } : {}), open: { label: 'Open session', kind: 'code', ref: rec.id, ...(rec.title ? { title: scrub(rec.title).slice(0, 120) } : {}) }, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
-    ...(plan || rec.taintSources?.includes('import') ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan or an adopted session's calls; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but the floors
+    ...(plan ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but sends, payments and secrets
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
     signal, source: rec.source,
     onAsk: (approvalId) => {

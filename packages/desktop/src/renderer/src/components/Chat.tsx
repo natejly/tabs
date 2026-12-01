@@ -47,7 +47,6 @@ import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
-import { ChatMenu } from './ChatMenu'
 
 const FETCH = 101 // a page plus one row: a full page that ends exactly on message 0 must not offer "Load earlier messages"
 const TAIL = 30 // first paint of a chat draws only this many newest rows; the rest follows right after (older rows are off-screen, and they were most of the switch cost)
@@ -342,7 +341,6 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       </Button>
     </Tip>
   )
-  const menu = agent && !crew && !readOnly ? <ChatMenu agentId={agentId} sessionId={sessionId} onFresh={startFresh} /> : null
   // Compact pane identity (top, centred) and pane actions (top-right, on hover or focus): no header bar.
   const th = agent ? threadsOf(agentId).find((x) => x.id === sessionId) : undefined
   const chatName = th && !th.main ? threadTitle(th) : agent?.name
@@ -350,7 +348,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const header = bare ? null : crew ? crewHeader?.(toggle) : agent && (
     <div className="chat-bar">
       {identity}
-      <div className="chat-float">{menu}{toggle}</div>
+      <div className="chat-float">{toggle}</div>
     </div>
   )
   const body = (

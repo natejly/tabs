@@ -121,6 +121,8 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-newtab-${n}-${theme}.png` }) }
+  // Tab jumps between groups, so the fixture needs two with rows: a Library file besides the Computer sessions.
+  await fetch(`${env.url}/api/files`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: env.throwaway, name: 'tab-jump.md', text: '# a' }) })
   await page.addInitScript(stub, env.throwaway)
   await page.evaluate((id) => { location.hash = `#newtab-harness=${id}` }, env.throwaway)
   await page.reload()
@@ -138,9 +140,9 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
   expect(await root.locator('.ntp-card').count()).toBeLessThanOrEqual(4)
-  await expect(root.getByRole('button', { name: 'Show library' })).toBeVisible()
+  await expect(root.locator('.ntp-head-btn', { hasText: 'Library' })).toBeVisible()
   await expect(root.getByRole('region', { name: 'Computer' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
-  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; the New tab ends with this button
+  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; it is the first Computer row
   const kinds = await root.locator('[data-kind]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))
   expect(kinds).toEqual(expect.arrayContaining(['code', 'computer']))
   for (const ico of await root.locator('.ntp-ico svg').all()) expect(await ico.getAttribute('width')).toBe('16')

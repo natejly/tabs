@@ -35,7 +35,7 @@ test('the Computer pin’s top row and the New tab’s screen row open the Bot�
   // From the New tab: the screen row becomes the (already open) tab, so no second copy opens.
   await page.keyboard.press(`${MOD}+t`)
   const body = page.getByTestId('newtab')
-  await body.getByRole('option', { name: /Throwaway's screen/ }).click()
+  await body.getByRole('option', { name: /Throwaway's computer/ }).click()
   await expect(page.locator('.top-rail .bs-tab[data-kind="computer"]')).toHaveCount(1)
   await expect(page.locator('.top-rail .bs-tab[data-kind="newtab"]')).toHaveCount(0)
   await expect(tab.getByTestId('computer-tab')).toBeVisible()
