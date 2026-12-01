@@ -8,7 +8,7 @@ import { useApp } from '../../context'
 import { SettingRow } from '../../pages/settingRow'
 import { Skeleton, Switch, Button } from '../../ui'
 import { ClaudeSignIn } from './ClaudeSignIn'
-import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, claudeState } from './state'
+import { CLAUDE_INSTALL_URL, CLAUDE_LIMITS, claudeState, windowLines } from './state'
 
 /** Your own Claude CLI sign-in as a model backend. Boathouse never signs you in or reads your login; it only asks the CLI who is signed in. */
 export function ClaudePlan() {
@@ -40,6 +40,11 @@ export function ClaudePlan() {
       )}
       {s && s.steps.includes('signin') && !s.steps.includes('install') && <ClaudeSignIn onDone={refresh} />}
       {s?.planLine && <p className="hint">{s.planLine}</p>}
+      {s?.showLimits && st && windowLines(st).length > 0 && (
+        <ul className="hint" aria-label="Plan usage windows" style={{ margin: 0, paddingLeft: 'var(--s-5)' }}>
+          {windowLines(st).map((l) => <li key={l}>{l}</li>)}
+        </ul>
+      )}
       {s?.showLimits && <p className="hint">{CLAUDE_LIMITS}</p>}
       {s?.showLimits && <BackgroundModelFix lead="If your Claude plan runs out, routines and other background work fall back to your Background model." label="Background model for Claude plan Bots" />}
       {s && (

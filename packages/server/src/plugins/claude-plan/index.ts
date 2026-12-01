@@ -6,7 +6,7 @@ import { setClaudeCliState } from '../claude-code/clistate.js'
 import type { PluginManifest } from '../types.js'
 import { createCliClient } from './client.js'
 import { startSignin, submitCode, cancelSignin, signinState, openSigninPage } from './signin.js'
-import { cachedStatus, claudeStatus, defaultBin, noteAuth, planConfig, setPlanConfig } from './status.js'
+import { cachedStatus, claudeStatus, defaultBin, noteAuth, noteLimit, planConfig, setPlanConfig } from './status.js'
 
 /** The model backend that drives the owner's own `claude` CLI on their plan. No tools, no UI of its own: Settings → Models reads the routes. */
 let client: ReturnType<typeof createCliClient> | undefined
@@ -29,7 +29,7 @@ const claudePlan: PluginManifest = {
   defaultEnabled: false,
   halt: () => { cancelSignin(); return stop() },
   start: (ctx) => {
-    client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth })
+    client = createCliClient({ enabled: () => planConfig(ctx).enabled, prewarmOn: () => planConfig(ctx).prewarm, bin: defaultBin, onAuth: noteAuth, onLimit: noteLimit })
     setCliClient(client)
     setCliProvider(async (c) => ({ enabled: planConfig(c).enabled, state: (await claudeStatus(c)).state }))
     return () => { stop(); cancelSignin(); setCliClient(undefined) }
