@@ -28,7 +28,6 @@ import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, to
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
-import { Tasks } from './Tasks'
 import { ElicitCard } from './ElicitCard'
 import { StatusLine } from './CcParts'
 import { viewAllowed } from './claude'
@@ -293,7 +292,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
-          <Chip tone={chip.tone}>{chip.label}</Chip>
+          {(stat.kind !== 'running' || stopping) && <Chip tone={chip.tone}>{chip.label}</Chip>}
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
@@ -322,7 +321,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <Todos todos={todos} />
-      <Tasks tasks={s.tasks ?? []} onStop={(tid) => act(() => tabApi.control(id, { op: 'stopTask', value: tid }))} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} onSendNow={sendNow} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
