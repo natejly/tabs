@@ -6,6 +6,9 @@
 .bs-tab:hover { background: var(--tab-hover-bg); }
 .bs-tab.on { background: var(--tab-raised-bg); color: var(--text); }
 .bs-body { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-8) 0 var(--s-3); border: 0; background: transparent; color: inherit; font: inherit; font-size: var(--t-13); font-weight: 500; text-align: left; cursor: pointer; border-radius: inherit; }
+.bs-ico > :is(img, svg, .bs-ft) { border-radius: 4px; }
+.bs-ft { width: 16px; height: 16px; box-sizing: border-box; display: grid; place-items: center; font: 700 6.5px/1 var(--mono); letter-spacing: 0; color: var(--tint); background: color-mix(in srgb, var(--tint) 18%, var(--surface-2)); }
+.bs-ft.t-blue { --tint: var(--gc-blue); } .bs-ft.t-orange { --tint: var(--gc-orange); } .bs-ft.t-amber { --tint: var(--gc-amber); } .bs-ft.t-green { --tint: var(--gc-green); } .bs-ft.t-purple { --tint: var(--gc-purple); } .bs-ft.t-red { --tint: var(--gc-red); } .bs-ft.t-gray { --tint: var(--text-2); }
 .bs-ico { width: 16px; height: 16px; flex: none; display: grid; place-items: center; }
 .bs-title { flex: 1; min-width: 0; }
 .bs-lock { flex: none; display: inline-flex; color: var(--text-3); }
@@ -49,7 +52,7 @@
 @container (max-width: 72px) { .top-rail .bs-tab .bs-title, .top-rail .bs-tab .bs-site { display: none; } .top-rail .bs-tab .bs-body { justify-content: center; } }
 @container (max-width: 64px) { .top-rail .bs-tab:not(.on) .bs-x { display: none; } .top-rail .bs-tab:not(.on) .bs-body { padding: 0; } }
 /* A thin separator after every chip that is not active, hovered, or next to one that is (and not after the last). */
-.top-rail .bs-tab::after { content: ''; position: absolute; right: -4px; top: 7px; bottom: 7px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
+.top-rail .bs-tab::after { content: ''; position: absolute; right: -3px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); pointer-events: none; }
 .top-rail .bs-tab.on::after, .top-rail .bs-tab:hover::after, .top-rail .bs-tab:last-child::after, .top-rail .bs-tab:has(+ .bs-tab:hover)::after, .top-rail .bs-tab:has(+ .bs-tab.on)::after, .top-rail .bs-tab:has(+ .bs-group)::after { opacity: 0; }
 .top-rail .bs-tab:has(+ .bs-tab.on)::after { opacity: 0; }
 .bs-group .bs-tab::after { display: none; }
