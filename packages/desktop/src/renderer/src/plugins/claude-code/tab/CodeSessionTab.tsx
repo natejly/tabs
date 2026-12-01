@@ -293,7 +293,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
-          <Chip tone={chip.tone}>{chip.label}</Chip>
+          {(stat.kind !== 'running' || stopping) && <Chip tone={chip.tone}>{chip.label}</Chip>}
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
