@@ -304,6 +304,7 @@ export const api = {
   // canvases
   canvases: async (agentId?: string) => list<Omit<Canvas, 'html'>>(await req('GET', `/api/canvases${q({ agentId })}`), 'canvases'),
   canvas: (id: string) => req<Canvas>('GET', `/api/canvases/${id}`),
+  transferCanvas: (id: string, agentId: string) => req<Omit<Canvas, 'html'>>('POST', `/api/canvases/${id}/transfer`, { agentId }),
   canvasVersions: async (id: string) => list<Pick<CanvasVersion, 'version' | 'createdAt' | 'author' | 'title'> & { by?: string }>(await req('GET', `/api/canvases/${id}/versions`), 'versions'),
   canvasVersion: (id: string, v: number) => req<{ version: number; html: string; title: string; format?: string; js?: string }>('GET', `/api/canvases/${id}/versions/${v}`),
   canvasState: (id: string) => req<{ state: Record<string, unknown> }>('GET', `/api/canvases/${id}/state`),

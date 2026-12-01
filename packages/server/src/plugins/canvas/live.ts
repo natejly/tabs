@@ -68,3 +68,15 @@ export function setPinned(ctx: Ctx, canvasId: string, pinned: boolean): Canvas {
   changed(ctx, canvasId)
   return next
 }
+
+/** Hand a canvas to another Bot: its tools and Library are per Bot, so ownership moves. The refresh routine belongs to the old Bot, so it goes (set it again under the new one); versions and state key off the canvas id and stay. */
+export function transferCanvas(ctx: Ctx, canvasId: string, agentId: string): Omit<Canvas, 'html'> {
+  const cv = canvasesOf(ctx).get(canvasId)
+  if (!cv) throw new HttpError(404, 'No such canvas')
+  if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
+  if (cv.agentId === agentId) { const { html: _h, ...m } = cv; return m }
+  clearRefresh(ctx, canvasId)
+  const { html: _h, ...meta } = canvasesOf(ctx).put({ ...cv, agentId })
+  changed(ctx, canvasId)
+  return meta
+}
