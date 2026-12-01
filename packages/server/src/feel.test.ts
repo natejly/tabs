@@ -317,6 +317,12 @@ test('promisesAction: explicit waits on the owner are not promises', () => {
   for (const t of ["I'll write the report now.", "Done with a.txt. Let me run the tests."]) assert.equal(promisesAction(t), true, t)
 })
 
+test('promisesAction: a posted owner card suppresses the nudge; "as you say" does not wait', () => {
+  assert.equal(promisesAction("I'll create the file now.", true), false)
+  assert.equal(promisesAction("I'll create the file now."), true)
+  assert.equal(promisesAction("As you say, I'll run it now."), true)
+})
+
 test('promisesAction: replies conditioned on the owner are waiting, not promises', () => {
   for (const t of ["I need two things from you: the password and the link.\nSend those and I'll try the download with the saved password.", "Once I have the questions, I'll write the full solutions.", "After I get the file, I'll run the import.", "Please attach the report and I'll summarize it.", "If you send the key, I'll deploy it.", "I'm waiting on you. I'll retry the upload after that.", "I need the token from you. I'll run the check then."]) assert.equal(promisesAction(t), false, t)
   for (const t of ["I'll create the file now.", 'Let me run the tests:', "Next I'll check the logs.", "Sent the link. Now I'll write the report."]) assert.equal(promisesAction(t), true, t)
