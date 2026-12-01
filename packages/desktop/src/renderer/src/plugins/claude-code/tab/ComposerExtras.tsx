@@ -4,6 +4,7 @@ import { errText } from '../../../api'
 import { Icon } from '../../../components/icons'
 import { Button, Spinner } from '../../../ui'
 import { tabApi } from './api'
+import { lbAttrs } from './ToolThumbs'
 
 const MB = 1024 * 1024
 /** What a browser file is, from its type and name, only to refuse early. The server decides from the bytes. */
@@ -111,6 +112,6 @@ export function SentFile({ sessionId, a }: { sessionId: string; a: CodeAttachmen
     void tabApi.attachment(sessionId, a.id).then((b) => { if (dead) return; url = URL.createObjectURL(b); setSrc(url) }).catch(() => {})
     return () => { dead = true; if (url) URL.revokeObjectURL(url) }
   }, [sessionId, a.id, a.kind])
-  if (a.kind === 'image') return src ? <img className="ct-sent-img" src={src} alt={a.name} title={a.name} data-testid="ct-thumb" /> : <span className="ct-sent-img ct-sent-wait" aria-label={`Loading ${a.name}`} />
+  if (a.kind === 'image') return <button type="button" className="tl-imgbtn" aria-label={`Preview ${a.name}`} {...lbAttrs('att', a)}>{src ? <img className="ct-sent-img" src={src} alt={a.name} title={a.name} loading="lazy" data-testid="ct-thumb" /> : <span className="ct-sent-img ct-sent-wait" aria-label={`Loading ${a.name}`} />}</button>
   return <span className="ct-att-chip" data-testid="ct-sent-file"><span className="ct-att-ico"><Icon name="file" size={14} /></span><span className="ct-att-name truncate" title={a.name}>{a.name}</span></span>
 }
