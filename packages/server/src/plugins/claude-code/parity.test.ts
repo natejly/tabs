@@ -764,7 +764,7 @@ p('S13', 'a result\'s modelUsage becomes the session\'s token totals', () => [[i
 p('S14', 'context %: getContextUsage after a result, and the transcript\'s last usage at a live terminal\'s Stop', () => [[init(), done(), hold()]], async (x) => {
   const id = await x.start()
   await waitFor(() => !!x.get(id).context)
-  assert.deepEqual(x.get(id).context, { pct: 42, tokens: 84000, max: 200000 })
+  assert.deepEqual(x.get(id).context, { pct: 42, tokens: 84000, max: 200000, breakdown: [{ label: 'System prompt', tokens: 4000 }, { label: 'Messages', tokens: 80000 }] })
   assert.equal(calls(x.q(id), 'getContextUsage').length, 1)
   const tr = path.join(x.cfgDir, 'projects', 'p', 'tr.jsonl')
   fs.mkdirSync(path.dirname(tr), { recursive: true })
