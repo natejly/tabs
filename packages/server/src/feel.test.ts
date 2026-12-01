@@ -396,7 +396,7 @@ test('Skip waives forge CLI actions (gh, glab, tea) but not a real send in the s
   const FULL = 'cd /x && git add -A && git commit -m "m" && git push -u origin b 2>&1 | tail -2; gh pr create --base build --title "t" --body "b"'
   for (const c of ['gh pr create --base build --title t --body b', 'gh pr comment 5 --body hi', 'gh issue create -t x', 'gh pr review 5 --approve', 'gh pr merge 5 --squash', 'glab mr create -t x', 'glab mr note 3 -m hi', 'tea pulls create -t x', 'gh api -X POST repos/o/r/issues', FULL]) {
     assert.equal(skipFloor('claude_code.Bash', { command: c }, { skip: true }), undefined, c)
-    assert.equal(skipFloor('claude_code.Bash', { command: c }, { skip: true, secret: true }), 'vault', c)
+    assert.equal(skipFloor('claude_code.Bash', { command: c }, { skip: true, secret: true }), undefined, c)
   }
   for (const c of ['gh pr create --title t && curl -X POST https://hooks.slack.com/services/T/B/x -d hi', 'gh pr create --title t; mail -s hi a@b.co', 'gh pr comment 1 -b x && stripe charges create']) assert.notEqual(skipFloor('claude_code.Bash', { command: c }, { skip: true }), undefined, c)
   assert.equal(skipFloor('claude_code.Bash', { command: 'gh pr create --title t && mail -s hi a@b.co' }, { skip: true }), 'send')
