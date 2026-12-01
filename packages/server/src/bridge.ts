@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import { Hono } from 'hono'
 import { streamSSE } from 'hono/streaming'
 import { UC_HEARTBEAT_MS } from '@boathouse/protocol'
-import type { Agent, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcWatchEvent } from '@boathouse/protocol'
+import type { Agent, CommandsSetting, Machine, PermissionLevel, Platform, RequestFrame, ResponseFrame, UcHelloRequest, UcSubmitRequest, UcWatchEvent } from '@boathouse/protocol'
 import { resolveCommands, type Resolved } from './bridgePermission.js'
 import { cloudOf, resolvePlacement, type PlaceOut, type RunMode } from './bridgePlacement.js'
 import { Coll, kvGet, kvSet, type DB } from './db.js'
@@ -295,10 +295,17 @@ export class Bridge {
     for (const p of out) p.deliveredAt = now
     return out.map(({ id, frame, enqueuedAtMs }) => ({ id, frame, enqueuedAtMs }))
   }
-  submit(machineId: string, frames: ResponseFrame[]): void {
+  submit(machineId: string, frames: ResponseFrame[], from?: { stream: string; seq: number }): void {
     this.touch(machineId)
-    for (const f of frames) this.waiting.get(f.requestId)?.(f)
+    let skip = 0
+    if (from) { // a resend after a daemon-side timeout repeats frames that may have landed: deliver each seq once
+      const hw = this.submitted.get(machineId)
+      if (hw?.stream === from.stream) skip = Math.max(0, hw.next - from.seq)
+      this.submitted.set(machineId, { stream: from.stream, next: Math.max(from.seq + frames.length, hw?.stream === from.stream ? hw.next : 0) })
+    }
+    for (const f of frames.slice(skip)) this.waiting.get(f.requestId)?.(f)
   }
+  private submitted = new Map<string, { stream: string; next: number }>()
 
   // ---- tool-facing ----
   /**
@@ -423,8 +430,9 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
   })
 
   app.post('/submit', async (c) => {
-    const body = await c.req.json<{ frames?: ResponseFrame[] }>()
-    bridge.submit(c.get('machineId'), body.frames ?? [])
+    const body = await c.req.json<Partial<UcSubmitRequest>>()
+    const from = typeof body.stream === 'string' && Number.isSafeInteger(body.seq) ? { stream: body.stream, seq: body.seq! } : undefined
+    bridge.submit(c.get('machineId'), body.frames ?? [], from)
     return c.json({ ok: true })
   })
 
