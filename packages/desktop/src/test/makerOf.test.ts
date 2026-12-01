@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { PROVIDER_PATHS } from '../renderer/src/assets/providers/paths'
 import { ProviderLogo } from '../renderer/src/components/ProviderLogo'
-import { makerOf } from '../renderer/src/lib/makerOf'
+import { makerOf, sessionMaker } from '../renderer/src/lib/makerOf'
 
 const cases: [string, string][] = [
   ['anthropic:claude-sonnet-5-5', 'claude'], ['claude-cli:claude-haiku-5-5', 'claude'], ['Claude Sonnet 5.5', 'claude'],
@@ -31,4 +31,13 @@ test('every maker has a clean logo path; unknown renders the fallback', () => {
   const html = renderToStaticMarkup(createElement(ProviderLogo, { model: 'anthropic:claude-x' }))
   assert.match(html, /aria-hidden="true"/); assert.match(html, /currentColor/); assert.doesNotMatch(html, /<script|<style|href/)
   assert.equal(renderToStaticMarkup(createElement(ProviderLogo, { model: 'acme:x', fallback: createElement('i') })), '<i></i>')
+})
+test('a coding session takes its maker from the model, else the engine', () => {
+  assert.equal(sessionMaker('claude-opus-5-5', 'claude-code'), 'claude')
+  assert.equal(sessionMaker('gpt-5.1-codex-max', 'codex'), 'openai')
+  assert.equal(sessionMaker(undefined, 'codex'), 'openai')
+  assert.equal(sessionMaker('', 'claude-code'), 'claude')
+  assert.equal(sessionMaker(undefined, 'cursor'), undefined)
+  assert.match(renderToStaticMarkup(createElement(ProviderLogo, { model: undefined, engine: 'codex' })), /provider-logo-openai/)
+  assert.match(renderToStaticMarkup(createElement(ProviderLogo, { model: 'claude-opus-5-5', engine: 'claude-code' })), /provider-logo-claude/)
 })

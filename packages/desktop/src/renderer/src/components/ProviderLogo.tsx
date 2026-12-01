@@ -1,9 +1,9 @@
 import { PROVIDER_PATHS } from '../assets/providers/paths'
-import { makerOf } from '../lib/makerOf'
+import { sessionMaker } from '../lib/makerOf'
 
-/** The maker's logo for a model id or name, or `fallback` (default: nothing) when the maker is unknown. Decorative: the model name sits next to it. */
-export function ProviderLogo({ model, size = 16, fallback = null }: { model: string | undefined; size?: number; fallback?: React.ReactNode }) {
-  const maker = makerOf(model)
+/** The maker's logo for a model id or name (a coding session's `engine` stands in when it has no model id), or `fallback` (default: nothing) when the maker is unknown. Decorative: the model name sits next to it. The one place both composers pick their logo. */
+export function ProviderLogo({ model, engine, size = 16, fallback = null }: { model: string | undefined; engine?: string; size?: number; fallback?: React.ReactNode }) {
+  const maker = sessionMaker(model, engine)
   if (!maker) return <>{fallback}</>
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" focusable="false" style={{ flex: 'none', color: maker === 'claude' ? '#d97757' : undefined }} data-testid={`provider-logo-${maker}`}>
