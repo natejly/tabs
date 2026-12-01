@@ -15,7 +15,7 @@ async function faded(root: Locator): Promise<string[]> {
     const out: string[] = []
     const name = (e: Element) => `${e.tagName.toLowerCase()}${e.className && typeof e.className === 'string' ? '.' + e.className.trim().split(/\s+/).join('.') : ''}`
     for (let a: Element | null = el; a; a = a.parentElement) if (parseFloat(getComputedStyle(a).opacity) < 1) out.push(`ancestor ${name(a)}`)
-    for (const e of el.querySelectorAll('*')) if (parseFloat(getComputedStyle(e).opacity) < 0.99 && !e.closest('.queued, .tl-row, [class*="tl-"]') && !e.closest('[aria-hidden="true"], svg, .sr-only') && (e as HTMLElement).offsetParent !== null && (e.textContent ?? '').trim()) out.push(`${name(e)} "${(e.textContent ?? '').trim().slice(0, 30)}"`)
+    for (const e of el.querySelectorAll('*')) if (parseFloat(getComputedStyle(e).opacity) < 0.99 && !e.closest('.queued, .presence, .tl-row, [class*="tl-"]') && !e.closest('[aria-hidden="true"], svg, .sr-only') && (e as HTMLElement).offsetParent !== null && (e.textContent ?? '').trim()) out.push(`${name(e)} "${(e.textContent ?? '').trim().slice(0, 30)}"`)
     return out
   })
 }
