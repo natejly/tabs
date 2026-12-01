@@ -8,7 +8,15 @@ struct ApprovalCardView: View {
     @State private var busy = false
     @State private var confirmAlways = false
     @State private var open = false
+    /// Pending when this card mounted: a later resolution happened while it was on screen, so the answered line pops in (desktop `.approval.settled`).
+    @State private var mountedPending: Bool
     private var mate: Color { Color(mateOf: state.agent(agentId)) }
+
+    init(approval: ApprovalBody, agentId: String) {
+        self.approval = approval
+        self.agentId = agentId
+        _mountedPending = State(initialValue: approval.status == .pending)
+    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -18,6 +26,8 @@ struct ApprovalCardView: View {
             if resolved && !open {
                 Button { open = true } label: { Text(ApprovalRules.resolvedLine(approval, status: ui.status)).font(.footnote).foregroundStyle(Theme.text3).multilineTextAlignment(.leading) }
                     .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4)
+                    // tick-pop: from 94% and transparent, --dur-reveal on --spring-bouncy, growing from the leading edge.
+                    .entrance(mountedPending, scale: Motion.tickScale, anchor: .leading, animation: Motion.bouncy(Motion.reveal), once: "settled:\(approval.approvalId)")
             } else {
             VStack(alignment: .leading, spacing: 12) {
                 // Tinted in the Bot's color: its waiting Crewmate, the status word over the question, the badge on the right.
@@ -49,6 +59,8 @@ struct ApprovalCardView: View {
             .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(ui.status == .pending ? mate.opacity(0.4) : Theme.border, lineWidth: 1))
             .onTapGesture { if resolved { open = false } }
+            // card-rise: a waiting card rises 6pt and fades in over --dur-spring on --spring-snappy, once per card.
+            .entrance(ui.status == .pending, y: Motion.cardRise, animation: Motion.snappy(Motion.spring), once: "approval:\(approval.approvalId)")
             }
         }
         .confirmationDialog("Always allow?", isPresented: $confirmAlways, titleVisibility: .visible) {
