@@ -1062,6 +1062,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
   setState(ctx, s, 'running')
   try {
+    // A relaunch while a row is still open (resume, engine fallback) must not add a second one: finishHandle closes only one, so extras read Running forever.
+    for (const t of ctx.tasks.list(s.agentId)) if (t.handle === `claude-code:${s.id}` && t.status === 'running') ctx.tasks.finish(t.id, 'done', undefined, false)
     ctx.tasks.start(s.agentId, 'cli', s.title, undefined, {
       handle: `claude-code:${s.id}`, sessionId: ctx.agents.get(s.agentId)?.currentSessionId, cwd: s.cwd,
       logPath: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.log`), watchPid: false, quietEnd: true, // the session's own card and notice say how it ended
