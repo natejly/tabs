@@ -339,6 +339,11 @@ export function ChatStage() {
           </div>
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
+        {on_ && (narrow || (strip && !drawer)) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill
+          <button type="button" className="chat-edge" data-testid="chat-edge-tab" aria-label={`Show chat (${MAC ? '⌘' : 'Ctrl+'}O)`} title={`Show chat (${MAC ? '⌘' : 'Ctrl+'}O)`} onClick={() => setLayout(narrow ? 'hidden' : 'split')}>
+            <Avatar agent={ownerBot} size={22} />
+          </button>
+        )}
         {dragTab && on_ && ids.length > 0 && <SplitDrop target={body} stacked={stacked && ids.length === 2} />}
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
