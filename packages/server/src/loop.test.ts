@@ -189,6 +189,9 @@ test('loop: a queued owner message is flagged on its own entry until a turn take
     go1()
     await waitFor(() => entered === 2) // b and c go in together as the second turn
     assert.deepEqual([q('a'), q('b'), q('c')], [undefined, false, false])
+    const d = (id: string) => (ctx.tx.get(id)!.body as { deliveredSeq?: number }).deliveredSeq
+    assert.ok(d('b') !== undefined && d('b')! >= ctx.tx.get('b')!.seq, 'release records where it landed') // the client orders by this, not updatedSeq
+
     go2()
     await ctx.loop.idle(main.id)
   } finally {

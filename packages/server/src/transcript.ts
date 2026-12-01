@@ -47,6 +47,9 @@ export class Transcript {
     return entry
   }
 
+  /** The newest seq in this Bot's transcript (0 when empty). */
+  lastSeq(agentId: string): number { return (this.db.prepare('SELECT COALESCE(MAX(seq),0) AS n FROM entries WHERE agent_id=?').get(agentId) as { n: number }).n }
+
   /** Merge `patch` into the entry body and bump updatedSeq. */
   update(entryId: string, patch: Partial<EntryBody>): Entry | undefined {
     const old = this.get(entryId)

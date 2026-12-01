@@ -298,8 +298,21 @@ test('move: a web page joins another Bot; it leaves the front, falling back to w
   assert.equal(only.shown, false)
   const sp = run([open(web('1', 'a')), open(web('2', 'a'), { beside: true }), { t: 'move', id: 'web:2', botId: 'b' }])
   assert.equal(sp.split, null)
-  assert.equal(run([{ t: 'move', id: 'file:x', botId: 'b' }], s), s, 'only your web pages move')
+  assert.equal(run([{ t: 'move', id: 'file:x', botId: 'b' }], s), s, 'no such tab: nothing')
   assert.equal(run([{ t: 'move', id: 'web:1', botId: 'a' }], s), s, 'to its own Bot: nothing')
+})
+
+test('move: canvases, files and sessions move too; tabs tied to one Bot never do', () => {
+  const cv: OpenItem = { kind: 'canvas', ref: 'canvas:c1', botId: 'a', title: 'C' }
+  let s = run([open(f('1')), open(cv), { t: 'move', id: 'canvas:canvas:c1', botId: 'b' }])
+  assert.equal(s.items.find((i) => i.id === 'canvas:canvas:c1')!.botId, 'b')
+  assert.equal(s.current, 'file:1', 'focus stays with the Bot it left')
+  s = run([{ t: 'move', id: 'file:1', botId: 'b' }], s)
+  assert.equal(s.items.find((i) => i.id === 'file:1')!.botId, 'b')
+  for (const kind of ['pane', 'computer', 'browser', 'botweb']) {
+    const t = run([open({ kind, ref: 'x', botId: 'a', title: 'T' })])
+    assert.equal(run([{ t: 'move', id: t.items[0]!.id, botId: 'b' }], t), t, kind)
+  }
 })
 
 test('split restore on a Bot switch can be quiet: a hidden Stage stays hidden', () => {
