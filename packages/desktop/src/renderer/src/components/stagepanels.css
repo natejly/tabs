@@ -20,7 +20,7 @@
 .cs-screen-list { flex: none; } /* a flex-column child: it shrank to 2px under the live screen and its row spilled out, unclickable */
 .cs-sessions { display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; }
 .cs-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); }
-.cs-dot.running, .cs-dot.queued { background: var(--ok); }
+.cs-dot.running, .cs-dot.queued { display: none; } /* a running session has no dot: only waiting, failed and the rest say anything */
 .cs-dot.waiting { background: var(--warn); }
 .cs-dot.failed { background: var(--bad); }
 
