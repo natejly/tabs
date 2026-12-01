@@ -769,6 +769,8 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
+/* Waiting on outside work (a coding session, a worker): not work in progress either. Static muted text; the Bot's eyes do the watching. */
+.activity-line.status-calm { color: var(--text-2); animation: none; }
 @media (prefers-reduced-motion: reduce) { .status-flip, .status-flip.shimmer, .shimmer { animation: none; } .shimmer { background: none; -webkit-text-fill-color: currentColor; } }
 .presence.out { opacity: 0; }
 .subagent-log { max-height: min(520px, 62vh); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; overflow-wrap: anywhere; }

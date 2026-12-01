@@ -144,6 +144,8 @@ const view = (ctx: Ctx, p: Rec): View => ({
   list: () => table(kids(ctx, p.id), NONE),
   none: NONE,
   gone: () => (liveRec(ctx, p.id) ? undefined : 'This session ended.'),
+  // The owner wrote to this session while it waits: a held message goes in at the next step boundary, so the wait must end for it to be read now, not after up to 9 minutes.
+  cut: () => ((liveRec(ctx, p.id) ?? p).held?.some((m) => m.from === 'owner') ? 'The owner sent you a message; stopping the wait. Read it and act on it; the helpers keep running and their results still come to you.' : undefined),
 })
 const NONE = 'No helpers started by this session.'
 

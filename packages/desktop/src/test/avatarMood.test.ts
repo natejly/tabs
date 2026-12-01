@@ -13,6 +13,13 @@ test('chatMood: busy beats failed, waiting is approval, failed idle is error', (
   for (const [st, failed, m] of want) assert.equal(chatMood(st, failed), m, `${st} ${failed}`)
 })
 
+test('chatMood: a busy Bot that only waits on outside work is watching; an approval still wins', () => {
+  assert.equal(chatMood('working', false, 'Watching Fix login'), 'watching')
+  assert.equal(chatMood('thinking', true, 'Watching Fix login'), 'watching')
+  assert.equal(chatMood('waiting', false, 'Watching Fix login'), 'approval')
+  assert.equal(chatMood('idle', false, 'Watching Fix login'), 'idle')
+})
+
 test('rowMood: composing and waiting on the model think; a tool step works', () => {
   assert.equal(rowMood('working', true), 'thinking')
   assert.equal(rowMood('thinking', false), 'thinking')

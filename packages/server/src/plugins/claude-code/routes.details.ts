@@ -8,6 +8,7 @@ import { HttpError, errMsg } from '../../util.js'
 import { changeTotals, installedEditors, machineName, untrackedLines } from './details.js'
 import { BRANCH_NAME, git, gitHasAttrSource, mergeBase } from './git.js'
 import { notOwn, sessionPorts } from './ports.js'
+import { machineLabel, remoteExec, shq } from './machines.js'
 import { liveRec } from './runner.js'
 import { save } from './save.js'
 import { repoOf, sessions, type Rec } from './store.js'
@@ -30,6 +31,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/details`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = rec(c.req.param('id'))
+    if (s.remote && s.machineId) return c.json(await remoteDetails(ctx, s, baseOf(s)))
     const cwd = s.cwd
     const out: Record<string, unknown> = { machine: await machineName(), cwd, editors: installedEditors(), live: s.live && s.state !== 'idle', forge: s.ship?.forge ?? repoOf(ctx, s.repoId)?.forge, folderGone: !fs.existsSync(cwd) }
     if (out.folderGone) return c.json(out)
@@ -98,4 +100,23 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
     for (const x of all) if (x.forkedFrom?.sessionId === s.id || x.continuedFrom?.sessionId === s.id) add(x.id, x.forkedFrom?.sessionId === s.id ? 'Forked' : 'Continued')
     return c.json({ items } satisfies CodeLineageRes)
   })
+}
+
+/**
+ * Details for a session on another computer: its folder is not on this disk, so `fs` and a local `git` saw it as gone and the panel stayed empty. One shell round trip on that computer
+ * (its daemon's own permission check applies) reads the branch and the change totals vs the base. No editors: "Open in" launches apps on this Mac. An offline or refusing computer keeps the folder, just no version-control rows.
+ */
+export async function remoteDetails(ctx: Ctx, s: Rec, b: { ref?: string; label?: string }): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = { machine: machineLabel(ctx, s.machineId), cwd: s.cwd, editors: [], live: s.live && s.state !== 'idle', forge: s.ship?.forge ?? repoOf(ctx, s.repoId)?.forge, folderGone: false, remote: true }
+  const mb = b.ref ? `$(git merge-base ${shq(b.ref)} HEAD -- 2>/dev/null || echo HEAD)` : 'HEAD'
+  const script = `[ -d ${shq(s.cwd)} ] || { echo GONE; exit 0; }; cd ${shq(s.cwd)} && git rev-parse --abbrev-ref HEAD || exit 0; echo @@; from=${mb}; echo "$from"; echo @@; git diff --numstat -z -M "$from" -- ; echo @@; git ls-files --others --exclude-standard -z | head -c 200000 | xargs -0 -n 100 wc -l 2>/dev/null | grep -v ' total$' | head -100`
+  let r: { stdout: string; exitCode: number | null }
+  try { r = await remoteExec(ctx, s.machineId!, script) } catch (e) { return { ...out, unreachable: errMsg(e).slice(0, 200) } }
+  if (r.stdout.trim() === 'GONE') return { ...out, folderGone: true }
+  const [branch = '', from = '', numstat = '', untracked = ''] = r.stdout.split('@@\n')
+  if (!branch.trim()) return out // not a git folder
+  out.branch = branch.trim()
+  const lines = untracked.split('\n').map((l) => Number(/^\s*(\d+)\s/.exec(l)?.[1])).filter((n) => Number.isFinite(n))
+  out.changes = { ...changeTotals(numstat.replace(/\n$/, ''), lines), base: b.ref && from.trim() !== 'HEAD' ? b.label : null }
+  return out
 }
