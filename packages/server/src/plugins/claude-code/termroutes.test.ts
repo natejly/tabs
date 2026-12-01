@@ -70,7 +70,7 @@ test('terminal websocket: replay, live output, input only when it may drive', as
   const ws = await open(ensureToken(dataRoot))
   const next = () => new Promise<string>((r) => { const t = setInterval(() => { if (msgs.length) { clearInterval(t); r(msgs.shift()!) } }, 5) })
   assert.deepEqual(JSON.parse(await next()), { t: 'hello', pty: false })
-  assert.deepEqual(JSON.parse(await next()), { t: 'out', d: 'old' })
+  assert.deepEqual(JSON.parse(await next()), { t: 'out', d: 'old', replay: true })
   termAppend(ctx, 't1', 'new')
   assert.deepEqual(JSON.parse(await next()), { t: 'out', d: 'new' })
   ws.send(JSON.stringify({ t: 'in', d: 'ls\r' }))

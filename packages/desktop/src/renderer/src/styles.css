@@ -128,8 +128,8 @@
   --bot-strong-d: #9391f8; --bot-strong-l: #7270c6;
   color-scheme: dark;
 }
-/* markdown paper is white in both themes, so in a dark base it takes the light tokens (light themes already have their own); a Bot reply in the transcript (prose or bubble) is not paper, it keeps the theme's tokens */
-:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md), .viewer-doc), [data-theme='light'] {
+/* Light tokens. Markdown follows the theme (dark paper in a dark app), so it no longer borrows these in dark. */
+[data-theme='light'] {
   --bg: #ffffff; /* the panel; the frame behind it is --glass-rail-bg #f6f5f2 */
   --surface: #f0eee9; /* raised: cards, owner bubble, composer (warm, darker than the panel) */
   --surface-2: #f3f1ec;
@@ -881,7 +881,7 @@ button.sysline:hover { color: var(--text-2); }
 .codeblock pre code { font-size: inherit; background: none; border: 0; padding: 0; }
 /* syntax colours (no external theme): github-dark-dimmed on dark, github-light on light */
 :root, [data-theme='dark'] { --hl-kw: #f47067; --hl-str: #96d0ff; --hl-num: #6cb6ff; --hl-title: #dcbdfb; --hl-builtin: #f69d50; --hl-comment: #8b949e; }
-:root:not([data-theme='light']) :is(.md:not(.transcript .assistant > .md, .ui-dialog, .subagent-log .md, .ct-text .md, .tl-md .md, .notice-body .md), .viewer-doc), [data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #7a45d6; --hl-builtin: #953800; --hl-comment: #636c76; }
+[data-theme='light'] { --hl-kw: #cf222e; --hl-str: #0a3069; --hl-num: #0550ae; --hl-title: #7a45d6; --hl-builtin: #953800; --hl-comment: #636c76; }
 .md .hljs-comment, .md .hljs-quote { color: var(--hl-comment); }
 .md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-type { color: var(--hl-kw); }
 .md .hljs-string, .md .hljs-regexp, .md .hljs-addition { color: var(--hl-str); }
@@ -1576,7 +1576,8 @@ details.card[open] > summary { margin-bottom: var(--s-2); }
 .pdf-bar .input { width: 140px; min-width: 0; flex: 0 1 140px; }
 .pdf-pages { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; gap: var(--s-1); padding: var(--s-1); background: var(--surface-2); } /* 4px gutter */
 .pdf-page { flex: none }
-.pdf-page, .md, .viewer-doc { background: #fff } /* paper stays white in both themes */
+.pdf-page { background: #fff } /* a PDF page is white in both themes */
+.md, .viewer-doc { background: var(--bg) } /* markdown follows the theme */
 .transcript .assistant > .md { background: transparent }
 .subagent-log .md { background: var(--surface); } /* a subagent's reply is a card on the dark panel, not white paper */ /* Bot prose sits on the panel; in a bubble the bubble is the surface */
 .notice-body .md { background: transparent; padding: 0; } /* a folded notice (a coding report) reads as chat text, not as white paper: on the dark theme its grey tokens vanished on the #fff above */
@@ -2016,7 +2017,7 @@ body:has(.ov) { background: transparent; }
 .bubbles .bub { display: flex; flex-direction: column; position: relative; }
 .bubbles .bub-user { align-items: flex-end; }
 .bubbles .bub-agent { align-items: flex-start; }
-.bubbles .bub:not(.bub-tail) { margin-bottom: calc(4px - var(--chat-gap, var(--s-5))); } /* same-sender bubbles 4px apart; gap is the speaker-change spacing (20 outside .chat, 12 in it) */
+.bubbles .bub:not(.bub-tail), .bubbles .bot-fold:has(+ .bub-agent) { margin-bottom: calc(4px - var(--chat-gap, var(--s-5))); } /* a tool or subagent fold inside a Bot's run sits 4px from its next bubble too, like the bubble before it */ /* same-sender bubbles 4px apart; gap is the speaker-change spacing (20 outside .chat, 12 in it) */
 .bubbles .bub > div { max-width: min(70%, var(--col-w)); min-width: 0; text-align: left; }
 .bubbles .bub-user .bubble.user { border-radius: 18px; max-width: none; }
 .bubbles .bub-user.bub-tail .bubble.user { border-bottom-right-radius: var(--s-1); }
