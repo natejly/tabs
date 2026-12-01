@@ -30,5 +30,5 @@
 .cshell .ctx { align-self: auto; margin: 0; flex: none; }
 .cshell .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
 .cshell .ctx-btn.ok { --c: var(--bot-strong); }
-.ctx-ring { position: relative; display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--c) 0 var(--pct), var(--border-strong) 0); }
-.ctx-ring::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }
+/* The hole is a mask, not a --bg disc: the composer is translucent glass, so a painted hole never matched it and read as a detached arc. */
+.ctx-ring { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 0deg, var(--c) var(--pct), var(--border-strong) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
