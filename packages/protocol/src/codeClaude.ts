@@ -102,7 +102,7 @@ export type CodeControlOp = CodeControl['op']
 export interface CodeControlRes { ok: true; applied: 'now' | 'typed' | 'next-start'; result?: unknown }
 
 /** A Claude Code background task or subagent run the session reported (task_* messages, Task hooks). */
-export interface CodeTask { id: string; description: string; status: string; kind?: string; at: number }
+export interface CodeTask { id: string; description: string; status: string; kind?: string; /** The Agent/Bash call that started it (task_started carries it): how a background agent's card learns it really ended. */ toolUseId?: string; at: number }
 
 /** An MCP server asks the owner for input (elicitation): a form, or a link to open (sign-in). */
 export interface CodeElicit { id: string; server: string; message: string; mode: 'form' | 'url'; url?: string; fields?: { name: string; label: string; type: 'string' | 'number' | 'boolean' | 'enum'; options?: string[]; required?: boolean; description?: string }[] }

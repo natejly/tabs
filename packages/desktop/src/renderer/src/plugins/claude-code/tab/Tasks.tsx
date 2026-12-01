@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { visible } from './clean'
-import { taskLive } from './claude'
+import { runningLabel, taskLive } from './claude'
 
 /** Claude Code's background tasks and subagent runs, in the checklist's idiom: one line ("2 running") that opens into the list; a running one can be stopped. */
 export function Tasks({ tasks, onStop, defaultOpen = false }: { tasks: CodeTask[]; onStop?(id: string): Promise<unknown> | void; defaultOpen?: boolean }) {
@@ -16,7 +16,7 @@ export function Tasks({ tasks, onStop, defaultOpen = false }: { tasks: CodeTask[
   return (
     <div className="ct-todos ct-tasks" data-testid="ct-tasks">
       <Button variant="ghost" size="sm" className="ct-todos-head" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <span className="tnum">{`${live.length} running`}</span>
+        <span className="tnum">{runningLabel(live)}</span>
         <span className="truncate ct-todos-cur">{visible(one(live[0]!.description))}</span>
         <Icon name="chevron" size={12} />
       </Button>
