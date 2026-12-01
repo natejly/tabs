@@ -406,7 +406,7 @@ export class Approvals {
     let floor: SkipFloor | undefined
     let waived: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
-      // Skip waives every card except the floors (send, payment, vault; force-push and override are waived); force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.
+      // Skip waives every card except the floors (send, payment, secrets; force-push and override are waived); force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.
       // Force-push/hard reset and a Bot overriding an owner session are no longer floors under Skip: waived, and the audit row names what was waived.
       const kept = (f?: SkipFloor) => (f === 'force-push' || f === 'override' ? undefined : f)
       waived = p.floor === 'force-push' || p.floor === 'override' ? p.floor : undefined
