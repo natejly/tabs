@@ -12,7 +12,7 @@
 .cshell.cshell .cshell-txt { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
 .cshell.cshell .cshell-txt .truncate, .cshell.cshell .cshell-txt .ui-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .cshell.cshell .cshell-icon:hover:not(:disabled), .cshell.cshell .cshell-txt:hover:not(:disabled), .cshell.cshell .cshell-txt[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
-.cshell.cshell .cshell-perm.skip, .cshell.cshell .cshell-perm.skip:hover { color: var(--warn); }
+.cshell.cshell .cshell-perm.skip, .cshell.cshell .cshell-perm.skip:hover { color: var(--bad); }
 .cshell.cshell .cshell-perm.plan, .cshell.cshell .cshell-perm.plan:hover { color: var(--info); }
 /* Model reads as text: the maker's small logo, the name in the normal colour, the effort muted after it. No bars or divider. */
 .cshell.cshell .cshell-model { color: var(--text); }
