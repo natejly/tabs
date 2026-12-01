@@ -1,19 +1,28 @@
 # Motion
 
-Tiles use two springs. Durations are the time to arrive, the same way Apple describes a spring in [WWDC23 session 10158](https://developer.apple.com/videos/play/wwdc2023/10158/): pick the duration first, then a little bounce. Bounce around 0.15 feels brisk. Bounce 0 is the smooth spring with no overshoot. These curves are the CSS stand-in (no motion library). A real spring's settle time is longer than the moment it first reaches the target.
+Tokens live in `packages/desktop/src/renderer/src/motion.css`, which loads after `styles.css` (whose motion values are only fallbacks). No motion library: CSS transitions, `@starting-style`, `linear()` springs, WAAPI for the few JS-driven morphs (read the tokens through `motionToken` / `motionMs` in `lib/motion.ts`, since WAAPI cannot read `var()`).
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--spring` | `cubic-bezier(0.22, 1.15, 0.36, 1)` | Layout. Small overshoot, about a 0.15 bounce. |
-| `--spring-soft` | `cubic-bezier(0.32, 0.72, 0, 1)` | Hover, close-button press, drag preview following the pointer. No overshoot. |
-| `--dur-spring` | `480ms` | Tile appear, move, resize, close. |
-| `--dur-hover` | `160ms` | Hover lift and the close button's color. |
-| `--dur-2` | `200ms` | Drag-preview position. Short so it keeps up with the pointer. |
-| `--dur-1` | `120ms` | Preview fade. |
-| `--lift` | `-2px` | Tile hover. |
+| `--ease-out` (`--ease`) | `cubic-bezier(0.23, 1, 0.32, 1)` | The one UI curve: entrances, exits, hover, colour. Never `ease-in`. |
+| `--spring-snappy` | `linear()` spring, 0.6% overshoot | Layout morphs (view transitions), disclosures, chevrons, press release. |
+| `--spring-bouncy` | `linear()` spring, 4.6% overshoot | The Bot character (rail hover lean) and rare first-time moments only. |
+| `--dur-press` / `--dur-btn-press` | `90ms` / `50ms` | Press down. Release is slower (`--dur-btn-release` 220ms): asymmetric on purpose. |
+| `--dur-hover` (`--dur-1`) | `140ms` | Hover and colour. |
+| `--dur-snap` / `--dur-pop` (`--dur-2`) | `160ms` | Scrims, popovers, chevrons, the plan dock. |
+| `--dur-reveal` | `240ms` | Content reveals, Quick Look, the chat drawer opening. |
+| `--dur-spring` | `280ms` | View-transition morphs, rail avatar hover. |
+
+Rules:
+
+- UI motion stays under 300ms. Character loops and scroll-to flashes are exempt.
+- Keyboard-driven changes never animate. `html[data-input='key']` (from `lib/inputMode.ts`) gates CSS; `keyDriven()` gates `withMotion` and WAAPI morphs. Arrow-key list selection never slides.
+- Pointer-opened popovers scale from their trigger (`transform-origin` toward it, from `scale: 0.96`), never from `scale(0)`.
+- Reduced motion keeps fades and spinners and drops movement. `styles.css` stops every animation; the fades `motion.css` wants back are re-declared with `!important` in its reduce block.
+- Animate `transform`, `translate`, `scale` and `opacity`. Width, height and margins only where a grid-rows disclosure needs it (`Collapse`).
 
 Layout changes go through `withMotion` (`packages/desktop/src/renderer/src/lib/motion.ts`). That calls the View Transitions API, which is the platform version of a Framer Motion `layout` / `layoutId` animation: the tile's `view-transition-name` is stable, so the same tile springs when it moves, grows, shrinks, or becomes a chip. The rest of the window is not cross-faded. The drag ghost is `.tile-drop-preview` (dashed accent, half of the hovered edge). The tile under the pointer gets `.drop-target`.
 
-Hover is the Arc / Linear kind of thing: a 2px lift, a soft shadow, about 160ms, no bounce. The close control uses the same timing and scales to 1.06.
+Chrome hover does not lift: colour and background only, `--dur-hover`. Presses sink 1px on `translate` (or `scale` 0.94–0.985 on tiles and cards) so they compose with other transforms.
 
-`prefers-reduced-motion: reduce` turns transitions and view transitions off, and hover does not move. `withMotion` applies the update immediately in that case.
+`withMotion` applies the update immediately under reduced motion or when the change came from the keyboard.
