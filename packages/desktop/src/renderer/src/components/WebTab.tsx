@@ -21,7 +21,7 @@ import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
-import { setWebBar, type WebBar } from '../lib/webBar'
+import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
@@ -305,9 +305,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
   }), [])
-  useEffect(() => {
-    setWebBar(tab.id, { url, title, loading, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy })
-  }, [tab.id, url, title, loading, saved, shared, proxy])
+  const barState = useMemo<WebBar>(() => ({ url, title, loading, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [url, title, loading, saved, shared, proxy])
+  useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
   const secure = url.startsWith('https:')
@@ -337,7 +336,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar more={webMoreItems(barState)} botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
