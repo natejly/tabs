@@ -358,8 +358,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const nodes = items.map((it, i) => {
             const n = ((): React.ReactNode => {
             if (tail && !focusEntry && i < items.length - TAIL) return null
-            if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`} className="bot-item"><ToolGroup entries={it.entries} summary={it.summary} /></div>
-            if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item"><SubagentFold title={it.title} entries={it.entries} /></div>
+            if (it.type === 'tools') return <div key={`t-${it.entries[0].entryId}`} className="bot-item bot-fold"><ToolGroup entries={it.entries} summary={it.summary} /></div>
+            if (it.type === 'subagent') return <div key={`s-${it.taskId}`} className="bot-item bot-fold"><SubagentFold title={it.title} entries={it.entries} /></div>
             const grouped = noticeRuns.get(it.entry.entryId)
             if (grouped === null) return null // the rest of a collapsed run of session-start notices
             if (grouped) return <details key={`ng-${it.entry.entryId}`} className="notice-group bot-item"><summary>{grouped.length} coding sessions started</summary>{grouped.map((g) => <div key={g.entryId} className="notice"><span>{g.body.kind === 'notice' ? `Started coding session ${sessionNoticeTitle(g.body.text)}` : ''}</span></div>)}</details>

@@ -61,8 +61,8 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
 }
 
 /** Send or steer, any time: the starting Bot may be sending too. Enter sends (held until the current step ends while a turn runs), ⌘Enter steers now. */
-export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
-  s: CodeSession; queued: number; /** "Send now" on the queued chip: deliver the held messages as a steer. */ onSendNow?(): Promise<boolean> | void
+export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
+  s: CodeSession
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
   /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
@@ -188,7 +188,6 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
-      {queued > 0 && running && !limit && onSendNow && <span className="ct-queue" data-testid="ct-queue"><Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button></span>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
