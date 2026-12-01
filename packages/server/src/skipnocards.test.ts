@@ -1,4 +1,4 @@
-// Skip posts no card for anything but the hard floors, whoever started the turn (user, woken task, routine, heartbeat, Bot-to-Bot) and tainted or not.
+// Skip posts no card for anything but the floors (sends as the owner, payments, saved secrets), whoever started the turn (user, woken task, routine, heartbeat, Bot-to-Bot) and tainted or not.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { runCall, plug } from './autonomy.helper.js'
@@ -16,8 +16,15 @@ for (const initiator of SOURCES) {
         assert.equal(r.pending, 0, name)
       }
     })
-    test(`Skip, ${initiator} turn${tainted ? ', tainted' : ''}: the floors still card (send, payment, force push)`, async () => {
-      for (const [name, input] of [['acme_post', {}], ['pay_invoice', {}], ['box_shell', { command: 'git push --force origin main' }]] as const) {
+    test(`Skip, ${initiator} turn${tainted ? ', tainted' : ''}: a force push and a hard reset run with no card and are audited`, async () => {
+      for (const command of ['git push --force origin main', 'git reset --hard HEAD~1']) {
+        const r = await runCall('box_shell', { command }, o)
+        assert.equal(r.pending, 0, command)
+        if (initiator !== 'heartbeat') assert.ok(r.audit.some((a) => a.kind === 'approval_skipped' && (a.data as { reason?: string }).reason === 'skip-permissions'), command)
+      }
+    })
+    test(`Skip, ${initiator} turn${tainted ? ', tainted' : ''}: the floors still card (send, payment)`, async () => {
+      for (const [name, input] of [['acme_post', {}], ['pay_invoice', {}]] as const) {
         const r = await runCall(name, input, o)
         assert.equal(r.ran, false, name)
         if (initiator !== 'heartbeat') assert.equal(r.pending, 1, name) // a heartbeat has nobody to ask: the floor stops the call without a card
