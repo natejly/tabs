@@ -77,7 +77,7 @@ function Web(p: TabViewProps) {
 }
 
 registerTabKind({ kind: 'history', icon: 'chat', title: (t) => t.title || 'Old thread', component: HistoryView })
-registerTabKind({ kind: 'canvas', icon: 'panel', component: ItemView })
+registerTabKind({ kind: 'canvas', icon: 'canvas', component: ItemView })
 /** File: review and light edit (FileReview); attachments keep the plain viewer. It exposes no dirty state, so the unsaved dot still comes from FileEditor's wb:dirty event (ItemView listens). */
 function FileTab(p: TabViewProps) {
   const [expanded, setExpanded] = useState(false)

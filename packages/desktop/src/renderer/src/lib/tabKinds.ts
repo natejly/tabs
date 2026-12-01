@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react'
+import { useSyncExternalStore, type ComponentType } from 'react'
 import type { IconName } from '../components/icons'
 import { panelLabel, type StageItem } from './stage'
 
@@ -8,6 +8,8 @@ import { panelLabel, type StageItem } from './stage'
  *
  *   kind       the item's `kind` ('history', 'canvas', 'file', 'pane', 'web', or your own)
  *   icon       switcher glyph: an icon name, or a function of the item
+ *   Icon       a richer switcher icon (a logo) as a component of the item; `icon` stays its fallback. Call `bumpTabMeta()` when what it or `title`/`tip` read changes
+ *   tip        the tab's tooltip (default: the item's hint, else its title)
  *   component  the content; rendered once per item on show (props: TabViewProps)
  *   canClose   asked before the item closes; false cancels. Default: a dirty item asks "Discard changes?"
  *   onClose    side effects after the item is gone; never blocks the close
@@ -28,6 +30,8 @@ export interface TabCloseEnv {
 export interface TabKind {
   kind: string
   icon: IconName | ((tab: StageItem) => IconName)
+  Icon?: ComponentType<{ tab: StageItem; size: number }>
+  tip?(tab: StageItem): string | undefined
   title?(tab: StageItem): string
   component: ComponentType<TabViewProps>
   canClose?(tab: StageItem, env: TabCloseEnv): boolean | Promise<boolean>
@@ -40,3 +44,10 @@ export const tabKindOf = (kind: string): TabKind | undefined => kinds.get(kind)
 export const tabKinds = (): TabKind[] => [...kinds.values()]
 export const tabIcon = (tab: StageItem): IconName => { const i = kinds.get(tab.kind)?.icon; return typeof i === 'function' ? i(tab) : (i ?? 'file') }
 export const tabTitle = (tab: StageItem): string => kinds.get(tab.kind)?.title?.(tab) || (tab.kind === 'pane' ? panelLabel(tab.ref) : '') || tab.title || tab.kind // a pane saved as "Sessions" reads Coding
+
+// A kind's title, tip and Icon may read data the item does not carry (a session's engine, repo, branch). The kind calls `bumpTabMeta` when that data changes; views that show them call `useTabMeta`.
+let metaVersion = 0
+const metaSubs = new Set<() => void>()
+export const bumpTabMeta = (): void => { metaVersion++; metaSubs.forEach((f) => f()) }
+export const useTabMeta = (): number => useSyncExternalStore((f) => { metaSubs.add(f); return () => void metaSubs.delete(f) }, () => metaVersion)
+export const tabTip = (tab: StageItem): string | undefined => kinds.get(tab.kind)?.tip?.(tab)
