@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import canvas, { pointNote } from './index.js'
+import { transferCanvas } from './live.js'
 import { canvases, writeVersion } from './tools.js'
 
 test('pointNote: absent adds nothing; frame fields are flattened, quoted and capped', () => {
@@ -35,4 +36,19 @@ test('parseViewing: keeps a valid point, rejects a malformed one, ignores refs w
   const point = { sel: '#a', tag: 'div', kind: 'card' }
   assert.deepEqual(canvas.parseViewing!({ point, extra: 1 }), { point })
   assert.throws(() => canvas.parseViewing!({ point: { sel: 'x'.repeat(301), tag: 'div', kind: 'card' } }), /viewing\.point/)
+})
+
+test('transferCanvas: the canvas becomes the other Bot\'s (its tools see it, the old Bot\'s do not); unknown Bot or canvas is a 404', () => {
+  const m = makeCtx(new FakeClaude([]))
+  try {
+    const { ctx } = m
+    const a = ctx.agents.ensureMain()
+    const b = ctx.agents.create({ name: 'Other' })
+    canvases(ctx).put({ id: 'c2', agentId: a.id, title: 'T', version: 1, html: '<p>a</p>', createdAt: 1, updatedAt: 1 })
+    assert.equal(transferCanvas(ctx, 'c2', b.id).agentId, b.id)
+    assert.deepEqual(canvases(ctx).list(a.id).map((c) => c.id), [])
+    assert.deepEqual(canvases(ctx).list(b.id).map((c) => c.id), ['c2'])
+    assert.throws(() => transferCanvas(ctx, 'c2', 'nope'), /No such Bot/)
+    assert.throws(() => transferCanvas(ctx, 'zz', b.id), /No such canvas/)
+  } finally { m.cleanup() }
 })
