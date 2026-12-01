@@ -26,7 +26,7 @@ test('well-known hosts use a bundled icon', () => {
   known('https://chatgpt.com/c/1', 'openai')
   known('https://chat.openai.com/', 'openai')
   known('https://claude.ai/chat', 'claude')
-  known('https://www.anthropic.com/', 'anthropic')
+  known('https://www.anthropic.com/', 'claude')
   known('https://cursor.com/agents', 'cursor')
   known('https://GitHub.com/natejly/boathouse', 'github')
   known('https://gist.github.com/x', 'github')
