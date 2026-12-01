@@ -44,7 +44,7 @@ export function StatusIndicator({ agent, activity, label: given, onClick, showAv
   // The role="status" element stays mounted (a remounted live region is not announced); the keyed inner span replays the one-shot flip on each new label.
   // The clock suffix is aria-hidden and the label holds the spoken text, so a tick announces nothing; only "No update" and "Waiting for connection" change what is read.
   const content = onClick
-    ? <button type="button" className="activity-line shimmer status-link" aria-label={`${agent.name}: ${label}. Open tasks`} onClick={onClick}>{label}</button>
+    ? <button type="button" className="activity-line status-calm status-link" aria-label={`${agent.name}: ${label}. Open tasks`} onClick={onClick}>{label}</button>
     : <div className="status-wrap" role="status" aria-label={`${agent.name}: ${spoken}`}><div key={label} className={`activity-line ${clock.replace && own ? 'status-offline' : 'shimmer'} status-flip`}>{label}{suffix && <span aria-hidden="true">{suffix}</span>}</div></div>
   if (showAvatar) {
     return (
