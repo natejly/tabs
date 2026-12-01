@@ -4,7 +4,7 @@ import { HttpError } from '../../util.js'
 import type { PluginManifest } from '../types.js'
 import { opened } from '../manifest.js'
 import { dataTitle } from '../versioned.js'
-import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, LINKS } from './live.js'
+import { clearRefresh, decorate, routineRemoved, setPinned, setRefresh, transferCanvas, LINKS } from './live.js'
 import { canvases, canvasRoutes, writeVersion, canvasTools, CANVAS_GUIDE, deleteCanvas, migrateCanvas, STATE_MAX } from './tools.js'
 
 /** The element the owner pointed at (frame-reported, so every field is data): sanitised and quoted. */
@@ -66,6 +66,10 @@ const canvas: PluginManifest = {
       const { pinned } = z.object({ pinned: z.boolean() }).parse(await c.req.json())
       const { html: _h, ...meta } = setPinned(ctx, canvas(c.req.param('id')).id, pinned)
       return c.json(meta)
+    })
+    app.post('/api/canvases/:id/transfer', async (c) => {
+      const { agentId } = z.object({ agentId: z.string() }).parse(await c.req.json())
+      return c.json(decorate(ctx, transferCanvas(ctx, canvas(c.req.param('id')).id, agentId)))
     })
     // Keep this updated: a cron routine that asks the canvas's Bot to refresh it. Plain-words schedules are built into a cron by the client.
     app.put('/api/canvases/:id/refresh', async (c) => {
