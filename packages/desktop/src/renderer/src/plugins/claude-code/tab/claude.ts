@@ -135,6 +135,14 @@ export function ccWords(cc: CodeCcOptions | undefined): string[] {
 
 /** A running task can be stopped. */
 export const taskLive = (status: string): boolean => /^(running|pending|started|in_progress)$/i.test(status)
+/** "2 agents, 4 shells running": the pill names what it counts (agent runs vs background commands and the rest). */
+export function runningLabel(live: { kind?: string }[]): string {
+  const agents = live.filter((t) => /agent/i.test(t.kind ?? '')).length
+  const shells = live.filter((t) => /bash|shell/i.test(t.kind ?? '')).length
+  const other = live.length - agents - shells
+  const parts = [agents && `${agents} ${agents === 1 ? 'agent' : 'agents'}`, shells && `${shells} ${shells === 1 ? 'shell' : 'shells'}`, other && `${other} ${agents || shells ? 'other' : 'task'}${agents || shells || other === 1 ? '' : 's'}`].filter(Boolean)
+  return `${parts.join(', ')} running`
+}
 
 /** What Claude Code reports for the session: the record's copy at once, then the route's answer once `on` (a menu or panel opened). */
 export function useCaps(s: Pick<CodeSession, 'id' | 'caps' | 'engine'>, on: boolean): CodeCaps | null | undefined {

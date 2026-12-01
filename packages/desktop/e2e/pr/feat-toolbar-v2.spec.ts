@@ -44,7 +44,7 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   const f = body.getByRole('combobox'); await f.fill(`${base}/one`); await f.press('Enter')
   await expect(rail.locator('.bs-tab[data-kind="web"].on')).toBeVisible()
   await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
-  await expect(rail.locator('.stage-open')).toHaveCount(0) // no + button
+  await expect(rail.locator('.stage-open')).toHaveCount(1) // the one + new-tab control, in the strip after the last chip (f1349f449)
   await expect(rail.locator('.bs-new')).toHaveCount(0)
   await expect(rail.locator('.sw-btn')).toHaveCount(0)
   await expect(page.locator('.wtb').getByRole('button', { name: 'Back' })).toBeVisible()
@@ -59,8 +59,8 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await more.click() // close with the mouse: no focus rectangle drawn
   await expect(page.getByRole('menu')).toHaveCount(0)
   expect(await more.evaluate((e) => e.matches(':focus-visible'))).toBe(false)
-  await page.mouse.move(400, 500) // off the field (not over the page: synthetic mouse events never reach a webview, so its hover would stick): the × inside the field is hidden
-  expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('0')
+  await page.mouse.move(400, 500) // off the field (not over the page: synthetic mouse events never reach a webview, so its hover would stick): the active chip's × stays shown (the strip's contrast rework, f1349f449)
+  expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
   await rail.locator('.bs-tab[data-kind="web"].on').hover()
   expect(await rail.locator('.bs-tab[data-kind="web"].on .bs-x').evaluate((e) => getComputedStyle(e).opacity)).toBe('1')
   await page.mouse.move(400, 500)
@@ -141,7 +141,7 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
-    await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show library')
+    await expect(body.locator('section[aria-label="Library"] .ntp-head-btn')).toHaveText('Library')
     await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(5) // this Bot's own files only (the New tab lists the open Bot's, #1238), the five seeded above
     const lib = body.locator('section[aria-label="Library"] .ntp-prev')
     await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
@@ -149,12 +149,12 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
-    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the prominent button; no duplicate row
-    await expect(body.getByText(/'s screen$/)).toBeVisible()
+    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the first Computer row
+    await expect(body.getByText(/'s computer$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('.ntp-age')).toHaveText(/^Done 2 h$/)
-    await expect(body.locator('section[aria-label="Recent"] .ntp-row')).toHaveCount(2) // the open Bot's own canvases and sessions (#1238; no owner Chrome history): the two sessions seeded above, no canvas
+    await expect(body.locator('section[aria-label="Recent"]')).toHaveCount(0) // no Recent group any more (bc9428ac3); the sessions are the Computer rows above
     for (const r of await body.locator('.ntp-row').all()) { const b = (await r.boundingBox())!; expect(b.height).toBe(30); expect(await r.evaluate((e) => getComputedStyle(e).fontSize)).toBe('15px') }
     await page.mouse.move(1, 1)
     await shot('newtab-populated')

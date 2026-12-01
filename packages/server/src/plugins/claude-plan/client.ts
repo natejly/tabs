@@ -27,6 +27,8 @@ export interface CliDeps {
   bin(): string
   /** A run proved the sign-in works (true) or showed it is gone (false). */
   onAuth(ok: boolean): void
+  /** Every rate_limit_event's info, for the per-window usage readout. */
+  onLimit?(info: unknown): void
 }
 
 const PREFIX = 'mcp__boathouse__'
@@ -445,7 +447,7 @@ export function createCliClient(deps: CliDeps): ClaudeClient & { stopAll(): numb
     try {
       if (ev.type === 'system' && ev.subtype === 'init') checkInit(s, ev)
       else if (ev.type === 'assistant') { if (ev.error === 'authentication_failed') { deps.onAuth(false); fail(s, new ConfigError(SIGNED_OUT)) } }
-      else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i))) } // never fall back to a key
+      else if (ev.type === 'rate_limit_event') { const i = ev.rate_limit_info; deps.onLimit?.(i); if (i?.status === 'rejected' || i?.isUsingOverage === true) fail(s, new PlanStop(limitText(i))) } // never fall back to a key
       else if (ev.type === 'stream_event') onStream(s, ev.event)
       else if (ev.type === 'result') {
         if (s.interrupting) { s.interrupting = false; s.idle = true; return interrupted(s) } // the step we asked it to stop, not a failure

@@ -1,6 +1,6 @@
 import type { PermissionStep } from './index.js'
 
-/** What a coding session's mode chip offers: the chat's three levels, plus Skip permissions (the owner's own session only; the gate's hard floors still ask). */
+/** What a coding session's mode chip offers: the chat's three levels, plus Skip permissions (the owner's own session only; only sends as you, payments and saved secrets still ask). */
 export type CodeMode = PermissionStep | 'skip'
 export const CODE_MODES = ['ask', 'review', 'act', 'skip'] as const satisfies readonly CodeMode[]
 

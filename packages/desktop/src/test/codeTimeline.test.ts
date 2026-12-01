@@ -236,3 +236,44 @@ test('a cut output keeps the server count; a plain one has none', () => {
   const [a, b] = works(t[0]!)
   assert.equal(a!.cut, 3990); assert.equal(b!.cut, undefined)
 })
+
+test('subagent text files under its card, never the main thread (foreground, background, interleaved)', () => {
+  n = 0
+  const agent = (id: string, t: string) => use(id, 'Agent', { subagent_type: t, description: `do ${t}`, run_in_background: true })
+  const sub = (parent: string, agentName: string, t: string) => ev({ kind: 'text', text: t, agent: agentName, parent })
+  const t = buildTimeline([
+    agent('a1', 'alpha'), agent('a2', 'beta'),
+    res('a1', 'Async agent launched'), res('a2', 'Async agent launched'),
+    text('main reply'),
+    sub('a1', 'alpha', 'alpha says'), sub('a2', 'beta', 'beta says'), use('c1', 'Read', { file_path: 'x' }, { agent: 'alpha', parent: 'a1' }), sub('a1', 'alpha', 'alpha again'),
+  ], { live: true })
+  const rows = t.flatMap((i) => (i.kind === 'row' && i.row.kind === 'text' ? [i.row.text] : []))
+  assert.deepEqual(rows, ['main reply'])
+  const cards = t.flatMap((i) => (i.kind === 'agents' ? i.agents : i.kind === 'work' && i.w.tone === 'agent' ? [i.w] : []))
+  assert.equal(cards.length, 2)
+  assert.deepEqual(cards.find((c) => c.id === 'a1')!.children!.map((c) => c.text ?? c.label).filter(Boolean).slice(0, 1), ['alpha says'])
+  assert.equal(cards.find((c) => c.id === 'a1')!.children!.length, 3)
+  assert.equal(cards.find((c) => c.id === 'a2')!.children!.length, 1)
+})
+
+test('runningLabel names what it counts', async () => {
+  const { runningLabel } = await import('../renderer/src/plugins/claude-code/tab/claude')
+  assert.equal(runningLabel([{ kind: 'local_agent' }, { kind: 'local_agent' }, { kind: 'local_bash' }]), '2 agents, 1 shell running')
+  assert.equal(runningLabel([{}]), '1 task running')
+  assert.equal(runningLabel([{ kind: 'local_bash' }, {}]), '1 shell, 1 other running')
+})
+
+test('a background agent stays running after its launch result and ends with its task_end', () => {
+  n = 0
+  const call = use('bg', 'Agent', { subagent_type: 'alpha', description: 'do alpha', run_in_background: true })
+  const launched = res('bg', 'Async agent launched successfully. agentId: x')
+  const card = (t: Item[]) => t.flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : [])).find((w) => w.id === 'bg')!
+  assert.equal(card(buildTimeline([call, launched], { live: true })).status, 'running')
+  assert.equal(card(buildTimeline([call, launched, text('later')], { live: true })).status, 'running')
+  const end = (status: string, summary: string) => ev({ kind: 'task_end', toolUseId: 'bg', status, summary })
+  const ok = card(buildTimeline([call, launched, end('completed', 'found 3 bugs')], { live: true }))
+  assert.equal(ok.status, 'ok'); assert.match(ok.output ?? '', /found 3 bugs/)
+  assert.equal(card(buildTimeline([call, launched, end('failed', 'boom')], { live: true })).status, 'error')
+  // a foreground agent still settles on its own result
+  assert.equal(card(buildTimeline([use('bg', 'Agent', { subagent_type: 'a', description: 'd' }), res('bg', 'done')], { live: true })).status, 'ok')
+})

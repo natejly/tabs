@@ -404,11 +404,15 @@ export class Approvals {
     let mode = ctx.settings.modeFor(ctx.agents.get(t.agent.id) ?? t.agent, p.surface)
     const skipOn = p.skip ?? (skipSource(p.source) && !!ctx.agents.get(t.agent.id)?.skipPermissions) // owner turns, incl. ones a plugin sends on the owner's behalf (initiator 'user')
     let floor: SkipFloor | undefined
+    let waived: SkipFloor | undefined
     if (skipOn && mode !== 'blocked') {
-      // Skip waives every card except the floors; force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.
-      floor = p.floor ?? skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid' }) ?? p.pluginFloor ?? (p.taint ? 'taint' : undefined)
+      // Skip waives every card except the floors (send, payment, secrets; force-push and override are waived); force/strict (Ask, destructive, danger list) are waived too; taint is a floor only for a caller that passes `taint` (the loop does not: Skip waives taint). Name/command/secret checks run even when the caller named a floor.
+      // Force-push/hard reset and a Bot overriding an owner session are no longer floors under Skip: waived, and the audit row names what was waived.
+      const kept = (f?: SkipFloor) => (f === 'force-push' || f === 'override' ? undefined : f)
+      waived = p.floor === 'force-push' || p.floor === 'override' ? p.floor : undefined
+      floor = skipFloor(p.toolName, p.input, { secret: p.secret, touchid: p.strength === 'touchid', send: p.floor === 'send', skip: true }) ?? kept(p.floor) ?? kept(p.pluginFloor) ?? (p.taint ? 'taint' : undefined)
       if (!floor) {
-        ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}) })
+        ctx.audit.log('approval_skipped', t.agent.id, { tool: p.toolName, reason: 'skip-permissions', input: redactValue(p.auditInput ?? p.input), ...(p.force || p.strict ? { forced: true } : {}), ...(waived ? { waivedFloor: waived } : {}) })
         return { ok: true, authorizedBy: 'standing' }
       }
     }
