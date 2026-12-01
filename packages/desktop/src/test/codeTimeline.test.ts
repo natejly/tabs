@@ -262,3 +262,18 @@ test('runningLabel names what it counts', async () => {
   assert.equal(runningLabel([{}]), '1 task running')
   assert.equal(runningLabel([{ kind: 'local_bash' }, {}]), '1 shell, 1 other running')
 })
+
+test('a background agent stays running after its launch result and ends with its task_end', () => {
+  n = 0
+  const call = use('bg', 'Agent', { subagent_type: 'alpha', description: 'do alpha', run_in_background: true })
+  const launched = res('bg', 'Async agent launched successfully. agentId: x')
+  const card = (t: Item[]) => t.flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : [])).find((w) => w.id === 'bg')!
+  assert.equal(card(buildTimeline([call, launched], { live: true })).status, 'running')
+  assert.equal(card(buildTimeline([call, launched, text('later')], { live: true })).status, 'running')
+  const end = (status: string, summary: string) => ev({ kind: 'task_end', toolUseId: 'bg', status, summary })
+  const ok = card(buildTimeline([call, launched, end('completed', 'found 3 bugs')], { live: true }))
+  assert.equal(ok.status, 'ok'); assert.match(ok.output ?? '', /found 3 bugs/)
+  assert.equal(card(buildTimeline([call, launched, end('failed', 'boom')], { live: true })).status, 'error')
+  // a foreground agent still settles on its own result
+  assert.equal(card(buildTimeline([use('bg', 'Agent', { subagent_type: 'a', description: 'd' }), res('bg', 'done')], { live: true })).status, 'ok')
+})

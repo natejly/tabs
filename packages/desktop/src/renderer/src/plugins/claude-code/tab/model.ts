@@ -39,7 +39,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
   return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
 }
 
-export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
 export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
@@ -73,6 +73,8 @@ export function taskRow(rows: Row[], seq: number, text: string): void {
   if (/^(completed|done|finished)$/i.test(what!)) return // a finished task folds into the turn's summary; only a failure or stop keeps a line
   rows.push({ kind: 'task', seq, text: `${what![0]!.toUpperCase()}${what!.slice(1).toLowerCase()}: ${short(key, 80)}`, key, ...(detail ? { detail } : {}) })
 }
+
+const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && obj(r.input).run_in_background === true && /async agent launched|running in the background/i.test(tail)
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
@@ -115,7 +117,13 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const p = plans.get(e.toolUseId)
         if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
         const r = byId.get(e.toolUseId)
+        if (r && isLaunch(r, e.tail) && !e.isError) { r.launched = true; if (e.images?.length) r.images = e.images; break } // a background agent only started: it ends with its task_end
         if (r) { r.status = e.isError ? 'error' : 'ok'; r.endSeq = e.seq; if (e.tail) r.tail = e.tail; if (e.cut !== undefined) r.cut = e.cut; if (e.partial) r.partial = true; if (e.images?.length) r.images = e.images }
+        break
+      }
+      case 'task_end': {
+        const r = byId.get(e.toolUseId)
+        if (r && r.launched) { r.status = /^(completed|done|finished)$/i.test(e.status) ? 'ok' : 'error'; r.endSeq = e.seq; if (e.summary) r.tail = e.summary }
         break
       }
       case 'note': {
