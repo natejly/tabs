@@ -1,3 +1,4 @@
+// An element marked data-own-scroll keeps its own position and is skipped here.
 // Tabs that are unmounted when hidden (threads, files, canvases) get their scroll positions back: saved when the pane goes, restored when it returns.
 const saved = new Map<string, { path: number[]; top: number; left: number }[]>()
 const MAX = 200
@@ -8,7 +9,7 @@ const at = (root: Element, path: number[]): Element | null => path.reduce<Elemen
 /** Remember every scrolled element under `root` (by its position in the tree). */
 export function saveScroll(id: string, root: Element): void {
   const out: { path: number[]; top: number; left: number }[] = []
-  for (const el of root.querySelectorAll('*')) if (el.scrollTop > 0 || el.scrollLeft > 0) out.push({ path: pathOf(root, el), top: el.scrollTop, left: el.scrollLeft })
+  for (const el of root.querySelectorAll('*')) if ((el.scrollTop > 0 || el.scrollLeft > 0) && !el.hasAttribute('data-own-scroll')) out.push({ path: pathOf(root, el), top: el.scrollTop, left: el.scrollLeft })
   if (out.length) saved.set(id, out); else saved.delete(id)
   for (const k of [...saved.keys()].slice(0, Math.max(0, saved.size - MAX))) saved.delete(k)
 }

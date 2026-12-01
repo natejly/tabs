@@ -19,6 +19,7 @@ import { codeError } from '../errors'
 import { limitUntil, reviewable, statusOf } from '../status'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
+import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
@@ -143,8 +144,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     })
     return () => { off(); clearTimeout(t) }
   }, [id, agentOf]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
-  const [events, setEvents] = useState<CodeEvent[]>([])
-  const after = useRef(0)
+  const [events, setEvents] = useState<CodeEvent[]>(() => keptEvents(id)?.events ?? [])
+  const after = useRef(keptEvents(id)?.after ?? 0)
+  const read = useRef(events) // what `events` will be once the queued update lands: kept on the way out, with the cursor that matches it
   const [queued, setQueued] = useState(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -180,7 +182,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [dock, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
-  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); setPartial(null); noEvents.current = false }, [id])
+  useEffect(() => {
+    const k = keptEvents(id)
+    after.current = k?.after ?? 0; read.current = k?.events ?? []; setEvents(read.current); setQueued(0); setGone(false); setPartial(null); noEvents.current = false
+    return () => keepEvents(id, read.current, after.current)
+  }, [id])
   const live = !!s?.live
   const lastState = s?.state
   const pulling = useRef(false)
@@ -194,7 +200,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const r = ingest(after.current, b, page)
     if (r.take.length) {
       after.current = r.after
-      setEvents((e) => [...e, ...r.take])
+      read.current = [...read.current, ...r.take]
+      setEvents(read.current)
       if (r.take.some((e) => e.kind === 'text')) setPartial(null)
       if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
     }
