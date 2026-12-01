@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import type { ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudePlanStatus, ClaudePlanWindow } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { forgetModels } from '../../providers/keys.js'
@@ -36,9 +36,22 @@ let authBad = false
 export function noteAuth(ok: boolean): void {
   if (ok) { seenOk = true; authBad = false } else authBad = true
 }
+/** The newest rate_limit_event per window. The CLI sends them as runs go, so a window shows only once it has been reported. */
+const windows = new Map<string, ClaudePlanWindow>()
+export function noteLimit(info: unknown): void {
+  const i = info as { status?: unknown; rateLimitType?: unknown; utilization?: unknown; resetsAt?: unknown } | null
+  if (!i || typeof i.rateLimitType !== 'string' || typeof i.status !== 'string') return
+  const t = Number(i.resetsAt)
+  windows.set(i.rateLimitType, {
+    kind: i.rateLimitType, status: i.status,
+    ...(typeof i.utilization === 'number' && Number.isFinite(i.utilization) ? { utilization: i.utilization } : {}),
+    ...(t > 0 ? { resetsAt: t < 1e12 ? t * 1000 : t } : {}),
+  })
+}
+const liveWindows = (): ClaudePlanWindow[] => [...windows.values()].filter((w) => !w.resetsAt || w.resetsAt > Date.now()) // a window past its reset has started over: its old number is wrong
 /** Forget the cached answer (a sign-in just ended) so the next check asks the CLI again. */
 export function invalidateStatus(): void { raw = undefined; authBad = false }
-export function resetStatus(): void { raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
+export function resetStatus(): void { windows.clear(); raw = undefined; lastBin = undefined; refreshing = undefined; seenOk = false; authBad = false }
 
 const word = (v: unknown): string | undefined => (typeof v === 'string' && /^[\w .-]{1,32}$/.test(v) ? v : undefined) // a plain label, never anything that could carry a token or address
 const run = (bin: string, args: string[]): Promise<{ code: number | null | string; out: string }> =>
@@ -69,7 +82,7 @@ function derive(ctx: Ctx, r: Raw | undefined): ClaudePlanStatus {
   const cfg = planConfig(ctx)
   if (!r) return { state: 'not_installed', ...cfg }
   const state: ClaudePlanStatus['state'] = !r.installed ? 'not_installed' : !r.loggedIn ? (seenOk ? 'expired' : 'signed_out') : authBad ? 'expired' : 'signed_in'
-  return { state, ...(r.plan ? { plan: r.plan } : {}), ...(r.method ? { method: r.method } : {}), ...(r.version ? { version: r.version } : {}), ...cfg }
+  return { state, ...(r.plan ? { plan: r.plan } : {}), ...(r.method ? { method: r.method } : {}), ...(r.version ? { version: r.version } : {}), ...(state === 'signed_in' && liveWindows().length ? { windows: liveWindows() } : {}), ...cfg }
 }
 
 let lastBin: string | undefined // resolving the binary can shell out, so a stale refresh reuses the last answer
