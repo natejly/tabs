@@ -101,6 +101,8 @@ type Content = Exclude<Msg['content'], string>
 
 interface Queued {
   messageId: string
+  /** The owner's bubble is shown as waiting (`queued` on its entry) until `release`. Persisted with the queue so a restart still clears it. */
+  held?: boolean
   text: string
   images?: ImageInput[]
   /** Resolved by the plugin that owns attachments (ids were claimed at send time). */
@@ -596,6 +598,7 @@ export class Loop {
     if (active?.abort.signal.aborted) { for (const c of [q, ...carry]) { this.unsteer(c); this.unsent(c) } return { dispatched: true, mode: 'queued' } }
     if (q.steer && !active) this.unsteer(q) // the turn ended meanwhile: an ordinary message now
     const run = active ?? new Run(agent.id, key)
+    if (active && !q.steer && q.initiator === 'user') { q.held = true; ctx.tx.update(q.messageId, { queued: true }) } // behind a running turn: its own bubble waits, not the turn's
     for (const c of [q, ...carry]) this.enqueue(agent.id, run, c)
     if (q.steer) {
       this.abortSteer(key, agent.id)
@@ -861,13 +864,14 @@ export class Loop {
   /** Next message to run; consecutive owner messages less than the batch window apart merge into one (P2). */
   private next(agentId: string, run: Run): Queued | undefined {
     let m = run.queue.shift()
-    if (m) this.unsteer(m)
+    if (m) { this.unsteer(m); this.release(m) }
     if (m?.initiator === 'user') {
       let prev = m
       const parts = [m.text]
       while (run.queue[0]?.initiator === 'user' && run.queue[0].sid === m.sid && (run.waited || run.queue[0].at - prev.at < this.batchMs)) { // one chat per merged turn
         const n = run.queue.shift() as Queued
         this.unsteer(n)
+        this.release(n)
         const images: ImageInput[] = [...(m.images ?? []), ...(n.images ?? [])]
         const atts: AttachmentRef[] = [...(m.attachments ?? []), ...(n.attachments ?? [])]
         parts.push(n.text)
@@ -885,7 +889,15 @@ export class Loop {
   private unsent(q: Queued): void {
     if (q.initiator !== 'user') return
     this.unsteer(q)
+    this.release(q)
     this.ctx.tx.update(q.messageId, { unsent: true })
+  }
+
+  /** This message left the queue (a turn takes it up, or a Stop drops it): its bubble is a normal one. */
+  private release(q: Queued): void {
+    if (!q.held) return
+    q.held = false
+    this.ctx.tx.update(q.messageId, { queued: false })
   }
 
   /** A steer that did not make it into its turn is an ordinary message now: drop the chip. */

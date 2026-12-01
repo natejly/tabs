@@ -17,12 +17,20 @@ test('a steered or queued chip shows until the Bot answers', () => {
 test('the chip follows what the server did: Not sent beats the reply mode; none before a reply', () => {
   assert.equal(sendChipText({ answered: false }), undefined) // no server answer yet: no guess
   assert.equal(sendChipText({ mode: 'queued', answered: false }), undefined) // queued has no words, only the muted bubble
-  assert.equal(isQueuedSend({ mode: 'queued', answered: false }), true)
-  assert.equal(isQueuedSend({ mode: 'queued', answered: true }), false) // taken up: a normal bubble
-  assert.equal(isQueuedSend({ unsent: true, mode: 'queued', answered: false }), false)
   assert.equal(sendChipText({ mode: 'steered', answered: false }), 'Steered')
   assert.equal(sendChipText({ mode: 'steered', answered: true }), undefined)
   assert.equal(sendChipText({ unsent: true, mode: 'queued', answered: true }), 'Not sent')
+})
+
+const bubbles = (flags: (boolean | undefined)[]) => flags.map((queued) => isQueuedSend({ queued }))
+
+test('a queued bubble is muted by its own entry flag only', () => {
+  assert.deepEqual(bubbles([undefined, true, undefined]), [false, true, false]) // one queued among normal ones
+  assert.deepEqual(bubbles([undefined, true, true, false]), [false, true, true, false]) // two back to back: each its own
+  // The Bot's reply to an earlier message changes no entry's flag, so the next queued message stays muted; its own take-up (server clears the flag) un-mutes it.
+  assert.deepEqual(bubbles([false, true]), [false, true])
+  assert.deepEqual(bubbles([false, false]), [false, false])
+  assert.equal(isQueuedSend({ unsent: true, queued: true }), false) // Stop kept it unsent: "Not sent", not muted
 })
 
 test('a routine proposal says its schedule in words, not cron', () => {
