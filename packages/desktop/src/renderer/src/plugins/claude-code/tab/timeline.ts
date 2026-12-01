@@ -38,6 +38,8 @@ export interface Work {
   /** Subagent card: what it was asked to do, and the calls made inside it. */
   detail?: string
   children?: Work[]
+  /** A background agent still running after its launch result: it lives until its task ends. */
+  bg?: true
   /** A call made by a subagent that did not nest (no card found). */
   agent?: string
   /** Approval and automation notes folded into this call: a quiet line each under the row. */
@@ -61,7 +63,7 @@ export type Item =
   | { kind: 'fold'; seq: number; label: string; items: Item[] }
   | { kind: 'approval'; seq: number; a: Approval }
 
-export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
+export interface Opts { engine?: string; /** The session is running a turn right now (drives the live row). */ live?: boolean; /** The session process is open (idle between turns too): background agents keep running. */ open?: boolean; /** The session waits on an approval; the call that raised it is drawn as the approval row, not as a tool. */ approval?: Approval; waitingPlan?: string }
 
 // ---------- small helpers ----------
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -312,7 +314,9 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   rows.forEach((r, idx) => {
     if (r.kind === 'tool') {
       const w = workOf(r, at.get(r.seq) ?? 0, r.endSeq !== undefined ? at.get(r.endSeq) : undefined)
-      if (w.status === 'running' && (!(o.live || o.approval) || idx < settledBefore)) w.status = 'stopped' // no result and nothing running: it was cut off
+      const bg = r.launched && o.open // a launched background agent outlives the turn: it ends with its task_end, not with the turn
+      if (bg) w.bg = true
+      if (w.status === 'running' && !bg && (!(o.live || o.approval) || idx < settledBefore)) w.status = 'stopped' // no result and nothing running: it was cut off
       if (w.tone === 'agent') { w.children = []; cards.set(w.id, w) }
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
       if (host) host.children!.push(w)
@@ -332,7 +336,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
     tailApproval = { kind: 'approval', seq: Number.MAX_SAFE_INTEGER, a: o.approval }
   }
   // A cut-off card has no result: it ended with its last child.
-  for (const c of cards.values()) { if (c.status === 'running' && !o.live) c.status = 'stopped'; const last = c.children!.at(-1); if (last && c.end === undefined && c.status !== 'running') c.end = last.end ?? last.at }
+  for (const c of cards.values()) { if (c.status === 'running' && !o.live && !c.bg) c.status = 'stopped'; const last = c.children!.at(-1); if (last && c.end === undefined && c.status !== 'running') c.end = last.end ?? last.at }
   const out: Item[] = []
   // Split into turns at each 'turn' row.
   let seg: Entry[] = []
