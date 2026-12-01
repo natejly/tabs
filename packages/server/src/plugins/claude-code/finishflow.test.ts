@@ -368,11 +368,11 @@ h('Inbox rebuild after a restart: the plugin reconcile republishes what waits, d
   assert.deepEqual(x.items().map((i) => i.id), [`code:${ready.id}`])
 })
 
-h('boot after a restart: a running session is shown not-running with a notice, Resume works through the route, and an Inbox item says to resume', async (x) => {
+h('boot after a restart (auto-resume already spent in the last 10 min): a running session is shown not-running with a notice, Resume works through the route, and an Inbox item says to resume', async (x) => {
   const wt = path.join(x.fix.repo, '.claude', 'worktrees', 'cut-2')
   x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'cut-2', wt, 'origin/main')
   fs.writeFileSync(path.join(wt, 'a.txt'), 'a\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'wip')
-  const rec = newRec(x.agentId, wt, { id: 's-cut2', title: 'Cut', branch: 'cut-2', state: 'running', live: true, phase: 'running', sdkSessionId: 'sdk-old', origin: 'agent', ship: { mode: 'branch', why: 'There is no origin remote', base: 'origin/main' } })
+  const rec = newRec(x.agentId, wt, { id: 's-cut2', title: 'Cut', branch: 'cut-2', state: 'running', live: true, phase: 'running', sdkSessionId: 'sdk-old', autoResumedAt: Date.now() /* manual path */, origin: 'agent', ship: { mode: 'branch', why: 'There is no origin remote', base: 'origin/main' } })
   sessions(x.ctx).put(rec)
   const real = runnerEnv.report; runnerEnv.report = (c, s, w) => real(c, s, w) // the real delivery
   try { await recoverAll(x.ctx) } finally { runnerEnv.report = real }
@@ -386,6 +386,20 @@ h('boot after a restart: a running session is shown not-running with a notice, R
   assert.equal((fakes.fakes[0]!.options as { resume?: string }).resume, 'sdk-old')
   assert.equal(x.items().length, 0, 'running again: the item is gone')
   fakes.restore()
+})
+
+h('boot after a restart: a cut-off session with an engine id is resumed by itself, once, and its Inbox item is gone', async (x) => {
+  const wt = path.join(x.fix.repo, '.claude', 'worktrees', 'cut-3')
+  x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'cut-3', wt, 'origin/main')
+  const rec = newRec(x.agentId, wt, { id: 's-cut3', title: 'Cut', branch: 'cut-3', state: 'running', live: true, phase: 'running', sdkSessionId: 'sdk-old', origin: 'agent', ship: { mode: 'branch', why: 'There is no origin remote', base: 'origin/main' } })
+  sessions(x.ctx).put(rec)
+  const fakes = installFake([[init('sdk-old'), say('back')]])
+  try {
+    await recoverAll(x.ctx)
+    await waitFor(() => fakes.fakes.length === 1)
+    assert.equal((fakes.fakes[0]!.options as { resume?: string }).resume, 'sdk-old')
+    assert.equal(x.items().length, 0)
+  } finally { fakes.restore() }
 })
 
 // ---- legacy report ----
