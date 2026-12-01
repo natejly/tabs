@@ -33,7 +33,7 @@
 .mp-sec-head { display: flex; align-items: center; gap: var(--s-1); padding: var(--s-2) var(--s-2) var(--s-1); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); }
 .mp-sec-head.fold { width: 100%; border: 0; background: transparent; cursor: pointer; text-align: left; }
 .mp-sec-head.fold:hover { color: var(--text-2); }
-.mp-sec-head.fold svg { transition: transform var(--dur-1, .12s); }
+.mp-sec-head.fold svg { transition: transform var(--dur-snap) var(--spring-snappy); }
 .mp-sec-head.fold[aria-expanded='true'] svg { transform: rotate(90deg); }
 .mp-star { flex: none; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-3); cursor: pointer; opacity: 0; }
 .mp-opt:hover .mp-star, .mp-opt.act .mp-star, .mp-star.on, .mp-star:focus-visible { opacity: 1; }

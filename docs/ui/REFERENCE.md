@@ -122,7 +122,7 @@ No `--focus-*` token exists yet. The ring colour is `--info`. Draw it as `outlin
 | `--ease` | `cubic-bezier(0.2, 0, 0, 1)` |
 | `--dur-1` | `120ms` |
 
-Motion is 120ms or less with no overshoot.
+Motion tokens live in `motion.css` (it loads after `styles.css`, so the values above are fallbacks). One UI curve, `--ease-out` (`cubic-bezier(0.23, 1, 0.32, 1)`); `--spring-snappy` for layout and disclosure; `--spring-bouncy` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: `--dur-hover` 140, `--dur-snap`/`--dur-pop` 160, `--dur-reveal` 240, `--dur-spring` 280. UI motion stays under 300ms. Keyboard-driven changes (`html[data-input=key]`, `keyDriven()` in `lib/motion.ts`) never animate. Reduced motion keeps fades and spinners, drops movement. See `docs/motion.md`.
 
 ### Off-scale radius tokens
 `--radius-icon` (6px). These exist for legacy surfaces; do not reach for them in new code.
@@ -185,7 +185,7 @@ Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot 
 
 | Prop | Type | Notes |
 |---|---|---|
-| `agent` | `{ id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string; avatar?: AvatarSpec }` |  |
+| `agent` | `{ id?: string; name?: string; color?: string; status?: AgentStatus; watching?: string; isMain?: boolean; blade?: string; avatar?: AvatarSpec }` |  |
 | `size?` | `keyof typeof AVATAR_PX \| number` |  |
 
 ```tsx
@@ -508,6 +508,7 @@ Menu panel: mount to open. Up and Down move (wrapping), Home and End jump, typin
 | `disabled?` | `boolean` |  |
 | `keepOpen?` | `boolean` |  |
 | `sub` | `MenuEntry[]` |  |
+| `node` | `ReactNode` |  |
 
 ```tsx
 {open && <Menu anchor={btn} onClose={() => setOpen(false)} items={[{ label: 'Rename', icon: 'edit', shortcut: '⌘R', onSelect: rename }, 'sep', { label: 'Delete', danger: true, onSelect: del }]} />}

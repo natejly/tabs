@@ -4,8 +4,8 @@
 .rail-row-av .row-dot { left: 1px; top: 1px; width: 8px; height: 8px; }
 .rail-label { max-width: 68px; }
 /* Crew tiles and rows get the same hover lean and press squash as Bots. */
-.rail-folder .crew-ava, .rail-row-crew .crew-ava { transition: transform .38s cubic-bezier(.3, 1.7, .5, 1); transform-origin: 50% 90%; }
+.rail-folder .crew-ava, .rail-row-crew .crew-ava { transition: transform var(--dur-spring) var(--spring-bouncy); transform-origin: 50% 90%; }
 :is(.rail-folder, .rail-row-crew):is(:hover, :focus-visible) .crew-ava { transform: translateY(-2px) rotate(-3deg) scale(1.05); }
-:is(.rail-folder, .rail-row-crew):active .crew-ava { transform: translateY(2px) scale(1.08, .88); transition-duration: .09s; }
+:is(.rail-folder, .rail-row-crew):active .crew-ava { transform: translateY(2px) scale(1.08, .88); transition-duration: var(--dur-press); }
 
 /* The Bot hover card: a tip the pointer can enter, with Open beside under the status. */

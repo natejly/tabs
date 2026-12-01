@@ -6,7 +6,6 @@
  * Colour is reserved for the focus ring (--info), the selected row (--accent-soft) and status.
  */
 
-:root { --ease-out: cubic-bezier(0.23, 1, 0.32, 1); }
 body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their own size */
 
 /* ---------- three surfaces: frame, inset page panel, cards ---------- */
