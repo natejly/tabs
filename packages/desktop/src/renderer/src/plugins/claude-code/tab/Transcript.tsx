@@ -107,7 +107,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const w = session.waiting
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
-  const all = useMemo(() => buildTimeline(shown, { engine: session.engine, live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = all.slice(-limit)
   const ranges = useMemo(() => rewoundRanges(events), [events])
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)

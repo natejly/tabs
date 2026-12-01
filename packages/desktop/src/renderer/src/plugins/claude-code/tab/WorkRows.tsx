@@ -159,13 +159,13 @@ const STATUS: Record<Work['status'], string> = { running: 'Running', ok: 'Comple
 /** A subagent as a compact card; what it did opens inline beneath it (there is no child-thread pane here). */
 export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
   const [open, setOpen] = useState(false)
-  const running = w.status === 'running' && live
+  const running = w.status === 'running' // a launched background agent runs on after the turn: timeline already marks the cut-off ones stopped
   const now = useNow(1000, running)
   const end = w.end ?? (running ? now : undefined)
   const kids = w.children ?? []
   const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? 'Working') : (w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? STATUS[w.status])
   return (
-    <div className="tl-agent" data-testid="tl-agent">
+    <div className="tl-agent" data-testid="tl-agent" {...(w.status === 'running' ? { 'data-agent-running': '' } : {})}>
       <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
         <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} />{w.status === 'error' && <span className="tl-dot error" title={STATUS.error} />}</span>
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
@@ -181,13 +181,13 @@ export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; chi
 /** Subagents launched side by side as one card (V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
 export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
-  const running = g.active && live
+  const running = g.active
   const now = useNow(1000, running)
   const end = g.end ?? (running ? now : undefined)
   const shown = g.agents.slice(0, 3)
   const calm = !g.active && !open // a settled, folded card steps back until hovered
   return (
-    <div className={`tl-agentgroup${calm ? ' calm' : ''}`} data-testid="tl-agentgroup">
+    <div className={`tl-agentgroup${calm ? ' calm' : ''}`} data-testid="tl-agentgroup" {...(g.active ? { 'data-agent-running': '' } : {})}>
       <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <span className="tl-avatars">
           {shown.map((a) => <span key={a.id} className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} /></span>)}

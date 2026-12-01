@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
+import { runningAgents } from '../renderer/src/plugins/claude-code/tab/model'
 import { agentsLast, buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
@@ -276,4 +277,27 @@ test('a background agent stays running after its launch result and ends with its
   assert.equal(card(buildTimeline([call, launched, end('failed', 'boom')], { live: true })).status, 'error')
   // a foreground agent still settles on its own result
   assert.equal(card(buildTimeline([use('bg', 'Agent', { subagent_type: 'a', description: 'd' }), res('bg', 'done')], { live: true })).status, 'ok')
+})
+
+// Recorded shapes (trimmed from a live session): run_in_background is not in the input (it is the default), the result is "Async agent launched successfully", and an input over 2 KB used to be stored as a cut JSON string.
+test('background agents with no run_in_background in the input stay live between turns, and survive a reload', () => {
+  n = 0
+  const a = use('a', 'Agent', { description: 'Fix context ring UI', model: 'sonnet', prompt: 'x' })
+  const b = use('b', 'Agent', '{"description":"Pin queued messages at bottom","model":"sonnet","prompt":"Repo: Boathouse (pnpm mono...')
+  const launch = (id: string) => res(id, 'Async agent launched successfully. (This tool result is internal metadata)\nagentId: ab3f5b0a751534c95\nThe agent is working in the background.')
+  const evs = [a, launch('a'), b, launch('b'), done()]
+  const cards = (t: Item[], id?: string) => t.flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : [])).filter((w) => !id || w.id === id)
+  // The turn is over, the session process still open: both are running, with their descriptions.
+  const idle = buildTimeline(evs, { live: false, open: true })
+  assert.deepEqual(cards(idle).map((w) => [w.label, w.status]), [['Fix context ring UI', 'running'], ['Pin queued messages at bottom', 'running']])
+  assert.equal(runningAgents(evs, false, true).length, 2)
+  // The session closed: nothing is running any more.
+  assert.equal(cards(buildTimeline(evs, { live: false, open: false })).every((w) => w.status === 'stopped'), true)
+  assert.equal(runningAgents(evs, false, false).length, 0)
+  // One finishes (task_end), the other fails; the same events rebuild the same state.
+  const fin = [...evs, ev({ kind: 'task_end', toolUseId: 'a', status: 'completed', summary: 'Done: ring fixed' })]
+  const t = buildTimeline(fin, { live: false, open: true })
+  assert.equal(cards(t, 'a')[0]!.status, 'ok'); assert.match(cards(t, 'a')[0]!.output ?? '', /ring fixed/); assert.equal(cards(t, 'b')[0]!.status, 'running')
+  assert.deepEqual(runningAgents(fin, false, true).map((r) => r.id), ['b'])
+  assert.equal(runningAgents([...fin, ev({ kind: 'task_end', toolUseId: 'b', status: 'failed', summary: 'boom' })], false, true).length, 0)
 })
