@@ -116,7 +116,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await shot('taken-over')
   // 3b. Leaving a held page (another segment, hiding the Stage) must not release the hold: the Bot stays paused until Take back.
   await openStagePanel(page, 'Details')
-  await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press('ControlOrMeta+u')
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
   await page.keyboard.press('ControlOrMeta+i')
   await page.locator('.bs-tab[data-kind="botweb"] .bs-body').click()

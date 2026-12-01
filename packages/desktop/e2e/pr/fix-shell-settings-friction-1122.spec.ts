@@ -29,8 +29,8 @@ test('⌘I on a Bot with nothing open shows a New tab and ⌘K opens the Open bo
   await page.keyboard.press(`${MOD}+i`)
   await expect(page.getByTestId('newtab')).toBeVisible() // a blank New tab, not Details and not an empty Stage
   await expect(page.getByText(/Nothing open/)).toHaveCount(0)
-  await page.keyboard.press(`${MOD}+i`)
-  await expect(page.locator('aside.stage')).toHaveClass(/off/) // toggles
+  await page.keyboard.press(`${MOD}+u`)
+  await expect(page.locator('aside.stage')).toHaveClass(/off/) // ⌘U hides
   await page.keyboard.press(`${MOD}+k`)
   await expect(page.locator('.palette input')).toBeVisible()
   await page.keyboard.press('Escape')
@@ -104,7 +104,7 @@ test('a Bot page in the background: ⌘I shows it and the chip clears the panel 
       await page.waitForTimeout(400)
     }
     await expect(page.getByTestId('pages-chip')).toContainText('1 tab')
-    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i') // start with the Stage hidden
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+u') // start with the Stage hidden
     await page.locator('.cs-chat').click({ position: { x: 5, y: 300 } })
     await page.keyboard.press('ControlOrMeta+i')
     await expect(page.getByText(/Nothing open/)).toHaveCount(0) // the page, not an empty Stage
