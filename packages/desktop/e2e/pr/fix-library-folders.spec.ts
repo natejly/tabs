@@ -21,4 +21,7 @@ test('Library: one always-open folder tree, no folder cards, empty runs folders 
   await expect(tree).not.toContainText('run-empty')
   await expect(main.getByRole('list', { name: 'Empty folders' })).toHaveCount(0)
   await expect(main.getByText('Folders', { exact: true })).toHaveCount(0)
+  // empty folder: the visible ✕ removes it without a prompt
+  await tree.getByRole('button', { name: 'Remove folder notes/deep' }).click({ force: true })
+  await expect(tree).not.toContainText('deep')
 })
