@@ -178,7 +178,7 @@ struct SidebarView: View {
                         TextField("Search", text: $query).focused($searching).font(.system(size: 17)).submitLabel(.search)
                         if !query.isEmpty { Button { query = "" } label: { BHIcon(name: "x", size: 16).foregroundStyle(Theme.text3) }.accessibilityLabel("Clear search") }
                     }
-                    .padding(.horizontal, 16).frame(height: 44).card(Theme.card, radius: 22)
+                    .padding(.horizontal, 16).frame(height: 44).glassSurface(Capsule())
                     Button("Cancel") { showSearch = false; query = ""; searching = false }
                 }
             } else {
@@ -186,7 +186,7 @@ struct SidebarView: View {
                     Button { showSettings = true } label: {
                         ZStack(alignment: .bottomTrailing) {
                             Text(state.ownerInitials).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.text)
-                                .frame(width: 44, height: 44).background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                                .glassCircle()
                             Circle().fill(dotColor).frame(width: 12, height: 12).overlay(Circle().strokeBorder(Theme.page, lineWidth: 2)).offset(x: 1, y: 1)
                         }
                         .overlay(alignment: .topTrailing) {
@@ -198,42 +198,39 @@ struct SidebarView: View {
                     Menu {
                         Button { showQuick = true } label: { Label("Send a task", systemImage: "paperplane") }
                         Button { showCode = true } label: { Label("New coding session", systemImage: "chevron.left.forwardslash.chevron.right") }
-                        Button { state.open(.work) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
+                        Button { state.open(.coding(nil)) } label: { Label("Work in progress", systemImage: "list.bullet.rectangle") }
                         Divider()
                         Button { state.showNewBot = true } label: { Label("New bot", systemImage: "person.crop.circle.badge.plus") }
                         Button { showNewCrew = true } label: { Label("New crew", systemImage: "person.3") }
                     } label: {
-                        Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text2).frame(width: 44, height: 44)
-                            .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                        Image(systemName: "plus").font(.system(size: 18, weight: .medium)).foregroundStyle(Theme.text).glassCircle()
                     }.accessibilityLabel("New bot, task or session")
                 }
             }
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 4)
-        .background(Theme.page)
     }
 
     private var bottom: some View {
-        HStack(spacing: 10) {
-            Button { showApps = true } label: {
-                ZStack(alignment: .topTrailing) {
-                    BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).frame(width: 52, height: 52)
-                        .background(Theme.card, in: Circle()).overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
-                    Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.text2).offset(x: -9, y: 10)
-                }
-            }.accessibilityLabel("Apps")
-            Button { showSearch = true; searching = true } label: {
-                HStack(spacing: 8) {
-                    BHIcon(name: "search", size: 18)
-                    Text("Search").font(.system(size: 17))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Theme.text3).padding(.horizontal, 18).frame(maxWidth: .infinity).frame(height: 52)
-                .background(Theme.card, in: Capsule()).overlay(Capsule().strokeBorder(Theme.border, lineWidth: 1))
-            }.accessibilityLabel("Search")
+        GlassGroup(spacing: 10) {
+            HStack(spacing: 10) {
+                Button { showApps = true } label: {
+                    ZStack(alignment: .topTrailing) {
+                        BHIcon(name: "apps", size: 22).foregroundStyle(Theme.text).glassCircle(52)
+                        Image(systemName: "plus").font(.system(size: 9, weight: .heavy)).foregroundStyle(Theme.text2).offset(x: -9, y: 10)
+                    }
+                }.accessibilityLabel("Apps")
+                Button { showSearch = true; searching = true } label: {
+                    HStack(spacing: 8) {
+                        BHIcon(name: "search", size: 18)
+                        Text("Search").font(.system(size: 17))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(Theme.text3).padding(.horizontal, 18).frame(maxWidth: .infinity).glassPill(height: 52)
+                }.accessibilityLabel("Search")
+            }
         }
         .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 8)
-        .background(Theme.page)
     }
 }
 
@@ -343,36 +340,39 @@ struct AppsGridSheet: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     private enum Tile: String, CaseIterable, Identifiable {
-        case library, computer, coding, terminals, crews, apps
+        case library, coding, computer, crews, apps, settings
         var id: String { rawValue }
-        var title: String { self == .coding ? "Coding" : rawValue.capitalized }
-        var icon: String { switch self { case .library: "library"; case .computer: "computer"; case .coding: "code"; case .terminals: "terminal"; case .crews: "usersGroup"; case .apps: "apps" } }
+        var title: String { rawValue.capitalized }
+        /// The same symbols as the chat's ⋯ menu.
+        var icon: String { switch self { case .library: "books.vertical"; case .coding: "chevron.left.forwardslash.chevron.right"; case .computer: "display"; case .crews: "person.3"; case .apps: "square.grid.2x2"; case .settings: "gearshape" } }
     }
     @State private var picking: Tile?
 
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: 16) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
-                    ForEach(Tile.allCases) { t in
-                        Button { tap(t) } label: {
-                            VStack(spacing: 8) {
-                                BHIcon(name: t.icon, size: 26).foregroundStyle(Theme.text2)
-                                Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
-                            }
-                            .frame(maxWidth: .infinity).frame(height: 88)
-                            .background(Theme.surface2, in: RoundedRectangle(cornerRadius: Theme.radiusLg))
-                        }.buttonStyle(.plain)
+                GlassGroup(spacing: 12) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
+                        ForEach(Tile.allCases) { t in
+                            Button { tap(t) } label: {
+                                VStack(spacing: 8) {
+                                    Image(systemName: t.icon).font(.system(size: 24)).foregroundStyle(Theme.text)
+                                    Text(t.title).font(.system(size: 14)).foregroundStyle(Theme.text)
+                                }
+                                .frame(maxWidth: .infinity).frame(height: 88)
+                                .glassSurface(RoundedRectangle(cornerRadius: 24, style: .continuous), interactive: true)
+                            }.buttonStyle(.plain)
+                        }
                     }
                 }
                 Spacer(minLength: 0)
             }
-            .padding(20).background(Theme.bg)
+            .padding(20)
             .navigationTitle("Apps").navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $picking) { t in
                 BotPickList(title: t.title) { id in
                     dismiss()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { if t == .computer { state.screen = ScreenRoute(id: id) } else { state.terminals = ScreenRoute(id: id) } }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { state.screen = ScreenRoute(id: id) }
                 }
             }
         }
@@ -381,10 +381,11 @@ struct AppsGridSheet: View {
     private func tap(_ t: Tile) {
         switch t {
         case .library: go(.library)
-        case .coding: go(.work)
+        case .coding: go(.coding(nil))
         case .crews: go(.crews)
         case .apps: go(.apps)
-        case .computer, .terminals: picking = t
+        case .computer: picking = t
+        case .settings: go(.settings)
         }
     }
     private func go(_ d: NavDestination) { dismiss(); state.path.append(d) }
@@ -401,7 +402,7 @@ struct BotPickList: View {
                 HStack(spacing: 12) { BotCrewmate(agent: a, size: 32); Text(a.name).foregroundStyle(Theme.text) }
             }
         }
-        .scrollContentBackground(.hidden).background(Theme.bg)
+        .glassSheet()
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
 }

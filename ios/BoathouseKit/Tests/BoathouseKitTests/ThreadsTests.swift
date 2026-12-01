@@ -28,3 +28,18 @@ final class SettingChoicesTests: XCTestCase {
         XCTAssertEqual(r.msg, "boom")
     }
 }
+
+final class BotLinesTests: XCTestCase {
+    func testContextPercent() {
+        XCTAssertEqual(ContextUsage.percent(used: 370, window: 1000), 37)
+        XCTAssertEqual(ContextUsage.percent(used: 5, window: 0), 0)
+        XCTAssertEqual(ContextUsage.percent(used: 2000, window: 1000), 100)
+        XCTAssertEqual(ContextUsage.line(used: 500, window: 1000), "50% of context")
+    }
+    func testSubtitles() {
+        XCTAssertEqual(BotLines.model(name: "Claude Opus 5.5", effort: "medium"), "Opus 5.5 · Medium")
+        XCTAssertEqual(BotLines.model(name: "GPT-6", effort: nil), "GPT-6 · Medium")
+        XCTAssertEqual(BotLines.permissions(mode: "act", plan: false), "Act on its own")
+        XCTAssertEqual(BotLines.permissions(mode: "skip", plan: true), "Skip permissions · Plan")
+    }
+}
