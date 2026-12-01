@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { OwnerSite } from '@boathouse/protocol'
 import type { OCommand } from '../renderer/src/lib/omnibox'
-import { ago, boxModel, computerRows, starSplit, tabModel, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
+import { ago, boxModel, computerRows, starSplit, tabModel, slashMatch, SLASH, groupJump, modeOf, pagesOf, sessionItem, type BoxComputer, type BoxSource } from '../renderer/src/lib/openBox'
 
 const site = (url: string, title = url, kind: OwnerSite['kind'] = 'visited'): OwnerSite => ({ kind, url, title, at: 1 })
 const none = { bookmarks: [], recent: [] }
@@ -245,4 +245,37 @@ test('New terminal: on the New tab only when the claude-code plugin is on; typin
   assert.equal(rows('term', true).length, 1)
   assert.equal(rows('shell', true).length, 1)
   assert.equal(rows('example.com', true).length, 0)
+})
+
+test('slash shortcuts: every alias reaches its row; coding, terminal, library, computer', () => {
+  const computer: BoxComputer = { screens: [{ botId: 'a', name: 'Ava', state: 'running' }], sessions: [] }
+  const s = src({ coding: true, terminal: true, computer, botId: 'a' })
+  const want = { startcode: { do: 'compose' }, newterm: { do: 'terminal' }, library: { do: 'library' }, computer: { do: 'screen', botId: 'a' } } as const
+  for (const e of SLASH) for (const a of e.aliases) {
+    const top = tabModel(`/${a}`, s).all[0]!
+    assert.deepEqual(top.act, want[e.row], `/${a}`)
+    assert.equal(top.group, 'Shortcuts')
+  }
+})
+
+test('slash shortcuts: prefix filters, exact alias beats prefix, rows show their aliases', () => {
+  const s = src({ coding: true, terminal: true })
+  assert.deepEqual(tabModel('/te', s).all.map((r) => r.label), ['New terminal'])
+  assert.equal(tabModel('/te', s).all[0]!.alias, '/t /term /terminal')
+  assert.equal(tabModel('/c', s).all[0]!.label, 'Start coding session') // /c is coding even though /comp and /computer also start with c
+  assert.deepEqual(tabModel('/', s).all.map((r) => r.act.do), ['compose', 'terminal', 'library']) // nothing typed after the slash: all that exist
+  assert.deepEqual(slashMatch('/co')!.map((e) => e.row), ['startcode', 'computer'])
+  assert.equal(slashMatch('/comp')![0]!.row, 'computer')
+  assert.equal(tabModel('/L', s).all[0]!.label, 'Library') // case-insensitive
+})
+
+test('slash shortcuts: only destinations that exist; paths and unknown text fall back to Go', () => {
+  assert.equal(tabModel('/c', src({ coding: false })).all.some((r) => r.id === 'startcode'), false)
+  assert.equal(tabModel('/term', src({ terminal: false })).all.some((r) => r.id === 'newterm'), false)
+  assert.equal(tabModel('/comp', src()).all.some((r) => r.group === 'Shortcuts'), false)
+  for (const q of ['/Users/x', '/zz', '/t/x', 'c', 'x /t']) {
+    assert.equal(slashMatch(q), null, q)
+    assert.equal(tabModel(q, src({ coding: true, terminal: true })).all.some((r) => r.group === 'Shortcuts'), false, q)
+  }
+  assert.equal(tabModel('/Users/x', src()).all[0]!.id, 'go')
 })
