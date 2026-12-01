@@ -63,12 +63,11 @@ export async function gotoUrl(page: Page, url: string): Promise<void> {
   await ntp.waitFor({ state: 'visible', timeout: 1500 }).catch(() => {})
   const onNtp = await ntp.isVisible().catch(() => false)
   const field = onNtp ? ntp : page.locator('.stage-item[data-kind="web"]:not(.kept)').getByTestId('omnibox').getByRole('textbox')
-  const starters = page.getByTestId('newtab').getByRole('option').filter({ hasText: /^Summarize this page/ })
-  // The New tab page can drop what was typed while it settles (its rows then show the empty-query starters, and Enter would run "Summarize this page"): type again until the starters are gone.
+  // The New tab page can drop what was typed while it settles: type again until the field holds the address.
   await expect(async () => {
     await field.fill(url)
     // The New tab field has inline completion from history: Delete drops it. The toolbar's address bar has none, and it selects all on focus a frame after fill(), so Delete there would wipe what was just typed (no navigation).
-    if (onNtp) { await field.press('Delete'); await expect(starters).toHaveCount(0, { timeout: 1500 }) }
+    if (onNtp) { await field.press('Delete'); await expect(field).toHaveValue(url, { timeout: 1500 }) }
   }).toPass({ timeout: 15_000 })
   await field.press('Enter')
 }

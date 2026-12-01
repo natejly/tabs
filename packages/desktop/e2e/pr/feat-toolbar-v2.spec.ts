@@ -141,7 +141,7 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await openNewTab(page)
     const body = page.getByTestId('newtab')
     await expect(body.locator('section[aria-label="Bookmarks"]')).toHaveCount(0) // no Bookmarks group on the New tab any more
-    await expect(body.locator('section[aria-label="Library"] .ntp-more')).toHaveText('Show library')
+    await expect(body.locator('section[aria-label="Library"] .ntp-head-btn')).toHaveText('Library')
     await expect(body.locator('section[aria-label="Library"] .ntp-prev')).toHaveCount(5) // this Bot's own files only (the New tab lists the open Bot's, #1238), the five seeded above
     const lib = body.locator('section[aria-label="Library"] .ntp-prev')
     await expect(lib.filter({ hasText: 'Solutions to 5.1 and 5.2' }).locator('.truncate')).toHaveText('Solutions to 5.1 and 5.2')
@@ -149,7 +149,7 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await expect(lib.filter({ hasText: 'fixtures.json' }).locator('.truncate')).toHaveText('fixtures.json') // code and data keep it
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
-    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the prominent button; no duplicate row
+    await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the first Computer row
     await expect(body.getByText(/'s screen$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')

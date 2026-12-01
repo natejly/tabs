@@ -911,7 +911,7 @@ button.sysline:hover { color: var(--text-2); }
 .composer-wrap > * { pointer-events: auto; flex-shrink: 0; }
 .chat .usage-total, .chat .new-chat-confirm { order: 2; }
 .composer { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-1); border: 1px solid var(--control-border); border-radius: var(--radius-xl); background: var(--surface); padding: var(--s-2); transition: border-color var(--dur-1) var(--ease); }
-.composer.dragging { border-color: var(--text-2); border-style: dashed; background: var(--surface-hover); }
+.composer.dragging { border-color: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* a file or page is over the chat: the ring is the drop cue */
 /* flex-end on purpose (owner decision): plus and send stay on the bottom edge as the field grows; do not change back to center */
 .composer-row { display: flex; gap: var(--s-1); align-items: flex-end; min-width: 0; }
 .help-line { margin: var(--s-3) auto; max-width: var(--col-w); padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }

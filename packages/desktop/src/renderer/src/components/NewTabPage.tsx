@@ -6,7 +6,6 @@ import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
 import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
-import { useCurrentPage } from '../lib/currentPage'
 import { useCommands } from '../lib/useCommands'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useStage } from '../lib/stage'
@@ -17,7 +16,6 @@ import { terminalsApi } from '../plugins/coding/api'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import { Favicon } from './Favicon'
 import { FileThumb } from './FileThumb'
-import { Button } from '../ui'
 import { Icon, type IconName } from './icons'
 import './stage.css'
 
@@ -98,13 +96,12 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const coding = codingOn && !selectedCrew && owner?.kind === 'bot'
   const terminalOn = useDesktopPlugins().enabled.includes('claude-code') // owner shells come from that plugin
   const cmds = useCommands(text.startsWith('>'), text.slice(1).trim())
-  const page = useCurrentPage()
   const stars = useMemo((): BoxStars => ({
     bots: crews.layout.pins.flatMap((id) => { const b = agents.find((a) => a.id === id); return b && !b.archived ? [{ id, name: b.name }] : [] }),
     files: files.filter((f) => f.pinned),
     sessions: coding ? pinnedSessions : [],
   }), [crews.layout.pins, agents, files, pinnedSessions, coding])
-  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, page: page ? { url: page.url, title: page.title ?? page.url } : undefined, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, page, stars])
+  const model = useMemo(() => tabModel(text, { stars, commands: cmds.commands, sites: sites.q === text ? sites.rows : [], home, pages, files, computer, botId, coding, terminal: terminalOn, engine: settings.searchEngine }), [text, sites, home, pages, files, computer, botId, coding, terminalOn, settings.searchEngine, cmds.commands, stars])
   const { sections, all } = model
   const groups = useMemo(() => sections.flatMap((s) => s.rows.map(() => ({ group: s.id }))), [sections])
   useEffect(() => setIdx(0), [text])
@@ -141,12 +138,12 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
         <div id={listId} role="listbox" aria-label="Choices" className="ntp-sections">
           {sections.map((s) => (
             <section key={s.id} className="ntp-sec" aria-label={s.title}>
-              {!s.noHead && <header className="ntp-head"><h3>{s.title}</h3>{s.more && <Button variant="ghost" size="sm" className="ntp-more" tabIndex={-1} data-testid={s.id === 'computer' ? 'ntp-start-coding' : `ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}>{s.more.label}</Button>}</header>}
+              {!s.noHead && <header className="ntp-head">{s.more ? <button type="button" className="ntp-head-btn" data-testid={`ntp-more-${s.id}`} onClick={() => onPick(s.more!.act, 'open')}><h3>{s.title}</h3><Icon name="chevron" size={14} /></button> : <h3>{s.title}</h3>}</header>}
               {s.layout === 'tiles' && <div className="ntp-tiles">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-tile${at(r) === idx ? ' sel' : ''}`} title={r.sub} {...common(r)}><span className="ntp-tile-ico"><Favicon url={r.url} size={32} probe /></span><span className="truncate">{r.label}</span></button>)}</div>}
               {s.layout === 'previews' && <div className="ntp-prevs">{s.rows.map((r) => <button key={r.id} type="button" tabIndex={-1} className={`ntp-prev${at(r) === idx ? ' sel' : ''}`} data-testid="ntp-preview" title={r.label} {...common(r)}><FileThumb large title={r.label} {...thumbOf(r)} /><span className="truncate">{r.label}</span></button>)}</div>}
               {!s.rows.length && s.empty && <p className="ntp-hint">{s.empty}</p>}
               {s.layout === 'list' && s.rows.length > 0 && <div className="ntp-list">{s.rows.map((r) => (
-                <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} {...common(r)}>
+                <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} data-testid={r.id === 'startcode' ? 'ntp-start-coding' : undefined} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
                   <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
                   {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
