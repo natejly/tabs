@@ -76,8 +76,6 @@
 .chat:has(.composer-wrap)::after { content: ''; position: absolute; z-index: 1; left: 0; right: 0; bottom: var(--composer-h, 0px); height: 24px; background: linear-gradient(to bottom, transparent, var(--bg)); pointer-events: none; }
 
 /* ---- jump-to-latest sits on the column's right edge (F20), not the pane edge ---- */
-.chat .chat-jump { right: max(var(--s-4), calc((100cqw - var(--chat-col)) / 2)); }
-@container (max-width: 760px) { .chat .chat-jump { right: auto; left: 50%; translate: -50% 0; } }
 
 /* ---- slash menu (F22): 32px rows, 360px wide ---- */
 .slash-opts > [role='option'] { height: 32px; box-sizing: border-box; padding-block: 0; align-items: center; }

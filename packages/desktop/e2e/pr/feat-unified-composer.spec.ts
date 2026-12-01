@@ -20,7 +20,7 @@ const stubRunning = (page: Page, agentId: string, sessionId: string) => page.add
     if (p === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'cp-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding', data } }] })
     if (p === '/api/claude-code/sessions') return json([session])
     if (p === '/api/claude-code/sessions/s1') return json(session)
-    if (p === '/api/claude-code/sessions/s1/events') return json(u.searchParams.get('after') === '0' ? [{ seq: 1, at: now - 5000, kind: 'text', text: 'Looking at the scheduler now.' }] : [])
+    if (p === '/api/claude-code/sessions/s1/events') return json(u.searchParams.get('after') === '0' ? Array.from({ length: 60 }, (_, i) => ({ seq: i + 1, at: now - 5000 + i, kind: 'text', text: `Looking at the scheduler now, step ${i + 1}. It reads a few more files before it decides.` })) : [])
     if (p === '/api/claude-code/engines') return json({ engines: [{ id: 'claude-code', label: 'Claude Code', models: [{ id: 'claude-opus-4-5', label: 'Opus 4.5' }, { id: 'claude-haiku-4-5', label: 'Haiku 4.5' }] }] })
     if (p === '/api/claude-code/sessions/s1/model') { w.__modelPosts.push(JSON.parse(String(init?.body ?? '{}'))); return json({ applied: 'now' }) }
     if (p === '/api/claude-code/sessions/s1/details') return json({ machine: 'Nate’s MacBook Pro', cwd: '/repo', editors: [{ id: 'cursor', label: 'Cursor' }, { id: 'vscode', label: 'VS Code' }], live: false, forge: 'github', folderGone: false, branch: session.branch, changes: { add: 31, del: 32, files: 2, base: 'origin/main' } })
@@ -142,4 +142,25 @@ test('both composers: no border at rest, accent border on file drag, same row or
   const sizes = (b: Locator) => b.locator('.cshell-bar').evaluate((el) => [...el.querySelectorAll('button')].map((x) => { const c = getComputedStyle(x); return `${x.className.match(/cshell-(icon|txt|send)/)?.[0]}:${c.fontSize}:${c.height}` }).filter((x) => !x.startsWith('undefined')))
   const [bs, cs] = [await sizes(bot), await sizes(code)]
   for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
+})
+
+test('coding transcript: Jump to latest shows when scrolled up and returns to the bottom', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  await page.locator('.rail').waitFor()
+  const code = await openCoding(page, env)
+  await expect(code).toBeVisible()
+  const sc = page.locator('.ct-scroll')
+  const jump = page.getByRole('button', { name: 'Jump to latest' })
+  await expect.poll(() => sc.evaluate((e) => e.scrollHeight > e.clientHeight + 200)).toBe(true) // the transcript is long
+  await expect.poll(() => sc.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight)).toBeLessThan(20)
+  await expect(jump).toHaveCount(0) // at the bottom: hidden
+  await sc.evaluate((e) => { e.scrollTop = 0 })
+  await expect(jump).toBeVisible()
+  const [jb, cb] = [await jump.boundingBox(), await code.boundingBox()]
+  expect(Math.abs(jb!.x + jb!.width / 2 - (cb!.x + cb!.width / 2)), 'centred over the composer').toBeLessThan(8)
+  expect(cb!.y - (jb!.y + jb!.height), 'just above the composer').toBeLessThan(40)
+  await jump.click()
+  await expect.poll(() => sc.evaluate((e) => e.scrollHeight - e.scrollTop - e.clientHeight), { timeout: 5000 }).toBeLessThan(20)
+  await expect(jump).toHaveCount(0)
 })
