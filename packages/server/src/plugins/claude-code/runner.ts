@@ -591,7 +591,8 @@ export function deliver(ctx: Ctx, s: Rec, what: string): void {
       return
     }
     // A clean end posts no raw line: the Bot is woken and says it in plain words (botwake.ts). Only a failure or a restart cut keeps its notice.
-    if (kind !== 'ended') { const text = noticeText(ctx, s, what); if (text) for (const b of bots) postInstead(ctx, b, text) }
+    // A failure already has its Inbox row (codeinbox.ts, with the reason): the long notice would say it twice. A restart cut keeps its notice (what was lost).
+    if (kind !== 'ended' && !(kind === 'failed' && s.phase === 'failed')) { const text = noticeText(ctx, s, what); if (text) for (const b of bots) postInstead(ctx, b, text) }
     const woken = kind === 'was interrupted by a server restart' ? [] : wakeBots(ctx, s, kind === 'failed' ? 'failed' : 'finished')
     for (const b of bots) if (!woken.includes(b) && !ctx.suggestions.pendingNotices(b).includes(note)) ctx.suggestions.addNotice(b, note) // once: the turn end and the idle close both report
   } catch { /* no agent or transcript (tests, boot): the card still shows the result */ }

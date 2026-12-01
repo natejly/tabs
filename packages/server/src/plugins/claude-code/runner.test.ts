@@ -1,3 +1,4 @@
+import { itemOf } from './codeinbox.js'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -108,6 +109,17 @@ for (const can of [false, true, 'absent' as const]) test(`deliver posts no raw l
     assert.equal(r.sent.length, 2)
     assert.equal(r.sent[1]!.initiator, 'task')
     assert.match(r.notices()[0]!, /^Claude Code failed on /)
+  } finally { r.cleanup() }
+})
+
+test('a failed session posts no second notice line: its Inbox row carries the reason, and the Bot is still woken', () => {
+  const r = refusing({ phase: 'failed', error: 'Stalled: No activity for 5 min' })
+  try {
+    deliver(r.ctx, r.s, 'failed: Stalled: No activity for 5 min')
+    assert.equal(r.notices().length, 0)
+    assert.equal(r.sent.length, 1)
+    assert.match(itemOf(r.ctx, r.s)!.summary, /Stalled: No activity for 5 min/)
+    assert.equal(itemOf(r.ctx, r.s)!.row, 'bad')
   } finally { r.cleanup() }
 })
 
