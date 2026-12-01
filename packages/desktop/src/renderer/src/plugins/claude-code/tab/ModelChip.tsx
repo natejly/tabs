@@ -2,6 +2,7 @@ import { engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
+import { ProviderLogo } from '../../../components/ProviderLogo'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
 import { modelLabel } from './labels'
@@ -14,7 +15,7 @@ export { friendlyModel, modelLabel, modelShown } from './labels'
 
 export const EFFORTS = [{ value: 'low', label: 'Low' }, { value: 'medium', label: 'Medium' }, { value: 'high', label: 'High' }, { value: 'xhigh', label: 'Extra high' }, { value: 'max', label: 'Max' }]
 const CAN_SWITCH = new Set(['claude-code', 'codex'])
-const ENGINE_ICON: Record<string, IconName> = { 'claude-code': 'asterisk', cursor: 'cube' } // the rest read as code
+const ENGINE_ICON: Record<string, IconName> = { cursor: 'cube' } // the rest read as code; Claude Code and Codex show their maker's logo
 
 /** The session's model chip, at the right of the composer bar (engine mark, model, effort): one compact button, the same size running or idle, that opens a menu of models and efforts. Claude Code and Codex can switch mid-session (Claude at once, Codex on the next turn); another engine shows the model as the same chip without a menu. */
 export function ModelChip({ s }: { s: CodeSession }) {
@@ -49,7 +50,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   return (
     <span className="ct-modelbox">
       <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
-        <span className={`ct-model-ico ${eng}`}><Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} /></span>
+        <ProviderLogo model={s.model} engine={eng} size={14} fallback={<Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} />} />
         {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{effortText}</span>}</>}
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}
