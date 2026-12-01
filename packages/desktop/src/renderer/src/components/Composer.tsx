@@ -289,6 +289,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
     const over = (e: DragEvent) => {
+      if ((e.target as Element | null)?.closest?.('.bs')) { setDragging(false); return } // the tab strip is its own drop zone: no chat cue there, and moving from the chat onto it clears the ring
       if (e.dataTransfer?.types.includes(PAGE_MIME) && inChat(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
       if (has(e)) { e.preventDefault(); setDragging(true) }

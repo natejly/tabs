@@ -177,3 +177,14 @@ button.cg-ev:hover { box-shadow: 0 0 0 1px var(--border-strong); }
 .wg-item:first-child { border-top: 0; }
 .wg-item-txt { display: flex; flex-direction: column; min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .wg-item .ui-btn { flex: none; }
+
+/* A settled status as one muted line (Notice `row`, answered Questions): click to expand the details. */
+.wg:has(> .wg-body > .wg-srow) { max-width: none; }
+.wg-srow { color: var(--text-2); font-size: var(--fs-1); min-width: 0; }
+.wg-srow > summary { display: flex; align-items: center; gap: var(--s-2); cursor: pointer; list-style: none; min-width: 0; }
+.wg-srow > summary::-webkit-details-marker { display: none; }
+.wg-srow-title { font-weight: 500; color: var(--text-2); white-space: nowrap; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.wg-srow-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.wg-srow.bad > summary svg { color: var(--bad); }
+.wg-srow-body { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-1) 0 0 var(--s-4); }
+.wg-srow > .wg-card { margin-top: var(--s-1); }
