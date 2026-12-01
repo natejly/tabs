@@ -15,7 +15,7 @@ export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
     ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
   ] },
   { group: 'Layout', rows: [
-    ['Mod U / Mod Opt 1', 'Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Split: chat on one side, tabs on the other. Again: back to Chat only'], ['Mod O / Mod Opt 3', 'Full: tabs fill the window; the chat opens from the Bot name. Again: back to Chat only'],
+    ['Mod U / Mod Opt 1', 'Switch to Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Switch to Split: chat on one side, tabs on the other. Pressing it again does nothing'], ['Mod O / Mod Opt 3', 'Switch to Full: tabs fill the window. Hover the Bot tab or the Bot name (or Mod L) to bring the chat out. Pressing it again does nothing'],
     ['Mod Shift B', 'Cycle Split, Full and Chat only', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'],
   ] },
   { group: 'Chat', rows: [
