@@ -26,11 +26,10 @@ struct PresenceMood<Content: View>: View {
 }
 
 /// The Bot's Crewmate: shape and color from `avatar.mate` (else derived from the id, exactly as desktop's `mateFor`), mood from `PresenceMood`,
-/// outline in dark themes and solid in light ones. The drawing is `CrewmateView`, in BoathouseKit/Crewmate.swift.
+/// solid (filled body, dark eyes) in both themes like desktop's `variant="auto"`. The drawing is `CrewmateView`, in BoathouseKit/Crewmate.swift.
 /// Animates only while on screen, the app is active, Reduce Motion is off and the owner has not turned animated avatars off; otherwise one still frame.
 struct BotCrewmate: View {
     @Environment(AppState.self) private var state
-    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var phase
     @AppStorage(PresencePref.key) private var presence = PresencePref.on
@@ -40,8 +39,6 @@ struct BotCrewmate: View {
     var fixed: MateMood?
     /// Draw one frame and never animate (tiny cells in a crew icon).
     var still = false
-    /// The solid, filled shape with dark eyes (Home rows) in both themes; otherwise dark mode draws the outline.
-    var filled = false
     @State private var visible = false
 
     var body: some View {
@@ -51,7 +48,7 @@ struct BotCrewmate: View {
         PresenceMood(agent: agent, fixed: fixed) { mood in
             CrewmateView(shape: look.mateShape, color: look.hex, mood: mood, size: size, seed: CrewGeo.seed(agent?.id ?? agent?.name ?? "bot"),
                          animate: !still && presence && !reduce && visible && phase == .active, nudge: unseen,
-                         solid: filled || scheme == .light, hole: !filled && scheme == .dark)
+                         solid: true)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(agent?.name ?? "Bot"): \(Self.words[mood] ?? "idle")")
         }
