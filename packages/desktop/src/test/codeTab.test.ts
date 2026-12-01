@@ -125,6 +125,8 @@ test('a held message stays Queued until the server says it was delivered or drop
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'later', true), res(3), st(4, 'running')]), ['later:true'], 'a turn end does not release it: only the server does')
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'one', true), owner(3, 'two', true), res(4, true), q(5, 'sent', 2), res(6)]), ['one:false', 'two:false'], 'a mid-turn delivery ends with a steered result, and the signal still clears both')
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'one', true), owner(3, 'two', true), q(4, 'sent', 1)]), ['one:false', 'two:true'])
+  assert.deepEqual(tag([st(1, 'running'), owner(2, '/goal ship', true), owner(3, 'one', true), owner(4, 'two', true)]), ['/goal ship:true', 'one:true', 'two:true'], 'each held message is its own muted bubble')
+  assert.deepEqual(tag([st(1, 'running'), owner(2, '/goal ship', true), owner(3, 'one', true), q(4, 'sent', 1), q(5, 'sent', 1)]), ['/goal ship:false', 'one:false'], 'a queued goal is delivered with its own signal, so it never keeps a later message muted')
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'lost', true), q(3, 'dropped', 1), st(4, 'failed')]), ['lost:false:undelivered'])
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'stopped', true), q(3, 'dropped', 1, true), st(4, 'stopped')]), ['stopped:false'], 'after the owner\'s own Stop there is nothing to send again')
   assert.deepEqual(tag([st(1, 'running'), owner(2, 'old log', true), st(3, 'idle')]), ['old log:false'], 'a log from before the signal: nothing stays queued once the run is not live')

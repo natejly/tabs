@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 
-/** Owner messages sent while the Bot works, by message id: "steered" folds into the running turn, "queued" waits for it. Cleared once the Bot answers (see `pendingSendMode`). */
+/** Owner messages sent while the Bot works, by message id: "steered" folds into the running turn, "queued" waits for it. The chip clears once the Bot answers (see `pendingSendMode`); a queued bubble's muting is the entry's own `queued` flag, not this. */
 export type SendMode = 'steered' | 'queued'
 const modes = new Map<string, SendMode>()
 const subs = new Set<() => void>()
@@ -19,8 +19,8 @@ export function sendChipText(o: { unsent?: boolean; mode?: SendMode; answered: b
   return m === 'steered' ? 'Steered' : undefined // queued has no words: the bubble is muted instead (see `isQueuedSend`)
 }
 
-/** A queued message not yet taken up: its bubble renders muted until the Bot answers. */
-export function isQueuedSend(o: { unsent?: boolean; mode?: SendMode; answered: boolean }): boolean { return !o.unsent && pendingSendMode(o.mode, o.answered) === 'queued' }
+/** A queued message no turn has taken up yet: only its own bubble renders muted. The server sets `queued` on that entry when it holds the message behind a running turn and clears it when a turn takes it up (so a reply to an earlier message never clears it, and merged messages clear together). A Stop's "Not sent" wins. */
+export function isQueuedSend(o: { unsent?: boolean; queued?: boolean }): boolean { return !o.unsent && !!o.queued }
 
 export function useSendMode(id: string): SendMode | undefined {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => modes.get(id))

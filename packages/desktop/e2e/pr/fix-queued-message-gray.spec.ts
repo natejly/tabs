@@ -1,8 +1,8 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { expect, openBotChat, test } from '../fixtures'
+import { mkdirSync } from 'node:fs'
+import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// A queued owner message is a muted bubble with no words; once delivered it is a normal bubble. Claude Code tab (stubbed sessions) and Bot chat.
+// A queued owner message is a muted bubble with no words; once delivered it is a normal bubble (Claude Code tab, stubbed sessions). The Bot chat is in fix-queued-only-that-message.spec.ts.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/qa-shots/queued-gray'
 
 async function stub(page: import('@playwright/test').Page, agentId: string) {
@@ -63,27 +63,5 @@ test.describe('Claude Code tab', () => {
     await expect(b).not.toHaveAttribute('aria-label', /.+/)
     await expect(tab.getByText(/Queued|goes in/i)).toHaveCount(0)
     await page.screenshot({ path: `${SHOTS}/code-delivered-${theme}.png` })
-  })
-})
-
-test.describe('Bot chat', () => {
-  let before = ''
-  test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8'); writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(before), 'qg-slow': { match: 'qg slow calendar', tool: 'calendar_list', input: {}, holdMs: 6000 } }, null, 2)); mkdirSync(SHOTS, { recursive: true }) })
-  test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
-
-  test('a queued send is muted without a label until the Bot answers, then normal', async ({ page, theme }) => {
-    test.setTimeout(60_000)
-    // The server really starts the turn; the response is rewritten to say "queued" so the client path is the one a busy Bot takes.
-    await page.route('**/api/sendPrompt', async (route) => { const r = await route.fetch(); const j = await r.json(); await route.fulfill({ response: r, json: { ...j, mode: 'queued' } }) })
-    await openBotChat(page, 'Bot 11')
-    const box = page.getByRole('textbox', { name: 'Message' })
-    await box.fill('qg slow calendar'); await box.press('Enter')
-    const bubble = page.locator('.bubble.user', { hasText: 'qg slow calendar' }).last()
-    await expect(bubble).toHaveClass(/queued/)
-    await expect(bubble).toHaveAttribute('aria-label', 'Waiting to send')
-    await expect(page.getByText(/^Queued$/)).toHaveCount(0)
-    await page.screenshot({ path: `${SHOTS}/chat-queued-${theme}.png` })
-    await expect(bubble).not.toHaveClass(/queued/, { timeout: 40_000 })
-    await page.screenshot({ path: `${SHOTS}/chat-delivered-${theme}.png` })
   })
 })
