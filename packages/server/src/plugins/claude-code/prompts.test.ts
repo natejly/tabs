@@ -406,6 +406,11 @@ t('a failed push for a question falls back to an inbox row; an approval already 
   await p
 })
 
+const allows = async (x: X, command: string, tool = 'Bash', input: Record<string, unknown> = { command }): Promise<void> => {
+  assert.equal((await x.ask(tool, input)).behavior, 'allow', command)
+  assert.equal(x.rec.waiting, undefined, command)
+  assert.equal(x.audit().at(-1)?.reason, 'skip permissions', command) // audited as a Skip approval
+}
 const skipOn = (x: X): void => void x.ctx.agents.update(x.agentId, { skipPermissions: true })
 const asks = async (x: X, command: string, tool = 'Bash', input: Record<string, unknown> = { command }): Promise<void> => {
   const p = x.ask(tool, input)
@@ -423,10 +428,10 @@ t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Ed
   assert.ok(x.audit().length === 3 && x.audit().every((a) => a.decidedBy === 'rule' && a.reason === 'skip permissions'))
 })
 
-t('Bot Skip permissions: force push, hard reset, sends and payments still ask; deletes are allowed; a rule deny stays denied', async (x) => {
+t('Bot Skip permissions: force push and hard reset are approved and audited; sends and payments still ask; deletes are allowed; a rule deny stays denied', async (x) => {
   skipOn(x)
-  await asks(x, 'git push --force origin feat')
-  await asks(x, 'git reset --hard HEAD~1')
+  await allows(x, 'git push --force origin feat')
+  await allows(x, 'git reset --hard HEAD~1')
   await asks(x, 'rm -rf ~/Documents/old', 'mcp__mail__send_email', {})
   await asks(x, 'mail -s hi a@b.co')
   await asks(x, 'stripe charges create')
@@ -447,12 +452,12 @@ t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME 
   await asks(x, `cat <<'EOF' | sh\nmail -s hi a@b.co\nEOF`)
   await asks(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`)
   await asks(x, py('print(1)', 'gh pr create --title x'))
-  await asks(x, py('print(1)', 'git push --force origin f'))
+  await allows(x, 'force push after a heredoc', 'Bash', { command: py('print(1)', 'git push --force origin f') })
   await asks(x, 'cat ~/.boathouse/server.json')
   await asks(x, '', 'Edit', { file_path: '$CODEX_HOME/auth.json', old_string: 'a', new_string: 'b' })
 })
 
-t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode does not beat it; an imported session still asks', async (x) => {
+t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode does not beat it; an imported session is waived too', async (x) => {
   skipOn(x)
   for (const [tool, input] of [['mcp__serena__execute_shell_command', { command: 'ls' }], ['mcp__vercel__deploy', {}]] as const) assert.equal((await x.ask(tool, { ...input })).behavior, 'allow', tool)
   await asks(x, '', 'mcp__mail__send_email', {}) // a send is a floor
@@ -460,20 +465,20 @@ t('Skip waives an MCP tool (Bot Skip) but not a send-named one; a picked mode do
   assert.equal((await x.ask('mcp__vercel__deploy', {})).behavior, 'allow')
   x.rec.startMode = undefined
   x.rec.taintSources = ['import']
-  await asks(x, '', 'mcp__vercel__deploy', {})
+  await allows(x, 'imported', 'mcp__vercel__deploy', {})
 })
 
 const TAINT_RESIDUAL = new Set(['ls -la', 'git fetch origin', 'bun run x.ts', 'pnpm install', 'npm test', 'make']) // rated allow: a worker-written script run by an allowed command can still send data out (documented limit of Skip on a tainted session)
-t('Bot Skip permissions: a tainted session is waived like an untainted one (Skip waives taint); force push, send and imports still ask', async (x) => {
+t('Bot Skip permissions: a tainted session is waived like an untainted one (Skip waives taint); force push and imports are approved, a send still asks', async (x) => {
   skipOn(x)
   for (const command of ['ls', 'git status', 'git commit -m x', 'git log', 'curl http://localhost:3000/health', 'git push origin feat/x', 'python3 - <<EOF\nprint(1)\nEOF', 'kill $(cat pidfile)']) assert.equal((await x.ask('Bash', { command })).behavior, 'allow', command)
   assert.equal((await x.ask('WebFetch', { url: 'https://example.com/a' })).behavior, 'allow')
   assert.equal((await x.ask('mcp__serena__find_symbol', {})).behavior, 'allow')
-  await asks(x, 'git push -f origin feat/x')
-  await asks(x, 'git reset --hard HEAD~1')
+  await allows(x, 'git push -f origin feat/x')
+  await allows(x, 'git reset --hard HEAD~1')
   await asks(x, 'gh pr create --fill') // posting as the owner is the send floor
   x.rec.taintSources = ['import']
-  await asks(x, 'ls')
+  await allows(x, 'ls')
 }, { rec: { tainted: true } })
 
 t('Skip off: a tainted session still asks for what the rules do not rate allow', async (x) => {
@@ -516,7 +521,7 @@ t('CC relay reads the Bot\'s CURRENT Skip: a session that asked before Skip was 
 t('Bot Skip permissions holds on a routine session too', async (x) => {
   skipOn(x)
   assert.equal((await x.ask('Bash', { command: 'touch /tmp/outside.txt' })).behavior, 'allow')
-  await asks(x, 'git push --force origin feat') // a floor still asks
+  await allows(x, 'git push --force origin feat')
 }, { rec: { source: 'routine' as never } })
 
 t('Allow in this chat does not bypass taint', async (x) => {
@@ -528,14 +533,14 @@ t('Allow in this chat does not bypass taint', async (x) => {
   await asks(x, 'pnpm test')
 })
 
-t("Bot Skip beats an 'act' session: plain Bash allowed, floors and imports still ask, Skip off asks", async (x) => {
+t("Bot Skip beats an 'act' session: plain Bash allowed, force push and imports approved, Skip off asks", async (x) => {
   x.rec.startMode = 'act'
   await asks(x, 'touch /tmp/outside.txt') // Skip off: as before
   skipOn(x)
   assert.equal((await x.ask('Bash', { command: 'touch /tmp/outside.txt' })).behavior, 'allow')
-  await asks(x, 'git push --force origin feat')
+  await allows(x, 'git push --force origin feat')
   x.rec.taintSources = ['import']
-  await asks(x, 'touch /tmp/outside.txt')
+  await allows(x, 'touch /tmp/outside.txt')
 })
 
 t("turning Skip on approves a pending card of an 'act' session", async (x) => {
@@ -556,13 +561,13 @@ t('turning Skip on approves a pending card that now qualifies', async (x) => {
   assert.deepEqual(x.audit().map((a) => [a.decision, a.decidedBy, a.reason]), [['allow', 'rule', 'skip permissions']])
 })
 
-t('turning Skip on leaves a pending force push waiting', async (x) => {
+t('turning Skip on approves a pending force push, and leaves a pending send waiting', async (x) => {
   const p = x.ask('Bash', { command: 'git push --force origin feat' })
   await waitFor(() => !!x.rec.waiting?.approvalId)
   skipOn(x)
   approveSkipped(x.ctx, x.agentId)
-  x.ctx.approvals.resolve(x.rec.waiting!.approvalId!, 'deny')
-  assert.equal((await p).behavior, 'deny')
+  assert.equal((await p).behavior, 'allow')
+  await asks(x, 'mail -s hi a@b.co')
 })
 
 t('#3: Skip on with a pending plan, then an agent update: the plan stays pending', async (x) => {

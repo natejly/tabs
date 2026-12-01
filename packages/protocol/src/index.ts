@@ -295,7 +295,7 @@ export function chatStep(a: { autonomy?: Autonomy; skipPermissions?: boolean; au
 }
 /** Agent patch that sets a chat's step: the override plus the two enforcement flags it drives (review = the Auto classifier). It always clears Skip permissions, which is its own switch (`skipPatch`). */
 export const chatStepPatch = (s: PermissionStep): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: autonomyOfStep(s), skipPermissions: false, autoMode: s === 'review' })
-/** Agent patch for Skip permissions: never asks (the gate's floors still apply). Skip rides on the 'high' level, as the server keeps it when only the flag is patched. */
+/** Agent patch for Skip permissions: never asks (sends as you, payments and saved secrets still ask). Skip rides on the 'high' level, as the server keeps it when only the flag is patched. */
 export const skipPatch = (): { autonomy: Autonomy; skipPermissions: boolean; autoMode: boolean } => ({ autonomy: 'high', skipPermissions: true, autoMode: false })
 
 export interface ActivitySettings {
@@ -2362,7 +2362,7 @@ export interface CodeRepo { id: string; path: string; label: string; base: strin
   forge?: CodeForge
   /** Run the repo's git hooks on the owner's Commit and Push buttons in the coding tab. Default off: a hook a worker wrote would run with the owner's session. */
   gitHooks?: boolean
-  /** The owner trusts this project: a session they start in it defaults to Act on its own (the gate's floors still ask: sending as you, payments, force pushes, saved secrets). Default off. */
+  /** The owner trusts this project: a session they start in it defaults to Act on its own (sending as you, payments and saved secrets still ask). Default off. */
   trusted?: boolean }
 export interface CodePermissions {
   /** 'ask': everything except reads inside the session folder asks the owner. 'auto': reads and file edits inside the session folder run; shell, web and anything else ask. 'allowed': reads inside the folder plus the listed tools run; the rest ask. */
