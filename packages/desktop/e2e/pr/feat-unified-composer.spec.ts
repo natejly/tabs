@@ -1,0 +1,123 @@
+import type { Locator, Page } from '@playwright/test'
+import { expect, test, deleteBotsItCreates } from '../fixtures'
+import { openSessions } from '../stage'
+
+// The Bot chat composer and the coding session composer share one box (ComposerShell): no border at rest, an accent border while a file is dragged over, the same bottom-row order and the same metrics.
+deleteBotsItCreates()
+
+const stubRunning = (page: Page, agentId: string, sessionId: string) => page.addInitScript(({ agentId, sessionId }) => {
+  const orig = window.fetch.bind(window)
+  const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
+  const now = Date.now()
+  const state = 'running', running = true
+  const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-opus-4-5', effort: 'high', branch: 'survey-map-app-with-a-long-branch-name', state, live: true, step: 'Running grep', phase: running ? 'running' : 'no_changes', files: [], costUsd: 0.34, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, ...(running ? { startedAt: now - 20_000 } : {}) }
+  const data = { sessionId: 's1', title: session.title, repo: 'repo', branch: session.branch, state, live: true, phase: session.phase, files: [], filesCount: 0, costUsd: 0.34, turns: 2, startedAt: now - 200_000 }
+  const w = window as unknown as { __modelPosts: unknown[] }
+  w.__modelPosts = []
+  window.fetch = async (input, init) => {
+    const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.href)
+    const p = u.pathname
+    if (p === `/api/agents/${agentId}/transcript`) return json({ entries: [{ seq: 1, updatedSeq: 1, entryId: 'cp-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding', data } }] })
+    if (p === '/api/claude-code/sessions') return json([session])
+    if (p === '/api/claude-code/sessions/s1') return json(session)
+    if (p === '/api/claude-code/sessions/s1/events') return json(u.searchParams.get('after') === '0' ? [{ seq: 1, at: now - 5000, kind: 'text', text: 'Looking at the scheduler now.' }] : [])
+    if (p === '/api/claude-code/engines') return json({ engines: [{ id: 'claude-code', label: 'Claude Code', models: [{ id: 'claude-opus-4-5', label: 'Opus 4.5' }, { id: 'claude-haiku-4-5', label: 'Haiku 4.5' }] }] })
+    if (p === '/api/claude-code/sessions/s1/model') { w.__modelPosts.push(JSON.parse(String(init?.body ?? '{}'))); return json({ applied: 'now' }) }
+    if (p === '/api/claude-code/sessions/s1/details') return json({ machine: 'Nate’s MacBook Pro', cwd: '/repo', editors: [{ id: 'cursor', label: 'Cursor' }, { id: 'vscode', label: 'VS Code' }], live: false, forge: 'github', folderGone: false, branch: session.branch, changes: { add: 31, del: 32, files: 2, base: 'origin/main' } })
+    if (p === '/api/claude-code/sessions/s1/ports') return json({ ports: [{ port: 24289, pid: 100, process: 'python3.13' }] })
+    if (p === '/api/claude-code/sessions/s1/lineage') return json({ items: [] })
+    if (p === '/api/claude-code/sessions/s1/branches') return json({ current: session.branch, branches: ['main', session.branch] })
+    if (p === '/api/claude-code/sessions/s1/scripts') return json({ pm: 'npm', pmPath: '/usr/bin/npm', scripts: [], baseKnown: true, changed: [] })
+    if (p === '/api/claude-code/sessions/s1/shells') return json([])
+    if (p === '/api/claude-code/sessions/s1/git') return json({ branch: session.branch, base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, changed: [], can: {} })
+    if (p === '/api/claude-code/sessions/s1/diff') return json({ base: 'origin/main', files: [] })
+    if (p === '/api/claude-code/sessions/s1/checkpoints') return json({ turns: [], latest: null, redo: null, none: 'No checkpoints.' })
+    return orig(input, init)
+  }
+}, { agentId, sessionId })
+
+const dragFile = (box: Locator) => box.evaluate((el) => {
+  const dt = new DataTransfer()
+  dt.items.add(new File(['x'], 'a.txt', { type: 'text/plain' }))
+  el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true }))
+})
+const dragEnd = (box: Locator) => box.evaluate((el) => el.dispatchEvent(new DragEvent('dragleave', { bubbles: true, relatedTarget: null } as DragEventInit)))
+const look = (box: Locator) => box.evaluate((el) => {
+  const c = getComputedStyle(el), t = getComputedStyle(el.querySelector('textarea')!)
+  return { border: c.borderTopColor, width: c.borderTopWidth, radius: c.borderTopLeftRadius, padding: `${c.paddingTop} ${c.paddingRight} ${c.paddingBottom} ${c.paddingLeft}`, font: t.fontSize, line: t.lineHeight, bg: c.backgroundColor }
+})
+const ORDER = async (box: Locator, names: (string | RegExp)[]) => {
+  const xs: number[] = []
+  for (const n of names) { const b = box.getByRole('button', { name: n }).first(); await expect(b).toBeVisible(); xs.push((await b.boundingBox())!.x) }
+  expect(xs, 'bottom-row order').toEqual([...xs].sort((a, b) => a - b))
+}
+
+async function openCoding(page: Page, env: { url: string; token: string; throwaway: string }) {
+  const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
+  await stubRunning(page, env.throwaway, agents.find((a) => a.id === env.throwaway)!.currentSessionId)
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await openSessions(page)
+  await page.getByTestId('sessions-panel').locator('[data-session="s1"]').click()
+  return page.getByTestId('ct-composer')
+}
+
+test('both composers: no border at rest, accent border on file drag, same row order and metrics', async ({ page, env }, info) => {
+  test.setTimeout(120_000)
+  info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
+  const shots = process.env.UC_SHOTS
+  const shot = async (name: string) => { if (shots) await page.screenshot({ path: `${shots}/${name}-${info.project.name}.png` }) }
+  await page.locator('.rail').waitFor()
+  await page.locator(`.rail-bot[data-id="${env.throwaway}"]`).click()
+  const bot = page.locator('form.composer')
+  await expect(bot).toBeVisible()
+  const long = 'a long message that wraps over several lines of the composer so its height grows. '.repeat(6)
+  await bot.getByLabel('Message', { exact: true }).fill(long)
+  await shot('bot-typing')
+  await bot.getByLabel('Message', { exact: true }).fill('')
+  await shot('bot-idle')
+  await bot.getByLabel('Message', { exact: true }).blur()
+  const botIdle = await look(bot)
+  expect(botIdle.border, 'bot: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+  await dragFile(bot)
+  await expect(bot).toHaveClass(/dragging/)
+  await expect.poll(async () => (await look(bot)).border, { message: 'bot: accent border while dragging' }).not.toMatch(/rgba\(0, 0, 0, 0\)/)
+  await shot('bot-dragging')
+  await dragEnd(bot)
+  await bot.getByLabel('Message', { exact: true }).fill('hi')
+  await ORDER(bot, [/^Attach/, /^Mode:/, /^Model:/, /^Send/])
+  const botBar = await bot.locator('.cshell-bar').boundingBox()
+  const attach = await bot.getByRole('button', { name: /^Attach/ }).boundingBox()
+  const send = await bot.getByRole('button', { name: /^Send/ }).boundingBox()
+  expect(attach!.x - botBar!.x, '+ sits at the left edge of the row').toBeLessThan(4)
+  expect(botBar!.x + botBar!.width - (send!.x + send!.width), 'send sits at the right edge').toBeLessThan(4)
+
+  const code = await openCoding(page, env)
+  await expect(code).toBeVisible()
+  await code.getByRole('textbox').fill(long)
+  await shot('code-typing')
+  await code.getByRole('textbox').fill('')
+  await shot('code-idle')
+  await code.getByRole('textbox').blur()
+  const codeIdle = await look(code)
+  expect(codeIdle.border, 'coding: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
+  await code.evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.txt')); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })) })
+  await expect(code).toHaveClass(/dragging/)
+  await expect.poll(async () => (await look(code)).border, { message: 'coding: accent border while dragging' }).not.toMatch(/rgba\(0, 0, 0, 0\)/)
+  await shot('code-dragging')
+  await code.evaluate((el) => el.dispatchEvent(new DragEvent('dragleave', { bubbles: true })))
+  await expect(code.getByTestId('ct-stop')).toBeVisible() // running and empty: Stop takes the send button's place
+  await code.getByRole('textbox').fill('hi')
+  await expect(code.getByTestId('ct-stop')).toHaveCount(0)
+  await ORDER(code, [/^Attach files/, /^Permission:/, /^Model and effort/, /^Send/])
+  const codeBar = await code.locator('.cshell-bar').boundingBox()
+  const send2 = await code.locator('.ct-send').boundingBox()
+  expect(codeBar!.x + codeBar!.width - (send2!.x + send2!.width), 'send sits at the right edge').toBeLessThan(4)
+
+  for (const k of ['width', 'radius', 'padding', 'font', 'line'] as const) expect(codeIdle[k], `same ${k}`).toBe(botIdle[k])
+  const sizes = (b: Locator) => b.locator('.cshell-bar').evaluate((el) => [...el.querySelectorAll('button')].map((x) => { const c = getComputedStyle(x); return `${x.className.match(/cshell-(icon|txt|send)/)?.[0]}:${c.fontSize}:${c.height}` }).filter((x) => !x.startsWith('undefined')))
+  const [bs, cs] = [await sizes(bot), await sizes(code)]
+  for (const kind of ['cshell-icon', 'cshell-txt', 'cshell-send']) expect(new Set(cs.filter((x) => x.startsWith(kind))), kind).toEqual(new Set(bs.filter((x) => x.startsWith(kind))))
+})
