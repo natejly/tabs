@@ -116,7 +116,7 @@ async function startReserved(ctx: Ctx, parent: Rec, signal: AbortSignal, touched
       t: { ...t, mSessionId: `code:${parent.id}` }, surface: 'writes', toolName: 'delegate_task', toolUseId: uid(), toolEntryId: uid(), input: { repo: repo.id, engine, title: shown, task, ...(model ? { model } : {}) },
       title: `${engineLabel(parent)}: start a helper on ${CODE_ENGINE_LABELS[engine]}`, summary: `Session "${parent.title}" wants a helper on ${CODE_ENGINE_LABELS[engine]} in ${repo.label}: ${shown}`,
       detail: `${decidesSentence(CODE_ENGINE_LABELS[engine])}\n\nThe brief below was written by a coding agent, not by you.\n\n${task}`,
-      signal, source: 'agent', strict: true, force: true, skip: false, taint: true, chatRule: false, grant: false, run: parent.id,
+      signal, source: 'agent', strict: true, force: true, chatRule: false, grant: false, run: parent.id,
     })
     if (!g.ok) throw new Error(`Not started: ${g.reason}`)
   }

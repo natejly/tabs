@@ -33,7 +33,7 @@ export async function askPermission(ctx: Ctx, bot: (id: string) => Agent, b: z.i
     const g = await ctx.gate.ask({
       t: { agent: a, tAgentId: a.id, tSessionId: sid, mSessionId: sid }, surface: 'browser', toolName: 'browser_permission', toolUseId: uid(), toolEntryId: '',
       input: { origin: b.origin, kinds }, summary: `${what[0]!.toUpperCase()}${what.slice(1)} on ${b.origin}`, detail: `Site: ${b.origin}\nAllows this one request. Nothing is remembered.`,
-      title: `${a.name} wants to ${what} on ${b.origin}`, strict: true, skip: false, signal: ac,
+      title: `${a.name} wants to ${what} on ${b.origin}`, strict: true, signal: ac,
     })
     if (!g.ok && !ac.aborted) st.denied.set(key, (st.denied.get(key) ?? 0) + 1)
     return g.ok

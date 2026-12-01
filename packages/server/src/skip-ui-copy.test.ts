@@ -10,7 +10,7 @@ import type { PluginManifest } from './plugins/types.js'
 
 const flat = (c: { messages: unknown }) => JSON.stringify(c.messages)
 
-test('P15: the Skip line reaches the model only on attended turns with Skip on', async () => {
+test('P15: the Skip line reaches the model on every turn with Skip on', async () => {
   const claude = new FakeClaude([[text('a')], [text('b')], [text('c')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
@@ -26,7 +26,7 @@ test('P15: the Skip line reaches the model only on attended turns with Skip on',
     assert.ok(!flat(claude.calls[0]).includes(SKIP_LINE), 'Skip off: no line')
     assert.ok(flat(claude.calls[1]).includes(SKIP_LINE), 'Skip on: line')
     const last = JSON.stringify(claude.calls[2].messages.at(-1))
-    assert.ok(!last.includes(SKIP_LINE), 'routine turn: no line')
+    assert.ok(last.includes(SKIP_LINE), 'routine turn: line (Skip holds there too)')
   } finally { cleanup() }
 })
 
