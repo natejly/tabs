@@ -18,7 +18,6 @@ To add one: put a CC0 or press-kit SVG in `icons/`, add a row here, and add one 
 | google.svg | Google | google | 16.35.0 | #4285F4 | CC0-1.0 |
 | openai.svg | OpenAI | openai | 15.22.0 | #412991 | CC0-1.0 |
 | claude.svg | Claude | claude | 16.35.0 | #D97757 | CC0-1.0 |
-| anthropic.svg | Anthropic | anthropic | 16.35.0 | #191919 | CC0-1.0 |
 | cursor.svg | Cursor | cursor | 16.35.0 | #000000 | CC0-1.0 |
 | github.svg | GitHub | github | 16.35.0 | #181717 | CC0-1.0 |
 | slack.svg | Slack | slack | 15.22.0 | #4A154B | CC0-1.0 |
