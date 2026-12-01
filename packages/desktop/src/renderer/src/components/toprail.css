@@ -80,5 +80,11 @@
 .top-rail .bs-more { align-self: center; }
 .tr-div { align-self: center; }
 .top-rail .bs-tab.on, .tr-tabs > .tr-tab.tr-pin.on { height: 32px; align-self: flex-end; margin-bottom: 0; background: var(--stage-bg, var(--bg)); color: var(--text); font-weight: 600; box-shadow: inset 0 2px 0 var(--accent), inset 1px 0 0 var(--border-strong), inset -1px 0 0 var(--border-strong); /* top accent edge + side hairlines lift it off the rail */ position: relative; z-index: 1; border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+/* A split group is one pill: a shared border and background sit on the group, both chips fill it, and the focused chip is a raised inner chip (no accent edge, no bar under the pair). */
+.top-rail .bs-group { align-self: flex-end; height: 28px; margin-bottom: 2px; padding: 2px; gap: 2px; box-sizing: border-box; border-radius: var(--radius-md); }
+.top-rail .bs-group[data-on] { background: var(--tab-hover-bg); box-shadow: inset 0 0 0 1px var(--text-3); }
+.top-rail .bs-group .bs-tab, .top-rail .bs-group .bs-tab.on { height: 100%; margin: 0; align-self: stretch; border-radius: var(--radius-sm); box-shadow: none; }
+.top-rail .bs-group .bs-tab.on { background: var(--stage-bg, var(--bg)); }
+.top-rail .bs-group .bs-tab + .bs-tab::before { display: none; }
 
 /* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
