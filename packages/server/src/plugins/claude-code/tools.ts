@@ -93,10 +93,10 @@ const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo,
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
 /** A Bot asking to join a session it is not part of: one card in every mode (the owner's consent is the approved card, never a flag the model sets). */
 /** A finish Boathouse performs itself (the worker cannot push) whose push the start card did not authorise: one card in every mode. */
-const PUSH = { _push: true, _sensitive: 'send' } as const
-const JOIN = { _join: true, _sensitive: 'override' } as const
+const PUSH = { _push: true } as const
+const JOIN = { _join: true } as const // joining a session the owner is typing into adds OWNER_ACTIVE (the override floor)
 /** Same no-waiver class for starting a session on an engine that cannot make its agent ask first (`enforcesAsk` false): one owner card, whatever the Bot's mode. */
-const AGENT_DECIDES = { _agentDecides: true, _sensitive: 'send' } as const
+const AGENT_DECIDES = { _agentDecides: true } as const
 const AGENT_DECIDES_OF = (eng: CodeEngineId): Record<string, unknown> => (engineFor({ engine: eng })?.enforcesAsk === false ? AGENT_DECIDES : {})
 const ACTIONS = ['start', 'message', 'finish', 'stop', 'join', 'import'] as const
 type Action = (typeof ACTIONS)[number]
@@ -110,6 +110,7 @@ const shipText = (s: Rec): string => `The owner says to ship it. ${s.ship && s.b
 
 /** Act on its own (or Skip) in this chat, on a clean owner turn: the owner already said the Bot may act, so a new folder needs no Allow card. Reading outside content or a routine run still asks. */
 const actsOnOwn = (c: ToolCtx): boolean => {
+  if ((c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions) return true // Skip: no card for a new folder on any turn, tainted, task or routine (resolve already refused secrets and missing folders)
   const set = c.ctx.settings.get()
   const level = c.t.agent.autonomy ?? (set.autonomyOverride ? undefined : set.autonomy)
   return !!level && !c.turn.tainted && c.turn.source === 'user' && chatStep(c.t.agent, level) === 'act'
@@ -216,12 +217,14 @@ function fromSummary(i: Record<string, unknown>, x?: { ctx: Ctx }): string {
   const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined
   return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._ownerActive === true ? ' The owner has typed in it in the last 10 minutes.' : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
 }
+/** The loop's proof that a non-floor card was answered: the owner's tap, or the Bot's Skip (the gate waives it and reports 'standing'; a destructive-class call is never grantable, so 'standing' here can only be Skip). Floors (owner active) still need a real 'approval'. */
+const answered = (c: ToolCtx): boolean => c.authorizedBy === 'approval' || (c.authorizedBy === 'standing' && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions)
 async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
   const src = which(c, i.from)
   const isFork = forkOf(i)
   const { it, engine } = fromIntent(c, i)
   const mark = engineFor({ engine })?.enforcesAsk === false
-  if (mark && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
+  if (mark && !answered(c)) return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
   if (!isFork && ownerActive(liveRec(c.ctx, src.id) ?? src) && c.authorizedBy !== 'approval') return `Not moved: the owner has typed in "${src.title}" in the last 10 minutes, and switching it needs their approval card. Ask again to raise it.`
   const bad = await modelProblem(c.ctx, engine, opt(i.model) ?? it.model, true)
   if (bad) return `Not ${isFork ? 'forked' : 'moved'}: ${bad}`
@@ -283,7 +286,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'join') {
         const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
         if ('ask' in r) throw new Error(`Not joined: ${r.ask}`)
-        return { ...clean, session: r.s.id, about: `"${r.s.title}" in ${r.s.repoId}`, _who: c.t.agent.name, _home: c.ctx.agents.get(r.s.agentId)?.name ?? 'its home Bot', ...JOIN }
+        return { ...clean, session: r.s.id, about: `"${r.s.title}" in ${r.s.repoId}`, _who: c.t.agent.name, _home: c.ctx.agents.get(r.s.agentId)?.name ?? 'its home Bot', ...JOIN, ...(ownerActive(liveRec(c.ctx, r.s.id) ?? r.s) ? OWNER_ACTIVE : {}) }
       }
       if (act === 'stop') { const s = pickSession(c.ctx, c.t.agent.id, opt(i.session), { live: true }); return 's' in s && ownerActive(liveRec(c.ctx, s.s.id) ?? s.s) ? { ...clean, session: s.s.id, about: `"${s.s.title}" in ${s.s.repoId}`, ...OWNER_ACTIVE } : clean }
       if (opt(i.from)) return prepareFrom(i, c, clean)
@@ -342,7 +345,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'join') {
         const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
         if ('ask' in r) return `Not joined: ${r.ask}`
-        if (c.authorizedBy !== 'approval') return `Not joined: taking part in "${r.s.title}" needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
+        if (!(ownerActive(liveRec(c.ctx, r.s.id) ?? r.s) ? c.authorizedBy === 'approval' : answered(c))) return `Not joined: taking part in "${r.s.title}" needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
         addBot(c.ctx, r.s, c.t.agent.id, 'bot')
         const s = liveRec(c.ctx, r.s.id) ?? r.s
         readTainted(c, s) // the first brief is data from whoever wrote it: the turn is tainted like any other read of session text
@@ -360,7 +363,7 @@ export const codeTools: ToolDef[] = [
         const s = which(c, i.session)
         if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not finished: the owner sent "${s.title}" input in the last 10 minutes, so finishing it needs their approval card. Ask again to raise it.`
         if (s.result?.pr?.state === 'open') return `"${s.title}" already has an open pull request: ${s.result.pr.url}. Nothing more to do; the owner reviews and merges it.`
-        if (!shipsItself(s)) return shipItself(c.ctx, s.id, { approved: c.authorizedBy === 'approval', botId: c.t.agent.id }) // Codex: its sandbox cannot commit or push, so Tabs does the git
+        if (!shipsItself(s)) return shipItself(c.ctx, s.id, { approved: answered(c), botId: c.t.agent.id }) // Codex: its sandbox cannot commit or push, so Tabs does the git
         const out = await deliver(c, s, shipText(s))
         return `${out} ${s.ship?.mode === 'pr' ? 'It will push its task branch and open the pull request; the owner approves any push the start did not already cover.' : `Nothing will be pushed: ${s.ship?.why ?? 'pushing is not possible here'}.`} Do not claim a push or pull request until code_status says so.`
       }
@@ -372,7 +375,7 @@ export const codeTools: ToolDef[] = [
       if (cmd) throw new Error(`Not started: ${cmd}`)
       const engine = opt(i.engine) as CodeEngineId | undefined // already mapped by prepare; a direct call (owner click, test) is read the same way
       const eff = engine ?? pickEngine(c.ctx, c.t.agent.id)
-      if (engineFor({ engine: eff })?.enforcesAsk === false && c.authorizedBy !== 'approval') return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
+      if (engineFor({ engine: eff })?.enforcesAsk === false && !answered(c)) return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[eff])} Starting it needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, never a flag prepare set
       const pm = opt(i.profile) ? matchProfile(c.ctx, eff, opt(i.profile)) : undefined // prepare already mapped it to an id; a direct call (owner click, test) is read the same way
       if (pm && !('id' in pm)) return `Not started: no ${CODE_ENGINE_LABELS[eff]} account is called "${String(i.profile).slice(0, 40)}". Ask the owner which one to use.`
       const brief = { profile: pm && !pm.default ? pm.id : undefined, prompt, title: opt(i.title), worktree: opt(i.worktree), branch: opt(i.branch), model: opt(i.model), effort: opt(i.effort) as Rec['effort'], engine, resume }
