@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import type { MenuEntry } from '../ui'
 
 /** What a page tab shows in the one-row toolbar (the top rail): its address, loading state and actions. The page (WebTab) publishes it while mounted; the rail reads the front tab's. */
 export interface WebBar {
@@ -24,3 +25,19 @@ export function setWebBar(tabId: string, bar: WebBar | null): void {
 }
 export const useWebBar = (tabId: string | null | undefined): WebBar | undefined =>
   useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => (tabId ? bars.get(tabId) : undefined))
+
+const MOD = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl+'
+/** The page's ⋯ menu, shown at the end of the toolbar row. */
+export const webMoreItems = (bar: WebBar): MenuEntry[] => [
+  { label: 'Back', icon: 'chevronLeft', shortcut: `${MOD}[`, onSelect: bar.act.back },
+  { label: 'Forward', icon: 'chevron', shortcut: `${MOD}]`, onSelect: bar.act.forward },
+  'sep',
+  { label: 'Find in page', icon: 'search', shortcut: `${MOD}F`, onSelect: bar.act.find },
+  { label: bar.loading ? 'Stop loading' : 'Reload', icon: 'routines', shortcut: `${MOD}R`, disabled: !bar.url, onSelect: bar.loading ? bar.act.stop : bar.act.reload },
+  { label: 'Open in Chrome', icon: 'globe', disabled: !bar.url, onSelect: bar.act.openInChrome },
+  { label: 'Copy link', icon: 'copy', disabled: !bar.url, onSelect: bar.act.copyLink },
+  { label: 'Inspect', icon: 'code', onSelect: bar.act.inspect },
+  { label: 'Import sign-ins…', icon: 'key', onSelect: bar.act.importLogins },
+  ...(bar.saved.length ? ['sep' as const, ...bar.saved.map((l): MenuEntry => ({ label: `Fill ${l.label} · ${l.host}`, icon: 'key', onSelect: () => bar.act.fill(l.id) }))] : []),
+  ...(bar.shared.length ? ['sep' as const, ...bar.shared.map((g): MenuEntry => ({ label: `Stop sharing: ${g.label}`, onSelect: () => bar.act.stopSharing(g.id) }))] : []),
+]
