@@ -80,8 +80,34 @@ test('a path on no computer is a plain error naming the ones checked; an offline
     const r = await resolveBotRepo(ctx, bot, '/nowhere/x')
     assert.ok('ask' in r)
     assert.match(r.ask, /Nate MacBook Pro: no folder at that path/) // what each computer answered, not just who was asked
-    assert.match(r.ask, /Not checked \(offline or cannot run coding\): sliger-ubuntu/)
+    assert.match(r.ask, /^sliger-ubuntu is offline, so \/nowhere\/x couldn't be checked there/) // said first, before what the others answered
     await assert.rejects(resolveBotRepo(ctx, bot, THESIS, 'sliger-ubuntu'), /offline/)
+  } finally { cleanup() }
+})
+
+test('the Mac being offline is the first thing the error says, for a path and a name', async () => {
+  const { ctx, bot, root, cleanup } = world()
+  const prevHome = process.env.HOME
+  process.env.HOME = fs.mkdtempSync(path.join(root, 'home-')) // the server's own home must not hold a Thesis
+  try {
+    ctx.bridge.machines.put({ ...ctx.bridge.machines.get('mac')!, lastSeen: 0 })
+    const r = await resolveBotRepo(ctx, bot, '~/Desktop/Thesis')
+    assert.ok('ask' in r)
+    assert.match(r.ask, /^Nate MacBook Pro is offline, so ~\/Desktop\/Thesis couldn't be checked there\./)
+    assert.match(r.ask, /sliger-ubuntu: no folder/)
+    const n = await resolveBotRepo(ctx, bot, 'Thesis-zz')
+    assert.ok('ask' in n)
+    assert.match(n.ask, /^Nate MacBook Pro is offline, so Thesis-zz couldn't be checked there\./)
+  } finally { if (prevHome === undefined) delete process.env.HOME; else process.env.HOME = prevHome; cleanup() }
+})
+
+test('a name that matches nothing is looked for on every computer and answered per computer', async () => {
+  const { ctx, bot, cleanup } = world()
+  try {
+    const r = await resolveBotRepo(ctx, bot, 'nothing-here')
+    assert.ok('ask' in r)
+    assert.match(r.ask, /Nate MacBook Pro: .*No repo called "nothing-here"/)
+    assert.match(r.ask, /sliger-ubuntu: .*No repo called/)
   } finally { cleanup() }
 })
 
