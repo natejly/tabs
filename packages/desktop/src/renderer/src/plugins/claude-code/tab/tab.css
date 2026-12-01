@@ -76,7 +76,8 @@
 /* Composer: card, text area, footer row of ghost chips and the send cluster */
 .ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; }
 .ct-composer textarea { width: 100%; box-sizing: border-box; min-height: 52px; max-height: 180px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-3); line-height: var(--lh-3); padding: 14px var(--s-4) var(--s-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.ct-composer:focus-within { border-color: var(--info); } /* the box's focus is its border, not a ring on the field */
+.ct-composer:focus-within, .ct-composer.dragging { border-color: var(--info); }
+.ct-composer.dragging { box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* the box's focus is its border, not a ring on the field */
 .ct-composer textarea:focus-visible { outline: none; }
 .ct-composer textarea:disabled { color: var(--text-3); }
 .ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: nowrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); }

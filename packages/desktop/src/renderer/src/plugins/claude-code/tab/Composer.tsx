@@ -65,6 +65,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
   /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
+  const [dragging, setDragging] = useState(false)
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
@@ -171,7 +172,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className="ct-composer" data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+    <div className={`ct-composer${dragging ? ' dragging' : ''}`} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}

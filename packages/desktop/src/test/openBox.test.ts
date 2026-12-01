@@ -137,7 +137,7 @@ test('New tab, empty: Favorites (only with items), Library, Computer; no Recent,
   assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'computer' || r.label === 'Computer')) // no generic Computer row: the Bot's screen is the way in
   assert.equal(t.sections[1]!.rows[0]!.label, "Scout's screen")
   assert.equal(t.sections[1]!.rows[0]!.sub, 'Live')
-  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // the page has the Start coding session button instead
+  assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // Start coding session is its own row, 'startcode'
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
 })
 
@@ -201,14 +201,6 @@ test('> lists app commands; more text narrows them; Stop all needs a deliberate 
   assert.deepEqual(tabModel('>', src({ commands: cmds })).sections.map((x) => x.title), ['Commands'])
 })
 
-test('New tab: page starters fill the composer about the page last open, and only when there is one', () => {
-  assert.ok(!tabModel('', src()).sections.some((x) => x.id === 'starters'))
-  const s = tabModel('', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.find((x) => x.id === 'starters')!
-  assert.equal(s.rows.length, 3)
-  assert.deepEqual(s.rows[0]!.act, { do: 'prefill', text: 'Summarize this page: https://a.test/x' })
-  assert.ok(!tabModel('hello', src({ page: { url: 'https://a.test/x', title: 'A' } })).sections.some((x) => x.id === 'starters'))
-})
-
 test("a stopped computer still lists the Bot's screen, marked Stopped, and no generic Computer row anywhere", () => {
   const stopped: BoxComputer = { screens: [{ botId: 'a', name: 'Scout', state: 'stopped' }], sessions: [] }
   const t = tabModel('', src({ computer: stopped, botId: 'a' }))
@@ -224,11 +216,12 @@ test('Computer: active first (live screen, running sessions), then sessions newe
   assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's screen", 'run', 'new', 'old', "S's screen"])
 })
 
-test('Computer header carries Start coding session only when coding is on', () => {
-  const sec = (coding: boolean) => tabModel('', src({ coding, computer })).sections.find((x) => x.id === 'computer')
-  assert.equal(sec(true)!.more!.label, 'Start coding session')
-  assert.deepEqual(sec(true)!.more!.act, { do: 'compose' })
-  assert.equal(sec(false)!.more, undefined)
+test('Computer starts with Start coding session (above New terminal), only when coding is on', () => {
+  const rows = (coding: boolean) => tabModel('', src({ coding, terminal: true, computer })).sections.find((x) => x.id === 'computer')!.rows
+  assert.deepEqual(rows(true).slice(0, 2).map((r) => r.label), ['Start coding session', 'New terminal'])
+  assert.deepEqual(rows(true)[0]!.act, { do: 'compose' })
+  assert.equal(rows(true)[0]!.kind, 'code')
+  assert.ok(!rows(false).some((r) => r.id === 'startcode'))
 })
 
 test('Favorites split: docs to preview tiles, sessions then Bots to rows, running sessions first', () => {

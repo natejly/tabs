@@ -31,7 +31,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Starters' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -72,8 +72,6 @@ export interface BoxSource {
   commands?: OCommand[]
   /** The Bot whose New tab this is (its screen and sessions show). */
   botId?: string
-  /** The page the owner was last on, for the New tab's page starters. */
-  page?: { url: string; title: string }
 }
 export interface BoxModel { actions: BoxRow[]; computer: BoxRow[]; bookmarks: BoxRow[]; recent: BoxRow[]; results: BoxRow[]; all: BoxRow[] }
 
@@ -87,6 +85,7 @@ const codeStarter = (): BoxRow => ({ id: 'newcode', group: 'Open', kind: 'code',
 /** The one place a session becomes a Stage item. TODO(browser-mode 1.6): a dedicated `code` tab kind replaces the viewer item (kind 'viewer', ref `code:<id>`) with the attached terminal. */
 export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'terminal'>): OpenItem => itemFor({ type: 'code', id: s.terminal ? `term:${s.id}` : s.id, title: s.title }, s.botId)
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
+const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
 const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s screen`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
@@ -101,9 +100,6 @@ export function computerRows(c: BoxComputer | undefined, q: string, cap: number)
   return [...live, ...run, ...rest, ...c.screens.filter((x) => x.state !== 'running').map(screenRow)].filter(ok).slice(0, cap)
 }
 const commandRow = (c: OCommand): BoxRow => ({ id: `cmd-${c.id}`, group: 'Commands', kind: 'command', hint: c.create ? 'New' : 'Command', label: c.label, sub: c.detail, age: c.shortcut, act: { do: 'cmd', c } })
-/** One-line prompts about the page the owner was last on. They fill the chat's composer and send nothing. */
-export const PAGE_STARTERS = ['Summarize this page', 'List the key facts on this page', 'Explain this page in plain words']
-const starterRows = (p: NonNullable<BoxSource['page']>): BoxRow[] => PAGE_STARTERS.map((t, i) => ({ id: `starter-${i}`, group: 'Starters', kind: 'command', hint: 'Ask', label: t, act: { do: 'prefill', text: `${t}: ${p.url}` } }))
 const siteRow = (s: OwnerSite, group: BoxRow['group'], i: number): BoxRow => ({ id: `${group}-${i}-${s.url}`, group, kind: 'page', hint: 'Page', label: s.title || webLabel(s.url), sub: webLabel(s.url), url: s.url, act: { do: 'web', url: s.url } })
 /** A Library item's name for people: a path (`shares/solutions-to-5-1.html`) shows as its file name without the extension. The path stays in the title for search. */
 export const displayName = (title: string): string => (title.includes('/') || /\.html?$/i.test(title) ? title.split('/').pop()!.replace(/\.html?$/i, '') : title)
@@ -180,7 +176,7 @@ export function ago(at: number, now: number): string {
 const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'] }
 /**
  * The New tab page (components/NewTabPage.tsx).
- * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles, Show library), Open pages, Computer (screen, sessions, New coding session), Recent. Groups with nothing in them are left out.
+ * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles; its heading opens the Library), Open pages, Computer (Start coding session, New terminal, screen, sessions), Recent. Groups with nothing in them are left out.
  * Typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
  */
 export function tabModel(query: string, input: BoxSource, now = Date.now()): TabModel {
@@ -194,14 +190,13 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    const computer = [...(src.terminal ? [termRow()] : []), ...computerRows(src.computer, '', 6)]
+    const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...computerRows(src.computer, '', 6)]
     const fav = starSplit(src.stars, now)
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
       { id: 'favorites-rows', title: 'Favorites', layout: 'list', rows: fav.rows, noHead: fav.docs.length > 0 },
-      { id: 'starters', title: 'This page', layout: 'list', rows: src.page ? starterRows(src.page) : [] },
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
-      { id: 'computer', title: 'Computer', layout: 'list', rows: computer, ...(src.coding ? { empty: 'No sessions yet', more: { label: 'Start coding session', act: { do: 'compose' } as BoxAct } } : {}) },
+      { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
     ]
   } else {
     const rows = boxModel(q, src).results

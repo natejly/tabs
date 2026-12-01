@@ -138,9 +138,9 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   await expect(root.locator('.ntp-head h3', { hasText: 'Bookmarks' })).toHaveCount(0)
   for (const h of await root.locator('.ntp-head h3').all()) expect(await h.evaluate((e) => getComputedStyle(e).textTransform)).toBe('none')
   expect(await root.locator('.ntp-card').count()).toBeLessThanOrEqual(4)
-  await expect(root.getByRole('button', { name: 'Show library' })).toBeVisible()
+  await expect(root.locator('.ntp-head-btn', { hasText: 'Library' })).toBeVisible()
   await expect(root.getByRole('region', { name: 'Computer' }).getByRole('option', { name: /Fix checkout/ })).toContainText('Running') // the right-hand word (#958); the spinner is its icon
-  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; the New tab ends with this button
+  await expect(root.getByTestId('ntp-start-coding')).toBeVisible() // the coding composer moved to the Sessions panel; it is the first Computer row
   const kinds = await root.locator('[data-kind]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.kind))
   expect(kinds).toEqual(expect.arrayContaining(['code', 'computer']))
   for (const ico of await root.locator('.ntp-ico svg').all()) expect(await ico.getAttribute('width')).toBe('16')
