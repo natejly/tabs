@@ -9,7 +9,7 @@ test('Settings layout and shortcut registry are frozen', () => {
   assert.deepEqual([...ADVANCED_PAGES], ['advanced/tuning', 'advanced/engines', 'advanced/server'])
   assert.deepEqual(Object.keys(ALIASES), ['activity', 'health', 'voice', 'privacy', 'usage', 'advanced/computer', 'advanced/logs'])
   assert.deepEqual(SHORTCUTS, {
-    new: { key: 'N' }, open: { key: 'K' }, settings: { key: ',' }, stop: { key: '.' }, stage: { key: 'I' }, details: { key: 'I', shift: true }, files: { key: 'E', shift: true },
+    new: { key: 'N' }, open: { key: 'K' }, settings: { key: ',' }, stop: { key: '.' }, stage: { key: 'I' }, chatkey: { key: 'U' }, fullkey: { key: 'O' }, details: { key: 'I', shift: true }, files: { key: 'E', shift: true },
     newnote: { key: 'N', shift: true }, code: { key: 'C', shift: true }, composer: { key: 'L' }, sidebar: { key: 'B' }, hidesidebar: { key: '\\' }, find: { key: 'F' }, thread: { key: 'T' }, reopen: { key: 'T', shift: true },
     close: { key: 'W' }, layout: { key: 'B', shift: true }, back: { key: '[' }, forward: { key: ']' },
     split: { key: '\\', shift: true }, prevtab: { key: '[', shift: true }, nexttab: { key: ']', shift: true },
