@@ -93,9 +93,9 @@ export const CUSTOM_ID_RE = /^[a-z][a-z0-9-]{1,30}$/
 /** The owner's own `claude` CLI sign-in, as the Claude plan backend sees it. `enabled`/`prewarm` are the plugin's switches (both default off). */
 /** In-app `claude auth login`: needsCode only while the CLI is waiting for a pasted code. */
 export interface ClaudePlanSignin { phase: 'idle' | 'waiting' | 'done' | 'failed'; needsCode?: boolean; url?: string; error?: string }
-/** One rate-limit window the plan reported on a run (kind: five_hour, seven_day, seven_day_opus...). `utilization` is a 0-1 fraction; absent when the CLI did not send one. */
-export interface ClaudePlanWindow { kind: string; status: string; utilization?: number; resetsAt?: number }
-export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Last report per window; only windows the CLI has sent since this server started. */ windows?: ClaudePlanWindow[] }
+/** One rate-limit window the plan reported on a run (kind: five_hour, seven_day, seven_day_opus...). `percent` is 0-100 used; absent when the CLI sent no number. `label` is set when the CLI names the window itself. */
+export interface ClaudePlanWindow { kind: string; status: string; percent?: number; resetsAt?: number; label?: string }
+export interface ClaudePlanStatus { state: 'not_installed' | 'signed_out' | 'expired' | 'signed_in'; plan?: string; method?: string; version?: string; enabled: boolean; prewarm: boolean; /** Every window the plan reports (the CLI's usage answer), else the last rate_limit_event per window. */ windows?: ClaudePlanWindow[] }
 /** The coding engines a session can run on. Claude Code is the default; Codex is the plugin in plugins/codex-cli. Records from the removed OpenCode, Cursor and ACP engines may still carry their old ids: read them as an unknown, read-only engine (engineLabel). */
 export const CODE_ENGINES = ['claude-code', 'codex'] as const
 export type CodeEngineId = (typeof CODE_ENGINES)[number]

@@ -183,7 +183,7 @@ function main() {
     if (j.type === 'control_request') {
       log({ ev: 'control', request: j })
       if (j.request?.subtype === 'interrupt' && wake) { interrupted = true; wake() }
-      emit({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: {} } })
+      emit({ type: 'control_response', response: { subtype: 'success', request_id: j.request_id, response: j.request?.subtype === 'get_usage' ? (script.usage ?? {}) : {} } })
       return
     }
     if (j.type !== 'user') return
