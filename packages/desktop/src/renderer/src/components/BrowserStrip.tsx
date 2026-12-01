@@ -11,11 +11,13 @@ import { groupTabs, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabD
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { emit } from '../lib/bus'
+import { sendContent, sendMode, sendNote } from '../lib/sendTab'
 import { withMotion } from '../lib/motion'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar } from '../ui'
+import { api } from '../api'
 import { tabSite } from '../../../shared/siteName'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
@@ -163,8 +165,10 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
     return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key, true); window.removeEventListener('blur', onClose) }
   }, [onClose])
   const st = useStage()
-  const [moving, setMoving] = useState(false) // the menu shows the Bots a page can move to
+  const { toast } = useApp()
+  const [sub, setSub] = useState<'move' | 'send' | null>(null) // the menu shows the Bots a tab can move or be sent to
   if (!tab) return null
+  const mode = sendMode(tab)
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
   const go = (a: () => void) => () => { onClose(); withMotion(a) }
   const splitItems: { label: string; run(): void }[] = st.split?.includes(tab.id)
@@ -174,24 +178,37 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
   const entry = (m: { label: string; run(): void }) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" onClick={m.run}>{m.label}</button>
   const pick = (b: Agent, run: (id: string) => void) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => run(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>
   const move = (botId: string) => { onClose(); stageDispatch({ t: 'move', id: tab.id, botId }) } // the page leaves this Bot's tabs and joins the other's
+  const send = (botId: string) => { // content first (it can fail), then the tab, then the note in the Bot's chat
+    onClose()
+    const to = bots.find((b) => b.id === botId), from = bots.find((b) => b.id === tab.botId)?.name ?? 'The owner'
+    void (async () => {
+      try {
+        await sendContent(tab, botId)
+        if (mode === 'move') stageDispatch({ t: 'move', id: tab.id, botId })
+        await api.sendPrompt(botId, sendNote(tab, from), undefined, undefined, undefined, undefined, to?.status === 'working' || to?.status === 'thinking')
+        toast(mode === 'move' ? `Sent to ${to?.name ?? 'the Bot'}` : `Told ${to?.name ?? 'the Bot'} about it`)
+      } catch (e) { toast(e instanceof Error ? e.message : 'Could not send') }
+    })()
+  }
   const hand = (botId: string) => { onClose(); stageDispatch({ t: 'focus', id: tab.id }); setTimeout(() => emit('hand-page', { botId, itemId: tab.id }), 150) } // the page's own view takes it from there once it is in front
   return (
     <LayerPortal anchor={anchor} align="left">
-      {moving ? <div ref={ref} className="bs-menu" role="menu" aria-label="Move to">
-        <div className="bs-menu-head">Move to</div>
-        {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, move))}
+      {sub ? <div ref={ref} className="bs-menu" role="menu" aria-label={sub === 'move' ? 'Move to' : 'Send to'}>
+        <div className="bs-menu-head">{sub === 'move' ? 'Move to' : 'Send to'}</div>
+        {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, sub === 'move' ? move : send))}
       </div> :
       <div ref={ref} className="bs-menu" role="menu" aria-label="Tab menu">
         {splitItems.map(entry)}
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
         {tab.kind === 'web' && <>
-          {bots.length > 1 && entry({ label: 'Move to…', run: () => setMoving(true) })}
+          {bots.length > 1 && entry({ label: 'Move to…', run: () => setSub('move') })}
           {bots.some((b) => b.id !== tab.botId) && <>
             <div className="bs-menu-head">Hand to</div>
             {bots.filter((b) => b.id !== tab.botId).map((b) => pick(b, hand))} {/* not the Bot that already holds the tab: handing it to itself does nothing */}
             <div className="bs-menu-sep" role="separator" />
           </>}
         </>}
+        {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>}
     </LayerPortal>
