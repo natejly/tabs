@@ -45,6 +45,7 @@ import { BotPageCards } from '../plugins/boathouse-browser/PageCard'
 import { pageCardSlot } from '../lib/pageCard'
 import { BackgroundWorkers } from './Workers'
 import { Icon } from './icons'
+import { JumpToLatest } from './JumpToLatest'
 import { threadsOf, threadTitle, useThreadsTick, useThreadState } from '../lib/threads'
 import { BotPillMenu } from './BotPillMenu'
 
@@ -409,7 +410,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         <SelectionQuote agentId={agentId} />
         </ChatEntries.Provider>
       </div>
-      {showJump && <Button onClick={jump} aria-label="Jump to latest" className="icon chat-jump"><span style={{ display: 'flex', transform: 'rotate(90deg)' }}><Icon name="chevron" /></span></Button>}
+      {showJump && <JumpToLatest onClick={jump} className="chat-jump" />}
       </div>
 
       {totals && totals.turns > 0 && (

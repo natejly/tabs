@@ -2,6 +2,7 @@ import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protoc
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../../ui'
+import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { capped, visible } from './clean'
 import { buildRows, needsYou, type Row } from './model'
 import { buildTimeline, type Item } from './timeline'
@@ -81,6 +82,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const lastTop = useRef(0)
   const pinned = useRef(0) // when we last moved the box ourselves
   const touchY = useRef(0)
+  const jumper = useJumpToLatest(box, () => { stick.current = true })
   useEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length])
   useEffect(() => { // the running-status row under the transcript shrinks the box, and a live row or a streamed result grows the lane without a new row: keep the foot in view while following
     const el = box.current
@@ -113,6 +115,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   }, [sessionId, settledNow, turnRows, ranges.length])
   const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, onFork, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
   return (
+    <div className="ct-scroll-wrap">
     <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop }}>
       <RowSession.Provider value={sessionId}>
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
@@ -127,6 +130,8 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
         <div ref={end} />
       </div>
       </RowSession.Provider>
+    </div>
+    {jumper.away && <JumpToLatest onClick={jumper.jump} />}
     </div>
   )
 }

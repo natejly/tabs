@@ -49,7 +49,7 @@ test('composer stays usable at the narrowest chat column', async ({ page }, test
 
   // controls do not overlap or leave the composer box
   const box = await boxOf(composer)
-  const ctrls = composer.locator('.composer-row').locator('button, select, textarea')
+  const ctrls = composer.locator('button, select, textarea')
   const n = await ctrls.count()
   const boxes: { name: string; b: Box }[] = []
   for (let i = 0; i < n; i++) {

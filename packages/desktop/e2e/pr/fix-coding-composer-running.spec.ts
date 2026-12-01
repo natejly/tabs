@@ -54,7 +54,12 @@ test('running session: round stop and send, readable model chip, one row at 1040
   const comp = tab.locator('.ct-composer')
   const bar = comp.locator('.ct-bar')
   await expect(bar.getByTestId('ct-stop')).toBeVisible()
-  await expect(bar.getByRole('button', { name: /^Queue/ })).toBeVisible()
+  await expect(bar.getByRole('button', { name: /^Queue/ })).toHaveCount(0) // empty box while running: Stop takes the send button's place
+  await comp.getByRole('textbox').fill('next')
+  await expect(bar.locator('.ct-send')).toBeVisible()
+  await expect(bar.getByTestId('ct-stop')).toHaveCount(0)
+  await comp.getByRole('textbox').fill('')
+  await expect(bar.getByTestId('ct-stop')).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Steer', exact: true })).toHaveCount(0)
   await expect(bar.getByText('Steer', { exact: true })).toHaveCount(0)
   await expect(bar.getByText('Queue', { exact: true })).toHaveCount(0)

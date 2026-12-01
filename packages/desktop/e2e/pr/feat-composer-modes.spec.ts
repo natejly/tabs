@@ -57,7 +57,7 @@ test('picking Auto persists after reload and is stored on the Bot and Settings o
   await expect(page.locator('.settings-page').first()).toBeVisible()
 })
 
-test('Skip permissions needs the confirm (focus on Cancel) and turns the chip red', async ({ page, theme }) => {
+test('Skip permissions needs the confirm (focus on Cancel) and turns the chip orange (warning)', async ({ page, theme }) => {
   await chip(page).click()
   await page.getByRole('menuitemcheckbox', { name: /^Skip permissions/ }).click()
   const dialog = page.getByRole('alertdialog', { name: 'Skip permissions?' })
@@ -70,9 +70,8 @@ test('Skip permissions needs the confirm (focus on Cancel) and turns the chip re
   await page.getByRole('menuitemcheckbox', { name: /^Skip permissions/ }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Skip permissions' }).click()
   await expect(chip(page)).toHaveAccessibleName('Mode: Skip permissions')
-  const red = await chip(page).evaluate((el) => getComputedStyle(el).color)
-  const bad = await page.evaluate(() => { const s = document.createElement('i'); s.style.color = 'var(--bad)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c })
-  expect(red).toBe(bad)
+  const bad = await page.evaluate(() => { const s = document.createElement('i'); s.style.color = 'var(--warn)'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return c })
+  await expect.poll(() => chip(page).evaluate((el) => getComputedStyle(el).color)).toBe(bad) // the colour transitions in
   await shot(page, 'skip-on', theme)
 })
 
