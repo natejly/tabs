@@ -1422,7 +1422,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1662,6 +1662,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  if (!prompt?.trim() && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
   const ask = admit(ctx, confirm)

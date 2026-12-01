@@ -95,6 +95,13 @@ t('code start with worktree new creates the worktree and branch, starts the sess
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
 })
 
+t('resuming an idle session that never got a first message reopens it idle, sending nothing', hold, async (x) => {
+  const id = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', worktree: 'none' }))
+  assert.equal((await x.http(`/sessions/${id}/resume`, 'POST', {})).status, 200)
+  assert.equal(x.fakes.length, 0)
+  assert.deepEqual([sessions(x.ctx).get(id)!.state, liveRec(x.ctx, id)], ['idle', undefined])
+})
+
 t('code start: an unapproved absolute folder gets one Allow card and starts nothing; a missing one is a plain question', hold, async (x) => {
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
