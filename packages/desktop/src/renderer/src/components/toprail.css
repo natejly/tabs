@@ -89,8 +89,9 @@
 
 /* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
 
-/* Chrome-style titles: no ellipsis, the text runs to the × and fades over its last 24px. An idle chip hides its × until hover or focus, so the title takes that room too. */
-.top-rail .bs-title, .top-rail .bs-site { text-overflow: clip; white-space: nowrap; overflow: hidden; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+/* Chrome-style titles: no ellipsis, the text runs to the × and, when cut (.over, set in BrowserStrip), fades over its last 24px. An idle chip hides its × until hover or focus, so the title takes that room too. */
+.top-rail .bs-title, .top-rail .bs-site { text-overflow: clip; white-space: nowrap; overflow: hidden; }
+.top-rail .bs-title.over, .top-rail .bs-site.over { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
 .top-rail .bs-tab .bs-body { padding: 0 var(--s-1) 0 10px; gap: 6px; }
 .top-rail .bs-tab:not(.on):not(:hover):not(:has(:focus-visible)) .bs-x { display: none; }
 .top-rail .bs-x { margin: 0 4px 0 0; }
