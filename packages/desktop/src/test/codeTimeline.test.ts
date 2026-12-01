@@ -236,3 +236,29 @@ test('a cut output keeps the server count; a plain one has none', () => {
   const [a, b] = works(t[0]!)
   assert.equal(a!.cut, 3990); assert.equal(b!.cut, undefined)
 })
+
+test('subagent text files under its card, never the main thread (foreground, background, interleaved)', () => {
+  n = 0
+  const agent = (id: string, t: string) => use(id, 'Agent', { subagent_type: t, description: `do ${t}`, run_in_background: true })
+  const sub = (parent: string, agentName: string, t: string) => ev({ kind: 'text', text: t, agent: agentName, parent })
+  const t = buildTimeline([
+    agent('a1', 'alpha'), agent('a2', 'beta'),
+    res('a1', 'Async agent launched'), res('a2', 'Async agent launched'),
+    text('main reply'),
+    sub('a1', 'alpha', 'alpha says'), sub('a2', 'beta', 'beta says'), use('c1', 'Read', { file_path: 'x' }, { agent: 'alpha', parent: 'a1' }), sub('a1', 'alpha', 'alpha again'),
+  ], { live: true })
+  const rows = t.flatMap((i) => (i.kind === 'row' && i.row.kind === 'text' ? [i.row.text] : []))
+  assert.deepEqual(rows, ['main reply'])
+  const cards = t.flatMap((i) => (i.kind === 'agents' ? i.agents : i.kind === 'work' && i.w.tone === 'agent' ? [i.w] : []))
+  assert.equal(cards.length, 2)
+  assert.deepEqual(cards.find((c) => c.id === 'a1')!.children!.map((c) => c.text ?? c.label).filter(Boolean).slice(0, 1), ['alpha says'])
+  assert.equal(cards.find((c) => c.id === 'a1')!.children!.length, 3)
+  assert.equal(cards.find((c) => c.id === 'a2')!.children!.length, 1)
+})
+
+test('runningLabel names what it counts', async () => {
+  const { runningLabel } = await import('../renderer/src/plugins/claude-code/tab/claude')
+  assert.equal(runningLabel([{ kind: 'local_agent' }, { kind: 'local_agent' }, { kind: 'local_bash' }]), '2 agents, 1 shell running')
+  assert.equal(runningLabel([{}]), '1 task running')
+  assert.equal(runningLabel([{ kind: 'local_bash' }, {}]), '1 shell, 1 other running')
+})

@@ -87,6 +87,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
@@ -158,7 +159,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   }
   if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
-  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more running)` }
+  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }
   if (seenStatus && !busy) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // a task of a session that stopped is not running
   // A plan an engine did not wait on is answered once the owner has written after it.
