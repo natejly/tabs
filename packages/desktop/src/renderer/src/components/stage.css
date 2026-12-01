@@ -208,6 +208,8 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .ntp-text.inline > .truncate:first-child { flex: none; max-width: 70%; }
 .ntp-sub { font-size: 13px; color: var(--text-3); min-width: 0; }
 .ntp-sel-hint { flex: none; }
+.ntp-alias { flex: none; margin-left: auto; font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.ntp-alias + .ntp-age { margin-left: var(--s-3); }
 .ntp-age { flex: none; margin-left: auto; font-size: 13px; color: var(--text-3); white-space: nowrap; display: inline-flex; align-items: center; }
 .ntp-live { width: 7px; height: 7px; margin-right: 7px; border-radius: 50%; background: var(--ok); }
 .ntp-ent { flex: none; font: inherit; font-size: 13px; color: var(--text-3); background: none; border: 0; padding: 0; }

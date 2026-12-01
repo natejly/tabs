@@ -1532,7 +1532,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const msg = userMsg((wake ? beginTurn(ctx, s, said) : said) + tail + bash, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
-  note(ctx, s, `${SENDER[by.from]}${priority === 'next' ? ' (queued)' : ''}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+  note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()

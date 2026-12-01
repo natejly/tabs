@@ -200,3 +200,12 @@ t('a goal queued behind a turn is delivered with a queue event of its own, so th
   await waitFor(() => x.queueEvents(id).length > 0)
   assert.deepEqual(x.queueEvents(id), [{ state: 'sent', count: 1 }])
 })
+
+t('a message sent to a live session between turns goes in at once: its note is not "(queued)", so the tab never mutes it', [[init(), say('first answer'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).state === 'idle')
+  await steer(x.ctx, id, 'now do the second thing', 'next', undefined, undefined, { from: 'owner' }) // the tab's Enter (steer=false) sends 'next'
+  assert.equal(queuedCount(x.ctx, id), 0, 'nothing is held')
+  assert.equal(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && /\(queued\)/.test(e.text)), false, 'a delivered message is never logged as held')
+  assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === 'Owner: now do the second thing'))
+})

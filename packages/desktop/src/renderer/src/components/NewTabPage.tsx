@@ -4,7 +4,7 @@ import { api } from '../api'
 import { useApp } from '../context'
 import { newestAsk, suffixOf } from '../lib/addrSuggest'
 import { panelItemOf } from '../lib/library'
-import { groupJump, modeOf, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
+import { groupJump, modeOf, slashMatch, pagesOf, tabModel, type BoxAct, type BoxComputer, type BoxStars, type BoxKind, type BoxMode, type BoxRow, type BoxSession, type LibFile, type SessionStatus } from '../lib/openBox'
 import { boxExists } from '../lib/stagePanes'
 import { useCommands } from '../lib/useCommands'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
@@ -74,7 +74,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
   const suggestFor = (v: string, deleting: boolean) => {
     const o = window.desktop.chromeOwner
     const current = ask() // also cancels any lookup still out for an earlier keystroke
-    if (!v.trim() || v.startsWith('>') || !o) { setSites({ q: v, rows: [] }); return }
+    if (!v.trim() || v.startsWith('>') || slashMatch(v) || !o) { setSites({ q: v, rows: [] }); return }
     void o.suggest(v).then((r) => {
       if (!current()) return // a newer keystroke is already being answered
       setSites({ q: v, rows: r.rows })
@@ -147,6 +147,7 @@ export function NewTabPage({ botId: tabBot, onPick, onClose, focusToken }: NewTa
                 <div key={r.id} className={`ntp-row${at(r) === idx ? ' sel' : ''}`} data-testid={r.id === 'startcode' ? 'ntp-start-coding' : undefined} {...common(r)}>
                   <span className="ntp-ico" data-kind={r.kind}>{icon(r, 16)}</span>
                   <span className="ntp-text inline"><span className="truncate">{r.label}</span>{text.trim() && r.sub && <span className="ntp-sub truncate">{r.sub}</span>}</span>
+                  {r.alias && <span className="ntp-alias">{r.alias}</span>}
                   {at(r) === idx && r.id === 'newcode' && <span className="ntp-sub ntp-sel-hint">{r.sub}</span>}
                   {r.live ? <span className="ntp-age live"><i className="ntp-live" aria-hidden="true" />Live</span> : r.age ? <span className="ntp-age">{r.age}</span> : null}
                   {at(r) === idx && <kbd className="ntp-ent" aria-hidden="true">↵</kbd>}
