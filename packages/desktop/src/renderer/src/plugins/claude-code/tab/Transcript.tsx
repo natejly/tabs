@@ -8,6 +8,7 @@ import { buildTimeline, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
+import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
@@ -100,6 +101,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const turnRows = rows.filter((r) => r.kind === 'turn').length
   const [points, setPoints] = useState<Point[]>([])
   const [none, setNone] = useState<string | undefined>()
+  const [lb, setLb] = useState<{ items: LbItem[]; index: number; opener: HTMLElement } | null>(null)
   const [rewindTurn, setRewindTurn] = useState<number | null>(null)
   useEffect(() => { // the point is recorded just after the turn settles: ask again shortly
     if (!sessionId || !settledNow) { setPoints([]); setNone(undefined); return }
@@ -113,13 +115,14 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   return (
     <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop }}>
       <RowSession.Provider value={sessionId}>
-      <div className="ct-lane" ref={lane} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
+      <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
         {runsOf(list, ranges).map((run, i) => run.rewound
           ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
           : <Rows key={`ok${i}`} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
         {partial ? <PartialRow text={partial} /> : null}
+        {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
         <div ref={end} />
       </div>
