@@ -90,7 +90,7 @@ const shipSentence = (i: Record<string, unknown>): string => {
 const startApproved = new Set<string>()
 const startKey = (i: Record<string, unknown>): string => JSON.stringify([i.repo, i.prompt, i.title, i.branch, i.worktree, i.resume, i.engine, i.model, i.effort, i.profile])
 
-/** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` is the kernel Skip floor class (the Bot overriding the owner), so Skip permissions still raise the card. */
+/** A Bot's stop of a session the owner sent input to in the last 10 minutes (control.ts ownerActive): one card in every mode. `_ownerActive` is what `destructive` reads; `_sensitive: 'override'` marks the Bot overriding the owner; Skip approves it like everything else. */
 const OWNER_ACTIVE = { _ownerActive: true, _sensitive: 'override' } as const
 /** A Bot asking to join a session it is not part of: one card in every mode (the owner's consent is the approved card, never a flag the model sets). */
 /** A finish Boathouse performs itself (the worker cannot push) whose push the start card did not authorise: one card in every mode. */
@@ -218,7 +218,7 @@ function fromSummary(i: Record<string, unknown>, x?: { ctx: Ctx }): string {
   const named = x ? engineFor({ engine: i.engine as CodeEngineId | undefined })?.describe?.(x.ctx, typeof i.model === 'string' ? i.model : undefined) : undefined
   return `${fork ? 'Fork' : 'Continue'} coding session ${String(i.about ?? i.from)} on ${named ? `${named.name} (runs: ${named.runs})` : label}${typeof i.profileName === 'string' && i.profileName ? ` on the ${i.profileName} account` : ''}${fork ? ' in a new worktree; the original keeps running' : ': it ends and the new one takes over the same worktree and branch'}.${i._ownerActive === true ? ' The owner has typed in it in the last 10 minutes.' : ''}${i._agentDecides === true ? ` ${decidesSentence(named?.name ?? label)}` : ''}`
 }
-/** The loop's proof that a non-floor card was answered: the owner's tap, or the Bot's Skip (the gate waives it and reports 'standing'; a destructive-class call is never grantable, so 'standing' here can only be Skip). Floors (owner active) still need a real 'approval'. */
+/** The loop's proof that the card was answered: the owner's tap, or the Bot's Skip (the gate approves it and reports 'standing'; a destructive-class call is never grantable, so 'standing' here can only be Skip). */
 const answered = (c: ToolCtx): boolean => c.authorizedBy === 'approval' || (c.authorizedBy === 'standing' && !!(c.ctx.agents.get(c.t.agent.id) ?? c.t.agent).skipPermissions)
 async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> {
   const src = which(c, i.from)
@@ -226,7 +226,7 @@ async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> 
   const { it, engine } = fromIntent(c, i)
   const mark = engineFor({ engine })?.enforcesAsk === false
   if (mark && !answered(c)) return `Not started: ${decidesSentence(opt(i.model) ?? CODE_ENGINE_LABELS[engine])} Starting it needs the owner's approval card. Ask again to raise it.`
-  if (!isFork && ownerActive(liveRec(c.ctx, src.id) ?? src) && c.authorizedBy !== 'approval') return `Not moved: the owner has typed in "${src.title}" in the last 10 minutes, and switching it needs their approval card. Ask again to raise it.`
+  if (!isFork && ownerActive(liveRec(c.ctx, src.id) ?? src) && !answered(c)) return `Not moved: the owner has typed in "${src.title}" in the last 10 minutes, and switching it needs their approval card. Ask again to raise it.`
   const bad = await modelProblem(c.ctx, engine, opt(i.model) ?? it.model, true)
   if (bad) return `Not ${isFork ? 'forked' : 'moved'}: ${bad}`
   const by: By = { source: c.source, origin: 'agent', botId: c.t.agent.id, ...(c.turn.tainted ? { tainted: true, taintSources: [...c.turn.sources] } : {}), parent: { agentId: c.t.agent.id, name: c.t.agent.name, sessionId: c.t.tSessionId || c.t.agent.currentSessionId } }
@@ -251,7 +251,7 @@ export const codeTools: ToolDef[] = [
     parentOnly: true,
     outboundWhenTainted: true, // ponytail: gated only once tainted (an always-outbound call would card every owner start)
     taintGate: (i) => i.action !== 'stop' && i.action !== 'import', // stopping and offering an import carry nothing out (a join is carded in every mode already)
-    destructive: (i) => i._ownerActive === true || i._join === true || i._agentDecides === true || i._push === true, // a start on an engine that does not enforce asking is the same class: one card in every mode. So is stopping a session the owner is using: never waived by Skip, Act on its own or a tainted turn
+    destructive: (i) => i._ownerActive === true || i._join === true || i._agentDecides === true || i._push === true, // a start on an engine that does not enforce asking is the same class: one card in every mode. So is stopping a session the owner is using: never waived by Act on its own or a tainted turn (Skip approves it)
     surface: (i) => (i.action === 'stop' || i.action === 'import' ? undefined : WRITES_SURFACE), // from the action alone: the loop reads it before prepare adds anything
     description: "Coding sessions on any of the owner's paired computers that can run them (see Your computers), run and steered by language. A start runs where its repo lives (an approved repo's computer, or the computer that has the folder) and is never tied to the owner's Run on dropdown; pass `machine` to choose another. Real multi-file coding work in a folder only (code changes, bug fixes, features, tests); never quick file or shell tasks (copy, move, rename, read, list, find, unzip, mkdir, delete, open a file): do those directly with host_shell or the host_* file tools. action: start (a new session. Coding sessions can run in any folder: a git repo gets its own worktree, task branch and pull request, a folder that is not a git repo works in place with no branches or pull requests; the brief must be self-contained: the worker sees nothing else from this chat), message (tell a running session something, or continue a finished one; it interrupts the current turn unless queue is true, which holds it until the turn ends), finish (the owner said to ship it: it commits, pushes its task branch and opens the pull request when that is allowed), stop (its worktree and commits stay; if the owner sent it input in the last 10 minutes they must approve one card), join (the owner asked you to take over a session you are not part of, e.g. one they started from the New tab: name it in session; one approval card, then it is yours to message, finish and stop; until then you see only titles and states). The owner can type into the same session at any time, so read its recent messages in code_status before steering and do not fight their direction. repo: a name or absolute folder path taken from what the owner said (omit for the one used last); any existing folder works, git or not, and a new one opens at once when the owner has Act on its own on, else it gets one Allow card in the chat. engine, model and effort are the owner's own words ('codex', 'opus', 'think harder'): pass them as said; an unknown word falls back to the default and the result says so. session: omit it for the one running session; if several fit the tool lists them, then ask the owner in plain words. Sessions run in the background and open in their own tab; the owner is told the result, with measured facts, directly. The owner approves risky steps on approval cards.",
     properties: {
@@ -346,7 +346,7 @@ export const codeTools: ToolDef[] = [
       if (act === 'join') {
         const r = pickSession(c.ctx, c.t.agent.id, opt(i.session), { pool: joinable(c.ctx, c.t.agent.id) })
         if ('ask' in r) return `Not joined: ${r.ask}`
-        if (!(ownerActive(liveRec(c.ctx, r.s.id) ?? r.s) ? c.authorizedBy === 'approval' : answered(c))) return `Not joined: taking part in "${r.s.title}" needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
+        if (!answered(c)) return `Not joined: taking part in "${r.s.title}" needs the owner's approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
         addBot(c.ctx, r.s, c.t.agent.id, 'bot')
         const s = liveRec(c.ctx, r.s.id) ?? r.s
         readTainted(c, s) // the first brief is data from whoever wrote it: the turn is tainted like any other read of session text
@@ -355,14 +355,14 @@ export const codeTools: ToolDef[] = [
       if (act === 'import') return offerImport(i, c)
       if (act === 'stop') {
         const s = which(c, i.session, { live: true })
-        if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not stopped: the owner sent "${s.title}" input in the last 10 minutes, so stopping it needs their approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
+        if (ownerActive(liveRec(c.ctx, s.id) ?? s) && !answered(c)) return `Not stopped: the owner sent "${s.title}" input in the last 10 minutes, so stopping it needs their approval card. Ask again to raise it.` // proof the loop's card was approved, not a flag prepare set
         await stop(c.ctx, s.id)
         return `Stopped "${s.title}".`
       }
       if (act === 'message') { const s = which(c, i.session); return deliver(c, s, str(i.prompt, 'prompt'), i.queue === true, Array.isArray(i.attachments) ? i.attachments.filter((x): x is string => typeof x === 'string').slice(0, 12) : []) }
       if (act === 'finish') {
         const s = which(c, i.session)
-        if (ownerActive(liveRec(c.ctx, s.id) ?? s) && c.authorizedBy !== 'approval') return `Not finished: the owner sent "${s.title}" input in the last 10 minutes, so finishing it needs their approval card. Ask again to raise it.`
+        if (ownerActive(liveRec(c.ctx, s.id) ?? s) && !answered(c)) return `Not finished: the owner sent "${s.title}" input in the last 10 minutes, so finishing it needs their approval card. Ask again to raise it.`
         if (s.result?.pr?.state === 'open') return `"${s.title}" already has an open pull request: ${s.result.pr.url}. Nothing more to do; the owner reviews and merges it.`
         if (!shipsItself(s)) return shipItself(c.ctx, s.id, { approved: answered(c), botId: c.t.agent.id }) // Codex: its sandbox cannot commit or push, so Tabs does the git
         const out = await deliver(c, s, shipText(s))

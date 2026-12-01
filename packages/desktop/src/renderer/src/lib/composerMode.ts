@@ -15,7 +15,7 @@ export const LEVEL_ITEMS: { id: PermissionStep; label: string; desc: string }[] 
 ]
 export const PLAN_DESC = 'Writes a plan for you to approve before acting'
 export const SKIP_DESC = 'Never asks. Dangerous'
-export const SKIP_CONFIRM_COPY = 'Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. Only sending as you, payments, force pushes and saved secrets still ask. Routines and background runs still ask. It stays on until you turn it off.'
+export const SKIP_CONFIRM_COPY = 'Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. Only sending as you, payments and saved secrets still ask. Routines and background runs still ask. It stays on until you turn it off.'
 
 /** The mode a Bot's chat is in: Skip when its flag is on, else its level (own override, else the global one). */
 export const modeOf = (a: { autonomy?: Autonomy; skipPermissions?: boolean; autoMode?: boolean } | undefined, global: Autonomy): ComposerMode =>
@@ -34,8 +34,8 @@ export const modePatch = (mode: ComposerMode): ReturnType<typeof chatStepPatch> 
 export const isModeCycleKey = (e: { key: string; shiftKey: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, mac: boolean): boolean =>
   e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm' && (mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)
 
-/** Skip permissions in a coding session: this session only, owner only, asked every time, never remembered. The floors still ask. */
-export const CODE_SKIP_CONFIRM_COPY = 'Skip permissions turns off the approval cards in this coding session. The agent will write files and run commands without asking, and it can delete or overwrite things in the project. Only sending as you, payments, force pushes and saved secrets still ask. It applies to this session only.'
+/** Skip permissions in a coding session: this session only, owner only, asked every time, never remembered. Sends as you, payments and saved secrets still ask. */
+export const CODE_SKIP_CONFIRM_COPY = 'Skip permissions turns off the approval cards in this coding session. The agent will write files and run commands without asking, and it can delete or overwrite things in the project. It approves force pushes and hard resets too. Only sending as you, payments and saved secrets still ask. It applies to this session only.'
 
 /** The menu both coding mode chips show: the three levels, then Skip permissions (`withSkip` false where it cannot apply). */
 export function codeModeEntries(mode: ComposerMode, pick: (m: ComposerMode) => void, withSkip = true): MenuEntry[] {
