@@ -44,13 +44,14 @@ test('the send button becomes Stop while a reply runs, and typing turns it back 
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 15_000 })
 })
 
-test('a message sent while the Bot works says Steered, and a further Enter is not swallowed', async ({ page, size, theme }) => {
+test('a message sent while the Bot works shows with no Steered label, and a further Enter is not swallowed', async ({ page, size, theme }) => {
   await ask(page, 'Bot 11', 'ff hold calendar')
   await expect(page.locator('.typing-row')).toContainText(/Reading your calendar/, { timeout: 20_000 })
   await box(page).fill('steer: actually do something else')
   await box(page).press('Enter')
   const bubble = page.locator('.row-user', { hasText: 'steer: actually do something else' })
-  await expect(bubble.locator('.steer-chip, .bubble.queued').first()).toBeVisible({ timeout: 10_000 }) // Steered chip, or the muted queued bubble
+  await expect(bubble).toBeVisible({ timeout: 10_000 })
+  await expect(bubble.getByText('Steered')).toHaveCount(0) // a steer carries no label any more
   // Before: the second Enter returned early while the first send waited on the server's triage, and the text stayed in the box.
   await box(page).fill('second message')
   await box(page).press('Enter')

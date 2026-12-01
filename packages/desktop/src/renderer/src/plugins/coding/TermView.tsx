@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { TERM_PAGE, singleFlight, takeChunk } from './termbuf'
+import { isTermReport } from './termReport'
 
 export interface TermPage { text: string; next: number; reset: boolean; source?: 'pty' | 'log' }
 
@@ -38,6 +39,8 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
     let queue = ''
     let reset = false
     let writing = false
+    let catchup = true // polling: the first pages (and any after a reset) are history; later ones are live
+    let replaying = 0 // writes of history in flight: xterm's answers to the old queries in it are dropped, not sent to the live shell
     const pump = () => {
       if (dead || !term || writing) return
       const next = takeChunk(queue, reset)
@@ -49,8 +52,11 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
       const follow = view.viewportY >= view.baseY
       const y = view.viewportY
       writing = true
+      const hist = catchup
+      if (hist) replaying++
       term.write(next.chunk, () => {
         writing = false
+        if (hist) { replaying--; if (!queue) catchup = false }
         if (dead || !term) return
         if (!follow) term.scrollToLine(y)
         if (queue) raf = requestAnimationFrame(pump)
@@ -69,7 +75,7 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
           page = await loadRef.current(after)
           if (dead) return
           if (term) term.options.convertEol = page.source !== 'pty'
-          if (page.reset) { reset = true; queue = ''; after = 0 }
+          if (page.reset) { reset = true; queue = ''; after = 0; catchup = true }
           queue += page.text
           after = page.next
         } while (page.text.length >= TERM_PAGE && ++guard < 8)
@@ -124,7 +130,7 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
       term = t as unknown as Xterm
       termRef.current = term
       t.onData((d) => {
-        if (!dataRef.current) return
+        if (!dataRef.current || (replaying && isTermReport(d))) return
         if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'in', d }))
         else dataRef.current(d)
       })
@@ -145,12 +151,13 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
       if (!sock) return poll()
       ws = sock
       ws.onmessage = (ev) => {
-        let m: { t?: string; d?: string; pty?: boolean }
+        let m: { t?: string; d?: string; pty?: boolean; replay?: boolean }
         try { m = JSON.parse(String(ev.data)) } catch { return }
         if (m.t === 'hello') term!.options.convertEol = !m.pty
+        else if (m.t === 'out' && m.d && m.replay) { replaying++; term!.write(m.d, () => { replaying-- }) }
         else if (m.t === 'out' && m.d) term!.write(m.d)
       }
-      ws.onclose = () => { if (!dead && !timer) { term!.reset(); poll() } } // falls back to the scrollback, replayed from 0
+      ws.onclose = () => { if (!dead && !timer) { term!.reset(); catchup = true; poll() } } // falls back to the scrollback, replayed from 0
       size = ''
       fit()
     })()

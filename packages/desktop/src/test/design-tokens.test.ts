@@ -50,9 +50,14 @@ test('radius tokens are 8px and 16px (#737)', () => {
   assert.match(css, /--radius-lg:\s*16px/)
 })
 
-test('markdown paper: pdf page, .md and .viewer-doc share one white rule; the light token block covers it', () => {
-  assert.match(css, /\.pdf-page,\s*\.md,\s*\.viewer-doc\s*\{\s*background:\s*#fff\s*\}/)
-  assert.match(css, /:is\(\.md:not\(\.transcript [^)]*\), \.viewer-doc\),\s*\[data-theme='light'\]\s*\{\s*--bg:/ /* a Bot reply in the transcript (prose or bubble) is excluded: it keeps the theme's tokens */)
+test('markdown follows the theme; a pdf page stays white; exports are light', () => {
+  assert.match(css, /\.pdf-page\s*\{\s*background:\s*#fff\s*\}/)
+  assert.match(css, /\.md,\s*\.viewer-doc\s*\{\s*background:\s*var\(--bg\)\s*\}/)
+  assert.doesNotMatch(css, /:is\(\.md:not\(/) // markdown no longer borrows the light tokens in a dark app
+  const doc = readFileSync(new URL('../renderer/src/lib/exportDoc.ts', import.meta.url), 'utf8'), md = readFileSync(new URL('../renderer/src/lib/exportMd.tsx', import.meta.url), 'utf8')
+  assert.match(doc, /<html data-theme="light">/)
+  assert.match(doc, /main \.md,main \.viewer-doc\{background:#fff!important/)
+  assert.match(md, /host\.dataset\.theme = 'light'/) // diagrams are drawn from the light tokens
 })
 
 test('a long doc in the clipping .file-body can still shrink and scroll', () => {
