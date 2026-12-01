@@ -23,3 +23,8 @@ export function makerOf(model: string | undefined): Maker | undefined {
   const s = (model ?? '').toLowerCase().replace(/^[a-z-]+:/, '')
   return RULES.find(([re]) => re.test(s))?.[1]
 }
+
+/** The maker behind a coding session's chip: its model's, else its engine's (a session on the engine's default model has no model id). */
+export function sessionMaker(model: string | undefined, engine: string | undefined): Maker | undefined {
+  return makerOf(model) ?? (engine === 'codex' ? 'openai' : engine === 'claude-code' ? 'claude' : undefined)
+}
