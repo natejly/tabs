@@ -32,10 +32,11 @@ test.describe('Bot chat', () => {
     // The mute is the server's flag on each entry, not client memory: a reload while they wait keeps exactly those two muted.
     await page.reload() // the app comes back on the same chat
     await expect(user('qo queued two')).toBeVisible()
+    await page.waitForTimeout(500)
+    await page.screenshot({ path: `${SHOTS}/chat-reloaded-${AFTER}-${theme}.png` })
     await expect(page.locator('.bubble.user.queued')).toHaveCount(2)
     await expect(user('qo queued one')).toHaveClass(/queued/)
     await expect(user('qo queued two')).toHaveClass(/queued/)
-    await page.screenshot({ path: `${SHOTS}/chat-reloaded-${AFTER}-${theme}.png` })
     await expect(page.getByText('qo slow reply finished')).toBeVisible({ timeout: 30_000 })
     await expect(page.locator('.bubble.user.queued')).toHaveCount(0, { timeout: 30_000 })
     await expect(user('qo queued one')).not.toHaveClass(/queued/)
