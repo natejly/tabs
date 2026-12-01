@@ -17,7 +17,7 @@ test('a steered or queued chip shows until the Bot answers', () => {
 test('the chip follows what the server did: Not sent beats the reply mode; none before a reply', () => {
   assert.equal(sendChipText({ answered: false }), undefined) // no server answer yet: no guess
   assert.equal(sendChipText({ mode: 'queued', answered: false }), undefined) // queued has no words, only the muted bubble
-  assert.equal(sendChipText({ mode: 'steered', answered: false }), 'Steered')
+  assert.equal(sendChipText({ mode: 'steered', answered: false }), undefined) // a steer carries no label
   assert.equal(sendChipText({ mode: 'steered', answered: true }), undefined)
   assert.equal(sendChipText({ unsent: true, mode: 'queued', answered: true }), 'Not sent')
 })

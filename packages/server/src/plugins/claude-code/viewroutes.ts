@@ -160,7 +160,7 @@ export function shellUpgrades(ctx: Ctx) {
         const flush = () => { timer = undefined; if (pending) send({ t: 'out', d: pending }); pending = '' }
         const snap = shellSnapshot(sh)
         send({ t: 'hello', pty: true, ...(sh.machine ? { machine: sh.machine.label, cwd: sh.cwd } : {}) })
-        if (snap.text) send({ t: 'out', d: snap.text })
+        if (snap.text) send({ t: 'out', d: snap.text, replay: true }) // history: the client must not answer the old queries in it (cursor reports would land in the live shell)
         const sub = (chunk: string) => { if (chunk) { pending += chunk; timer ??= setTimeout(flush, 16) } }
         sh.subs.add(sub)
         let alive = shellLive(sh)

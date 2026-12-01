@@ -77,9 +77,8 @@
 /* Composer: card, text area, footer row of ghost chips and the send cluster */
 .ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); } /* box, border, padding and bar come from ComposerShell */
 .ct-perm { max-width: 100%; }
-.ct-queue { display: flex; align-items: center; min-width: 0; font-size: var(--t-12); color: var(--text-3); padding: var(--s-1) var(--s-3) 0; white-space: nowrap; }
-.ct-queue > .truncate { min-width: 0; }
-.ct-queue .ui-btn.ct-queue-now, .ui-btn.ct-resend { flex: none; height: auto; min-height: 0; margin-left: var(--s-2); padding: 0 var(--s-1); font: inherit; text-decoration: underline; } /* the shared Button, shrunk to an inline action inside the chip */
+.ct-queue-row { padding-top: var(--s-1); } /* Send now sits under the queued bubbles, right-aligned with them */
+.ui-btn.ct-resend { flex: none; height: auto; min-height: 0; margin-left: var(--s-2); padding: 0 var(--s-1); font: inherit; text-decoration: underline; } /* the shared Button, shrunk to an inline action inside the chip */
 /* Quiet facts (scratch folder) at the left of the bar: text, no fill */
 .ct-chip { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 28px; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); white-space: nowrap; }
 .ct-chip > svg { flex: none; }
@@ -158,7 +157,12 @@
 .ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model.ui-btn:disabled { background: none; }
 
-.ct-switch.ui-btn { width: 22px; height: 22px; padding: 0; flex: none; }
+/* Session switcher: a tab flush with the view's left edge beside the title; hover brings the list out to the right. The header makes room for it. */
+.ct-switch.ui-btn { position: absolute; z-index: 6; top: var(--s-2); left: 0; width: var(--s-3); height: var(--s-8); min-width: 0; padding: 0; border: 1px solid var(--border); border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface); color: var(--text-3); transition: width .15s, color .15s; }
+.ct-switch.ui-btn svg { width: 10px; height: 10px; }
+.ct-switch.ui-btn:hover, .ct-switch.ui-btn[data-open] { width: var(--s-4); color: var(--text); background: var(--surface-2); }
+.ct-frame > .ct > .ct-head { padding-left: var(--s-6); }
+@media (prefers-reduced-motion: reduce) { .ct-switch.ui-btn { transition: none; } }
 
 .ct-model-eff { color: var(--text-3); }
 

@@ -9,7 +9,8 @@ import { recoveredFailures } from '../../lib/groupEntries'
 import { describeTool, ToolCard } from './ToolCard'
 
 // Same call = same tool name and same preview (command, file, helper); no preview falls back to the raw input.
-const callKey = (b: Parameters<typeof describeTool>[0]) => `${b.name}\0${describeTool(b).preview || JSON.stringify(b.input)}`
+// What the row shows: a retry that reads the same (same target, or the same label when there is no target) recovers the failure, even if its raw input changed.
+const callKey = (b: Parameters<typeof describeTool>[0]) => { const d = describeTool(b); return `${b.name}\0${d.preview || d.label}` }
 
 /** Leading slot: a neutral dot swaps to the chevron on hover, focus and open (CSS). A state dot (running, waiting, failed) never hides, so those rows keep a trailing chevron. */
 function Lead({ open, state }: { open: boolean; state?: string }) {

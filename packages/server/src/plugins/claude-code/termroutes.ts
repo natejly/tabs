@@ -86,7 +86,7 @@ export function termUpgrades(ctx: Ctx) {
         const flush = () => { timer = undefined; if (pending) send({ t: 'out', d: pending }); pending = '' }
         const snap = termSnapshot(ctx, e.id)
         send({ t: 'hello', pty: snap.pty }) // raw pty bytes need no \n -> \r\n fix-up; event text does
-        if (snap.text) send({ t: 'out', d: snap.text })
+        if (snap.text) send({ t: 'out', d: snap.text, replay: true }) // history: the client must not answer the old queries in it (cursor reports would land in the live shell)
         const off = termSubscribe(ctx, e.id, (chunk) => { pending += chunk; timer ??= setTimeout(flush, 16) })
         let alive = e.live()
         const poll = setInterval(() => { if (alive && !e.live()) { alive = false; flush(); send({ t: 'exit' }) } }, 500)
