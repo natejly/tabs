@@ -1,6 +1,8 @@
 import type { CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
+export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
+
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
 const B = '/api/claude-code'
 
@@ -108,6 +110,8 @@ export const codeApi = {
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
+  /** CLI sessions outside Boathouse that are not imported: running `claude` in any folder, and recent ones in approved repos. */
+  terminalSessions: () => req<TerminalRow[]>('GET', `${B}/import/terminals`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
 export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }

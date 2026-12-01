@@ -6,6 +6,8 @@ import { HttpError, uid } from '../../util.js'
 import { engineFor } from './engines.js'
 import { worktrees } from './git.js'
 import { findTranscript, listNative, readNative, validId } from './nativesessions.js'
+import { externalClaudes } from './procs.js'
+import { shellPids } from './shell.js'
 import { env as watchEnv } from './watch.js'
 import { matchRepo } from './repos.js'
 import { config, env as clock, addEvent, sessions, type Rec } from './store.js'
@@ -44,14 +46,42 @@ export async function listFor(ctx: Ctx, repoQuery: string): Promise<NativeListin
 }
 
 const TERMINAL_MS = 10 * 60_000
-/** Terminal CLI sessions written to in the last minutes and not yet imported, as a code_status paragraph. No titles: they are transcript text (untrusted). Empty when none. */
-export async function terminalNote(ctx: Ctx): Promise<string> {
-  const have = adoptedMap(ctx), now = clock.now(), rows: string[] = []
+export interface TerminalRow { engine: NativeEngine; id: string; cwd: string; branch?: string; updatedAt: number; /** A `claude` process is running it now. */ running: boolean; /** The approved repo it is in; none = an unapproved folder (handing it over asks the owner to approve it). */ repo?: { id: string; label: string }; title: string }
+
+/** CLI sessions outside Boathouse that are not imported: running `claude` processes (any folder, however idle) and approved-repo transcripts written to in the last minutes. */
+export async function terminalSessions(ctx: Ctx, skipRoots: number[] = shellPids(ctx)): Promise<TerminalRow[]> {
+  const have = adoptedMap(ctx), now = clock.now(), rows = new Map<string, TerminalRow>()
+  const add = async (s: NativeSession, running: boolean): Promise<void> => {
+    const k = `${s.engine}:${s.id.toLowerCase()}`
+    if (have.has(k)) return
+    const prev = rows.get(k)
+    if (prev) { prev.running ||= running; return }
+    const r = await repoOfCwd(ctx, s.cwd)
+    rows.set(k, { engine: s.engine, id: s.id, cwd: s.cwd, ...(s.branch ? { branch: s.branch } : {}), updatedAt: s.updatedAt, running, ...(r?.repo ? { repo: { id: r.repo.id, label: r.repo.label } } : {}), title: s.title })
+  }
   for (const repo of config(ctx).repos) {
     const wts = await worktrees(repo.path).then((w) => w.map((x) => x.path)).catch(() => [])
-    for (const s of await listNative(repo.path, wts).catch(() => [])) if (now - s.updatedAt < TERMINAL_MS && !have.has(`${s.engine}:${s.id.toLowerCase()}`)) rows.push(`${s.engine}:${s.id} (${repo.label}${s.branch ? `, ${s.branch}` : ''}, ${Math.max(1, Math.round((now - s.updatedAt) / 60_000))} min ago)`)
+    for (const s of await listNative(repo.path, wts).catch(() => [])) if (now - s.updatedAt < TERMINAL_MS) await add(s, false)
   }
-  return rows.length ? `\n${rows.length} terminal session${rows.length > 1 ? 's' : ''} running or recent on this computer, not imported, so you cannot read or type into ${rows.length > 1 ? 'them' : 'it'}: ${rows.slice(0, 5).join('; ')}. Only the owner can hand one to you (Coding, Import, Hand to Bot).` : ''
+  const used = new Set<string>()
+  const procs = externalClaudes([...skipRoots, ...sessions(ctx).list().flatMap((s) => (s.pid ? [s.pid] : []))])
+  for (const p of procs) {
+    const here = (await listNative(p.cwd, []).catch(() => [])).filter((s) => s.engine === 'claude-code')
+    // The command line names its session only after --resume; otherwise the folder's newest transcript not claimed by another process here.
+    const hit = (p.sessionId && here.find((s) => s.id.toLowerCase() === p.sessionId!.toLowerCase())) || here.find((s) => !used.has(s.id))
+    if (hit) { used.add(hit.id); await add(hit, true) }
+  }
+  return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** Ids of CLI sessions a process is running right now (a warning when one is adopted). */
+const runningIds = async (ctx: Ctx): Promise<Set<string>> => new Set((await terminalSessions(ctx)).filter((r) => r.running).map((r) => r.id.toLowerCase()))
+
+/** One code_status paragraph. No titles: they are transcript text (untrusted). Empty when none. */
+export async function terminalNote(ctx: Ctx): Promise<string> {
+  const rows = await terminalSessions(ctx), now = clock.now()
+  const line = (r: TerminalRow): string => `${r.engine}:${r.id} (${r.repo?.label ?? r.cwd}${r.branch ? `, ${r.branch}` : ''}, ${r.running ? 'running now' : `${Math.max(1, Math.round((now - r.updatedAt) / 60_000))} min ago`})`
+  return rows.length ? `\n${rows.length} terminal session${rows.length > 1 ? 's' : ''} on this computer, not imported, so you cannot read or type into ${rows.length > 1 ? 'them' : 'it'}: ${rows.slice(0, 5).map(line).join('; ')}. Only the owner can hand one to you (Coding, Import, Hand to Bot); you then continue a copy and the terminal never sees your messages.` : ''
 }
 
 /** The approved repo a session folder belongs to: the repo, a subfolder, or one of its worktrees. */
@@ -117,7 +147,8 @@ async function adoptNow(ctx: Ctx, o: { engine: NativeEngine; id: string; repo: s
   if (!hit && !within) throw new HttpError(400, 'That session ran outside this repo.')
   const where = fs.existsSync(cwd) ? (hit?.path ?? cwd) : repo.path // a folder that has since gone: continue in the repo
   const live = o.engine === 'claude-code' && process.env.BOATHOUSE_FAKE_PROVIDER !== '1' ? await Promise.race([watchEnv.agents(ctx).catch(() => undefined), new Promise<undefined>((r) => setTimeout(r, 3000))]).then((m) => !!m?.has(id)).catch(() => false) : false
-  const warning = live || clock.now() - t.session.updatedAt < RECENT_MS ? 'This session was active in the last two minutes, so it may still be running in a terminal. It continues as a copy (a fork), so the original is not touched, but the two will not see each other\'s new messages.' : undefined
+  const running = live || (await runningIds(ctx).catch(() => new Set<string>())).has(id.toLowerCase())
+  const warning = running || clock.now() - t.session.updatedAt < RECENT_MS ? 'This session is running, or was active a moment ago, in a terminal. The Bot continues a copy (a fork): the original is not touched, your terminal will not see the Bot\'s messages and the Bot will not see what you type there.' : undefined
   const now = clock.now()
   const first = t.messages.find((m) => m.role === 'user')?.text ?? ''
   const ship = await resolveShip({ freshBranch: false, hasOrigin: false })

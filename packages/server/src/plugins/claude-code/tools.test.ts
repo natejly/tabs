@@ -17,6 +17,8 @@ import { create, liveRec, stop } from './runner.js'
 import { registerEngine } from './engines.js'
 import { HttpError } from '../../util.js'
 import { codeTools } from './tools.js'
+import { procEnv } from './procs.js'
+procEnv.table = () => [] // never read this computer's real processes
 import { addEvent, config, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
 
 const devPlugin: PluginManifest = {
@@ -70,7 +72,7 @@ const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
 t('tool metadata: the acting tools are gated through their surface, not a blanket write flag', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_status', false]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_terminal', false], ['code_status', false]])
   const sf = tools.find((d) => d.name === 'code_control')!.surface
   assert.ok(typeof sf === 'function' ? sf({}) : sf, 'code_control acts on a session: it is gated like code')
 })
