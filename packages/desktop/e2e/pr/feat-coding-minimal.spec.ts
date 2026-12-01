@@ -115,8 +115,8 @@ test('session tab: the title, one meta line, only Diff and Files; /stop stops th
   const bar = tab.locator('.ct-composer .ct-bar') // the model, branch and cost sit in the composer bar, not under the title
   await expect(tab.locator('.ct-meta')).toHaveCount(0)
   await expect(bar.getByTestId('ct-model')).toContainText('Opus') // the compact ModelChip label (#1174)
-  await expect(bar.getByTestId('ct-branch')).toContainText('cc/s1 ← main')
-  await expect(bar.getByTestId('ct-usage')).toContainText('$0.16')
+  await expect(bar.getByTestId('ct-branch')).toHaveCount(0) // branch and cost moved to Details
+  await expect(bar.getByTestId('ct-usage')).toHaveCount(0)
   const names = await tab.locator('.ct-head').getByRole('button').evaluateAll((els) => els.map((e) => (e.getAttribute('aria-label') ?? e.textContent ?? '').trim()).filter(Boolean))
   expect(names.filter((n) => !/^(Diff|Files|Terminal|Details|Rename session|Switch session|Model and effort.*)$/.test(n)), `header buttons: ${names.join(', ')}`).toEqual([])
   expect(names).toEqual(expect.arrayContaining(['Diff', 'Files', 'Terminal'])) // Terminal is the ⌘J dock toggle (#1232), not a view

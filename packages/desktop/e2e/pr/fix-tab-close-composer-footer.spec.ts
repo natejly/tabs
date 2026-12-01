@@ -92,6 +92,6 @@ test('long tab title keeps a visible, clickable x inside the tab; composer foote
     expect(a.x + a.w, `${a.n} stays in the bar`).toBeLessThanOrEqual(bb.x + bb.width + 1)
     for (const c of boxes.slice(i + 1)) expect(a.x + a.w, `${a.n} overlaps ${c.n}`).toBeLessThanOrEqual(c.x + 1)
   }
-  if (await usage.isVisible()) await expect(usage).toHaveAttribute('data-status', 'allowed_warning')
+  await expect(usage).toHaveCount(0) // usage moved to Details
   await page.screenshot({ path: `${SHOTS}/after-composer-${tag}.png` })
 })
