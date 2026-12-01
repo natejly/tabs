@@ -15,6 +15,10 @@ struct ChatView: View {
     @State private var revealed = false
     @State private var settle: Task<Void, Never>?
     @State private var settling = false
+    /// Owner messages created before this (less desktop's replay slack) are history, never a send.
+    @State private var openedAt = Date().timeIntervalSince1970 * 1000
+    /// While a send's scroll glides to the bottom, re-aims animate with it.
+    @State private var jumpEnds = Date.distantPast
     @Environment(\.dismiss) private var dismiss
     @State private var showCrewSettings = false
     @State private var approvalRoute: ApprovalSheetRoute?
@@ -64,6 +68,7 @@ struct ChatView: View {
         let busy = WorkingPresence.shows(working)
         let childLine: String? = (isCrew || busy) ? nil : Typing.childStatus(childTasks, agentId: id)
         let entering = arrivals.note(id, list, load: state.transcriptLoads[id])
+        let ownerSend = ScrollFollow.ownerSend(list, openedAtMs: openedAt)
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -109,6 +114,13 @@ struct ChatView: View {
                 // Any row edited (a streamed or grown reply) can push the bottom down.
                 .onChange(of: stamp) { _, _ in follow(proxy) }
                 .modifier(OnContentHeight { follow(proxy) })
+                // The keyboard opening or closing resizes the visible area; keep the newest in view while following.
+                // Height and bottom inset: keyboard avoidance can move either.
+                .onGeometryChange(for: CGSize.self, of: { CGSize(width: $0.size.height, height: $0.safeAreaInsets.bottom) }) { _ in follow(proxy) }
+                // Desktop: sending jumps back to the newest, even when scrolled up. The tick fires at once (before
+                // the upload or the server echo); the echo covers a send from another device.
+                .onChange(of: state.sends[id] ?? 0) { _, _ in jumpToNewest(proxy) }
+                .onChange(of: ownerSend) { _, new in if new != nil { jumpToNewest(proxy) } }
                 .onChange(of: queued.count) { _, _ in pinned = true; follow(proxy) }
                 .onChange(of: list.count) { _, _ in focusIfNeeded(proxy, list); follow(proxy) }
                 .onChange(of: state.transcriptLoads[id]) { _, _ in follow(proxy) }
@@ -125,7 +137,11 @@ struct ChatView: View {
                         .accessibilityLabel("Scroll to latest")
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply) }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    // The composer grows with its text, a reply quote or attachments, and shrinks when a send clears it.
+                    ComposerView(agentId: id, isCrew: isCrew, reply: $reply)
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { _ in follow(proxy) }
+                }
             }
         }
         .background(Theme.page)
@@ -250,14 +266,33 @@ struct ChatView: View {
     /// Jump to the bottom while pinned, then again after LazyVStack measures real row heights and images or
     /// markdown finish laying out: one `scrollTo` lands short on estimated heights. Reveal after the last jump.
     private func follow(_ proxy: ScrollViewProxy) {
-        guard pinned, state.focusEntry == nil, !(state.entries[id] ?? []).isEmpty else { return }
-        proxy.scrollTo("bottom", anchor: .bottom)
+        guard ScrollFollow.action(pinned: pinned, sent: false, focusing: state.focusEntry != nil) == .follow,
+              !(state.entries[id] ?? []).isEmpty || state.outbox.contains(where: { $0.agentId == id }) else { return }
+        toBottom(proxy)
+    }
+
+    /// The owner sent: re-pin and bring the newest into view from wherever they were, keyboard open or not.
+    /// Glides on --ease-out over --dur-spring (the message's own rise); jumps with Reduce Motion.
+    private func jumpToNewest(_ proxy: ScrollViewProxy) {
+        pinned = true; atBottom = true; revealed = true
+        stopSettle()
+        if !reduceMotion { jumpEnds = Date().addingTimeInterval(Motion.spring) }
+        toBottom(proxy)
+    }
+
+    /// Scroll to the bottom now, then again after LazyVStack measures real heights (see `follow`). During a send's glide
+    /// every re-aim rides the same animation, so a composer or keyboard resize retargets it instead of cutting it short.
+    private func toBottom(_ proxy: ScrollViewProxy) {
+        let gliding = { !reduceMotion && Date() < jumpEnds }
+        if gliding() { withAnimation(Motion.easeOut(Motion.spring)) { proxy.scrollTo("bottom", anchor: .bottom) } }
+        else { proxy.scrollTo("bottom", anchor: .bottom) }
         guard !settling else { return } // a settle run is already going; while streaming the single scrollTo above is enough
         settling = true
         settle = Task { @MainActor in
             for ms in [16, 60, 150, 300, 600, 1000] {
                 try? await Task.sleep(for: .milliseconds(ms))
                 guard !Task.isCancelled, pinned else { settling = false; return }
+                if gliding() { continue } // the glide is landing there already; a hard jump would cut it
                 var t = Transaction(); t.disablesAnimations = true
                 withTransaction(t) { proxy.scrollTo("bottom", anchor: .bottom) }
                 if ms >= 150 { revealed = true }
