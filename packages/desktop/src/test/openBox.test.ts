@@ -73,7 +73,7 @@ test('every row has a kind and a type hint', () => {
 
 test('Computer group: the screen first, then sessions with running first and newest next', () => {
   const m = boxModel('', src({ computer }))
-  assert.deepEqual(m.computer.map((r) => [r.kind, r.label]), [['computer', "Scout's screen"], ['code', 'Fix checkout'], ['terminal', 'zsh'], ['code', 'Migrate schema'], ['code', 'Fix flaky login test']])
+  assert.deepEqual(m.computer.map((r) => [r.kind, r.label]), [['computer', "Scout's computer"], ['code', 'Fix checkout'], ['terminal', 'zsh'], ['code', 'Migrate schema'], ['code', 'Fix flaky login test']])
   assert.deepEqual(m.computer.slice(1).map((r) => r.status), ['running', 'running', 'failed', 'done'])
   assert.equal(m.computer[2]!.sub, 'running')
   assert.equal(m.computer[1]!.sub, 'running · trip-planner')
@@ -135,7 +135,7 @@ test('New tab, empty: Favorites (only with items), Library, Computer; no Recent,
   assert.equal(t.sections[0]!.more!.label, 'Show library')
   assert.deepEqual(t.sections[0]!.more!.act, { do: 'library' })
   assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'computer' || r.label === 'Computer')) // no generic Computer row: the Bot's screen is the way in
-  assert.equal(t.sections[1]!.rows[0]!.label, "Scout's screen")
+  assert.equal(t.sections[1]!.rows[0]!.label, "Scout's computer")
   assert.equal(t.sections[1]!.rows[0]!.sub, 'Live')
   assert.ok(!t.sections[1]!.rows.some((r) => r.id === 'newcode')) // Start coding session is its own row, 'startcode'
   assert.equal(t.all.length, t.sections.reduce((n, x) => n + x.rows.length, 0))
@@ -176,8 +176,8 @@ test('New tab with a Bot: only that Bot\'s files, sessions, favorites and browse
   const t = tabModel('', s)
   assert.deepEqual(t.sections.map((x) => x.title), ['Favorites', 'Favorites', 'Library', 'Computer'])
   const l = labels(t)
-  assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's screen"))
-  assert.ok(!l.some((x) => /^b-|B job|B's screen|Bee|News|BM/.test(x)))
+  assert.ok(l.includes('a-1') && l.includes('A job') && l.includes("A's computer"))
+  assert.ok(!l.some((x) => /^b-|B job|B's computer|Bee|News|BM/.test(x)))
   const typed = tabModel('a', s)
   assert.ok(!typed.sections.some((x) => x.title === 'History'))
   assert.deepEqual(typed.sections.find((x) => x.title === 'Open pages')?.rows.map((r) => r.label), ['Ax']) // Bot-driven pages of this Bot only
@@ -205,7 +205,7 @@ test("a stopped computer still lists the Bot's screen, marked Stopped, and no ge
   const stopped: BoxComputer = { screens: [{ botId: 'a', name: 'Scout', state: 'stopped' }], sessions: [] }
   const t = tabModel('', src({ computer: stopped, botId: 'a' }))
   const rows = t.sections.find((x) => x.id === 'computer')!.rows
-  assert.deepEqual(rows.map((r) => [r.label, r.sub, r.live]), [["Scout's screen", 'Stopped', false]])
+  assert.deepEqual(rows.map((r) => [r.label, r.sub, r.live]), [["Scout's computer", 'Stopped', false]])
   assert.deepEqual(rows[0]!.act, { do: 'screen', botId: 'a' })
   for (const m of [boxModel('', src({ computer, botId: 'a' })).all, tabModel('', src({ computer, botId: 'a' })).all, boxModel('comp', src({ computer })).results]) assert.ok(!m.some((r) => r.label === 'Computer'))
 })
@@ -213,7 +213,7 @@ test("a stopped computer still lists the Bot's screen, marked Stopped, and no ge
 test('Computer: active first (live screen, running sessions), then sessions newest first', () => {
   const c: BoxComputer = { screens: [{ botId: 'a', name: 'S', state: 'stopped' }, { botId: 'b', name: 'L', state: 'running' }], sessions: [
     { id: 'o', botId: 'a', title: 'old', status: 'done', startedAt: 1 }, { id: 'r', botId: 'a', title: 'run', status: 'running', startedAt: 2 }, { id: 'n', botId: 'a', title: 'new', status: 'stopped', startedAt: 9 }] }
-  assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's screen", 'run', 'new', 'old', "S's screen"])
+  assert.deepEqual(computerRows(c, '', 9).map((r) => r.label), ["L's computer", 'run', 'new', 'old', "S's computer"])
 })
 
 test('Computer starts with Start coding session (above New terminal), only when coding is on', () => {

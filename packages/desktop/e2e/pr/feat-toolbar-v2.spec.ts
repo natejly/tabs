@@ -150,7 +150,7 @@ test('populated New tab: favorites with icons, Library preview tiles with Show l
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.spinner')).toBeVisible() // Running: a spinner
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('svg')).toHaveCount(1) // Done: a check
     await expect(body.getByTestId('ntp-start-coding')).toBeVisible() // the first Computer row
-    await expect(body.getByText(/'s screen$/)).toBeVisible()
+    await expect(body.getByText(/'s computer$/)).toBeVisible()
     await expect(body.locator('.ntp-age.live')).toContainText('Live')
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix checkout' }).locator('.ntp-age')).toHaveText('Running')
     await expect(body.locator('section[aria-label="Computer"] .ntp-row', { hasText: 'Fix flaky login test' }).locator('.ntp-age')).toHaveText(/^Done 2 h$/)
