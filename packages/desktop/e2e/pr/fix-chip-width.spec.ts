@@ -37,10 +37,7 @@ test('inactive chips show their full names while there is room, then hold a 128p
   const widths = await rail.locator('.bs-tab:not(.on)').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width))
   expect(Math.min(...widths)).toBeGreaterThanOrEqual(127.5)
   expect(await rail.locator('.bs-scroll').evaluate((e) => e.scrollWidth > e.clientWidth + 1), '15 chips at 128px or more overflow the strip, which scrolls').toBe(true)
-  // The overflow chevron (not the removed tab-search dropdown, #1034) lists every tab.
-  await rail.getByRole('button', { name: 'All tabs' }).click()
-  await expect(page.getByRole('menuitem').or(page.getByRole('menuitemcheckbox'))).toHaveCount(15)
-  await page.keyboard.press('Escape')
+  await expect(rail.getByRole('button', { name: 'All tabs' })).toHaveCount(0) // no overflow chevron (the strip scrolls)
 })
 
 test('every tab kind keeps its label out of the × slot: new tab, file, subagent, code (job log), page', async ({ page, env, theme, size: vp }) => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, WheelEvent } from 'react'
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
 import { useApp } from '../context'
@@ -15,7 +15,7 @@ import { withMotion } from '../lib/motion'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
-import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Avatar } from '../ui'
 import { tabSite } from '../../../shared/siteName'
 import { Favicon } from './Favicon'
 import { LayerPortal } from './BotWebHost'
@@ -85,7 +85,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   )
 }
 
-/** The Browser segment's tab strip: web pages only. New tab (Open or ⌘T), × or middle-click or ⌘W to close, drag to reorder, and it scrolls once tabs reach 64px. */
+/** The Browser segment's tab strip: web pages only. New tab (Open or ⌘T), × or middle-click or ⌘W to close, drag to reorder, and it scrolls (wheel or trackpad) once the tabs reach their minimum width, and the active tab is always scrolled into view. */
 export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The new-tab control: it follows the scroller (which shrinks to its chips), so it sits right after the last chip and never covers a tab once they overflow. */ end?: ReactNode }) {
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
@@ -102,18 +102,18 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }, [titleKey])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
-  useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
+  useEffect(() => { const id = requestAnimationFrame(() => root.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
   const [tight, setTight] = useState(false)
-  const [more, setMore] = useState(false) // tabs overflow: a chevron lists them all (this is the old "N open" switcher, folded into the strip)
   useEffect(() => {
     const el = list.current
     if (!el) return
-    // `tight` (the Bot's group drops its name) follows the strip's width alone. It used to follow `more`, and hiding the name freed room that made the strip fit again, so a strip that only just overflowed flipped every frame (tabs jumping 36px).
-    const check = () => { setMore(el.scrollWidth > el.clientWidth + 1); setTight((el.parentElement?.clientWidth ?? 9999) < TIGHT_BELOW) }
+    // `tight` (the Bot's group drops its name) follows the strip's width alone, never whether the tabs overflow: hiding the name frees room, and a strip that only just overflowed would flip every frame.
+    const check = () => { setTight((el.parentElement?.clientWidth ?? 9999) < TIGHT_BELOW) }
     check()
     const ro = new ResizeObserver(check); ro.observe(el); if (el.parentElement) ro.observe(el.parentElement)
     return () => ro.disconnect()
   }, [tabs.length])
+  const wheelX = (e: WheelEvent<HTMLElement>) => { if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY } // a plain mouse wheel scrolls the strip sideways; a trackpad's own horizontal swipe already does
   const ids = tabs.map((t) => t.id)
   const st = useStage()
   const pair = st.split && st.split.every((id) => ids.includes(id)) ? st.split : null // a split is one joined group of two chips, drawn where the first of them sits
@@ -136,16 +136,15 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   })
   return (
     <div className="bs" ref={root} data-testid="browser-strip" data-tight={tight || undefined}>
-      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
+      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>
       {theirs.length > 0 && <div className="bs-bot" role="group" aria-label="Bot browser tabs" data-testid="bot-tabs">
         {mine.length > 0 && <span className="bs-sep" role="separator" aria-orientation="vertical" />}
-        <div className="bs-bot-list" role="tablist" aria-label="Bot browser tabs">{row(theirs, true)}</div>
+        <div className="bs-bot-list" role="tablist" aria-label="Bot browser tabs" onWheel={wheelX}>{row(theirs, true)}</div>
       </div>}
       {end}
       {menu && <TabMenu tab={tabs.find((t) => t.id === menu.id)} anchor={menu.el} bots={agents.filter((a) => a.kind === 'bot' && !a.archived && !a.hidden)} onClose={() => setMenu(null)} onCloseTab={() => close(menu.id)} />}
-      {more && <MenuTrigger label="All tabs" items={tabs.map((t): MenuEntry => ({ label: tabTitle(t), icon: tabIcon(t), checked: t.id === active, onSelect: () => stageDispatch({ t: 'focus', id: t.id }) }))}>{(p) => <Button {...p} variant="ghost" size="sm" icon="chevron" className="bs-more" aria-label="All tabs" tip="All tabs" />}</MenuTrigger>}
     </div>
   )
 }
