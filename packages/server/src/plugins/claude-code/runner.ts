@@ -41,7 +41,8 @@ import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
 import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
-import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { phaseOf } from './phase.js'
+import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -1374,8 +1375,8 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (repo) repo = await redetect(ctx, repo) // a folder that gained or lost its .git since it was approved
   const plain = !!repo && vcsOf(repo) === 'none'
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
-  if (!o.prompt.trim() && !o.resume) throw new HttpError(400, 'A prompt is needed')
-  const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || 'Resumed session').slice(0, 200)
+  const idle = !o.prompt.trim() && !o.resume // no brief: the folder opens (files, diff, terminal) and nothing is sent until someone types
+  const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || (o.resume ? 'Resumed session' : 'New session')).slice(0, 200)
   const want = o.machineId ?? (repo ? repoMachine(repo) : undefined)
   if (repo && o.machineId && !(isServerMachine(ctx, o.machineId) && isServerMachine(ctx, repo.machineId)) && o.machineId !== repo.machineId) throw new HttpError(400, `"${repo.label}" is on ${machineLabel(ctx, repo.machineId)}, not ${machineLabel(ctx, o.machineId)}. Pick that computer, or add the folder there.`)
   const machine = resolveMachine(ctx, want)
@@ -1421,7 +1422,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || 'Continue.', ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1430,7 +1431,10 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (why) { await undoWt(); throw new HttpError(409, `Not started: ${why}.`) }
   if (o.origin === 'user') setLastMachine(ctx, machine.id) // only the owner's own choice moves the picker's default
   const release = reserve(cwd)
-  try { await startSession(ctx, rec, undefined, undefined, o.extra) } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
+  try {
+    if (idle) { rec.state = 'idle'; rec.phase = phaseOf(rec); sessions(ctx).put(rec); syncCard(ctx, rec) } // the same record a closed session leaves: the first message resumes it
+    else await startSession(ctx, rec, undefined, undefined, o.extra)
+  } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
   return sessions(ctx).get(rec.id) ?? rec
@@ -1658,6 +1662,7 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   assertRunning(ctx)
   undoGuard(id)
   const s = need(ctx, id)
+  if (!prompt?.trim() && !s.prompt && !s.sdkSessionId && !livesOf(ctx).has(id)) return // opened with no brief and never spoken to: reopen idle, the first message starts it
   if (livesOf(ctx).has(id) || startBuf.has(id)) throw new HttpError(409, 'The session is already running; send it work with code message')
   if (by?.from === 'bot' && prompt?.trim() && planOpen(ctx, s)) throw new HttpError(409, 'The owner must answer the plan first.')
   const ask = admit(ctx, confirm)

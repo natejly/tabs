@@ -260,15 +260,15 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const pickerOpen = !!(at ? mentions.length || files : cmds.length)
   useEffect(() => { setPick(0); setHush(false) }, [text])
 
-  const can = !!text.trim() && (!!repo || scratch) && !!engine && !busy && !att.busy
+  const can = (!!text.trim() || !att.ids.length) && (!!repo || scratch) && !!engine && !busy && !att.busy // an empty box opens the folder idle; files need words to ride
   const go = async (override?: string, confirm = false) => {
     const body = (override ?? text).trim()
-    if (!body || (!repo && !scratch) || !engine || busy || att.busy) return
+    if ((!body && att.ids.length) || (!repo && !scratch) || !engine || busy || att.busy) return
     if (ccOn && ccBad) { setCcOpen(true); setErr(CC_FIX); return }
     const ccOpts = ccOn ? toCcOptions(cc) : undefined
     setBusy(true); setErr(null)
     try {
-      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), prompt: plan && override === undefined ? planPrompt(body) : body, ...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
+      const r = await codeApi.start({ repoId: repo?.id ?? SCRATCH, ...(machineId ? { machineId } : {}), ...(scratch ? { scratch: true } : {}), engine: engine.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(ccOpts ? { cc: ccOpts } : {}), ...(!engine.decides ? { mode } : {}), ...(scratch ? {} : { workspace }), ...(body ? { prompt: plan && override === undefined ? planPrompt(body) : body } : {}),...(withBot !== 'none' ? { botId: withBot } : {}), ...(att.ids.length ? { stage: stage.current, attachments: att.ids } : {}), ...(confirm ? { confirm } : {}) })
       set({ repoId: repo?.id ?? SCRATCH, engine: engine.id, models: { ...prefs.models, ...(model ? { [engine.id]: model } : {}) } })
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
@@ -363,7 +363,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
               if ((e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
             }
             if (pickerOpen && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setHush(true); return }
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (hasContent) submit() } // Enter on an empty box does nothing; the button opens the folder idle
           }} />
         <AttachStrip items={att.items} onRemove={att.remove} />
         {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
@@ -377,7 +377,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
           {engine?.decides
             ? <Tip label={decidesSentence(engine.label)} side="top"><Button variant="ghost" size="sm" className="composer-chip ncs-decides" data-testid="ncs-decides" aria-label="Agent decides what to ask"><Icon name="lock" size={14} /><span className="mode-text">Agent decides</span></Button></Tip>
             : <ModeChip mode={mode} open={modeOpen} setOpen={setModeOpen} onMode={(m) => void pickMode(m)} />}
-          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip="Start (Enter)" loading={busy} disabled={!can} onClick={() => submit()} />
+          <Button variant="primary" icon="send" className="ncs-send" aria-label="Start coding session" tip={hasContent ? 'Start (Enter)' : 'Open the folder, no prompt yet'} loading={busy} disabled={!can} onClick={() => submit()} />
         </div>
       </div>
       {ccOn && <CcOptionsToggle open={ccOpen} onToggle={() => setCcOpen((o) => !o)} form={cc} errors={ccErrs} controls={ccId} />}

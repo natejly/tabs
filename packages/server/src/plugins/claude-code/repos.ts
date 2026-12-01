@@ -161,6 +161,9 @@ export function codeMachineNamed(ctx: Ctx, ref: string): string {
 }
 const canRunList = (ctx: Ctx): string => `Computers that can run coding sessions: ${listCodeMachines(ctx).machines.filter((m) => m.canRun).map((m) => `"${m.label}"`).join(', ') || 'none'}.`
 
+/** Offline computers first, plainly: the owner most needs to hear that a machine which may hold the folder could not be asked. */
+const offlineLead = (machines: { label: string; online: boolean }[], q: string): string => machines.filter((m) => !m.online).map((m) => `${m.label} is offline, so ${q} couldn't be checked there. `).join('')
+
 type Placed = Resolved & { machine?: string }
 /**
  * Where a Bot's coding session goes, and which folder. Never the owner's last-used picker: explicit `machine`; else the computer the repo lives on (an approved repo's
@@ -192,13 +195,23 @@ export async function resolveBotRepo(ctx: Ctx, agent: Agent, asked: string | und
     const have = byName(repos, q)
     if (have.length === 1) return repoOn(have[0]!)
     if (have.length > 1) return { ask: `"${q}" fits more than one repo: ${have.some((r) => !sameMachine(ctx, r.machineId, have[0]!.machineId)) ? have.map((r) => `${r.label} (on ${machineLabel(ctx, r.machineId)})`).join(', ') : names(have)}. Ask the owner which one.` }
-    const m = dflt()
-    return withM(await resolveRepo(ctx, agent.id, q, m), m)
+    const first = dflt() // a name is looked for on every computer that can run coding, the default one's answer winning a tie
+    const tried = await Promise.all(up.map(async (m) => ({ m, r: await resolveRepo(ctx, agent.id, q, m.id) })))
+    const won = tried.find((x) => x.m.id === first && !('ask' in x.r)) ?? tried.find((x) => !('ask' in x.r))
+    if (won) return withM(won.r, won.m.id)
+    if (tried.length < 2 && !offlineLead(machines, q)) return withM(tried[0]?.r ?? (await resolveRepo(ctx, agent.id, q, first)), first)
+    return { ask: `${offlineLead(machines, q)}${tried.map((x) => `${x.m.label}: ${'ask' in x.r ? x.r.ask : ''}`).join(' ')}` }
   }
   // A path: which computers have it? Approved there, or a folder on its disk.
   const probe = up // `~` is expanded on each computer by itself
-  const found = (await Promise.all(probe.map(async (m) => { const p = await expandOn(ctx, m.id, q); return matchRepo(ctx, p, m.id) || ((await dirOn(ctx, m.id, p)) && !(await secretReason(ctx, m.id, p))) ? m : undefined }))).filter((m): m is NonNullable<typeof m> => !!m)
-  if (!found.length) return { ask: `${q} is not a folder I can use on any computer I checked: ${probe.map((m) => m.label).join(', ') || 'none online'}.${machines.some((m) => !m.canRun) ? ` Not checked (offline or cannot run coding): ${machines.filter((m) => !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
+  const seen = await Promise.all(probe.map(async (m) => {
+    const p = await expandOn(ctx, m.id, q)
+    if (matchRepo(ctx, p, m.id)) return { m }
+    if (!(await dirOn(ctx, m.id, p))) return { m, why: `no folder at that path${p !== q ? ` (${p})` : ''}` }
+    return (await secretReason(ctx, m.id, p)) ? { m, why: 'a folder holding credentials, which coding sessions never open' } : { m }
+  }))
+  const found = seen.filter((x) => !x.why).map((x) => x.m)
+  if (!found.length) return { ask: `${offlineLead(machines, q)}${q} is not a folder I can use on any computer I checked: ${seen.map((x) => `${x.m.label}: ${x.why}`).join('; ') || 'none online'}.${machines.some((m) => m.online && !m.canRun) ? ` Cannot run coding sessions, so not checked: ${machines.filter((m) => m.online && !m.canRun).map((m) => m.label).join(', ')}.` : ''} Ask the owner which folder they mean.` }
   const cloud = ctx.bridge.cloudMachine(ctx.bridge.localMachine(agent.id, false))
   const m = (found.length > 1 ? found.find((x) => x.server || x.id === cloud?.machineId) : undefined) ?? found[0]!
   return withM(await resolveRepo(ctx, agent.id, q, m.id), m.id)
