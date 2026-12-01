@@ -22,6 +22,9 @@ struct ChatView: View {
     @AppStorage("ipad-inspector") private var inspector = false
     @State private var confirmStop = false
     @State private var showDetails = false
+    @State private var showModel = false
+    @State private var showPerms = false
+    @State private var controls = BotControls()
     @State private var showThreads = false
     @State private var confirmFresh = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
@@ -127,7 +130,19 @@ struct ChatView: View {
         .sheet(item: $approvalRoute, onDismiss: { if let id = sheetShown { dismissedApprovals.insert(id) } }) { r in ApprovalSheet(approvalId: r.id, agentId: id).onAppear { sheetShown = r.id } }
         .onChange(of: sheetCandidate, initial: true) { _, c in if approvalRoute == nil, let c { approvalRoute = ApprovalSheetRoute(id: c) } }
         .sheet(isPresented: $showCrewSettings) { CrewSettingsView(id: id) }
-        .sheet(isPresented: $showDetails) { BotDetailsView(agentId: id) }
+        .sheet(isPresented: $showDetails) { BotDetailsView(agentId: id, controls: controls) }
+        .sheet(isPresented: $showModel, onDismiss: { Task { await controls.load(state, agentId: id) } }) { ModelPickerSheet(agentId: id, controls: controls) }
+        .sheet(isPresented: $showPerms) { PermissionsSheet(agentId: id) }
+        .task(id: id) {
+            guard !isCrew else { return }
+            await controls.load(state, agentId: id)
+            #if DEBUG
+            let a = ProcessInfo.processInfo.arguments
+            if a.contains("-uiPreviewModels") { try? await Task.sleep(for: .milliseconds(600)); showModel = true }
+            if a.contains("-uiPreviewPerms") { try? await Task.sleep(for: .milliseconds(600)); showPerms = true }
+            if a.contains("-uiPreviewDetails") { try? await Task.sleep(for: .milliseconds(600)); showDetails = true }
+            #endif
+        }
         .sheet(isPresented: $showThreads) { PastThreadsView(agentId: id) }
         .confirmationDialog("Start fresh?", isPresented: $confirmFresh, titleVisibility: .visible) {
             Button("Start fresh") { Task { await state.startFresh(id) } }
@@ -255,17 +270,18 @@ struct ChatView: View {
 
     private func circle(_ icon: String, rotate: Double = 0) -> some View {
         BHIcon(name: icon, size: 22).rotationEffect(.degrees(rotate)).foregroundStyle(Theme.text)
-            .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true).hoverEffect()
+            .glassCircle().hoverEffect()
     }
 
     private var topBar: some View {
         // Phone: a glass back circle, the Bot in a centre pill, a glass ⋯ circle. The iPad split keeps the Mac-style header.
         let phone = !state.split
-        return HStack(spacing: 8) {
+        return GlassGroup(spacing: 8) { HStack(spacing: 8) {
             if phone {
                 Button { dismiss() } label: { circle("chevron", rotate: 180) }.accessibilityLabel("Back")
                 Spacer(minLength: 0)
-                header.padding(.horizontal, 14).glassSurface(Capsule())
+                Button { if isCrew { } else { showDetails = true } } label: { header.padding(.horizontal, 14).glassSurface(Capsule(), interactive: true) }
+                    .buttonStyle(.plain).accessibilityHint(isCrew ? "" : "Opens the Bot's details").accessibilityIdentifier("botPill")
                 Spacer(minLength: 0)
             } else {
                 header // top-left like the Mac app; the sidebar is the way back
@@ -273,20 +289,19 @@ struct ChatView: View {
                 if !isCrew { Button { inspector.toggle() } label: { circle("folder") }.accessibilityLabel("Toggle files") }
             }
             Menu { moreMenu } label: { circle("moreH") }.accessibilityLabel("More").accessibilityIdentifier("chatMore")
-        }
+        } }
         .padding(.horizontal, 16).padding(.vertical, 6)
-        .background(Theme.page)
     }
 
     /// The ⋯ menu: the gateway to everything else for this Bot (a crew gets its own short list).
     @ViewBuilder private var moreMenu: some View {
         if !isCrew {
+            Button { showModel = true } label: { Label("Model", systemImage: "cpu"); Text(controls.modelLine(agent)) }
+            Button { showPerms = true } label: { Label("Permissions", systemImage: "lock.shield"); Text(controls.permissionsLine(agent, global: state.autonomy)) }
+            Divider()
             Button { openLibrary() } label: { Label("Library", systemImage: "books.vertical") }
-            Button { state.open(.files(id)) } label: { Label("Files", systemImage: "folder") }
-            Button { state.terminals = ScreenRoute(id: id) } label: { Label("Terminals", systemImage: "terminal") }
+            Button { state.open(.coding(id)) } label: { Label("Coding", systemImage: "chevron.left.forwardslash.chevron.right") }
             Button { state.screen = ScreenRoute(id: id) } label: { Label("Computer", systemImage: "display") }
-            Button { state.open(.work) } label: { Label("Coding sessions", systemImage: "chevron.left.forwardslash.chevron.right") }
-            Button { showDetails = true } label: { Label("Details", systemImage: "info.circle") }
             Divider()
             Button { showThreads = true } label: { Label("Past threads", systemImage: "clock.arrow.circlepath") }
             Button { state.open(.botEditor(id)) } label: { Label("Bot settings", systemImage: "gearshape") }
