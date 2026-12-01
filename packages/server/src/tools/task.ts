@@ -267,6 +267,7 @@ export const taskTools: ToolDef[] = [
     surface: 'subagent',
     parentOnly: true,
     noDeadline: true, // foreground wait: same bounds as ask_bot
+    watches: (i) => (i.stop !== true && i.background === false ? `Watching ${typeof i.description === 'string' && i.description.trim() ? i.description.trim() : 'a worker'}` : undefined), // an owner message detaches the worker and goes in
     present: presentTask,
     summary: (i) => (i.stop ? `Stop worker ${i.worker}` : `Start subagent: ${i.description}`),
     detail: (i) => String(i.prompt ?? ''),
