@@ -22,6 +22,7 @@ export function NewTabTab({ tab, close }: TabViewProps) {
     }
     if (act.do === 'web') return into(newWebTab(bot, act.url))
     if (act.do === 'item') return into(act.item)
+    if (act.do === 'terminal') return into({ kind: 'terminal', ref: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, botId: bot, title: 'Terminal' }) // a ref per tab: each is its own shell
     if (act.do === 'switch') {
       const it = stageGet().items.find((i) => i.id === act.id)
       if (mode === 'beside' && it) return openItem(it, side)

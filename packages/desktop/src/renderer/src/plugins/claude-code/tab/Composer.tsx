@@ -8,11 +8,12 @@ import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
-import { Icon } from '../../../components/icons'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip } from '../../../ui'
-import { usd } from '../text'
 import { ModelChip } from './ModelChip'
+import { CcChip } from './CcChip'
+import { showSuggestion, SuggestionChip } from './CcParts'
+import { bashCommand, bashLine, isClaude } from './claude'
 import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
@@ -151,6 +152,13 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
     if ((!t && !att.ids.length) || busy || att.busy) return
+    const bash = bashCommand(t, s)
+    if (bash !== null) { // bash mode: runs now in the session's folder; Claude Code sees it with the next message
+      if (gitBusy) return
+      setGitBusy(true); setGit({ text: 'Running\u2026' })
+      try { setGit({ text: bashLine(await tabApi.bash(s.id, bash)) }); setText('') } catch (e) { setGit({ text: errText(e), error: true }) } finally { setGitBusy(false) }
+      return
+    }
     const g = parseGoal(t)
     if (g && onGoal) { if (await onGoal(g.text)) setText(''); return }
     const cmd = resolveCommand(t, all)
@@ -160,18 +168,19 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
     if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) })) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
-  const base = (s.result?.base ?? s.ship?.base)?.replace(/^origin\//, '')
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <div className="ct-composer" data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
+      {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
+      {queued > 0 && <span className="ct-queue" data-testid="ct-queue"><span className="truncate">{queued} queued · {queueWhen(s, limit)}</span>{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       <textarea
         ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : running ? 'Message the session. It goes in after the current step; ⌘Enter sends it now' : 'Message the session'}
+        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -192,10 +201,8 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
-        {s.branch && <span className="ct-chip ct-branch" data-testid="ct-branch" title={base ? `${s.branch} ← ${base}` : s.branch}><Icon name="branch" size={12} /><span className="truncate">{s.branch}{base ? ` ← ${base}` : ''}</span></span>}
-        {s.costUsd > 0 && <span className="ct-chip ct-cost tnum" data-testid="ct-cost" title="Cost so far">{usd(s.costUsd)}</span>}
-        {queued > 0 && <span className="ct-queue" data-testid="ct-queue">{queued} queued · {queueWhen(s, limit)}{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
         <span className="grow" />
+        {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         <ModelChip s={s} />
         {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
         <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || busy || att.busy} onClick={() => void go(false)} />

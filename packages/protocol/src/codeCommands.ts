@@ -2,7 +2,7 @@ import { CODE_ENGINE_ATTACH, engineShipsItself, slashFor } from './codeSession.j
 import type { CodeEngineId } from './index.js'
 
 /** One skill or command file the server found for a repo or the owner (GET /api/claude-code/commands): the name to type and its one-line description. Read-only; passing `/<name> args` through is the engine's job. */
-export interface EngineCommand { name: string; desc: string; source: 'skill' | 'command'; scope: 'repo' | 'user' }
+export interface EngineCommand { name: string; desc: string; source: 'skill' | 'command' | 'builtin'; scope: 'repo' | 'user' | 'claude'; /** The argument hint Claude Code gives (builtin). */ arg?: string }
 export interface CodeCommandsRes { commands: EngineCommand[] }
 
 /** What choosing a command does. `send` hands `/<name> args` to the engine as the message, as typed. */
@@ -70,7 +70,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
   )
   const taken = new Set(own.map((c) => c.name))
   const rest: CodeCommand[] = []
-  if (id === 'claude-code') for (const f of found) { if (taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, arg: '[arguments]', action: 'send', kind: f.source }) }
+  if (id === 'claude-code') for (const f of found) { if (taken.has(f.name)) continue; taken.add(f.name); rest.push({ name: f.name, desc: f.desc, arg: f.arg ?? '[arguments]', action: 'send', kind: f.source === 'builtin' ? 'engine' : f.source }) } // Claude Code's own commands (builtin) after the files: what it reports it has
   return [...own, ...rest]
 }
 

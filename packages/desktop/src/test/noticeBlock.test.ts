@@ -16,3 +16,11 @@ test('noticeBlock: a long single line gets a short header and the whole text as 
   assert.equal(b.body.length, 500)
   assert.ok(b.head.length <= 121)
 })
+
+test('isFinishedLine: the old raw finish line is hidden; failures and other notices are not', async () => {
+  const { isFinishedLine } = await import('../renderer/src/lib/visibility')
+  assert.equal(isFinishedLine('Claude Code finished "Kigo: review" (f26-Kigo \u00b7 kigo-review)\nMeasured: 1 commit'), true)
+  assert.equal(isFinishedLine('Codex finished "Add route" (r1) \u2014 3 files changed. Session abc.'), true)
+  assert.equal(isFinishedLine('Claude Code failed on "Add route" (r1)'), false)
+  assert.equal(isFinishedLine('Started coding session "x"'), false)
+})

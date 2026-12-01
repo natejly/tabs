@@ -7,7 +7,7 @@ import { ProviderLogo } from '../renderer/src/components/ProviderLogo'
 import { makerOf } from '../renderer/src/lib/makerOf'
 
 const cases: [string, string][] = [
-  ['anthropic:claude-sonnet-5-5', 'anthropic'], ['claude-cli:claude-haiku-5-5', 'anthropic'], ['Claude Sonnet 5.5', 'anthropic'],
+  ['anthropic:claude-sonnet-5-5', 'claude'], ['claude-cli:claude-haiku-5-5', 'claude'], ['Claude Sonnet 5.5', 'claude'],
   ['openai:gpt-6.1-sol', 'openai'], ['GPT-5 mini', 'openai'], ['openai:o3-mini', 'openai'], ['OpenAI Decisions (GPT-6 Luna)', 'openai'],
   ['local:gemma-3-1b', 'google'], ['Gemini 3 Pro', 'google'],
   ['fireworks:accounts/fireworks/models/grok-4', 'xai'],

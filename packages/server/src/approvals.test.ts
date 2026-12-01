@@ -393,21 +393,16 @@ test('edited inputs honour auditRedact: the audit keeps the length of a redacted
   }
 })
 
-test('skip permissions: attended owner turns auto-approve (even forced); unattended and blocked still hold', async () => {
+test('skip permissions: every turn source auto-approves (even forced); blocked still holds', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
     s.ctx.agents.update(s.agent.id, { skipPermissions: true, approvalModes: { host_shell: 'needs-approval', box_shell: 'blocked' } })
-    assert.deepEqual(await s.gate('host_shell', undefined, 'user'), { ok: true, authorizedBy: 'standing' })
-    assert.deepEqual(await s.gate('host_shell', undefined, 'user', true), { ok: true, authorizedBy: 'standing' }) // force is waived under Skip
+    for (const src of ['user', 'task', 'routine', 'heartbeat', 'agent', undefined] as const) {
+      assert.deepEqual(await s.gate('host_shell', undefined, src), { ok: true, authorizedBy: 'standing' }, String(src))
+      assert.deepEqual(await s.gate('host_shell', undefined, src, true), { ok: true, authorizedBy: 'standing' }, `${src} forced`) // force is waived under Skip
+    }
     assert.equal(s.approvalEntries().length, 0)
     assert.equal((await s.gate('box_shell', undefined, 'user')).ok, false) // blocked stays blocked
-    const before = s.approvalEntries().length
-    const ctrl = new AbortController()
-    const pend = [s.gate('host_shell', ctrl.signal, 'routine'), s.gate('host_shell', ctrl.signal, undefined, true)]
-    await waitFor(() => s.approvalEntries().length === before + 2)
-    assert.ok(s.approvalEntries().slice(before).every((e) => e.body.kind === 'approval' && e.body.status === 'pending'))
-    ctrl.abort()
-    assert.deepEqual((await Promise.all(pend)).map((r) => r.ok), [false, false])
   } finally {
     s.cleanup()
   }

@@ -16,6 +16,9 @@ import { redactSecrets } from '../../redact.js'
 import { isServerMachine, resolveMachine } from './machines.js'
 import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
+import { folderCaps, peekProbe } from './caps.js'
+import { validateCc } from './ccopts.js'
+import { EFFORTS } from './modelswitch.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
 export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
@@ -26,39 +29,50 @@ const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { i
 const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'
 export { setClaudeCliState } from './clistate.js'
 /** Claude Code is the built-in path: no registered engine. Ready with an Anthropic key, or with its own login (`cliState`, filled by the claude-plan plugin that reads `claude auth status`). */
-async function claudeStatus(ctx: Ctx): Promise<EngineStatus> {
+async function claudeStatus(ctx: Ctx, discover = false): Promise<EngineStatus> {
   if (ownerEnv.fake) return { ready: true, models: CLAUDE_MODELS }
   const ok = await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false)
-  return ok ? { ready: true, models: CLAUDE_MODELS } : { ready: false, hint: SIGN_IN, models: [] }
+  return ok ? { ready: true, models: discover ? await discoveredModels(ctx) : known() } : { ready: false, hint: SIGN_IN, models: [] }
+}
+const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...rest.map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
+/** What the start box was shown: the cached probe's models, else the short list. A start never spawns a probe. */
+const known = (): EngineStatus['models'] => { const c = peekProbe(); return c?.models?.length ? [...new Map([...asModels(c.models), ...CLAUDE_MODELS].map((m) => [m.id, m])).values()] : CLAUDE_MODELS }
+/** The models Claude Code itself offers (supportedModels via the idle probe, caps.ts), Default first. The short list is only what is left when the CLI cannot be asked. */
+async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
+  try {
+    const caps = await Promise.race([folderCaps(ctx), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), 8000).unref())])
+    return asModels(caps.models ?? [])
+  } catch { return CLAUDE_MODELS }
 }
 
 /** An engine whose own check hangs is not ready (never guessed ready). */
 const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: 'The check took too long. Try again.', models: [] }), ms).unref())])
 
 /** `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output). Only Claude Code runs there. */
-export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false): Promise<EngineView> {
+export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false): Promise<EngineView> {
   {
     const e = registeredEngine(id)
-    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
+    const base = { id, label: CODE_ENGINE_LABELS[id], ...(id === 'claude-code' ? { efforts: [...EFFORTS] } : {}), decides: id === 'claude-code' ? false : e ? !e.enforcesAsk : true, defaultWorkspace: defaultWorkspace(ctx, id) }
     try {
       if (remote) return id === 'claude-code' ? { ...base, ready: true, models: CLAUDE_MODELS } : { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} can only run on the server for now.`, models: [] }
       if (id !== 'claude-code') {
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
       }
-      const s = await (id === 'claude-code' ? claudeStatus(ctx) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), 8000))
+      const s = await (id === 'claude-code' ? claudeStatus(ctx, discover) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), 8000))
       return { ...base, ready: s.ready, ...(s.hint ? { hint: redactSecrets(s.hint) } : {}), models: s.ready ? s.models : [] }
     } catch (e) {
       return { ...base, ready: false, hint: redactSecrets(e instanceof Error ? e.message : 'Not available'), models: [] }
     }
   }
 }
-export const engineViews = (ctx: Ctx): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id)))
+export const engineViews = (ctx: Ctx, discover = false): Promise<EngineView[]> => Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, false, discover)))
 
 const Start = z.object({
   repoId: z.string().min(1).max(64).optional(), path: z.string().min(1).max(1000).optional(), machineId: z.string().min(1).max(100).optional(), scratch: z.boolean().optional(), engine: z.enum(CODE_ENGINES), model: z.string().max(120).optional(),
-  mode: z.enum(CODE_MODES).optional(), effort: z.enum(['low', 'medium', 'high']).optional(),
-  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().min(1).max(50_000), botId: z.string().min(1).max(100).optional(),
+  mode: z.enum(CODE_MODES).optional(), effort: z.enum(EFFORTS).optional(),
+  /** Claude Code's own options for this session (codeClaude.ts CodeCcOptions; ccopts.ts checks them). */ cc: z.unknown().optional(),
+  workspace: z.enum(['new', 'current']).optional(), confirm: z.boolean().optional(), prompt: z.string().trim().max(50_000).default(''), botId: z.string().min(1).max(100).optional(),
   /** Files uploaded from the start page under `stage` (routes.attach.ts start-attachments). */ stage: z.string().regex(STAGE).optional(), attachments: z.array(z.string().max(64)).max(6).optional(),
 })
 
@@ -71,7 +85,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/start-engines', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const m = c.req.query('machineId')
-    return c.json({ engines: m && !isServerMachine(ctx, m) ? await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))) : await engineViews(ctx) })
+    return c.json({ engines: m && !isServerMachine(ctx, m) ? await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))) : await engineViews(ctx, true) }) // the start box: models as Claude Code itself lists them
   })
   app.post('/api/claude-code/sessions', async (c) => {
     const no = denyNonOwner(c); if (no) return no
@@ -91,8 +105,11 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (b.botId === host.id) throw new HttpError(400, `${host.name} already hosts this session's approvals; pick another Bot, or none.`)
     const startMode = startModeFor(b.mode, repo, eng.decides) // the agent decides for Cursor and Other agents: a mode would promise what Tabs cannot enforce; a trusted repo starts at Act on its own when none is picked
     const staged = b.stage && b.attachments?.length ? await resolve(ctx, b.stage, b.attachments) : []
+    if (!b.prompt && staged.length) throw new HttpError(400, 'Add a message to send the files with')
     const extra = staged.length ? assemble(b.engine, staged, []) : undefined // refuses a kind the engine cannot take, before anything is created
-    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}) })
+    const cc = b.engine === 'claude-code' ? validateCc(b.cc, 'owner', ctx.cfg.dataRoot) : undefined
+    if (cc?.continueLatest && b.workspace !== 'current' && !b.scratch && repo?.vcs !== 'none') throw new HttpError(400, 'Continuing the latest conversation runs in the folder it was in: pick the current folder')
+    const r = await create(ctx, { agentId: host.id, machineId: mach.id, engine: b.engine, source: 'user', origin: 'user', bots: [], repoId: repo?.id ?? SCRATCH_REPO, ...(b.scratch ? { scratch: true } : b.workspace ? { worktree: b.workspace === 'current' ? 'none' : 'new' } : {}), prompt: b.prompt, ...(model ? { model } : {}), ...(b.effort && b.engine === 'claude-code' ? { effort: b.effort } : {}), ...(startMode ? { startMode } : {}), ...(b.confirm ? { confirm: true } : {}), ...(extra ? { extra } : {}), ...(cc ? { cc } : {}) })
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session

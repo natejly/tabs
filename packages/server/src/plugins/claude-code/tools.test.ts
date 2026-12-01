@@ -17,6 +17,8 @@ import { create, liveRec, stop } from './runner.js'
 import { registerEngine } from './engines.js'
 import { HttpError } from '../../util.js'
 import { codeTools } from './tools.js'
+import { procEnv } from './procs.js'
+procEnv.table = () => [] // never read this computer's real processes
 import { addEvent, config, DEFAULT_CONFIG, events, originOf, pub, saveConfig, sessions } from './store.js'
 
 const devPlugin: PluginManifest = {
@@ -68,9 +70,11 @@ const hold = () => [[init(), { wait: new Gate().promise }], [init(), { wait: new
 const OWNER = { kind: 'owner' } as const
 const idOf = (s: string) => /session (\S+)/.exec(s)![1]!
 
-t('tool metadata: two tools; the acting one is gated per action through its surface, not a blanket write flag', () => [], async (x) => {
+t('tool metadata: the acting tools are gated through their surface, not a blanket write flag', () => [], async (x) => {
   const tools = x.ctx.plugins.get('claude-code')!.tools
-  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_status', false]])
+  assert.deepEqual(tools.map((d) => [d.name, !!d.write]), [['code', false], ['code_control', false], ['code_terminal', false], ['code_status', false]])
+  const sf = tools.find((d) => d.name === 'code_control')!.surface
+  assert.ok(typeof sf === 'function' ? sf({}) : sf, 'code_control acts on a session: it is gated like code')
 })
 
 t('code start with worktree new creates the worktree and branch, starts the session and posts the card', hold, async (x) => {
@@ -93,6 +97,13 @@ t('code start with worktree new creates the worktree and branch, starts the sess
   assert.equal(x.ctx.tx.get(s.cardId!)!.agentId, x.agentId)
 })
 
+t('resuming an idle session that never got a first message reopens it idle, sending nothing', hold, async (x) => {
+  const id = idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', worktree: 'none' }))
+  assert.equal((await x.http(`/sessions/${id}/resume`, 'POST', {})).status, 200)
+  assert.equal(x.fakes.length, 0)
+  assert.deepEqual([sessions(x.ctx).get(id)!.state, liveRec(x.ctx, id)], ['idle', undefined])
+})
+
 t('code start: an unapproved absolute folder gets one Allow card and starts nothing; a missing one is a plain question', hold, async (x) => {
   const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-other-')))
   const plain = fs.mkdtempSync(path.join(os.tmpdir(), 'cc-plain-'))
@@ -109,6 +120,43 @@ t('code start: an unapproved absolute folder gets one Allow card and starts noth
   } finally { fs.rmSync(other, { recursive: true, force: true }); fs.rmSync(plain, { recursive: true, force: true }) }
 })
 
+t('code start: Act on its own opens an unapproved folder without a card; a tainted turn still asks', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-act-')))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    x.ctx.agents.update(x.agentId, { autonomy: 'high' })
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }, { tainted: true }), /Allow card/)
+    assert.equal(cards(x).length, 1)
+    assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }), /Started session/)
+    assert.equal(cards(x).length, 1) // no new card
+    assert.equal(config(x.ctx).repos.some((r) => r.path === other), true)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
+})
+
+t('code start: Skip opens an unapproved folder with no card on a tainted, routine or task turn too', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-skip-')))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    x.ctx.agents.update(x.agentId, { skipPermissions: true })
+    for (const o of [{ tainted: true }, { source: 'routine' as const }, { source: 'task' as const }, { tainted: true, source: 'agent' as const }]) {
+      assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }, o), /Started session/, JSON.stringify(o))
+    }
+    assert.equal(cards(x).length, 0)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
+})
+
+t('code start: without a prompt the session opens idle and the first message starts it', hold, async (x) => {
+  const a = await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', worktree: 'none' })
+  const id = idOf(a)
+  assert.equal(x.fakes.length, 0) // nothing was sent to a worker
+  const s = sessions(x.ctx).get(id)!
+  assert.deepEqual([s.state, s.live, s.cwd], ['idle', false, x.repo])
+  assert.match(await x.call(x.agentId, 'code', { action: 'message', session: id, prompt: 'hello' }), /Resumed/)
+  assert.equal(x.fakes.length, 1)
+})
+
 t('code start: none runs in the repo, an existing worktree path works, bad input is refused', hold, async (x) => {
   const a = await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: 'none' })
   assert.equal(sessions(x.ctx).get(idOf(a))!.cwd, x.repo)
@@ -119,7 +167,6 @@ t('code start: none runs in the repo, an existing worktree path works, bad input
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', worktree: '/tmp' }), /not a worktree/)
   assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'nope', prompt: 'p' }), /Not started: No repo called "nope"/)
   await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'p', branch: '../evil', worktree: 'new' }), /Branch name/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: '  ' }), /prompt/)
 })
 
 t('a Bot sees only its own sessions; another Bot gets "No such session"', hold, async (x) => {

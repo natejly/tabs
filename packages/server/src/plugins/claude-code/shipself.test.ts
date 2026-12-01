@@ -72,7 +72,7 @@ h('Codex finish: commit, push the task branch, open the PR through the forge, an
 h('an unauthorised push raises a card (prepare), and without the approved card nothing is committed or pushed', async (x) => {
   const s = x.task('cx-card', { ship: { mode: 'pr', base: 'origin/main' } })
   const p = await x.prepare(s)
-  assert.equal(p._push, true); assert.equal(p._sensitive, 'send')
+  assert.equal(p._push, true); assert.equal(p._sensitive, undefined) // a push is not a Skip floor: Skip waives its card
   const d = ctxTool(x).destructive!(p); assert.equal(d, true)
   assert.match(ctxTool(x).summary!(p, undefined as never), /Tabs commits all its changes .* pushes its task branch/)
   const refused = await x.finish(s) // run without the card's proof

@@ -1,5 +1,7 @@
-import type { CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
+
+export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
 
 // claude-code plugin routes (owner auth). Kept beside the feature instead of in api.ts.
 const B = '/api/claude-code'
@@ -41,6 +43,29 @@ export const codeApi = {
   repoFiles: async (repoId: string, q: string) => (await req<{ files: string[] }>('GET', `${B}/repos/${encodeURIComponent(repoId)}/files?q=${encodeURIComponent(q)}`)).files,
   /** Owner only: start a session from the New tab (no start card; the owner's Enter is the approval). */
   start: (b: CodeStartReq) => req<CodeStartRes>('POST', `${B}/sessions`, b),
+  /** What Claude Code offers in a repo (or the home folder) before any session: models, commands, agents, MCP servers, output styles. */
+  caps: (repoId?: string) => req<CodeCaps>('GET', `${B}/caps${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+  /** Claude Code's own management, run for the owner: MCP servers, plugins, background sessions, doctor, sign-in. */
+  cli: {
+    mcp: (repoId?: string) => req<{ servers: NonNullable<CodeCaps['mcp']>; listing: string; error?: string }>('GET', `${B}/cli/mcp${repoId ? `?repoId=${encodeURIComponent(repoId)}` : ''}`),
+    addMcp: (b: { name: string; config: Record<string, unknown>; scope: 'user' | 'project' | 'local'; repoId?: string }) => req<{ ok: true; output: string }>('POST', `${B}/cli/mcp`, b),
+    removeMcp: (name: string, scope?: string, repoId?: string) => req<{ ok: true; output: string }>('DELETE', `${B}/cli/mcp/${encodeURIComponent(name)}?${new URLSearchParams({ ...(scope ? { scope } : {}), ...(repoId ? { repoId } : {}) })}`),
+    mcpLogin: (name: string) => req<{ url?: string; out: string; jobId?: string }>('POST', `${B}/cli/mcp/${encodeURIComponent(name)}/login`, {}),
+    mcpLogout: (name: string) => req<{ ok: true; output: string }>('POST', `${B}/cli/mcp/${encodeURIComponent(name)}/logout`, {}),
+    plugins: () => req<{ plugins: unknown[]; marketplaces: unknown }>('GET', `${B}/cli/plugins`),
+    plugin: (action: 'install' | 'enable' | 'disable' | 'uninstall' | 'update', plugin: string, scope?: 'user' | 'project' | 'local') => req<{ ok: true; output: string }>('POST', `${B}/cli/plugins`, { action, plugin, ...(scope ? { scope } : {}) }),
+    addMarketplace: (source: string) => req<{ ok: true; output: string }>('POST', `${B}/cli/marketplaces`, { source }),
+    removeMarketplace: (name: string) => req<{ ok: true; output: string }>('DELETE', `${B}/cli/marketplaces/${encodeURIComponent(name)}`),
+    agents: () => req<{ agents: unknown[] }>('GET', `${B}/cli/agents`),
+    agent: (id: string, action: 'stop' | 'rm' | 'logs' | 'respawn') => req<{ ok: true; output: string }>('POST', `${B}/cli/agents/${encodeURIComponent(id)}/${action}`, {}),
+    doctor: () => req<{ ok: boolean; output: string }>('POST', `${B}/cli/doctor`, {}),
+    auth: () => req<Record<string, unknown>>('GET', `${B}/cli/auth`),
+    logout: () => req<{ ok: true; output: string }>('POST', `${B}/cli/auth/logout`, {}),
+    setupToken: () => req<{ url?: string; out: string; jobId?: string }>('POST', `${B}/cli/setup-token`, {}),
+    /** A sign-in started by mcpLogin or setupToken, to its end (where setup-token prints the token). */
+    job: (id: string) => req<{ out: string; done: boolean; code?: number; url?: string }>('GET', `${B}/cli/jobs/${encodeURIComponent(id)}`),
+    jobInput: (id: string, text: string) => req<{ ok: true }>('POST', `${B}/cli/jobs/${encodeURIComponent(id)}/input`, { text }),
+  },
   /** `pages`: the coding tab's own read also asks for the browser pages the session opened (owner only; one browser lookup). */
   session: (id: string, pages?: boolean) => req<CodeSession>('GET', `${B}/sessions/${id}${pages ? '?pages=1' : ''}`),
   /** Ends the session's process (Force stop, `/end`). */
@@ -85,6 +110,8 @@ export const codeApi = {
   /** The owner's own Claude Code and Codex sessions for an approved repo (read-only). */
   nativeSessions: (repo: string) => req<NativeListing>('GET', `${B}/import?repo=${encodeURIComponent(repo)}`),
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
+  /** CLI sessions outside Boathouse that are not imported: running `claude` in any folder, and recent ones in approved repos. */
+  terminalSessions: () => req<TerminalRow[]>('GET', `${B}/import/terminals`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
 export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }

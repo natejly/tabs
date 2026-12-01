@@ -57,14 +57,15 @@ test('Always is refused: the owner cannot turn a permission into a standing allo
   await p
 })
 
-test('Skip permissions and an always-allow browser mode do not waive the card', async () => {
+test('an always-allow browser mode does not waive the card; the Bot\'s Skip does', async () => {
   const t = mk()
-  t.ctx.agents.update(t.bot.id, { skipPermissions: true })
   t.ctx.settings.put({ approvalModes: { ...DEFAULT_APPROVAL_MODES, browser: 'always-allow' } }, 'owner')
   const p = t.ask(body(t.bot))
   await waitFor(() => t.cards().some((c) => c.status === 'pending'))
   t.settle('deny')
   assert.deepEqual(await (await p).json(), { allow: false })
+  t.ctx.agents.update(t.bot.id, { skipPermissions: true })
+  assert.deepEqual(await (await t.ask(body(t.bot))).json(), { allow: true })
 })
 
 test('a blocked browser surface denies without a card', async () => {
