@@ -14,9 +14,9 @@
 .cshell.cshell .cshell-icon:hover:not(:disabled), .cshell.cshell .cshell-txt:hover:not(:disabled), .cshell.cshell .cshell-txt[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
 .cshell.cshell .cshell-perm.skip, .cshell.cshell .cshell-perm.skip:hover { color: var(--warn); }
 .cshell.cshell .cshell-perm.plan, .cshell.cshell .cshell-perm.plan:hover { color: var(--info); }
-/* Model reads as plain text: the name in the normal colour, the effort muted after it. No logo, bars or divider. */
+/* Model reads as text: the maker's small logo, the name in the normal colour, the effort muted after it. No bars or divider. */
 .cshell.cshell .cshell-model { color: var(--text); }
-.cshell.cshell .cshell-model svg, .cshell.cshell .cshell-model img, .cshell.cshell .cshell-model .ct-model-ico, .cshell.cshell .cshell-model .provider-logo { display: none; }
+.cshell.cshell .cshell-model > svg { flex: none; }
 .cshell .mp-effort { gap: 0; color: var(--text-3); }
 .cshell .mp-effort::before { display: none; }
 .cshell .mp-effort-word, .cshell .ct-model-eff { margin-left: 6px; color: var(--text-3); font-weight: 400; }
@@ -25,3 +25,10 @@
 .cshell.cshell .cshell-send:hover:not(:disabled) { background: var(--bot); filter: brightness(1.08); }
 .cshell.cshell .cshell-send:disabled { opacity: .4; }
 @container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell .ctx { display: none; } }
+
+/* The context dial (ContextRing), the same in the Bot and coding composers. */
+.cshell .ctx { align-self: auto; margin: 0; flex: none; }
+.cshell .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
+.cshell .ctx-btn.ok { --c: var(--bot-strong); }
+.ctx-ring { position: relative; display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(var(--c) 0 var(--pct), var(--border-strong) 0); }
+.ctx-ring::after { content: ''; position: absolute; inset: 3px; border-radius: 50%; background: var(--bg); }

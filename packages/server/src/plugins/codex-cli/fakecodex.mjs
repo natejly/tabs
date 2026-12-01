@@ -40,7 +40,7 @@ async function runTurn(text) {
   const msg = (id, body) => { note('item/started', { ...base, startedAtMs: Date.now(), item: { type: 'agentMessage', id, text: '', phase: null } }); note('item/agentMessage/delta', { ...base, itemId: id, delta: body }); note('item/completed', { ...base, item: { type: 'agentMessage', id, text: body, phase: null } }) }
   const usage = () => { // CUMULATIVE totals, as Codex reports them; each call adds 20 in (5 cached), 10 out. A rate-limit snapshot rides along.
     cum.in += 20; cum.cached += 5; cum.out += 10
-    note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: cum.in + cum.out, inputTokens: cum.in, cachedInputTokens: cum.cached, cacheWriteInputTokens: 0, outputTokens: cum.out, reasoningOutputTokens: 0 }, last: {}, modelContextWindow: 200000 } })
+    note('thread/tokenUsage/updated', { threadId: thread, turnId: t.id, tokenUsage: { total: { totalTokens: cum.in + cum.out, inputTokens: cum.in, cachedInputTokens: cum.cached, cacheWriteInputTokens: 0, outputTokens: cum.out, reasoningOutputTokens: 0 }, last: { totalTokens: 50000 }, modelContextWindow: 200000 } })
     note('account/rateLimits/updated', { rateLimits: { limitId: 'codex', limitName: null, primary: { usedPercent: Number(process.env.FAKE_CODEX_USED ?? 42), windowDurationMins: 300, resetsAt: 2000000000 }, secondary: null, credits: null, planType: 'plus', rateLimitReachedType: null } })
   }
   const raw = (item) => rawOn && note('rawResponseItem/completed', { ...base, item })
