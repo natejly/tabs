@@ -379,10 +379,10 @@ t('Coding-config skipPermissions: a routine-started session gets a card for ever
   for (const [tool, input] of [...FLOORED, ['Bash', { command: 'pnpm test' }] as [string, Record<string, unknown>]]) assert.equal(await outcome(x, tool, input), 'CARD', tool)
 }, { source: 'routine' })
 
-t('Bot Skip: reading server.json / the data root is a vault floor card, other host work stays allowed', async (x) => {
+t('Bot Skip: reading server.json / the data root is no card (no path-based secrets floor), other host work stays allowed', async (x) => {
   x.ctx.agents.update(x.agentId, { skipPermissions: true })
-  assert.equal(await outcome(x, 'Bash', { command: 'cat ~/.boathouse/server.json' }), 'CARD')
-  assert.equal(await outcome(x, 'Bash', { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }), 'CARD')
+  assert.equal(await outcome(x, 'Bash', { command: 'cat ~/.boathouse/server.json' }), 'ALLOW')
+  assert.equal(await outcome(x, 'Bash', { command: `cat ${x.ctx.cfg.dataRoot}/server.json` }), 'ALLOW')
   assert.equal(await outcome(x, 'Bash', { command: 'pnpm test' }), 'ALLOW')
 })
 

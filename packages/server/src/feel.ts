@@ -509,11 +509,9 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 /** Skip is the owner's standing setting on the Bot, so it holds on every turn source: their own messages, woken turns, subagents, routines, heartbeats and Bot-to-Bot wakes. One definition for every Skip check. Skip approves everything; `skipFloor` only names the old floor classes (auto mode and normal modes still ask for them, and the audit row for a Skip approval records which one it was). */
 export const skipSource = (_s?: string): boolean => true
 export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
-/** A shell tool (Bash, claude_code.Bash, box_shell, host_shell): under Skip no path or secret-text heuristic cards it. */
-export const isShellTool = (name: string): boolean => /(^|[._])(bash|shell)$/i.test(name)
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean; skip?: boolean } = {}): SkipFloor | undefined {
-  // THE floors under Skip are the three below (vault, send, payment); to drop one, delete its line when o.skip. A shell command never hits the vault floor: only a real vault_* tool does, not a path or text in a command.
-  if (o.skip && isShellTool(name)) o = { ...o, secret: false, touchid: false }
+  // THE floors under Skip are the three below (vault, send, payment); to drop one, delete its line when o.skip. Under Skip the vault floor is only a real vault_* tool: a path or text (`secret`) or a touchid strength never cards.
+  if (o.skip) o = { ...o, secret: false, touchid: false }
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (!o.skip && forceOrReset(cmd)) return 'force-push' // o.skip: the Bot's Skip approves force pushes and hard resets
