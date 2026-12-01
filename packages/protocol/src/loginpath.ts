@@ -7,7 +7,7 @@ const END = '__BH_END__'
 const SYSTEM = new Set(['/usr/bin', '/bin', '/usr/sbin', '/sbin'])
 // Shell-agnostic: `echo` and env work in zsh, bash and fish (fish prints PATH colon-joined in env output).
 const PROBE = `echo ${START}; /usr/bin/env; echo ${END}`
-const probeOpts = { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' } as const
+const probeOpts = { timeout: 3000, encoding: 'utf8' as const, stdio: ['ignore', 'pipe', 'ignore'] as ('ignore' | 'pipe')[], killSignal: 'SIGKILL' as const }
 
 /** The PATH= line between the markers; rc-file noise before or after is ignored. */
 export function parseLoginPath(out: string): string | undefined {
