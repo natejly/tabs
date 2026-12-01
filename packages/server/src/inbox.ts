@@ -61,6 +61,7 @@ export class Inbox {
       id: p.id, pluginId: p.pluginId, kind: p.kind, title: clean(redactSecrets(p.title), 120), summary: clean(redactSecrets(p.summary), 300), actionable: p.actionable,
       createdAt: p.createdAt ?? Date.now(),
       ...(p.fix ? { fix: p.fix } : {}),
+      ...(p.row ? { row: p.row } : {}),
       ...(p.items?.length ? { items: p.items.slice(0, 8).map(({ navigate, label, hint, text }) => ({ text: clean(redactSecrets(text), 160), ...(hint ? { hint: clean(redactSecrets(hint), 200) } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate, label: clean(label || 'Open', 40) } : {}) })) } : {}),
       ...(p.actionHash ? { actionHash: p.actionHash } : {}),
       ...(p.revision !== undefined ? { revision: p.revision } : {}),
