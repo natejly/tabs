@@ -1683,7 +1683,7 @@ export function tick(ctx: Ctx): void {
     if (l.idleAt) l.idleAt = now
     if (l.toolSince !== undefined) l.toolSince = now
     if (l.rec.turnAt) l.rec.turnAt = now
-    note(ctx, l.rec, `The computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks were restarted so it is not counted as silence`)
+    log.info('claude-code', `wake from sleep: the computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks of ${l.rec.id} were restarted so it is not counted as silence`) // the owner has no use for it in the transcript
   }
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {

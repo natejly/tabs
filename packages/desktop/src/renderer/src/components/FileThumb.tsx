@@ -42,7 +42,7 @@ export function FileThumb({ preview, title, kind, id, type = 'file', version, la
       {url ? <img src={url} alt="" loading="lazy" onError={() => setUrl(null)} />
         : id && url === undefined ? <span className="skeleton file-thumb-wait" />
         : mode === 'text' && preview ? <span className="file-thumb-text">{preview}</span>
-        : <span className="file-thumb-icon"><Icon name={type === 'file' || type === 'attachment' ? kindIcon(kind) : 'file'} size={14} /></span>}
+        : <span className="file-thumb-icon"><Icon name={type === 'file' || type === 'attachment' ? kindIcon(kind) : type === 'canvas' ? 'canvas' : 'file'} size={14} /></span>}
       <small className="file-thumb-tag">{tag(type, kind, title)}</small>
     </span>
   )
