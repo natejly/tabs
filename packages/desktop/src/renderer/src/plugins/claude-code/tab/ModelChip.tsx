@@ -1,11 +1,14 @@
 import { engineLabel, type CodeEngineOption, type CodeSession } from '@boathouse/protocol'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { errText } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, Menu, type MenuEntry } from '../../../ui'
 import { tabApi } from './api'
 import { modelLabel } from './labels'
 import { effortChoices, modelChoices, useCaps } from './claude'
+
+// lazy: PluginSurfaces globs every plugin's surfaces, which node tests importing this file cannot do
+const RouteMeter = lazy(async () => ({ default: (await import('../../../components/PluginSurfaces')).RouteMeter }))
 
 export { friendlyModel, modelLabel, modelShown } from './labels'
 
@@ -41,6 +44,7 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const items: MenuEntry[] = [
     { label: `Model \u00b7 ${modelLabel(s.model, list) || 'Default'}`, sub: modelItems },
     { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: effortChoices(EFFORTS, s.model, list).map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
+    ...(eng === 'claude-code' || eng === 'codex' ? ['sep' as const, { label: 'Plan usage', node: <Suspense fallback={null}><RouteMeter route={eng === 'codex' ? 'chatgpt' : 'claude-cli'} /></Suspense> }] : []),
   ]
   return (
     <span className="ct-modelbox">

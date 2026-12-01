@@ -1,11 +1,12 @@
 import os from 'node:os'
-import type { CodexStatus } from '@boathouse/protocol'
+import type { CodexStatus, PlanWindow } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { codexVersion, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer, type Server } from './cli.js'
 import type { Listed } from './models.js'
 import { handshake, Rpc } from './rpc.js'
+import { parseRateLimits } from './usage.js'
 
-interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; auth?: 'chatgpt' | 'apiKey'; plan?: string; models?: Listed[]; error?: string }
+interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; auth?: 'chatgpt' | 'apiKey'; plan?: string; windows?: PlanWindow[]; models?: Listed[]; error?: string }
 const TTL = 60_000
 let raw: Raw | undefined
 let refreshing: Promise<void> | undefined
@@ -25,7 +26,9 @@ async function probe(): Promise<Raw> {
     await handshake(rpc, '1')
     const a = (await rpc.request<{ account: { type: string; planType?: string } | null }>('account/read', {}, 15_000)).account
     const models = ((await rpc.request<{ data?: Listed[] }>('model/list', {}, 15_000).catch(() => ({ data: [] }))).data ?? []).filter((m) => !m.hidden)
-    return { ...base, signedIn: !!a, ...(a && (a.type === 'chatgpt' || a.type === 'apiKey') ? { auth: a.type } : {}), ...(a?.planType ? { plan: a.planType } : {}), models }
+    // the plan's usage windows: a read-only account call, no model turn, so it spends nothing; a failure just means no bars
+    const windows = a?.type === 'chatgpt' ? parseRateLimits((await rpc.request<{ rateLimits?: unknown }>('account/rateLimits/read', {}, 10_000).catch(() => ({ rateLimits: undefined }))).rateLimits) : []
+    return { ...base, signedIn: !!a, ...(a && (a.type === 'chatgpt' || a.type === 'apiKey') ? { auth: a.type } : {}), ...(a?.planType ? { plan: a.planType } : {}), ...(windows.length ? { windows } : {}), models }
   } catch (e) {
     return { ...base, error: e instanceof Error ? e.message.slice(0, 200) : 'Codex could not be checked' }
   } finally { server.kill() }
@@ -38,7 +41,8 @@ function derive(ctx: Ctx, r: Raw | undefined): CodexStatus {
   if (!r.installed) return { state: 'not_installed', hint: NOT_INSTALLED, ...base }
   if (r.error) return { state: 'error', hint: r.error, ...more, ...base }
   if (!r.signedIn) return { state: 'signed_out', hint: SIGNED_OUT, ...more, ...base }
-  return { state: 'ready', ...more, ...(r.auth ? { auth: r.auth } : {}), ...(r.plan ? { plan: r.plan } : {}), ...base, models: (r.models ?? []).map((m) => ({ id: m.id, label: m.displayName || m.id, ...(m.isDefault ? { isDefault: true } : {}) })) }
+  const live = (r.windows ?? []).filter((w) => !w.resetsAt || w.resetsAt > Date.now()) // a window past its reset has started over: its old number is wrong
+  return { state: 'ready', ...more, ...(r.auth ? { auth: r.auth } : {}), ...(r.plan ? { plan: r.plan } : {}), ...(live.length ? { windows: live } : {}), ...base, models: (r.models ?? []).map((m) => ({ id: m.id, label: m.displayName || m.id, ...(m.isDefault ? { isDefault: true } : {}) })) }
 }
 
 const refresh = (): Promise<void> => (refreshing ??= probe().then((r) => { raw = r }).catch(() => {}).finally(() => { refreshing = undefined }))
