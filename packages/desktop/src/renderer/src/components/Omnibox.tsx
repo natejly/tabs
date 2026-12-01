@@ -161,7 +161,7 @@ export function Omnibox() {
     if (r.k === 'cmd') return <span className="palette-icon omni-ico"><Icon name={r.c.create ? 'plus' : 'sparkle'} /></span>
     if (r.k === 'hit') return <span className="palette-icon omni-ico"><Icon name={r.h.kind === 'memory' ? 'brain' : r.h.kind === 'chat' ? 'sparkle' : r.h.kind === 'task' ? 'terminal' : 'folder'} /></span>
     if (r.k === 'site' || r.k === 'web' || r.k === 'browser') return <span className="palette-icon omni-ico"><Favicon url={r.k === 'site' ? r.s.url : r.url} size={16} /></span>
-    const name = r.k === 'item' ? (r.i.kind === 'canvas' ? 'panel' : 'file') : r.k === 'ask' ? 'sparkle' : 'globe'
+    const name = r.k === 'item' ? (r.i.kind === 'canvas' ? 'canvas' : 'file') : r.k === 'ask' ? 'sparkle' : 'globe'
     return <span className="palette-icon omni-ico"><Icon name={name} /></span>
   }
   const sub = (r: Row): string => {
