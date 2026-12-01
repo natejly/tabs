@@ -50,67 +50,111 @@ export interface TransportOpts {
   debug?: (m: string) => void
   /** How long a stall-abort waits for its reconnect before being reported through `log` after all. */
   stallQuietMs?: number
+  /** A POST (hello, poll, submit) with no complete response in this long is aborted and the connection rebuilt. Large bodies get extra time. */
+  requestTimeoutMs?: number
 }
 
 /** ±20% so a restarting server is not hit by every daemon in lockstep. */
 const jitter = (ms: number) => Math.round(ms * (0.8 + 0.4 * Math.random()))
-const sleep = (ms: number, signal: AbortSignal) =>
+/** Resolves after `ms`, on abort, or when the `wake` callback it hands out is called; always removes its abort listener. */
+const sleep = (ms: number, signal: AbortSignal, wake?: (fn: () => void) => void) =>
   new Promise<void>((r) => {
-    const t = setTimeout(r, ms)
-    signal.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true })
+    const done = () => { clearTimeout(t); signal.removeEventListener('abort', done); r() }
+    const t = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+    wake?.(done)
   })
+
+/** A request that got no complete response in time: the socket (often a tunnel) is wedged, not refused. */
+export class StallError extends Error {}
 
 export function createTransport(o: TransportOpts) {
   const base = o.serverUrl.replace(/\/+$/, '')
   const log = o.log ?? (() => {})
   const headers = { authorization: `Bearer ${o.credential}`, 'x-machine-id': o.machineId }
+  const requestTimeoutMs = o.requestTimeoutMs ?? 30_000
   let reauth: Promise<void> | null = null
   const unauthorized = (used: string) => {
     if (!o.onUnauthorized || used !== headers.authorization) return
     reauth ??= o.onUnauthorized().then((c) => { headers.authorization = `Bearer ${c}` }).finally(() => { reauth = null })
     return reauth
   }
-  const post = async (path: string, body: unknown, signal = o.signal) => {
+  let dropWatch: ((why: string) => void) | undefined // tears down the live watch so everything reconnects on fresh sockets
+  /**
+   * POST and read the whole response under one deadline. Each request gets its own AbortController: handing the
+   * long-lived connection signal to fetch made undici add an abort listener to it per request that was never removed.
+   */
+  const post = async <T = unknown>(path: string, body: unknown): Promise<T> => {
+    const json = JSON.stringify(body)
+    const ms = requestTimeoutMs + Math.floor(json.length / 65_536) * 1000 // >= 64 KB/s for big file frames
+    const ac = new AbortController()
+    const onAbort = () => ac.abort(o.signal.reason)
+    if (o.signal.aborted) onAbort(); else o.signal.addEventListener('abort', onAbort, { once: true })
+    let timedOut = false
+    const timer = setTimeout(() => { timedOut = true; ac.abort() }, ms)
     const used = headers.authorization
-    const r = await fetch(base + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body), signal })
-    if (r.status === 401) await unauthorized(used)
-    if (!r.ok) throw Object.assign(new Error(`${path} -> HTTP ${r.status}`), { status: r.status })
-    return r
+    try {
+      const r = await fetch(base + path, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: json, signal: ac.signal })
+      if (!r.ok) {
+        await r.body?.cancel().catch(() => {})
+        if (r.status === 401) { clearTimeout(timer); await unauthorized(used) }
+        throw Object.assign(new Error(`${path} -> HTTP ${r.status}`), { status: r.status })
+      }
+      const text = await r.text() // always drain: an unread body pins its socket
+      return (text ? JSON.parse(text) : {}) as T
+    } catch (e) {
+      if (!timedOut) throw e
+      const m = `${path}: no response in ${ms} ms, connection stalled; reconnecting`
+      log(m)
+      dropWatch?.(m)
+      throw new StallError(m)
+    } finally {
+      clearTimeout(timer)
+      o.signal.removeEventListener('abort', onAbort)
+    }
   }
 
   // ---- submit: serialized so frames for one request keep their order ----
-  // Frames stay queued until the server accepts them: an outage must not drop exec results.
+  // Frames stay queued until the server accepts them: an outage or stalled socket must not drop exec results.
+  // Each frame has a seq so a batch resent after a timeout (which may have landed) is not delivered twice.
   // ponytail: in memory only (a daemon crash loses them); oldest frames drop past MAX_QUEUED.
   const MAX_QUEUED = 5000
-  let queued: ResponseFrame[] = []
+  const stream = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  let nextSeq = 0
+  let queued: { seq: number; frame: ResponseFrame }[] = []
   let flushing = false
+  let wakeFlush: (() => void) | undefined // cuts a submit backoff short once the connection is back
   async function flush() {
     const max = o.maxBackoffMs ?? 30_000
     let delay = Math.min(500, max)
     try {
       while (queued.length && !o.signal.aborted) {
-        const frames = queued.slice()
-        const drop = () => { const sent = new Set(frames); queued = queued.filter((q) => !sent.has(q)) }
+        const batch = queued.slice()
+        const drop = () => { const sent = new Set(batch); queued = queued.filter((q) => !sent.has(q)) }
         try {
-          await post('/uc/submit', { frames })
+          await post('/uc/submit', { frames: batch.map((q) => q.frame), stream, seq: batch[0]!.seq })
           drop()
           delay = Math.min(500, max)
         } catch (e) {
           const status = (e as { status?: number }).status
           if (status && status >= 400 && status < 500 && ![401, 408, 429].includes(status)) { // permanent: retrying can't help
-            log(`submit rejected (${status}); dropping ${frames.length} frames`)
+            log(`submit rejected (${status}); dropping ${batch.length} frames`)
             drop()
             continue
           }
-          log(`submit failed: ${(e as Error).message}; retry in ~${delay} ms`)
-          await sleep(jitter(delay), o.signal)
+          log(`submit failed: ${(e as Error).message}; ${queued.length} frames queued, retry in ~${delay} ms`)
+          await sleep(jitter(delay), o.signal, (w) => { wakeFlush = w })
+          wakeFlush = undefined
           delay = Math.min(delay * 2, max)
         }
       }
     } finally { flushing = false }
   }
+  function kickFlush() {
+    if (!flushing) { flushing = true; void flush() } else wakeFlush?.()
+  }
   function send(f: ResponseFrame) {
-    queued.push(f)
+    queued.push({ seq: nextSeq++, frame: f })
     if (queued.length > MAX_QUEUED) queued.shift()
     if (!flushing) { flushing = true; void flush() }
   }
@@ -128,9 +172,8 @@ export function createTransport(o: TransportOpts) {
       do {
         again = false
         const sent = acks
-        const r = await post('/uc/poll', { ackIds: sent, limit: 20 })
+        const { requests } = await post<UcPollResponse>('/uc/poll', { ackIds: sent, limit: 20 })
         acks = acks.filter((a) => !sent.includes(a))
-        const { requests } = (await r.json()) as UcPollResponse
         for (const q of requests) {
           acks.push(q.id) // acked on the next poll
           if (seen.has(q.id)) continue
@@ -150,13 +193,16 @@ export function createTransport(o: TransportOpts) {
     const abort = () => ac.abort()
     o.signal.addEventListener('abort', abort, { once: true })
     let stall: ReturnType<typeof setTimeout> | undefined
+    let dropped: string | undefined
     stalled = false
     const arm = () => { clearTimeout(stall); stall = setTimeout(() => { stalled = true; abort() }, o.watchStallMs ?? 45_000) }
+    dropWatch = (why) => { dropped ??= why; abort() }
     const safety = setInterval(triggerPoll, o.safetyPollMs ?? UC_SAFETY_POLL_MS)
     try {
       let sentHello = JSON.stringify(o.hello())
       await post('/uc/hello', JSON.parse(sentHello))
       const used = headers.authorization
+      arm() // also bounds the wait for response headers: a wedged tunnel accepts the GET and never answers
       const r = await fetch(base + '/uc/watch', { headers: { ...headers, accept: 'text/event-stream' }, signal: ac.signal })
       if (r.status === 401) await unauthorized(used)
       if (!r.ok || !r.body) throw new Error(`/uc/watch -> HTTP ${r.status}`)
@@ -166,7 +212,11 @@ export function createTransport(o: TransportOpts) {
       for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
         arm()
         for (const ev of parser.feed(dec.decode(chunk, { stream: true }))) {
-          if (ev.event === 'connected') { onConnected(); triggerPoll() }
+          if (ev.event === 'connected') {
+            onConnected()
+            triggerPoll()
+            if (queued.length) { log(`resending ${queued.length} queued frames`); kickFlush() }
+          }
           else if (ev.event === 'config') {
             try { const c = JSON.parse(ev.data); o.onConfig?.({ permission: c.permission ?? null, ...(typeof c.name === 'string' ? { name: c.name } : {}) }) } catch { /* ignore */ }
           } else if (ev.event === 'notify' || ev.event === 'heartbeat') {
@@ -185,7 +235,11 @@ export function createTransport(o: TransportOpts) {
         }
       }
       throw new Error('watch stream ended')
+    } catch (e) {
+      if (dropped && !o.signal.aborted) { stalled = false; throw new Error(dropped) } // loud, not the quiet idle stall
+      throw e
     } finally {
+      dropWatch = undefined
       clearInterval(safety); clearTimeout(stall)
       o.signal.removeEventListener('abort', abort)
       ac.abort()
