@@ -63,6 +63,9 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const openBtn = <Button variant="ghost" icon="plus" className="stage-open" aria-label="New tab" tip="New tab" shortcut={`${MOD}T`} data-shortcut="thread" data-testid="new-tab-btn" onClick={() => emit('new-tab')} /> // the one new-tab control: in the strip right after the last chip, or in the rail in Chat only (no strip)
   const lay: Layout = narrow && layout !== 'hidden' ? 'full' : layout // a narrow window has no split: the Stage has the window
   const others = (['hidden', 'split', 'full'] as const).filter((l) => l !== lay && !(narrow && l === 'split')) // the layouts you are not in: a narrow window has no Split
+  const more = bar && ( // right after the Bot pill, wherever the pill is (the rail's left cell, or the right end in Full)
+    <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreV" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
+  )
   const pill = (
     <>
       {selectedCrew
@@ -73,7 +76,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
   const rail = (
     <div className="top-rail" data-layout={lay} data-side={left ? 'left' : 'right'} style={{ gridTemplateColumns: cols }}>
       <div className={`tr-chat${full ? ' left' : ''}`}>
-        {!full && pill}
+        {!full && <>{pill}{more}</>}
         {layout === 'hidden' && tabs.length > 0 // Chat only: every open tab of this Bot (yours and its own); the chip brings the Stage back on the last one
           ? <button type="button" className="tr-pages" data-testid="pages-chip" aria-label={`${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'} open`} onClick={() => stageDispatch({ t: 'focus', id: tabs.at(-1)!.id })}>{tabs.length} {tabs.length === 1 ? 'tab' : 'tabs'}</button>
           : selected?.kind === 'bot' && pages > 0 && (
@@ -88,10 +91,7 @@ export function TopRail({ stageW, left, narrow, strip, onChat }: { stageW: numbe
         )}
         {layout === 'hidden' && openBtn}
         <div className="tr-right">
-          {full && <div className="tr-bot">{pill}</div>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
-          {bar && (
-            <MenuTrigger label="More" items={moreItems} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" className="tr-more" aria-label="More" tip="More" />}</MenuTrigger>
-          )}
+          {full && <><div className="tr-bot">{pill}</div>{more}</>} {/* Full: the Bot entry is the right-end chip (before the layout buttons), on every tab kind; its click opens the chat window */}
           {others.map((l) => <Button key={`${lay}-${l}`} variant="ghost" icon={LAYOUT[l].icon} className="tr-layout" data-layout-btn={l} aria-label={LAYOUT[l].label} tip={LAYOUT[l].label} shortcut={LAYOUT[l].key} onClick={(e) => { const kb = e.currentTarget.matches(':focus-visible'); setLayout(l); if (kb) setTimeout(() => document.querySelector<HTMLElement>('.tr-right .tr-layout')?.focus(), 60) }} />)} {/* the other layouts, one click each; ⌘⇧B cycles. The buttons remount per layout, so a keyboard user's focus moves to the first one instead of falling to the page */}
         </div>
       </div>
