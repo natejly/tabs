@@ -42,6 +42,7 @@ const MAX_TIMEOUT_SEC = 3600
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
   const spawns = new Map<string, Spawned>() // live `spawn` frames by requestId (spawn_ctl's spawnId)
+  const early = new Map<string, Extract<RequestFrame, { type: 'spawn_ctl' }>[]>() // spawn_ctl that arrives while its spawn is still resolving the command (frames run concurrently)
   const audit: AuditFn = o.audit ?? (() => {})
   const imsg = o.imsg ?? createImsg()
   const cua = o.cua ?? sharedCua()
@@ -114,6 +115,8 @@ export function createExecutor(o: ExecutorOpts) {
       return
     }
     if (f.type === 'spawn') {
+      early.set(id, [])
+      try {
       if (f.pty && !(Number.isInteger(f.pty.cols) && Number.isInteger(f.pty.rows) && f.pty.cols >= 2 && f.pty.cols <= 500 && f.pty.rows >= 2 && f.pty.rows <= 200)) return refuse(id, 'Bad terminal size')
       if (!Array.isArray(f.args) || !isAbsolute(f.cwd)) return refuse(id, 'Bad spawn request')
       const cwd = await realpath(f.cwd).catch(() => '')
@@ -124,8 +127,11 @@ export function createExecutor(o: ExecutorOpts) {
       const sp = startSpawn({ ...f, cwd }, command, send)
       spawns.set(id, sp)
       inflight.set(id, sp.cancel)
+      for (const c of early.get(id) ?? []) sp.ctl(c) // the first stdin write (the SDK's initialize) usually lands here
+      early.delete(id)
       try { await sp.done } finally { spawns.delete(id) }
       return
+      } finally { early.delete(id) }
     }
     if (f.type === 'desktop') {
       const p = desktopPlan(f)
@@ -212,7 +218,7 @@ export function createExecutor(o: ExecutorOpts) {
         ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
-      if (f.type === 'spawn_ctl') { spawns.get(f.spawnId)?.ctl(f); return } // the spawn itself passed decide()
+      if (f.type === 'spawn_ctl') { const sp = spawns.get(f.spawnId); if (sp) sp.ctl(f); else early.get(f.spawnId)?.push(f); return } // the spawn itself passed decide()
       const settings = o.getSettings()
       if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
       // Chrome import bypasses the local tool permission on purpose: the owner's click (authorizedBy 'approval') and the Keychain prompt are the consents.
