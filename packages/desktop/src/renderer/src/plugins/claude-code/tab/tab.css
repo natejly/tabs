@@ -139,7 +139,6 @@
 .ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
 .ct-head > .ct-row:first-child > .wg-chip { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a long state (Waiting until 17:25) yields before the buttons do, so the row never overflows past the tab's edge */
-.ct-perm.skip, .ct-perm.skip:hover { color: var(--bad); }
 
 /* Scratch sessions: the dialogs behind /project and /discard (ScratchActions.tsx). Restored from the old Git actions styles. */
 .gx-body { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
