@@ -79,6 +79,8 @@ final class AppState {
     }
     func machineName(_ id: String?) -> String { MachineNames.name(for: id, machines: [], devices: devices, instance: instance) }
     var outbox: [OutboxItem] = []
+    /// Per chat, bumped the moment the owner sends (before any upload or network), so the chat jumps to the bottom at once.
+    var sends: [String: Int] = [:]
     var toast: String?
     var locked = false
     var path: [NavDestination] = []
@@ -716,6 +718,7 @@ final class AppState {
     @discardableResult
     func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], replyTo: String? = nil, mode: SendPromptRequest.Mode) async -> Bool {
         let messageId = UUID().uuidString
+        sends[agentId, default: 0] += 1
         if let api, banner.canWrite {
             var uploading: String?
             do {
