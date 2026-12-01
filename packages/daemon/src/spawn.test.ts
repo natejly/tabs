@@ -201,3 +201,14 @@ test('no pty possible: line mode with a visible note, \\r becomes a newline and 
     await p
   } finally { ptyModule.set(undefined); ptyModule.script = true }
 })
+
+test('spawn: stdin sent in the same tick as the spawn frame is not dropped (frames run concurrently)', async () => {
+  const r = rig()
+  const p = r.ex.handle(r.spawnF('early', ['-e', 'process.stdin.pipe(process.stdout)']))
+  await r.ctl('early', { op: 'stdin', data: 'first\n' }) // before the command is resolved
+  await r.until(() => r.out('early') === 'first\n')
+  await r.until(() => r.frames.some((f) => f.type === 'control' && f.event === 'drain' && f.requestId === 'early'))
+  await r.ctl('early', { op: 'eof' })
+  await p
+  assert.equal(r.exit('early')?.exitCode, 0)
+})
