@@ -68,6 +68,16 @@ public enum ModelPick {
     }
 }
 
+/// Thinking effort levels (desktop ComposerModel.tsx LEVELS).
+public enum EffortLevel {
+    public static let all: [(id: String, label: String, desc: String)] = [
+        ("low", "Low", "Quick answers, little thinking"), ("medium", "Medium", "Balanced"), ("high", "High", "Thinks longest; slowest and costliest"),
+    ]
+    public static func label(_ id: String?) -> String { all.first { $0.id == id }?.label ?? "Medium" }
+}
+
 public extension BoathouseAPI {
+    /// PUT /api/agents/:id/chatprefs {effort}: this chat only; nil clears the pick so the Bot's default applies again.
+    func setChatEffort(_ id: String, effort: String?) async throws { let _: JSONValue = try await call("PUT", "/api/agents/\(id)/chatprefs", body: ["effort": effort.map(JSONValue.string) ?? .null]) }
     func chatPrefs(_ id: String) async throws -> ModelPick.Prefs { try await call("GET", "/api/agents/\(id)/chatprefs") }
 }

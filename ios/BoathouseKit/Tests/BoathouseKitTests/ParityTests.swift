@@ -38,16 +38,15 @@ final class ParityTests: XCTestCase {
 
     // MARK: lists and pages
 
-    func testSettingsPagesHaveNoDevPage() {
-        let shown = Set(SettingsPage.allCases.map(\.rawValue))
-        XCTAssertEqual(shown, ["general", "autonomy", "logins", "plugins"])
-        XCTAssertTrue(shown.isDisjoint(with: SettingsPage.neverShown))
-        for p in ["models", "context", "health", "rawhealth", "loop", "limits", "computer", "voice", "usage", "activity", "routines", "memory", "advanced"] { XCTAssertFalse(shown.contains(p), p) }
+    func testPhoneScreenPagesAreDesktopOrPhoneOnly() {
+        XCTAssertEqual(Set(SettingsPage.allCases.map(\.rawValue)), ["general", "autonomy", "logins", "plugins"])
     }
 
     func testSettingsIAFollowsDesktopPages() {
-        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages.filter { $0 != "advanced" && $0 != "shortcuts" }) // Shortcuts is Mac-only
-        XCTAssertEqual(SettingsIA.groups.map(\.count), [5, 2])
+        XCTAssertEqual(SettingsIA.entries.map(\.id), SettingsPage.desktopPages)
+        XCTAssertEqual(SettingsIA.devEntries.map(\.id), SettingsPage.devPages)
+        XCTAssertEqual(SettingsIA.groups(devMode: false).map(\.count), [7, 2])
+        XCTAssertEqual(SettingsIA.groups(devMode: true).map(\.count), [7, 3, 2])
         XCTAssertEqual(SettingsIA.phoneBotEntries.map(\.id), ["bots", "memory"])
     }
 
@@ -62,10 +61,17 @@ final class ParityTests: XCTestCase {
         XCTAssertEqual(AutonomyModel.adding("A.com", to: ["a.com"]), ["a.com"])
         XCTAssertEqual(AutonomyModel.adding("  ", to: []), [])
         XCTAssertEqual(AutonomyModel.levels.map(\.id), ["careful", "balanced", "high"])
-        XCTAssertEqual(AutonomyModel.levels.map(\.label), ["Ask first", "Review, then act", "Act on its own"])
+        XCTAssertEqual(AutonomyModel.levels.map(\.label), ["Ask first", "Auto", "Act on its own"])
         XCTAssertEqual(PermissionSteps.next("act"), "ask")
         XCTAssertEqual(PermissionSteps.patch("review").autonomy, "balanced")
-        XCTAssertEqual(PermissionSteps.patch("act").skipPermissions, true)
+        XCTAssertEqual(PermissionSteps.patch("act").skipPermissions, false) // Act is not Skip
+        XCTAssertEqual(PermissionSteps.patch("review").autoMode, true)
+        XCTAssertEqual(PermissionSteps.patch("skip"), AgentPatch(skipPermissions: true, autoMode: false, autonomy: "high"))
+        XCTAssertEqual(PermissionSteps.mode(try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","skipPermissions":true}"#), global: "careful"), "skip")
+        XCTAssertEqual(PermissionSteps.mode(nil, global: "careful"), "ask")
+        XCTAssertEqual(PermissionSteps.label("skip"), "Skip permissions")
+        XCTAssertTrue(PermissionSteps.skipConfirmCopy.hasPrefix("Skip permissions turns off every approval card in this chat."))
+        XCTAssertEqual(PermissionSteps.chatStep(try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","autonomy":"balanced","autoMode":false}"#), global: "high"), "ask") // reviewer off
         let legacy = try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","autoMode":true}"#)
         XCTAssertEqual(PermissionSteps.chatStep(legacy, global: "careful"), "ask")
         XCTAssertEqual(PermissionSteps.chatStep(try dec(Agent.self, #"{"id":"a","name":"A","status":"idle","skipPermissions":true,"autoMode":true}"#), global: "careful"), "act")
