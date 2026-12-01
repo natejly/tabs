@@ -133,7 +133,7 @@ const px = (v: string | undefined) => (v && /^-?[\d.]+px$/.test(v) ? parseFloat(
 
 function tokens(css: string): string {
   const dark = parseVars(css, /^:root, \[data-theme='dark'\] \{/m)
-  const light = parseVars(css, /^:root:not\(\[data-theme='light'\]\) :is\([^\n]*\[data-theme='light'\] \{/m)
+  const light = parseVars(css, /^(?::root:not\(\[data-theme='light'\]\) :is\([^\n]*)?\[data-theme='light'\] \{/m) // plain [data-theme='light'] since markdown stopped borrowing it
   const names = (re: RegExp) => [...dark.keys()].filter((k) => re.test(k))
   const row = (k: string) => `| \`${k}\` | \`${esc(dark.get(k)!)}\` |`
   const table = (re: RegExp) => ['| Token | Value |', '|---|---|', ...names(re).map(row)].join('\n')
@@ -174,7 +174,7 @@ ${focus.length ? table(/^--focus/) : 'No `--focus-*` token exists yet. The ring 
 ### Overlays and motion
 ${table(/^--(overlay|backdrop|dur-1|ease$)/)}
 
-Motion is 120ms or less with no overshoot.
+Motion tokens live in \`motion.css\` (it loads after \`styles.css\`, so the values above are fallbacks). One UI curve, \`--ease-out\` (\`cubic-bezier(0.23, 1, 0.32, 1)\`); \`--spring-snappy\` for layout and disclosure; \`--spring-bouncy\` (4.6% overshoot) only for the Bot character and rare first-time moments. Durations: \`--dur-hover\` 140, \`--dur-snap\`/\`--dur-pop\` 160, \`--dur-reveal\` 240, \`--dur-spring\` 280. UI motion stays under 300ms. Keyboard-driven changes (\`html[data-input=key]\`, \`keyDriven()\` in \`lib/motion.ts\`) never animate. Reduced motion keeps fades and spinners, drops movement. See \`docs/motion.md\`.
 
 ### Off-scale radius tokens
 ${offRadius.join(', ') || 'none'}. These exist for legacy surfaces; do not reach for them in new code.

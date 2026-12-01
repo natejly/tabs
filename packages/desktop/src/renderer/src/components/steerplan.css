@@ -8,7 +8,7 @@
 .sp-dock.st-stopped .sp-cur, .sp-dock.st-done .sp-cur { flex: none; }
 .sp-dock.st-stopped .sp-count, .sp-dock.st-done .sp-count { flex: 1; }
 .sp-count { flex: none; color: var(--text-3); font-size: 13px; }
-.sp-chev { flex: none; display: inline-flex; color: var(--text-3); transform: rotate(-90deg); transition: transform var(--dur-hover, 120ms) var(--ease-out, ease-out); }
+.sp-chev { flex: none; display: inline-flex; color: var(--text-3); transform: rotate(-90deg); transition: transform var(--dur-snap) var(--spring-snappy); } /* same turn as .chev */
 .sp-dock.open .sp-chev, .sp-record[open] .sp-chev { transform: rotate(90deg); }
 .sp-body { overflow-y: auto; min-height: 0; padding: 0 12px 8px; }
 .sp-rows { list-style: none; margin: 0; padding: 0; }
@@ -36,3 +36,8 @@
 .sp-record > summary .sp-count { flex: 1; }
 .sp-record[open] { padding-bottom: 8px; }
 @media (prefers-reduced-motion: reduce) { .sp-ico.run::before { animation: none; border-right-color: var(--text); } .sp-chev { transition: none; } }
+
+/* The dock arrives instead of blinking in. Entry only, a transition (a fast re-show retargets); keyboard-driven turns stay instant. */
+.sp-dock { transition: opacity var(--dur-pop) var(--ease-out), translate var(--dur-pop) var(--ease-out); }
+@starting-style { html:not([data-input='key']) .sp-dock { opacity: 0; translate: 0 4px; } }
+@media (prefers-reduced-motion: reduce) { @starting-style { .sp-dock { translate: none; } } }

@@ -121,8 +121,6 @@
 .ct-sent { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); max-width: 80%; }
 .ct-sent-img { width: 120px; height: 120px; object-fit: cover; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--surface-2); }
 .ct-botsent .ct-sent { justify-content: flex-start; max-width: 100%; margin-top: var(--s-1); }
-@media (prefers-reduced-motion: no-preference) { .ct-pick { animation: ct-pick-in 90ms ease-out; } }
-@keyframes ct-pick-in { from { opacity: 0; transform: translateY(2px); } }
 
 /* Text that reached the TUI some way Boathouse did not send it: neutral, never an owner bubble. */
 .ct-typed { margin: 0; padding: 2px var(--s-1); font-size: var(--t-12); line-height: var(--lh-2); color: var(--text-2); overflow-wrap: anywhere; font-family: var(--mono, ui-monospace, monospace); }
