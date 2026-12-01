@@ -1,6 +1,7 @@
 // The grouping, folding and labelling ideas follow T3 Code's MessagesTimeline.logic / work-log presentation (MIT, Copyright (c) 2026 T3 Tools Inc.);
 // this is Boathouse's own implementation over its CodeEvent log.
 import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
+import { queuedLast } from '../../../lib/queueOrder'
 import { buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'
 
@@ -349,7 +350,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   else out.push(...groupEntries(seg))
   const ordered = agentsLast(out)
   if (tailApproval) ordered.push(tailApproval)
-  return ordered
+  return queuedLast(ordered, (it) => it.kind === 'row' && it.row.kind === 'owner' && it.row.queued) // held messages sit below the live tail until delivered
 }
 
 const working = (it: Item): boolean => (it.kind === 'work' && it.w.tone === 'agent' && it.w.status === 'running') || (it.kind === 'agents' && it.active)
