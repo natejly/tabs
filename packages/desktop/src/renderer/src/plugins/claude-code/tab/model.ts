@@ -74,7 +74,11 @@ export function taskRow(rows: Row[], seq: number, text: string): void {
   rows.push({ kind: 'task', seq, text: `${what![0]!.toUpperCase()}${what!.slice(1).toLowerCase()}: ${short(key, 80)}`, key, ...(detail ? { detail } : {}) })
 }
 
-const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && obj(r.input).run_in_background === true && /async agent launched|running in the background/i.test(tail)
+/** Older logs kept a cut JSON string for a big Agent input: pull the two short fields the card needs back out of it. */
+const salvage = (v: unknown): unknown => typeof v !== 'string' || !v.startsWith('{') ? v : Object.fromEntries(['description', 'subagent_type'].flatMap((k) => { const m = new RegExp(`"${k}":"((?:[^"\\\\]|\\\\.)*)"`).exec(v); try { return m ? [[k, JSON.parse(`"${m[1]}"`)]] : [] } catch { return [] } }))
+/** Subagents still going: background ones until their task ends, foreground ones while the turn runs. */
+export const runningAgents = (events: CodeEvent[], live: boolean, open: boolean): ToolRow[] => buildRows(events, {}).filter((r): r is ToolRow => r.kind === 'tool' && (r.name === 'Agent' || r.name === 'Task') && !r.parent && r.status === 'running' && (r.launched ? open : live))
+const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && /async agent launched|running in the background/i.test(tail) // run_in_background is the default now, so the input rarely says it: the result text does
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
@@ -104,11 +108,12 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
           const todos = todosFrom(e.input)
           break
         }
+        const input = e.name === 'Agent' || e.name === 'Task' ? salvage(e.input) : e.input
         const command = commandOf(e.name, e.input)
         const file = editedFile(e.name, e.input)
-        const t = target(obj(e.input))
-        const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(e.input).subagent_type) : undefined
-        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input: e.input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }
+        const t = target(obj(input))
+        const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(input).subagent_type) : undefined
+        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }
         byId.set(e.id, row)
         rows.push(row)
         break
