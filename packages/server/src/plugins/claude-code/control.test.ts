@@ -266,13 +266,13 @@ t('join: before approval a Bot learns only titles and states; a Bot-started sess
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
 })
 
-t('participants hear when the worker ends: the home chat and every handed-to Bot get the notice', async (x) => {
+t('participants hear when the worker ends: the home Bot and every handed-to Bot are woken, with no raw line', async (x) => {
   const s = put(x, { title: 'Ends', bots: [x.agentId, x.other], state: 'idle', live: false, phase: 'ready' })
   const woken: string[] = []
   x.ctx.loop.sendPrompt = (async (r: { agentId: string }) => void woken.push(r.agentId)) as never
   deliver(x.ctx, s, 'finished its turn')
-  for (const id of [x.agentId, x.other]) assert.match(notices(x, id).join('\n'), /finished "Ends"/)
-  assert.deepEqual(woken, [x.other], 'the handed-to Bot is woken once; the home chat already has the result card, so its Bot is not')
+  for (const id of [x.agentId, x.other]) assert.equal(notices(x, id).length, 0, 'no raw finished line')
+  assert.deepEqual([...woken].sort(), [x.agentId, x.other].sort(), 'the home Bot and every handed-to Bot are woken once to say it in words')
 })
 
 // ---- review probes of #1078, kept as tests ----
