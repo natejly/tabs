@@ -185,7 +185,7 @@ struct ComposerView: View {
         let n = ModelPick.name(eff, groups: groups).replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression)
         if eff.isEmpty { return "Model" }
         let effort = EffortLevel.label(prefs?.effort ?? prefs?.botEffort)
-        return ((prefs?.model).map { $0.isEmpty || prefs?.usable == false } ?? true ? "Default (\(n))" : n) + " · " + effort
+        return n + " · " + effort
     }
 
     private func loadModels() async {
