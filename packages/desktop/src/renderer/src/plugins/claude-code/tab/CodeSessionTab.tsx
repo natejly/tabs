@@ -1,3 +1,4 @@
+import { ordered } from './ordered'
 import { EnvPicker } from '../EnvPicker'
 import { useCodeMachines } from '../useCodeMachines'
 import { CODE_ENGINE_LABELS, engineLabel, type CodeEvent, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
@@ -148,6 +149,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [queued, setQueued] = useState(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const inOrder = useRef(ordered()).current // hook: must sit above the early returns
   const [stopping, setStopping] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
@@ -252,7 +254,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     setBusy(true); setErr(null)
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
-  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => act(async () => { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1) })
+  // Sends never hold the shared `busy` flag (it disabled the composer between rapid messages) and go out one at a time in the order typed.
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => inOrder(async () => {
+    setErr(null)
+    try { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1); return true } catch (e) { setErr(errText(e)); return false } finally { void run.reload(); emit('code:update', { sessionId: id }) }
+  })
   const sendNow = () => act(() => tabApi.sendHeld(id)) // the chip's "Send now": held messages go in as a steer
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
