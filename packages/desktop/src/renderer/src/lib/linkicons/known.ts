@@ -17,7 +17,6 @@ const gmeet = new URL('./icons/gmeet.svg', import.meta.url).href
 const google = new URL('./icons/google.svg', import.meta.url).href
 const openai = new URL('./icons/openai.svg', import.meta.url).href
 const claude = new URL('./icons/claude.svg', import.meta.url).href
-const anthropic = new URL('./icons/anthropic.svg', import.meta.url).href
 const cursor = new URL('./icons/cursor.svg', import.meta.url).href
 const github = new URL('./icons/github.svg', import.meta.url).href
 const slack = new URL('./icons/slack.svg', import.meta.url).href
@@ -47,7 +46,7 @@ const RULES: Rule[] = [
   { id: 'openai', host: 'chatgpt.com', sub: true, src: openai },
   { id: 'openai', host: 'openai.com', sub: true, src: openai },
   { id: 'claude', host: 'claude.ai', sub: true, src: claude },
-  { id: 'anthropic', host: 'anthropic.com', sub: true, src: anthropic },
+  { id: 'claude', host: 'anthropic.com', sub: true, src: claude },
   { id: 'cursor', host: 'cursor.com', sub: true, src: cursor },
   { id: 'cursor', host: 'cursor.sh', sub: true, src: cursor },
   { id: 'github', host: 'github.com', sub: true, src: github },

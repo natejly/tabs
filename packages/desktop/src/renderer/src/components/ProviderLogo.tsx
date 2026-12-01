@@ -6,7 +6,7 @@ export function ProviderLogo({ model, size = 16, fallback = null }: { model: str
   const maker = makerOf(model)
   if (!maker) return <>{fallback}</>
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true" focusable="false" style={{ flex: 'none', color: maker === 'claude' ? '#d97757' : undefined }} data-testid={`provider-logo-${maker}`}>
       {PROVIDER_PATHS[maker]!.map((d, i) => <path key={i} d={d} />)}
     </svg>
   )
