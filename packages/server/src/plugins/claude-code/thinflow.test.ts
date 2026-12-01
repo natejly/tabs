@@ -198,7 +198,7 @@ t('restart mid-session: the phase is truthful (not running, not live), the notic
   const wt = path.join(x.fix.repo, '.claude', 'worktrees', 'cut-1')
   x.fix.g(x.fix.repo, 'worktree', 'add', '-q', '-b', 'cut-1', wt, 'origin/main')
   fs.writeFileSync(path.join(wt, 'a.txt'), 'a\n'); x.fix.g(wt, 'add', '.'); x.fix.g(wt, 'commit', '-q', '-m', 'wip')
-  const rec = newRec(x.agentId, wt, { title: 'Cut session', branch: 'cut-1', state: 'running', live: true, phase: 'running', sdkSessionId: 'sdk-old', origin: 'agent', ship: { mode: 'branch', why: 'There is no origin remote', base: 'origin/main' } })
+  const rec = newRec(x.agentId, wt, { title: 'Cut session', branch: 'cut-1', state: 'running', live: true, phase: 'running', sdkSessionId: 'sdk-old', autoResumedAt: Date.now() /* just auto-resumed: tests the manual path */, origin: 'agent', ship: { mode: 'branch', why: 'There is no origin remote', base: 'origin/main' } })
   sessions(x.ctx).put(rec)
   await recoverAll(x.ctx)
   const r = x.get(rec.id)

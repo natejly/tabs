@@ -5,7 +5,8 @@ import { errText } from '../../../api'
 import { notifyError, useApp } from '../../../context'
 import { formatRelative } from '../../../lib/format'
 import { askConfirm, Button, EmptyState, Select, Skeleton, useNow } from '../../../ui'
-import { codeApi } from '../api'
+import { codeApi, type TerminalRow } from '../api'
+import { tabApi } from '../tab/api'
 
 const WHO = { 'claude-code': 'Claude Code', codex: 'Codex' } as const
 const key = (s: Pick<NativeSession, 'engine' | 'id'>) => `${s.engine}:${s.id}`
@@ -28,6 +29,23 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
   const [view, setView] = useState<NativeTranscript | 'loading' | 'failed' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => { void codeApi.config().then((c) => { const r = c.repos.map((x) => ({ value: x.id, label: x.label })); setRepos(r); setRepo((cur) => cur || r[0]?.value || '') }).catch(() => setRepos([])) }, [])
+  const [terms, setTerms] = useState<TerminalRow[]>([])
+  useEffect(() => { void codeApi.terminalSessions().then(setTerms).catch(() => setTerms([])) }, [])
+  // A terminal run in a folder not yet approved: the owner's click here is the approval (the same one-time Allow a Bot's start asks for), then it is handed over like any other.
+  const handTerm = async (r: TerminalRow) => {
+    setBusy(`t:${r.id}`)
+    try {
+      let repoId = r.repo?.id
+      if (!repoId) {
+        if (!(await askConfirm({ title: 'Approve this folder?', body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there. Hand this terminal session to ${agent.name} too?`, confirmLabel: 'Approve and hand over' }))) return
+        repoId = (await codeApi.addRepo(r.cwd)).repoId
+      }
+      const a = await codeApi.adopt(r.engine, r.id, repoId, agent.id)
+      await tabApi.addBot(a.session.id, agent.id)
+      toast(a.warning ?? 'Handed over. It continues as a copy: the terminal will not see the Bot\'s messages.', { ms: 12_000 })
+      onOpen(a.session)
+    } catch (e) { notifyError(e) } finally { setBusy(null) }
+  }
   const load = useCallback(() => {
     if (!repo) return
     setList(null); setErr(null); setOpen(null)
@@ -39,9 +57,10 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
     setOpen(key(s)); setView('loading')
     codeApi.nativeTranscript(s.engine, s.id).then(setView).catch(() => setView('failed'))
   }
-  const adopt = (s: NativeSession) => {
+  // Hand to Bot: the same adopt, then the owner's own add-Bot route, so this Bot can read and steer it.
+  const adopt = (s: NativeSession, hand = false) => {
     setBusy(key(s))
-    codeApi.adopt(s.engine, s.id, repo, agent.id).then((r) => { if (r.warning) toast(r.warning, { ms: 12_000 }); onOpen(r.session) }).catch(notifyError).finally(() => setBusy(null))
+    codeApi.adopt(s.engine, s.id, repo, agent.id).then(async (r) => { if (hand) await tabApi.addBot(r.session.id, agent.id); if (r.warning) toast(r.warning, { ms: 12_000 }); onOpen(r.session) }).catch(notifyError).finally(() => setBusy(null))
   }
   const continueLatest = async () => {
     setBusy('continue')
@@ -74,6 +93,21 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
       {err && <p className="hint" role="alert">{err}</p>}
       {repo && !list && !err && <Skeleton lines={4} />}
       {list && !sessions.length && <EmptyState title="No earlier sessions found" desc={`Nothing from Claude Code or Codex was run inside ${list.repo.label}.`} />}
+      {terms.length > 0 && (
+        <ul className="list compact" data-testid="import-terminals" aria-label="Running in a terminal">
+          {terms.map((r) => (
+            <li key={`${r.engine}:${r.id}`} className="item-col pane-tile ss-imp" data-terminal={r.id}>
+              <div className="ss-imp-head">
+                <span className="ss-main">
+                  <span className="truncate item-title" title={r.title}>{r.title}</span>
+                  <span className="hint truncate">{[WHO[r.engine], r.repo?.label ?? r.cwd, r.branch, r.running ? 'running in a terminal now' : formatRelative(r.updatedAt, now), 'the Bot continues a copy; the terminal will not see its messages'].filter(Boolean).join(' · ')}</span>
+                </span>
+                <Button size="sm" variant="primary" data-testid="terminal-hand" loading={busy === `t:${r.id}`} onClick={() => void handTerm(r)}>Hand to {agent.name}</Button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       <ul className="list compact" data-testid="import-list">
         {sessions.map((s) => (
           <li key={key(s)} className="item-col pane-tile ss-imp" data-native={s.id} data-engine={s.engine}>
@@ -85,7 +119,7 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
               <Button variant="ghost" size="sm" aria-expanded={open === key(s)} onClick={() => preview(s)}>{open === key(s) ? 'Hide' : 'Preview'}</Button>
               {s.adopted
                 ? <Button size="sm" onClick={() => void codeApi.session(s.adopted!).then(onOpen).catch(notifyError)}>Open</Button>
-                : <Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>Adopt</Button>}
+                : <><Button size="sm" data-testid="import-hand" disabled={busy === key(s) || !list!.engines[s.engine]} tip={`Import it and let ${agent.name} read and steer it`} onClick={() => adopt(s, true)}>Hand to Bot</Button><Button size="sm" variant="primary" loading={busy === key(s)} disabled={!list!.engines[s.engine]} tip={list!.engines[s.engine] ? undefined : `${WHO[s.engine]} is not available`} onClick={() => adopt(s)}>Adopt</Button></>}
             </div>
             {open === key(s) && (
               <div className="ss-view" data-testid="import-transcript" aria-label="Transcript preview">

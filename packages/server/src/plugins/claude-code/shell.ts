@@ -31,7 +31,7 @@ function remotePty(bridge: Bridge, r: { machineId: string; cwd: string; cols: nu
 /**
  * The owner's own terminals in a session worktree (T3's per-thread terminals) and project-script runs.
  * Deliberately NOT in term.ts's TermEntry registry: that one is listed and read by `/api/coding/terminals` for any paired device and is the Computer pane's
- * source, and nothing here may be reachable that way. This module has no tool, hook or event wiring; only the owner-gated routes in viewroutes.ts import it.
+ * source, and nothing here may be reachable that way. A Bot reaches one only through termhand.ts, after the owner handed that terminal to it (`bots`); the owner-gated routes in viewroutes.ts import the rest.
  * Every spawn is argv with cwd = the worktree: no shell string is built from any input.
  */
 export const SHELL_CAP = 512 * 1024
@@ -57,6 +57,8 @@ export interface OwnerShell {
   exitCode?: number | null
   endedAt?: number
   subs: Set<(chunk: string) => void>
+  /** Bots the owner handed this terminal to (termhand.ts): they may read its output and type while `claude` runs in it. Owner-only until then. */
+  bots?: string[]
 }
 const maps = new CtxWeakMap<Map<string, OwnerShell>>()
 const all = (ctx: Ctx): Map<string, OwnerShell> => maps.get(ctx) ?? (maps.set(ctx, new Map()), maps.get(ctx)!)
@@ -134,6 +136,9 @@ export class ShellRefused extends Error { constructor(readonly status: 404 | 409
 
 export const shellList = (ctx: Ctx, sessionId: string, exists: (id: string) => boolean): OwnerShell[] => (sweep(ctx, exists), [...all(ctx).values()].filter((s) => s.sessionId === sessionId).sort((a, b) => a.startedAt - b.startedAt))
 export const shellGet = (ctx: Ctx, sessionId: string, id: string): OwnerShell | undefined => { const s = all(ctx).get(id); return s && s.sessionId === sessionId ? s : undefined }
+export const shellsAll = (ctx: Ctx): OwnerShell[] => [...all(ctx).values()]
+export const shellPids = (ctx: Ctx): number[] => [...all(ctx).values()].flatMap((s) => (s.pty?.pid && !s.endedAt ? [s.pty.pid] : []))
+export const shellById = (ctx: Ctx, id: string): OwnerShell | undefined => all(ctx).get(id)
 export const shellLive = (s: OwnerShell): boolean => !!s.pty && !s.endedAt
 export function shellKill(ctx: Ctx, sh: OwnerShell): void { sh.pty?.kill(); all(ctx).delete(sh.id); everyone.delete(sh) }
 /** A deleted session's terminals go with it. */
