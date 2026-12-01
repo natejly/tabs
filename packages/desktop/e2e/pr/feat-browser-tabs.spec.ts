@@ -91,13 +91,13 @@ test('tab strip: your pages as tabs, + and ⌘T, reorder by drag, middle-click a
   await tabs(page).nth(1).click({ button: 'middle' })
   await expect(tabs(page)).toHaveCount(2)
 
-  // many tabs shrink to 32px favicon chips, then the strip scrolls and a chevron lists them all
+  // many tabs shrink to their floor, then the strip scrolls (no chevron)
   const more = 16
   for (let i = 0; i < more; i++) await newPage(page)
   await expect(tabs(page)).toHaveCount(2 + more)
   const idle = tabs(page).filter({ hasNot: page.locator('.on') }).first()
   expect((await idle.boundingBox())!.width).toBeGreaterThanOrEqual(31.5)
-  await expect(page.getByRole('button', { name: 'All tabs' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'All tabs' })).toHaveCount(0) // no overflow chevron: the strip scrolls
   const list = page.locator('.bs-scroll')
   expect(await list.evaluate((e) => e.scrollWidth > e.clientWidth)).toBe(true)
 })
