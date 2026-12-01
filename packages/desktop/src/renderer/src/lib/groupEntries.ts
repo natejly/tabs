@@ -45,6 +45,18 @@ export function summarizeTools(tools: Entry[]): string {
   return `Used ${n} tools`
 }
 
+/** Failed calls a later call in the same run redid successfully: same `key` (tool name + target) with status done. Groups split at assistant text, so a retry after narration is not matched. */
+export function recoveredFailures(entries: Entry[], key: (b: ToolBody) => string = (b) => `${b.name}\0${JSON.stringify(b.input)}`): Set<string> {
+  const out = new Set<string>()
+  const calls = entries.filter(isTool)
+  calls.forEach((e, i) => {
+    if (e.body.status !== 'error') return
+    const k = key(e.body)
+    if (calls.slice(i + 1).some((l) => l.body.status === 'done' && key(l.body) === k)) out.add(e.entryId)
+  })
+  return out
+}
+
 /** Bot-to-Bot cards (message_bot / ask_bot) render on their own, never inside a "Ran 3 commands" group. */
 const isBotCard = (e: Entry): boolean => e.body.kind === 'tool_call' && botToolKind(e.body.name, e.body.input) !== null
 
