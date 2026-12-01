@@ -4,7 +4,7 @@ import Foundation
 
 // MARK: - Settings pages
 
-/// The Settings pages the phone shows: General, Permissions (the desktop Approvals & privacy page), Logins and Plugins. Appearance, Connections accounts and Devices stay desktop-only.
+/// The phone screens under Settings that have their own enum case: General, Permissions (the desktop Safety page), Logins and Plugins.
 /// `desktopPages` and `devPages` mirror lib/nav.ts; packages/desktop/src/test/nav.test.ts fails when they drift.
 public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     case general, autonomy, logins, plugins
@@ -14,13 +14,11 @@ public enum SettingsPage: String, CaseIterable, Identifiable, Sendable {
     }
     /// `visibleSettingsPages(false)` in lib/nav.ts: the desktop's plain-mode pages, in tab order.
     public static let desktopPages = ["general", "backends", "models", "safety", "connections", "shortcuts", "advanced"]
-    /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only, which the phone never has.
+    /// `ADVANCED_PAGES` in lib/nav.ts: Dev mode only (the phone's General page has the switch).
     public static let devPages = ["advanced/tuning", "advanced/engines", "advanced/server"]
-    /// Pages that must never appear on the phone: the Dev pages, Advanced, and every desktop page except the three it mirrors (General, Safety as Permissions, Serving as Servers).
-    public static let neverShown = devPages + desktopPages.filter { $0 != "general" && $0 != "safety" && $0 != "backends" }
 }
 
-/// The phone's Settings list: the desktop's five everyday pages in `desktopPages` order (Advanced is never on the phone). Which of them has a phone screen of its own is the view's call. Bots and Memory are on the Bot now, not in Settings.
+/// The phone's Settings list: every desktop page in `desktopPages` order, then the Dev-mode pages when Dev mode is on. Bots and Memory are Bot screens the phone also lists here.
 public enum SettingsIA {
     public struct Entry: Equatable, Sendable { public let id: String, title: String, symbol: String, tint: UInt32 }
     public static let entries: [Entry] = [
@@ -29,14 +27,21 @@ public enum SettingsIA {
         Entry(id: "models", title: "Models", symbol: "diamond.fill", tint: 0x8E8CF8),
         Entry(id: "safety", title: "Safety", symbol: "shield.fill", tint: 0xF38DC2),
         Entry(id: "connections", title: "Connections", symbol: "link", tint: 0x5DB4F6),
+        Entry(id: "shortcuts", title: "Shortcuts", symbol: "keyboard", tint: 0xB69CF2),
+        Entry(id: "advanced", title: "Advanced", symbol: "wrench.and.screwdriver.fill", tint: 0xF39A4B),
     ]
-    /// On the Mac these live on each Bot (its editor), not in Settings. The phone has no Bot screen for them yet, so its Settings list keeps pointing at the existing Bots and Memory screens.
+    /// `ADVANCED_PAGES` in lib/nav.ts, shown under "Dev mode" only while the owner has Dev mode on.
+    public static let devEntries: [Entry] = [
+        Entry(id: "advanced/tuning", title: "Tuning", symbol: "waveform.path.ecg", tint: 0x5DB4F6),
+        Entry(id: "advanced/engines", title: "Engines", symbol: "terminal.fill", tint: 0x8E8CF8),
+        Entry(id: "advanced/server", title: "Server", symbol: "globe", tint: 0x5ED3A6),
+    ]
+    /// On the Mac these live on each Bot (its editor), not in Settings. The phone lists them here too.
     public static let phoneBotEntries: [Entry] = [
         Entry(id: "bots", title: "Bots", symbol: "person.2.fill", tint: 0x5ED3A6),
         Entry(id: "memory", title: "Memory", symbol: "square.stack.3d.up.fill", tint: 0xF4C64E),
     ]
-    /// The five desktop pages, then the Bot screens the phone still lists here.
-    public static let groups: [[Entry]] = [entries, phoneBotEntries]
+    public static func groups(devMode: Bool) -> [[Entry]] { [entries] + (devMode ? [devEntries] : []) + [phoneBotEntries] }
 }
 
 // MARK: - Bot editor (general + proactivity)
@@ -302,28 +307,36 @@ public struct PendingApproval: Codable, Equatable, Identifiable, Sendable {
     public var id: String { approvalId }
 }
 
-/// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch`. Plan is a separate toggle.
+/// The one permission scale, mirroring protocol `PERMISSION_STEPS` / `chatStep` / `chatStepPatch` / `skipPatch` and desktop lib/composerMode.ts. Plan is a separate toggle; Skip permissions is its own mode on top of Act.
 public enum PermissionSteps {
     public static let steps: [(id: String, label: String, autonomy: String, desc: String)] = [
-        ("ask", "Ask first", "careful", "Asks before every write or send."),
-        ("review", "Review, then act", "balanced", "A reviewer checks writes and sends."),
-        ("act", "Act on its own", "high", "Runs without asking, except sending as you, payments, force pushes and saved secrets."),
+        ("ask", "Ask first", "careful", "Asks before every write or send"),
+        ("review", "Auto", "balanced", "A reviewer checks writes and sends"),
+        ("act", "Act on its own", "high", "Runs without asking, except sending as you, payments, force pushes and saved secrets"),
     ]
+    public static let skipLabel = "Skip permissions"
+    public static let skipDesc = "Never asks. Dangerous"
+    public static let planDesc = "Writes a plan for you to approve before acting"
     public static func step(ofAutonomy l: String) -> String { steps.first { $0.autonomy == l }?.id ?? "act" }
-    public static func label(_ id: String) -> String { steps.first { $0.id == id }?.label ?? id }
-    /// Act when Skip is on, else the chat's override, else the global level (`autoMode` never defines the step).
+    public static func label(_ id: String) -> String { id == "skip" ? skipLabel : steps.first { $0.id == id }?.label ?? id }
+    /// Act when Skip is on, else the chat's override, else the global level; Auto reads as Ask first while its reviewer (`autoMode`) is off.
     public static func chatStep(_ a: Agent?, global: String) -> String {
         if a?.skipPermissions == true { return "act" }
-        if let l = a?.autonomy { return step(ofAutonomy: l) }
-        return step(ofAutonomy: global)
+        let s = step(ofAutonomy: a?.autonomy ?? global)
+        return s == "review" && a?.autoMode == false ? "ask" : s
     }
+    /// What the composer's mode chip shows: one of the three steps, or "skip".
+    public static func mode(_ a: Agent?, global: String) -> String { a?.skipPermissions == true ? "skip" : chatStep(a, global: global) }
     public static func next(_ id: String) -> String { steps[((steps.firstIndex { $0.id == id } ?? 0) + 1) % steps.count].id }
-    public static let actConfirmationCopy = "The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets. Routines and background runs still ask."
+    public static let actConfirmationCopy = "The Bot will run tools without asking in this chat except sending as you, payments, force pushes / hard resets and saved secrets, and anything done after it reads outside content (mail, web pages, fetched files). Routines and background runs still ask."
+    /// Same text as SKIP_CONFIRM_COPY in desktop lib/composerMode.ts.
+    public static let skipConfirmCopy = "Skip permissions turns off every approval card in this chat. The Bot will write files, run commands and use your accounts without asking, and it can delete or overwrite things. It approves force pushes and hard resets too. Only sending as you, payments and saved secrets still ask. Routines and background runs still ask. It stays on until you turn it off."
     public static func needsActConfirmation(from: String, to: String) -> Bool { from != "act" && to == "act" }
-    /// Agent patch for a chat step: the override plus the flags it drives (act = Skip behaviour, review = the Auto classifier).
+    /// Agent patch for a chat step: the override plus the flags it drives (review = the Auto classifier). Always clears Skip, which is its own switch (`skipPatch`).
     public static func patch(_ id: String) -> AgentPatch {
-        AgentPatch(skipPermissions: id == "act", autoMode: id == "review", autonomy: steps.first { $0.id == id }?.autonomy)
+        id == "skip" ? skipPatch : AgentPatch(skipPermissions: false, autoMode: id == "review", autonomy: steps.first { $0.id == id }?.autonomy)
     }
+    public static let skipPatch = AgentPatch(skipPermissions: true, autoMode: false, autonomy: "high")
 }
 
 public enum AutonomyModel {
@@ -386,4 +399,59 @@ public enum ApprovalBadge {
     public static func count(pending: [PendingApproval]) -> Int { pending.count }
     /// Bots with a pending approval.
     public static func botIds(_ pending: [PendingApproval]) -> Set<String> { Set(pending.map(\.botId)) }
+}
+
+// MARK: - Dev-mode Server page
+
+/// One row of GET /api/errors (desktop RecentErrors).
+public struct RecentError: Decodable, Equatable, Sendable, Identifiable {
+    public var ts: String
+    public var source: String?
+    public var scope: String
+    public var msg: String
+    public var id: String { ts + scope + msg }
+}
+
+public extension BoathouseAPI {
+    /// GET /api/loop-log?n= -> the last lines of the agent loop's trace, oldest first.
+    func loopLog(lines n: Int = 200) async throws -> [String] {
+        struct R: Decodable { var lines: [String]? }
+        let r: R = try await call("GET", "/api/loop-log", query: ["n": String(n)])
+        return r.lines ?? []
+    }
+    func recentErrors() async throws -> [RecentError] {
+        struct R: Decodable { var errors: [RecentError]? }
+        let r: R = try await call("GET", "/api/errors")
+        return r.errors ?? []
+    }
+}
+
+/// Settings > Advanced / Dev values the phone edits as pickers (same sets as the desktop selects).
+public enum SettingChoices {
+    public static let persistence = ["low", "normal", "high"]
+    public static let dashboardStyles: [(id: String, label: String)] = [("apple-hig", "Default"), ("editorial", "Editorial"), ("terminal", "Compact"), ("boathouse", "Match Tabs")]
+    /// IANA zones for the Timezone picker, with the local zone and UTC included.
+    public static func timezones(local: String = TimeZone.current.identifier, known: [String] = TimeZone.knownTimeZoneIdentifiers) -> [String] {
+        Array(Set(known + ["UTC", local])).sorted()
+    }
+}
+
+// MARK: - Bot details
+
+/// The Bot pill sheet's numbers.
+public enum ContextUsage {
+    /// Whole percent of the window used, 0...100; 0 when the window is unknown.
+    public static func percent(used: Int, window: Int) -> Int { window > 0 ? min(100, max(0, Int((Double(used) / Double(window) * 100).rounded()))) : 0 }
+    /// "37% of context".
+    public static func line(used: Int, window: Int) -> String { "\(percent(used: used, window: window))% of context" }
+}
+
+/// The subtitle rows shown in the ⋯ menu, the Bot pill sheet and the home grid.
+public enum BotLines {
+    /// "Opus 5.5 · Medium": the model's short name and the effort.
+    public static func model(name: String, effort: String?) -> String {
+        name.replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression) + " · " + EffortLevel.label(effort)
+    }
+    /// "Act on its own", plus " · Plan" while Plan first is on.
+    public static func permissions(mode: String, plan: Bool) -> String { PermissionSteps.label(mode) + (plan ? " · Plan" : "") }
 }

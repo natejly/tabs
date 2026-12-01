@@ -52,7 +52,7 @@
 /* One row (option K): pins, back and forward, the active tab as the address field, the other tabs as chips that shrink to their icon, +, then Hand to the Bot, more, full screen and the layout. */
 .tr-tabs > .tr-pin { margin: 0; }
 .top-rail .bs-group { min-width: min-content; } /* a split group never squeezes under its chips' 128px minimums (they overflowed it and covered the next chip) */
-.top-rail .bs-tab { flex: 0 1 160px; width: 160px; min-width: 128px; /* a title stays readable (cut at the end) and the strip scrolls rather than shrinking chips to a bare icon */ max-width: 160px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); overflow: hidden; }
+.top-rail .bs-tab { flex: 0 1 200px; width: 200px; min-width: 128px; /* a title stays readable (cut at the end) and the strip scrolls rather than shrinking chips to a bare icon */ max-width: 200px; /* one width for every chip, active or not: they shrink together as tabs are added */ /* the full name while there is room; as the strip runs out it truncates, then is the favicon alone */ height: 28px; margin: 0; border-radius: var(--radius-md); }
 .top-rail:not([data-layout='hidden']) .tr-right { min-width: 90px; justify-content: flex-end; } /* room for More and layout even when the page is not a web page: the strip never gets wider or narrower when the front tab changes */
 .top-rail .bs-body { padding: 0 var(--s-2); gap: var(--s-2); font-size: 13px; }
 .bs-path { color: var(--text-3); }
@@ -88,3 +88,10 @@
 .top-rail .bs-group .bs-tab + .bs-tab::before { display: none; }
 
 /* The pill's chevron: opens its menu (the name opens Details). Sits against the pill, same height. */
+
+/* Chrome-style titles: no ellipsis, the text runs to the × and, when cut (.over, set in BrowserStrip), fades over its last 24px. An idle chip hides its × until hover or focus, so the title takes that room too. */
+.top-rail .bs-title, .top-rail .bs-site { text-overflow: clip; white-space: nowrap; overflow: hidden; }
+.top-rail .bs-title.over, .top-rail .bs-site.over { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.top-rail .bs-tab .bs-body { padding: 0 var(--s-1) 0 10px; gap: 6px; }
+.top-rail .bs-tab:not(.on):not(:hover):not(:has(:focus-visible)) .bs-x { display: none; }
+.top-rail .bs-x { margin: 0 4px 0 0; }

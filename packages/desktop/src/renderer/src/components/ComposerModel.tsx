@@ -7,6 +7,7 @@ import { useChatPrefs } from '../lib/chatPrefs'
 import { Button, Popover, Tip } from '../ui'
 import { Icon } from './icons'
 import { ProviderLogo } from './ProviderLogo'
+import { RouteMeter } from './PluginSurfaces'
 import { groupModels, hostName, isLocalTag, modelName, useProviders } from './ModelSelect'
 import './modelpicker.css'
 
@@ -87,15 +88,6 @@ const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'medium', label: 'Medium', desc: 'Balanced' },
   { id: 'high', label: 'High', desc: 'Thinks longest; slowest and costliest' },
 ]
-/** Rising bars on whole pixels (T3's effort glyph): one per level, filled up to the current one; colour follows the text. */
-export function EffortBars({ filled }: { filled: number }) {
-  return (
-    <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
-      {[0, 1, 2].map((i) => <rect key={i} x={i * 4} y={11 - (i + 1) * 3} width="2" height={(i + 1) * 3} rx="0.5" fill="currentColor" opacity={i < filled ? 1 : 0.28} />)}
-    </svg>
-  )
-}
-
 /** Older model families sit in a collapsed section (T3 does the same); the check is on the id, so a new family is never hidden by accident. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
 const FAV_KEY = 'boathouse.favModels'
@@ -209,7 +201,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {dead && <Icon name="warn" size={13} />}
-          {hasEffort && !dead && <span className="mp-effort"><EffortBars filled={LEVELS.indexOf(lvl) + 1} /><span className="mp-effort-word">{lvl.label}</span></span>}
+          {hasEffort && !dead && <span className="mp-effort"><span className="mp-effort-word">{lvl.label}</span></span>}
         </Button>
       </Tip>
       {open && shown && (
@@ -249,6 +241,7 @@ export function ComposerModel({ agentId }: { agentId: string }) {
               {visible.length === 0 && !sections.some((s) => s.fold) && <p className="mp-none">No models match.</p>}
             </div>
             {err && <p className="mp-err" role="alert">{err}</p>}
+            {!needle && shown && <RouteMeter route={shown.key} />}
           </div>
           {hasEffort && (
             <div className="mp-effort-col" role="radiogroup" aria-label="Thinking effort">

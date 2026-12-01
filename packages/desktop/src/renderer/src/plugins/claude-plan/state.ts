@@ -1,4 +1,4 @@
-import type { ClaudePlanStatus } from '@boathouse/protocol'
+import type { ClaudePlanStatus, PlanWindow } from '@boathouse/protocol'
 import type { Badge } from '../../lib/providerStates'
 
 export interface ClaudeState {
@@ -44,3 +44,6 @@ export function windowLines(st: ClaudePlanStatus, fmt: (ms: number) => string = 
 export const CLAUDE_LOGIN = 'claude auth login'
 export const CLAUDE_INSTALL_URL = 'https://claude.com/claude-code'
 export const CLAUDE_LIMITS = "Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits."
+
+/** The plan's windows in the shared bar shape: a real label for each, and only those with a number. */
+export const claudePlanWindows = (st: ClaudePlanStatus | null | undefined): PlanWindow[] => (st?.state === 'signed_in' ? st.windows ?? [] : []).filter((w) => w.percent !== undefined).map((w) => ({ kind: w.kind, label: w.label ?? WINDOW_NAMES[w.kind] ?? (w.kind[0]!.toUpperCase() + w.kind.slice(1).replace(/_/g, ' ')), percent: w.percent!, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) }))

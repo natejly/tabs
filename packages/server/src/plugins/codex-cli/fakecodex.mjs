@@ -174,6 +174,7 @@ async function handle(m) {
     case 'initialize': return reply({ userAgent: 'fakecodex/0.0.0', codexHome: process.env.CODEX_HOME ?? '', platformFamily: 'unix', platformOs: 'macos' })
     case 'initialized': return
     case 'account/read': { const auth = authNow(); return reply({ account: auth === 'none' ? null : auth === 'apiKey' ? { type: 'apiKey' } : { type: 'chatgpt', email: null, planType: 'plus' }, requiresOpenaiAuth: auth === 'none' }) }
+    case 'account/rateLimits/read': return reply({ rateLimits: { limitId: 'codex', primary: { usedPercent: 14, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: { usedPercent: 9, windowDurationMins: 10080, resetsAt: 4102444800 }, planType: 'plus' } })
     case 'account/login/start':
       reply({ type: 'chatgptDeviceCode', loginId: 'login-1', verificationUrl: 'https://auth.openai.com/codex/device', userCode: 'FAKE-1234' })
       return void setTimeout(() => { fs.writeFileSync(marker, 'chatgpt'); note('account/login/completed', { loginId: 'login-1', success: true, error: null, onboardingEntrypoint: null }) }, Number(process.env.FAKE_CODEX_LOGIN_MS ?? 1500))

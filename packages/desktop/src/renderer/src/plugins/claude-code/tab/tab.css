@@ -36,6 +36,7 @@
 /* Owner messages: the only filled shapes */
 .ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--fs-3); line-height: var(--lh-3); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ct-bubble.queued { opacity: .55; }
 .ct-imported .ct-bubble { opacity: .8; }
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
 

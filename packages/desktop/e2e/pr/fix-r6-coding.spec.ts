@@ -110,7 +110,7 @@ test('a steered session leaves Needs you: the cut-short turn is not an end, the 
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const tab = await openSession(page, env, 's3')
   await expect(tab.getByText('Skipped: you steered')).toBeVisible()
-  await expect(tab.getByText('Queued', { exact: true })).toBeVisible() // still queued: the cut turn did not consume it
+  await expect(tab.locator('.ct-bubble.queued')).toContainText('also add a README') // still queued: the cut turn did not consume it
   await expect(tab.getByTestId('tl-approval')).toHaveCount(0)
   await expect(tab.locator('.ct-head')).not.toContainText('Needs you')
   await page.screenshot({ path: `${SHOTS}/e2e-steer-${info.project.name}.png` })

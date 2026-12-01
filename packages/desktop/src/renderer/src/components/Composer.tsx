@@ -476,7 +476,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       >
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}…`}
+            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}`}
             onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onFocus={warm}

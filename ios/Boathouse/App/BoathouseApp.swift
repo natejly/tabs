@@ -44,7 +44,7 @@ struct BoathouseApp: App {
                     }
                     if let i = args.firstIndex(of: "-uiPreviewOpenRow") { state.openFromHome(agentId: args[i + 1]) } // same call a Home row tap makes
                     if args.contains("-uiPreviewUnreachable") { state.debugUnreachable() }
-                    if args.contains("-uiPreviewWork") { state.path = [.work] }
+                    if args.contains("-uiPreviewWork") { state.path = [.coding(nil)] }
                     if args.contains("-uiPreviewBackends") { state.path = [.backends] }
                     if args.contains("-uiPreviewChat") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewCrew") { state.path = [.crew("c1")] }
@@ -52,7 +52,7 @@ struct BoathouseApp: App {
                     if args.contains("-uiPreviewLibrary") { state.path = [.library] }
                     if args.contains("-uiPreviewApproval") { state.path = [.chat("recruit")] }
                     if args.contains("-uiPreviewChatReady") { state.path = [.chat("recruit")] }
-                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewHomeSample") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewApproval") {
+                    if args.contains("-screen-preview") || args.contains("-terminal-preview") || args.contains("-uiPreviewCrew") || args.contains("-uiPreviewChatReady") || args.contains("-uiPreviewHome") || args.contains("-uiPreviewHomeSample") || args.contains("-uiPreviewSettings") || args.contains("-uiPreviewLibrary") || args.contains("-uiPreviewWork") || args.contains("-uiPreviewApproval") {
                         state.phase = .ready
                         state.locked = false
                         state.showPairing = false

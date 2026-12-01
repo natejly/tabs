@@ -2,8 +2,21 @@ import AVFoundation
 import BoathouseKit
 import SwiftUI
 
-/// The app's own settings (not the server's Settings pages).
+/// Home avatar: the whole Settings tree (every desktop page, plus "This phone") in a sheet.
 struct AppSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            SettingsPagesView()
+                .navigationDestination(for: NavDestination.self) { DestinationView(dest: $0) }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        }
+    }
+}
+
+/// This phone only: profile, Face ID, backend, devices, Stop everything.
+struct ThisPhoneSettingsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @State private var lock = true
@@ -12,48 +25,42 @@ struct AppSettingsSheet: View {
     @State private var confirmUnpair = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section { TextField("Your name", text: $ownerName) } header: { Text("Profile") } footer: { Text("Its initials show on the Home button. This phone only.") }
+        Form {
+            Section { TextField("Your name", text: $ownerName) } header: { Text("Profile") } footer: { Text("Its initials show on the Home button. This phone only.") }
 
-                Section {
-                    Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
-                } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
+            Section {
+                Toggle("Require Face ID", isOn: $lock).onChange(of: lock) { _, v in state.lockEnabled = v }
+            } footer: { Text("Face ID or your passcode is asked each time Tabs opens.") }
 
-                Section {
-                    NavigationLink { ServersView() } label: { LabeledContent("Backend", value: state.serverName.isEmpty ? "-" : state.serverName) }
-                    NavigationLink { DevicesView() } label: { Text("Devices") }
-                    NavigationLink(value: NavDestination.work) { Text("Work: coding, missions, workers") }
-                    if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text("Connected").foregroundStyle(Theme.ok) }
-                }
+            Section {
+                NavigationLink { ServersView() } label: { LabeledContent("Backend", value: state.serverName.isEmpty ? "-" : state.serverName) }
+                NavigationLink { DevicesView() } label: { Text("Devices") }
+                if let m = state.banner.message { Text(m).foregroundStyle(Theme.warn) } else { Text(state.isOwner ? "Connected · full control" : "Connected · limited access").foregroundStyle(Theme.ok) }
+            }
 
-                AppearanceSection()
+            Section {
+                Button("Stop everything", role: .destructive) { confirmStop = true }
+            } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
 
-                Section {
-                    Button("Stop everything", role: .destructive) { confirmStop = true }
-                } footer: { Text("Stops every Bot, denies pending approvals and pauses routines. Resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
-
-                Section {
-                    Button("Remove this backend", role: .destructive) { confirmUnpair = true }
-                } footer: {
-                    if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
-                        Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
-                    }
+            Section {
+                Button("Remove this backend", role: .destructive) { confirmUnpair = true }
+            } footer: {
+                if let e = state.creds?.expiresAt, state.creds?.token.isEmpty == false {
+                    Text("Signed in · expires \(e.formatted(.relative(presentation: .named)))")
                 }
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("Tabs").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
-            .onAppear { lock = state.lockEnabled }
-            .confirmationDialog("Stop everything?", isPresented: $confirmStop, titleVisibility: .visible) {
-                Button("Stop everything", role: .destructive) { Task { await state.stopAll(); dismiss() } }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("You can only resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
-            .confirmationDialog("Forget this server?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Forget", role: .destructive) { dismiss(); state.unpair() }
-                Button("Cancel", role: .cancel) {}
-            }             message: { Text("The token is removed from this phone, the server is asked to revoke it, and unsent messages are discarded.") }
         }
+        .scrollContentBackground(.hidden).background(Theme.bg)
+        .navigationTitle("This phone").navigationBarTitleDisplayMode(.inline)
+        .onAppear { lock = state.lockEnabled }
+        .confirmationDialog("Stop everything?", isPresented: $confirmStop, titleVisibility: .visible) {
+            Button("Stop everything", role: .destructive) { Task { await state.stopAll(); dismiss() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("You can only resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
+        .confirmationDialog("Forget this server?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+            Button("Forget", role: .destructive) { dismiss(); state.unpair() }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("The token is removed from this phone, the server is asked to revoke it, and unsent messages are discarded.") }
     }
 }
 

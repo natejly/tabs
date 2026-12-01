@@ -9,10 +9,10 @@ enum NavDestination: Hashable {
     case botEditor(String)     // Bot id
     case files(String)         // Bot id
     case context(String)       // Bot id
-    case library, apps
+    case library, apps, crews
     case backends              // Settings > Backends
     case memory                // what the Bots remember (the /memory command)
-    case work                  // delegate: coding sessions, missions, crews, background workers
+    case coding(String?)       // Coding: sessions, terminals (this Bot, or every Bot when nil), missions, crews, workers
     case settings              // the server's Settings pages (general, plugins), not the app sheet
     case viewer(ViewerItem)    // fullscreen file/canvas/doc viewer pushed from library or files
 }
@@ -28,9 +28,10 @@ struct DestinationView: View {
         case .botEditor(let id): BotEditorView(id: id)
         case .files(let id): FilesView(agentId: id)
         case .context(let id): ContextView(agentId: id)
-        case .library: LibraryView()
+        case .library: LibraryHubView()
         case .apps: AppsView()
-        case .work: WorkView()
+        case .crews: CrewsListView()
+        case .coding(let id): WorkView(terminalAgents: id.map { [$0] })
         case .memory: MemoryFilesSettingsView()
         case .backends: ServersView()
         case .settings: SettingsPagesView()
