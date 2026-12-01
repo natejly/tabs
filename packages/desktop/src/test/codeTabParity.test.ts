@@ -156,7 +156,7 @@ test('background tasks: a line that opens into the list; running ones have Stop'
   assert.equal(html(createElement(Tasks, { tasks: [] })), '')
   const tasks = [{ id: 't1', description: 'npm run dev', status: 'running', at: 1 }, { id: 't2', description: 'Lint', status: 'completed', at: 2 }]
   const shut = html(createElement(Tasks, { tasks, onStop: () => {} }))
-  assert.match(shut, /data-testid="ct-tasks"/); assert.match(shut, /1 running/); assert.match(shut, /npm run dev/); assert.ok(!shut.includes('ct-task-stop'))
+  assert.match(shut, /data-testid="ct-tasks"/); assert.match(shut, /1 task running/); assert.match(shut, /npm run dev/); assert.ok(!shut.includes('ct-task-stop'))
   const open = html(createElement(Tasks, { tasks, onStop: () => {}, defaultOpen: true }))
   assert.equal(open.match(/data-testid="ct-task-stop"/g)?.length, 1)
   assert.match(open, /aria-label="Stop npm run dev"/); assert.ok(!open.includes('Lint'), 'a finished task leaves the list')
