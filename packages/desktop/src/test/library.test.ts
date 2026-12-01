@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { emptyFolders, folderNameError, FOLDER_NAME_MAX, libraryRows, untitledNote } from '../renderer/src/lib/library'
+import { folderNameError, hideEmptyRuns, FOLDER_NAME_MAX, libraryRows, untitledNote } from '../renderer/src/lib/library'
 
 const doc = (id: string, title: string, createdAt: number) => ({ id, title, format: 'markdown', updatedAt: createdAt }) as never
 const cv = (id: string, title: string, updatedAt: number, agentId = 'a1') => ({ id, title, updatedAt, agentId, version: 1, createdAt: 0 }) as never
@@ -69,10 +69,11 @@ test('New note takes the first free "Untitled note" name, case-insensitively', (
   assert.equal(untitledNote(['Untitled note.md', 'Untitled note 2.md']), 'Untitled note 3.md')
   assert.equal(untitledNote(['docs/Untitled note.md'], 'docs'), 'docs/Untitled note 2.md')
 })
-test('only folders with no file and no sub-folder count as empty', () => {
-  assert.deepEqual(emptyFolders(['a', 'a/b', 'c', 'ab', 'd'], ['a/b/x.md', 'ab/y.md']), ['c', 'd'])
-  assert.deepEqual(emptyFolders(['A'], ['a/x.md']), [])
-  assert.deepEqual(emptyFolders([], ['x.md']), [])
+test('hideEmptyRuns drops empty runs/ job folders and an emptied runs, keeps the rest', () => {
+  const f = ['runs', 'runs/run-a', 'runs/run-b', 'notes', 'Runs/x']
+  assert.deepEqual(hideEmptyRuns(f, ['runs/run-b/o.csv']), ['runs', 'runs/run-b', 'notes'])
+  assert.deepEqual(hideEmptyRuns(f, []), ['notes'])
+  assert.deepEqual(hideEmptyRuns(['runsheet', 'a/runs'], []), ['runsheet', 'a/runs'])
 })
 
 test('folder names: a/b nests, each part checked; no empty, dot, leading slash or backslash; 100 characters per part', () => {
