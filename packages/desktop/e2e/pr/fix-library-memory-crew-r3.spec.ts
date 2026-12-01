@@ -23,13 +23,11 @@ test('Library: New note opens an editable markdown file; New folder shows an emp
   await expect(main.getByRole('button', { name: 'New folder' })).toBeVisible()
   await expect(main.getByRole('button', { name: 'Upload' })).toBeVisible()
 
-  // New folder: an empty folder has no file, so it gets its own tile
+  // New folder: an empty folder shows in the always-open tree
   await main.getByRole('button', { name: 'New folder' }).click()
   await page.getByRole('textbox', { name: 'New folder name' }).fill('ideas')
   await page.getByRole('dialog').getByRole('button', { name: 'Create' }).click()
-  const empties = main.getByRole('list', { name: 'Empty folders' })
-  await expect(empties).toContainText('ideas')
-  await expect(empties).toContainText('Empty folder')
+  await expect(main.getByRole('tree')).toContainText('ideas')
   await page.screenshot({ path: `${SHOTS}/after-${info.project.name}-library-folder.png` })
 
   // New note: created on the server, opened in the viewer
