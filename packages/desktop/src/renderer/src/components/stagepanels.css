@@ -17,6 +17,7 @@
 .cs-screen-bar .grow { font-size: var(--t-13); font-weight: 600; }
 .cs-collapse { display: flex; transform: rotate(-90deg); transition: transform var(--dur-hover) var(--ease); }
 [aria-expanded='false'] .cs-collapse { transform: rotate(90deg); }
+.cs-screen-list { flex: none; } /* a flex-column child: it shrank to 2px under the live screen and its row spilled out, unclickable */
 .cs-sessions { display: flex; flex-direction: column; gap: var(--s-2); min-height: 0; }
 .cs-dot { flex: none; width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--text-3); }
 .cs-dot.running, .cs-dot.queued { background: var(--ok); }

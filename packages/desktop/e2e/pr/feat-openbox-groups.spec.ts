@@ -121,6 +121,8 @@ test('New tab page: groups, sentence-case headings, layout, keys, pick modes, Es
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = async (n: string) => { await page.waitForTimeout(500); await page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-newtab-${n}-${theme}.png` }) }
+  // Tab jumps between groups, so the fixture needs two with rows: a Library file besides the Computer sessions.
+  await fetch(`${env.url}/api/files`, { method: 'POST', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: env.throwaway, name: 'tab-jump.md', text: '# a' }) })
   await page.addInitScript(stub, env.throwaway)
   await page.evaluate((id) => { location.hash = `#newtab-harness=${id}` }, env.throwaway)
   await page.reload()

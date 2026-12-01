@@ -11,7 +11,7 @@ export async function openStagePanel(page: Page, name: 'Details' | 'Computer' | 
   if (name === 'Context') { await showChat(page); await page.getByRole('button', { name: /^Context \d+% full/ }).click() } // the ring is in the composer: at 900px the chat has to be the view
   else if (name === 'Details') await page.keyboard.press('ControlOrMeta+Shift+i') // ⌘⇧I (the pill's name opens the chat in Full and a narrow window)
   else if (name === 'Library') { await openNewTab(page); await page.getByTestId('ntp-more-library').click() } // Show library: the New tab becomes the Library tab
-  else { await openNewTab(page); await page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).first().click() }
+  else { await showChat(page); const c = page.locator('.composer textarea'); await c.fill('/screen'); await c.press('Enter') } // the New tab's "<Bot>'s computer" row opens the computer tab; the Computer panel is the /screen command
   await panel.waitFor()
   return panel
 }
@@ -43,7 +43,7 @@ export const PANE = `${PANEL} .stage-panel`
 export async function panelNames(page: Page): Promise<string[]> {
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
   await openNewTab(page)
-  const read = async () => page.getByTestId('newtab').getByRole('option', { name: /^Computer\b/ }).count()
+  const read = async () => page.getByTestId('newtab').getByRole('option', { name: /'s computer\b/ }).count()
   let n = await read()
   for (let i = 0; i < 6; i++) { await page.waitForTimeout(300); const next = await read(); if (next === n && i > 0) break; n = next } // Computer joins once the Bot's /box answers
   const dev = await page.evaluate(() => document.documentElement.hasAttribute('data-dev'))
