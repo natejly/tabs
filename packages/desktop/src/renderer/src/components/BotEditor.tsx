@@ -35,9 +35,9 @@ import type { BotTab } from '../lib/nav'
 import type { AppRow } from '@boathouse/protocol'
 
 const TAB_LABEL: Record<BotTab, string> = { general: 'General', proactivity: 'Proactivity', memory: 'Memory', routines: 'Routines', spending: 'Spending', computer: 'Computer', context: 'Context' }
-const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love' }
+const MOOD_LABEL: Record<Mood, string> = { idle: 'Idle', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Waiting', surprised: 'Surprised', sad: 'Sad', error: 'Error', sleepy: 'Sleepy', done: 'Done', love: 'Love', watching: 'Watching' }
 /** The status word per mood; the preview card reads "Idle · Ready". */
-const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love' }
+const MOOD_CALL: Record<Mood, string> = { idle: 'Ready', happy: 'Happy', thinking: 'Thinking', working: 'Working', waiting: 'Needs you', surprised: 'Surprised', sad: 'Sad', error: 'Something broke', sleepy: 'Paused', done: 'Finished', love: 'Love', watching: 'Watching a task' }
 const moodLine = (m: Mood) => (MOOD_LABEL[m] === MOOD_CALL[m] ? MOOD_CALL[m] : `${MOOD_LABEL[m]} · ${MOOD_CALL[m]}`)
 const MATE_COLOR_IDS = Object.keys(MATE_COLORS) as MateColor[]
 

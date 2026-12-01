@@ -156,6 +156,8 @@ export function ChatStatesGallery() {
             <Section id="status-working" title="Bot status, working (shimmer)"><Col><StatusIndicator agent={fx.BOT} activity="Running a command" /></Col></Section>
             <Section id="status-typing" title="Bot status, typing"><Col><TypingIndicator agent={fx.BOT} /></Col></Section>
             <Section id="status-presence" title="Bot presence (Dev mode), working"><Col><Presence agent={fx.BOT} turnStart={fx.NOW - 20_000} entryAt={fx.NOW} /></Col></Section>
+            <Section id="status-watching" title="Bot presence, watching a coding session (no shimmer, eyes scan)"><Col><Presence agent={{ ...fx.BOT, status: 'working', watching: 'Watching Fix login' }} turnStart={fx.NOW - 20_000} entryAt={fx.NOW} /></Col></Section>
+            <Section id="status-children" title="Bot status, turn over while its work runs (calm, links to tasks)"><Col><StatusIndicator agent={{ ...fx.BOT, status: 'idle' }} label="Fix login" onClick={() => {}} /></Col></Section>
             <Section id="status-idle" title="Bot status, idle"><Col><Presence agent={{ ...fx.BOT, status: 'idle' }} /><p className="hint">Idle: no status row is drawn.</p></Col></Section>
 
             <Section id="card-digest" title="Digest card"><Col>{item(fx.delivered.digest)}</Col></Section>

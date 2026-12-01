@@ -1,7 +1,7 @@
 // Pure state -> motion mapping for Bot icons; hooks live in avatarMotion.ts.
 import type { AgentStatus } from '@boathouse/protocol'
 
-export type AvatarMood = 'idle' | 'listening' | 'thinking' | 'speaking' | 'working' | 'error' | 'celebrating' | 'surprised' | 'sad' | 'sleeping' | 'approval'
+export type AvatarMood = 'idle' | 'listening' | 'thinking' | 'speaking' | 'working' | 'error' | 'celebrating' | 'surprised' | 'sad' | 'sleeping' | 'approval' | 'watching'
 export type AvatarAnim = 'blink' | 'bob' | 'row' | 'hop' | 'talk' | 'none'
 
 /** idle blinks, thinking bobs, working rows (the rower's stroke), waiting hops, speaking pulses; reduced motion stills it all. */

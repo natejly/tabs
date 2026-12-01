@@ -149,6 +149,14 @@ const SETTLED = new Set(['needs_you', 'ready', 'no_changes', 'failed', 'stopped'
 /** Settled: a settled phase, or a live session sitting idle (phase.ts calls that running; its turn is over). */
 const isSettled = (c: ToolCtx, id: string): boolean => { const s = liveRec(c.ctx, id) ?? sessions(c.ctx).get(id); return !!s && (SETTLED.has(s.phase ?? 'running') || s.state === 'idle') }
 
+/** The Bot's line while it waits on sessions: the one session's title, or how many. */
+function watchLine(c: Pick<ToolCtx, 'ctx' | 't'>, i: Record<string, unknown>): string {
+  let pool: Rec[]
+  try { pool = opt(i.session) ? [which(c as ToolCtx, i.session)] : visibleTo(c.ctx, c.t.agent.id) } catch { pool = [] }
+  const run = pool.filter((s) => !isSettled(c as ToolCtx, s.id))
+  return run.length === 1 ? `Watching ${run[0]!.title}` : run.length > 1 ? `Watching ${run.length} coding sessions` : 'Watching coding sessions'
+}
+
 /** code_status wait: watch the sessions running now (or the one named); return their rows when any/all settle, the owner speaks, or time runs out. ponytail: 1 s poll of the stored phase; a bus subscription if it ever matters. */
 async function waitFor(i: Record<string, unknown>, c: ToolCtx, w: CodeStatusWait): Promise<string> {
   const pool = opt(i.session) ? [which(c, i.session)] : visibleTo(c.ctx, c.t.agent.id)
@@ -451,6 +459,7 @@ export const codeTools: ToolDef[] = [
     },
     required: [],
     summary: (i) => (i.session ? `Check coding session ${String(i.session)}` : 'List coding sessions'),
+    watches: (i, c) => (opt(i.wait) ? watchLine(c, i) : undefined),
     async run(i, c) {
       const w = opt(i.wait) as CodeStatusWait | undefined
       if (w && w !== 'any' && w !== 'all') throw new Error('"wait" must be any or all')

@@ -148,7 +148,7 @@ export const SETTLED = new Set(['needs_you', 'ready', 'no_changes', 'failed', 's
 export const settled = (ctx: Ctx, s: Rec): boolean => { const r = fresh(ctx, s); return SETTLED.has(r.phase ?? 'running') || r.state === 'idle' }
 
 /** What a wait watches: the sessions one caller (an outside token, or a session's own agent) may see. `gone` says why the caller no longer may wait (a revoked token). */
-export interface View { mine(): Rec[]; pick(id: unknown): Rec; list(): string; none: string; gone(): string | undefined }
+export interface View { mine(): Rec[]; pick(id: unknown): Rec; list(): string; none: string; gone(): string | undefined; /** Why the wait should end now for its caller (the owner wrote to it), else undefined. */ cut?(): string | undefined }
 const outView = (ctx: Ctx, a: Tok): View => ({ mine: () => mine(ctx, a), pick: (id) => pick(ctx, a, id), list: () => list(ctx, a), none: NONE, gone: () => (store(ctx).get(a.id) ? undefined : 'This token was revoked.') })
 
 export async function waitFor(ctx: Ctx, v: View, args: Record<string, unknown>, how: 'any' | 'all', signal: AbortSignal): Promise<string> {
@@ -162,6 +162,7 @@ export async function waitFor(ctx: Ctx, v: View, args: Record<string, unknown>, 
     const left = watched.filter((s) => !settled(ctx, s)).length
     if (how === 'any' ? left < watched.length : left === 0) why = how === 'any' ? 'A session settled.' : 'Every session settled.'
     else if (v.gone()) throw new Error(v.gone())
+    else if (v.cut?.()) why = v.cut()!
     else if (signal.aborted) why = 'The call was cancelled, or the owner changed this agent\'s access; stopping the wait.'
     else if (Date.now() >= end) why = `Timed out after ${sec}s; ${left} still running.`
     else await new Promise<void>((r) => { const t = setTimeout(done, Math.min(WAIT.pollMs, end - Date.now())); function done() { signal.removeEventListener('abort', done); clearTimeout(t); r() } signal.addEventListener('abort', done, { once: true }) })
