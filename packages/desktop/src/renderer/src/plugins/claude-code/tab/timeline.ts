@@ -23,6 +23,10 @@ export interface Work {
   command?: string
   file?: string
   paths?: string[]
+  /** The row's verb ("Read") and what it acted on (a basename, a command's description or first line), drawn apart; `range` is a file read's line span. */
+  verb?: string
+  target?: string
+  range?: string
   add?: number
   del?: number
   diff?: DiffLine[]
@@ -121,6 +125,11 @@ function editDiff(i: Record<string, unknown>): { add: number; del: number; diff:
   return { add, del, diff: diff.slice(0, 60) }
 }
 
+/** A capitalised first word: the description is its own sentence, so no "Ran" in front. */
+const IMPERATIVE = /^[A-Z][a-z]+(?:\s|$)/
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
+/** "lines 10-59" for a Read of a slice. */
+export const readRange = (offset?: number, limit?: number): string => (offset !== undefined && limit !== undefined ? `lines ${offset}\u2013${offset + limit - 1}` : offset !== undefined ? `from line ${offset}` : `lines 1\u2013${limit}`)
 const VERB: Record<'command' | 'edit' | 'read' | 'search' | 'web' | 'tool', [string, string, string]> = {
   command: ['Running', 'Ran', 'Failed'], edit: ['Editing', 'Edited', 'Failed to edit'], read: ['Reading', 'Read', 'Failed to read'],
   search: ['Searching', 'Searched', 'Search failed'], web: ['Fetching', 'Fetched', 'Failed to fetch'], tool: ['Using', 'Used', 'Failed'],
@@ -134,15 +143,15 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   const v = (k: 0 | 1 | 2) => VERB[tone === 'agent' || tone === 'thought' ? 'tool' : tone][k]
   const verb = status === 'running' ? v(0) : status === 'error' ? v(2) : v(1)
   const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)
-  const what = (s: string) => `${verb} ${s}`
+  const what = (s: string, target = s) => { w.verb = verb; w.target = target; return `${verb} ${s}` }
   if (r.tail) { w.output = stripAnsi(r.tail); const m = /^Exit code (\d+)/.exec(w.output); if (m) w.exit = Number(m[1]) }
-  if (tone === 'command') { w.command = commandText(r.command!); w.label = what(one(w.command)) }
+  if (tone === 'command') { w.command = commandText(r.command!); const d = str(i.description)?.trim(); if (d && IMPERATIVE.test(d)) w.label = one(d, 100); else w.label = what(one(w.command), d ? one(d, 100) : one(w.command)) } // a description that already opens with a verb ("Run the tests") stands alone
   else if (tone === 'edit') {
     w.file = r.file
     w.label = what(nameOf(r.file!))
     const d = editDiff(i)
     if (d) { w.add = d.add; w.del = d.del; w.diff = d.diff }
-  } else if (tone === 'read') { w.paths = path ? [path] : []; w.label = what(path ? nameOf(path) : 'a file') }
+  } else if (tone === 'read') { w.paths = path ? [path] : []; w.label = what(path ? nameOf(path) : 'a file'); const o = num(i.offset), n = num(i.limit); if (o !== undefined || n !== undefined) w.range = readRange(o, n) }
   else if (tone === 'search') {
     const q = str(i.pattern) ?? str(i.query) ?? str(i.glob)
     const where = path ? nameOf(path) : undefined
