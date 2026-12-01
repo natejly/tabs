@@ -116,7 +116,7 @@ final class AppState {
     // MARK: plumbing
     private(set) var api: BoathouseAPI?
     #if DEBUG
-    func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug") }
+    func debugUseServer(_ u: URL) { api = BoathouseAPI(baseURL: u, token: "debug"); creds = Credentials(url: u, token: "debug"); hostReachable = true; healthOK = true; recomputeBanner() }
     /// Screenshot aid: an unreachable backend with a long hostname.
     func debugUnreachable() {
         let c = Credentials(url: URL(string: "https://nates-macbook-pro.tail912433.ts.net")!, token: "x")
@@ -346,6 +346,9 @@ final class AppState {
     }
 
     private func recomputeBanner() {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiPreviewOnline") { banner = .none; return } // screenshots against a mock server that answers only some routes
+        #endif
         banner = Connection.banner(pathOK: pathOK, hostReachable: hostReachable, healthOK: healthOK, unauthorized: unauthorized, reconnecting: streamDropped && phase == .ready)
     }
 

@@ -18,16 +18,10 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
     /// /model choices from GET /api/providers, loaded the first time `/model` is typed.
     @State private var models: [Slash.Model]?
-    @State private var prefs: ModelPick.Prefs?
-    @State private var groups: [ModelPick.Group] = []
-    @State private var modelError: String?
-    @State private var showModels = false
-    @State private var confirmAct = false
 
     private var agent: Agent? { state.agent(agentId) }
     /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
     private var mate: Color { isCrew ? Theme.accent : Color(mateOf: agent) }
-    private var plan: Bool { agent?.planMode == true }
     private var busy: Bool { isCrew ? state.crewFloors[agentId]?.running == true : (agent?.status ?? .idle) != .idle }
     private var hasContent: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !images.isEmpty || !files.isEmpty }
     private var pendingApproval: Bool {
@@ -51,10 +45,10 @@ struct ComposerView: View {
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
-            HStack(alignment: .bottom, spacing: 10) {
+            GlassGroup(spacing: 10) { HStack(alignment: .bottom, spacing: 10) {
                 attachMenu
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(state.halted ? "Stopped" : "Message \(state.name(of: agentId))…", text: $text, axis: .vertical)
+                    TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
                         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 11)
                         .disabled(state.halted)
@@ -64,14 +58,12 @@ struct ComposerView: View {
                             submit(busy ? .steer : .send); return .handled
                         }
                 }
-                .background(Theme.card, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.53), lineWidth: 1))
-                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.13), lineWidth: 3).padding(-1.5))
+                .glassSurface(RoundedRectangle(cornerRadius: 26, style: .continuous), interactive: true)
+                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.45), lineWidth: 1))
                 .frame(minHeight: 44)
                 actionButton
-            }
+            } }
             .padding(.horizontal, 16)
-            quietRow
         }
         .padding(.vertical, 6)
         .onReceive(NotificationCenter.default.publisher(for: .focusComposer)) { _ in focused = true }
@@ -102,81 +94,10 @@ struct ComposerView: View {
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { showCamera = true } label: { Label("Camera", systemImage: "camera") } }
             Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
         } label: {
-            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text).frame(width: 44, height: 44)
-                .glassSurface(Circle(), interactive: true)
+            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text).glassCircle()
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
-    }
-
-    /// Under the pill, quiet: the model and a Plan toggle. Model opens the Bot's details.
-    /// There is no reasoning-effort field on the phone's Bot yet, so that mockup chip is not drawn.
-    /// Under the field, left-aligned with it: the model chip (opens the picker) and the mode chip (Plan / Ask / Review / Act). Same two controls as the desktop composer.
-    @ViewBuilder private var quietRow: some View {
-        if !isCrew {
-            HStack(spacing: 8) {
-                Button { showModels = true } label: {
-                    HStack(spacing: 5) {
-                        Text(modelChipText).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }.chip()
-                }
-                .accessibilityLabel("Model: \(modelChipText)").accessibilityHint("Opens the model picker")
-                Menu {
-                    Picker("Mode", selection: Binding(get: { step }, set: setStep)) {
-                        ForEach(PermissionSteps.steps, id: \.id) { Label($0.label, systemImage: Self.stepIcon($0.id)).tag($0.id) }
-                    }
-                    Divider()
-                    Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) { Label("Plan first", systemImage: "list.clipboard") }
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: plan ? "list.clipboard" : Self.stepIcon(step)).font(.system(size: 11, weight: .semibold))
-                        Text(plan ? "Plan" : PermissionSteps.label(step)).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }.chip(tint: plan ? Theme.warn : nil)
-                }
-                .accessibilityLabel("Mode: \(plan ? "Plan" : PermissionSteps.label(step))").accessibilityHint("Opens the mode choices")
-                .disabled(!state.canWrite)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16).padding(.top, 2)
-            .task(id: agentId) { await loadModels() }
-            .sheet(isPresented: $showModels, onDismiss: { Task { await loadModels() } }) { ModelPickerSheet(agentId: agentId, prefs: prefs, groups: groups, loadError: modelError) }
-            .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
-                Button("Turn on", role: .destructive) { applyStep("act") }
-            } message: { Text(PermissionSteps.actConfirmationCopy) }
-        }
-    }
-
-    private var step: String { PermissionSteps.chatStep(agent, global: state.autonomy) }
-    private static func stepIcon(_ id: String) -> String { id == "ask" ? "hand.raised" : id == "review" ? "checkmark.shield" : "bolt" }
-    private func setStep(_ s: String) {
-        if PermissionSteps.needsActConfirmation(from: step, to: s) { confirmAct = true } else { applyStep(s) }
-    }
-    private func applyStep(_ s: String) { Task { await state.rowAction { _ = try await $0.updateAgent(agentId, PermissionSteps.patch(s)); return nil } } }
-
-    /// The model this chat runs on: "Default (Opus 5.5)" until the owner picks one here, then the pick's name.
-    private var modelChipText: String {
-        let eff = ModelPick.effective(prefs: prefs, botModel: agent?.model, settingsModel: nil)
-        let n = ModelPick.name(eff, groups: groups).replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression)
-        if eff.isEmpty { return "Model" }
-        return (prefs?.model).map { $0.isEmpty || prefs?.usable == false } ?? true ? "Default (\(n))" : n
-    }
-
-    private func loadModels() async {
-        #if DEBUG
-        if state.api == nil, ProcessInfo.processInfo.arguments.contains("-uiPreviewFixtures") { // screenshots: sample providers shaped like GET /api/providers
-            prefs = ModelPick.Prefs(model: nil, effort: nil, botModel: "claude-cli:claude-opus-5-5", botEffort: nil, usable: nil)
-            let j = try? JSONDecoder().decode(JSONValue.self, from: Data(#"[{"id":"claude-cli","connected":true,"models":[{"id":"claude-cli:claude-opus-5-5","label":"Claude Opus 5.5","pays":"plan"},{"id":"claude-cli:claude-sonnet-5-5","label":"Claude Sonnet 5.5","pays":"plan"}]},{"id":"anthropic","connected":true,"models":[{"id":"anthropic:claude-haiku-5-5","label":"Claude Haiku 5.5"}]},{"id":"local","connected":true,"models":[{"id":"local:llama","label":"Llama 3.1 8B"}]}]"#.utf8))
-            groups = ModelPick.groups(fromProviders: j ?? .null, server: state.serverName.isEmpty ? "sliger-ubuntu" : state.serverName)
-            if ProcessInfo.processInfo.arguments.contains("-uiPreviewModels") { try? await Task.sleep(for: .milliseconds(600)); showModels = true }
-            return
-        }
-        #endif
-        guard let api = state.api, !isCrew else { return }
-        prefs = try? await api.chatPrefs(agentId)
-        do { groups = ModelPick.groups(fromProviders: try await api.providers(), server: state.serverName); modelError = nil }
-        catch { modelError = Visibility.errorText(error.localizedDescription) }
     }
 
     /// "claude-sonnet-5-5" -> "Claude Sonnet 5.5"; anything else is shown as stored.
@@ -213,7 +134,7 @@ struct ComposerView: View {
     }
 
     private func circle(icon: String, _ c: Color) -> some View {
-        BHIcon(name: icon, size: 20).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: 44, height: 44).background(c, in: Circle())
+        BHIcon(name: icon, size: 20).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: 44, height: 44).glassSurface(Circle(), interactive: true, tint: c)
     }
 
     private var chips: some View {
@@ -347,88 +268,5 @@ struct ComposerView: View {
         guard (try? FileManager.default.copyItem(at: url, to: dest)) != nil else { state.show("Could not read that file."); return }
         let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
         files.append(PendingFile(name: url.lastPathComponent, mime: mime, url: dest))
-    }
-}
-
-private extension View {
-    /// A small control pill: subtle fill, 32pt tall.
-    func chip(tint: Color? = nil) -> some View {
-        font(.system(size: 13, weight: .medium)).foregroundStyle(tint ?? Theme.text2).padding(.horizontal, 12).frame(minHeight: 32)
-            .background((tint ?? Theme.text3).opacity(0.14), in: Capsule()).contentShape(Capsule())
-    }
-}
-
-/// Pick this chat's model (PUT /api/agents/:id/chatprefs), grouped by who pays like the desktop picker. A pick lasts for this chat; "Use the Bot's model" clears it.
-struct ModelPickerSheet: View {
-    @Environment(AppState.self) private var state
-    @Environment(\.dismiss) private var dismiss
-    let agentId: String
-    @State var prefs: ModelPick.Prefs?
-    @State var groups: [ModelPick.Group]
-    var loadError: String?
-    @State private var busy = false
-
-    init(agentId: String, prefs: ModelPick.Prefs?, groups: [ModelPick.Group], loadError: String?) {
-        self.agentId = agentId; self._prefs = State(initialValue: prefs); self._groups = State(initialValue: groups); self.loadError = loadError
-    }
-
-    private var own: String? { prefs?.usable == false ? nil : prefs?.model.flatMap { $0.isEmpty ? nil : $0 } }
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if let loadError {
-                    Section { Text("Couldn't load the models. \(loadError)").font(.footnote).foregroundStyle(Theme.warn) }
-                } else if groups.isEmpty {
-                    Section { Text("No models are available yet. Sign in to a plan or add a key in Settings > Models on the desktop app.").font(.footnote).foregroundStyle(Theme.text3) }
-                }
-                Section {
-                    row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }
-                } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }
-                ForEach(groups) { g in
-                    Section(g.label) {
-                        ForEach(g.options) { o in row(o.label, sub: nil, selected: own == o.id) { pick(o.id) } }
-                    }
-                }
-                if prefs?.usable == false { Section { Text("This chat's model is on a provider that is no longer connected, so the Bot's own model is used.").font(.footnote).foregroundStyle(Theme.warn) } }
-            }
-            .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle("Model").navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .disabled(busy)
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func row(_ title: String, sub: String?, selected: Bool, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).foregroundStyle(Theme.text)
-                    if let sub { Text(sub).font(.caption).foregroundStyle(Theme.text3) }
-                }
-                Spacer()
-                if selected { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-            }.contentShape(Rectangle())
-        }
-        .accessibilityAddTraits(selected ? .isSelected : [])
-    }
-
-    private func pick(_ id: String?) {
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                try await state.api?.setChatModel(agentId, model: id)
-                prefs = try? await state.api?.chatPrefs(agentId)
-                dismiss()
-            } catch { state.fail(error, doing: "change this chat's model") }
-        }
-    }
-}
-
-private extension Text {
-    func quietChip(tint: Color? = nil) -> some View {
-        font(.system(size: 12, weight: .medium)).foregroundStyle(tint ?? Theme.text3).padding(.horizontal, 8).frame(minHeight: 30)
     }
 }

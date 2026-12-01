@@ -5,12 +5,14 @@ import SwiftUI
 /// Pages the phone has a screen for open it; the rest say so and point at the Mac. The page list is `SettingsIA` in BoathouseKit.
 struct SettingsPagesView: View {
     @Environment(AppState.self) private var state
+    @AppStorage("devMode") private var devMode = false
 
     var body: some View {
         ScrollView {
             VStack(spacing: 20) {
+                NavigationLink { ThisPhoneSettingsView() } label: { phoneRow }.buttonStyle(.plain)
                 NavigationLink { UsageSettingsView() } label: { UsageCard() }.buttonStyle(.plain)
-                ForEach(Array(SettingsIA.groups.enumerated()), id: \.offset) { _, group in
+                ForEach(Array(SettingsIA.groups(devMode: devMode).enumerated()), id: \.offset) { _, group in
                     VStack(spacing: 0) {
                         ForEach(Array(group.enumerated()), id: \.element.id) { i, e in
                             NavigationLink { page(e.id, e.title) } label: { row(e) }.buttonStyle(.plain)
@@ -20,12 +22,28 @@ struct SettingsPagesView: View {
                     .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
                     .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
                 }
-                Text("Models and shortcuts are set up on the desktop app.").font(.footnote).foregroundStyle(Theme.text3)
             }
             .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 24)
         }
         .background(Theme.page)
         .navigationTitle("Settings").navigationBarTitleDisplayMode(.large)
+    }
+
+    /// The first row: this phone (name, Face ID, backend, devices), with the connection state.
+    private var phoneRow: some View {
+        HStack(spacing: 12) {
+            Text(state.ownerInitials).font(.system(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                .frame(width: 36, height: 36).background(Theme.surface2, in: Circle())
+            VStack(alignment: .leading, spacing: 0) {
+                Text("This phone").font(.system(size: 16)).foregroundStyle(Theme.text)
+                Text(state.banner.message ?? (state.isOwner ? "Connected · full control" : "Connected · limited access")).font(.caption).foregroundStyle(Theme.text3)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
+        }
+        .padding(.horizontal, 14).frame(minHeight: 60).contentShape(Rectangle())
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.border, lineWidth: 1))
     }
 
     private func row(_ e: SettingsIA.Entry) -> some View {
@@ -55,6 +73,12 @@ struct SettingsPagesView: View {
         case "memory": MemoryFilesSettingsView()
         case "connections": ConnectionsSettingsView()
         case "safety": AutonomySettingsView()
+        case "models": ModelsSettingsView()
+        case "shortcuts": ShortcutsSettingsView()
+        case "advanced": AdvancedSettingsView()
+        case "advanced/tuning": TuningSettingsView()
+        case "advanced/engines": PluginsSettingsView()
+        case "advanced/server": ServerSettingsView()
         default: PlaceholderView(title: title)
         }
     }
@@ -200,6 +224,9 @@ struct UsageSettingsView: View {
 struct GeneralSettingsView: View {
     @Environment(AppState.self) private var state
     @State private var notify = false
+    @State private var zone = ""
+    @State private var showNewBot = false
+    @AppStorage("devMode") private var devMode = false
     @State private var runOn = RunOnChoice.auto
     @State private var loaded = false
     @State private var error: String?
@@ -207,9 +234,22 @@ struct GeneralSettingsView: View {
     var body: some View {
         Form {
             if error != nil { LoadNote(error: error, empty: nil, retry: { Task { await load() } }).listRowBackground(Color.clear) }
+            AppearanceSection()
             Section {
                 Toggle("Notifications", isOn: $notify)
             }
+            Section {
+                Picker("Timezone", selection: $zone) {
+                    Text("Auto (\(state.serverName.isEmpty ? "the server" : state.serverName))").tag("")
+                    ForEach(SettingChoices.timezones(), id: \.self) { Text($0.replacingOccurrences(of: "_", with: " ")).tag($0) }
+                }
+            } header: { Text("Time and work") }
+            Section {
+                Button { showNewBot = true } label: { Label("New Bot", systemImage: "person.crop.circle.badge.plus") }
+            } header: { Text("Bots") }
+            Section {
+                Toggle("Dev mode", isOn: $devMode)
+            } header: { Text("Dev mode") } footer: { Text("Shows the Tuning, Engines and Server pages in Settings.") }
             Section {
                 Picker("Run work on", selection: $runOn) { ForEach(RunOnChoice.allCases) { Text($0.label(server: state.serverName)).tag($0) } }
             } footer: { Text("Where Bots run commands and files by default. A Bot can choose its own in its editor.") }
@@ -218,10 +258,15 @@ struct GeneralSettingsView: View {
             if !state.canWrite { Text("Changes are off while you are offline.").font(.footnote).foregroundStyle(Theme.warn) }
         }
         .parityChrome("General")
+        .sheet(isPresented: $showNewBot) { NewBotSheet() }
         .task { await load() }
         .onChange(of: runOn) { _, v in
             guard loaded else { return }
             Task { do { _ = try await state.api?.patchSettings(["runOn": v.settingValue]) } catch { state.fail(error, doing: "change this setting") } }
+        }
+        .onChange(of: zone) { _, v in
+            guard loaded else { return }
+            Task { await state.attempt { _ = try await state.api?.patchSettings(["timezone": .string(v)]) } }
         }
         .onChange(of: notify) { _, v in
             guard loaded else { return }
@@ -234,6 +279,7 @@ struct GeneralSettingsView: View {
             guard let s = try await state.api?.settings() else { error = "Not connected."; return }
             error = nil
             notify = s["budget"]?["ntfy"]?.boolValue ?? false
+            zone = s["timezone"]?.stringValue ?? ""
             runOn = RunOnChoice(stored: s["runOn"]?.stringValue)
             loaded = true
         } catch { self.error = Visibility.errorText(error.localizedDescription) }

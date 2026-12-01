@@ -1,4 +1,4 @@
-import { carriedMode, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { carriedMode, engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
@@ -58,8 +58,6 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   )
 }
 
-/** When a held message goes in, in words for the queued chip. */
-const queueWhen = (s: CodeSession, limit: boolean): string => (limit ? 'goes out when the limit lifts' : !s.live ? 'goes in when the session resumes' : s.state === 'running' || s.state === 'waiting' ? 'goes in after the current step' : 'goes in next')
 /** Send or steer, any time: the starting Bot may be sending too. Enter sends (held until the current step ends while a turn runs), ⌘Enter steers now. */
 export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
   s: CodeSession; queued: number; /** "Send now" on the queued chip: deliver the held messages as a steer. */ onSendNow?(): Promise<boolean> | void
@@ -187,7 +185,7 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
-      {queued > 0 && <span className="ct-queue" data-testid="ct-queue"><span className="truncate">{queued} queued · {queueWhen(s, limit)}</span>{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
+      {queued > 0 && running && !limit && onSendNow && <span className="ct-queue" data-testid="ct-queue"><Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button></span>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
       </>}
@@ -200,12 +198,12 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
       </>}
       right={<ModelChip s={s} />}
       send={<>
-        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
       </>}
     >
       <textarea
         ref={area} aria-label="Message to the session" rows={1} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : 'Message the session'}
+        placeholder={limit ? 'Queue a message for when the limit lifts' : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
