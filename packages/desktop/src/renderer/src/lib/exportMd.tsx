@@ -53,6 +53,7 @@ export async function markdownToHtml(title: string, text: string, agentId?: stri
   const images = Object.fromEntries(await Promise.all((await botImages(text, dir, agentId, ownerKind)).map(async (i) => [i.ref, await toDataUri(i.blob)] as const)))
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:-99999px;top:0;width:780px'
+  host.dataset.theme = 'light' // exports are always dark ink on white: what is drawn at render time (diagrams) must read the light tokens, even in a dark app
   document.body.appendChild(host)
   const root = createRoot(host)
   try {

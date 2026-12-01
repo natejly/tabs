@@ -287,9 +287,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }, [agentId])
   useEffect(() => {
     const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
+    // The side panel is its own zone: a drop there belongs to what is under it (a coding composer, a page), never this chat. Without this a file dropped on the panel's page landed in the Bot's chat.
+    const inStage = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.stage') && !inChat(e)
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
     const over = (e: DragEvent) => {
-      if ((e.target as Element | null)?.closest?.('.bs')) { setDragging(false); return } // the tab strip is its own drop zone: no chat cue there, and moving from the chat onto it clears the ring
+      if ((e.target as Element | null)?.closest?.('.bs') || inStage(e)) { setDragging(false); return } // the tab strip is its own drop zone: no chat cue there, and moving from the chat onto it clears the ring
       if (e.dataTransfer?.types.includes(PAGE_MIME) && inChat(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
       if (has(e)) { e.preventDefault(); setDragging(true) }
@@ -297,6 +299,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
     const drop = (e: DragEvent) => {
       setDragging(false)
+      if (inStage(e)) return
       const page = e.dataTransfer?.getData(PAGE_MIME)
       if (page && inChat(e)) { e.preventDefault(); pickRef.current(page); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) {
