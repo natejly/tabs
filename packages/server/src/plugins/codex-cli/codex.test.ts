@@ -164,6 +164,7 @@ t('a shell command reaches our approval gate; approving it runs it, output strea
   assert.ok(x.get(id).sdkSessionId?.startsWith('thr-'))
   assert.ok(x.get(id).turns >= 1)
   assert.deepEqual(x.get(id).tokens, { input: 15, output: 10, cacheRead: 5, cacheWrite: 0 })
+  assert.deepEqual(x.get(id).context, { pct: 25, tokens: 50_000, max: 200_000 }) // last call's tokens over model_context_window
   const log = lines()
   const ts = log.find((l) => l['thread/start'])!['thread/start']
   assert.deepEqual({ ...ts, config: undefined }, { approvalPolicy: 'untrusted', permissions: 'boathouse', cwd: x.proj, developerInstructions: OWNER_GIT_NOTE, rawEvents: true, disabled: ['plugins', 'apps', 'hooks'], tmpdir: ts.tmpdir, config: undefined })
