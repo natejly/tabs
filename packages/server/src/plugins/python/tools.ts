@@ -17,6 +17,21 @@ import { noteJob, taintJob, taintReadable } from '../files/readable.js'
  * the owner's Ask and blocked policies are never skipped. `write` keeps the plan dedupe and per-resource lock.
  */
 const JOB = /^[A-Za-z0-9][A-Za-z0-9_-]{0,59}$/
+/** Removes a job folder holding nothing but the run script and .in (or nothing), then runs/ if that emptied it. Never touches real files. */
+export function dropIfEmptyJob(outDir: string, keepInputs = false): void {
+  try {
+    if (!fs.readdirSync(outDir).every((n) => n === SCRIPT || (n === IN && !(keepInputs && fs.readdirSync(path.join(outDir, IN)).length)))) return
+    fs.rmSync(outDir, { recursive: true, force: true })
+    fs.rmdirSync(path.dirname(outDir)) // throws (ignored) unless empty
+  } catch { /* gone, or runs/ still has jobs */ }
+}
+/** One-time sweep of job folders left empty by earlier runs. */
+export function pruneEmptyJobs(runsDir: string): void {
+  let jobs: string[]
+  try { jobs = fs.readdirSync(runsDir) } catch { return }
+  for (const j of jobs) { const d = path.join(runsDir, j); if (fs.lstatSync(d).isDirectory()) dropIfEmptyJob(d) }
+  try { fs.rmdirSync(runsDir) } catch { /* has jobs */ }
+}
 const OUT = 'runs', SCRIPT = '.run.py', IN = '.in' // dot names: the files scanner skips them, so copied inputs and the script never become Bot files (or get versioned and indexed)
 const MAX_SCRIPT = 500_000, MAX_INPUTS = 20, MAX_ADOPT = 25, OUT_CAP = 200 << 20
 /** Mutable so a test can shorten the timeout; the default is the sandbox's own. */
@@ -111,11 +126,7 @@ const run: ToolDef = {
         card.push(deliveredFile(row, size))
       } catch (e) { skipped.push(`${rel}: ${(e as Error).message}`); rm(rel) }
     }
-    // A run that left nothing behind must not leave an empty job folder (and an empty runs/) in the files tree.
-    if (fs.readdirSync(outDir).every((n) => n === SCRIPT || n === IN)) {
-      fs.rmSync(outDir, { recursive: true, force: true })
-      try { fs.rmdirSync(path.dirname(outDir)) } catch { /* not empty */ }
-    }
+    dropIfEmptyJob(outDir, true) // a run that left nothing behind must not leave an empty job folder in the files tree
     const failed = r.code !== 0 || r.killedFor
     const wrote = out.length ? `Wrote (now in your files${failed ? '' : ', and shown to the owner as a card in chat; do not list them again'}): ${out.join(', ')}` : 'Wrote no files.'
     const notAdded = skipped.length ? `Not added to your files, and removed: ${skipped.join('; ')}` : ''
