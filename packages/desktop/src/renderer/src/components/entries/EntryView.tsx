@@ -23,7 +23,7 @@ import { AttachmentThumb, FileThumb } from '../FileThumb'
 import { DocCard } from '../../plugins/docs/DocCard'
 import { ChangesMenu } from '../../plugins/docs/DiffLines'
 import { openEventLine } from '../../lib/eventline'
-import { costLabel, decisionWidget, errorView, formatMs, noticeBlock, replyText, sessionNoticeTitle, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
+import { costLabel, decisionWidget, errorView, formatMs, isFinishedLine, noticeBlock, replyText, sessionNoticeTitle, retryText, routineMeta, thinkingView, tokenParts } from '../../lib/visibility'
 import { Avatar, useNow, Button, PopoverTrigger } from '../../ui'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
@@ -382,6 +382,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
         ? <button type="button" className="sysline" onClick={() => openEventLine(b.open!, navigate, undefined, (id) => openBeside({ type: 'code', id, title: b.text }, entry.agentId))}>{b.text}</button>
         : <div className="sysline">{b.text}</div>
     case 'notice': {
+      if (isFinishedLine(b.text)) return null
       const nb = noticeBlock(b.text)
       if (nb) return <details className="notice-block quiet-more"><summary title="Full report">{nb.head}</summary><div className="notice-body"><Markdown text={nb.body} /></div></details> /* one folded line: the result card above already says the same facts */
       return <div className="notice"><span>{b.text === 'New conversation' ? `${b.text} · ${new Date(entry.createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : sessionNoticeTitle(b.text) !== null ? `Started coding session ${sessionNoticeTitle(b.text)}` : b.text}</span></div>
