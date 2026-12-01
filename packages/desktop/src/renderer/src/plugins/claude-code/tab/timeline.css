@@ -94,7 +94,7 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-chev.down { transform: none; transform-origin: center; }
 .tl-chev.down.open { transform: rotate(180deg); }
 .tl-agent-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
-.tl-agent-status.running { color: var(--info); } .tl-agent-status.error { color: var(--bad); }
+.tl-agent-status.error { color: var(--bad); }
 .tl-agent-list { margin: 2px 0 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); display: flex; flex-direction: column; gap: 2px; }
 /* Button primitive under the row skins: the .ui-btn selectors above out-rank primitives.css; keep its fixed height, centring and nowrap out of rows. */
 .tl-row.ui-btn, .tl-foldbtn.ui-btn, .tl-agent-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
