@@ -2561,8 +2561,10 @@ export interface CodeSession {
 interface CodeEventBase { seq: number; at: number }
 export type CodeEvent = CodeEventBase &
   (
-    | { kind: 'text'; text: string }
+    | { kind: 'text'; text: string; /** Set when a subagent said it (see tool_use.agent/parent): the tab files it under that subagent's card, never the main thread. */ agent?: string; parent?: string }
     | { kind: 'tool_use'; id: string; name: string; input: unknown; /** The subagent that made the call (its type, set by the server from the Task/Agent call that started it). Missing for the session's own calls. */ agent?: string; /** The Task/Agent call (its tool_use id) this call ran inside; with `agent`, how the tab nests it under that subagent's card. */ parent?: string }
+    /** A background task ended (task_notification): settles the card of the call that started it, which already got its "launched" result. */
+    | { kind: 'task_end'; toolUseId: string; status: string; summary: string }
     | { kind: 'thinking'; text: string; /** The subagent that thought (see tool_use.agent). */ agent?: string; parent?: string }
     | { kind: 'tool_result'; toolUseId: string; tail: string; isError: boolean; /** Pictures the tool returned (a screenshot, an image read), stored with the session's attachments. */ images?: CodeAttachmentRef[]; /** The server kept only the end of the output: how many whole lines before it were left out. Structured so worker text cannot fake or hide it. */ cut?: number; /** The kept text still starts mid-line (its last line alone is longer than the cap). */ partial?: true }
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true; /** The owner's steer cut this turn short; the steered message is next, so it is not an end of the queue. */ steered?: true }
