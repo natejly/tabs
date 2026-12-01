@@ -712,22 +712,32 @@ final class AppState {
     // MARK: sending
 
     /// Online: upload documents, then sendPrompt. Offline or a dropped connection: the message goes to the outbox.
-    func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], replyTo: String? = nil, mode: SendPromptRequest.Mode) async {
+    /// false = the server refused it (bad file, halted, unpaired): the caller puts the draft back so nothing typed or picked is lost.
+    @discardableResult
+    func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], replyTo: String? = nil, mode: SendPromptRequest.Mode) async -> Bool {
         let messageId = UUID().uuidString
         if let api, banner.canWrite {
+            var uploading: String?
             do {
                 var ids: [String] = []
-                for f in files { ids.append(try await api.uploadAttachment(agentId: agentId, fileURL: f.url, name: f.name, mime: f.mime).id) }
+                for f in files {
+                    uploading = f.name
+                    ids.append(try await api.uploadAttachment(agentId: agentId, fileURL: f.url, name: f.name, mime: f.mime).id)
+                }
+                uploading = nil
                 try await api.sendPrompt(SendPromptRequest(agentId: agentId, messageId: messageId, text: text, images: images, attachments: ids, replyTo: replyTo, mode: mode))
-                return
+                return true
             } catch let e as APIError where !e.isTransient {
-                if e == .unauthorized { unauthorized = true; recomputeBanner() }
-                show(Visibility.surfaceError(e.localizedDescription))
-                return
+                if e == .unauthorized { unauthorized = true; recomputeBanner(); return false }
+                // The server's own sentence ("That file type isn't supported…", "Image is too large…"), not a bare "Something went wrong".
+                let why = OwnerOnly.text(e, doing: uploading == nil ? "send messages" : "attach files")
+                show(uploading.map { "\($0): \(why)" } ?? why)
+                return false
             } catch { /* fall through to the outbox */ }
         }
         await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId, replyTo: replyTo)
         outbox = await outboxStore.items()
+        return true
     }
 
     func replayOutbox() async {

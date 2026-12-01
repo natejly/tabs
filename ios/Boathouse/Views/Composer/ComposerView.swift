@@ -13,6 +13,7 @@ struct ComposerView: View {
     @State private var images: [(ImageInput, UIImage)] = []
     @State private var files: [PendingFile] = []
     @State private var picks: [PhotosPickerItem] = []
+    @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showImporter = false
     @FocusState private var focused: Bool
@@ -45,24 +46,25 @@ struct ComposerView: View {
             if !images.isEmpty || !files.isEmpty { chips }
             slashMenu
             if busy && pendingApproval { Text("Replying will skip the pending card").font(.caption).foregroundStyle(Theme.text3) }
-            GlassGroup(spacing: 10) { HStack(alignment: .bottom, spacing: 10) {
-                attachMenu
-                HStack(alignment: .bottom, spacing: 4) {
-                    TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
-                        .lineLimit(1...6).focused($focused).font(.system(size: 17))
-                        .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 11)
-                        .disabled(state.halted)
-                        // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
-                        .onKeyPress(.return, phases: .down) { press in
-                            guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
-                            submit(busy ? .steer : .send); return .handled
-                        }
-                }
-                .glassSurface(RoundedRectangle(cornerRadius: 26, style: .continuous), interactive: true)
-                .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(mate.opacity(0.45), lineWidth: 1))
-                .frame(minHeight: 44)
-                actionButton
-            } }
+            // One full-width box, + and Send inside its border like the desktop composer. Bottom-aligned, so both stay on the
+            // last line while the text grows to six lines.
+            HStack(alignment: .bottom, spacing: 0) {
+                attachMenu.padding(Self.inset)
+                TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
+                    .lineLimit(1...6).focused($focused).font(.system(size: 17))
+                    .padding(.horizontal, 4).padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .disabled(state.halted)
+                    // Hardware keyboard on iPad: Return sends, Shift+Return stays a newline (onKeyPress ignores the software keyboard).
+                    .onKeyPress(.return, phases: .down) { press in
+                        guard UIDevice.current.userInterfaceIdiom == .pad, !press.modifiers.contains(.shift), hasContent, !state.halted else { return .ignored }
+                        submit(busy ? .steer : .send); return .handled
+                    }
+                actionButton.padding(Self.inset)
+            }
+            .frame(maxWidth: .infinity, minHeight: Self.button + 2 * Self.inset)
+            .glassSurface(RoundedRectangle(cornerRadius: Self.radius, style: .continuous), interactive: true)
+            .overlay(RoundedRectangle(cornerRadius: Self.radius, style: .continuous).strokeBorder(mate.opacity(0.45), lineWidth: 1))
             .padding(.horizontal, 16)
         }
         .padding(.vertical, 6)
@@ -78,9 +80,12 @@ struct ComposerView: View {
             files = [PendingFile(name: "trip-itinerary.pdf", mime: "application/pdf", url: URL(fileURLWithPath: p)), PendingFile(name: "meeting-notes-from-last-tuesday.txt", mime: "text/plain", url: txt)]
         }
         #endif
-        .onChange(of: picks) { _, items in Task { await loadPicks(items) } }
+        .onChange(of: picks) { _, items in if !items.isEmpty { Task { await loadPicks(items) } } }
         .onChange(of: text) { _, t in if models == nil, t.lowercased().hasPrefix("/model") { Task { if let j = try? await state.api?.providers() { models = Slash.models(fromProviders: j) } } } }
-        .sheet(isPresented: $showCamera) { CameraPicker { add($0) }.ignoresSafeArea() }
+        // Presented from the composer, not from a PhotosPicker view inside the Menu: the Menu's items are torn down as it closes,
+        // taking that picker's presentation and selection binding with them. Same pattern as LibraryView.
+        .photosPicker(isPresented: $showPhotos, selection: $picks, maxSelectionCount: max(1, ImageProcessing.maxImages - images.count), matching: .images)
+        .fullScreenCover(isPresented: $showCamera) { CameraPicker(onImage: { add($0) }, onDone: { showCamera = false }).ignoresSafeArea() }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: Self.types, allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { for u in urls { importFile(u) } }
         }
@@ -90,11 +95,12 @@ struct ComposerView: View {
 
     @ViewBuilder private var attachMenu: some View {
         Menu {
-            PhotosPicker(selection: $picks, maxSelectionCount: max(1, ImageProcessing.maxImages - images.count), matching: .images) { Label("Photo library", systemImage: "photo") }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { showCamera = true } label: { Label("Camera", systemImage: "camera") } }
+            Button { pickImages { showPhotos = true } } label: { Label("Photo library", systemImage: "photo") }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { pickImages { showCamera = true } } label: { Label("Camera", systemImage: "camera") } }
             Button { showImporter = true } label: { Label("Document", systemImage: "doc") }
         } label: {
-            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text).glassCircle()
+            // Plain inside the box: a glass circle in a glass box would read as a second control floating on top.
+            BHIcon(name: "plus", size: 22).foregroundStyle(Theme.text2).frame(width: Self.button, height: Self.button).contentShape(Circle())
         }
         .accessibilityLabel("Attach")
         .disabled(state.halted)
@@ -114,14 +120,24 @@ struct ComposerView: View {
         return out.joined(separator: " ")
     }
 
-    @ViewBuilder private var actionButton: some View {
-        if hasContent {
-            // Send always shows as Send. During a busy turn it steers; a stop-intent text aborts instead.
-            Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
-                .disabled(state.halted)
-                .keyboardShortcut(.return, modifiers: .command)
-                .accessibilityLabel("Send")
-        }
+    /// Send sits in the box's bottom-right corner and stays put (dimmed while there is nothing to send), so the text never reflows
+    /// under it as the first character is typed. During a busy turn it steers; a stop-intent text aborts instead.
+    private var actionButton: some View {
+        Button { submit(busy ? .steer : .send) } label: { circle(icon: "send", mate) }
+            .disabled(state.halted || !hasContent)
+            .opacity(hasContent ? 1 : 0.35)
+            .keyboardShortcut(.return, modifiers: .command)
+            .accessibilityLabel("Send")
+    }
+
+    /// Box geometry: 36 pt controls with a 4 pt inset make the one-line box 44 pt, the same as a one-line TextField with 11 pt padding.
+    private static let button: CGFloat = 36
+    private static let inset: CGFloat = 4
+    private static let radius: CGFloat = 22
+
+    /// The images picker would let the owner choose zero; say why instead.
+    private func pickImages(_ open: () -> Void) {
+        if images.count >= ImageProcessing.maxImages { state.show("Up to \(ImageProcessing.maxImages) images per message.") } else { open() }
     }
 
     private static let stopIntentPatterns: Set<String> = [
@@ -134,7 +150,7 @@ struct ComposerView: View {
     }
 
     private func circle(icon: String, _ c: Color) -> some View {
-        BHIcon(name: icon, size: 20).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: 44, height: 44).glassSurface(Circle(), interactive: true, tint: c)
+        BHIcon(name: icon, size: 18).foregroundStyle(isCrew ? Theme.accentFg : Theme.onMate).frame(width: Self.button, height: Self.button).background(c, in: Circle())
     }
 
     private var chips: some View {
@@ -159,8 +175,8 @@ struct ComposerView: View {
     private func submit(_ mode: SendPromptRequest.Mode) {
         guard hasContent else { return }
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let imgs = images.map(\.0), fs = files
-        let quote = reply?.entryId
+        let pairs = images, imgs = images.map(\.0), fs = files
+        let draft = reply, quote = reply?.entryId
         text = ""; images = []; files = []; reply = nil
         if imgs.isEmpty, fs.isEmpty, let a = Slash.action(for: t) {
             if case .unknown = a {} else { run(a, original: t, mode: mode, quote: quote); return } // an unknown "/word" is sent as a message
@@ -169,7 +185,11 @@ struct ComposerView: View {
             Task { if isCrew { await state.stopCrew(agentId) } else { await state.interrupt(agentId) } }
             return
         }
-        Task { await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode) }
+        Task { @MainActor in
+            // Refused (unsupported file, image too large, halted): put the message back unless something new was typed meanwhile.
+            let sent = await state.send(agentId: agentId, text: t, images: imgs, files: fs, replyTo: quote, mode: mode)
+            if !sent, text.isEmpty, images.isEmpty, files.isEmpty { text = t; images = pairs; files = fs; if reply == nil { reply = draft } }
+        }
     }
 
     /// A slash command (desktop lib/commands.ts): same server calls, `original` goes back in the box when it fails.
@@ -250,10 +270,13 @@ struct ComposerView: View {
     }
 
     private func loadPicks(_ items: [PhotosPickerItem]) async {
+        picks = [] // cleared first, so picking the same photo again is a change
+        var missed = 0
         for it in items {
-            if let d = try? await it.loadTransferable(type: Data.self), let ui = UIImage(data: d) { add(ui) }
+            // An iCloud-only original can fail to download; say so rather than drop it.
+            if let d = try? await it.loadTransferable(type: Data.self), let ui = UIImage(data: d) { add(ui) } else { missed += 1 }
         }
-        picks = []
+        if missed > 0 { state.show(missed == 1 ? "Could not load that photo." : "Could not load \(missed) photos.") }
     }
 
     private func importFile(_ url: URL) {
