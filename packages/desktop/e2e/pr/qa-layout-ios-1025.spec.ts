@@ -26,7 +26,7 @@ test('Cmd+I Routines section lists a routine; Cmd+K default menu has Routines / 
   const pane = page.locator(PANE)
   await expect(pane.getByRole('heading', { name: 'Routines' })).toBeVisible()
   await expect(pane).toContainText('Daily rowing log')
-  await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press('ControlOrMeta+u')
   await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // crews are Dev mode only
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await page.keyboard.press('ControlOrMeta+k')

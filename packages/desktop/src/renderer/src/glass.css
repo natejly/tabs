@@ -57,7 +57,7 @@ html.vibrant .app { background: color-mix(in oklab, var(--glass-rail-bg) var(--f
 html.vibrant .main { background: var(--bg); }
 .rail { border-right: 1px solid var(--glass-border); }
 html.vibrant .rail { background: transparent; }
-html.vibrant .rail .rail-label, html.vibrant .rail .rail-head, html.vibrant .rail .rail-tile { color: var(--text); } /* full-strength text over a wallpaper: the dimmer greys fall under 4.5:1 on a bright or dark desktop */
+html.vibrant .rail .rail-label, html.vibrant .rail .rail-tile { color: var(--text); } /* full-strength text over a wallpaper: the dimmer greys fall under 4.5:1 on a bright or dark desktop */
 .rail-tile { border-radius: var(--radius-lg); transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), box-shadow var(--dur-hover) var(--ease-out), scale var(--dur-btn-release) var(--spring-snappy); }
 .rail-tile:hover { background: var(--glass-fill-hover); }
 .rail-tile.active { background: var(--glass-bg-strong); box-shadow: none; }

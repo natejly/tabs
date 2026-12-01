@@ -1,0 +1,50 @@
+// The one user-facing list of keyboard shortcuts: Settings > Shortcuts, the `?` sheet, the setup guide and the Bot's shortcuts skill all read it, so they cannot drift.
+// Keys (the chords themselves) live in desktop/src/shared/appChords.ts; this is what each does, in words. Add a new shortcut's description here and nowhere else.
+
+/** `[keys, what it does, short?]`: keys are alternatives split by " / "; a third element marks a starter (the setup guide's short list) and is its one-line text. "Mod" is ⌘ on the Mac, Ctrl elsewhere; "Ctrl" is always Control. */
+export type ShortcutRow = [keys: string, desc: string, short?: string]
+export const CHEAT_SHEET: { group: string; rows: ShortcutRow[] }[] = [
+  { group: 'Go to', rows: [
+    ['Mod 1-9', 'Open the Nth Bot in the sidebar', 'Open the Nth Bot in the sidebar'], ['Mod Opt Up / Mod Opt Down', 'Previous / next Bot in the sidebar'], ['Mod K', 'Open anything (a Bot, an old thread, file, canvas or local page). Also creates things (type new), runs commands (> prefix) and searches chats, files and memory. Prefixes: @Bot, ? ask, / file, # old thread, > commands. Shift Enter opens beside, Opt Enter opens in the background, Tab changes the target', 'Open anything, or run a command'],
+    ['Mod Shift E', 'Library tab'], ['Mod Shift I', 'Details tab'], ['Mod ,', 'Settings'], ['Ctrl 1-3', 'Chat, Library, Settings (Mac only)'],
+  ] },
+  { group: 'Tabs', rows: [
+    ['Mod T / Mod N', 'New tab: type a web address or a search, or pick a Library file, a Bot screen, a coding session or a favorite; type > for commands', 'New tab: a web address, search, file or Bot screen'], ['Mod Shift T', 'Reopen the last closed tab (this Bot, up to 10)'],
+    ['Mod W', 'Close the current tab (a file with unsaved changes asks). With no tabs left, the right pane hides: Chat only. First closes an open menu, dialog, Quick Look or expanded viewer', 'Close the current tab'],
+    ['Ctrl Tab / Ctrl Shift Tab', 'Next / previous tab, in strip order'], ['Mod Shift ] / Mod Shift [', 'Next / previous tab (same as Ctrl Tab)'], ['Mod [ / Mod ]', 'Back / forward in a web tab (nothing in other tabs)'],
+    ['Mod Shift \\', 'Split the current tab with the previous one, or unsplit'], ['Mod F', 'Find in page (web tabs only)'], ['Mod L', 'Web tab: focus the address. Anywhere else: focus or leave the message box'], ['Mod Shift C', 'Start a coding session', 'Start a coding session'],
+  ] },
+  { group: 'Layout', rows: [
+    ['Mod U / Mod Opt 1', 'Switch to Chat only: just the chat. Your tabs stay open, out of sight'], ['Mod I / Mod Opt 2', 'Switch to Split: chat on one side, tabs on the other. Pressing it again does nothing'], ['Mod O / Mod Opt 3', 'Switch to Full: tabs fill the window. Hover the Bot tab or the Bot name (or Mod L) to bring the chat out. Pressing it again does nothing'],
+    ['Mod Shift B', 'Cycle Split, Full and Chat only', 'Cycle Split, Full and Chat only'], ['Mod B / Mod \\', 'Hide or show the sidebar (bold wins inside a document editor or the message-body box)', 'Hide or show the sidebar'],
+  ] },
+  { group: 'Chat', rows: [
+    ['Mod Shift N', 'New note'], ['Mod Shift A', 'Jump to the approval card that is waiting (then Mod Enter approves, Esc says not now). Tab from an empty message box does the same', 'Jump to the approval waiting; Mod Enter approves'], ['Esc', 'Leave the message box'],
+    ['Mod Shift M', 'Cycle Ask first, Auto and Act on its own in the message box (Plan first is Mod Shift P; Skip permissions is picked from the mode menu). Shift Tab only moves focus', 'Cycle Ask first, Auto and Act on its own'], ['Mod .', 'Stop the current run (in every layout and in coding sessions)', 'Stop the current run'], ['Mod Opt Shift .', 'Stop all'],
+  ] },
+  { group: 'Coding session (the tab in front)', rows: [
+    ['/', 'Focus the message box (nothing typed in)'], ['Mod Shift A', 'Focus the pending request (Mod Enter approves, Esc says not now)'], ['Mod Shift .', 'Stop the current turn (the session stays)'],
+    ['Mod Opt Left / Mod Opt Right', 'Previous / next coding session tab'], ['Mod Shift D', 'Open the diff'], ['Mod Shift O', 'Open the files'], ['Mod J', 'Show or hide the terminal docked under the tab, in this session\'s folder'], ['Mod Shift J', 'Open the terminal view (Dev mode only)'],
+  ] },
+  { group: 'Dev mode', rows: [['Mod Opt Shift D', 'Turn Dev mode on or off']] },
+  { group: 'Read and scroll (nothing typed in)', rows: [
+    ['Up / W, Down / S', 'Scroll a line'], ['Space, Shift Space', 'Page down, page up'], ['Opt Up / Opt Down', 'Previous / next message'],
+  ] },
+  { group: 'Lists (nothing typed in)', rows: [['J / K', 'Next / previous item'], ['Enter', 'Open the item'], ['Backspace', 'Back'], ['?', 'This list']] },
+  { group: 'Regions (sidebar, chat)', rows: [
+    ['Left / Right', 'Move to the region on the left / right (not in text)'], ['Mod Left / Mod Right', 'Same, also from an empty message box; with text it moves the caret'],
+    ['Up / Down', 'Previous / next Bot, chat or item in the sidebar'], ['Home / End', 'First / last item'],
+  ] },
+]
+
+/** Descriptions name chords as "Mod N": show them as ⌘N (Ctrl+N off the Mac), like the key chips beside them. */
+export const cheatText = (d: string, mac: boolean): string => d.replace(/\bMod (Shift |Opt )*([^\s,.;)]+)/g, (_m, _x, _k) => _m.replace(/Mod /, mac ? '⌘' : 'Ctrl+').replace(/Shift /g, mac ? '⇧' : 'Shift+').replace(/Opt /g, mac ? '⌥' : 'Alt+'))
+
+/** One chord for a key cap: "Mod Shift A" is "⌘ ⇧ A" on the Mac, "Ctrl Shift A" elsewhere. */
+export const cheatKeys = (k: string, mac: boolean): string => k.replace(/\bMod\b/g, mac ? '⌘' : 'Ctrl').replace(/\bOpt\b/g, mac ? '⌥' : 'Alt').replace(/\bShift\b/g, mac ? '⇧' : 'Shift').replace(/\bCtrl\b/g, mac ? '⌃' : 'Ctrl')
+
+/** Keys for running text: "⌘⇧A" on the Mac, "Ctrl+Shift+A" elsewhere (alternatives stay split by " / "). */
+export const keysText = (k: string, mac: boolean): string => cheatKeys(k, mac).replace(mac ? /([⌘⌥⇧⌃]) (?=\S)/g : /\b(Ctrl|Alt|Shift) (?=\S)/g, mac ? '$1' : '$1+')
+
+/** The setup guide's short list: rows that carry a short text. */
+export const STARTER_SHORTCUTS = (): { keys: string; text: string }[] => CHEAT_SHEET.flatMap((g) => g.rows.flatMap(([keys, , text]) => (text ? [{ keys, text }] : [])))

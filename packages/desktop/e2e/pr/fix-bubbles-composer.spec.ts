@@ -7,17 +7,18 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   await setMainSize(e.app, page, 1440, 900)
   const area = page.locator('.composer textarea')
 
-  // composer at rest (two lines since #1076: 82px) (the box autofocuses: blur first), then focused
+  // composer at rest (one field line plus the bottom row) (the box autofocuses: blur first), then focused
   await area.evaluate((t) => (t as HTMLElement).blur())
   await page.waitForTimeout(300)
   const rest = await page.locator('.composer').evaluate((c) => { const s = getComputedStyle(c); const b = c.getBoundingClientRect(); const send = c.querySelector('.btn.send') as HTMLElement; const sb = send.getBoundingClientRect(); return { h: b.height, w: b.width, r: s.borderRadius, shadow: s.boxShadow, border: s.borderColor, sendW: sb.width, sendH: sb.height, sendR: getComputedStyle(send).borderRadius } })
-  expect(rest).toMatchObject({ h: 82, r: '16px', shadow: 'none', sendW: 32, sendH: 32, sendR: '8px' })
+  expect(rest).toMatchObject({ h: 90, r: '16px', shadow: 'none', sendW: 30, sendH: 30 })
+  expect(rest.sendR).toMatch(/^(50%|15px)$/) // a true circle
   expect(rest.w).toBe(960)
   await area.focus()
   await page.waitForTimeout(300)
   const focus = await page.locator('.composer').evaluate((c) => { const s = getComputedStyle(c); const t = getComputedStyle(c.querySelector('textarea')!); return { shadow: s.boxShadow, border: s.borderColor, ta: [t.outlineStyle, t.boxShadow, t.backgroundColor] } })
   expect(focus.shadow).toBe('none')
-  expect(focus.border).not.toBe(rest.border)
+  expect(focus.border).toBe(rest.border) // focus is a faint fill, never a border
   expect(focus.ta).toEqual(['none', 'none', 'rgba(0, 0, 0, 0)'])
 
   // bubbles: owner tinted by the Bot colour, Bot raised with no border, radius 16
@@ -73,9 +74,9 @@ test('composer, bubbles, one column, whole-px type', async ({ page, env, theme }
   await shoot(page, e, 'crew', theme)
 
   // the global focus outline still shows on keyboard focus of other controls
-  const plus = page.locator('.composer .btn.ghost.icon').first()
+  const plus = page.locator('.composer .btn.ghost.icon').first() // after the field now: the bottom row follows it
   await page.locator('.composer textarea').focus()
-  await page.keyboard.press('Shift+Tab') // keyboard focus, so :focus-visible applies
+  await page.keyboard.press('Tab') // keyboard focus, so :focus-visible applies
   expect(await plus.evaluate((b) => { const s = getComputedStyle(b); return [b.matches(':focus-visible'), s.outlineStyle, s.outlineWidth] })).toEqual([true, 'solid', '2px'])
   await call(e, 'DELETE', `/api/agents/${bot.id}`)
 })

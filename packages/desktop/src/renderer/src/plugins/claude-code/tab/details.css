@@ -94,3 +94,5 @@
 .dp-usage-bar.warn > span { background: var(--warn, var(--bad)); }
 .dp-usage .dp-note { margin: 0; padding: 0; }
 .dp-usage .dp-note.warn { color: var(--warn, var(--bad)); display: flex; gap: var(--s-1); align-items: flex-start; }
+
+.dp-sec .ct-todos { width: 100%; max-width: none; margin: 0; }

@@ -7,10 +7,8 @@ import { expect, test } from '../fixtures'
 import { gotoUrl, openNewTab, openSessionTab, openSessions } from '../stage'
 
 // The Settings gear is drawn like its rail neighbours: same DuoIcon component, 2px stroke, no fill, no rail-ground cut-out.
-for (const width of ['280', '72']) {
-  test(`rail icons share one family at rail width ${width}`, async ({ page }) => {
-    await page.evaluate((w) => localStorage.setItem('boathouse.railWidth', w), width)
-    await page.reload()
+{
+  test('rail icons share one family', async ({ page }) => {
     await page.locator('.rail').waitFor()
     const icons = page.locator('.rail-nav svg.duo-icon')
     await expect(icons).toHaveCount(3)
@@ -154,10 +152,8 @@ test('empty crew chat has a line; routine tag uses the clock icon', async ({ pag
   const ids = ((await (await fetch(`${env.url}/api/agents`, { headers: auth })).json()) as { id: string; name: string }[]).filter((a) => /^Bot 1[5-8]$/.test(a.name)).map((a) => a.id)
   const crew = (await (await fetch(`${env.url}/api/crews`, { method: 'POST', headers: auth, body: JSON.stringify({ name: 'Quiet crew', memberIds: ids }) })).json()) as { id: string }
   try {
-    await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
     await page.reload()
-    await page.locator('.rail.wide').waitFor()
-    await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Quiet crew$/ }) }).click()
+    await page.locator(`.rail [data-id="${crew.id}"]`).first().click()
     await expect(page.getByText('No messages yet')).toBeVisible()
   } finally { await fetch(`${env.url}/api/crews/${crew.id}`, { method: 'DELETE', headers: auth }) }
   const agents = (await (await fetch(`${env.url}/api/agents`, { headers: auth })).json()) as { id: string; currentSessionId: string }[]
@@ -173,7 +169,7 @@ test('empty crew chat has a line; routine tag uses the clock icon', async ({ pag
   }, { id: bot.id, entry })
   await page.reload()
   await page.locator('.rail').waitFor()
-  await page.locator(`.rail-bot[data-id="${bot.id}"], .rail-row:has-text("Throwaway")`).first().click()
+  await page.locator(`.rail-bot[data-id="${bot.id}"]`).first().click()
   const tag = page.locator('.msg-tag', { hasText: 'Morning brief' })
   await expect(tag).toBeVisible()
   await expect(tag.locator('svg')).toHaveCount(1)

@@ -61,7 +61,7 @@ test('composer footer has no branch or usage, shows Model · Effort, items do no
   await expect(bar.getByTestId('ct-usage')).toHaveCount(0)
   await expect(bar).not.toContainText('feature/')
   const chip = bar.getByTestId('ct-model')
-  await expect(chip).toHaveText(/Haiku.*\u00b7 High/)
+  await expect(chip).toHaveText(/Haiku.*High/)
   const boxes: { n: string; x: number; w: number }[] = []
   for (const el of await bar.locator(':scope > *').all()) {
     if (!(await el.isVisible())) continue

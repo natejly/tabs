@@ -43,10 +43,7 @@ test('mod+B and its alias mod+\\ toggle the sidebar between icons and hidden', a
 })
 
 test('J focuses a sidebar item with a focus ring; Enter opens it', async ({ page }) => {
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280')) // a dragged-wide rail
-  await page.reload()
-  await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/) // J before the wide rows mount lands on an icon tile that is then replaced, dropping focus
-  await expect(page.locator('.rail .rail-row').first()).toBeVisible()
+  await expect(page.locator('.rail .rail-bot').first()).toBeVisible()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await page.keyboard.press('j')

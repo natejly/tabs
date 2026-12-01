@@ -6,10 +6,7 @@ const DATA = { altitude: 'Crash-free app', depth: 'Read the crash logs first', r
 test('Bot editor Ambition select defaults to High and persists', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Settings', exact: true }).click()
   await openSettingsPage(page, 'General')
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await page.locator('.rail.wide').waitFor()
-  await page.locator('.rail-rows .rail-row', { has: page.locator('b', { hasText: /^Bot 13$/ }) }).click({ button: 'right' })
+  await page.locator('.rail-bot[aria-label="Bot 13"]').click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Bot settings', exact: true }).click()
   const dlg = page.getByTestId('bot-settings') // Bot settings are the lower half of the Details tab (#1230)
   await dlg.getByText('More', { exact: true }).click() // Ambition sits under More in the editor

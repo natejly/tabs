@@ -31,7 +31,7 @@ test('a crew room is the Bot chat with several speakers and no options UI', asyn
   const pill = page.getByTestId('chat-identity') // the pill moved into the top rail (#920)
   await expect(pill).toContainText('Rowers')
   await expect(pill).toContainText('2 Bots')
-  await expect(room.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Rowers…$/)
+  await expect(room.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Rowers$/)
 
   await room.locator('.composer textarea').fill('hello room')
   await room.locator('.composer textarea').press('Enter')
@@ -80,5 +80,5 @@ test('a crew member keeps its own rail row and its own DM opens', async ({ page,
   await expect(rail.locator(`[data-id="${b!.id}"]`).first()).toBeVisible()
   await rail.locator(`[data-id="${a!.id}"]`).first().click()
   await expect(page.getByRole('region', { name: 'Chat with Bot 01' })).toBeVisible()
-  await expect(page.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Bot 01…$/)
+  await expect(page.locator('.composer textarea')).toHaveAttribute('placeholder', /^Message Bot 01$/)
 })

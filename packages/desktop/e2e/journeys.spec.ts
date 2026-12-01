@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page, TestInfo } from '@playwright/test'
 import { GOLDEN } from '../../../scripts/genui-bench/golden'
-import { boxOf, deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
+import { deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
 import { PANE, openSessionTab, openStagePanel, showChat } from './stage'
 
 /**
@@ -63,7 +63,7 @@ test('journey 1: new bot opens a chat where the Bot greets you, with no starter 
   await dlg.getByLabel('Name').fill('Inbox Pilot')
   await dlg.getByRole('button', { name: 'Create' }).click()
   await expect(dlg).toHaveCount(0)
-  await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
+  await expect(page.getByPlaceholder('Message Inbox Pilot')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
   await expect(page.getByTestId('starter-cards')).toHaveCount(0)
   await expect(page.getByText('What can I do for you?')).toHaveCount(0)
   await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('?', { timeout: 15_000 }) // the Bot's own one-line greeting (a template when no model answers)
@@ -81,14 +81,7 @@ const echoed = async (page: Page, text: string) => {
   await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
 }
 
-/** Drag the sidebar's right edge by dx px. */
-const dragRail = async (page: Page, dx: number) => {
-  const b = await boxOf(page.getByRole('separator', { name: 'Resize sidebar' }))
-  const x = b.x + b.width / 2, y = b.y + b.height / 2
-  await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + dx / 2, y); await page.mouse.move(x + dx, y); await page.mouse.up()
-}
-
-test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page }, info) => {
+test('journey 2: sidebar, search, new bot, new crew', async ({ page }, info) => {
   const shot = shooter(page, 'sidebar', info)
   await openBot(page, 'Bot 01')
   await send(page, 'hello from the sidebar test')
@@ -118,10 +111,6 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   expect(at('Settings')).toBeGreaterThan(at('Search'))
   await expect(sh(page).getByRole('button', { name: 'Apps', exact: true })).toHaveCount(0)
   await expect(sh(page).getByRole('button', { name: 'New crew', exact: true })).toHaveCount(0)
-  await dragRail(page, 264 - 72)
-  await expect(sh(page)).toHaveClass(/wide/)
-  await expect(nav().getByRole('button', { name: 'Library', exact: true })).toBeVisible()
-  await expect(sh(page).getByRole('button', { name: 'New crew', exact: true })).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // New crew is Dev mode only; the fixture resets Dev mode per test
   await expect(page.getByText('Dev mode on')).toBeVisible()
   await sh(page).getByRole('button', { name: 'Search', exact: true }).click()
@@ -129,22 +118,9 @@ test('journey 2: sidebar collapsed and expanded, search, new bot', async ({ page
   await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
   await page.keyboard.type('Rowers')
   await page.keyboard.press('Enter')
-  // Crews stay one grouped row under a Crews heading (not a section named after the crew).
-  await expect(sh(page).locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
-  await expect(sh(page).locator('.rail-row-crew', { hasText: 'Rowers' })).toBeVisible()
-  await shot('expanded')
-  await expect(sh(page).locator('.rail-row', { hasText: 'Bot 01' }).locator('.rail-row-prev')).toContainText('hello from the sidebar test')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await expect(page.locator('.palette input')).toBeFocused()
-  await shot('search-expanded')
-  await page.keyboard.press('Escape')
-  await page.getByRole('button', { name: 'Search', exact: true }).click()
-  await page.getByRole('option', { name: 'New bot', exact: true }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await shot('newbot-expanded')
-  await page.keyboard.press('Escape')
-  await dragRail(page, -400)
-  await expect(sh(page)).not.toHaveClass(/wide/)
+  // A crew is one folder tile in the Crews group (no heading text; the group carries the name).
+  await expect(sh(page).getByRole('group', { name: 'Crews' }).locator('.rail-folder', { hasText: 'Rowers' })).toBeVisible()
+  await shot('crew')
 })
 
 test('journey 3: chat send, double text, correction, reaction, reply, question cards', async ({ page, env }, info) => {

@@ -237,28 +237,17 @@ public final class BoathouseAPI: @unchecked Sendable {
     public func uploadAttachment(agentId: String, fileURL: URL, name: String, mime: String = "application/octet-stream") async throws -> AttachmentRef {
         let boundary = "boathouse-\(UUID().uuidString)"
         let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString)")
-        FileManager.default.createFile(atPath: tmp.path, contents: nil)
         defer { try? FileManager.default.removeItem(at: tmp) }
-        do {
-            let out = try FileHandle(forWritingTo: tmp)
-            defer { try? out.close() }
-            let safe = name.replacingOccurrences(of: "\"", with: "_").replacingOccurrences(of: "\r", with: "").replacingOccurrences(of: "\n", with: "")
-            try out.write(contentsOf: Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"agentId\"\r\n\r\n\(agentId)\r\n".utf8))
-            try out.write(contentsOf: Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(safe)\"\r\nContent-Type: \(mime)\r\n\r\n".utf8))
-            let input = try FileHandle(forReadingFrom: fileURL)
-            defer { try? input.close() }
-            while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty { try out.write(contentsOf: chunk) }
-            try out.write(contentsOf: Data("\r\n--\(boundary)--\r\n".utf8))
-        } catch { throw APIError.transport(error.localizedDescription) }
-        var r = try request("POST", "/api/attachments", timeout: 300)
-        r.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-        do {
-            let (data, resp) = try await session.upload(for: r, fromFile: tmp)
-            try Self.check(data, resp)
-            return try decoder.decode(AttachmentRef.self, from: data)
-        } catch let e as APIError { throw e }
-        catch let e as DecodingError { throw APIError.decoding("\(e)") }
-        catch { throw APIError.transport(error.localizedDescription) }
+        do { try AttachmentUpload.writeBody(to: tmp, boundary: boundary, agentId: agentId, fileURL: fileURL, name: name, mime: mime) }
+        catch let e as APIError { throw e }
+        catch { throw APIError.transport("Could not read \(name): \(error.localizedDescription)") }
+        var r = try request("POST", AttachmentUpload.path, timeout: 300)
+        r.setValue(AttachmentUpload.contentType(boundary: boundary), forHTTPHeaderField: "Content-Type")
+        let data: Data, resp: URLResponse
+        do { (data, resp) = try await session.upload(for: r, fromFile: tmp) }
+        catch { throw APIError.transport(Self.plainReason(error, host: r.url?.host)) }
+        try Self.check(data, resp)
+        return try AttachmentUpload.parse(data)
     }
 
     /// GET /api/attachments/:id -> row with `blobId`, `name`, `mediaType`, `text`.

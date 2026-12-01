@@ -165,6 +165,56 @@ test('loop: messages sent during a run are queued and delivered after it', async
   }
 })
 
+test('loop: a queued owner message is flagged on its own entry until a turn takes it up; the running turn and its replies never clear it', async () => {
+  let go1!: () => void, go2!: () => void
+  const gate1 = new Promise<void>((r) => (go1 = r)), gate2 = new Promise<void>((r) => (go2 = r))
+  const claude = new FakeClaude([() => [text('first')], () => [text('second')]])
+  const orig = claude.stream.bind(claude)
+  let entered = 0
+  claude.stream = async (req, h) => {
+    const n = entered++
+    if (n === 0) await gate1
+    if (n === 1) await gate2
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    const q = (id: string) => (ctx.tx.get(id)!.body as { queued?: boolean }).queued
+    await send(ctx, main.id, 'a', 'one')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'three', queue: true })
+    assert.deepEqual([q('a'), q('b'), q('c')], [undefined, true, true]) // only the queued ones, not the turn that is running
+    go1()
+    await waitFor(() => entered === 2) // b and c go in together as the second turn
+    assert.deepEqual([q('a'), q('b'), q('c')], [undefined, false, false])
+    go2()
+    await ctx.loop.idle(main.id)
+  } finally {
+    cleanup()
+  }
+})
+
+test('loop: a Stop that drops a queued message clears its queued flag and marks it unsent', async () => {
+  const claude = new FakeClaude([() => [text('first')]])
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => { await new Promise<void>((r) => req.signal?.addEventListener('abort', () => r(), { once: true })); return orig(req, h) }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'one')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })
+    assert.equal((ctx.tx.get('b')!.body as { queued?: boolean }).queued, true)
+    ctx.loop.interrupt(main.id)
+    await ctx.loop.idle(main.id)
+    assert.deepEqual([(ctx.tx.get('b')!.body as { queued?: boolean }).queued, (ctx.tx.get('b')!.body as { unsent?: boolean }).unsent], [false, true])
+  } finally {
+    cleanup()
+  }
+})
+
 test('loop: an owner turn is flagged on the Bot (not the entry); Stop by id ends just it, the queue runs, the flag clears; routine, hidden and Bot messages are never flagged', async () => {
   const claude = new FakeClaude([() => [text('first')], () => [text('second')], () => [text('routine')], () => [text('hidden')], () => [text('bot')]])
   const orig = claude.stream.bind(claude)
