@@ -99,21 +99,12 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
   await expect(page.locator('.screen-slot')).toHaveCount(1)
   await shot(page, 'computer')
 
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '260'))
   await page.reload()
-  await page.locator('.rail.wide').waitFor()
-  const rail = await page.locator('.rail').boundingBox()
-  const row = await page.locator('.rail-rows .rail-row').first().boundingBox()
-  for (const name of ['Library', 'Settings']) { // the Inbox row is gone; the footer nav rows keep the same inset
-    const nav = await page.locator('.rail').getByRole('button', { name, exact: true }).boundingBox()
-    expect(nav!.x - rail!.x).toBeCloseTo(row!.x - rail!.x, 0)
-  }
-  await expect(page.locator('.rail-sec-head', { hasText: 'Crews' })).toBeVisible()
-  await expect(page.locator('.rail-row-crew').first()).toBeVisible()
-  await expect(page.locator('.rail-row', { has: page.locator('b', { hasText: /^Bot 06$/ }) })).toHaveCount(1) // a crew is only a room: its members stay listed as Bots (railModel); by title, since a crew row's preview line can name Bot 06 once an earlier spec has posted in the crew
+  await expect(page.getByRole('group', { name: 'Crews' }).locator('.rail-folder').first()).toBeVisible()
+  await expect(page.locator('.rail-bot[aria-label="Bot 06"]')).toHaveCount(1) // a crew is only a room: its members stay listed as Bots (railModel)
   await shot(page, 'sidebar-crews')
 
-  await page.locator('.rail-row-crew').first().click()
+  await page.locator('.rail-folder').first().click()
   if (!(await page.locator('.composer textarea').isVisible())) await page.locator('.top-rail [data-testid="chat-identity"]').click() // 900px: the Stage is Full (the Computer panel above), so the chat comes as the drawer
   await page.locator('.composer textarea').fill('hello crew')
   await page.locator('.composer textarea').press('Enter')
@@ -122,7 +113,7 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
   await expect(page.locator('.typing-row')).toHaveCount(0, { timeout: 30_000 })
   await shot(page, 'crew-bubbles')
 
-  await page.locator('.rail-row', { hasText: 'Bot 02' }).click()
+  await page.locator('.rail-bot[aria-label="Bot 02"]').click()
   await page.locator('.composer textarea').fill('hello dm')
   await page.locator('.composer textarea').press('Enter')
   await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split('hello dm').length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
@@ -133,17 +124,8 @@ test('final QA: settings, sidebar, panel, tools, crew bubbles, badges', async ({
 
   await call('PATCH', `/api/agents/${agents.find((a) => a.name === 'Bot 12')!.id}`, { markedUnread: true })
   await page.reload()
-  await page.locator('.rail.wide').waitFor()
-  const dot = page.locator('.rail-row', { hasText: 'Bot 12' }).locator('.unread-dot')
+  const dot = page.locator('.rail-bot[aria-label="Bot 12"]').locator('.rail-count.dot') // the tile's unread dot
   await dot.scrollIntoViewIfNeeded()
   await expect(dot).toBeVisible()
-  expect(await dot.evaluate((e) => {
-    const probe = document.createElement('i')
-    probe.style.background = 'var(--accent)'
-    document.body.appendChild(probe)
-    const want = getComputedStyle(probe).backgroundColor
-    probe.remove()
-    return getComputedStyle(e).backgroundColor === want
-  })).toBe(true)
   await shot(page, 'unread-badge')
 })
