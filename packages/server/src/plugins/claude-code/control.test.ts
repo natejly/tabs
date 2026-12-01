@@ -242,13 +242,13 @@ t('join: a Bot asking to join gets the join card class; the model cannot forge i
   assert.match(String(forged), /Not sent/, 'a non-participant cannot even message it')
   assert.deepEqual((await x.prepare(x.other, { action: 'join', session: s.id, _join: false }))._join, true, 'the class comes from prepare, not the model')
   const p = await x.prepare(x.other, { action: 'join', session: 'Owner task' })
-  assert.deepEqual([p._join, p._sensitive, p.session], [true, 'override', s.id])
+  assert.deepEqual([p._join, p._sensitive, p.session], [true, undefined, s.id]) // not an owner-active session: no override floor, so Skip waives it
   assert.equal(code.destructive!(p), true)
   assert.match(code.summary!(p, undefined as never), /Let Other take part in coding session/)
   for (const f of [{ decide: true, tainted: false }, { decide: true, tainted: true }, { decide: false, tainted: false }]) {
     assert.deepEqual(gateDecision({ ...f, hit: false, outbound: false, destructive: true, hard: true, planned: false, blocked: false, policy: 'auto' }), { kind: 'gate', force: true })
   }
-  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy } as never), /Not joined: .*approval card/)
+  for (const authorizedBy of ['standing', 'skip', 'auto', undefined]) assert.match(await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy } as never), /Not joined: .*approval card/) // Bot without Skip: only a real card counts
   assert.deepEqual(visibleTo(x.ctx, x.other), [])
   const out = await code.run({ action: 'join', session: s.id }, { ...(x.tc(x.other) as object), authorizedBy: 'approval' } as never)
   assert.match(out, /You now take part in "Owner task"/); assert.match(out, /owner goal/)

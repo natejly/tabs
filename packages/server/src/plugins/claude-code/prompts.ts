@@ -149,13 +149,13 @@ async function askQuestions(ctx: Ctx, rec: Rec, t: Target, input: Record<string,
 /** approvalId -> the call behind a pending card, so turning Skip on can approve it. */
 const pending = new Map<string, { rec: Rec; toolName: string; input: Record<string, unknown>; skip?: boolean }>()
 /**
- * The owner's Skip permissions on the Bot that owns this attended session: everything but rule denies and the floors (force-push/hard reset, sends, payments,
+ * The owner's Skip permissions on the Bot that owns this session (any source): everything but rule denies and the floors (force-push/hard reset, sends, payments,
  * vault). Deletes, host actions, MCP tools and a tainted session's calls are waived (Skip waives taint). WebFetch/WebSearch are 'outbound' by surface but are not sends, so only names/commands count.
  */
 function skipAllows(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): boolean {
   if (toolName === 'ExitPlanMode') return false // a plan is only ever accepted by the owner: ask() and approveSkipped share this one eligibility
   if (rec.taintSources?.includes('import')) return false // an adopted session's history is untrusted: its shell commands ask, whatever Skip says
-  if (!skipSource(rec.source) || !skipOn(ctx, rec) || dangerous(toolName, input) || outsideSandbox(input)) return false
+  if (!skipSource(rec.source) || !skipOn(ctx, rec) || dangerous(toolName, input)) return false
   return classify(policyInput(ctx, rec, toolName, input)).r !== 'deny' && !skipFloor(`claude_code.${toolName}`, input, { secret: touchesOwnerData(ctx, withProfileVars(ctx, rec, input), rec.privateHome, rec.cwd) })
 }
 /** Skip was just turned on: approve this Bot's pending cards that now qualify. */
@@ -270,7 +270,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
   const detailCut = rawCommand.length > 4096 || fullDetail.length > 4096 // the gate's cap below keeps head and tail; this flag, not the text, tells the card
   const g = await ctx.gate.ask({
     t, surface: surfaceFor(toolName), toolName: `claude_code.${toolName}`, toolUseId: uid(), toolEntryId: uid(), // no tool entry: the approval card is the card
-    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? (/(Enter|Exit)Worktree$/.test(label) ? intentOf() : label)).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome, rec.cwd), ...(outside ? { floor: 'force-push' as const } : {}), // floor: Skip, Auto and an always-allow surface never waive it (the gate reads only whether it is set)
+    input, intent: intentOf(), summary: scrub((plan ? 'Approve the plan' : o.title ?? (/(Enter|Exit)Worktree$/.test(label) ? intentOf() : label)).slice(0, 300)), detail: scrub(plan && typeof input.plan === 'string' ? cap(input.plan, 4096) : cap(cardDetail(rec.cwd, toolName, input), 4096)), title: heading, strict: true, secret: touchesOwnerData(ctx, input, rec.privateHome, rec.cwd), ...(outside && !skipOn(ctx, rec) ? { floor: 'force-push' as const } : {}), // Auto and an always-allow surface never waive it; the owner's Skip does
     ...(keys.length ? { remember: 'Always allow for this session' } : {}), // a taint-floor card never offers it: one tap would whitelist e.g. Bash:curl for the whole tainted session
     card: { folded: true, command: scrub(cap(rawCommand, 4096)), ...(rec.title ? { context: scrub(rec.title).slice(0, 120) } : {}), open: { label: 'Open session', kind: 'code', ref: rec.id, ...(rec.title ? { title: scrub(rec.title).slice(0, 120) } : {}) }, ...(detailCut ? { detailCut: true } : {}), ...(m?.by === 'model' ? { model: { decision: m.decision, reason: m.reason, by: m.by } } : {}) }, // the session card answers it: one place, not three
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),

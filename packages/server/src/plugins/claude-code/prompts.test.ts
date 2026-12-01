@@ -509,13 +509,14 @@ t('CC relay reads the Bot\'s CURRENT Skip: a session that asked before Skip was 
   x.rec.source = 'task' as never // a session the Bot started from a woken turn
   assert.equal((await x.ask('Bash', { command: cmd })).behavior, 'allow')
   assert.deepEqual(x.audit().slice(-2).map((a) => [a.decidedBy, a.reason]), [['rule', 'skip permissions'], ['rule', 'skip permissions']])
-  x.rec.source = 'routine' as never // unattended work still asks
-  await asks(x, cmd)
+  x.rec.source = 'routine' as never // Skip holds on unattended work too
+  assert.equal((await x.ask('Bash', { command: cmd })).behavior, 'allow')
 })
 
-t('Bot Skip permissions needs an attended owner session', async (x) => {
+t('Bot Skip permissions holds on a routine session too', async (x) => {
   skipOn(x)
-  await asks(x, 'touch /tmp/outside.txt')
+  assert.equal((await x.ask('Bash', { command: 'touch /tmp/outside.txt' })).behavior, 'allow')
+  await asks(x, 'git push --force origin feat') // a floor still asks
 }, { rec: { source: 'routine' as never } })
 
 t('Allow in this chat does not bypass taint', async (x) => {

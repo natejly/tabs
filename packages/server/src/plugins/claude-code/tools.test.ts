@@ -134,6 +134,19 @@ t('code start: Act on its own opens an unapproved folder without a card; a taint
   } finally { fs.rmSync(other, { recursive: true, force: true }) }
 })
 
+t('code start: Skip opens an unapproved folder with no card on a tainted, routine or task turn too', hold, async (x) => {
+  const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cc-skip-')))
+  try {
+    g(other, 'init', '-q', '-b', 'main')
+    g(other, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    x.ctx.agents.update(x.agentId, { skipPermissions: true })
+    for (const o of [{ tainted: true }, { source: 'routine' as const }, { source: 'task' as const }, { tainted: true, source: 'agent' as const }]) {
+      assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: other, prompt: 'p', worktree: 'none' }, o), /Started session/, JSON.stringify(o))
+    }
+    assert.equal(cards(x).length, 0)
+  } finally { fs.rmSync(other, { recursive: true, force: true }) }
+})
+
 t('code start: without a prompt the session opens idle and the first message starts it', hold, async (x) => {
   const a = await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', worktree: 'none' })
   const id = idOf(a)
