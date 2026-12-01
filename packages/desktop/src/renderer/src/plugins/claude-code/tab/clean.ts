@@ -7,3 +7,6 @@ export const visible = (s: string): string => s.replace(DANGEROUS, (c) => `‹U+
 export function capped(s: string, max = 20_000): string {
   return s.length <= max ? s : `${s.slice(0, max)}\n\n[${(s.length - max).toLocaleString('en-US')} more characters not shown]`
 }
+
+/** The server logs a message it has no renderer for as "Claude Code <type>/<subtype>: {json}" (system/dev_intent, ...): engine plumbing, shown only in Dev mode. Notes with real wording (compaction, retries, denials, rate limits, sign-in) never match: they are not followed by a JSON object. */
+export const isEngineNote = (e: { kind: string; text?: string }): boolean => e.kind === 'note' && /^Claude Code [a-z_]+(?:\/[a-z_]+)?: \{/.test(e.text ?? '')
