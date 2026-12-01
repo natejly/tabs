@@ -16,3 +16,21 @@ test('no panel outline; strip drag leaves composer unlit', async ({ page }) => {
   await fire('#fake-bs')
   await expect(composer).not.toHaveClass(/dragging/)
 })
+
+// A hovered resting tab has the active tab's contour: square foot and both flares painted in the hover fill.
+test('hovered tab flares are lit', async ({ page }) => {
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('ControlOrMeta+t')
+    const f = page.getByTestId('newtab').getByRole('combobox'); await f.fill('about:blank'); await f.press('Enter')
+  }
+  const tabs = page.locator('.top-rail .bs-list > .bs-tab')
+  await expect(tabs).toHaveCount(3)
+  const rest = tabs.nth(1) // not first (that one has no left flare); the active tab is the last
+  await rest.hover()
+  const g = (pseudo: string) => rest.evaluate((el, p) => getComputedStyle(el, p).backgroundImage, pseudo)
+  expect(await g('::before')).toContain('radial-gradient')
+  expect(await g('::after')).toContain('radial-gradient')
+  expect(await rest.evaluate((el) => getComputedStyle(el).borderBottomLeftRadius)).toBe('0px')
+  const b = (await rest.boundingBox())!
+  await page.screenshot({ path: test.info().outputPath('hover.png'), clip: { x: Math.max(0, b.x - 30), y: Math.max(0, b.y - 4), width: b.width + 200, height: 52 } })
+})
