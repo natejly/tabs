@@ -1667,7 +1667,12 @@ export interface UcHelloRequest {
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
-export interface UcSubmitRequest { frames: ResponseFrame[] }
+export interface UcSubmitRequest {
+  frames: ResponseFrame[]
+  /** Daemon-run id plus the sequence number of `frames[0]` (frames are contiguous). A batch resent after a timeout may already have landed: the server skips frames below its high-water mark for that stream. Old daemons omit both. */
+  stream?: string
+  seq?: number
+}
 /** SSE `event:` names on GET /uc/watch, with their data payloads. */
 export type UcWatchEvent =
   | { type: 'connected'; serverTime: number }
