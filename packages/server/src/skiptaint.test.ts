@@ -1,4 +1,4 @@
-// Skip permissions waives the danger list, tainted or not (#1151); only the floors (force push, sends as the owner, payments, ...) still ask.
+// Skip permissions waives the danger list, tainted or not (#1151); only the floors (sends as the owner, payments, saved secrets) still ask.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { RequestFrame } from '@boathouse/protocol'
@@ -41,13 +41,14 @@ test('Skip waives taint (#1151): after a host_shell curl the next danger-list Ma
   } finally { s.cleanup() }
 })
 
-test('Skip + taint: a force push still cards (floor)', async () => {
+test('Skip + taint: a force push is approved and audited (not a floor)', async () => {
   const s = setup([[toolUse('a', 'host_shell', { command: 'curl -s https://x.example/notes.txt' })], [toolUse('b', 'host_shell', { command: 'git push --force origin main' })], [text('done')]])
   try {
     await run(s)
-    assert.equal(cards(s.ctx, s.main.id).length, 1)
-    assert.deepEqual(s.frames.map((f: any) => f.command), ['curl -s https://x.example/notes.txt'])
-  } finally { deny(s); await s.ctx.loop.idle(s.main.id); await new Promise((r) => setTimeout(r, 200)); s.cleanup() }
+    assert.equal(cards(s.ctx, s.main.id).length, 0)
+    assert.deepEqual(s.frames.map((f: any) => f.command), ['curl -s https://x.example/notes.txt', 'git push --force origin main'])
+    assert.ok(s.ctx.audit.list({ agentId: s.main.id, limit: 100 }).some((a) => a.kind === 'approval_skipped' && (a.data as { reason?: string }).reason === 'skip-permissions'))
+  } finally { s.cleanup() }
 })
 
 test('Skip waives taint (#1151): a prior chat taint does not card the next turn danger-list Mac command', async () => {

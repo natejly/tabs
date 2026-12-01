@@ -3,6 +3,7 @@ import { alwaysHuman } from '../../gateapi.js'
 import { getSites } from '../web/gate.js'
 import { dangerous, surfaceFor } from './perms.js'
 import { classify, outbound, policyInput, webLeak } from './policy.js'
+import { skipOn } from './startmode.js'
 import type { Rec } from './store.js'
 
 /**
@@ -12,7 +13,7 @@ import type { Rec } from './store.js'
 export function needsHuman(ctx: Ctx, rec: Rec, toolName: string, input: Record<string, unknown>): string | undefined {
   try {
     if (toolName.startsWith('mcp__')) return 'it is a tool Tabs does not know'
-    if (dangerous(toolName, input)) return 'it is a force push or hard reset, which always needs your approval'
+    if (!skipOn(ctx, rec) && dangerous(toolName, input)) return 'it is a force push or hard reset, which needs your approval' // Skip approves those
     const pi = policyInput(ctx, rec, toolName, input)
     const rule = classify(pi)
     if (rule.r === 'deny') return `a rule blocks it (${rule.why})`

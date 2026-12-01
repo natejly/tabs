@@ -67,7 +67,7 @@ const startDirect = async (ctx: Ctx, agentId: string, branch: string, extra: Rec
 }
 const opts = { skip: gitOk ? false : 'git is not installed' }
 
-// RT1: a Bot's `stop` of a session the owner sent input to in the last 10 minutes must raise the card through the real loop, in every mode (never waived).
+// RT1: a Bot's `stop` of a session the owner sent input to in the last 10 minutes must raise the card through the real loop, in every mode except the Bot's Skip, which approves it (audited).
 const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine'; inheritSources?: string[] }][] = [
   ['default modes', {}, {}],
   ['writes needs-approval', { approvalModes: { writes: 'needs-approval' } }, {}],
@@ -82,6 +82,12 @@ for (const [label, agent, o] of MODES) {
     const { s } = await startDirect(w.ctx, w.id, 'b-1')
     await ownerSend(w.ctx, s!.id, 'I am working in here', false)
     const r = await w.say('stop it now', ['code', { action: 'stop', session: s!.id }], o)
+    if (agent.skipPermissions) { // the Bot's Skip approves an override of an owner session (audited), so it stops with no card
+      assert.equal(r.approvals.length, 0)
+      await waitFor(() => !sessions(w.ctx).get(s!.id)!.live)
+      assert.ok(w.ctx.audit.list({ agentId: w.id, limit: 200 }).some((x) => x.kind === 'approval_skipped'))
+      return
+    }
     assert.equal(sessions(w.ctx).get(s!.id)!.live, true, `still running (out: ${r.out.join(' | ')})`)
     if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
     assert.doesNotMatch(r.out.join('\n'), /Stopped/)
