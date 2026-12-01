@@ -38,7 +38,7 @@ struct BotDetailsView: View {
                 }
                 Section {
                     Button { showModel = true } label: { SubtitleRow(title: "Model", icon: "cpu", subtitle: controls.modelLine(agent)) }
-                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy)) }
+                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy), danger: PermissionSteps.mode(agent, global: state.autonomy) == "skip") }
                     Button { dismiss(); state.open(.botEditor(agentId)) } label: { SubtitleRow(title: "Bot settings", icon: "gearshape") }
                 }
                 if !rules.isEmpty {
@@ -151,7 +151,7 @@ struct PastThreadView: View {
             LazyVStack(spacing: 12) {
                 if entries.isEmpty { LoadNote(error: error, empty: loaded ? "Nothing in this thread" : nil, retry: { Task { await load() } }) }
                 ForEach(entries.filter { !Typing.hidden($0) }) { e in
-                    EntryRow(entry: e, agentId: agentId, mate: true, reply: $reply, viewing: $viewing)
+                    EntryRow(entry: e, agentId: agentId, reply: $reply, viewing: $viewing)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 8)
         }

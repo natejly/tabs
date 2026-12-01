@@ -188,3 +188,15 @@ t('a session that fails with held messages surfaces them instead of dropping the
   assert.deepEqual(x.queueEvents(id), [{ state: 'dropped', count: 1 }])
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message not delivered/.test(e.text)))
 })
+
+const g8 = new Gate()
+t('a goal queued behind a turn is delivered with a queue event of its own, so the tab clears that bubble', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: g8.promise }, toolResult('t1', 'ok'), say('done'), done({ turns: 1 })], [init(), say('goal set'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await steer(x.ctx, id, '/goal ship it', 'next', undefined, undefined, { from: 'owner' }, { goal: { text: 'ship it' } } as never)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /^Owner \(queued\): \/goal ship it/.test(e.text)), 'the tab shows it as a held owner row')
+  assert.deepEqual(x.queueEvents(id), [])
+  g8.open()
+  await waitFor(() => x.queueEvents(id).length > 0)
+  assert.deepEqual(x.queueEvents(id), [{ state: 'sent', count: 1 }])
+})

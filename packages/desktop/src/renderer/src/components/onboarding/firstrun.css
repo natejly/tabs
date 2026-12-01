@@ -75,3 +75,8 @@
 
 /* A rail tile's tooltip (left up by the focus Setup replaced) must not hang over the shell. */
 body:has(.setup-shell) .ui-tip { display: none; }
+.setup-keys { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); }
+.setup-keys-head { display: flex; align-items: center; justify-content: space-between; }
+.setup-keys-head h2 { margin: 0; font-size: 13px; line-height: 20px; font-weight: 600; }
+.cheat-starter { margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; font-size: 12px; line-height: 16px; }
+.cheat-starter .cheat-row dt { min-width: 64px; flex: none; }

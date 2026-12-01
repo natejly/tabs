@@ -242,9 +242,9 @@ function useSendInfo(entry: Entry, unsent?: boolean) {
   return { unsent, mode, answered } // what the server did (reply mode, entry flags), never a client guess
 }
 
-/** The user bubble: muted while its message waits in the queue, normal once taken up. */
+/** The user bubble: muted while its message waits in the queue (the server's `queued` flag on this entry), normal once a turn takes it up. */
 function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolean; children: React.ReactNode }) {
-  const q = isQueuedSend(useSendInfo(entry, unsent))
+  const q = isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && entry.body.queued })
   return <div className={`bubble user${q ? ' queued' : ''}`} {...(q ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}>{children}</div>
 }
 

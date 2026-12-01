@@ -9,10 +9,9 @@
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
 .ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); cursor: pointer; }
-.ct-model > svg { flex: none; color: var(--text-3); }
+.ct-model > svg { flex: none; }
 .ct-model:hover:not(:disabled), .ct-model[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model:disabled { cursor: default; color: var(--text-3); }
-.ct-model:disabled > svg { opacity: .45; }
 .ct-model:focus-visible { outline: 2px solid var(--info); outline-offset: 1px; }
 .ct-actions { display: flex; align-items: center; gap: var(--s-1); margin-left: auto; flex: none; flex-wrap: nowrap; justify-content: flex-end; }
 .ct-actions > .btn, .ct-actions > .ui-btn { flex: none; }
@@ -25,6 +24,7 @@
 .ct-status .btn, .ct-status .ui-btn { flex: none; margin-left: auto; }
 
 /* Transcript lane */
+.ct-scroll-wrap { position: relative; flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
 .ct-scroll { flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; padding: var(--s-4) var(--s-4) var(--s-2); }
 .ct-lane { width: 100%; max-width: 736px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
 .ct-empty, .ct-folded { margin: 0; font-size: var(--t-12); color: var(--text-3); }
@@ -75,26 +75,15 @@
 @media (max-height: 700px) { .ct-ask { max-height: 42%; } .ct-ask .approval-preview-text { max-height: 72px; } }
 
 /* Composer: card, text area, footer row of ghost chips and the send cluster */
-.ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-lg); background: var(--surface); display: flex; flex-direction: column; min-width: 0; box-sizing: border-box; }
-.ct-composer textarea { width: 100%; box-sizing: border-box; min-height: 52px; max-height: 180px; resize: none; border: 0; background: transparent; color: var(--text); font: inherit; font-size: var(--fs-3); line-height: var(--lh-3); padding: 14px var(--s-4) var(--s-2); border-radius: var(--radius-lg) var(--radius-lg) 0 0; }
-.ct-composer:focus-within, .ct-composer.dragging { border-color: var(--info); }
-.ct-composer.dragging { box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* the box's focus is its border, not a ring on the field */
-.ct-composer textarea:focus-visible { outline: none; }
-.ct-composer textarea:disabled { color: var(--text-3); }
-.ct-bar { display: flex; align-items: center; gap: var(--s-1); flex-wrap: nowrap; min-width: 0; padding: 0 var(--s-2) var(--s-2); }
-.ct-bar .btn, .ct-bar .ui-btn { font-size: var(--t-12); }
-.ct-perm { max-width: 100%; flex: 0 0 auto; white-space: nowrap; color: var(--text-2); }
+.ct-composer { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: var(--s-1) auto var(--s-3); } /* box, border, padding and bar come from ComposerShell */
+.ct-perm { max-width: 100%; }
 .ct-queue { display: flex; align-items: center; min-width: 0; font-size: var(--t-12); color: var(--text-3); padding: var(--s-1) var(--s-3) 0; white-space: nowrap; }
 .ct-queue > .truncate { min-width: 0; }
 .ct-queue .ui-btn.ct-queue-now, .ui-btn.ct-resend { flex: none; height: auto; min-height: 0; margin-left: var(--s-2); padding: 0 var(--s-1); font: inherit; text-decoration: underline; } /* the shared Button, shrunk to an inline action inside the chip */
-.ct-send:not(#x), .ct-stop:not(#x) { flex: none; width: 28px; height: 28px; padding: 0; border-radius: var(--radius-full); }
 /* Quiet facts (scratch folder) at the left of the bar: text, no fill */
 .ct-chip { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; height: 28px; padding: 0 var(--s-1); font-size: var(--t-12); color: var(--text-3); white-space: nowrap; }
 .ct-chip > svg { flex: none; }
-.ct-bar { container: ctbar / inline-size; }
 .ct-perm-short { display: none; }
-@container ctbar (max-width: 560px) { .ct-bar .ct-perm.skip .ct-perm-full { display: none; } .ct-bar .ct-perm.skip .ct-perm-short { display: inline; } } 
-@container ctbar (max-width: 400px) { .ct-bar .ct-model-eff { display: none; } } 
 .ct-err { font-size: var(--t-12); }
 .ct-botsent { margin: 0; padding: 0 var(--s-1); font-size: var(--fs-3); line-height: var(--lh-3); color: var(--text-2); overflow-wrap: anywhere; white-space: pre-wrap; }
 .ct-botsent strong { font-weight: 500; color: var(--text); }
@@ -150,7 +139,6 @@
 .ct-head > .ct-row:first-child { flex-wrap: nowrap; } /* the title yields (it truncates); state, pages and cost chips keep their size, so the row never wraps at the small width */
 .ct-head > .ct-row:first-child > .hint { flex: 0 1 auto; min-width: 0; }
 .ct-head > .ct-row:first-child > .wg-chip { flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* a long state (Waiting until 17:25) yields before the buttons do, so the row never overflows past the tab's edge */
-.ct-perm.skip, .ct-perm.skip:hover { color: var(--bad); }
 
 /* Scratch sessions: the dialogs behind /project and /discard (ScratchActions.tsx). Restored from the old Git actions styles. */
 .gx-body { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }
@@ -172,10 +160,7 @@
 
 .ct-switch.ui-btn { width: 22px; height: 22px; padding: 0; flex: none; }
 
-.ct-model-ico { display: inline-flex; flex: none; color: var(--text-3); }
-.ct-model-ico.claude-code { color: #d97757; } /* the Claude mark's own orange */
 .ct-model-eff { color: var(--text-3); }
-.ct-model:disabled .ct-model-ico { opacity: 1; }
 
 /* ⌘J terminal dock under the composer: grip on top, themed surface below. */
 .ct-dock { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--border); background: var(--surface); position: relative; }
@@ -191,7 +176,7 @@
 .ct-title-err { font-size: var(--t-12); color: var(--bad); }
 
 /* Claude Code's own surfaces: the controls chip, context and limit chips, the suggestion, the status line, background tasks and an MCP server's request (claude.ts, CcChip, CcParts, Todos, ElicitCard). */
-.ct-ccbox { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 0 auto; }
+.ct-ccbox { display: inline-flex; align-items: center; gap: var(--s-1); min-width: 0; flex: 0 1 auto; }
 .ct-cc.ui-btn { color: var(--text-2); white-space: nowrap; }
 .ct-cc.plan.ui-btn { color: var(--info); }
 .ct-chip[tabindex]:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: var(--radius-sm); }

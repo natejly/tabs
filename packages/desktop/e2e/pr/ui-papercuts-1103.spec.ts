@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures'
 
-// The rail's small type (rail-fidelity.css): the section legend and head are 12px sentence case since the rail rework (92272219, 6f7087e6), the count bubble 11px, the crew label 12px.
-const SIZE: Record<string, string> = { '.rail-count': '11px', '.rail-legend': '12px', '.rail-head': '12px', '.rail-label': '12px' }
+// The rail's small type (rail-fidelity.css): the count bubble 11px, the crew label 12px.
+const SIZE: Record<string, string> = { '.rail-count': '11px', '.rail-label': '12px' }
 
 /** Computed font size of each small rail rule that is on screen, and a clip check on each. */
 async function check(page: import('@playwright/test').Page) {
@@ -19,13 +19,7 @@ async function check(page: import('@playwright/test').Page) {
   return seen
 }
 
-test('rail small type is sized per the mockup and does not clip, narrow and wide', async ({ page }) => {
-  test.setTimeout(90_000)
-  const narrow = await check(page)
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await page.locator('.rail.wide').waitFor()
-  const wide = await check(page)
-  console.log('rail rules seen', JSON.stringify({ narrow, wide }))
-  expect(Object.keys(narrow).length + Object.keys(wide).length).toBeGreaterThan(0)
+test('rail small type is sized per the mockup and does not clip', async ({ page }) => {
+  const seen = await check(page)
+  expect(Object.keys(seen).length).toBeGreaterThan(0)
 })

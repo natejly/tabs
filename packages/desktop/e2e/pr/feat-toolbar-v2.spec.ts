@@ -68,13 +68,13 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
   await shot('page')
   if (vp.width > 1000) { await toggleFull(page); await page.waitForTimeout(400); await shot('page-full'); await toggleFull(page) }
 
-  // Many tabs: the others shrink to chips; past that, a chevron lists them all
+  // Many tabs: the others shrink to chips; past that, the strip scrolls
   for (let i = 2; i <= 16; i++) {
     await openNewTab(page) // blurs a page that holds focus first
     const g = page.getByTestId('newtab').getByRole('combobox'); await g.fill(`${base}/page-${i}`); await g.press('Enter')
     await expect(page.getByTestId('omnibox').last()).toContainText('127.0.0.1')
   }
-  await expect(rail.getByRole('button', { name: 'All tabs' })).toBeVisible()
+  await expect(rail.getByRole('button', { name: 'All tabs' })).toHaveCount(0) // no overflow chevron: the strip scrolls
   // The right group never gives way to the tabs, at any width: Hand to, ⋯, full screen and the layout control are visible, inside the window and not covered (the chips shrink and overflow instead).
   for (const c of [rail.getByRole('button', { name: 'More' }), rail.locator('.tr-layout').first()]) {
     await expect(c).toBeVisible()
@@ -83,9 +83,6 @@ test('one toolbar row: no Open, no count, the address in the active tab, icon-on
     await c.click({ trial: true })
   }
   await shot('right-group')
-  await rail.getByRole('button', { name: 'All tabs' }).click()
-  await expect(page.getByRole('menu').first().locator('[role^="menuitem"]')).toHaveCount(16)
-  await page.keyboard.press('Escape')
   await shot('overflow')
   void gotoUrl
 })

@@ -19,6 +19,7 @@ import { codeError } from '../errors'
 import { limitUntil, reviewable, statusOf } from '../status'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
+import { keepEvents, keptEvents } from './viewKeep'
 import { CodeComposer } from './Composer'
 import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
@@ -28,7 +29,6 @@ import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, to
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { Todos } from './Todos'
-import { Tasks } from './Tasks'
 import { ElicitCard } from './ElicitCard'
 import { StatusLine } from './CcParts'
 import { viewAllowed } from './claude'
@@ -144,8 +144,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     })
     return () => { off(); clearTimeout(t) }
   }, [id, agentOf]) // eslint-disable-line react-hooks/exhaustive-deps -- reload is stable
-  const [events, setEvents] = useState<CodeEvent[]>([])
-  const after = useRef(0)
+  const [events, setEvents] = useState<CodeEvent[]>(() => keptEvents(id)?.events ?? [])
+  const after = useRef(keptEvents(id)?.after ?? 0)
+  const read = useRef(events) // what `events` will be once the queued update lands: kept on the way out, with the cursor that matches it
   const [queued, setQueued] = useState(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -181,7 +182,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }, [dock, id])
   const botName = useCallback((bid: string) => agents.find((a) => a.id === bid)?.name ?? 'Your Bot', [agents])
   const [partial, setPartial] = useState<string | null>(null) // the turn's text streaming in (never stored); the finished text event replaces it
-  useEffect(() => { after.current = 0; setEvents([]); setQueued(0); setGone(false); setPartial(null); noEvents.current = false }, [id])
+  useEffect(() => {
+    const k = keptEvents(id)
+    after.current = k?.after ?? 0; read.current = k?.events ?? []; setEvents(read.current); setQueued(0); setGone(false); setPartial(null); noEvents.current = false
+    return () => keepEvents(id, read.current, after.current)
+  }, [id])
   const live = !!s?.live
   const lastState = s?.state
   const pulling = useRef(false)
@@ -195,7 +200,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const r = ingest(after.current, b, page)
     if (r.take.length) {
       after.current = r.after
-      setEvents((e) => [...e, ...r.take])
+      read.current = [...read.current, ...r.take]
+      setEvents(read.current)
       if (r.take.some((e) => e.kind === 'text')) setPartial(null)
       if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
     }
@@ -293,7 +299,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           <SessionSwitcher tab={tab} />
-          <Chip tone={chip.tone}>{chip.label}</Chip>
+          {(stat.kind !== 'running' || stopping) && <Chip tone={chip.tone}>{chip.label}</Chip>}
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
@@ -322,7 +328,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
       <Todos todos={todos} />
-      <Tasks tasks={s.tasks ?? []} onStop={(tid) => act(() => tabApi.control(id, { op: 'stopTask', value: tid }))} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} queued={queued} onSendNow={sendNow} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}

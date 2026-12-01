@@ -53,7 +53,7 @@ test('live page card: one card follows the page, Driving, Open, Take over, Needs
 
   await page.locator(`.rail [data-id="${id}"]`).first().click()
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
-  if (await stageOn()) await page.keyboard.press('ControlOrMeta+i')
+  if (await stageOn()) await page.keyboard.press('ControlOrMeta+u')
   const cards = page.getByTestId('page-card')
 
   // The Bot opens a page and finishes: one card, folded to a line, Done.

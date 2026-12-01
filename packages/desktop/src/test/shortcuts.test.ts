@@ -26,3 +26,17 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   for (const k of ['Mod Opt 1', 'Mod Opt 2', 'Mod Opt 3', 'Mod [ / Mod ]', 'Mod Shift B', 'Mod Shift T', 'Mod Shift I', 'Mod Shift C', 'Mod Shift E', 'Mod Opt Shift D', 'Ctrl Tab / Ctrl Shift Tab', 'Mod Shift ] / Mod Shift [', 'Mod J', 'Mod B / Mod \\']) assert.ok(sheet.includes(k), k)
   for (const gone of ['Mod Opt B', 'Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
+
+test('every app chord has a description in the one registry the sheet, Settings, setup and the Bot skill read', async () => {
+  const { APP_CHORDS } = await import('../shared/appChords')
+  const protocol = await import('@boathouse/protocol')
+  assert.equal(CHEAT_SHEET, protocol.CHEAT_SHEET, 'the renderer reads protocol\'s list, not a copy')
+  const keys = new Set(CHEAT_SHEET.flatMap((g) => g.rows.flatMap(([k]) => k.split(' / '))))
+  const sheetKey = (c: string) => c.replace(/\+(?=.)/g, ' ').replace(/\bAlt\b/, 'Opt').replace('ArrowUp', 'Up').replace('ArrowDown', 'Down')
+  for (const [id, c] of Object.entries(APP_CHORDS)) {
+    if (/^(agent|section):\d$/.test(id)) continue // ranges: Mod 1-9, Ctrl 1-3
+    assert.ok(keys.has(sheetKey(c)), `${id} (${c}) has no row in CHEAT_SHEET`)
+  }
+  assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))
+  for (const g of CHEAT_SHEET) for (const [k, d] of g.rows) assert.ok(k && d.trim().length >= 4, `${g.group} / ${k} needs a description`)
+})

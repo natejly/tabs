@@ -59,13 +59,19 @@ struct ChatView: View {
         let breaks: [String: Double] = state.bubbles ? Bubbles.timestampBreaks(visible) : [:]
         let typers: [String] = typing(list)
         let statusers: [String] = statusing(list)
-        let childLine: String? = (isCrew || !typers.isEmpty || !statusers.isEmpty) ? nil : Typing.childStatus(childTasks, agentId: id)
+        // A Bot's chat: its crewmate shows only while it works (desktop `Presence`), never on finished replies.
+        let working: AgentStatus = isCrew ? .idle : WorkingPresence.status(agent?.status ?? .idle, list: list)
+        let busy = WorkingPresence.shows(working)
+        let childLine: String? = (isCrew || busy) ? nil : Typing.childStatus(childTasks, agentId: id)
         let entering = arrivals.note(id, list, load: state.transcriptLoads[id])
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if !raw.isEmpty {
+                        if state.earlierHidden(id) {
+                            Button("Show earlier messages") { pinned = false; state.revealEarlier(id) }
+                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                        } else if !raw.isEmpty {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
@@ -84,11 +90,15 @@ struct ChatView: View {
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
                         ForEach(statusers, id: \.self) { who in statusRow(who) }
+                        // Desktop drops in the row at once and fades it out when the turn ends.
+                        if busy { presenceRow(working).transition(.asymmetric(insertion: .identity, removal: .opacity)) }
                         if let childLine { StatusShimmer(text: childLine).frame(maxWidth: .infinity, alignment: .leading) }
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8)
+                    // Desktop .presence: opacity over --dur-hover on --ease-out; none with Reduce Motion.
+                    .animation(reduceMotion ? nil : Motion.easeOut(Motion.hover), value: busy)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 // Open at the newest message, and stay pinned there as late messages and images grow the content.
@@ -171,7 +181,7 @@ struct ChatView: View {
     @ViewBuilder
     private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], run: Bubbles.Mark?, stamp: Double?, rise: Bool, proxy: ScrollViewProxy) -> some View {
         let (quote, tag) = extras(e, raw)
-        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, mate: !isCrew, run: run, rise: rise, reply: $reply, viewing: $viewing) { entryId in
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, run: run, rise: rise, reply: $reply, viewing: $viewing) { entryId in
             jump(to: entryId, proxy)
         }.equatable()
         let body = Group { if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row } }
@@ -194,48 +204,41 @@ struct ChatView: View {
         }
     }
 
-    @ViewBuilder
+    /// Crew chats: the speaker's name and avatar over its dots (one row per Bot typing).
     private func typingRow(_ who: String) -> some View {
-        Group {
-            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() } }
-            else { TypingBubble() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
+    /// Crew chats: the speaker's name and avatar over its status word.
     private func statusRow(_ who: String) -> some View {
         let text = Visibility.presenceLine(state.activity[who]) ?? ((state.agent(who)?.status ?? .idle) == .idle ? "Thinking" : state.agent(who)!.status.call)
-        let rowAgent = state.agent(who)
-        Group {
-            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
-            else {
-                // The Bot's Crewmate beside its status word ("Thinking") while it works.
-                HStack(spacing: 10) {
-                    BotCrewmate(agent: rowAgent, size: 22)
-                    StatusShimmer(text: text, size: 14)
-                }
-            }
+        return SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { StatusShimmer(text: text) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A Bot's chat (desktop `Presence`): its crewmate and what it is doing, after the transcript, only while it works.
+    /// The status is the raised one, so a Bot still streaming while the server says idle looks busy, not asleep.
+    private func presenceRow(_ status: AgentStatus) -> some View {
+        let a = agent.map { x -> Agent in var c = x; c.status = status; return c }
+        return HStack(spacing: 8) {
+            BotCrewmate(agent: a, size: 64)
+            if let line = WorkingPresence.line(status, activity: state.activity[id]) { StatusShimmer(text: line, size: 14) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("workingPresence")
     }
 
-    /// Dots: bots actively outputting tokens.
+    /// Crew dots: bots actively outputting tokens. A Bot's chat uses `presenceRow` instead.
     private func typing(_ list: [Entry]) -> [String] {
-        if isCrew {
-            guard let f = state.crewFloors[id], f.running else { return [] }
-            return Typing.crew(thinking: f.thinking, list: list)
-        }
-        return Typing.bot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+        guard isCrew, let f = state.crewFloors[id], f.running else { return [] }
+        return Typing.crew(thinking: f.thinking, list: list)
     }
 
-    /// Shimmer: bots active but not yet outputting tokens.
+    /// Crew shimmer: bots active but not yet outputting tokens.
     private func statusing(_ list: [Entry]) -> [String] {
-        if isCrew {
-            guard let f = state.crewFloors[id], f.running else { return [] }
-            return Typing.statusCrew(thinking: f.thinking, list: list)
-        }
-        return Typing.statusBot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+        guard isCrew, let f = state.crewFloors[id], f.running else { return [] }
+        return Typing.statusCrew(thinking: f.thinking, list: list)
     }
 
     private static let signposter = OSSignposter(subsystem: "app.boathouse", category: "perf")

@@ -88,7 +88,7 @@ test('split web tabs: the guest page tracks its pane through every layout change
   await page.getByRole('button', { name: /sidebar$/ }).first().click(); await settle(page, 'rail-reveal button again')
 
   // Stage panel off and on (⌘I)
-  await page.keyboard.press(`${MOD}+i`); await page.waitForTimeout(400)
+  await page.keyboard.press(`${MOD}+u`); await page.waitForTimeout(400)
   await page.keyboard.press(`${MOD}+i`); await settle(page, 'stage panel off/on (⌘I)')
 
   // full view: the sidebar stays as it was (Full no longer hides it)

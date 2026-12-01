@@ -1,8 +1,10 @@
 import { engineLabel, type CodeEvent, type CodeSession } from '@boathouse/protocol'
 import { nextFollow, touchUp, wheelUp } from '../../../lib/followScroll'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button } from '../../../ui'
-import { capped, visible } from './clean'
+import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
+import { useApp } from '../../../context'
+import { capped, isEngineNote, visible } from './clean'
 import { buildRows, needsYou, type Row } from './model'
 import { buildTimeline, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
@@ -15,6 +17,7 @@ import { PlanCard } from './PlanCard'
 import { codeApi } from '../api'
 import { tabApi } from './api'
 import { RewindDialog } from './RewindDialog'
+import { keepScroll, keptScroll } from './viewKeep'
 import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
@@ -72,7 +75,9 @@ function Rows(p: RowsProps) {
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial }: { events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
-  const rows = useMemo(() => buildRows(events, { engine: session.engine }), [events, session.engine])
+  const { devMode } = useApp()
+  const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
+  const rows = useMemo(() => buildRows(shown, { engine: session.engine }), [shown, session.engine])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -81,7 +86,15 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const lastTop = useRef(0)
   const pinned = useRef(0) // when we last moved the box ourselves
   const touchY = useRef(0)
-  useEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length])
+  const jumper = useJumpToLatest(box, () => { stick.current = true })
+  useLayoutEffect(() => { // shown again: where it was left (the foot when following), in place before the first paint; never animated
+    const el = box.current, k = sessionId ? keptScroll(sessionId) : undefined
+    if (!el || !k) return
+    stick.current = k.follow; pinned.current = performance.now()
+    el.scrollTop = k.follow ? el.scrollHeight : k.top
+    lastTop.current = el.scrollTop // the clamped value, or the first scroll event would read as the reader moving up
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, on mount
+  useLayoutEffect(() => { if (stick.current) { pinned.current = performance.now(); end.current?.scrollIntoView?.({ block: 'end' }) } }, [rows.length]) // before paint: the window dropping old rows above moves the box (scroll anchoring); pinned at once, that is not the reader
   useEffect(() => { // the running-status row under the transcript shrinks the box, and a live row or a streamed result grows the lane without a new row: keep the foot in view while following
     const el = box.current
     if (!el || typeof ResizeObserver === 'undefined') return
@@ -94,7 +107,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const w = session.waiting
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
-  const all = useMemo(() => buildTimeline(events, { engine: session.engine, live, waitingPlan, ...(approval ? { approval } : {}) }), [events, session.engine, live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => buildTimeline(shown, { engine: session.engine, live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
   const list = all.slice(-limit)
   const ranges = useMemo(() => rewoundRanges(events), [events])
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
@@ -113,7 +126,8 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   }, [sessionId, settledNow, turnRows, ranges.length])
   const rw = settledNow && (points.length || none) ? { points: points.filter((p) => !ranges.some(([a, b]) => p.seq > a && p.seq < b)), onRewind: setRewindTurn, onFork, ...(none ? { none } : {}), lastSeq: rows.filter((r) => r.kind === 'turn').pop()?.seq } : undefined
   return (
-    <div className="ct-scroll" ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop }}>
+    <div className="ct-scroll-wrap">
+    <div className="ct-scroll" data-own-scroll ref={box} onWheel={(e) => { if (wheelUp(e, box.current!)) stick.current = false }} onTouchStart={(e) => { touchY.current = e.touches[0]?.clientY ?? 0 }} onTouchMove={(e) => { if (touchUp(touchY.current, e.touches[0]?.clientY ?? 0, e.target, box.current!)) stick.current = false }} onScroll={() => { const b = box.current!; const d = b.scrollHeight - b.scrollTop - b.clientHeight; /* our own pin can land a few px short while the lane settles: not the reader */ stick.current = stick.current && performance.now() - pinned.current < 200 && d < 40 ? true : nextFollow({ following: stick.current, prevTop: lastTop.current, top: b.scrollTop, distance: d, slack: 40 }); lastTop.current = b.scrollTop; if (sessionId) keepScroll(sessionId, b.scrollTop, stick.current) }}>
       <RowSession.Provider value={sessionId}>
       <div className="ct-lane" ref={lane} onClick={(e) => { const c = lane.current && collectImages(lane.current, e.target); if (c) setLb(c) }} onClickCapture={(e) => { if ((e.target as HTMLElement).closest('[aria-expanded]')) stick.current = false }}>
         {rows.length === 0 && <p className="hint ct-empty">Nothing yet. It starts writing here.</p>}
@@ -127,6 +141,8 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
         <div ref={end} />
       </div>
       </RowSession.Provider>
+    </div>
+    {jumper.away && <JumpToLatest onClick={jumper.jump} />}
     </div>
   )
 }
