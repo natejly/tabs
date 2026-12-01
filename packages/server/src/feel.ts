@@ -500,8 +500,8 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 }
 
 /** What still asks the owner under a Bot's Skip permissions: vault secrets, force-push/hard reset, sends as the owner, payments, a Bot overriding a session the owner is using, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Taint itself is waived. Everything else is waived. */
-/** Sources whose turns the owner is behind: their own messages and the results of work they started (a coding session or subagent finishing). Routines, heartbeats and Bot-to-Bot wakes stay unattended. One definition for every Skip check. */
-export const skipSource = (s?: string): boolean => s === 'user' || s === 'task'
+/** Skip is the owner's standing setting on the Bot, so it holds on every turn source: their own messages, woken turns, subagents, routines, heartbeats and Bot-to-Bot wakes. One definition for every Skip check; only the floors still ask. */
+export const skipSource = (_s?: string): boolean => true
 export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean } = {}): SkipFloor | undefined {
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})

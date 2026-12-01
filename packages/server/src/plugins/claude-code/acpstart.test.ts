@@ -75,6 +75,11 @@ const MODES: [string, Record<string, unknown>, { initiator?: 'user' | 'routine';
 for (const [label, agent, o] of MODES) {
   test(`start card (${label}): through the loop a Bot cannot start an other-agent session without one owner card that names the limit`, opts, () => world(async (w) => {
     const r = await w.say('use the other agent', ['code', { action: 'start', repo: 'r1', prompt: 'add a test', engine: 'codex', worktree: 'none' }], o)
+    if (agent.skipPermissions) { // Skip waives the card; the start itself is not refused for want of one
+      assert.equal(r.approvals.length, 0, 'no card under Skip')
+      assert.doesNotMatch(r.out.join('\n'), /approval card/)
+      return
+    }
     assert.equal(sessions(w.ctx).list().length, 0, `no session before the card is answered (out: ${r.out.join(' | ')})`)
     assert.equal(r.approvals.length, 1, 'exactly one card is waiting')
     const card = JSON.stringify(r.approvals[0]!.body)

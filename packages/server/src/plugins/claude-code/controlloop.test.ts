@@ -135,6 +135,11 @@ for (const [label, agent, o] of MODES) {
     removeBot(w.ctx, s!, w.id) // an owner-started session no Bot has joined
     assert.deepEqual(visibleTo(w.ctx, w.id), [])
     const r = await w.say('take over my coding session', ['code', { action: 'join', session: s!.id }], o)
+    if (agent.skipPermissions) { // Skip waives the join card (the session is not one the owner is typing in)
+      assert.equal(r.approvals.length, 0, 'no card under Skip')
+      assert.equal(visibleTo(w.ctx, w.id).length, 1, `joined (out: ${r.out.join(' | ')})`)
+      return
+    }
     assert.deepEqual(visibleTo(w.ctx, w.id), [], `not joined (out: ${r.out.join(' | ')})`)
     if (o.initiator !== 'routine') assert.equal(r.approvals.length, 1, 'exactly one join card is waiting')
     assert.doesNotMatch(r.out.join('\n'), /You now take part/)
