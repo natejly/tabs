@@ -13,7 +13,9 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ more, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
+  more: MenuEntry[]
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
   url: string
@@ -60,6 +62,7 @@ export function WebToolbar({ botId, url, loading, nav, focusToken, bots, bot, dr
         }} />
       <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url} onClick={onPick} />
       <DownloadsButton botId={botId} />
+      <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
       {driver
         ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>

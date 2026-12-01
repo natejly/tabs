@@ -9,8 +9,6 @@
 .native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
 .tr-chat.left { justify-content: flex-start; }
 .tr-chat:has(.tr-pages) { max-width: calc(clamp(136px, 16vw, 276px) + 68px); } /* the "N pages" chip gets its own room, or it runs over the first panel icon */
-.tr-chat:has(.tr-more) { max-width: calc(clamp(136px, 16vw, 276px) + 30px); } /* the ⋮ right after the pill gets its own room */
-.tr-chat:has(.tr-pages):has(.tr-more) { max-width: calc(clamp(136px, 16vw, 276px) + 98px); }
 .tr-chat .chat-id, .tr-bot .chat-id { flex: 0 1 auto; min-width: 0; }
 .top-rail[data-layout='hidden'] .tr-chat { max-width: none; } /* the pill's column is the whole chat there (1fr): the cap would pin it left of centre */
 .tr-bot { min-width: 0; max-width: clamp(120px, 16vw, 220px); display: flex; align-items: center; margin-right: 0; } /* Full: the Bot chip at the right end */
@@ -26,9 +24,7 @@
 .tr-tabs { flex: 1 1 auto; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
 .top-rail .bs { flex: 1 1 auto; min-width: 0; height: 100%; padding: 0; gap: 0; background: transparent; align-items: flex-end; }
 .tr-right { margin-left: auto; flex: none; height: 100%; display: flex; align-items: center; gap: 2px; }
-.tr-right .ui-btn, .tr-chat .tr-more { width: 28px; height: 28px; padding: 0; flex: none; }
-.tr-chat .tr-more { margin-left: 2px; }
-.tr-more { color: var(--text-2); }
+.tr-right .ui-btn { width: 28px; height: 28px; padding: 0; flex: none; }
 .stage-open { flex: none; border-radius: var(--radius-full); }
 .top-rail .bs .stage-open { align-self: flex-end; margin: 0 0 3px 0; }
 
