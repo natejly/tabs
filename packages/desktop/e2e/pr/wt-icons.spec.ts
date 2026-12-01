@@ -11,16 +11,14 @@ const call = (env: { url: string; token: string }, method: string, path: string,
 const onIcon = (dot: Box, icon: Box) =>
   dot.x < icon.x + icon.width + 10 && dot.x + dot.width > icon.x - 10 && dot.y < icon.y + icon.height + 10 && dot.y + dot.height > icon.y - 10
 
-test('agent rows show the icon, with the unread and waiting dots on it', async ({ page, env }) => {
+test('sidebar tiles show the icon, with the unread and waiting bubbles on it', async ({ page, env }) => {
   test.setTimeout(90_000)
   const agents = await call(env, 'GET', '/api/agents') as { id: string; name: string }[]
   const id = (name: string) => agents.find((a) => a.name === name)!.id
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await page.locator('.rail.wide').waitFor()
+  await page.locator('.rail').waitFor()
 
-  const row = (name: string) => page.locator(`.rail-rows .rail-row[data-id="${id(name)}"]`)
-  const rows = page.locator('.rail-rows .rail-row[data-id]:not(.rail-row-crew)') // crew rows wear a folder of member avatars, so they hold several .pb
+  const row = (name: string) => page.locator(`.rail-bot[data-id="${id(name)}"]`)
+  const rows = page.locator('.rail-bot[data-id]')
   expect(await rows.count()).toBeGreaterThan(3)
   const n = await rows.count()
   for (let i = 0; i < n; i++) await expect(rows.nth(i).locator('.pb, .bhm, .ava-rail')).toHaveCount(1)
@@ -28,9 +26,6 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
 
   const b01 = row('Bot 01')
   await b01.scrollIntoViewIfNeeded()
-  const icon = await boxOf(b01.locator('.ava-rail'))
-  const name = await boxOf(b01.locator('b'))
-  expect(icon.x + icon.width).toBeLessThanOrEqual(name.x + 1)
   const home = row('Tabby')
   await home.scrollIntoViewIfNeeded()
   await expect(home.locator('.bhm, .ava-rail')).toBeVisible()
@@ -52,7 +47,7 @@ test('agent rows show the icon, with the unread and waiting dots on it', async (
     await expect(card).toBeVisible({ timeout: 20_000 })
     await b01.click()
     const b02 = row('Bot 02')
-    const dot = b02.getByRole('img', { name: 'Needs you' })
+    const dot = b02.getByRole('img', { name: /approval.* waiting/ })
     await expect(dot).toBeVisible()
     await expect(b02.locator('.ava-rail')).toBeVisible()
     expect(onIcon(await boxOf(dot), await boxOf(b02.locator('.ava-rail')))).toBe(true)

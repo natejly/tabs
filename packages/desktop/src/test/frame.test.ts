@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { TOP_RAIL_CENTRE, TOP_RAIL_H, TRAFFIC_CLUSTER, TRAFFIC_INSET, TRAFFIC_Y, RAIL_MIN, RAIL_TILE, TRAFFIC_BUTTON, darwinFrame, railInset } from '../main/frame'
-import { snapSize } from '../renderer/src/components/Splitter'
 
 const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
 const css = read('../renderer/src/styles.css')
@@ -38,14 +37,8 @@ test('traffic lights sit left at a 14px inset and centred on the top rail; the d
   const side = read('../renderer/src/components/Sidebar.tsx')
   assert.match(side, /import \{ RAIL_MIN \} from '\.\.\/\.\.\/\.\.\/main\/frame'/)
   assert.doesNotMatch(side, /const RAIL_MIN =/)
-  assert.match(side, /const RAIL_MAX = \(\) => Math\.min\(420, Math\.round\(window\.innerWidth \* 0\.4\)\)/)
-  assert.match(side, /const RAIL_SNAP = 150/)
-  assert.match(side, /usePane\('boathouse\.railWidth', defaultWidth\(\), RAIL_MIN, RAIL_MAX, RAIL_SNAP\)/)
+  assert.doesNotMatch(side, /usePane|Splitter|railWidth\)/, 'the sidebar is a fixed-width rail: no resize pane')
+  assert.match(side, /style=\{\{ width: RAIL_MIN \}\}/)
   assert.match(read('../main/window.ts'), /\.\.\.darwinFrame\(process\.platform\)/)
 
-  // Stored 72 (the old collapsed width) lifts to the new min; a width past the snap stays.
-  assert.equal(snapSize(Math.max(RAIL_MIN, 72), RAIL_MIN, 150), RAIL_MIN)
-  assert.equal(snapSize(Math.max(RAIL_MIN, 280), RAIL_MIN, 150), 280)
-  assert.equal(snapSize(149, RAIL_MIN, 150), RAIL_MIN)
-  assert.equal(snapSize(264, RAIL_MIN, 150), 264)
 })

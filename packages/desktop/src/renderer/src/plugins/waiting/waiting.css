@@ -3,9 +3,6 @@
 .rail-waiting-label { display: none; }
 .ui-btn.rail-waiting { position: relative; width: 44px; height: 44px; padding: 0; border-radius: 14px; color: var(--text-3); }
 .ui-btn.rail-waiting:hover { color: var(--text); background: var(--surface-2); }
-.rail.wide .ui-btn.rail-waiting { width: 100%; height: auto; padding: var(--s-2); justify-content: flex-start; gap: var(--s-3); color: var(--text); font: inherit; border-radius: var(--radius-lg); }
-.rail.wide .rail-waiting .rail-waiting-label { display: inline; }
-.rail.wide .rail-waiting .rail-count { position: static; margin-left: auto; order: 3; }
 .waiting-panel { width: 460px; max-width: calc(100vw - var(--s-6)); padding: var(--s-3); }
 .waiting-head { margin: 0 0 var(--s-2); font-size: var(--t-13); font-weight: 600; }
 .waiting-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
