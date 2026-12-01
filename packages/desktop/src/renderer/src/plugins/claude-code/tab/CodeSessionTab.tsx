@@ -25,9 +25,10 @@ import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
 import { codeKey, stepSession, type CodeKey } from './keys'
-import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, todosOf } from './model'
+import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
+import { AgentsRunning } from './AgentsRunning'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
 import { StatusLine } from './CcParts'
@@ -253,6 +254,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
+  const agentsUp = runningAgents(events, s.live && s.state === 'running', s.live).length
   const phase = phaseOf(s)
   const stat = statusOf(s)
   const chip = stopping ? { ...stat, label: 'Stopping', tone: undefined } : stat // between the stop and the server's idle the stored step is already gone, which would read "Starting"
@@ -328,6 +330,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
+      <AgentsRunning n={agentsUp} />
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
