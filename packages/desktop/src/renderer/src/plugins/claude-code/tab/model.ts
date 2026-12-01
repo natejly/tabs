@@ -39,7 +39,7 @@ export function editedFile(name: string, input: unknown): string | undefined {
   return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
 }
 
-export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
 export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
@@ -74,6 +74,8 @@ export function taskRow(rows: Row[], seq: number, text: string): void {
   rows.push({ kind: 'task', seq, text: `${what![0]!.toUpperCase()}${what!.slice(1).toLowerCase()}: ${short(key, 80)}`, key, ...(detail ? { detail } : {}) })
 }
 
+const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && obj(r.input).run_in_background === true && /async agent launched|running in the background/i.test(tail)
+
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
   const rows: Row[] = []
@@ -87,6 +89,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
@@ -114,7 +117,13 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const p = plans.get(e.toolUseId)
         if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
         const r = byId.get(e.toolUseId)
+        if (r && isLaunch(r, e.tail) && !e.isError) { r.launched = true; if (e.images?.length) r.images = e.images; break } // a background agent only started: it ends with its task_end
         if (r) { r.status = e.isError ? 'error' : 'ok'; r.endSeq = e.seq; if (e.tail) r.tail = e.tail; if (e.cut !== undefined) r.cut = e.cut; if (e.partial) r.partial = true; if (e.images?.length) r.images = e.images }
+        break
+      }
+      case 'task_end': {
+        const r = byId.get(e.toolUseId)
+        if (r && r.launched) { r.status = /^(completed|done|finished)$/i.test(e.status) ? 'ok' : 'error'; r.endSeq = e.seq; if (e.summary) r.tail = e.summary }
         break
       }
       case 'note': {
@@ -158,7 +167,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   }
   if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
   const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
-  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more running)` }
+  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more tasks running)` }
   for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }
   if (seenStatus && !busy) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // a task of a session that stopped is not running
   // A plan an engine did not wait on is answered once the owner has written after it.
