@@ -94,62 +94,56 @@ function refusing(rec: Partial<Rec> = {}, can: boolean | 'absent' = false) {
   return { ctx, cleanup, agentId, sent, s, notices }
 }
 
-for (const can of [false, true, 'absent' as const]) test(`deliver posts the notice once and wakes no Bot for a clean finish (the owner has the result card), but wakes it once as a task turn for a failure, whatever the backend says (runs unattended: ${can})`, () => {
+for (const can of [false, true, 'absent' as const]) test(`deliver posts no raw line for a clean finish and wakes the Bot once to say it in words; a failure posts its notice and wakes it once, whatever the backend says (runs unattended: ${can})`, () => {
   const r = refusing({ result: { at: 1, branch: 'fix-1', base: 'origin/main', commitsAhead: 2, filesChanged: 3, insertions: 10, deletions: 4, pushed: true, dirty: false, message: 'done, key sk-abcdefghijklmnopqrstuvwxyz12' } }, can)
   try {
     deliver(r.ctx, r.s, 'finished its turn')
     deliver(r.ctx, r.s, 'finished and was closed; code message continues it') // the turn end and the idle close both report
-    assert.equal(r.sent.length, 0, 'a plain finish is already said in the chat')
-    const [n] = r.notices()
-    assert.match(n!, /^Claude Code finished "Add route" \(r1 \u00b7 fix-1\)\n/)
-    assert.match(n!, /Measured: 2 commits ahead of origin\/main, 3 files changed \(\+10 \u22124\), pushed, working tree clean/)
-    assert.match(n!, /--- the worker's final message \(its claim, not checked\) ---\n\n> done, key /)
-    assert.doesNotMatch(n!, /sk-abcdefgh/)
-    assert.equal(r.ctx.agents.get(r.agentId)!.markedUnread, true)
-    assert.equal(r.ctx.suggestions.pendingNotices(r.agentId).length, 1, 'the Bot gets the heads-up note instead of a turn')
-    deliver(r.ctx, r.s, 'failed: boom')
-    deliver(r.ctx, r.s, 'failed: boom')
+    assert.equal(r.notices().length, 0, 'no raw "Claude Code finished" line')
     assert.equal(r.sent.length, 1)
-    assert.equal(r.sent[0]!.initiator, 'task')
+    assert.match(String(r.sent[0]!.text), /one or two plain sentences/)
     assert.doesNotMatch(String(r.sent[0]!.text), /sk-abcdefgh/)
+    deliver(r.ctx, r.s, 'failed: boom')
+    deliver(r.ctx, r.s, 'failed: boom')
+    assert.equal(r.sent.length, 2)
+    assert.equal(r.sent[1]!.initiator, 'task')
+    assert.match(r.notices()[0]!, /^Claude Code failed on /)
   } finally { r.cleanup() }
 })
 
 const CARD = { at: 1, branch: 'fix-1', base: 'origin/main', commitsAhead: 1, filesChanged: 3, insertions: 10, deletions: 4, dirty: false, message: 'done', pr: { url: 'https://x/pr/7', number: 7, state: 'open', draft: false, checks: 'passed', verifiedAt: 1 } } as never
 
-test('C: an owner-started finish posts one compact line to the host Bot (no model turn); a failure still posts the full notice', () => {
+test('C: an owner-started finish posts no raw line and wakes the host Bot once, once per finish', () => {
   const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
   try {
     deliver(r.ctx, r.s, 'finished its turn')
     deliver(r.ctx, r.s, 'finished and was closed; code message continues it') // same finish reported twice
-    const [n, ...rest] = r.notices()
-    assert.equal(rest.length, 0)
-    assert.match(n!, /^Claude Code finished "Add route" \(r1 \u00b7 fix-1\) \u2014 3 files changed, PR #7\. Session /)
-    assert.doesNotMatch(n!, /claim|done/)
-    assert.equal(r.sent.length, 0, 'the host Bot gets no turn')
+    assert.equal(r.notices().length, 0)
+    assert.equal(r.sent.length, 1)
+    assert.equal(r.sent[0]!.agentId, r.agentId)
     deliver(r.ctx, r.s, 'failed: boom')
-    assert.equal(r.notices().length, 2)
+    assert.equal(r.notices().length, 1)
   } finally { r.cleanup() }
 })
 
-test('codingReportTo none: an owner-started finish posts nothing', () => {
+test('codingReportTo none: an owner-started finish says nothing and wakes nobody', () => {
   const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
   try {
     r.ctx.settings.put({ plugins: { 'claude-code': { codingReportTo: 'none' } } }, 'owner')
     deliver(r.ctx, r.s, 'finished its turn')
     assert.equal(r.notices().length, 0)
+    assert.equal(r.sent.length, 0)
   } finally { r.cleanup() }
 })
 
-test('owner-started finish: a "With" Bot gets the line and is still woken; the host Bot is not', () => {
+test('owner-started finish: a Bot the owner handed it to is woken once (the host Bot is not a participant then)', () => {
   const r = refusing({ origin: 'user', phase: 'ready', result: CARD })
   try {
     const w = r.ctx.agents.create({ name: 'Helper' } as never).id
     r.s.bots = [w]
     deliver(r.ctx, r.s, 'finished its turn')
-    assert.equal(r.sent.length, 1)
-    assert.equal(r.sent[0]!.agentId, w)
-    assert.equal(r.notices().length, 1)
+    assert.deepEqual(r.sent.map((x) => x.agentId).sort(), [w].sort())
+    assert.equal(r.notices().length, 0)
   } finally { r.cleanup() }
 })
 
@@ -338,6 +332,7 @@ const gate = new Gate()
 t('result errors are noted, the session stays idle and open; the next success clears it', [[
   init(), done({ subtype: 'error_max_budget_usd', cost: 10 }), { wait: gate.promise }, say('again'), done({ cost: 10.2 }),
 ]], async (x) => {
+  saveConfig(x.ctx, { ...config(x.ctx), maxBudgetUsd: 10 }) // an owner-set cap
   const id = await x.start()
   await waitFor(() => x.get(id).error === 'Budget of $10 reached')
   assert.equal(x.get(id).state, 'idle')
@@ -352,6 +347,14 @@ t('lastText keeps 16 KB for the Bot; the session shown to the UI keeps 2 KB', [[
   await idle(x, id)
   assert.equal(x.get(id).lastText!.length, 16_384)
   assert.equal(pub(x.get(id)).lastText!.length, 2048)
+})
+
+t('a long owner message is logged in full, never clipped mid-word', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  const longMsg = `${'word '.repeat(300)}should shorten nothing`
+  await steer(x.ctx, id, longMsg)
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === `Owner: ${longMsg}`))
 })
 
 t('owner input during a running turn is delivered on the same process', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
@@ -632,8 +635,9 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   const id = await x.start({ model: 'claude-opus-4-1', origin: 'agent' })
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.equal(o.permissionMode, 'default')
-  assert.equal(o.includePartialMessages, false)
-  assert.equal(o.maxBudgetUsd, 10)
+  assert.equal(o.includePartialMessages, true) // token streaming: the tab shows the turn's text as it comes
+  assert.equal(o.includeHookEvents, true) // hook runs are reported (a failing hook is noted)
+  assert.ok(!('maxBudgetUsd' in o), 'no per-session cap unless the owner sets one')
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
   assert.deepEqual(o.settingSources, ['project', 'local'])
@@ -661,9 +665,11 @@ t('the default config uses the Claude CLI login: no key reaches the SDK even whe
   } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
 })
 
-t('the SDK session is started with background tasks disabled, so helper agents keep the turn open', [[init()]], async (x) => {
-  await x.start()
+t('a Bot\'s SDK session is started with background tasks disabled, so helper agents keep the turn open; an owner\'s keeps them (it stays open between turns)', [[init()], [init()]], async (x) => {
+  await x.start({ origin: 'agent' })
   assert.equal((x.fakes[0]!.options.env as Record<string, string>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1')
+  await x.start({ origin: 'user' })
+  assert.equal((x.fakes[1]!.options.env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
 })
 
 // ---- memory confirmation and no session cap ----
@@ -947,7 +953,7 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   // E17: deny rules ride in the --settings file; a denied tool cannot be re-allowed by repo settings
   const deny = (cfg as unknown as { permissions: { deny: string[] } }).permissions.deny
   for (const need of ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']) assert.ok(deny.includes(need), need)
-  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure'])
+  assert.deepEqual(Object.keys(cfg.hooks), ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted', 'Elicitation'])
   assert.equal(x.get(id).step, 'Starting')
   p.hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   await waitFor(() => x.get(id).step === 'Thinking')
@@ -961,8 +967,8 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
 })
 
-ti('interactive: the pty is started with background tasks disabled', async (x, pty) => {
-  await x.start()
+ti('interactive: a Bot\'s pty is started with background tasks disabled; an owner\'s keeps them', async (x, pty) => {
+  await x.start({ origin: 'agent' })
   const a = pty().argv
   assert.ok(a.slice(0, a.indexOf('--settings')).includes('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1'))
 })
@@ -1301,7 +1307,8 @@ ti('watch: a silent session fails as Stalled, the pty is killed and the Bot is t
   assert.match(x.reports.at(-1)!.what, /^failed: Stalled/)
 })
 
-ti('watch: a tool in flight is not a stall, but the turn cap still ends it', async (x, pty) => {
+ti('watch: a tool in flight is not a stall, but a set turn cap still ends it', async (x, pty) => {
+  saveConfig(x.ctx, { ...config(x.ctx), turnCapMin: 120 }) // an owner-set cap
   const id = await started(x, pty, { origin: 'agent' })
   pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
   await waitFor(() => x.get(id).step === 'Running pnpm test')
@@ -1312,6 +1319,17 @@ ti('watch: a tool in flight is not a stall, but the turn cap still ends it', asy
   await withWatch(undefined, () => watch(x.ctx))
   assert.equal(x.get(id).state, 'failed')
   assert.match(x.get(id).error!, /^Hit the 120 min turn cap/)
+})
+
+ti('watch: no turn cap by default, a long turn with a tool in flight keeps running', async (x, pty) => {
+  assert.equal(config(x.ctx).turnCapMin, undefined)
+  const id = await started(x, pty, { origin: 'agent' })
+  pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
+  await waitFor(() => x.get(id).step === 'Running pnpm test')
+  x.h.now += 10 * 60 * 60_000
+  await withWatch(undefined, () => watch(x.ctx))
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.get(id).error, undefined)
 })
 
 ti('watch: agents done after a quiet spell closes the session', async (x, pty) => {
@@ -1540,6 +1558,30 @@ t('boot recovery posts one notice (and one push) for a session cut off mid-turn,
   })
 })
 
+t('boot resumes a session cut off mid-turn by its engine session id, once per window; a second cut inside it is only a notice', [[init('sdk-7')], [init('sdk-7')]], async (x) => {
+  const run = newRec(x.agentId, x.root, { state: 'running', live: true, title: 'Block ads', sdkSessionId: 'sdk-7', origin: 'user' })
+  sessions(x.ctx).put(run)
+  await recoverAll(x.ctx)
+  await waitFor(() => x.fakes.length === 1)
+  assert.equal(x.fakes[0]!.options.resume, 'sdk-7')
+  assert.match(x.fakes[0]!.pushed.map((p) => String(p.message.content)).join('\n'), /The server restarted\. Continue where you left off/)
+  await stop(x.ctx, run.id)
+  sessions(x.ctx).put({ ...x.get(run.id), state: 'running', live: true }) // cut again right after
+  await recoverAll(x.ctx)
+  assert.equal(x.fakes.length, 1, 'no resume loop')
+  const notices = x.ctx.tx.page(x.agentId, undefined, 50, x.ctx.agents.get(x.agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  assert.ok(notices.some((n) => /interrupted by a server restart/.test(n)))
+})
+
+t('boot: a cut-off session with no engine session id is not resumed and the notice says what was lost', [[]], async (x) => {
+  const run = newRec(x.agentId, x.root, { state: 'running', live: true, title: 'Block ads', origin: 'agent' })
+  sessions(x.ctx).put(run)
+  await recoverAll(x.ctx)
+  assert.equal(x.fakes.length, 0)
+  const notices = x.ctx.tx.page(x.agentId, undefined, 50, x.ctx.agents.get(x.agentId)!.currentSessionId).flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+  assert.match(notices.join('\n'), /turn in progress was cut off[^\n]*first brief/)
+})
+
 test('the measuring is off the event path: a slow git leaves the event loop responsive, and the notice still carries the measured line', async () => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'))
   fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\nsleep 1\nexit 0\n', { mode: 0o755 })
@@ -1552,8 +1594,8 @@ test('the measuring is off the event path: a slow git leaves the event loop resp
     sessions(r.ctx).put(r.s)
     runnerEnv.report(r.ctx, r.s, 'finished its turn')
     await new Promise((x) => setTimeout(x, 100)) // let the loop run again: a blocked loop shows up as one long gap
-    await waitFor(() => r.notices().length === 1, 15_000)
-    assert.match(r.notices()[0]!, /^Last message from /)
+    await waitFor(() => r.sent.length === 1, 15_000)
+    assert.match(String(r.sent[0]!.text), /^\[Coding session /)
     assert.ok(worst < 400, `the event loop stalled for ${worst} ms`)
   } finally { clearInterval(tick); process.env.PATH = PATH; fs.rmSync(bin, { recursive: true, force: true }); r.cleanup() }
 })

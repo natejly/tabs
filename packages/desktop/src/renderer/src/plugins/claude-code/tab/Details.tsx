@@ -17,6 +17,8 @@ import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
+import { CcDetails, CcUsage } from './CcDetails'
+import { isClaude } from './claude'
 import './details.css'
 
 /*
@@ -163,6 +165,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
           </Section>
         )}
 
+        {isClaude(s) && <CcUsage s={s} />}
+
         {list.length > 0 && (
           <Section label="servers" title="Servers">
             <ul className="dp-servers" data-testid="dp-servers">
@@ -182,6 +186,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             )}
           </Section>
         )}
+
+        {isClaude(s) && <CcDetails s={s} />}
 
         <Section label="shared" title="Shared with">
           <ul className="dp-chips" data-testid="dp-shared">

@@ -16,13 +16,13 @@ const SUMMARY_MAX = 600
 const sent = new CtxWeakMap<Map<string, string>>()
 
 /** Who is woken: exactly the Bots that take part (the same list that decides who can see and message it), so a Bot the owner removed, or a home Bot that never joined a fork, hears nothing. A helper wakes no Bot. An owner-started session has none until a Bot joins. */
-const botsOf = (s: Rec): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' ? codeBotsOf(s) : s.bots ?? [])
+const botsOf = (s: Rec, kind?: WakeKind): string[] => (s.delegatedBy ? [] : originOf(s) === 'agent' || kind === 'finished' ? codeBotsOf(s) : s.bots ?? []) // a finish always reaches the home Bot: it says it in words (no raw line is posted)
 
 const flat = (x: string, n: number): string => { const t = x.replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t }
 
 const ASKING: Record<string, string> = { approval: 'is asking the owner to approve a step', plan: 'has a plan waiting for the owner to approve', question: 'is asking the owner a question' }
 const ADVICE: Record<WakeKind, string> = {
-  finished: 'Tell the owner in plain words what got done (one or two sentences, with the PR link if there is one). The owner already has the full report and result card in this chat, so do not retell it. To follow up on this work: code {action: "message", session: "<id>"}.',
+  finished: 'Tell the owner in one or two plain sentences what the session found or did and what is left, with the PR link if there is one. Plain words only: no session ids, repo or branch names, and do not paste the report (the result card has it). To follow up on this work: code {action: "message", session: "<id>"}.',
   failed: 'Tell the owner in plain words that it failed and why, and offer to try again. Do not restart it on your own: code {action: "message", session: "<id>"} continues it once the owner agrees.',
   stopped: 'The owner stopped it. Acknowledge in one short line; do not restart it.',
   needs: 'It cannot go on until the owner answers. Relay what it is asking in plain words and wait for the owner to reply; do not answer, approve or choose for them. Once the owner answers, pass it on with code {action: "message", session: "<id>"} (an approval card is answered by the owner on the card).',
@@ -58,7 +58,7 @@ export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
     if (ownerActive(s) && (kind === 'finished' || kind === 'needs')) return [] // the owner is in the session and sees it
     const key = `${kind}:${ask ?? ''}:${s.turns}:${s.waiting?.approvalId ?? s.waiting?.entryId ?? ''}:${(s.error ?? '').slice(0, 80)}`
     const seen = sent.get(ctx) ?? (sent.set(ctx, new Map()), sent.get(ctx)!)
-    const bots = botsOf(s).filter((b) => ctx.agents.get(b) && !(kind === 'finished' && b === s.agentId)) // a plain finish is already said in the home chat (result card and one notice): no model turn to retell it; that Bot gets the heads-up note instead (runner deliver) and code_status wait polls the phase
+    const bots = botsOf(s, kind).filter((b) => ctx.agents.get(b))
     if (!bots.length || seen.get(s.id) === key) return bots // already told about this state
     seen.set(s.id, key)
     const text = wakeText(ctx, s, kind, ask)

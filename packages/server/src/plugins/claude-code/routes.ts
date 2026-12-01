@@ -19,6 +19,7 @@ import { termRoutes } from './termroutes.js'
 import { viewRoutes } from './viewroutes.js'
 import { machineRoutes } from './routes.machines.js'
 import { outsideRoutes } from './outside.js'
+import { claudeRoutes } from './routes.claude.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
   const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
@@ -42,4 +43,5 @@ export function codeRoutes(app: Hono, ctx: Ctx): void {
   scratchRoutes(app, ctx)
   termRoutes(app, ctx)
   outsideRoutes(app, ctx)
+  claudeRoutes(app, ctx)
 }

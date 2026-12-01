@@ -59,13 +59,20 @@ async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof 
 }
 const body = (over: Record<string, unknown> = {}) => ({ repoId: 'r1', engine: 'claude-code', prompt: 'add a health route', ...over })
 
+test('no prompt: the folder opens idle and nothing is sent to a worker', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body({ prompt: undefined }))
+  assert.equal(r.status, 200)
+  const s = sessions(w.ctx).get(((await r.json()) as { id: string }).id)!
+  assert.deepEqual([s.state, s.live, w.fakes.length], ['idle', false, 0])
+}))
+
 test('owner only: a paired device, a guest and an unauthenticated call are refused and nothing starts', opts, () => world(async (w) => {
   for (const kind of ['device', 'guest', 'webhook', undefined]) assert.equal((await w.post(w.as(kind), body())).status, 403)
   assert.equal((await w.as('device').request('/api/claude-code/start-engines')).status, 403)
   assert.equal(sessions(w.ctx).list().length, 0)
 }))
 
-test('refuses an unapproved repo, a not-ready engine, an unknown model and an empty prompt', opts, () => world(async (w) => {
+test('refuses an unapproved repo, a not-ready engine, an unknown model', opts, () => world(async (w) => {
   const app = w.as('owner')
   const err = async (b: unknown) => { const r = await w.post(app, b); return [r.status, ((await r.json()) as { error: string }).error] as const }
   assert.deepEqual((await err(body({ repoId: 'nope' })))[0], 400)
@@ -73,7 +80,6 @@ test('refuses an unapproved repo, a not-ready engine, an unknown model and an em
   const codex = await err(body({ engine: 'codex' }))
   assert.equal(codex[0], 409) // not registered here: the engine is not available
   assert.equal((await err(body({ model: 'gpt-nothing' })))[0], 400)
-  assert.equal((await err(body({ prompt: '   ' })))[0], 400)
   assert.equal((await err(body({ engine: 'nonsense' })))[0], 400)
   assert.equal(sessions(w.ctx).list().length, 0)
 }))
@@ -298,7 +304,7 @@ test('the session chip can move to Skip and back (owner only), and Skip is refus
 
 test('Claude Code lists efforts to pick; the other engines list none', opts, () => world(async (w) => {
   const v = await engineViews(w.ctx)
-  assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high'])
+  assert.deepEqual(v.find((e) => e.id === 'claude-code')!.efforts, ['low', 'medium', 'high', 'xhigh', 'max']) // the same levels as the session's chip and Claude Code's /effort
   assert.equal(v.find((e) => e.id === 'codex')!.efforts, undefined)
 }))
 

@@ -228,7 +228,7 @@ async function start(ctx: Ctx, a: Tok, args: Record<string, unknown>, t: ReturnT
         t, surface: 'writes', toolName: 'outside_agent.start_session', toolUseId: uid(), toolEntryId: uid(), input: { repo: repo.id, engine, title: shown, prompt, ...(model ? { model } : {}) },
         title: 'Outside agent: start a coding session', summary: `${label(a)} wants to start ${CODE_ENGINE_LABELS[engine]} in ${repo.label}: ${shown}`,
         detail: `The brief below comes from ${label(a)}, not from you. The session runs as untrusted: every shell command asks you, and nothing is pushed without your approval.\n\n${prompt}`,
-        signal, source: 'agent', strict: true, force: true, skip: false, taint: true, chatRule: false, grant: false,
+        signal, source: 'agent', strict: true, force: true, chatRule: false, grant: false,
       })
     } finally { asking.delete(a.id) }
     if (!g.ok) {

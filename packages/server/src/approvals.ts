@@ -345,7 +345,7 @@ export class Approvals {
     source?: Initiator
     /** E23: the run this call belongs to; an unattended card pushes one generic ntfy line per run. */
     run?: string
-    /** The Bot's Skip permissions on an attended owner turn (caller-computed; derived from `source` when unset). Only a floor (send, payment, force-push, secret use) still asks. */
+    /** The Bot's Skip permissions (caller-computed; derived from the Bot's switch when unset), on every turn source. Only a floor (send, payment, force-push, secret use) still asks. */
     skip?: boolean
     /** Why this call is a Skip floor (the caller knows more than the name/command: e.g. a listed outbound tool). */
     floor?: SkipFloor

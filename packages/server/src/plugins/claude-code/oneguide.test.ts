@@ -14,7 +14,7 @@ const skillDocs = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes
 test('the removed tools are not in any plugin tool list', () => {
   const names = BUILTIN.flatMap((p) => p.tools.map((t) => t.name))
   for (const n of ['claude_code_merge', 'claude_code_wait', 'claude_code_logs', 'claude_code_note', 'claude_code_interrupt', 'cursor_run', 'codex_run']) assert.ok(!names.includes(n), n)
-  assert.deepEqual(claudeCode.tools.map((t) => t.name), ['code', 'code_status'])
+  assert.deepEqual(claudeCode.tools.map((t) => t.name), ['code', 'code_control', 'code_terminal', 'code_status'])
   assert.ok(!BUILTIN.some((p) => p.id === 'coding'))
 })
 

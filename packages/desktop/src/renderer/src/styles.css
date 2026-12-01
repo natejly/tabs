@@ -1367,10 +1367,10 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .ctx-pop { position: absolute; right: 0; bottom: calc(100% + 4px); width: 280px; z-index: 20; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); background: var(--surface-2); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); font-size: var(--fs-0); color: var(--text-2); }
 .ctx-head { display: flex; flex-direction: column; gap: 2px; color: var(--text-3); }
 .ctx-head strong { color: var(--text); font-size: var(--fs-1); }
-.ctx-pop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
-.ctx-pop li { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s-2); }
-.ctx-pop li .num { font-variant-numeric: tabular-nums; color: var(--text); }
-.ctx-pop li .ctx-track { grid-column: 1 / -1; width: 100%; height: 3px; --c: var(--accent); }
+.ctx-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.ctx-list li { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--s-2); }
+.ctx-list li .num { font-variant-numeric: tabular-nums; color: var(--text); }
+.ctx-list li .ctx-track { grid-column: 1 / -1; width: 100%; height: 3px; --c: var(--accent); }
 .ctx-cached { color: var(--text-3); }
 .ctx-note { margin: 0; color: var(--text-3); font-size: var(--fs-0); line-height: 1.4; border-top: 1px solid var(--border); padding-top: var(--s-2); }
 
@@ -2707,16 +2707,9 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .memory-text { min-width: 0; flex: 1 1 240px; overflow-wrap: anywhere; }
 .memory-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 
-/* Library: empty folders have no file to draw, so they get their own tile row under the grid. */
-.lib-folders { column-width: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--s-3); margin-top: var(--s-3); }
-.lib-folders .lib-card { margin-bottom: 0; display: flex; align-items: center; }
-.lib-folders .lib-card-main { cursor: default; }
-.lib-folder-rm { margin-right: var(--s-2); color: var(--text-3); }
-
 /* A save status in the viewer header (including a long error) truncates; it never pushes View/Edit, Share and Close aside. */
 .vh-slot .vh-status { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Crew settings: the dialog body scrolls; the form and its sections keep their height instead of shrinking to a clipped Members list. */
 .crew-settings-form, .crew-settings-form > * { flex: none; }
-.lib-folders .lib-card-main, .lib-folders .lib-card-head { min-width: 0; max-width: 100%; } /* a long folder name truncates instead of growing the card */
 .lib-folder-err { margin: var(--s-2) 0 0; }
