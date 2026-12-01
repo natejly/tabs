@@ -40,12 +40,13 @@ struct SubtitleRow: View {
     let title: String
     let icon: String
     var subtitle: String?
+    var danger = false // Skip permissions reads red, as on desktop
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: icon).frame(width: 24).foregroundStyle(Theme.text2)
             Text(title).foregroundStyle(Theme.text)
             Spacer(minLength: 8)
-            if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(Theme.text3).lineLimit(1) }
+            if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(danger ? Theme.bad : Theme.text3).lineLimit(1) }
             Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text3)
         }.contentShape(Rectangle())
     }

@@ -38,7 +38,7 @@ struct BotDetailsView: View {
                 }
                 Section {
                     Button { showModel = true } label: { SubtitleRow(title: "Model", icon: "cpu", subtitle: controls.modelLine(agent)) }
-                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy)) }
+                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy), danger: PermissionSteps.mode(agent, global: state.autonomy) == "skip") }
                     Button { dismiss(); state.open(.botEditor(agentId)) } label: { SubtitleRow(title: "Bot settings", icon: "gearshape") }
                 }
                 if !rules.isEmpty {
