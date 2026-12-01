@@ -510,6 +510,8 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
 export const skipSource = (_s?: string): boolean => true
 export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
 export function skipFloor(name: string, input: unknown, o: { send?: boolean; secret?: boolean; touchid?: boolean; skip?: boolean } = {}): SkipFloor | undefined {
+  // THE floors under Skip are the three below (vault, send, payment); to drop one, delete its line when o.skip. Under Skip the vault floor is only a real vault_* tool: a path or text (`secret`) or a touchid strength never cards.
+  if (o.skip) o = { ...o, secret: false, touchid: false }
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (!o.skip && forceOrReset(cmd)) return 'force-push' // o.skip: the Bot's Skip approves force pushes and hard resets
