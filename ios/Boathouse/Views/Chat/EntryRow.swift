@@ -1,5 +1,4 @@
 import BoathouseKit
-import ImageIO
 import SwiftUI
 import UIKit
 
@@ -32,8 +31,8 @@ struct EntryRow: View, Equatable {
         case .userMessage(let m):
             UserBubble(entry: entry, m: m, quote: quote, run: run, reply: $reply, viewing: $viewing, scrollTo: scrollTo)
         case .assistantText(let m):
-            if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
-            else if !NoReply.strip(m.text).isEmpty {
+            // Simple chat shows the bubble once it is finished (desktop visibility.ts); no placeholder row while it streams.
+            if m.streaming != true, !NoReply.strip(m.text).isEmpty {
                 AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), run: run, reply: $reply, scrollTo: scrollTo)
                     .entrance(rise, y: Motion.msgRise, animation: Motion.snappy(Motion.spring), once: "msg:\(entry.entryId)")
             }
@@ -231,10 +230,6 @@ struct OpenRow: View {
     }
 }
 
-struct TypingDots: View {
-    var body: some View { Text("···").font(.title2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity, alignment: .leading) }
-}
-
 struct UserBubble: View {
     @Environment(AppState.self) private var state
     let entry: Entry
@@ -273,7 +268,6 @@ struct UserBubble: View {
                     .overlay(shape.strokeBorder(Theme.border, lineWidth: 1))
                 }
             }
-            if m.steering == true { Text("Steering…").font(.caption).foregroundStyle(Theme.text3) }
             ReactionPills(entry: entry, reactions: m.reactions)
         }
         .frame(maxWidth: .infinity, alignment: fromBot == nil ? .trailing : .leading)
@@ -286,22 +280,26 @@ struct UserBubble: View {
 struct InlineImage: View {
     let base64: String
     @State private var image: UIImage?
+    @State private var failed = false
     private static let cache = NSCache<NSNumber, UIImage>()
     var body: some View {
-        Group {
-            if let image { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg)) }
+        // Always one child: a modifier on a Group goes to each child, so `if let image` alone left none and the .task never ran.
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: 220, maxHeight: 220).clipShape(RoundedRectangle(cornerRadius: Theme.radiusLg))
+            } else if failed {
+                Label("Photo", systemImage: "photo").font(.footnote).foregroundStyle(Theme.text2).padding(8).card(Theme.surface2, radius: Theme.radiusLg)
+            } else {
+                RoundedRectangle(cornerRadius: Theme.radiusLg).fill(Theme.surface2).frame(width: 160, height: 160)
+            }
         }
-        .task(id: base64.count) {
+        .accessibilityLabel("Attached photo")
+        .task(id: base64.hashValue) {
             let key = NSNumber(value: base64.hashValue)
             if let hit = Self.cache.object(forKey: key) { image = hit; return }
             let b64 = base64, px = 220 * UIScreen.main.scale
-            let ui = await Task.detached(priority: .userInitiated) { () -> UIImage? in
-                guard let d = Data(base64Encoded: b64), let src = CGImageSourceCreateWithData(d as CFData, nil),
-                      let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: px] as CFDictionary)
-                else { return nil }
-                return UIImage(cgImage: cg)
-            }.value
-            if let ui { Self.cache.setObject(ui, forKey: key); image = ui }
+            let ui = await Task.detached(priority: .userInitiated) { InlineImageDecode.thumbnail(b64, maxPixel: px).map { UIImage(cgImage: $0) } }.value
+            if let ui { Self.cache.setObject(ui, forKey: key); image = ui } else { failed = true }
         }
     }
 }
