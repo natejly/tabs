@@ -31,10 +31,10 @@ export function CcChip({ s, onLine }: { s: CodeSession; /** The composer's statu
   const label = note || named
   return (
     <span className="ct-ccbox">
-      <Button ref={btn} variant="ghost" size="sm" icon="settings" className={`ct-cc${mode === 'plan' ? ' plan' : ''}`} data-testid="ct-cc" data-mode={mode} aria-haspopup="menu" aria-expanded={open} aria-label={`Claude Code controls${named ? `: ${named}` : ''}`} tip={label ? undefined : 'Claude Code controls'} onClick={() => setOpen((o) => !o)}>{label || undefined}</Button>
+      <Button ref={btn} variant="ghost" size="sm" icon="settings" className={`ct-cc cshell-txt${mode === 'plan' ? ' plan' : ''}`} data-testid="ct-cc" data-mode={mode} aria-haspopup="menu" aria-expanded={open} aria-label={`Claude Code controls${named ? `: ${named}` : ''}`} tip={label ? undefined : 'Claude Code controls'} onClick={() => setOpen((o) => !o)}>{label || undefined}</Button>
       {err && <span className="error-text ct-err truncate" role="alert">{err}</span>}
       <span className="sr-only" role="status">{note}</span>
-      {open && <Menu anchor={btn} side="top" align="end" label="Claude Code controls" items={items} onClose={() => setOpen(false)} />}
+      {open && <Menu anchor={btn} side="top" align="start" label="Claude Code controls" items={items} onClose={() => setOpen(false)} />}
       {dir && <AddDirDialog onClose={() => setDir(false)} onAdd={(p) => run({ op: 'addDir', value: p })} />}
     </span>
   )

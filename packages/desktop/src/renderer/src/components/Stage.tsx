@@ -10,7 +10,7 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, layoutOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -34,6 +34,8 @@ const CrewView = lazy(() => import('./CrewView').then((m) => ({ default: m.CrewV
 const MAC = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 /** A window narrower than this (a 900px window): the chat and the Stage take turns, and there is no Split. Measured on the window, not the chat area, so a layout change (the sidebar or the chat coming and going) can never flip it. */
 export const NARROW = 960
+/** Full: hovering the Bot tab or chip opens the chat after HOVER_IN ms and folds it HOVER_OUT ms after the pointer leaves all three. */
+const HOVER_IN = 200, HOVER_OUT = 350, HOVER_SEL = '.chat-edge, .top-rail .tr-bot, .cs-chat.strip .cs-chat-in'
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
 /** A split pane never gets narrower (or, stacked, shorter) than this. */
@@ -72,8 +74,8 @@ export function ChatStage() {
   const winRef = useRef<HTMLDivElement>(null)
   const box = useChatBox(winRef, strip ? (expanded ? 2 : 1) : 0)
   const side = useSideWidth(w)
-  const setExpand = (on: boolean) => { setExpanded(on); setDrawer(true); try { localStorage.setItem(EXPAND_KEY, on ? '1' : '0') } catch { /* private mode */ } }
-  const flip = () => { if (D.current.expanded) setExpand(false); else setDrawer((d) => !d) } // the Bot name in Full: open or fold the window; expanded, collapse to the window
+  const setExpand = (on: boolean) => { pinDrawer(); setExpanded(on); setDrawer(true); try { localStorage.setItem(EXPAND_KEY, on ? '1' : '0') } catch { /* private mode */ } }
+  const flip = () => { const hovered = H.current.open; pinDrawer(); if (hovered) return; if (D.current.expanded) setExpand(false); else setDrawer((d) => !d) } // the Bot name in Full: open or fold the window; expanded, collapse to the window
   useChatLinks()
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
@@ -128,6 +130,33 @@ export function ChatStage() {
     window.addEventListener('blur', blur)
     return () => { window.removeEventListener('blur', blur); evs.forEach((n) => document.removeEventListener(n, touch, true)) }
   }, [strip, drawer])
+
+  // Hovering the Bot tab (or the rail's Bot chip) in Full brings the chat out like ⌘L, after a short intent delay; it folds back once the pointer has left the tab, the chip and the window for a moment. Touching the window (a press, a key) or pressing the tab or chip pins it: it then stays until Esc or a press outside. `open` = opened by hover and not pinned yet.
+  const H = useRef({ open: false, tIn: 0, tOut: 0, quiet: 0 })
+  const hoverOut = useCallback(() => {
+    const h = H.current
+    clearTimeout(h.tIn); h.tIn = 0; clearTimeout(h.tOut)
+    if (!h.open) return
+    // A pointer still on one of the three keeps it open (the tab hides once the window is up, so no leave fires for it); the next leave arms this again.
+    h.tOut = window.setTimeout(() => { if (h.open && !document.querySelector(HOVER_SEL.split(',').map((x) => `${x.trim()}:hover`).join(','))) { h.open = false; if (D.current.drawer && !D.current.expanded) setDrawer(false) } }, HOVER_OUT)
+  }, [])
+  const hoverIn = useCallback(() => {
+    const h = H.current
+    clearTimeout(h.tOut)
+    if (!D.current.strip || D.current.drawer || h.tIn || Date.now() < h.quiet || modalOpen()) return
+    h.tIn = window.setTimeout(() => { h.tIn = 0; if (D.current.strip && !D.current.drawer && !modalOpen()) { h.open = true; setDrawer(true); hoverOut() } }, HOVER_IN)
+  }, [hoverOut])
+  const pinDrawer = useCallback(() => { const h = H.current; h.open = false; clearTimeout(h.tIn); h.tIn = 0; clearTimeout(h.tOut) }, [])
+  const wasDrawer = useRef(drawer)
+  useEffect(() => { if (!drawer) { pinDrawer(); if (wasDrawer.current) H.current.quiet = Date.now() + 700 } wasDrawer.current = drawer }, [drawer, pinDrawer]) // an Esc with the pointer still on the tab must not bring the chat straight back
+  useEffect(() => {
+    if (!strip) return
+    const hit = (t: EventTarget | null) => (t as Element | null)?.closest?.(HOVER_SEL)
+    const over = (e: PointerEvent) => { if (e.pointerType === 'mouse' && !e.buttons && hit(e.target) && !hit(e.relatedTarget)) hoverIn() }
+    const out = (e: PointerEvent) => { if (e.pointerType === 'mouse' && hit(e.target) && !hit(e.relatedTarget)) hoverOut() }
+    document.addEventListener('pointerover', over); document.addEventListener('pointerout', out)
+    return () => { document.removeEventListener('pointerover', over); document.removeEventListener('pointerout', out); pinDrawer() }
+  }, [strip, hoverIn, hoverOut, pinDrawer])
 
   const shownAt = useRef(0)
   useEffect(() => { if (st.shown) shownAt.current = Date.now() }, [st.shown, st.current])
@@ -188,7 +217,7 @@ export function ChatStage() {
     if (known.size) stageDispatch({ t: 'keep', keep: (i) => known.has(i.botId) || (i.kind === 'web' && !i.botId) })
   }, [agents, crews.crews, st.items])
 
-  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (Split and Full toggle back to Chat only) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
+  // Keys (Mod = ⌘ on Mac, Ctrl elsewhere): ⌘U/⌘I/⌘O (or ⌘⌥1/2/3) pick Chat only, Split or Full (each only switches to it; pressed again, nothing happens) and ⌘⇧B cycles them; ⌘⇧[ ⌘⇧] and Ctrl+Tab step through the tabs in strip order; ⌘⇧T reopens the last closed tab; ⌘⇧I Details; ⌘⇧C a coding session; Esc leaves a split; ⌘W (close-focus) closes the current tab.
   const codeOn = useDesktopPlugins().enabled.includes('coding')
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
   useEffect(() => {
@@ -196,9 +225,9 @@ export function ChatStage() {
       const s = S.current
       const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
-      // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. Split and Full toggle: pressed again, back to Chat only. ⌘U and ⌘I stay out of the editors (underline, italic).
+      // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
       const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : ({ KeyU: 'hidden', KeyI: 'split', KeyO: 'full' } as const)[e.code as 'KeyU'])
-      if (pick && !(!e.altKey && e.code !== 'KeyO' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick !== 'hidden' && layoutOf(s) === pick ? 'hidden' : pick); return }
+      if (pick && !(!e.altKey && e.code !== 'KeyO' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
@@ -322,7 +351,7 @@ export function ChatStage() {
       <TopRail stageW={stageW} left={left} narrow={narrow} strip={strip} onChat={onChat} />
       <div className="cs-body">
         <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
-          <div className="cs-chat-in" ref={winRef} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined}>
+          <div className="cs-chat-in" ref={winRef} onPointerDownCapture={pinDrawer} onKeyDownCapture={pinDrawer} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined}>
             {chat}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'expand'} className="icon fp-pin" data-testid="chat-expand" aria-label={expanded ? 'Collapse to window' : 'Expand to sidebar'} tip={expanded ? 'Collapse to window' : 'Expand to sidebar'} onClick={() => setExpand(!expanded)} />}
@@ -339,9 +368,9 @@ export function ChatStage() {
           </div>
           {on_ && <NeedsToast chatShown={!(narrow || (strip && !drawer))} onChat={() => { if (D.current.strip) setDrawer(true); else if (N.current) stageDispatch({ t: 'hide' }) }} />}
         </aside>
-        {on_ && (narrow || (strip && !drawer)) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill
-          <button type="button" className="chat-edge" data-testid="chat-edge-tab" aria-label={`Show chat (${MAC ? '⌘' : 'Ctrl+'}O)`} title={`Show chat (${MAC ? '⌘' : 'Ctrl+'}O)`} onClick={() => setLayout(narrow ? 'hidden' : 'split')}>
-            <Avatar agent={ownerBot} size={22} />
+        {on_ && (narrow || strip) && ownerBot && ( // Full: the way back to the chat from the window edge, also where macOS full screen hides the pill. Avatar only (the name is in the label and tooltip). Hover brings the chat out, a press pins it open; hidden while the window is up. A narrow window has no window to float: a press goes back to Chat only.
+          <button type="button" className="chat-edge" data-testid="chat-edge-tab" data-open={strip && drawer ? '' : undefined} tabIndex={strip && drawer ? -1 : 0} aria-hidden={strip && drawer ? true : undefined} aria-label={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} title={`Show chat with ${ownerBot.name} (${MAC ? '⌘' : 'Ctrl+'}L)`} onClick={() => { if (narrow) setLayout('hidden'); else { pinDrawer(); setDrawer(true) } }}>
+            <Avatar agent={ownerBot} size={26} />
           </button>
         )}
         {dragTab && on_ && ids.length > 0 && <SplitDrop target={body} stacked={stacked && ids.length === 2} />}

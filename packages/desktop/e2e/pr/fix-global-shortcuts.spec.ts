@@ -214,7 +214,7 @@ test('the Show sidebar button, the Bot pill and the traffic lights share the top
   await corner('hidden')
   const stage = page.locator('.chat-stage')
   const on = (await stage.getAttribute('data-stage')) === 'on'
-  await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press(on ? 'ControlOrMeta+u' : 'ControlOrMeta+i')
   await expect(stage).toHaveAttribute('data-stage', on ? /^(?!on$)/ : 'on')
   await page.waitForTimeout(400)
   await aligned(on ? 'chat only' : 'stage on')

@@ -55,8 +55,10 @@ test('the coding tab shows Claude Code\'s own surfaces, and its controls send wh
   await expect.poll(() => posts(page)).toContain('control:{"op":"mode","value":"default"}')
 
   // a background task's Stop
-  await tab.getByTestId('ct-tasks').getByRole('button').first().click()
-  await tab.getByTestId('ct-task-stop').click()
+  await expect(tab.getByTestId('ct-tasks')).toHaveCount(0) // no line under the transcript: the list is in Details
+  const dt = page.getByTestId('ct-details-toggle')
+  if ((await dt.getAttribute('aria-pressed')) !== 'true') await dt.click()
+  await page.getByTestId('ct-task-stop').click()
   await expect.poll(() => posts(page)).toContain('control:{"op":"stopTask","value":"t1"}')
 
   // an MCP server's question, answered in the tab

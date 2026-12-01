@@ -7,13 +7,9 @@ const MAC = process.platform === 'darwin'
 const MOD = MAC ? 'Meta' : 'Control'
 const composer = (page: Page) => page.getByRole('textbox', { name: 'Message' })
 const api = async (env: { url: string; token: string }, path: string) => (await fetch(env.url + path, { headers: { authorization: `Bearer ${env.token}` } })).json() as Promise<any>
-// ⌘B no longer reaches the wide rail (b4ac0c05b): a dragged-wide rail is the saved width.
+// The rail is a fixed icon rail; this only settles focus on the page before keys are sent.
 const wide = async (page: Page) => {
-  if (await page.locator('nav.rail').evaluate((n) => n.classList.contains('wide'))) return
-  await page.evaluate(() => localStorage.setItem('boathouse.railWidth', '280'))
-  await page.reload()
-  await expect(page.locator('nav.rail')).toHaveClass(/\bwide\b/)
-  await expect(page.locator('.rail .rail-row').first()).toBeVisible()
+  await expect(page.locator('.rail .rail-bot').first()).toBeVisible()
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 }
@@ -50,11 +46,11 @@ test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/
   const pane = page.locator(PANE)
   await openStagePanel(page, 'Details') // the Stage is the ⌘I panel: it opens on the segment the Bot was last on
   await expect(pane).toHaveCount(1)
-  await page.keyboard.press(`${MOD}+i`)
+  await page.keyboard.press(`${MOD}+u`)
   await expect(pane).toHaveCount(0)
   await page.keyboard.press(`${MOD}+i`)
   await expect(pane).toHaveCount(1)
-  await page.keyboard.press(`${MOD}+i`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
+  await page.keyboard.press(`${MOD}+u`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
   await expect(pane).toHaveCount(0)
   const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
   const was = await hidden()
