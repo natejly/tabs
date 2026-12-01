@@ -27,6 +27,6 @@ test('New crew dialog creates a crew and ⌘I shows its members', async ({ page 
   await openStagePanel(page, 'Details') // ⌘I shows the Stage; Details is its segment
   await expect(pane.getByRole('heading', { name: 'Members' })).toBeVisible()
   await expect(pane).toContainText('Bot 01')
-  await page.keyboard.press('ControlOrMeta+i')
+  await page.keyboard.press('ControlOrMeta+u')
   await expect(pane).toHaveCount(0)
 })

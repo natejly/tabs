@@ -97,10 +97,10 @@ test('⌘⌥1 Chat only, ⌘⌥2 Split, ⌘⌥3 Full: from the chat and with a w
   }
   await expect(page.getByText(/^Hide panel/)).toHaveCount(0)
   await page.keyboard.press('Escape')
-  // ⌘⇧B still cycles; ⌘I toggles between Chat only and the layout you had
+  // ⌘⇧B still cycles; ⌘I picks Split and never toggles
   await page.keyboard.press(`${MOD}+Shift+b`); await expect.poll(() => currentLayout(page)).toBe('full')
-  await page.keyboard.press(`${MOD}+i`); await expect.poll(() => currentLayout(page)).toBe('hidden')
-  await page.keyboard.press(`${MOD}+i`); await expect.poll(() => currentLayout(page)).toBe('full')
+  await page.keyboard.press(`${MOD}+i`); await expect.poll(() => currentLayout(page)).toBe('split')
+  await page.keyboard.press(`${MOD}+i`); await page.waitForTimeout(300); await expect.poll(() => currentLayout(page)).toBe('split')
 })
 
 test('switching Bots keeps the layout and the sidebar, in every layout', async ({ page, size: vp }) => {
