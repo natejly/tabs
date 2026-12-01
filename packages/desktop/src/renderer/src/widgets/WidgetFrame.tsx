@@ -34,7 +34,7 @@ export function WidgetFrame({ entry, renderers, post, now = Date.now() }: {
       <fieldset className="wg-body" disabled={busy || (b.state !== 'active' && !(Render as { alwaysEnabled?: boolean }).alwaysEnabled)}>
         <Render data={b.data} state={b.state} note={b.note} createdAt={entry.createdAt} act={act} />
       </fieldset>
-      {b.state === 'done' && b.note && <div className="wg-foot done"><Icon name="check" size={13} /> {b.note}</div>}
+      {b.state === 'done' && b.note && !(Render as { ownNote?: (s: string, d: unknown) => boolean }).ownNote?.(b.state, b.data) && <div className="wg-foot done"><Icon name="check" size={13} /> {b.note}</div>}
       {b.state === 'failed' && (b.note || !(Render as { ownFailure?: boolean }).ownFailure) && <div className="wg-foot bad" role="alert">{b.note ?? 'Failed'}</div>}
       {b.state === 'active' && b.note && !err && <div className="wg-foot">{b.note}</div>}
       {err && <div className="wg-foot bad" role="alert">{err}</div>}
