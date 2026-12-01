@@ -44,8 +44,7 @@ test('the coding tab shows Claude Code\'s own surfaces, and its controls send wh
   const tab = page.getByTestId('code-session')
 
   // what Claude Code reported, for the owner (no Dev mode)
-  await expect(tab.getByTestId('ct-usage')).toContainText('42%')
-  await expect(tab.getByTestId('ct-usage')).toHaveAttribute('data-status', /.+/)
+  await expect(tab.getByTestId('ct-usage')).toHaveCount(0) // usage moved to Details
   await expect(tab.getByTestId('ct-statusline')).toContainText('main · opus')
   await expect(tab.getByTestId('ct-cc')).toHaveAttribute('data-mode', 'plan')
 
