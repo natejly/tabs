@@ -358,3 +358,8 @@ t('leaks: an ask that ends by abort leaves no edit, reason or plan copy behind',
   assert.equal(takeEdit(approvalId), undefined)
   assert.equal(takeReason(approvalId), undefined)
 })
+
+test('capEventInput keeps an Agent call an object so its description survives a long prompt', () => {
+  const o = capEventInput('Agent', { description: 'Fix ring', prompt: 'p'.repeat(5000) }) as { description: string; prompt: string }
+  assert.equal(o.description, 'Fix ring'); assert.ok(o.prompt.length < 1100)
+})
