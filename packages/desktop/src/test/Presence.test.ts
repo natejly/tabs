@@ -25,9 +25,10 @@ test('StatusIndicator falls back to Thinking for stock ack activity', () => {
   assert.doesNotMatch(html, /Working on it/)
 })
 
-test('StatusIndicator with onClick is a status-link button that keeps the shimmer classes and the lead', () => {
+test('StatusIndicator with onClick (the turn is over, its work still runs) is a calm status-link button with no shimmer, and keeps the lead', () => {
   const html = renderToStaticMarkup(createElement(StatusIndicator, { agent: agent('a'), label: 'Working in the background', onClick: () => {}, lead: createElement('i', { className: 'lead-x' }) }))
-  assert.match(html, /<button[^>]*class="activity-line shimmer status-link"/)
+  assert.match(html, /<button[^>]*class="activity-line status-calm status-link"/)
+  assert.doesNotMatch(html, /shimmer/)
   assert.match(html, /Working in the background/)
   assert.match(html, /<i class="lead-x"><\/i>/)
 })

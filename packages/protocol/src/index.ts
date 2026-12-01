@@ -508,6 +508,8 @@ export interface Agent {
   status: AgentStatus
   /** Owner turns running now, oldest first (entry ids of their messages): Stop on one aborts just that turn. */
   answering?: string[]
+  /** Set while every call of a running turn only waits on outside work (a coding session, a worker): the line to show ("Watching Fix login"). The Bot reads as watching, not working, and an owner message goes straight into the turn. Never stored across restarts. */
+  watching?: string
   currentSessionId: string
   approvalModes?: Partial<Record<Surface, Mode>>
   proactivity?: Proactivity
