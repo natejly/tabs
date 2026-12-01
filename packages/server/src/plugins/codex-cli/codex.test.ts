@@ -458,36 +458,28 @@ t('a plain verified command keeps the normal card (offers Always allow) and is n
   await idle(x, id)
 })
 
-t('the escalation card is a floor: Skip permissions, the Coding permission list, a standing session allow and "always" never waive it', async (x) => {
-  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+t('the escalation card is a floor for the Coding permission list, a standing session allow and "always"; the Bot\'s Skip waives it', async (x) => {
   saveConfig(x.ctx, { ...config(x.ctx), permissions: { mode: 'allowed', allowedTools: ['echo'], skipPermissions: false, agentDecides: true } })
-  const a = await x.start({ prompt: 'ESCALATE: echo skipped > skipped.txt' })
-  await waitFor(() => !!x.get(a).waiting?.approvalId, 20_000) // Skip would have run a plain one; this one waits
-  assert.equal(fs.existsSync(path.join(x.proj, 'skipped.txt')), false)
+  const a = await x.start({ prompt: 'ESCALATE: echo first > first.txt' })
+  await waitFor(() => !!x.get(a).waiting?.approvalId, 20_000) // the Coding list would have run a plain one; this one waits
+  assert.equal(fs.existsSync(path.join(x.proj, 'first.txt')), false)
   assert.match(w(x, a).title, /outside the sandbox/)
   assert.throws(() => x.ctx.approvals.resolve(w(x, a).approvalId!, 'always'), /cannot be always-allowed/) // no remember button
   await x.approve(a, true)
   await idle(x, a)
   assert.equal(x.get(a).allow, undefined)
-  // turning Skip on while it waits does not approve it either
-  x.ctx.agents.update(x.agentId, { skipPermissions: false })
-  const b = await x.start({ prompt: 'ESCALATE: echo again > again.txt' })
-  await waitFor(() => !!x.get(b).waiting?.approvalId, 20_000) // the session allow list (even if it had `Bash:echo`) does not cover it
-  x.get(b).allow = ['Bash:echo']
-  x.ctx.agents.update(x.agentId, { skipPermissions: true })
-  const { approveSkipped } = await import('../claude-code/prompts.js')
-  approveSkipped(x.ctx, x.agentId)
-  await new Promise((r) => setTimeout(r, 300))
-  assert.equal(fs.existsSync(path.join(x.proj, 'again.txt')), false)
-  assert.ok(x.get(b).waiting?.approvalId)
-  await x.approve(b, false)
-  await idle(x, b)
   const c = await x.start({ prompt: 'ESCALATE: echo third > third.txt' }) // a session that already allows Bash:echo still asks
   x.get(c).allow = ['Bash:echo']
   await waitFor(() => !!x.get(c).waiting?.approvalId, 20_000)
   await x.approve(c, false)
   await idle(x, c)
   assert.equal(fs.existsSync(path.join(x.proj, 'third.txt')), false)
+  // Skip on: the same escalation runs with no card
+  x.ctx.agents.update(x.agentId, { skipPermissions: true })
+  const b = await x.start({ prompt: 'ESCALATE: echo skipped > skipped.txt' })
+  await idle(x, b)
+  assert.equal(x.get(b).waiting?.approvalId, undefined)
+  assert.equal(fs.existsSync(path.join(x.proj, 'skipped.txt')), true)
 })
 
 t('a resumed thread cannot stream the model\'s calls, so every command there is the unconfirmed floor card', async (x) => {
