@@ -9,6 +9,7 @@ import { migrateFold } from './fold.js'
 import { migrateSections } from './sections.js'
 import { migrateOfficeSkills } from './office-skills.js'
 import { migrateAppSkill } from './appskill.js'
+import { migrateShortcutsSkill } from './shortcutsskill.js'
 import type { PluginManifest } from '../types.js'
 import { libraryRoutes } from '../../library.js'
 import { connectCards, connectWidgets, offerConnect, refreshConnectCards } from './connect.js'
@@ -44,7 +45,7 @@ const core: PluginManifest = {
   turnDone: (ctx, e) => { if (e.source === 'user') dropEmojiEcho(ctx, e.agentId, e.messageId) }, // a later-round "👍" after react
   defaultEnabled: true,
   guide: CORE_GUIDE,
-  migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
+  migrate: (ctx) => { migrateGuide(ctx); migrateAppSkill(ctx); migrateShortcutsSkill(ctx); migrateOfficeSkills(ctx); migrateFold(ctx); migrateSections(ctx) },
   // The context index (a Bot's opt-in Dev mode › Context switch) goes last, so it ends the cached system prefix.
   contextOrder: 1000,
   context: (ctx, agent) => (ctx.settings.contextFor(agent).contextIndex ? indexBlock(ctx, agent) : undefined),
