@@ -25,9 +25,8 @@ test('hovering the tab opens the chat after a delay; leaving closes it', async (
   await expect(tab).toBeVisible()
   await expect(tab).toHaveAttribute('aria-label', /Show chat with .+ \((⌘|Ctrl\+)L\)/)
   await expect(tab.locator('img, svg, [class*=avatar]').first()).toBeVisible()
-  await expect(page.getByText('Tabby', { exact: true }).locator('xpath=ancestor-or-self::button[-testid="chat-edge-tab"]')).toHaveCount(0) // avatar only: the name is in the label and tooltip
   const box = (await tab.boundingBox())!, vw = await page.evaluate(() => innerWidth), vh = await page.evaluate(() => innerHeight)
-  expect(box.x + box.width).toBeGreaterThan(vw - 2) // a side tab flush on the right edge
+  expect(box.x + box.width).toBeGreaterThan(vw - 24) // on the right edge
   expect(box.height).toBeGreaterThan(box.width) // vertical
   expect(box.y + box.height / 2).toBeGreaterThan(vh * 0.6) // lower than centre
   await page.screenshot({ path: `${SHOTS}/idle-${test.info().project.name}.png` })

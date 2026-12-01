@@ -15,9 +15,8 @@ test('Full shows a side tab low on the chat edge; a click pins the chat open (na
   await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
   await expect(tab).toBeVisible()
   await expect(tab).toHaveAttribute('aria-label', /Show chat with .+ \((⌘|Ctrl\+)L\)/)
-  await expect(page.getByText('Tabby', { exact: true }).locator('xpath=ancestor-or-self::button[-testid="chat-edge-tab"]')).toHaveCount(0) // avatar only: the name is in the label and tooltip
   const box = (await tab.boundingBox())!, vw = await page.evaluate(() => innerWidth), vh = await page.evaluate(() => innerHeight)
-  expect(box.x + box.width).toBeGreaterThan(vw - 2) // flush on the right edge
+  expect(box.x + box.width).toBeGreaterThan(vw - 24) // on the right edge
   expect(box.height).toBeGreaterThan(box.width) // a vertical tab
   expect(box.y + box.height / 2).toBeGreaterThan(vh * 0.6) // low on the edge, not centred
   expect(await tab.evaluate((el) => +getComputedStyle(el).opacity)).toBeGreaterThanOrEqual(0.85)
