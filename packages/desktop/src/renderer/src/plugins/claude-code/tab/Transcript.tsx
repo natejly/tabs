@@ -29,6 +29,12 @@ function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsPro
     {pt ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-to-here" aria-label="Rewind files to here" title="Rewind files to here" onClick={() => rw!.onRewind(pt.turn)} />
       : none ? <Button variant="ghost" size="sm" icon="undo" className="ct-rewind" data-testid="rewind-none" aria-label="No rewind here" title={none} disabled /> : null}</div>
 }
+/** A long message the owner (or a Bot) sent: the first part, and Show more for the rest. Never cut without a way to read it all. */
+export function Clipped({ text, max = 4000 }: { text: string; max?: number }) {
+  const [all, setAll] = useState(false)
+  if (all || text.length <= max) return <>{visible(text)}</>
+  return <>{visible(text.slice(0, max))}{'\u2026 '}<Button size="sm" variant="ghost" className="ct-showmore" data-testid="ct-showmore" onClick={() => setAll(true)}>Show more</Button></>
+}
 /** A held message the session ended before it could deliver: one click sends it again (a closed session wakes with it). */
 function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent'>('idle')
@@ -49,10 +55,10 @@ function Rows(p: RowsProps) {
       case 'row': {
         const b = it.row
         return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : b.steer ? (b.cut ? `Steer · interrupted ${visible(b.cut)}` : 'Steer') : ''}</span></div>
-          : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> {visible(capped(b.text, 4000))}</p>
-          : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble">{visible(capped(b.text, 4000))}</div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
-          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> {visible(capped(b.text, 4000))}</p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? 'Queued' : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : b.steer ? (b.cut ? `Steer · interrupted ${visible(b.cut)}` : 'Steer') : ''}</span></div>
+          : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
+          : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
+          : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} />
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task"><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task">{visible(b.text)}</p>)
