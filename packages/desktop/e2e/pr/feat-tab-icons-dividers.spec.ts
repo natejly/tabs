@@ -46,6 +46,7 @@ test.afterAll(() => { srv.close() })
     const active = await chips.evaluateAll((els) => els.findIndex((e) => e.classList.contains('on')))
     const info = await Promise.all(Array.from({ length: n }, (_, i) => i).map(after))
     for (let i = 0; i < n; i++) {
+      if (i === active) continue // the active tab's ::after is its foot flare, not a divider
       const hidden = i === active || i === active - 1 || i === n - 1
       expect(info[i]!.op, `divider ${i}`).toBe(hidden ? 0 : 1)
     }
