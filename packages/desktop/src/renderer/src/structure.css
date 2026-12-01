@@ -13,7 +13,7 @@ body { font-size: var(--fs-3); } /* the 15px base; controls and rows set their o
 .app { position: relative; background: var(--glass-rail-bg); }
 .rail { border-right: 0; background: transparent; }
 .main {
-  margin: 0 var(--s-2) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-panel); /* the window row is above it */
+  margin: 0 var(--s-2) var(--s-2); border-radius: var(--radius-panel); /* the window row is above it */
   background: var(--bg); overflow: hidden; box-shadow: none;
 }
 html.vibrant .main { background: var(--bg); }
