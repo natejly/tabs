@@ -787,6 +787,7 @@ button.sysline:hover { color: var(--text-2); }
 .approval.ok { border-left-color: var(--ok); }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
+.bubble.user.queued { opacity: .55; }
 .steer-chip { align-self: flex-end; font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .approval.bad { border-left-color: var(--bad); }
 .approval:not(.pending) { padding: var(--s-3) var(--s-4); }
