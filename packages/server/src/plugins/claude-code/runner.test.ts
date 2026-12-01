@@ -2046,6 +2046,17 @@ t('subagent text carries its agent and parent, and never becomes the session rep
   assert.equal(x.get(id).lastText, 'main says hi')
 })
 
+t('task_started then task_notification (with tool_use_id) logs a task_end for the launching call', [[init('sdk-s'),
+  asst(null, [{ type: 'tool_use', id: 'bg1', name: 'Agent', input: { description: 'd', run_in_background: true } }], 'b1'),
+  { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'bg1', description: 'd', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q1' } as never,
+  { type: 'system', subtype: 'task_notification', task_id: 't1', tool_use_id: 'bg1', status: 'completed', summary: 'all good', output_file: '/x', session_id: 'sdk-s', uuid: 'q2' } as never,
+  done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  const end = events(x.ctx, id).find((e) => e.kind === 'task_end') as { toolUseId: string; status: string; summary: string } | undefined
+  assert.deepEqual(end && [end.toolUseId, end.status, end.summary], ['bg1', 'completed', 'all good'])
+})
+
 t('rewind: the next resume carries resumeSessionAt, the init clears it, and the last assistant uuid is kept', [[init('sdk-r'), { type: 'assistant', uuid: 'a-uuid-1', parent_tool_use_id: null, session_id: 'sdk-r', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } } as never, done()], [init('sdk-r')]], async (x) => {
   const id = await x.start()
   await idle(x, id)
