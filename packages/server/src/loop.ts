@@ -1698,7 +1698,7 @@ export class Loop {
         // A reply that announces work and stops, or leaves this turn's own plan open, did not finish; ask once or twice, never past a denial.
         // Child runs are quiet: they have no card to blank, but the same bounded nudge applies.
         if ((source === 'user' || source === 'task') && !lastRound && guard.denied === 0 && !signal.aborted) {
-          if (guard.promises < PROMISE_NUDGES[persistence] && !o.mentions?.length && promisesAction(finalText)) {
+          if (guard.promises < PROMISE_NUDGES[persistence] && !o.mentions?.length && promisesAction(finalText, awaiting)) {
             guard.promises++
             nudge('promise', PROMISE_NUDGE, round)
             continue
