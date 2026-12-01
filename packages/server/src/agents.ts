@@ -147,6 +147,17 @@ export class Agents {
     const a = this.get(id)
     if (!a || a.status === status) return
     a.status = status
+    if (status === 'idle') delete a.watching
+    this.coll.put(a)
+    this.hub.publish('agent', a)
+  }
+
+  /** The turn's only calls in flight are waits (ToolDef.watches): the line to show, or undefined when it is working again. */
+  setWatching(id: string, line: string | undefined): void {
+    const a = this.get(id)
+    if (!a || a.watching === line) return
+    if (line) a.watching = line
+    else delete a.watching
     this.coll.put(a)
     this.hub.publish('agent', a)
   }
@@ -259,7 +270,7 @@ export class Agents {
   }
 
   resetStatuses(): void {
-    for (const a of this.list()) { this.setStatus(a.id, 'idle'); for (const m of a.answering ?? []) this.setAnswering(a.id, m, false) } // a crash leaves no turn running
+    for (const a of this.list()) { this.setStatus(a.id, 'idle'); this.setWatching(a.id, undefined); for (const m of a.answering ?? []) this.setAnswering(a.id, m, false) } // a crash leaves no turn running
   }
 
 

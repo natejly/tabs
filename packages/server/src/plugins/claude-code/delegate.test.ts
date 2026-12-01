@@ -509,3 +509,17 @@ t('C2: under Act the quick check lets a delegate call run with no card; a child\
     }
   } finally { policyEnv.quick = q }
 }, { parent: { startMode: 'act' } })
+
+t('task_status wait ends as soon as the owner has a message held for the parent, so it goes in at the next step instead of after the wait', async (x) => {
+  const c = await x.delegate()
+  await waitFor(() => !!liveRec(x.ctx, c.id))
+  const t0 = Date.now()
+  const p = x.call('task_status', { wait: 'all', timeoutSec: 60 })
+  await new Promise((r) => setTimeout(r, 1200)) // the wait is under way
+  const r0 = liveRec(x.ctx, x.parent.id) ?? x.parent
+  r0.held = [...(r0.held ?? []), { text: 'stop and look at the failing test', from: 'owner' }]
+  const r = await p
+  assert.ok(!r.isError, r.text)
+  assert.match(r.text, /owner sent you a message/)
+  assert.ok(Date.now() - t0 < 6000, `ended in ${Date.now() - t0} ms`)
+})

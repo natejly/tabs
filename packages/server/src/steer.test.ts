@@ -447,6 +447,65 @@ test('steer: a message wakes a tool that only waits (steerSignal) without cancel
   }
 })
 
+test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watching, and a message skips triage and ends the wait', async () => {
+  let ran = 0
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_watch'], outbound: [], defaultEnabled: false,
+    tools: [{
+      name: 'acme_watch', description: 'watches', required: [], properties: {}, readOnly: true, summary: () => 'w', watches: () => 'Watching the build',
+      run: (_i: unknown, c: { steerSignal?: AbortSignal }) => new Promise<string>((res) => { ran++; c.steerSignal!.addEventListener('abort', () => res('the owner sent a message')); setTimeout(() => res('timed out'), 5000) }),
+    }],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_watch', {})], [text('sure, doing X')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    let triaged = 0
+    ctx.loop.triage = async () => { triaged++; return { verdict: 'parallel' } } // would start a side turn and leave the wait running
+    const t0 = Date.now()
+    await send(ctx, main.id, 'a', 'watch the build')
+    await waitFor(() => ran === 1)
+    await waitFor(() => ctx.agents.get(main.id)!.watching === 'Watching the build')
+    assert.equal(ctx.agents.get(main.id)!.status, 'working')
+    assert.equal((await send(ctx, main.id, 's1', 'meanwhile, do X')).mode, 'steered')
+    await ctx.loop.idle(main.id)
+    assert.equal(triaged, 0)
+    assert.ok(Date.now() - t0 < 3000)
+    assert.equal(claude.calls.length, 2) // one turn: the message went into it
+    const results = lastUser(claude.calls[1]) as unknown as { type: string; content?: string }[]
+    assert.match(results[0].content!, /the owner sent a message/)
+    assert.deepEqual(results[1], { type: 'text', text: 'meanwhile, do X' })
+    assert.equal(ctx.agents.get(main.id)!.watching, undefined)
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: a call that is not a wait keeps the Bot working (no watching line)', async () => {
+  const plugin = {
+    id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_busy', 'acme_watch'], outbound: [], defaultEnabled: false,
+    tools: [
+      { name: 'acme_busy', description: 'busy', required: [], properties: {}, readOnly: true, summary: () => 'b', run: () => new Promise<string>((res) => setTimeout(() => res('done'), 300)) },
+      { name: 'acme_watch', description: 'watches', required: [], properties: {}, readOnly: true, summary: () => 'w', watches: () => 'Watching', run: () => new Promise<string>((res) => setTimeout(() => res('settled'), 300)) },
+    ],
+  }
+  const claude = new FakeClaude([[toolUse('t1', 'acme_busy', {}), toolUse('t2', 'acme_watch', {})], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude, undefined, [plugin as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    const seen: (string | undefined)[] = []
+    const t = setInterval(() => seen.push(ctx.agents.get(main.id)!.watching), 20)
+    await send(ctx, main.id, 'a', 'go')
+    await ctx.loop.idle(main.id)
+    clearInterval(t)
+    assert.ok(!seen.includes('Watching')) // a busy call alongside: still working
+  } finally {
+    cleanup()
+  }
+})
+
 test('steer: idempotent per messageId', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'x' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude)

@@ -53,6 +53,8 @@ const FLUSH_MS = 100 // ~10 Hz streaming upserts
 // P1: inbound turn priority; a higher one preempts a running lower one.
 const PRIORITY: Record<Initiator, number> = { user: 4, task: 3, agent: 2, routine: 1, heartbeat: 0 }
 const BATCH_MS = 1500 // P2
+/** A tool's own wait line (ToolDef.watches); a hook that throws is just not a wait. */
+const watchLine = (def: ToolDef, input: Record<string, unknown>, ctx: Ctx, t: Target): string | undefined => { try { return def.watches?.(input, { ctx, t }) || undefined } catch { return undefined } }
 const START_MS = 40 // a lone owner message starts once this grace passes; a second message keeps the full window
 const BATCH_CAP_MS = 5000 // a burst is read together for at most this long after its first message
 // P4 wake limits
@@ -461,6 +463,8 @@ export class Loop {
   private steerAcs = new Map<string, Set<AbortController>>()
   /** Sessions with a steer not yet read by the model: a tool call that starts now (queued behind a lock, past a card) must see the steer too, not only calls running when it landed. */
   private steerPending = new Set<string>()
+  /** Tool calls in flight per model session, and the ones that only wait (ToolDef.watches) with their line: all waits = the Bot reads as watching. */
+  private inflight = new Map<string, { n: number; watch: Map<string, string>; bots: string[] }>()
   private steerTimers = new Map<string, NodeJS.Timeout>()
   /** Grace before an unread steer interrupts the model step in flight (tests shrink it). */
   steerGraceMs = STEER_GRACE_MS
@@ -632,6 +636,23 @@ export class Loop {
     }
   }
 
+  /** Count a call in or out; a Bot reads as watching while every call in flight across its turns (main and side) is a wait. */
+  private flight(t: Target, id: string, line: string | undefined, d: 1 | -1): void {
+    const bots = [...new Set([t.agent.id, t.tAgentId])]
+    const f = this.inflight.get(t.mSessionId) ?? this.inflight.set(t.mSessionId, { n: 0, watch: new Map(), bots }).get(t.mSessionId)!
+    f.n += d
+    if (d > 0 && line) f.watch.set(id, line)
+    if (d < 0) f.watch.delete(id)
+    if (f.n <= 0) this.inflight.delete(t.mSessionId)
+    for (const a of bots) {
+      const mine = [...this.inflight.values()].filter((x) => x.bots.includes(a))
+      const n = mine.reduce((k, x) => k + x.n, 0), lines = mine.flatMap((x) => [...x.watch.values()])
+      this.ctx.agents.setWatching(a, n > 0 && lines.length === n ? lines[0] : undefined)
+    }
+  }
+  /** The thread's main turn is only waiting (every call in flight is a wait): an owner message goes straight in, no triage. */
+  private watching(sid: string): boolean { const f = this.inflight.get(sid); return !!f && f.n > 0 && f.watch.size === f.n }
+
   /** L11: tell tools waiting on the owner's turn that a message arrived. */
   private abortSteer(sessionId: string, agentId?: string): void {
     this.steerPending.add(sessionId)
@@ -709,7 +730,9 @@ export class Loop {
     let live = this.liveTurns(agent.id, replyTo, agent.currentSessionId)
     if (!live.length) return placeAll() // the turn ended while we waited
     let v: TriageVerdict
-    try { v = await this.triage({ agentId: agent.id, text, replyTo, live }) } catch { v = { verdict: 'steer' } }
+    const main = this.runs.get(agent.currentSessionId)?.turn?.messageId
+    if (main && live[0]?.messageId === main && this.watching(agent.currentSessionId)) v = { verdict: 'steer', target: main } // the main turn is only waiting: the message goes straight in and ends the wait (no triage call, no side turn)
+    else try { v = await this.triage({ agentId: agent.id, text, replyTo, live }) } catch { v = { verdict: 'steer' } }
     ctx.audit.log('triage', agent.id, { verdict: v.verdict, asked: !!v.asked, messages: qs.length })
     live = this.liveTurns(agent.id, undefined, agent.currentSessionId)
     if (!live.length) return placeAll()
@@ -2108,6 +2131,8 @@ export class Loop {
         const cac = new AbortController() // aborts this call alone at the deadline; the lock is released then (ponytail: a tool that ignores the signal can still finish, the timeout text warns the model)
         const sset = this.steerAcs.get(t.mSessionId) ?? this.steerAcs.set(t.mSessionId, new Set()).get(t.mSessionId)!
         sset.add(sac)
+        const tracked = !o.quiet && !o.child // a child's or a quiet turn's wait is not what the owner sees the Bot doing
+        if (tracked) this.flight(t, u.id, watchLine(def, input, ctx, t), 1)
         if (this.steerPending.has(t.mSessionId)) sac.abort() // the owner already spoke: a wait that honors steers returns now
         // T2: the turn does not wait on a tool that ignores the abort signal, and no call holds it past the deadline.
         return raceRun(def.run(sealed?.input ?? input, {
@@ -2130,7 +2155,7 @@ export class Loop {
           lastTail = Date.now()
           ctx.tx.update(entryId, { outputTail: redactWindow(scrub(s)) })
         },
-        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort(), () => ctx.approvals.waiting(t.mSessionId)).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId) })
+        }), signal, def.noDeadline ? Infinity : this.toolDeadlineMs, () => cac.abort(), () => ctx.approvals.waiting(t.mSessionId)).finally(() => { sset.delete(sac); if (!sset.size) this.steerAcs.delete(t.mSessionId); if (tracked) this.flight(t, u.id, undefined, -1) })
       }
       let out: string
       try {

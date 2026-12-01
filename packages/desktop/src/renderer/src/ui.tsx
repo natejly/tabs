@@ -45,7 +45,7 @@ export const MarkOnWater = ({ size = 64 }: { size?: number }) => (
 
 /** Bot icon: its Crewmate (shape and color from the avatar or the id; the main Bot is the lavender squircle). */
 export function Avatar({ agent, size = 'sm' }: {
-  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; isMain?: boolean; blade?: string; avatar?: AvatarSpec }
+  agent: { id?: string; name?: string; color?: string; status?: AgentStatus; watching?: string; isMain?: boolean; blade?: string; avatar?: AvatarSpec }
   size?: keyof typeof AVATAR_PX | number
 }) {
   const px = typeof size === 'number' ? size : AVATAR_PX[size]
