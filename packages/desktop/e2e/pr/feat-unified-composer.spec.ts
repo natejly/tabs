@@ -10,7 +10,7 @@ const stubRunning = (page: Page, agentId: string, sessionId: string) => page.add
   const json = (d: unknown, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } })
   const now = Date.now()
   const state = 'running', running = true
-  const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-opus-4-5', effort: 'high', branch: 'survey-map-app-with-a-long-branch-name', state, live: true, step: 'Running grep', phase: running ? 'running' : 'no_changes', files: [], costUsd: 0.34, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, ...(running ? { startedAt: now - 20_000 } : {}) }
+  const session = { id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Survey map', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-opus-5-5', effort: 'high', branch: 'survey-map-app-with-a-long-branch-name', state, live: true, step: 'Running grep', phase: running ? 'running' : 'no_changes', files: [], costUsd: 0.34, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, ...(running ? { startedAt: now - 20_000 } : {}) }
   const data = { sessionId: 's1', title: session.title, repo: 'repo', branch: session.branch, state, live: true, phase: session.phase, files: [], filesCount: 0, costUsd: 0.34, turns: 2, startedAt: now - 200_000 }
   const w = window as unknown as { __modelPosts: unknown[] }
   w.__modelPosts = []
@@ -116,6 +116,10 @@ test('both composers: no border at rest, accent border on file drag, same row or
   const codeIdle = await look(code)
   const codeH = (await code.boundingBox())!.height
   expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toBe('Message Claude Code')
+  const botModel = (await bot.locator('.mp-name').innerText()).trim()
+  const codeModel = (await code.getByTestId('ct-model').locator('.truncate').first().innerText()).trim()
+  expect(codeModel, 'both composers read the same model name').toBe(botModel)
+  expect(`${botModel}|${codeModel}`, 'no raw model id').not.toMatch(/claude-|\d-\d|:/)
   await circle(code.getByTestId('ct-stop'), 'coding stop')
   expect(Math.abs(codeH - botH), `empty heights equal (bot ${botH}, coding ${codeH})`).toBeLessThanOrEqual(1)
   expect(await code.locator('.cshell-model').evaluate((el) => [...el.querySelectorAll('svg')].filter((x) => getComputedStyle(x).display !== 'none').length)).toBe(0)
