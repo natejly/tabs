@@ -100,7 +100,7 @@ test('live: working count in blue, a ticking clock, rows show what each is doing
   await expect(group.locator('.tl-agent-time')).not.toHaveText(t0, { timeout: 5_000 }) // ticks
   await group.locator('.tl-agent-head').first().click()
   await expect(group.getByTestId('tl-agent').first()).toContainText('Read TimelineV2EventRow.tsx') // its latest step
-  await expect(group.getByTestId('tl-agent').first().locator('.tl-agent-status')).toHaveText('Running')
+  await expect(group.getByTestId('tl-agent').first().locator('.tl-agent-status')).toHaveCount(0) // a running row says what it does, not a "Running" word
   await shot(page, 'group-live', info)
 })
 

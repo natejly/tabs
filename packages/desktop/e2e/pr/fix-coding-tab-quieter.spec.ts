@@ -28,7 +28,7 @@ const live: Ev[] = [
   ...kid('a1', 'A', 'researcher', 'Read', { file_path: '/repo/TimelineV2EventRow.tsx' }),
 ]
 
-async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 'waiting' | 'idle' }) {
+async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 'waiting' | 'idle'; tasks?: Ev[] }) {
   const agents = await (await fetch(`${env.url}/api/agents`, { headers: { authorization: `Bearer ${env.token}` } })).json() as { id: string; currentSessionId: string }[]
   const sessionId = agents.find((a) => a.id === env.throwaway)!.currentSessionId
   await page.addInitScript(({ agentId, sessionId, o }: any) => {
@@ -38,7 +38,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
     const state = o.state ?? 'idle'
     const ev = o.events.map((e: any, i: number) => ({ seq: i + 1, at: now - (o.events.length - i) * 2000, ...e }))
     const waiting = state === 'waiting' ? { kind: 'approval', approvalId: 'a1', title: 'Claude Code: Bash', toolName: 'Bash', command: 'rm -rf node_modules && pnpm install --frozen-lockfile && pnpm build', detail: 'In /repo\nrm -rf node_modules && pnpm install --frozen-lockfile && pnpm build' } : undefined
-    const session = () => ({ id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting helper', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'cc/add-greeting-helper', state, live: state !== 'idle', step: state === 'running' ? 'Running tests' : undefined, files: ['src/greeting.ts'], costUsd: 0.42, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, startedAt: now - 60_000, result: { at: now, base: 'origin/main' }, ...(waiting ? { waiting } : {}) })
+    const session = () => ({ id: 's1', agentId, repoId: 'r1', cwd: '/repo', title: 'Add greeting helper', prompt: 'p', source: 'agent', engine: 'claude-code', model: 'claude-sonnet-4-5', branch: 'cc/add-greeting-helper', state, live: state !== 'idle', step: state === 'running' ? 'Running tests' : undefined, files: ['src/greeting.ts'], costUsd: 0.42, turns: 2, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: now - 200_000, startedAt: now - 60_000, result: { at: now, base: 'origin/main' }, ...(o.tasks ? { tasks: o.tasks.map((t: any) => ({ at: now, ...t })) } : {}), ...(waiting ? { waiting } : {}) })
     const data = { sessionId: 's1', title: 'Add greeting helper', repo: 'repo', branch: 'cc/add-greeting-helper', state: state === 'waiting' ? 'waiting' : 'running', live: true, phase: state === 'waiting' ? 'needs_you' : 'running', // the chat card is the way in; the tab's own session record below carries the real state
      step: 'Running tests', files: [], filesCount: 1, costUsd: 0.42, turns: 2, startedAt: now - 60_000, ...(waiting ? { waiting } : {}) }
     window.fetch = async (input: any, init?: any) => {
@@ -47,6 +47,7 @@ async function boot(page: any, env: any, o: { events: Ev[]; state?: 'running' | 
       if (p === `/api/agents/${agentId}/transcript`) return json({ entries: o.chat ? [{ seq: 1, updatedSeq: 1, entryId: 'ap-1', agentId, sessionId, createdAt: now, body: o.chat }] : [{ seq: 1, updatedSeq: 1, entryId: 't3-1', agentId, sessionId, createdAt: now, body: { kind: 'widget', pluginId: 'claude-code', type: 'claude-code.session', state: 'active', fallback: 'Coding "Add greeting helper"', data } }] })
       if (p === '/api/claude-code/sessions') return json([session()])
       if (p === '/api/claude-code/sessions/s1') return json(session())
+      if (p === '/api/claude-code/sessions/s1/control') { ((window as any).__ctl ??= []).push(String(init?.body)); return json({ applied: 'now' }) }
       if (p === '/api/claude-code/sessions/s1/events') return json(ev.filter((e: any) => e.seq > Number(u.searchParams.get('after') ?? 0)))
       if (p === '/api/claude-code/sessions/s1/approval') return json({ kind: 'approval', approvalId: 'a1', toolUseId: 'u', surface: 'host_shell', title: 'Claude Code: Bash', toolName: 'claude_code.Bash', summary: 'Run a command', detail: waiting?.detail, command: waiting?.command, status: 'pending', actionHash: 'a'.repeat(64), remember: 'Always allow for this session' })
       if (p.startsWith('/api/claude-code/sessions/s1/git')) return json({ branch: 'cc/add-greeting-helper', base: 'main', forge: { kind: 'github', label: 'GitHub', noun: 'pull request' }, dirty: false, changed: [], changedCount: 0, working: false, hooks: false, upstream: false, ahead: 0, behind: 0, pushed: false, can: { commit: 'Nothing to commit.' }, next: null })
@@ -87,6 +88,23 @@ test('running session with subagents: no green dot, no Running badge, no system/
   await expect(tab).not.toContainText('system/dev_intent')
   await expect(tab).not.toContainText('ios_app')
   await shot(page, 'quiet-running', info)
+})
+
+test('background tasks: no line under the transcript, listed in Details with Stop', async ({ page, env }, info) => {
+  test.setTimeout(90_000)
+  const tasks = [{ id: 't1', description: 'npm run dev', status: 'running', kind: 'local_bash' }, { id: 't2', description: 'Research transcript rows', status: 'running', kind: 'local_agent' }, { id: 't3', description: 'Review the diff model', status: 'running', kind: 'local_agent' }]
+  const tab = await boot(page, env, { events: [...quiet], state: 'running', tasks })
+  await expect(tab.getByTestId('tl-agentgroup')).toContainText('2 subagents', { timeout: 15_000 })
+  await expect(tab.getByTestId('ct-tasks')).toHaveCount(0) // the line under the transcript is gone
+  await expect(tab).not.toContainText('agents, 1 shell running')
+  const dt = page.getByTestId('ct-details-toggle')
+  if ((await dt.getAttribute('aria-pressed')) !== 'true') await dt.click()
+  const sec = page.getByRole('region', { name: 'Background tasks' })
+  await expect(sec).toContainText('2 agents, 1 shell running')
+  await expect(sec.getByTestId('ct-task')).toHaveCount(3)
+  await shot(page, 'quiet-tasks', info)
+  await sec.getByTestId('ct-task-stop').first().click()
+  await expect.poll(() => page.evaluate(() => (window as any).__ctl)).toContain('{"op":"stopTask","value":"t1"}')
 })
 
 test('Sessions list rows have no running dot', async ({ page, env }) => {

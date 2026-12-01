@@ -18,7 +18,8 @@ import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
 import { CcDetails, CcUsage } from './CcDetails'
-import { isClaude } from './claude'
+import { isClaude, taskLive } from './claude'
+import { Tasks } from './Tasks'
 import './details.css'
 
 /*
@@ -74,6 +75,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
     try { setBots((await (what === 'add' ? tabApi.addBot(id, b) : tabApi.removeBot(id, b))).bots); emit('code:update', { sessionId: id }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null) }
   }
   const stopHelper = async (hid: string) => { setBusy(`stop-${hid}`); setNote(null); try { await codeApi.stop(hid) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null); void lineage.reload() } }
+  const stopTask = async (tid: string) => { setNote(null); try { await tabApi.control(id, { op: 'stopTask', value: tid }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { emit('code:update', { sessionId: id }) } }
   const desk = typeof window !== 'undefined' ? window.desktop : undefined
 
   const act = async (what: string, fn: () => Promise<string>) => {
@@ -166,6 +168,12 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
         )}
 
         {isClaude(s) && <CcUsage s={s} />}
+
+        {(s.tasks ?? []).some((t) => taskLive(t.status)) && (
+          <Section label="tasks" title="Background tasks">
+            <Tasks tasks={s.tasks ?? []} onStop={stopTask} defaultOpen />
+          </Section>
+        )}
 
         {list.length > 0 && (
           <Section label="servers" title="Servers">

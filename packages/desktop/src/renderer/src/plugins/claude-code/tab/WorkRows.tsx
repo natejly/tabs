@@ -163,13 +163,13 @@ export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; chi
   const now = useNow(1000, running)
   const end = w.end ?? (running ? now : undefined)
   const kids = w.children ?? []
-  const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? STATUS.running) : (w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? STATUS[w.status])
+  const sub = w.status === 'running' ? (kids.findLast((k) => k.tone !== 'thought')?.label ?? 'Working') : (w.output?.split('\n').find((l) => l.trim())?.trim().slice(0, 120) ?? STATUS[w.status])
   return (
     <div className="tl-agent" data-testid="tl-agent">
       <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
         <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} />{w.status === 'error' && <span className="tl-dot error" title={STATUS.error} />}</span>
         <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
-        {inGroup && w.status !== 'ok' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
+        {inGroup && w.status !== 'ok' && w.status !== 'running' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
         {end !== undefined && w.at ? <span className="tl-agent-time tnum">{duration(end - w.at)}</span> : null}
         <Chev open={open} />
       </Button>
