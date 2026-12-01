@@ -59,7 +59,10 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if !raw.isEmpty {
+                        if state.earlierHidden(id) {
+                            Button("Show earlier messages") { pinned = false; state.revealEarlier(id) }
+                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                        } else if !raw.isEmpty {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
