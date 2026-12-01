@@ -1,12 +1,14 @@
 import type { Agent } from '@boathouse/protocol'
 import { useState } from 'react'
 import { api, errText } from '../../api'
+import { emit } from '../../lib/bus'
 import { Icon } from '../icons'
+import { StarterShortcuts } from '../ShortcutList'
 import { Crewmate } from '../crewmate'
 import { botPatch, faceOf, faceOfAgent, FACES, nameAfterPick, nameOk, NAME_MAX } from './faces'
 
 /**
- * Step 4: name and face for the first Bot, then its chat, where it greets the owner. Typing a first message is optional; nothing is sent until Send.
+ * Step 5: name and face for the first Bot, then its chat, where it greets the owner. Typing a first message is optional; nothing is sent until Send.
  * `done` saves nothing it did not change, finishes setup and lands in the chat; `text` (the sent message) is passed on.
  */
 export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Promise<void> | void }) {
@@ -49,6 +51,10 @@ export function MeetBot({ bot, onDone }: { bot: Agent; onDone(text?: string): Pr
         <input type="text" aria-label={`Message ${shown}`} placeholder={`Message ${shown}`} value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') send() }} />
         <button type="button" className="setup-send" aria-label="Send" disabled={!draft.trim() || !nameOk(name) || busy} onClick={send}><Icon name="send" size={14} /></button>
       </div>
+      <section className="setup-keys" aria-label="Shortcuts">
+        <div className="setup-keys-head"><h2>Shortcuts</h2><button type="button" className="setup-quiet" onClick={() => emit('cheatsheet')}>See all shortcuts</button></div>
+        <StarterShortcuts />
+      </section>
       {err && <p className="setup-bad" role="alert">{err}</p>}
       <div className="setup-nav">
         <span className={nameOk(name) ? 'setup-note' : 'setup-bad'} role="status">{nameOk(name) ? 'You can change the name and face any time.' : 'Give your Bot a name to continue.'}</span>
