@@ -87,7 +87,7 @@ export const sessionItem = (s: Pick<BoxSession, 'id' | 'botId' | 'title' | 'term
 const STATUS_WORD: Record<SessionStatus, string> = { running: 'running', done: 'done', failed: 'failed', stopped: 'stopped' }
 const codeRow = (): BoxRow => ({ id: 'startcode', group: 'Computer', kind: 'code', hint: 'Coding', label: 'Start coding session', act: { do: 'compose' } })
 const termRow = (): BoxRow => ({ id: 'newterm', group: 'Computer', kind: 'terminal', hint: 'Terminal', label: 'New terminal', sub: 'A shell in your home folder', act: { do: 'terminal' } })
-const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s screen`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
+const screenRow = (c: BoxComputer['screens'][number]): BoxRow => ({ id: `screen-${c.botId}`, group: 'Computer', kind: 'computer', hint: 'Computer', label: `${c.name}'s computer`, sub: c.state === 'running' ? 'Live' : 'Stopped', live: c.state === 'running', age: c.state === 'running' ? 'Live' : 'Stopped', act: { do: 'screen', botId: c.botId } })
 const sessionRow = (s: BoxSession): BoxRow => ({ id: `session-${s.id}`, group: 'Computer', kind: s.terminal ? 'terminal' : 'code', hint: s.terminal ? 'Terminal' : 'Coding', ico: s.terminal ? undefined : s.status === 'running' ? 'spinner' : s.status === 'done' ? 'check' : s.status === 'failed' ? 'x' : undefined, label: s.title, sub: [STATUS_WORD[s.status], s.repo].filter(Boolean).join(' · '), age: s.status === 'running' ? 'Running' : `${STATUS_WORD[s.status][0]!.toUpperCase()}${STATUS_WORD[s.status].slice(1)} ${ago(s.startedAt, Date.now())}`, status: s.status, act: { do: 'item', item: sessionItem(s) } })
 /** The Computer group: screens, then sessions (running first, then newest), narrowed by the typed text. */
 export function computerRows(c: BoxComputer | undefined, q: string, cap: number): BoxRow[] {
@@ -190,7 +190,8 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
     const libRows = lib.slice(0, 8).map((f) => ({ ...fileRow(f), label: docName(f.item.title), age: f.updatedAt ? ago(f.updatedAt, now) : '' }))
-    const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...computerRows(src.computer, '', 6)]
+    // The Bot's computer sits right under New terminal, then its sessions (live or not).
+    const computer = [...(src.coding ? [codeRow()] : []), ...(src.terminal ? [termRow()] : []), ...(src.computer?.screens ?? []).map(screenRow), ...computerRows(src.computer && { ...src.computer, screens: [] }, '', 6)]
     const fav = starSplit(src.stars, now)
     sections = [
       { id: 'favorites', title: 'Favorites', layout: 'previews', rows: fav.docs },
