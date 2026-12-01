@@ -31,7 +31,7 @@ export type BoxAct =
 /** What a row is, for its leading icon (components/OpenBox.tsx). */
 export type BoxKind = 'page' | 'file' | 'doc' | 'preview' | 'code' | 'computer' | 'terminal' | 'bot' | 'setting' | 'command'
 export type SessionStatus = 'running' | 'done' | 'failed' | 'stopped'
-export interface BoxRow { id: string; group: 'Open' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
+export interface BoxRow { id: string; group: 'Open' | 'Shortcuts' | 'Commands' | 'Favorites' | 'Bookmarks' | 'Recent' | 'Pages open' | 'Computer' | 'History' | 'Files'; kind: BoxKind; /** The grey type word at the row's right edge. */ hint: string; label: string; sub?: string; /** The right-aligned word on the New tab: an age, or a state. */ age?: string; /** The New tab's leading icon when the kind's own is not enough: a Library file's type, a session's state ('spinner' is drawn by the page). */ ico?: 'file' | 'sheet' | 'code' | 'panel' | 'canvas' | 'check' | 'x' | 'spinner'; /** A green Live dot (a Bot's screen). */ live?: boolean; /** The slash aliases that reach this row ("/t /term"), shown on the New tab while typing `/`. */ alias?: string; url?: string; status?: SessionStatus; /** A Library file's item, for its preview tile on the New tab. */ file?: PanelItem; act: BoxAct }
 
 /** A browser page that is open on the Stage: the owner's browser (`web`) or a Bot's own browser (`browser`, the Bot drives it). */
 export interface OPage { tabId: string; kind: 'web' | 'browser'; ref: string; botId: string; title: string; host: string; url: string; driven: boolean }
@@ -174,11 +174,35 @@ export function ago(at: number, now: number): string {
   return m < 1 ? 'now' : m < 60 ? `${m} m` : m < 1440 ? `${Math.round(m / 60)} h` : `${Math.round(m / 1440)} d`
 }
 const SECTION_TITLE: Partial<Record<BoxRow['group'], [string, TabSection['layout']]>> = { Open: ['Go', 'list'], Files: ['Library', 'list'], 'Pages open': ['Open pages', 'list'], Computer: ['Computer', 'list'], History: ['History', 'list'] }
+/** The rows a `/x` shortcut reaches, only for destinations that exist now (no coding, terminal or screen: no row). Empty means "not a command": the caller searches as usual. */
+function slashShortcuts(q: string, src: BoxSource): BoxRow[] {
+  return (slashMatch(q) ?? []).flatMap((e) => {
+    const r = e.row === 'startcode' ? (src.coding ? codeRow() : undefined) : e.row === 'newterm' ? (src.terminal ? termRow() : undefined) : e.row === 'library' ? libRow() : src.computer?.screens[0] && screenRow(src.computer.screens[0])
+    return r ? [{ ...r, group: 'Shortcuts' as const, alias: e.aliases.map((a) => `/${a}`).join(' ') }] : []
+  })
+}
 /**
  * The New tab page (components/NewTabPage.tsx).
  * Empty: Favorites (what the owner starred: pinned Bots, canvases, sessions; left out when empty), Library (newest 8 as preview tiles; its heading opens the Library), Open pages, Computer (Start coding session, New terminal, screen, sessions), Recent. Groups with nothing in them are left out.
- * Typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
+ * Typed `/`: the matching slash shortcuts alone (SLASH), when one applies. Otherwise typed: Go first, then Library, Open pages, Computer, History (bookmarks match there; the same rows as the Open box).
  */
+/** New tab slash shortcuts: `/` + an alias (or the start of one) jumps to a row the page already offers. One table; row ids are the page's own. */
+export const SLASH: { row: 'startcode' | 'newterm' | 'library' | 'computer'; aliases: string[] }[] = [
+  { row: 'startcode', aliases: ['c', 'code', 'coding'] },
+  { row: 'newterm', aliases: ['t', 'term', 'terminal'] },
+  { row: 'library', aliases: ['l', 'lib', 'library'] },
+  { row: 'computer', aliases: ['comp', 'computer'] },
+]
+/** The shortcut entries a typed `/x` matches: an exact alias first, then alias prefixes in table order. Null when it is not a command (no leading `/`, a further `/` as in a path, or nothing starts with it). */
+export function slashMatch(q: string): typeof SLASH | null {
+  const t = q.trim().toLowerCase()
+  if (!t.startsWith('/') || t.indexOf('/', 1) > 0) return null
+  const w = t.slice(1)
+  const hit = SLASH.filter((e) => e.aliases.some((a) => a.startsWith(w)))
+  if (!hit.length) return null
+  return [...hit.filter((e) => e.aliases.includes(w)), ...hit.filter((e) => !e.aliases.includes(w))]
+}
+const libRow = (): BoxRow => ({ id: 'library', group: 'Shortcuts', kind: 'doc', hint: 'Library', label: 'Library', sub: 'Browse everything', act: { do: 'library' } })
 export function tabModel(query: string, input: BoxSource, now = Date.now()): TabModel {
   const q = query.trim()
   const bot = input.botId
@@ -199,6 +223,9 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
       { id: 'library', title: 'Library', layout: 'previews', rows: libRows, empty: 'No files yet', more: { label: 'Show library', act: { do: 'library' } } },
       { id: 'computer', title: 'Computer', layout: 'list', rows: computer },
     ]
+  } else if (slashShortcuts(q, src).length) {
+    const rows = slashShortcuts(q, src)
+    sections = [{ id: 'shortcuts', title: 'Shortcuts', layout: 'list', rows }]
   } else {
     const rows = boxModel(q, src).results
     if (src.terminal && ['terminal', 'shell', 'console', 'command line'].some((w) => w.startsWith(q.toLowerCase()) || q.toLowerCase().startsWith(w))) { const i = rows.findIndex((r) => r.group === 'Computer'); rows.splice(i < 0 ? rows.length : i, 0, termRow()) }
