@@ -821,8 +821,12 @@ final class AppState {
     }
     func crew(_ id: String) -> Crew? { crews.crews.first { $0.id == id } }
     func name(of id: String) -> String { agent(id)?.name ?? crew(id)?.name ?? "Bot" }
-    /// Shown entries only (simple mode).
-    func shown(_ id: String) -> [Entry] { Visibility.feed(entries[id] ?? []) }
+    /// Shown entries only (simple mode), from the newest Start fresh divider on unless the owner revealed the rest.
+    func shown(_ id: String) -> [Entry] { Visibility.feed(FreshCut.visible(entries[id] ?? [], revealed: revealedFresh[id] ?? 0).entries) }
+    /// Per chat: the fresh divider seq whose earlier messages the owner chose to show (session only, like desktop).
+    var revealedFresh: [String: Int] = [:]
+    func earlierHidden(_ id: String) -> Bool { FreshCut.visible(entries[id] ?? [], revealed: revealedFresh[id] ?? 0).hidden }
+    func revealEarlier(_ id: String) { revealedFresh[id] = FreshCut.dividerSeq(entries[id] ?? []) }
 
     /// A finished reply with no idle frame: ask the server, which is already idle.
     private func scheduleStatusRefresh() {
