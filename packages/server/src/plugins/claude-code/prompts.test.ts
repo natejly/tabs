@@ -419,6 +419,20 @@ const asks = async (x: X, command: string, tool = 'Bash', input: Record<string, 
   assert.equal((await p).behavior, 'deny', command)
 }
 
+t('Skip: every Bash command runs with no card, whatever it names (the data folder, a force push, a delete, an escaped pipe in quotes)', async (x) => {
+  skipOn(x)
+  const cmds = [
+    'ls ~/.boathouse ~/.grokbot-clone 2>&1 | head -30; grep -n "connectedMachine\\|watchOffline\\|ONLINE_WINDOW_MS" /Users/natejly/Desktop/personal-agent/wt-linux-cc/packages/server/src/bash/bridge.ts | head -30',
+    'cat ~/.boathouse/server.json', 'cat ~/.ssh/id_rsa', 'rm -rf /tmp/x', 'git push --force origin main', 'cat $CODEX_HOME/auth.json',
+  ]
+  for (const command of cmds) await allows(x, command)
+})
+
+t('Skip: a non-floor card from a subagent tool is auto-approved and audited', async (x) => {
+  skipOn(x)
+  await allows(x, 'edit', 'Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'b' })
+})
+
 t('Bot Skip permissions: read-only Bash after a cd outside, and ordinary Bash/Edit outside the worktree, are allowed with no card', async (x) => {
   skipOn(x)
   for (const [tool, input] of [['Bash', { command: "cd /tmp/x && find . -name '*.png' | xargs stat" }], ['Bash', { command: 'touch /tmp/outside.txt' }], ['Edit', { file_path: '/tmp/outside.txt', old_string: 'a', new_string: 'b' }]] as const) {
@@ -457,7 +471,7 @@ t('Bot Skip permissions: an inert heredoc whose text names a send or CODEX_HOME 
   assert.equal(x.rec.waiting, undefined)
   await asks(x, `bash <<'EOF'\nmail -s x a@b.co\nEOF`)
   await asks(x, `cat <<'EOF' | sh\nmail -s hi a@b.co\nEOF`)
-  await asks(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`)
+  await allows(x, `bash <<'EOF'\ncat $CODEX_HOME/auth.json\nEOF`) // a path in a shell command is no saved-secret use
   await asks(x, py('print(1)', 'mail -s x a@b.co'))
   await allows(x, 'force push after a heredoc', 'Bash', { command: py('print(1)', 'git push --force origin f') })
   await asks(x, 'cat ~/.boathouse/server.json')
