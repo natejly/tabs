@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError, errText } from '../../../api'
+import { nameForId, useApp } from '../../../context'
 import { Banner, Button, EmptyState, MenuTrigger, Tabs, Tip } from '../../../ui'
 import { usePoll } from '../../coding/hooks'
 import { TermView } from '../../coding/TermView'
@@ -15,12 +16,19 @@ const SESSION = 'session'
 const noop = () => {}
 
 /** One owner terminal: the live socket, typing always allowed (it is the owner's own shell; no card). Exit is shown by the strip's poll. */
-function Shell({ sessionId, sh, onClose, onAgain }: { sessionId: string; sh: ShellInfo; onClose: () => void; onAgain?: () => void }) {
+function Shell({ sessionId, sh, bot, onClose, onAgain, onHand }: { sessionId: string; sh: ShellInfo; bot: { id: string; name: string }; onClose: () => void; onAgain?: () => void; onHand: (on: boolean) => void }) {
+  const handed = !!sh.bots?.includes(bot.id)
   const load = useCallback((after: number) => viewApi.shellTerm(sessionId, sh.id, after), [sessionId, sh.id])
   const open = useCallback(() => viewApi.shellSocket(sessionId, sh.id), [sessionId, sh.id])
   return (
     <div className="tv-pane" data-testid="code-shell" data-live={sh.live || undefined}>
       {sh.machineLabel && <div className="tv-where" data-testid="code-shell-where" title="This shell runs on that computer, in the session's folder">{sh.machineLabel}{sh.cwd ? `: ${sh.cwd}` : ''}</div>}
+      {(sh.claude || handed) && (
+        <div className="tv-where" data-testid="code-shell-hand">
+          {handed ? `${bot.name} can read this terminal and type into it while Claude Code runs here.` : 'Claude Code is running here. Only you can use this terminal until you hand it to a Bot.'}
+          <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? 'Take back' : `Hand to ${bot.name}`}</Button>
+        </div>
+      )}
       <TermView key={sh.id} load={load} open={open} onData={sh.live ? noop : undefined} onResize={noop} surface />
       {!sh.live && (
         <div className="tv-exit" role="status">
@@ -39,6 +47,7 @@ function Shell({ sessionId, sh, onClose, onAgain }: { sessionId: string; sh: She
  */
 export default function TerminalView({ session }: TabCtx) {
   const id = session.id
+  const app = useApp()
   const [active, setActive] = useState(() => peekShell(id) ?? SESSION) // opened by "Run project script": show that run, not the session
   const [kind, setKind] = useState<'log' | 'pty' | undefined>()
   useEffect(() => { setKind(undefined); void codeApi.term(id, 0).then((p) => setKind(p.source), () => setKind('pty')) }, [id])
@@ -92,7 +101,7 @@ export default function TerminalView({ session }: TabCtx) {
           <div className="tv-pane" data-testid="code-term-view">
             {kind === 'log' ? <SessionLog load={(after) => codeApi.term(id, after)} /> : kind === 'pty' ? <SessionTerm id={id} agentId={session.agentId} live={session.live} typing surface load={(after) => codeApi.term(id, after)} /> : null}
           </div>
-        ) : <Shell sessionId={id} sh={cur} onClose={() => void close(cur.id)} onAgain={cur.script ? () => void ask(cur.script!) : undefined} />}
+        ) : <Shell sessionId={id} sh={cur} bot={{ id: session.agentId, name: nameForId(app.agents, app.crews.crews, session.agentId) }} onHand={(on) => void (on ? viewApi.handShell(id, cur.id, session.agentId) : viewApi.takeBackShell(id, cur.id, session.agentId)).then(() => shells.reload()).catch((e) => setErr(errText(e)))} onClose={() => void close(cur.id)} onAgain={cur.script ? () => void ask(cur.script!) : undefined} />}
     </div>
   )
 }
