@@ -17,7 +17,7 @@
 .composer-row.has-foot { flex-wrap: wrap; align-items: center; row-gap: 2px; }
 .composer.composer .composer-row.has-foot textarea, .composer.composer .composer-row.has-foot textarea:hover:not(:disabled) { order: -1; flex: 1 0 100%; }
 .composer-meta.composer-meta { flex: 1 1 0; min-width: 0; justify-content: flex-start; gap: 4px; padding-inline: 0; margin: 0; }
-.composer-meta .ctx { margin-left: auto; }
+.composer-meta.composer-meta .ctx { margin-left: auto; } /* the ring sits at the right end of the chip row (the doubled class beats styles.css's margin:0) */
 /* Chips (T3 composer controls): 28px, 13px/500 at ~80% of the text colour, muted icons, hover fill, 0.97 press. Set or not, every chip has the same strength; only the value tells. */
 .composer-meta.composer-meta .composer-chip { flex: none; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border-radius: 8px; font-size: var(--t-13); line-height: 20px; font-weight: 500; color: color-mix(in srgb, var(--text) 80%, var(--surface-2)); }
 .composer-meta.composer-meta .composer-chip svg { color: var(--text-3); }
@@ -29,6 +29,7 @@
 .composer-meta .mp-name { min-width: 0; }
 .composer-meta .mp-effort { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--text-3); }
 .composer-meta .mp-effort svg { color: inherit; }
+.composer-meta .mp-effort::before { content: ''; width: 1px; height: 14px; margin-right: 2px; background: var(--border-strong); } /* model | effort, as in the coding composer */
 .composer-meta.composer-meta .composer-chip.dead { color: var(--warn, var(--text-2)); }
 .composer-meta .mode-chip { gap: 6px; }
 .composer-meta .mode-chip.skip, .composer-meta .mode-chip.skip:hover, .composer-meta .mode-chip.skip svg { color: var(--bad); } /* the chip turns red at once when Skip is on */
