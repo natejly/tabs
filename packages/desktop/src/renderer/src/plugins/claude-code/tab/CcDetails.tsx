@@ -4,10 +4,11 @@ import { errText } from '../../../api'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { tabApi } from './api'
-import { ccModeLabel, ccModeOf, ccWords, useCaps } from './claude'
+import { ContextBreakdown } from '../../../components/ContextBar'
+import { usd } from '../text'
+import { ccModeLabel, ccModeOf, ccWords, ctxLine, rateChip, tokensLine, useCaps } from './claude'
 import { visible } from './clean'
 
-const n = (x: number): string => x.toLocaleString('en-US')
 const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
 
 /** A row that opens a plain list under it (tools, commands, agents...). Nothing when the list is empty. */
@@ -23,10 +24,9 @@ function Expand({ icon, label, items, testid }: { icon: IconName; label: string;
 }
 const Fact = ({ icon, label, value, testid }: { icon: IconName; label: string; value: ReactNode; testid?: string }) => <div className="dp-row static" data-testid={testid}><Icon name={icon} /><span className="dp-label truncate">{label}</span><span className="dp-count truncate">{value}</span></div>
 
-/** What the session runs with and what Claude Code reports: mode, options, version, style, tools, MCP servers, commands, agents, skills, plugins, tokens and context. */
-export function CcFacts({ s, caps }: { s: Pick<CodeSession, 'ccMode' | 'cc' | 'tokens' | 'context'>; caps: CodeCaps | null | undefined }) {
+/** What the session runs with and what Claude Code reports: mode, options, version, style, tools, MCP servers, commands, agents, skills, plugins. */
+export function CcFacts({ s, caps }: { s: Pick<CodeSession, 'ccMode' | 'cc'>; caps: CodeCaps | null | undefined }) {
   const words = ccWords(s.cc)
-  const t = s.tokens
   return (
     <div className="dp-cc" data-testid="dp-cc-facts">
       <Fact icon="asterisk" label="Mode" value={ccModeLabel(ccModeOf(s))} testid="dp-cc-mode" />
@@ -40,8 +40,6 @@ export function CcFacts({ s, caps }: { s: Pick<CodeSession, 'ccMode' | 'cc' | 't
       <Expand icon="bot" label="Agents" items={(caps?.agents ?? []).map((a) => <><span>{a.name}</span>{a.description && <span className="dp-cc-desc"> {visible(a.description)}</span>}</>)} />
       <Expand icon="sparkle" label="Skills" items={(caps?.skills ?? []).map((x) => <span>{x}</span>)} />
       <Expand icon="cube" label="Plugins" items={(caps?.plugins ?? []).map((p) => <><span>{p.name}</span>{p.version && <span className="dp-cc-desc"> {p.version}</span>}</>)} />
-      {t && <p className="dp-note tnum" data-testid="dp-cc-tokens">Tokens: {n(t.input)} input, {n(t.output)} output, {n(t.cacheRead)} cache read, {n(t.cacheWrite)} cache write</p>}
-      {s.context && <p className="dp-note tnum" data-testid="dp-cc-context">Context: {Math.round(s.context.pct)}% ({n(s.context.tokens)} of {n(s.context.max)} tokens)</p>}
     </div>
   )
 }
@@ -96,17 +94,55 @@ function DebugLog({ id }: { id: string }) {
   )
 }
 
-/** The Details panel's Claude Code section: read when the panel opens. */
+/** Context window, session cost, tokens and plan limit. The breakdown is Claude Code's own `/context` count; without it only the total shows. */
+export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'context' | 'rateLimit'> }) {
+  const c = s.context, t = s.tokens, rate = rateChip(s.rateLimit)
+  const hasTokens = !!t && !!(t.input || t.output || t.cacheRead || t.cacheWrite)
+  if (!c && !rate && !hasTokens && !(s.costUsd > 0)) return null
+  const pct = c ? Math.min(100, Math.round(c.pct)) : 0
+  return (
+    <section className="dp-sec" aria-labelledby="dp-h-usage" data-testid="dp-usage">
+      <div className="dp-head"><h3 id="dp-h-usage">Usage</h3></div>
+      <div className="dp-usage">
+        {c && (
+          <div data-testid="dp-usage-context">
+            <div className="dp-usage-line"><span>Context</span><span className="tnum">{ctxLine(c)}</span></div>
+            <div className={`ctx-track dp-usage-bar${pct >= 80 ? ' warn' : ''}`} role="progressbar" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct}><span style={{ width: `${pct}%` }} /></div>
+            {c.breakdown?.length ? <ContextBreakdown breakdown={c.breakdown} total={Math.max(c.tokens, c.breakdown.reduce((a, b) => a + b.tokens, 0), 1)} /> : null}
+          </div>
+        )}
+        {s.costUsd > 0 && <div className="dp-usage-line" data-testid="dp-usage-cost"><span>Cost</span><span className="tnum">{usd(s.costUsd)}</span></div>}
+        {hasTokens && <p className="dp-note tnum" data-testid="dp-usage-tokens">{tokensLine(t!)}</p>}
+        {rate && <p className="dp-note warn" role="status" data-testid="dp-usage-limit"><Icon name="warn" size={12} /> Plan usage: {rate.text}. {rate.tip}</p>}
+      </div>
+    </section>
+  )
+}
+
+const MORE_KEY = 'boathouse.ccDetailsMore'
+const readMore = (): boolean => { try { return localStorage.getItem(MORE_KEY) === '1' } catch { return false } }
+
+/** The Details panel's collapsed "More": what Claude Code reports (mode, tools, commands...), setup and hooks. Read once opened. */
 export function CcDetails({ s }: { s: CodeSession }) {
+  const [open, setOpen] = useState(readMore)
+  const toggle = () => { const v = !open; setOpen(v); try { localStorage.setItem(MORE_KEY, v ? '1' : '0') } catch { /* private mode */ } }
+  return (
+    <section className="dp-sec" aria-label="More" data-testid="dp-cc">
+      <Button variant="ghost" className="dp-row" aria-expanded={open} aria-controls="dp-more-body" data-testid="dp-more" onClick={toggle}><Icon name="settings" /><span className="dp-label">More</span><span className="dp-trail"><Icon name={open ? 'chevronUp' : 'chevronDown'} /></span></Button>
+      {open && <div id="dp-more-body"><CcMore s={s} /></div>}
+    </section>
+  )
+}
+
+function CcMore({ s }: { s: CodeSession }) {
   const caps = useCaps(s, true)
   const [setup, setSetup] = useState<CodeSetup | null>(null)
   useEffect(() => { let dead = false; void tabApi.setup(s.id).then((r) => { if (!dead) setSetup(r) }, () => { if (!dead) setSetup(null) }); return () => { dead = true } }, [s.id])
   return (
-    <section className="dp-sec" aria-labelledby="dp-h-claude" data-testid="dp-cc">
-      <div className="dp-head"><h3 id="dp-h-claude">Claude Code</h3></div>
+    <>
       <CcFacts s={s} caps={caps} />
       {setup && <SetupView id={s.id} setup={setup} />}
       {s.cc?.debug && <DebugLog id={s.id} />}
-    </section>
+    </>
   )
 }

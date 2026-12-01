@@ -48,7 +48,7 @@ export class FakeQuery {
     return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close(),
       setPermissionMode: c('setPermissionMode'), setMaxThinkingTokens: c('setMaxThinkingTokens'), backgroundTasks: c('backgroundTasks', true), stopTask: c('stopTask'), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), reloadPlugins: c('reloadPlugins', {}),
       supportedModels: c('supportedModels', CAPS.models), supportedCommands: c('supportedCommands', CAPS.commands), supportedAgents: c('supportedAgents', CAPS.agents), mcpServerStatus: c('mcpServerStatus', CAPS.mcp),
-      getContextUsage: c('getContextUsage', { percentage: 42, totalTokens: 84_000, maxTokens: 200_000 }), initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default', available_output_styles: ['default', 'Explanatory'], claude_code_version: '2.1.307' }) })
+      getContextUsage: c('getContextUsage', { percentage: 42, totalTokens: 84_000, maxTokens: 200_000, categories: [{ name: 'System prompt', tokens: 4_000, color: 'x', kind: 'used' }, { name: 'Messages', tokens: 80_000, color: 'x', kind: 'used' }, { name: 'Free space', tokens: 116_000, color: 'x', kind: 'free' }] }), initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default', available_output_styles: ['default', 'Explanatory'], claude_code_version: '2.1.307' }) })
   }
 }
 
