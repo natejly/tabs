@@ -6,11 +6,12 @@ import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
-import { RowSession, ToolThumbs } from './ToolThumbs'
+import { RowSession, ToolThumb, ToolThumbs } from './ToolThumbs'
 import { buildGroups, duration, toolTitle, type Approval, type Item, type Tone, type Work } from './timeline'
 import './timeline.css'
 
 const ICON: Record<Tone, IconName> = { command: 'terminal', edit: 'edit', read: 'file', search: 'search', web: 'globe', tool: 'tool', agent: 'asterisk', thought: 'brain' }
+const MAX_STRIP = 6
 const time = (at: number): string => (at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) : '')
 
 /** The shared line: 20px icon cell, one truncated label, trailing slot. A failure tints the icon and adds a small x. */
@@ -114,7 +115,16 @@ export function GroupRow({ label, works, failed, tone }: { label: string; works:
 /** Pictures from the group's calls stay in view while it is folded. */
 function GroupThumbs({ works }: { works: Work[] }) {
   const sid = useContext(RowSession)
-  return <>{works.filter((w) => w.images?.length).map((w) => <ToolThumbs key={w.seq} sessionId={sid} images={w.images} path={w.paths?.[0]} />)}</>
+  const [all, setAll] = useState(false)
+  const pics = works.flatMap((w) => (w.images ?? []).map((a) => ({ a, path: w.paths?.[0] })))
+  if (!sid || !pics.length) return null
+  const shown = all ? pics : pics.slice(0, MAX_STRIP)
+  return (
+    <div className="tl-imgs compact" role="group" aria-label="Pictures the tools returned">
+      {shown.map(({ a, path }) => <ToolThumb key={a.id} sessionId={sid} a={a} path={path} />)}
+      {pics.length > shown.length && <Button variant="ghost" size="sm" className="tl-more" onClick={() => setAll(true)}>+{pics.length - shown.length}</Button>}
+    </div>
+  )
 }
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
