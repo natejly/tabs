@@ -14,7 +14,7 @@ export interface HeaderPlan {
   pager: boolean
 }
 
-const GLYPH: Record<ViewerKind, IconName> = { md: 'file', doc: 'file', docx: 'file', pdf: 'file', file: 'file', code: 'code', html: 'globe', canvas: 'panel', ui: 'panel', image: 'image', sheet: 'sheet', slides: 'slides' }
+const GLYPH: Record<ViewerKind, IconName> = { md: 'file', doc: 'file', docx: 'file', pdf: 'file', file: 'file', code: 'code', html: 'globe', canvas: 'canvas', ui: 'panel', image: 'image', sheet: 'sheet', slides: 'slides' }
 // A canvas is always editable through its own surface (no toggle); html files toggle between the page and its source.
 const TOGGLE: ReadonlySet<ViewerKind> = new Set(['md', 'code', 'html'])
 
