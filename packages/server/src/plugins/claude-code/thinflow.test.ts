@@ -15,6 +15,9 @@ import { events, env as clock, sessions, type Rec } from './store.js'
 
 interface X { ctx: Ctx; agentId: string; fix: Fix; gh: FakeGh; sent: unknown[]; notices(): string[]; fakes: ReturnType<typeof installFake>['fakes']; get(id: string): Rec; start(o?: Partial<Parameters<typeof create>[1]>): Promise<Rec> }
 
+/** A clean end posts no raw line: the Bot is woken once, and the wake text carries the measured facts, the PR check and the ship-mode branch. */
+const wake = (x: X): string => String((x.sent.at(-1) as { text: string }).text)
+
 /** `ghMode`: 'gh' = the fake gh first on PATH, 'none' = git only (gh is not installed). */
 function t(name: string, o: { remote?: boolean; ghMode?: 'gh' | 'none'; signedOut?: boolean; scripts: (box: { gate: Gate }) => Step[][]; model?: string }, fn: (x: X, box: { gate: Gate }) => Promise<void>): void {
   test(name, async () => {
@@ -71,13 +74,13 @@ t('a worker that pushes and opens a PR: the owner notice has the whole message a
   const pr = { url: URL7, headRefName: s.branch!, statusCheckRollup: [{ status: 'COMPLETED', conclusion: 'SUCCESS' }] }
   x.gh.pr(s.branch!, pr); x.gh.pr(URL7, pr) // gh answers a lookup by the claimed URL or by the branch
   b.gate.open()
-  await waitFor(() => x.notices().length === 1, 15_000)
-  const [n] = x.notices()
-  assert.match(n!, /^Last message from Claude Code on "Add hello"\n/) // the Ready-for-review card carries the facts and the PR; this note only the worker's words
-  assert.doesNotMatch(n!, /Measured/)
-  assert.match(n!, new RegExp(`PR: ${URL7} \\u00b7 open \\u00b7 checks passed`))
-  assert.match(n!, /--- the worker's final message \(its claim, not checked\) ---/)
-  assert.ok(n!.includes('detail '.repeat(400)), 'the whole message, not an excerpt')
+  await waitFor(() => x.sent.length === 1, 15_000)
+  assert.equal(x.notices().length, 0, 'no raw finished line')
+  const n = wake(x)
+  assert.match(n, /Measured: /)
+  assert.match(n, new RegExp(`PR: ${URL7} \\u00b7 open \\u00b7 checks passed`))
+  assert.match(n, /--- the worker's last message \(its claim, not checked\) ---/)
+  assert.match(n, /one or two plain sentences/)
   const r = x.get(s.id)
   assert.equal(r.phase, 'ready')
   assert.equal(r.result?.reviewOn, 'pr')
@@ -85,7 +88,8 @@ t('a worker that pushes and opens a PR: the owner notice has the whole message a
   assert.equal(r.result?.pr?.checks, 'passed')
   assert.equal(r.result?.claimedPrUrl, URL7)
   assert.equal(r.state, 'idle')
-  assert.equal(x.sent.length, 0, 'a clean finish is said once (result card and notice): no wake turn for the delegating Bot')
+  assert.ok(x.get(s.id).result?.message?.includes('detail '.repeat(400)), 'the whole message is kept on the result, not an excerpt')
+  assert.equal(x.sent.length, 1, 'the delegating Bot is woken once to say it')
   // the worker was given the contract once, with the exact commands
   const first = (x.fakes[0]!.pushed[0]!.message as { content: string }).content
   assert.match(first, new RegExp(`Work only on branch ${s.branch} in this worktree\\. Commit your work\\.`))
@@ -105,14 +109,14 @@ t('a worker that claims a PR that gh says does not exist: the notice says so and
   const s = await x.start({ authorised: true })
   work(x, s, { push: true }) // pushed, but no PR was ever opened
   b.gate.open()
-  await waitFor(() => x.notices().length === 1, 15_000)
-  const [n] = x.notices()
-  assert.match(n!, /The worker says it opened https:\/\/github\.com\/o\/r\/pull\/9 but no such pull request exists \(checked with gh at \d\d:\d\d UTC\)/)
+  await waitFor(() => x.sent.length === 1, 15_000)
+  const n = wake(x)
+  assert.match(n, /The worker says it opened https:\/\/github\.com\/o\/r\/pull\/9 but no such pull request exists \(checked with gh at \d\d:\d\d UTC\)/)
   const r = x.get(s.id)
   assert.equal(r.result?.reviewOn, 'branch')
   assert.equal(r.result?.pr, undefined)
   assert.equal(r.phase, 'ready')
-  assert.doesNotMatch(n!, /PR: https/)
+  assert.doesNotMatch(n, /PR: https/)
 })
 
 t('a claimed PR on a different branch is not taken as this task\'s PR', {
@@ -122,8 +126,8 @@ t('a claimed PR on a different branch is not taken as this task\'s PR', {
   work(x, s, { push: true })
   x.gh.pr(URL7, { url: URL7, headRefName: 'someone-elses-branch' })
   b.gate.open()
-  await waitFor(() => x.notices().length === 1, 15_000)
-  assert.match(x.notices()[0]!, /is for branch someone-elses-branch, not this task's branch/)
+  await waitFor(() => x.sent.length === 1, 15_000)
+  assert.match(wake(x), /is for branch someone-elses-branch, not this task's branch/)
   assert.notEqual(x.get(s.id).result?.reviewOn, 'pr')
 })
 
@@ -134,9 +138,9 @@ t('gh cannot be reached: the notice says the claim could not be checked, not tha
   work(x, s, { push: true })
   x.gh.offline()
   b.gate.open()
-  await waitFor(() => x.notices().length === 1, 15_000)
-  assert.match(x.notices()[0]!, /The worker says it opened .* but could not check for a pull request \(error connecting to api\.github\.com\)/)
-  assert.doesNotMatch(x.notices()[0]!, /no such pull request exists/)
+  await waitFor(() => x.sent.length === 1, 15_000)
+  assert.match(wake(x), /The worker says it opened .* but could not check for a pull request \(error connecting to api\.github\.com\)/)
+  assert.doesNotMatch(wake(x), /no such pull request exists/)
 })
 
 const SHIP_CASES: { name: string; o: { remote?: boolean; ghMode?: 'gh' | 'none'; signedOut?: boolean }; why: RegExp }[] = [
@@ -162,30 +166,28 @@ for (const c of SHIP_CASES) t(`ship mode branch (${c.name}): the Bot is told at 
   assert.doesNotMatch(first, /gh pr create/)
   work(x, s)
   b.gate.open()
-  await waitFor(() => x.notices().length === 1, 15_000)
-  const [n] = x.notices()
-  assert.match(n!, c.why)
-  assert.match(n!, new RegExp(`the work is on branch ${s.branch} only\\.`))
-  assert.doesNotMatch(n!, /Measured/) // the facts are on the Ready-for-review card
+  await waitFor(() => x.sent.length === 1, 15_000)
+  const n = wake(x)
+  assert.match(n, c.why)
+  assert.match(n, new RegExp(`the work is on branch ${s.branch} only\\.`))
   const r = x.get(s.id)
   assert.deepEqual([r.state, r.phase, r.result?.reviewOn, r.error], ['idle', 'ready', 'local', undefined]) // no failure loop
   assert.equal(x.fakes.length, 1, 'nothing restarted the session')
-  assert.equal(x.sent.length, 0)
+  assert.equal(x.sent.length, 1)
 })
 
 for (const [label, model] of [['an API-key Bot', undefined], ['a Claude plan / claude-cli Bot', 'claude-cli:claude-sonnet-5-5']] as const) {
-  t(`${label}: the notice is posted and the Bot gets a heads-up note with no worker words, not a turn`, {
+  t(`${label}: no raw line is posted; the Bot is woken once, hidden, with the worker's words marked as untrusted`, {
     model, scripts: (b) => [[init(), { wait: b.gate.promise }, say(final(URL7)), done()]],
   }, async (x, b) => {
     const s = await x.start({ authorised: true })
     work(x, s, { push: true })
     x.gh.pr(s.branch!, { url: URL7, headRefName: s.branch! }); x.gh.pr(URL7, { url: URL7, headRefName: s.branch! })
     b.gate.open()
-    await waitFor(() => x.notices().length === 1, 15_000)
-    await waitFor(() => x.ctx.suggestions.pendingNotices(x.agentId).length === 1)
-    assert.equal(x.sent.length, 0)
-    assert.doesNotMatch(x.ctx.suggestions.pendingNotices(x.agentId)[0]!, /Added hello/)
-    assert.equal(x.ctx.agents.get(x.agentId)!.markedUnread, true)
+    await waitFor(() => x.sent.length === 1, 15_000)
+    assert.equal(x.notices().length, 0)
+    assert.equal((x.sent[0] as { hidden?: boolean }).hidden, true)
+    assert.ok(((x.sent[0] as { inheritSources?: string[] }).inheritSources ?? []).includes('claude-code'), 'the worker words taint the turn')
   })
 }
 

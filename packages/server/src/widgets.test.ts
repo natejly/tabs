@@ -188,7 +188,7 @@ test('ask_owner posts a choice; answering marks it done and sends one prompt; a 
   assert.equal((await s.post(w.entryId, 'answer', { option: 'b' })).status, 200)
   assert.deepEqual(sent, ['[Answered "Pick"] Beta'])
   const after = s.ctx.tx.get(w.entryId)!.body
-  assert.ok(after.kind === 'widget' && after.state === 'done' && after.note === 'Beta')
+  assert.ok(after.kind === 'widget' && after.state === 'done' && after.note === 'Answered')
   assert.equal((await s.post(w.entryId, 'answer', { option: 'a' })).status, 409)
   assert.equal(sent.length, 1)
   s.cleanup()
