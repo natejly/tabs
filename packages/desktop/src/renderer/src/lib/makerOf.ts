@@ -1,8 +1,8 @@
-export type Maker = 'anthropic' | 'openai' | 'google' | 'xai' | 'meta' | 'mistral' | 'deepseek' | 'alibaba' | 'moonshot' | 'zhipu' | 'minimax' | 'nvidia' | 'microsoft' | 'cohere'
+export type Maker = 'claude' | 'openai' | 'google' | 'xai' | 'meta' | 'mistral' | 'deepseek' | 'alibaba' | 'moonshot' | 'zhipu' | 'minimax' | 'nvidia' | 'microsoft' | 'cohere'
 
 // First match wins. Matches the model's maker, never the route that serves it.
 const RULES: [RegExp, Maker][] = [
-  [/claude|anthropic/, 'anthropic'],
+  [/claude|anthropic/, 'claude'],
   [/(^|[^a-z0-9])(gpt|chatgpt|codex|o[134])(?![a-z])|openai/, 'openai'],
   [/gemini|gemma/, 'google'],
   [/grok/, 'xai'],
