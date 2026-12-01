@@ -531,7 +531,7 @@ struct BotRow: View {
         ChatRow(dest: .chat(agent.id), name: agent.name, time: agent.lastActiveAt, subtitle: subtitle,
                 waitingText: waiting, badge: agent.isMain == true || state.crews.layout.pins.contains(agent.id) ? "star.fill" : nil,
                 unread: state.unreadAgents.contains(agent.id) || agent.markedUnread == true,
-                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60, filled: true) }
+                open: { state.openFromHome(agentId: agent.id) }) { BotCrewmate(agent: agent, size: 60) }
             .opacity(agent.hidden == true || agent.archived == true ? 0.6 : 1)
             .botActions(agent)
     }
