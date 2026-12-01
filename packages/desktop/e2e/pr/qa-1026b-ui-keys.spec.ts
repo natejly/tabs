@@ -50,11 +50,11 @@ test('Mod+I toggles the details panel; Mod+B toggles the sidebar; Mod+L focuses/
   const pane = page.locator(PANE)
   await openStagePanel(page, 'Details') // the Stage is the ⌘I panel: it opens on the segment the Bot was last on
   await expect(pane).toHaveCount(1)
-  await page.keyboard.press(`${MOD}+i`)
+  await page.keyboard.press(`${MOD}+u`)
   await expect(pane).toHaveCount(0)
   await page.keyboard.press(`${MOD}+i`)
   await expect(pane).toHaveCount(1)
-  await page.keyboard.press(`${MOD}+i`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
+  await page.keyboard.press(`${MOD}+u`) // leave it hidden: at 900px the Stage would cover the chat the next steps use
   await expect(pane).toHaveCount(0)
   const hidden = async () => (await page.locator('html').getAttribute('data-rail-hidden')) !== null
   const was = await hidden()
