@@ -37,9 +37,10 @@ test.afterAll(() => { srv.close() })
     await expect(page.locator('.bs-ft[data-ft="png"]')).toBeVisible()
     for (let i = 0; i < n; i++) expect((await chips.nth(i).boundingBox())!.width).toBeGreaterThanOrEqual(128)
     expect(await chips.first().evaluate((el) => getComputedStyle(el).maxWidth)).toBe('200px') // was 160: chips shrink toward 128 as tabs are added, never past it
-    const fade = await page.locator('.top-rail .bs-title, .top-rail .bs-site').evaluateAll((els) => els.map((e) => { const c = getComputedStyle(e); return { oe: c.textOverflow, m: c.maskImage || c.webkitMaskImage } }))
-    expect(fade.length).toBeGreaterThan(0)
-    for (const f of fade) { expect(f.oe).not.toBe('ellipsis'); expect(f.m).toContain('linear-gradient') }
+    const fade = await page.locator('.top-rail .bs-tab').evaluateAll((els) => els.map((el) => { const t = el.querySelector('.bs-title')!, c = getComputedStyle(t); return { name: t.textContent ?? '', oe: c.textOverflow, m: c.maskImage || c.webkitMaskImage || 'none' } }))
+    for (const f of fade) expect(f.oe).not.toBe('ellipsis')
+    expect(fade.find((f) => f.name.startsWith('AI_'))!.m).toContain('linear-gradient') // cut: fades
+    expect(fade.find((f) => f.name === 'photo.png')!.m).toBe('none') // fits: crisp
     // dividers: visible after an idle chip, hidden next to the active one and on the last
     const after = (i: number) => chips.nth(i).evaluate((el) => { const s = getComputedStyle(el, '::after'); return { op: +s.opacity, w: s.width, h: parseFloat(s.height) / el.getBoundingClientRect().height } })
     const active = await chips.evaluateAll((els) => els.findIndex((e) => e.classList.contains('on')))
