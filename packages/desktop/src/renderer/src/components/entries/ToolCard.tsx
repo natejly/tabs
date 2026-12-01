@@ -82,12 +82,12 @@ const STATUS_LABEL: Record<Tool['status'], string> = {
   cancelled: 'Stopped',
 }
 
-export function StatusGlyph({ status }: { status: Tool['status'] }) {
+export function StatusGlyph({ status, retried }: { status: Tool['status']; retried?: boolean }) {
   const label = STATUS_LABEL[status]
   if (status === 'running') return <span className="spinner sm" role="img" aria-label={label} />
   if (status === 'pending_approval') return <span className="dot waiting" role="img" aria-label={label} />
   const [cls, icon]: [string, IconName] =
-    status === 'done' ? ['ok', 'check'] : status === 'error' ? ['bad', 'x'] : ['muted', 'ban']
+    status === 'done' ? ['ok', 'check'] : status === 'error' ? [retried ? 'muted' : 'bad', 'x'] : ['muted', 'ban']
   return <span className={`glyph ${cls}`} role="img" aria-label={label}><Icon name={icon} size={13} /></span>
 }
 
@@ -106,7 +106,7 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
 }
 
 /** Compact, expandable one-line tool row. */
-export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: string; agentId?: string }) {
+export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entryId?: string; agentId?: string; retried?: boolean }) {
   const [open, setOpen] = useState(false)
   const bodyId = useId()
   const { label, preview, mono } = describeTool(tool)
@@ -125,7 +125,8 @@ export function ToolCard({ tool, entryId, agentId }: { tool: Tool; entryId?: str
         {device && <span className="badge" title="Ran on">on {device}</span>}
         <span className="spacer" />
         {tool.endedAt != null && <span className="hint tnum">{formatMs(tool.endedAt - tool.startedAt)}</span>}
-        <StatusGlyph status={tool.status} />
+        {retried && <span className="hint">retried</span>}
+        <StatusGlyph status={tool.status} retried={retried} />
       </button>
       {entryId && <div className="tool-undo"><UndoButton tool={tool} entryId={entryId} /></div>}
       {running && out && !open && <pre className="tool-tail" aria-label="Live output">{out.split('\n').slice(-4).join('\n')}</pre>}
