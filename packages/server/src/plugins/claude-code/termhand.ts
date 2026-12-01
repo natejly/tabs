@@ -1,6 +1,6 @@
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
-import { claudeUnder } from './procs.js'
+import { claudeForeground, claudeUnder } from './procs.js'
 import { shellLive, type OwnerShell } from './shell.js'
 
 // Owner terminals with `claude` running in them, as a Bot sees them. Every shell is owner-only until the owner hands it over (viewroutes.ts); then the Bot reads
@@ -27,13 +27,13 @@ export function terminalLines(_ctx: Ctx, botId: string, shells: OwnerShell[]): s
   return out
 }
 
-/** Types a line (and Enter) into a handed terminal while claude runs in it. Never into a bare login shell: if claude exited, the keys would be commands. */
+/** Types a line (and Enter) into a handed terminal only while claude is its foreground process. Never into a bare login shell: if claude exited or was backgrounded, the keys would be commands. */
 export function typeInto(ctx: Ctx, botId: string, shells: OwnerShell[], id: string, text: string): string {
   const sh = shells.find((s) => s.id === id)
   if (!sh || !shellLive(sh)) throw new Error('No such running terminal')
   if (!sh.bots?.includes(botId)) throw new Error('The owner has not handed that terminal to you')
   if (ctx.settings.get().halted) throw new Error('Tabs is stopped. Resume in Settings.')
-  if (!hasClaude(sh)) throw new Error(`"${sh.title}" is not running Claude Code any more, so nothing was typed (it would reach the owner's shell)`)
+  if (!claudeForeground(sh.pty?.pid)) throw new Error(`Claude Code is not in front in "${sh.title}" (not running, or in the background), so nothing was typed: it would reach the owner's shell`)
   const line = text.replace(/[\r\n]+/g, ' ').slice(0, 4000)
   if (!line.trim()) throw new Error('Nothing to type')
   sh.pty!.write(`${line}\r`)
