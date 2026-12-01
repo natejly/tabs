@@ -435,3 +435,23 @@ public enum SettingChoices {
         Array(Set(known + ["UTC", local])).sorted()
     }
 }
+
+// MARK: - Bot details
+
+/// The Bot pill sheet's numbers.
+public enum ContextUsage {
+    /// Whole percent of the window used, 0...100; 0 when the window is unknown.
+    public static func percent(used: Int, window: Int) -> Int { window > 0 ? min(100, max(0, Int((Double(used) / Double(window) * 100).rounded()))) : 0 }
+    /// "37% of context".
+    public static func line(used: Int, window: Int) -> String { "\(percent(used: used, window: window))% of context" }
+}
+
+/// The subtitle rows shown in the ⋯ menu, the Bot pill sheet and the home grid.
+public enum BotLines {
+    /// "Opus 5.5 · Medium": the model's short name and the effort.
+    public static func model(name: String, effort: String?) -> String {
+        name.replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression) + " · " + EffortLevel.label(effort)
+    }
+    /// "Act on its own", plus " · Plan" while Plan first is on.
+    public static func permissions(mode: String, plan: Bool) -> String { PermissionSteps.label(mode) + (plan ? " · Plan" : "") }
+}

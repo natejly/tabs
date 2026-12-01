@@ -7,19 +7,39 @@ extension AppState {
     }
 }
 
-/// The desktop's Bot Details, on the phone: context window, standing approvals, Start fresh, Bot settings and Past threads.
+/// Tap the Bot pill: avatar, status, context usage, and quick rows for model, permissions and Bot settings (plus standing approvals).
 struct BotDetailsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     let agentId: String
+    let controls: BotControls
     @State private var rules: [ChatRule] = []
-    @State private var confirmFresh = false
+    @State private var ctx: ContextResponse?
+    @State private var showModel = false
+    @State private var showPerms = false
+
+    private var agent: Agent? { state.agent(agentId) }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    NavigationLink { ContextView(agentId: agentId) } label: { Label("Context window", systemImage: "square.stack.3d.up") }
+                    HStack(spacing: 12) {
+                        BotCrewmate(agent: agent, size: 44)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(state.name(of: agentId)).font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.text)
+                            Text((agent?.status ?? .idle).call).font(.subheadline).foregroundStyle(Theme.text3)
+                        }
+                        Spacer(minLength: 0)
+                    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                }
+                Section {
+                    NavigationLink { ContextView(agentId: agentId) } label: { contextRow }
+                }
+                Section {
+                    Button { showModel = true } label: { SubtitleRow(title: "Model", icon: "cpu", subtitle: controls.modelLine(agent)) }
+                    Button { showPerms = true } label: { SubtitleRow(title: "Permissions", icon: "lock.shield", subtitle: controls.permissionsLine(agent, global: state.autonomy)) }
+                    Button { dismiss(); state.open(.botEditor(agentId)) } label: { SubtitleRow(title: "Bot settings", icon: "gearshape") }
                 }
                 if !rules.isEmpty {
                     Section {
@@ -32,22 +52,37 @@ struct BotDetailsView: View {
                         }
                     } header: { Text("Auto-approving") } footer: { Text("Standing approvals for this chat.") }
                 }
-                Section {
-                    Button { confirmFresh = true } label: { Label("Start fresh", systemImage: "square.and.pencil") }.disabled(!state.canWrite)
-                    Button { dismiss(); state.open(.botEditor(agentId)) } label: { Label("Bot settings", systemImage: "gearshape") }
-                    NavigationLink { PastThreadsList(agentId: agentId) } label: { Label("Past threads", systemImage: "clock.arrow.circlepath") }
-                }
             }
-            .scrollContentBackground(.hidden).background(Theme.bg)
-            .navigationTitle(state.name(of: agentId)).navigationBarTitleDisplayMode(.inline)
+            .glassSheet()
+            .navigationBarTitleDisplayMode(.inline)
+            .environment(\.defaultMinListRowHeight, 44)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .confirmationDialog("Start fresh?", isPresented: $confirmFresh, titleVisibility: .visible) {
-                Button("Start fresh") { Task { await state.startFresh(agentId); dismiss() } }
-                Button("Cancel", role: .cancel) {}
-            } message: { Text("The Bot starts a new conversation. The old one stays under Past threads.") }
-            .task { await refetch() }
+            .sheet(isPresented: $showModel, onDismiss: { Task { await controls.load(state, agentId: agentId) } }) { ModelPickerSheet(agentId: agentId, controls: controls) }
+            .sheet(isPresented: $showPerms) { PermissionsSheet(agentId: agentId) }
+            .task { await refetch(); await loadContext() }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private var contextRow: some View {
+        let pct = ctx.map { ContextUsage.percent(used: $0.used, window: $0.window) } ?? 0
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().stroke(Theme.border, lineWidth: 5)
+                Circle().trim(from: 0, to: CGFloat(pct) / 100).stroke(pct > 85 ? Theme.warn : Theme.accent, style: StrokeStyle(lineWidth: 5, lineCap: .round)).rotationEffect(.degrees(-90))
+            }.frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(ctx.map { ContextUsage.line(used: $0.used, window: $0.window) } ?? "Context").foregroundStyle(Theme.text)
+                if let c = ctx { Text("\(c.used.formatted()) of \(c.window.formatted()) tokens").font(.caption).foregroundStyle(Theme.text3) }
+            }
+        }
+    }
+
+    private func loadContext() async {
+        #if DEBUG
+        if state.api == nil, ProcessInfo.processInfo.arguments.contains("-uiPreviewFixtures") { ctx = try? JSONDecoder().decode(ContextResponse.self, from: Data(#"{"model":"claude-opus-5-5","window":200000,"used":74000}"#.utf8)); return }
+        #endif
+        ctx = try? await state.api?.contextWindow(agentId: agentId)
     }
 
     private func refetch() async { rules = (try? await state.api?.chatRules(agentId: agentId)) ?? [] }
@@ -89,7 +124,7 @@ struct PastThreadsList: View {
                 }
             }
         }
-        .scrollContentBackground(.hidden).background(Theme.bg)
+        .glassSheet()
         .navigationTitle("Past threads").navigationBarTitleDisplayMode(.inline)
         .task { await load() }
     }
