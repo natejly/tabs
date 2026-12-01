@@ -1,12 +1,13 @@
 import { expect, test } from '../fixtures'
 import { gotoUrl } from '../stage'
+import { shotsDir } from '../shots'
 import { createServer, type Server } from 'node:http'
 import { mkdirSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 
 // The tab strip: chips never move when another is clicked (any number of tabs, hover, a favicon that is still loading, a tab with no Back/Forward), Chrome-style chips.
 // 127.0.0.1 fixture pages and a Library markdown file only.
-const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/tabstrip-chrome'
+const SHOTS = shotsDir('tabstrip-chrome')
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 let srv: Server, port = 0
