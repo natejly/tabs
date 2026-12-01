@@ -5,6 +5,7 @@ import SwiftUI
 struct PlanCardView: View {
     let todos: [PlanItem]
     @State private var showDone = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let (open, done) = PlanOrder.order(todos)
@@ -13,10 +14,14 @@ struct PlanCardView: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(open, id: \.id) { row($0, names, cancelled) }
             if !done.isEmpty {
-                Button { showDone.toggle() } label: {
+                // Desktop .plan-card > .collapse: height and opacity over --dur-snap on --ease-out.
+                Button { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { showDone.toggle() } } label: {
                     Text("\(done.count) done").font(.caption).foregroundStyle(Theme.text3)
                 }.buttonStyle(.plain)
-                if showDone { ForEach(done, id: \.id) { row($0, names, cancelled) } }
+                if showDone {
+                    VStack(alignment: .leading, spacing: 8) { ForEach(done, id: \.id) { row($0, names, cancelled) } }
+                        .transition(.opacity)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
