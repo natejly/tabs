@@ -8,12 +8,11 @@ import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
-import { Icon } from '../../../components/icons'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip } from '../../../ui'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
-import { showSuggestion, UsageChip, SuggestionChip } from './CcParts'
+import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
 import { codeApi } from '../api'
 import { composerActions } from './index'
@@ -169,7 +168,6 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
     if (await onSend(t, steer, { ...(att.ids.length ? { attachments: att.ids } : {}), ...(mentioned.length ? { files: mentioned } : {}), ...(others.length ? { sessions: others } : {}) })) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
-  const base = (s.result?.base ?? s.ship?.base)?.replace(/^origin\//, '')
   const ctx = { session: s }
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
@@ -203,8 +201,6 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
         <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
         {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
-        {s.branch && <span className="ct-chip ct-branch" data-testid="ct-branch" title={base ? `${s.branch} ← ${base}` : s.branch}><Icon name="branch" size={12} /><span className="truncate">{s.branch}{base ? ` ← ${base}` : ''}</span></span>}
-        <UsageChip s={s} />
         <span className="grow" />
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         <ModelChip s={s} />
