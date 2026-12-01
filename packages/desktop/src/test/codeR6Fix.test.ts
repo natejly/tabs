@@ -105,17 +105,36 @@ test('gap 5 switching Bots and back puts the session tab you had in front back, 
   assert.equal(pickActive(items, new Set(['a']), null, 'a'), 'code:s1')
 })
 
-test('task notes: a running task is one short line, replaced by one Finished line with the detail behind it', () => {
+test('task notes: one live line that updates in place; a finished task leaves no row; a failure keeps one line', () => {
   const long = 'cd packages/server && sed -i s/a/b/ ' + 'x'.repeat(300)
   const started = [ev({ kind: 'status', state: 'running' }), ev({ kind: 'note', text: `Task started: ${long}` })]
   const run = buildRows(started, { engine: 'claude-code' }).filter((r) => r.kind === 'task')
   assert.equal(run.length, 1)
   assert.ok(run[0]!.text.startsWith('Running: ') && run[0]!.text.length < 100)
-  const rows = buildRows([...started, ev({ kind: 'note', text: `Task completed: ${long} (The server now reads PATH)` })], { engine: 'claude-code' })
-  const tasks = rows.filter((r) => r.kind === 'task')
-  assert.equal(tasks.length, 1, 'the running line is gone')
-  assert.ok(tasks[0]!.text.startsWith('Finished: ') && tasks[0]!.text.length < 100)
-  assert.equal((tasks[0] as { detail?: string }).detail, 'The server now reads PATH')
-  assert.equal(rows.some((r) => r.kind === 'note'), false)
+  const done = buildRows([...started, ev({ kind: 'note', text: `Task completed: ${long} (The server now reads PATH)` })], { engine: 'claude-code' })
+  assert.equal(done.some((r) => r.kind === 'task' || r.kind === 'note'), false, 'finished: no separate row')
+  const two = buildRows([...started, ev({ kind: 'note', text: 'Task started: second' })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
+  assert.equal(two.length, 1, 'several running tasks share one line')
+  assert.match(two[0]!.text, /Running: second \(\+1 more running\)/)
+  const failed = buildRows([...started, ev({ kind: 'note', text: `Task failed: ${long} (exit 1)` })], { engine: 'claude-code' }).filter((r) => r.kind === 'task')
+  assert.equal(failed.length, 1)
+  assert.ok(failed[0]!.text.startsWith('Failed: '))
   assert.equal(buildRows([...started, ev({ kind: 'status', state: 'idle' })], { engine: 'claude-code' }).some((r) => r.kind === 'task'), false, 'a stopped session has no running task')
+})
+
+test('steers: one bubble per message; "interrupted" only when the step really ended in an abort', () => {
+  const base = [ev({ kind: 'status', state: 'running' }), ev({ kind: 'note', text: 'Owner: go', from: 'owner', first: true }), ev({ kind: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'cd /x && sleep 5' } })]
+  const queued = ev({ kind: 'note', text: 'Owner (queued): fix all unresolved', from: 'owner' })
+  const again = ev({ kind: 'note', text: 'Owner: fix all unresolved', from: 'owner' })
+  const rows = buildRows([...base, queued, again], { engine: 'claude-code' }).filter((r) => r.kind === 'owner' && r.text === 'fix all unresolved')
+  assert.equal(rows.length, 1, 'the delivered copy updates the queued bubble')
+  assert.equal((rows[0] as { queued: boolean }).queued, false)
+  const waiting = buildRows([...base, ev({ kind: 'note', text: 'Owner: whats going on?', from: 'owner' })], { engine: 'claude-code' }).find((r) => r.kind === 'owner' && r.text === 'whats going on?') as { cut?: string; waiting?: true }
+  assert.equal(waiting.cut, undefined)
+  assert.equal(waiting.waiting, true)
+  const ranOn = buildRows([...base, ev({ kind: 'note', text: 'Owner: whats going on?', from: 'owner' }), ev({ kind: 'tool_result', toolUseId: 'b1', tail: 'done', isError: false })], { engine: 'claude-code' }).find((r) => r.kind === 'owner' && r.text === 'whats going on?') as { cut?: string; after?: string }
+  assert.equal(ranOn.cut, undefined)
+  assert.match(ranOn.after ?? '', /sleep 5/)
+  const aborted = buildRows([...base, ev({ kind: 'note', text: 'Owner: stop it', from: 'owner' }), ev({ kind: 'tool_result', toolUseId: 'b1', tail: 'Command was aborted before completion', isError: true })], { engine: 'claude-code' }).find((r) => r.kind === 'owner' && r.text === 'stop it') as { cut?: string }
+  assert.match(aborted.cut ?? '', /sleep 5/)
 })

@@ -66,11 +66,9 @@ test.beforeEach(async ({ page, env }) => {
 test('task notes are one short line each, the detail is folded; the steer bubble is whole and has no "Cut short"', async ({ page, env }) => {
   test.setTimeout(90_000)
   const tab = await openSession(page, env, 's1')
-  await expect(tab.locator('.ct-line.task')).toHaveCount(2) // one Finished line, one Running line (the session is still busy)
+  await expect(tab.locator('.ct-line.task')).toHaveCount(1) // the finished task left no row; the running one is the single live line
   await expect(tab.getByText(/^Running: /)).toBeVisible()
-  const line = tab.locator('.ct-line.task summary')
-  await expect(line).toContainText('Finished:')
-  expect((await line.innerText()).length).toBeLessThan(100)
+  expect((await tab.locator('.ct-line.task').innerText()).length).toBeLessThan(100)
   await expect(tab.getByText('Task started')).toHaveCount(0)
   await expect(tab.getByText('Task completed')).toHaveCount(0)
   await expect(tab.locator('.ct-bubble').last()).toContainText('END-OF-MESSAGE')
