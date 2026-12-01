@@ -90,6 +90,16 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
   const list = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const titleKey = tabs.map((t) => t.id + t.title).join('\n')
+  useEffect(() => { // the fade-out mask only goes on a title that is actually cut (.over); short titles stay crisp
+    const el = root.current
+    if (!el) return
+    const mark = () => el.querySelectorAll<HTMLElement>('.bs-title, .bs-site').forEach((t) => t.classList.toggle('over', t.scrollWidth > t.clientWidth + 1))
+    mark()
+    const ro = new ResizeObserver(mark); ro.observe(el)
+    return () => ro.disconnect()
+  }, [titleKey])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
@@ -125,7 +135,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       : chip(t)}</Fragment>
   })
   return (
-    <div className="bs" data-testid="browser-strip" data-tight={tight || undefined}>
+    <div className="bs" ref={root} data-testid="browser-strip" data-tight={tight || undefined}>
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>
