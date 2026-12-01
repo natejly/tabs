@@ -85,3 +85,12 @@
 .dp-mem-actions { display: flex; gap: var(--s-2); }
 .dp-log { margin: 0 var(--s-2) var(--s-2); padding: var(--s-2); max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); font: var(--t-11)/var(--lh-0) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .dp-log:focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
+
+/* Usage block (CcUsage) */
+.dp-usage { display: flex; flex-direction: column; gap: var(--s-2); padding: 0 var(--s-3); font-size: var(--t-12); color: var(--text-2); }
+.dp-usage-line { display: flex; justify-content: space-between; gap: var(--s-2); }
+.dp-usage-line .tnum { color: var(--text); }
+.dp-usage-bar { display: block; width: 100%; height: 6px; margin: var(--s-1) 0 var(--s-2); }
+.dp-usage-bar.warn > span { background: var(--warn, var(--bad)); }
+.dp-usage .dp-note { margin: 0; padding: 0; }
+.dp-usage .dp-note.warn { color: var(--warn, var(--bad)); display: flex; gap: var(--s-1); align-items: flex-start; }

@@ -73,6 +73,18 @@ export function contextChip(c: CodeSession['context']): { text: string; tip: str
   const pct = Math.round(c.pct)
   return { text: `${pct}% context`, tip: `${n(c.tokens)} of ${n(c.max)} tokens in the context window`, warn: pct >= 80 }
 }
+/** 2.5k, 323k, 1M, 70.9M: tokens in few characters. */
+export function compact(x: number): string {
+  if (x < 1000) return String(x)
+  if (x < 10_000) return `${(x / 1000).toFixed(1).replace(/\.0$/, '')}k`
+  if (Math.round(x / 1000) < 1000) return `${Math.round(x / 1000)}k`
+  return `${(x / 1e6).toFixed(1).replace(/\.0$/, '')}M`
+}
+/** "19% \u00b7 191k / 1M" */
+export const ctxLine = (c: NonNullable<CodeSession['context']>): string => `${Math.round(c.pct)}% \u00b7 ${compact(c.tokens)} / ${compact(c.max)}`
+/** "2.5k in \u00b7 323k out \u00b7 70.9M cache read \u00b7 2.4M cache write" */
+export const tokensLine = (t: NonNullable<CodeSession['tokens']>): string => `${compact(t.input)} in \u00b7 ${compact(t.output)} out \u00b7 ${compact(t.cacheRead)} cache read \u00b7 ${compact(t.cacheWrite)} cache write`
+
 export const costTip = (t: CodeSession['tokens'] | undefined): string => (t ? `Cost so far. Tokens: ${n(t.input)} input, ${n(t.output)} output, ${n(t.cacheRead)} cache read, ${n(t.cacheWrite)} cache write` : 'Cost so far')
 
 const LIMIT_KIND: Record<string, string> = { five_hour: '5-hour limit', seven_day: 'Weekly limit', seven_day_opus: 'Weekly Opus limit', seven_day_sonnet: 'Weekly Sonnet limit', overage: 'Extra usage limit' }
