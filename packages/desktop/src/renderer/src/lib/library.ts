@@ -1,5 +1,7 @@
 import type { BotFile, Canvas, LibraryDocument, LibraryItem } from '@boathouse/protocol'
 import type { PanelItem } from './panel'
+import type { IconName } from '../components/icons'
+import { fileIconOf } from './downloads'
 
 export type LibraryRow = PanelItem & { updatedAt: number; agentId?: string; pinned?: boolean }
 export interface LibraryFilter { kind: 'all' | 'canvas' | 'doc' | 'file'; agentId?: string; q?: string }
@@ -26,7 +28,7 @@ export const deletable = (i: LibraryItem): boolean => !!i.open
 
 const extOf = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''
 export type Tint = 'blue' | 'orange' | 'amber' | 'green' | 'purple' | 'red' | 'gray'
-const TINT: Record<string, Tint> = { md: 'blue', txt: 'blue', docx: 'blue', doc: 'blue', html: 'orange', htm: 'orange', css: 'orange', zip: 'amber', json: 'amber', yaml: 'amber', yml: 'amber', xlsx: 'green', xls: 'green', csv: 'green', tsv: 'green', m4a: 'purple', mp3: 'purple', wav: 'purple', mp4: 'purple', mov: 'purple', pdf: 'red', pptx: 'red' }
+const TINT: Record<string, Tint> = { md: 'blue', txt: 'blue', docx: 'blue', doc: 'blue', html: 'orange', htm: 'orange', css: 'orange', zip: 'amber', json: 'amber', yaml: 'amber', yml: 'amber', xlsx: 'green', xls: 'green', csv: 'green', tsv: 'green', m4a: 'purple', mp3: 'purple', wav: 'purple', mp4: 'purple', mov: 'purple', pdf: 'red', pptx: 'orange', ppt: 'orange', key: 'orange', png: 'purple', jpg: 'purple', jpeg: 'purple', gif: 'purple', webp: 'purple', svg: 'purple', heic: 'purple', avif: 'purple' }
 
 /** The card's corner badge: the file extension (4 letters at most), or the kind for items with no extension. */
 export function badgeOf(i: Pick<LibraryItem, 'kind' | 'title' | 'mime'>): { label: string; tint: Tint } {
@@ -36,6 +38,8 @@ export function badgeOf(i: Pick<LibraryItem, 'kind' | 'title' | 'mime'>): { labe
   if (i.kind === 'google') return { label: /spreadsheet/.test(i.mime ?? '') ? 'SHEET' : /presentation/.test(i.mime ?? '') ? 'SLIDES' : 'GDOC', tint: /spreadsheet/.test(i.mime ?? '') ? 'green' : 'blue' }
   return { label: i.kind === 'doc' ? 'DOC' : 'FILE', tint: i.kind === 'doc' ? 'blue' : 'gray' }
 }
+/** A file tab's icon slot: the badge colour (the Library's tint, so both agree) and its glyph (PDF has none: it spells itself). */
+export const tabBadge = (name: string): { tint: Tint; glyph: IconName | null; ext: string } => { const ext = extOf(name); return { tint: TINT[ext] ?? 'gray', glyph: ext === 'pdf' ? null : fileIconOf(name), ext } }
 /** The file name without its folder: `notes/plan.md` is `plan.md`. */
 export const baseName = (title: string): string => title.split('/').pop() || title
 

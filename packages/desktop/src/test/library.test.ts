@@ -90,3 +90,14 @@ test('folder names: a/b nests, each part checked; no empty, dot, leading slash o
   assert.equal(folderNameError(`${'x'.repeat(FOLDER_NAME_MAX)}/${'y'.repeat(FOLDER_NAME_MAX)}`), null)
   assert.match(folderNameError(`a/${'x'.repeat(FOLDER_NAME_MAX + 1)}`)!, /100 characters/)
 })
+
+test('tabBadge: file tab icon follows the Library tint; pdf has no glyph', async () => {
+  const { tabBadge } = await import('../renderer/src/lib/library')
+  assert.deepEqual(tabBadge('a/report.PDF'), { tint: 'red', glyph: null, ext: 'pdf' })
+  assert.deepEqual(tabBadge('b.xlsx'), { tint: 'green', glyph: 'sheet', ext: 'xlsx' })
+  assert.deepEqual(tabBadge('d.docx'), { tint: 'blue', glyph: 'file', ext: 'docx' })
+  assert.deepEqual(tabBadge('s.pptx'), { tint: 'orange', glyph: 'slides', ext: 'pptx' })
+  assert.deepEqual(tabBadge('p.png'), { tint: 'purple', glyph: 'image', ext: 'png' })
+  assert.deepEqual(tabBadge('x.ts'), { tint: 'gray', glyph: 'code', ext: 'ts' })
+  assert.deepEqual(tabBadge('README'), { tint: 'gray', glyph: 'file', ext: '' })
+})
