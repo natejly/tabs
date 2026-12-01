@@ -9,7 +9,8 @@ import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
 import { primeStartBox } from '../../../components/NewTabCoding'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
-import { Button, Menu, Tip } from '../../../ui'
+import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
+import { ComposerShell } from '../../../components/ComposerShell'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
 import { showSuggestion, SuggestionChip } from './CcParts'
@@ -33,7 +34,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const btn = useRef<HTMLButtonElement>(null)
   const [picked, setPicked] = useState<CodeMode | undefined>() // the answer to our own change, until the session read catches up
   useEffect(() => setPicked(undefined), [s.startMode])
-  if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
+  if (!enforcesAsk(s)) return <Tip label="This agent decides what to ask. Tabs cannot make it ask first."><Button variant="ghost" size="sm" className="ct-perm cshell-txt cshell-perm" aria-label="Agent decides what to ask">Agent decides</Button></Tip>
   const me = agents.find((a) => a.id === s.agentId)
   const own = picked ?? s.startMode // an owner-started session carries the mode picked on the New tab: the chip is about this session, not the home Bot
   const mode: ComposerMode = own ?? modeOf(me, settings.autonomy)
@@ -50,7 +51,7 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   const items = codeModeEntries(mode, (m) => void pick(m), !!own) // a session that follows its Bot has no Skip of its own: that switch is the Bot's
   return (
     <>
-      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">Skip</span>}</Button>
+      <Button ref={btn} variant="ghost" size="sm" className={`ct-perm cshell-txt cshell-perm${mode === 'skip' ? ' skip' : ''}`} aria-label={`Permission: ${label}`} aria-haspopup="menu" aria-expanded={open} title={label} onClick={() => setOpen(!open)}><span className="ct-perm-full">{label}</span>{mode === 'skip' && <span className="ct-perm-short">Skip</span>}</Button>
       {err && <span className="error-text ct-err truncate">{err}</span>}
       {open && <Menu anchor={btn} side="top" align="start" label="Permission" items={items} onClose={() => setOpen(false)} />}
     </>
@@ -78,6 +79,8 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
   const [pick, setPick] = useState(0)
   const [hush, setHush] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
+  const [plusOpen, setPlusOpen] = useState(false)
+  const plusBtn = useRef<HTMLButtonElement>(null)
   const [continueOpen, setContinueOpen] = useState(false)
   const [git, setGit] = useState<{ text: string; error?: boolean } | null>(null)
   const [gitBusy, setGitBusy] = useState(false)
@@ -175,17 +178,33 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
+  const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
-    <div className={`ct-composer${dragging ? ' dragging' : ''}`} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
+    <ComposerShell
+      className="ct-composer" barClass="ct-bar" dragging={dragging} data-testid="ct-composer" data-toast-clear onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDragging(true) } }} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false) }} onDrop={(e) => { setDragging(false); if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}
+      top={<>
       {open && <Picker rows={rows} active={pick} onPick={choose} label={at ? 'Files and sessions' : 'Commands'} testid={at ? 'ct-files' : 'ct-slash'} />}
       {git && <p className={`ct-att-notice${git.error ? ' error-text' : ''}`} role={git.error ? 'alert' : 'status'} data-testid="ct-git-line">{git.text}</p>}
       {s.suggestion && showSuggestion(s, text, running) && <SuggestionChip text={s.suggestion} onPick={(t) => { setText(t); requestAnimationFrame(() => { area.current?.focus(); area.current?.setSelectionRange(t.length, t.length); setCaret(t.length) }) }} />}
       {queued > 0 && <span className="ct-queue" data-testid="ct-queue"><span className="truncate">{queued} queued · {queueWhen(s, limit)}</span>{running && !limit && onSendNow && <Button size="sm" variant="ghost" className="ct-queue-now" data-testid="ct-send-now" title="Send it now: it interrupts the step that is running" disabled={busy} onClick={() => void onSendNow()}>Send now</Button>}</span>}
       <AttachStrip items={att.items} onRemove={att.remove} />
       {att.notice && <p className="error-text ct-att-notice" role="alert" data-testid="ct-attach-notice">{att.notice}</p>}
+      </>}
+      left={<>
+        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button ref={plusBtn} size="sm" variant="ghost" icon="plus" className="cshell-icon" aria-label="Attach files" aria-haspopup={extra.length ? 'menu' : undefined} aria-expanded={extra.length ? plusOpen : undefined} disabled={!s.live} onClick={() => (extra.length ? setPlusOpen((o) => !o) : pickFile.current?.click())} /></Tip>
+        {plusOpen && <Menu anchor={plusBtn} side="top" align="start" label="Add" items={[{ label: 'Attach files…', icon: 'attach', onSelect: () => pickFile.current?.click() }, ...extra.map((a): MenuEntry => ({ label: a.label, onSelect: () => void a.run(ctx) }))]} onClose={() => setPlusOpen(false)} />}
+        <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
+        {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
+        {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
+      </>}
+      right={<ModelChip s={s} />}
+      send={<>
+        {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
+      </>}
+    >
       <textarea
-        ref={area} aria-label="Message to the session" rows={2} value={text} maxLength={50_000}
+        ref={area} aria-label="Message to the session" rows={1} value={text} maxLength={50_000}
         placeholder={limit ? 'Queue a message; it goes out when the limit lifts' : 'Message the session'}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
@@ -202,17 +221,6 @@ export function CodeComposer({ s, queued, onSendNow, onSend, onGoal, onStop, onE
       {scratchDlg?.kind === 'discard' && <DeleteScratchDialog s={s} onClose={() => setScratchDlg(null)} onDone={() => emit('code:update', { sessionId: s.id })} />}
       {continueOpen && <ContinueDialog s={s} onClose={() => setContinueOpen(false)} onDone={(_e, id) => { setContinueOpen(false); if (id) openSession(id, s.agentId, s.title) }} />}
       <input ref={pickFile} type="file" multiple hidden data-testid="ct-file-input" onChange={(e) => { take(e.target.files); e.target.value = '' }} />
-      <div className="ct-bar">
-        <Tip label={s.live ? 'Attach a picture, PDF or text file' : 'This session has closed. Send a message to wake it, then attach.'}><Button size="sm" variant="ghost" icon="attach" aria-label="Attach files" disabled={!s.live} onClick={() => pickFile.current?.click()} /></Tip>
-        <PermissionChip s={s} open={modeOpen} setOpen={setModeOpen} />
-        {extra.map((a) => <Button key={a.id} size="sm" variant="ghost" onClick={() => void a.run(ctx)}>{a.label}</Button>)}
-        {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
-        <span className="grow" />
-        {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
-        <ModelChip s={s} />
-        {running && <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} />}
-        <Button size="sm" variant="primary" icon="send" className="ct-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue: goes out when the limit lifts' : 'Goes in after the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />
-      </div>
-    </div>
+    </ComposerShell>
   )
 }

@@ -110,7 +110,7 @@ test('model and effort picks reach the request, persist across reload, reset to 
   } finally { await clear() }
 })
 
-test('narrow composer: chip words fold into icons, then the mode chip folds into a "…" menu', async ({ page, env }, testInfo) => {
+test('narrow composer: the effort word hides, the permissions text stays and opens its menu', async ({ page, env }, testInfo) => {
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 01')
   await page.keyboard.press('Enter')
@@ -119,16 +119,12 @@ test('narrow composer: chip words fold into icons, then the mode chip folds into
   const wide = await meta.getByRole('button', { name: /^Mode:/ }).locator('.mode-text').isVisible()
   expect(wide).toBe(true)
   const size = async (w: number) => { await env.app.evaluate(({ BrowserWindow }, [cw]) => { const win = BrowserWindow.getAllWindows().find((x) => !x.webContents.getURL().includes('#/quick'))!; win.setMinimumSize(300, 300); win.setContentSize(cw!, 700) }, [w]); await expect.poll(() => page.evaluate(() => innerWidth)).toBe(w) }
-  await size(700)
-  await expect(meta.getByRole('button', { name: /^Mode:/ }).locator('.mode-text')).toBeHidden() // words fold first
-  await expect(meta.getByRole('button', { name: /^Mode:/ })).toBeVisible()
-  await size(420)
-  await expect(meta.getByRole('button', { name: /^Mode:/ })).toBeHidden() // then the mode chip folds into "…"
-  const more = meta.getByRole('button', { name: /^More:/ })
-  await expect(more).toBeVisible()
+  await size(380)
+  await expect(meta.locator('.mp-effort')).toBeHidden() // the effort word gives way first
+  await expect(meta.getByRole('button', { name: /^Mode:/ })).toBeVisible() // the permissions text stays (it truncates, it does not fold)
   mkdirSync(SHOTS, { recursive: true })
   await page.locator('.composer').screenshot({ path: join(SHOTS, `${testInfo.project.name}-narrow.png`) })
-  await more.click()
+  await meta.getByRole('button', { name: /^Mode:/ }).click()
   await expect(page.getByRole('menu', { name: 'Permission mode' })).toBeVisible()
   await page.keyboard.press('Escape')
 })

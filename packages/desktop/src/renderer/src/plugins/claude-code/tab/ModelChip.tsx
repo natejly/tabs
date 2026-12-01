@@ -44,9 +44,9 @@ export function ModelChip({ s }: { s: CodeSession }) {
   ]
   return (
     <span className="ct-modelbox">
-      <Button ref={btn} variant="ghost" size="sm" className="ct-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
+      <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
         <span className={`ct-model-ico ${eng}`}><Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} /></span>
-        {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{`\u00b7 ${effortText}`}</span>}</>}
+        {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{effortText}</span>}</>}
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}
       <span className="sr-only" role="status">{note}</span>

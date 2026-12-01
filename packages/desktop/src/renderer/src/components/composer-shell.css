@@ -1,0 +1,28 @@
+/* The shared composer box (ComposerShell): filled surface, no border until a file is dragged over it. Doubled selectors beat the older .composer / .ct-composer rules in any import order. */
+.cshell.cshell { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; padding: 10px 10px 8px; border: 1px solid transparent; border-radius: 16px; background: var(--surface-2); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color .12s, border-color .12s; }
+.cshell.cshell:focus-within { background: color-mix(in srgb, var(--surface-2) 93%, var(--text)); } /* focus is a faint fill, never a border; inner controls keep :focus-visible */
+.cshell.cshell.dragging { border-color: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* a file is over the box: the ring is the drop cue */
+.cshell.cshell textarea, .cshell.cshell textarea:hover:not(:disabled) { display: block; width: 100%; flex: none; box-sizing: border-box; min-height: 36px; max-height: 180px; field-sizing: content; resize: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; padding: 4px 6px; font: inherit; font-size: 15px; line-height: 24px; color: var(--text); }
+.cshell.cshell textarea:disabled { color: var(--text-3); }
+.cshell.cshell textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cshell-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cshell-left { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; }
+.cshell-right { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; margin-left: auto; }
+.cshell.cshell .cshell-icon { flex: none; font-size: 13px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--text-3); }
+.cshell.cshell .cshell-txt { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 8px; gap: 6px; border: 0; border-radius: 8px; background: none; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-3); white-space: nowrap; }
+.cshell.cshell .cshell-txt .truncate, .cshell.cshell .cshell-txt .ui-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cshell.cshell .cshell-icon:hover:not(:disabled), .cshell.cshell .cshell-txt:hover:not(:disabled), .cshell.cshell .cshell-txt[aria-expanded='true'] { background: var(--surface-hover); color: var(--text); }
+.cshell.cshell .cshell-icon:focus-visible, .cshell.cshell .cshell-txt:focus-visible { outline: none; box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--ui-focus, var(--info)) 45%, transparent); }
+.cshell.cshell .cshell-perm.skip, .cshell.cshell .cshell-perm.skip:hover { color: var(--warn); }
+.cshell.cshell .cshell-perm.plan, .cshell.cshell .cshell-perm.plan:hover { color: var(--info); }
+/* Model reads as plain text: the name in the normal colour, the effort muted after it. No logo, bars or divider. */
+.cshell.cshell .cshell-model { color: var(--text); }
+.cshell.cshell .cshell-model svg, .cshell.cshell .cshell-model img, .cshell.cshell .cshell-model .ct-model-ico, .cshell.cshell .cshell-model .provider-logo { display: none; }
+.cshell .mp-effort { gap: 0; color: var(--text-3); }
+.cshell .mp-effort::before { display: none; }
+.cshell .mp-effort-word, .cshell .ct-model-eff { margin-left: 6px; color: var(--text-3); font-weight: 400; }
+.cshell .mp, .cshell .ct-modelbox { flex: 0 1 auto; min-width: 0; }
+.cshell.cshell .cshell-send:not(#x) { flex: none; font-size: 13px; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: var(--bot); color: var(--bot-contrast); }
+.cshell.cshell .cshell-send:hover:not(:disabled) { background: var(--bot); filter: brightness(1.08); }
+.cshell.cshell .cshell-send:disabled { opacity: .4; }
+@container (max-width: 420px) { .cshell .mp-effort, .cshell .ct-model-eff { display: none; } .cshell .ctx { display: none; } }

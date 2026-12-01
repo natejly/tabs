@@ -35,13 +35,13 @@ test('no chat menu; Details has Start fresh, Bot settings and Past threads; comp
   await expect(page.getByTestId('chat-menu')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Chat menu' })).toHaveCount(0)
 
-  // composer footer: + , model, permissions, context ring (left to right), then send
-  const row = chat.locator('.composer-row')
+  // composer footer: + , permissions on the left; context ring, model on the right; then send
+  const row = chat.locator('.composer-meta')
   const xs = await Promise.all([
     row.getByRole('button', { name: /^Attach/ }),
-    row.getByRole('button', { name: /^Model:/ }),
     row.getByRole('button', { name: /^Mode:/ }),
     row.getByRole('button', { name: /^Context \d+% full/ }),
+    row.getByRole('button', { name: /^Model:/ }),
     row.getByRole('button', { name: /^Send/ }),
   ].map(async (l) => { await expect(l).toBeVisible(); return (await l.boundingBox())!.x }))
   expect(xs, 'footer order').toEqual([...xs].sort((a, b) => a - b))
