@@ -1,7 +1,6 @@
 /* The Stage: the chat with one thing (or two) beside it (Stage.tsx). Item colours come from .bot-scope on each item. */
 .chat-stage { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .chat-stage[data-side='left'] .cs-body { flex-direction: row-reverse; } /* Panel side: left: Bot rail, Stage, chat */
-.chat-stage[data-side='left'] .stage { border-left: 0; border-right: 1px solid var(--border); }
 .chat-stage[data-side='left'] .stage.off { right: auto; left: 0; }
 .cs-body { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
 .cs-chat { flex: 1; min-width: 0; min-height: 0; display: flex; position: relative; }
@@ -13,10 +12,10 @@
 .stage-divider:hover::after, .stage-divider:focus-visible::after { opacity: .6; }
 .stage-divider:focus-visible { outline: none; }
 .stage-divider:focus-visible::after { opacity: 1; background: var(--info); } /* the only cue a keyboard user gets that the divider has focus */
-.stage { container: stage / inline-size; flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--stage-bg, var(--bg)); border-left: 1px solid var(--border); }
+.stage { container: stage / inline-size; flex: none; min-width: 0; min-height: 0; display: flex; flex-direction: column; position: relative; background: var(--stage-bg, var(--bg)); } /* no line between chat and Stage: the backgrounds already part them, and the divider shows on hover */
 /* Dark: the Stage is one step lighter than the chat panel, so its active tab reads against the rail; cards inside keep their step above it. */
 :root:not([data-theme='light']) .stage { --bg: var(--stage-bg); --surface: var(--stage-surface, #282828); --surface-2: var(--stage-surface-2, #2e2e2e); --surface-hover: var(--stage-surface-hover, #323232); }
-.chat-stage[data-narrow] .stage { flex: 1; border-left: 0; }
+.chat-stage[data-narrow] .stage { flex: 1; }
 /* Hidden Stage: still full size and in the layout box of its slot, only invisible, so a kept page keeps painting (display:none would stop it). */
 .stage.off { position: absolute; top: 0; right: 0; bottom: 0; visibility: hidden; pointer-events: none; }
 .stage-body { flex: 1; min-height: 0; position: relative; }
@@ -167,7 +166,7 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .fp-pin { position: absolute; z-index: 7; top: var(--s-2); right: var(--s-2); width: 28px; height: 28px; transform: none; }
 .cr-h { position: absolute; z-index: 8; touch-action: none; }
 .cr-l { left: 0; top: 12px; bottom: 12px; width: 6px; cursor: ew-resize; }
-.chat-stage[data-full] .stage { flex: 1; border-left: 0; }
+.chat-stage[data-full] .stage { flex: 1; }
 /* Expanded: the chat is a full-height sidebar docked on the Stage's right (the Stage shrinks), not a window; width set inline, resized from its left edge. */
 .cs-chat.strip.expanded { flex: none; width: auto; order: 1; position: relative; border-left: 1px solid var(--border); }
 .chat-stage[data-side='left'] .cs-chat.strip.expanded { order: -1; border-left: 0; border-right: 1px solid var(--border); }
