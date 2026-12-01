@@ -151,7 +151,7 @@ struct PastThreadView: View {
             LazyVStack(spacing: 12) {
                 if entries.isEmpty { LoadNote(error: error, empty: loaded ? "Nothing in this thread" : nil, retry: { Task { await load() } }) }
                 ForEach(entries.filter { !Typing.hidden($0) }) { e in
-                    EntryRow(entry: e, agentId: agentId, mate: true, reply: $reply, viewing: $viewing)
+                    EntryRow(entry: e, agentId: agentId, reply: $reply, viewing: $viewing)
                 }
             }.padding(.horizontal, 16).padding(.vertical, 8)
         }
