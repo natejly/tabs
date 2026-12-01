@@ -210,8 +210,10 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   /** Notifications held for a thread that just got linked to its spawn call. */
   function replay(linked: { notes: Notification[] }[]): void { for (const l of linked) for (const n of l.notes) onNote(n) }
   /** Cumulative totals -> this thread's delta, added to the session's tokens. The turn's sum goes to the usage ledger when it ends. */
-  function tokens(thread: string, total: Record<string, number> | undefined): void {
+  function tokens(thread: string, total: Record<string, number> | undefined, usage?: { last?: Record<string, number>; modelContextWindow?: number }): void {
     if (!total) return
+    const used = usage?.last?.totalTokens, max = usage?.modelContextWindow // the main thread's last call is what the next one carries: the context dial
+    if (thread === tid && used && max && max > 0) rec.context = { pct: Math.min(100, Math.round((used / max) * 100)), tokens: used, max }
     const dt = meter.add(thread, total)
     const t = rec.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
     rec.tokens = { input: t.input + dt.input, output: t.output + dt.output, cacheRead: t.cacheRead + dt.cacheRead, cacheWrite: t.cacheWrite + dt.cacheWrite }
@@ -249,7 +251,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
     }
     if (method === 'thread/started') return void replay(subs.started(d.thread))
     if (method === 'account/rateLimits/updated') return noteLimits(rec.id, d.rateLimits)
-    if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total) // any thread: a sub-agent's tokens are spend too
+    if (method === 'thread/tokenUsage/updated') return tokens(typeof d.threadId === 'string' ? d.threadId : tid, d.tokenUsage?.total, d.tokenUsage) // any thread: a sub-agent's tokens are spend too
     if (d.threadId && d.threadId !== tid) { // a sub-agent's thread: its rows go under the spawn call that made it
       const parent = subs.parent(d.threadId)
       if (parent === undefined) subs.hold(d.threadId, { method, params: d })
