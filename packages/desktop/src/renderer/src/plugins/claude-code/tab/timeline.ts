@@ -125,6 +125,8 @@ function editDiff(i: Record<string, unknown>): { add: number; del: number; diff:
   return { add, del, diff: diff.slice(0, 60) }
 }
 
+/** A capitalised first word: the description is its own sentence, so no "Ran" in front. */
+const IMPERATIVE = /^[A-Z][a-z]+(?:\s|$)/
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined)
 /** "lines 10-59" for a Read of a slice. */
 export const readRange = (offset?: number, limit?: number): string => (offset !== undefined && limit !== undefined ? `lines ${offset}\u2013${offset + limit - 1}` : offset !== undefined ? `from line ${offset}` : `lines 1\u2013${limit}`)
@@ -143,7 +145,7 @@ function workOf(r: ToolRow, at: number, end: number | undefined): Work {
   const path = str(i.file_path) ?? str(i.path) ?? str(i.notebook_path) ?? str(i.filePath)
   const what = (s: string, target = s) => { w.verb = verb; w.target = target; return `${verb} ${s}` }
   if (r.tail) { w.output = stripAnsi(r.tail); const m = /^Exit code (\d+)/.exec(w.output); if (m) w.exit = Number(m[1]) }
-  if (tone === 'command') { w.command = commandText(r.command!); const d = str(i.description)?.trim(); w.label = what(one(w.command), d ? one(d, 100) : one(w.command)) }
+  if (tone === 'command') { w.command = commandText(r.command!); const d = str(i.description)?.trim(); if (d && IMPERATIVE.test(d)) w.label = one(d, 100); else w.label = what(one(w.command), d ? one(d, 100) : one(w.command)) } // a description that already opens with a verb ("Run the tests") stands alone
   else if (tone === 'edit') {
     w.file = r.file
     w.label = what(nameOf(r.file!))
