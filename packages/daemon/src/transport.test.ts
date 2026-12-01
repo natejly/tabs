@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync } from 'node:fs'
+import { getEventListeners } from 'node:events'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { createServer as createTcpServer, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { LocalSettings, RequestFrame, ResponseFrame } from '@boathouse/protocol'
+import type { LocalSettings, RequestFrame, ResponseFrame, UcHelloRequest } from '@boathouse/protocol'
 import { createExecutor } from './executor.js'
 import { SseParser, createTransport } from './transport.js'
 
@@ -173,4 +174,78 @@ test('401 triggers onUnauthorized and continues with the fresh credential', asyn
   try { await until(() => s.got.hellos.length > 0); assert.equal(calls, 1) } finally {
     ac.abort(); await running; s.watchers.forEach((w) => w.end()); s.srv.closeAllConnections(); s.srv.close()
   }
+})
+
+const helloOf = (): UcHelloRequest => ({ label: 't', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } })
+const port = (srv: { address(): unknown }) => (srv.address() as AddressInfo).port
+
+test('a peer that accepts the connection but never reads or answers: the daemon times out and reconnects', async () => {
+  const socks: Socket[] = []
+  const hole = createTcpServer((sock) => { sock.pause(); socks.push(sock) }) // bytes sit in Recv-Q, like the wedged sshd end of the tunnel
+  await new Promise<void>((r) => hole.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  const logs: string[] = []
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${port(hole)}`, credential: 'cred', machineId: 'm1', signal: ac.signal,
+    requestTimeoutMs: 150, minBackoffMs: 20, maxBackoffMs: 40, hello: helloOf, log: (m) => logs.push(m),
+  })
+  const running = t.run(async () => {})
+  try {
+    await until(() => socks.length >= 3) // timed out, tore the socket down and dialled again, more than once
+    assert.ok(logs.some((m) => /\/uc\/hello: no response in 150 ms, connection stalled; reconnecting/.test(m)), JSON.stringify(logs))
+    assert.ok(logs.some((m) => m.startsWith('disconnected: /uc/hello: no response')), JSON.stringify(logs))
+  } finally { ac.abort(); await running; socks.forEach((s) => s.destroy()); hole.close() }
+})
+
+test('a submit that is swallowed by a stalled connection is retried on a fresh connection and lands once', async () => {
+  const s = stubServer([])
+  const real = s.srv.listeners('request')[0] as (req: IncomingMessage, res: ServerResponse) => void
+  s.srv.removeAllListeners('request')
+  let blackhole = true
+  const swallowed: Socket[] = []
+  s.srv.on('request', (req: IncomingMessage, res: ServerResponse) => {
+    if (blackhole && req.url === '/uc/submit') { req.socket.pause(); swallowed.push(req.socket); return } // never read, never answer
+    real(req, res)
+  })
+  await new Promise<void>((r) => s.srv.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  const logs: string[] = []
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${port(s.srv)}`, credential: 'cred', machineId: 'm1', signal: ac.signal,
+    requestTimeoutMs: 200, minBackoffMs: 20, maxBackoffMs: 40, hello: helloOf, log: (m) => logs.push(m),
+  })
+  const running = t.run(async () => {})
+  try {
+    await until(() => s.watchers.length === 1)
+    t.send({ type: 'control', requestId: 'r1', event: 'started' })
+    await until(() => swallowed.length === 1)
+    blackhole = false
+    await until(() => s.got.frames.length > 0)
+    assert.deepEqual(s.got.frames, [{ type: 'control', requestId: 'r1', event: 'started' }])
+    assert.ok(logs.some((m) => /\/uc\/submit: no response in \d+ ms, connection stalled/.test(m)), JSON.stringify(logs))
+    await until(() => s.watchers.length >= 2 && s.got.hellos.length >= 2) // the stall rebuilt the watch too
+    t.send({ type: 'control', requestId: 'r1', event: 'exit', exitCode: 0, signal: null })
+    await until(() => s.got.frames.length === 2)
+  } finally { ac.abort(); await running; swallowed.forEach((x) => x.destroy()); s.watchers.forEach((w) => w.destroy()); s.srv.closeAllConnections(); s.srv.close() }
+})
+
+test('the connection signal keeps a flat abort-listener count across many polls and submits', async () => {
+  const s = stubServer([])
+  let polls = 0
+  s.srv.prependListener('request', (req: IncomingMessage) => { if (req.url === '/uc/poll') polls++ })
+  await new Promise<void>((r) => s.srv.listen(0, '127.0.0.1', r))
+  const ac = new AbortController()
+  const t = createTransport({
+    serverUrl: `http://127.0.0.1:${port(s.srv)}`, credential: 'cred', machineId: 'm1', signal: ac.signal,
+    safetyPollMs: 5, minBackoffMs: 20, maxBackoffMs: 40, hello: helloOf,
+  })
+  const running = t.run(async () => {})
+  let max = 0 // the watch holds one; each in-flight poll or submit one more until it settles
+  const sample = setInterval(() => { max = Math.max(max, getEventListeners(ac.signal, 'abort').length) }, 1)
+  try {
+    await until(() => polls >= 20)
+    for (let i = 0; i < 50; i++) t.send({ type: 'control', requestId: `r${i}`, event: 'started' })
+    await until(() => polls >= 300 && s.got.frames.length === 50, 20_000)
+    assert.ok(max <= 3, `up to ${max} abort listeners over ${polls} polls (one leaked per poll before the fix)`)
+  } finally { clearInterval(sample); ac.abort(); await running; s.watchers.forEach((w) => w.destroy()); s.srv.closeAllConnections(); s.srv.close() }
 })
