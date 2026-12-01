@@ -1,3 +1,4 @@
+import { modelDisplay } from '../lib/modelDisplay'
 import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -88,15 +89,6 @@ const LEVELS: { id: Effort; label: string; desc: string }[] = [
   { id: 'medium', label: 'Medium', desc: 'Balanced' },
   { id: 'high', label: 'High', desc: 'Thinks longest; slowest and costliest' },
 ]
-/** Rising bars on whole pixels (T3's effort glyph): one per level, filled up to the current one; colour follows the text. */
-export function EffortBars({ filled }: { filled: number }) {
-  return (
-    <svg width="10" height="12" viewBox="0 0 10 12" aria-hidden="true" focusable="false" style={{ flex: 'none' }}>
-      {[0, 1, 2].map((i) => <rect key={i} x={i * 4} y={11 - (i + 1) * 3} width="2" height={(i + 1) * 3} rx="0.5" fill="currentColor" opacity={i < filled ? 1 : 0.28} />)}
-    </svg>
-  )
-}
-
 /** Older model families sit in a collapsed section (T3 does the same); the check is on the id, so a new family is never hidden by accident. */
 const LEGACY = /(^|[:/\-.])(claude-3|claude-(opus|sonnet|haiku)-4|gpt-4|gpt-3|o1|o3-mini|gemma-2|llama-3)/i
 const FAV_KEY = 'boathouse.favModels'
@@ -196,8 +188,8 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(0) }
 
   const name = dead
-    ? `${(prefs?.model ?? '').slice((prefs?.model ?? '').indexOf(':') + 1)}`
-    : (curRow ? short(curRow) : list ? modelName(list)(current)?.replace(/^Claude\s+/i, '') : undefined) ?? current.slice(current.indexOf(':') + 1)
+    ? modelDisplay(prefs?.model ?? '')
+    : modelDisplay(current, curRow ? curRow.label : list ? modelName(list)(current) : undefined)
   const tipText = `${dead ? 'Unavailable: ' : ''}${cur?.title ?? 'Model'} · ${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
@@ -205,12 +197,12 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   return (
     <span className="mp" ref={root}>
       <Tip label={dead ? `${name} is no longer connected. This chat uses the Bot's own model.` : tipText} side="top">
-        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger composer-chip${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
+        <Button ref={trigger} variant="ghost" size="sm" className={`mp-trigger cshell-txt cshell-model${open ? ' on' : ''}${dead ? ' dead' : ''}`} aria-label={`Model: ${tipText}`} aria-haspopup="dialog" aria-expanded={open} data-effort={hasEffort ? effort : undefined} data-picked={picked || undefined}
           disabled={!list} title={list && routes.length === 0 ? 'Connect a model provider' : undefined} onClick={toggle}>
           <ProviderLogo model={current} size={14} fallback={<Mark id={cur?.mark ?? 'custom'} size={14} />} />
           <span className="mp-name truncate">{name}</span>
           {dead && <Icon name="warn" size={13} />}
-          {hasEffort && !dead && <span className="mp-effort"><EffortBars filled={LEVELS.indexOf(lvl) + 1} /><span className="mp-effort-word">{lvl.label}</span></span>}
+          {hasEffort && !dead && <span className="mp-effort"><span className="mp-effort-word">{lvl.label}</span></span>}
         </Button>
       </Tip>
       {open && shown && (
