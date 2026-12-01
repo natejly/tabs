@@ -1,6 +1,7 @@
 import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
 import { useState, type FC } from 'react'
 import { api } from '../../api'
+import { Icon } from '../../components/icons'
 import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { emit } from '../../lib/bus'
 import { useAppOptional } from '../../context'
@@ -121,13 +122,19 @@ export function buildAnswers(qs: Q[], picks: Record<string, string[]>, others: R
   return JSON.stringify(out)
 }
 
-export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
+/** The one line a settled question collapses to: the header (the card title minus its "Claude Code: " lead) and what was answered. */
+export const askedLine = (data: { title?: string; questions?: { header?: string }[] } | null | undefined, answer: string): string => {
+  const heads = (data?.questions ?? []).map((q) => q.header).filter(Boolean).join(' / ')
+  return `Asked: ${heads || String(data?.title ?? 'question').replace(/^Claude Code: /, '')} \u2192 ${answer}`
+}
+
+export const Questions: FC<WidgetProps> = ({ data, state, note, act }) => {
   const decided = data?.decided as { answers: string[]; reason: string } | undefined // a Claude Code question the Bot answered: the owner can override (Submit) or Keep
   const qs: Q[] = Array.isArray(data?.questions) ? data.questions : []
   const [picks, setPicks] = useState<Record<string, string[]>>({})
   const [others, setOthers] = useState<Record<string, string>>({})
   const answers = buildAnswers(qs, picks, others)
-  return (
+  const card = (
     <Card>
       <Head d={data} />
       {decided && <Row><Meta>Answered: {decided.answers.join(' / ')} — {decided.reason}</Meta></Row>}
@@ -158,14 +165,29 @@ export const Questions: FC<WidgetProps> = ({ data, state, act }) => {
       )}
     </Card>
   )
+  // Settled: one muted line, the full question behind a click. Unanswered ones need the owner and stay cards.
+  return state === 'done' && note ? <details className="wg-srow"><summary><span className="wg-srow-sum">{askedLine(data, note)}</span></summary>{card}</details> : card
 }
+;(Questions as { ownNote?: (state: string) => boolean }).ownNote = (state) => state === 'done' // its note is the line's answer
 
 /** What a plugin posts with `ctx.inbox.publish`: a message in the Bot's chat, with its inline actions while it still waits on the owner. */
-const Notice: FC<WidgetProps> = ({ data, state, act }) => {
+const Notice: FC<WidgetProps> = ({ data, state, note, act }) => {
   const navigate = useAppOptional()?.navigate // the widget gallery and tests render it without an app
   const actions: { id: string; label: string; style?: string; ownerOnly?: boolean; url?: string; navigate?: string }[] = Array.isArray(data?.actions) ? data.actions : []
   const items: { text: string; hint?: string; label?: string; navigate?: string }[] = Array.isArray(data?.items) ? data.items : []
   const run = (a: (typeof actions)[number]) => (a.url ? void window.desktop.openExternal(a.url) : a.navigate ? navigate?.(a.navigate) : void act(a.ownerOnly ? 'act-owner' : 'act', { action: a.id }))
+  const shownActions = actions.filter((a) => state === 'active' || a.navigate || a.url)
+  const buttons = shownActions.length > 0 ? <Actions>{shownActions.map((a) => <ActionButton key={a.id} primary={a.style === 'primary'} label={String(a.label)} onClick={() => run(a)} />)}</Actions> : null
+  // A status the publisher marked `row` (a coding session failed, is ready, was cut off): one muted line, the rest behind a click.
+  if (data?.row) {
+    const icon = data.row === 'bad' ? 'x' : data.row === 'ok' ? 'check' : 'moreH'
+    return (
+      <details className={`wg-srow ${String(data.row)}`}>
+        <summary><Icon name={icon} size={13} /><strong className="wg-srow-title">{String(data.title ?? '')}</strong><span className="wg-srow-sum">{String(data.summary ?? '')}{note && state === 'done' ? ` \u00b7 ${note}` : ''}</span></summary>
+        <div className="wg-srow-body">{data.summary ? <Meta>{String(data.summary)}</Meta> : null}{buttons}</div>
+      </details>
+    )
+  }
   return (
     <Card>
       <Head d={data} />
@@ -182,14 +204,12 @@ const Notice: FC<WidgetProps> = ({ data, state, act }) => {
       {!items.length && data?.summary ? <Row>{data.fix ? <span className="hint">{String(data.summary)}</span> : <span className="wg-meta-line">{String(data.summary)}</span>}</Row> : null}
       {data?.fix?.code === NEEDS_UNATTENDED_MODEL && <Row><BackgroundModelFix lead="" bare retry={data.fix.routineId ? () => api.runRoutine(String(data.fix.routineId)) : undefined} /></Row>}
       {/* A link out of the app (navigate or url) needs no server call, so it stays after the notice settles; calling actions only while it waits. */}
-      {(() => {
-        const shown = actions.filter((a) => state === 'active' || a.navigate || a.url)
-        return shown.length > 0 ? <Actions>{shown.map((a) => <ActionButton key={a.id} primary={a.style === 'primary'} label={String(a.label)} onClick={() => run(a)} />)}</Actions> : null
-      })()}
+      {buttons}
     </Card>
   )
 }
 
+;(Notice as { ownNote?: (state: string, data: any) => boolean }).ownNote = (state, data) => state === 'done' && !!data?.row // a row carries its note itself
 ;(Notice as { alwaysEnabled?: boolean }).alwaysEnabled = true // its links work after it settles; its calling actions are hidden then
 
 /** The one Connect card (a Bot needs an app that is not connected): name, what is missing, one button. Connected: no button. */

@@ -1490,7 +1490,10 @@ export interface InboxItem {
   items?: InboxRow[]
   /** A fix the client draws inline under the text (the background-model picker). `routineId` is the run its Try again repeats. */
   fix?: InboxFix
+  /** Draw the notice as one muted status row (icon by tone, title, summary) with the full text behind a click, not as a card. */
+  row?: InboxRowTone
 }
+export type InboxRowTone = 'bad' | 'ok' | 'wait'
 export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
 /** `carded`: the publisher already posted its own card for this item, so no notice card is added (retract still works). */
 export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean }

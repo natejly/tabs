@@ -108,7 +108,7 @@ test('busy guard ignores a second activation while an action is running', async 
 })
 
 const entry = (type: string, state: 'active' | 'done' | 'failed', note?: string, createdAt = Date.now()) => ({ entryId: 'e1', createdAt, body: { type, data: email(), fallback: 'Email from Sam\nmore', state, note } })
-const frame = (e: ReturnType<typeof entry>, now?: number) => renderToStaticMarkup(createElement(WidgetFrame, { entry: e, renderers: all, post: async () => {}, now }))
+const frame = (e: ReturnType<typeof entry>, now?: number, renderers: typeof all = all) => renderToStaticMarkup(createElement(WidgetFrame, { entry: e, renderers, post: async () => {}, now }))
 
 test('frame: unknown type renders the fallback as plain text; known types get a labelled group', () => {
   const out = frame(entry('other.thing', 'active'))
@@ -238,4 +238,30 @@ test('imessage thread: bubbles, group sender, attachment chip, 600-char cut, col
 test('imessage threads: one row per thread with snippet and unread dot', () => {
   const out = html('imessage.threads', { threads: [thr(), thr({ id: 'c2', title: 'Ann', unread: 0 })] })
   assert.match(out, /Sam/); assert.match(out, /see you at 5/); assert.equal(out.match(/unread-dot/g)?.length, 1)
+})
+
+// Session status and settled questions are one muted line, not a card; the note is not drawn twice.
+const rowEntry = (type: string, data: unknown, state: 'active' | 'done', note?: string) => ({ entryId: 'e1', createdAt: Date.now(), body: { type, data, fallback: 'x', state, note } })
+test('a notice with a row tone is one details line (icon, title, summary), the rest behind a click', () => {
+  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Failed: hi', summary: 'boathouse. Stalled: No activity for 5 min', row: 'bad' }, 'active') as never)
+  assert.match(out, /<details class="wg-srow bad"/)
+  assert.match(out, /Failed: hi/)
+  assert.match(out, /Stalled: No activity for 5 min/)
+  assert.doesNotMatch(out, /wg-card/)
+})
+test('a notice without a row tone stays a card', () => {
+  assert.match(frame(rowEntry('core.notice', { id: 'x', title: 'Hello', summary: 's' }, 'active') as never), /wg-card/)
+})
+test('a settled row carries its note inline and the frame adds no second foot', () => {
+  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Ready for review: t', summary: 'a', row: 'ok' }, 'done', 'Resumed') as never)
+  assert.match(out, /a · Resumed/)
+  assert.doesNotMatch(out, /wg-foot/)
+})
+const Q = { title: 'Claude Code: Skip floors', questions: [{ id: 'q', header: 'Skip floors', question: 'Should the last three checks also go?', options: [], multi: false }] }
+test('an answered question collapses to "Asked: <header> → <answer>" with the question behind a click; an unanswered one stays a card', () => {
+  const done = frame(rowEntry('core.questions', Q, 'done', 'Keep those 3 (Recommended)') as never)
+  assert.match(done, /<details class="wg-srow"><summary><span class="wg-srow-sum">Asked: Skip floors → Keep those 3 \(Recommended\)/)
+  assert.match(done, /Should the last three checks also go\?/)
+  assert.doesNotMatch(done, /wg-foot/)
+  assert.doesNotMatch(frame(rowEntry('core.questions', Q, 'active') as never), /<details/)
 })
