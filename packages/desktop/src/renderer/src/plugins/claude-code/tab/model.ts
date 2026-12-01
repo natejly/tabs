@@ -49,19 +49,35 @@ export type Row =
   | ToolRow
   | PlanRow
   | ThoughtRow
-  | { kind: 'owner'; seq: number; text: string; queued: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string }
+  | { kind: 'owner'; seq: number; text: string; queued: boolean; /** The session ended before the server could deliver it (a `queue` event said so); the bubble offers to send it again. */ undelivered?: boolean; first?: boolean; attachments?: CodeAttachmentRef[]; /** Sent into a running turn; `cut` = the step that was running and got interrupted. */ steer?: boolean; cut?: string; /** The step it was sent during finished normally: the words were read after it, nothing was interrupted. */ after?: string; /** Still waiting for the running step to end. */ waiting?: true }
   | { kind: 'typed'; seq: number; text: string }
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
+  /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
+  | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean }
 
 const short = (s: string, n = 140): string => { const one = s.replace(/\s+/g, ' ').trim(); return one.length > n ? `${one.slice(0, n - 1)}…` : one }
 const target = (i: Record<string, unknown>): string | undefined => str(i.file_path) ?? str(i.path) ?? str(i.pattern) ?? str(i.query) ?? str(i.url) ?? str(i.description)
 
+const TASK_NOTE = /^Task (started|[a-z]+): ([\s\S]+)$/i
+/** "Task started: D" becomes a Running line; "Task completed: D (summary)" replaces it with one Finished line, the summary behind an expander. */
+export function taskRow(rows: Row[], seq: number, text: string): void {
+  const [, what, rest] = TASK_NOTE.exec(text)!
+  if (what!.toLowerCase() === 'started') { rows.push({ kind: 'task', seq, text: `Running: ${short(rest!, 80)}`, key: rest!, running: true }); return }
+  const i = rows.findLastIndex((r) => r.kind === 'task' && r.running && (rest === r.key || rest!.startsWith(`${r.key} (`)))
+  const key = i >= 0 ? (rows[i] as Extract<Row, { kind: 'task' }>).key : rest!
+  if (i >= 0) rows.splice(i, 1)
+  const detail = rest!.length > key.length ? rest!.slice(key.length).replace(/^ \(([\s\S]*)\)$/, '$1') : i < 0 && rest!.length > 80 ? rest : undefined
+  if (/^(completed|done|finished)$/i.test(what!)) return // a finished task folds into the turn's summary; only a failure or stop keeps a line
+  rows.push({ kind: 'task', seq, text: `${what![0]!.toUpperCase()}${what!.slice(1).toLowerCase()}: ${short(key, 80)}`, key, ...(detail ? { detail } : {}) })
+}
+
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row[] {
   const rows: Row[] = []
+  const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
   const byId = new Map<string, ToolRow>()
   const plans = new Map<string, PlanRow>()
   let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
@@ -108,18 +124,22 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else if (e.from === 'owner' && m) {
           const steer = !m[1] && !e.first && busy
           const cut = steer ? [...byId.values()].findLast((r) => r.status === 'running') : undefined
-          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(cut ? { cut: short(cut.summary, 60) } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          const row: Extract<Row, { kind: 'owner' }> = { kind: 'owner', seq: e.seq, text: m[2]!, queued: !!m[1], ...(e.first ? { first: true } : {}), ...(steer ? { steer: true } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) }
+          const dup = !row.queued && !e.first && held.find((h) => h.queued && h.text === row.text) // the same words, logged again when they went in: one bubble, updated in place
+          if (dup) { dup.queued = false; break }
           if (row.queued) held.push(row)
+          if (cut) steers.set(row, cut)
           rows.push(row)
         }
         else if (e.from === 'terminal' && m) rows.push({ kind: 'typed', seq: e.seq, text: m[2]! }) // reached the TUI some way Tabs did not send it: not claimed as the owner's
         else if (e.from === 'bot' && m) rows.push({ kind: 'bot', seq: e.seq, text: m[2]!, ...(e.botId ? { botId: e.botId } : {}), ...(e.name ? { name: e.name } : {}), ...(e.attachments?.length ? { attachments: e.attachments } : {}) })
+        else if (!e.from && TASK_NOTE.test(e.text)) taskRow(rows, e.seq, e.text) // the server logs the whole command or result; the tab shows a line
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
       case 'result': {
         shown = false
-        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : e.steered ? 'Cut short' : '', ...(e.failed ? { failed: true } : {}) }
+        const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}) }
         const prev = rows.at(-1)
         if (prev?.kind === 'turn') { if (e.stopped || e.failed) rows[rows.length - 1] = row; break } // two results with nothing between (Stop sends a second, zeroed one): one row, the one that says why
         rows.push(row)
@@ -137,6 +157,10 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
     }
   }
   if (seenStatus && !busy) for (const h of held) h.queued = false // an old log, from before the server said so: nothing stays queued once the session is not running
+  const live = rows.filter((r): r is Extract<Row, { kind: 'task' }> => r.kind === 'task' && !!r.running) // one status line that updates in place, at the foot of the turn
+  if (live.length > 1) { for (const r of live.slice(0, -1)) rows.splice(rows.indexOf(r), 1); const l = live.at(-1)!; l.text = `${l.text} (+${live.length - 1} more running)` }
+  for (const [row, t] of steers) { if (t.status === 'error') row.cut = short(t.summary, 60); else if (t.status === 'running') row.waiting = true; else row.after = short(t.summary, 60) }
+  if (seenStatus && !busy) for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'task' && r.running) rows.splice(i, 1) } // a task of a session that stopped is not running
   // A plan an engine did not wait on is answered once the owner has written after it.
   rows.forEach((r, i) => { if (r.kind === 'plan' && r.status === 'proposed' && rows.slice(i + 1).some((x) => x.kind === 'owner')) r.status = 'answered' }) // a Bot's message is not the owner's answer
   return rows
