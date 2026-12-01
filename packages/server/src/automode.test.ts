@@ -62,6 +62,10 @@ test('autoFloor: sends, payments, force-push, hard reset, secrets and Mac delete
   assert.equal(autoFloor('host_shell', 'host_shell', { command: 'ls ~' }), undefined)
 })
 
+test('autoFloor: gh pr create is still a send floor (only Skip waives forge CLI actions)', () => {
+  assert.equal(autoFloor('box', 'bash', { command: 'gh pr create --title t' }), 'send')
+})
+
 test('floors always ask and never call the classifier', async () => {
   const s = setup()
   try {
