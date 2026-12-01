@@ -7,6 +7,7 @@ import { after, test } from 'node:test'
 import { Hono } from 'hono'
 import type { Ctx } from '../../ctx.js'
 import { killAllShells, ownerEnv, shellArgv, shellGet, shellKillSession, shellList, shellLive, scriptArgv } from './shell.js'
+import { procEnv } from './procs.js'
 import { termRoutes } from './termroutes.js'
 import { shellUpgrades, viewRoutes } from './viewroutes.js'
 import { absolutePath, changedPmFiles, FileRefused, listDir, MAX_ENTRIES, MAX_PREVIEW, projectScripts, readFile, resolveIn, resolvePm, seam, secretReason, writeFile } from './worktreefiles.js'
@@ -182,7 +183,7 @@ function sh0(d: string) { execFileSync('git', ['-C', d, 'init', '-q'], { stdio: 
 
 function app(kind: string | undefined, cwd = wt, halted = false) {
   const rec = { id: 's1', agentId: 'a1', cwd, repoId: 'r' }
-  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted }) }, plugins: { isOff: () => false } } as unknown as Ctx
+  const ctx = { cfg: { dataRoot: data }, store: () => ({ get: (id: string) => (id === 's1' ? rec : undefined), list: () => [rec] }), settings: { get: () => ({ halted }) }, agents: { get: (id: string) => (id === 'bot1' ? { id } : undefined) }, plugins: { isOff: () => false } } as unknown as Ctx
   const a = new Hono()
   a.use('*', async (cx, next) => { if (kind) (cx as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() })
   a.onError((e, cx) => cx.json({ error: e.message }, (e as { status?: 400 }).status ?? 500))
@@ -192,7 +193,7 @@ function app(kind: string | undefined, cwd = wt, halted = false) {
 }
 const B = '/api/claude-code/sessions/s1'
 const call = (a: Hono, method: string, p: string, body?: unknown) => a.request(p, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-const ROUTES: [string, string, unknown?][] = [['GET', '/scripts'], ['GET', '/files'], ['GET', '/file?path=README.md'], ['PUT', '/file', { path: 'README.md', text: 'x', version: '0'.repeat(64) }], ['GET', '/shells'], ['POST', '/shells', {}], ['DELETE', '/shells/x'], ['GET', '/shells/x/term']]
+const ROUTES: [string, string, unknown?][] = [['POST', '/shells/x/bots', { botId: 'b' }], ['DELETE', '/shells/x/bots/b'], ['GET', '/scripts'], ['GET', '/files'], ['GET', '/file?path=README.md'], ['PUT', '/file', { path: 'README.md', text: 'x', version: '0'.repeat(64) }], ['GET', '/shells'], ['POST', '/shells', {}], ['DELETE', '/shells/x'], ['GET', '/shells/x/term']]
 
 test('every route is owner-only: a paired phone, a plain device and no principal all get 403', async () => {
   for (const kind of ['device', 'webhook', 'guest', undefined]) {
@@ -244,6 +245,22 @@ test('the owner opens a shell (cwd = worktree); bad requests are refused; it is 
   assert.ok(out.includes(wt), out.slice(-300))
   assert.equal((await call(a, 'DELETE', `${B}/shells/${made.id}`)).status, 200)
   assert.deepEqual(shellList(ctx, 's1', () => true), [])
+})
+test('handing a terminal to a Bot: owner-only, only while claude runs in it, listed as claude + bots, and taken back', async () => {
+  const { a, ctx } = app('owner')
+  const bot = 'bot1'
+  const made = (await (await call(a, 'POST', `${B}/shells`, { cols: 80, rows: 24 })).json()) as { id: string }
+  const pid = shellGet(ctx, 's1', made.id)!.pty!.pid!
+  const was = procEnv.table
+  try {
+    assert.equal((await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: bot })).status, 409) // no claude in it
+    procEnv.table = () => [{ pid, ppid: 1, command: '-zsh' }, { pid: pid + 100000, ppid: pid, command: 'claude' }]
+    assert.equal((await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: 'nobody' })).status, 404)
+    const h = (await (await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: bot })).json()) as { claude?: boolean; bots?: string[] }
+    assert.deepEqual([h.claude, h.bots], [true, [bot]])
+    const t = (await (await call(a, 'DELETE', `${B}/shells/${made.id}/bots/${bot}`)).json()) as { bots?: string[] }
+    assert.equal(t.bots, undefined)
+  } finally { procEnv.table = was; await call(a, 'DELETE', `${B}/shells/${made.id}`) }
 })
 test('the New tab terminal: `home` opens a shell in the home folder, runs no script, serves no files, and is owner-only', async () => {
   const H = '/api/claude-code/sessions/home'
@@ -358,7 +375,8 @@ test('no tool, hook or other module references the owner shell registry (any imp
   const hits: string[] = []
   const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.name === 'node_modules') continue; if (e.isDirectory()) walk(f); else if (/\.[mc]?[jt]sx?$/.test(e.name) && !/\.test\.[jt]s$/.test(e.name) && /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/.test(fs.readFileSync(f, 'utf8'))) hits.push(path.relative(root, f)) } }
   walk(root)
-  assert.deepEqual(hits.sort(), ['plugins/claude-code/viewroutes.ts'])
+  // The only readers: the owner routes, and the hand-over a Bot reaches (termhand.ts + the two tool call sites, pids for import's listing). Each Bot access is per terminal, after the owner's click.
+  assert.deepEqual(hits.sort(), ['plugins/claude-code/import.ts', 'plugins/claude-code/termhand.ts', 'plugins/claude-code/tools.ts', 'plugins/claude-code/viewroutes.ts'])
   // the matcher itself catches every import shape (the red-team probe's cases)
   const re = /['"`]\.{1,2}\/(?:[\w.-]+\/)*shell(?:\.[jt]s)?['"`]/
   for (const src of ["import { x } from './shell.js'", 'import { x } from "./shell.js"', "await import('./shell.js')", "import { x } from './shell'", "export * from '../claude-code/shell.ts'", 'import {\n  x,\n} from "./shell.js"']) assert.ok(re.test(src), src)

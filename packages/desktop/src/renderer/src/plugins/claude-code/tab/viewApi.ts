@@ -5,7 +5,7 @@ import { bearerProtocol, wsUrl } from '../../computer/screen'
 const B = '/api/claude-code/sessions'
 const at = (id: string) => `${B}/${encodeURIComponent(id)}`
 
-export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null }
+export interface ShellInfo { id: string; kind: 'shell' | 'script'; title: string; script?: string; /** Set when the shell runs on another computer (through its daemon). */ machineId?: string; machineLabel?: string; cwd?: string; startedAt: number; live: boolean; exitCode: number | null; /** Claude Code is running in it now. */ claude?: true; /** Bots it was handed to. */ bots?: string[] }
 export interface FileEntry { name: string; path: string; kind: 'dir' | 'file' | 'link'; size?: number; ignored?: boolean; blocked?: boolean }
 export interface Listing { path: string; entries: FileEntry[]; truncated: boolean }
 /** `version` only on a whole text file the owner may edit: a save hands it back, and the server refuses if the file changed since. */
@@ -40,6 +40,9 @@ export const viewApi = {
   saveFile: (id: string, path: string, text: string, version: string) => req<{ path: string; size: number; version: string }>('PUT', `${at(id)}/file`, { path, text, version }),
   shells: (id: string) => req<ShellInfo[]>('GET', `${at(id)}/shells`),
   startShell: (id: string, body: { script?: string; /** The script body the owner confirmed; the server refuses the run when package.json says something else now. */ command?: string; cols?: number; rows?: number } = {}) => req<ShellInfo>('POST', `${at(id)}/shells`, body),
+  /** Owner only: let a Bot read and type into a terminal while Claude Code runs in it, or take it back. */
+  handShell: (id: string, sid: string, botId: string) => req<ShellInfo>('POST', `${at(id)}/shells/${encodeURIComponent(sid)}/bots`, { botId }),
+  takeBackShell: (id: string, sid: string, botId: string) => req<ShellInfo>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}/bots/${encodeURIComponent(botId)}`),
   closeShell: (id: string, sid: string) => req<{ ok: true }>('DELETE', `${at(id)}/shells/${encodeURIComponent(sid)}`),
   shellTerm: (id: string, sid: string, after = 0) => req<TermPage>('GET', `${at(id)}/shells/${encodeURIComponent(sid)}/term?after=${after}`),
   /** The live socket of an owner terminal. The token travels as a subprotocol, never in the URL. */

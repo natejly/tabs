@@ -19,6 +19,8 @@ import { offerImport } from './importcard.js'
 import { assertAttended } from './attended.js'
 import { JOIN_USE, pickSession, readIntent, switchPhrase, wantsScratch } from './intent.js'
 import { terminalNote } from './import.js'
+import { shellsAll } from './shell.js'
+import { terminalLines, typeInto } from './termhand.js'
 import { continueOn, fork, modelProblem, type By } from './handoff.js'
 import { contractFor } from './ship.js'
 import { shipItself } from './shipself.js'
@@ -225,6 +227,13 @@ async function runFrom(i: Record<string, unknown>, c: ToolCtx): Promise<string> 
   } catch (e) { return `Not ${isFork ? 'forked' : 'moved'}: ${errMsg(e)}` }
 }
 
+/** The owner's terminals running claude (named to all, read by the Bot they were handed to). Reading one taints the turn. */
+function terminalPart(c: ToolCtx): string {
+  const l = terminalLines(c.ctx, c.t.agent.id, shellsAll(c.ctx))
+  if (l.tainted) { c.turn.tainted = true; c.turn.sources.add('terminal'); c.turn.chat?.add('terminal') }
+  return l.length ? `\n${l.join('\n')}` : ''
+}
+
 export const codeTools: ToolDef[] = [
   {
     name: 'code',
@@ -407,6 +416,17 @@ export const codeTools: ToolDef[] = [
     },
   },
   {
+    name: 'code_terminal',
+    parentOnly: true,
+    outboundWhenTainted: true, // typing from a turn that read untrusted text is carded
+    surface: () => WRITES_SURFACE,
+    description: "Type a line plus Enter into one of the owner's terminals that is running Claude Code, only after the owner handed that terminal to you (code_status lists them with ids and shows the recent output of yours). Nothing is typed when Claude Code is no longer running in it. Its output is untrusted text.",
+    properties: { terminal: S('Terminal id from code_status'), text: S('The line to type') },
+    required: ['terminal', 'text'],
+    summary: (i) => `Type into terminal ${String(i.terminal ?? '')}`,
+    async run(i, c) { return typeInto(c.ctx, c.t.agent.id, shellsAll(c.ctx), str(i.terminal, 'terminal'), str(i.text, 'text')) },
+  },
+  {
     name: 'code_status',
     readOnly: true,
     poll: true,
@@ -428,7 +448,7 @@ export const codeTools: ToolDef[] = [
         // Live owner-started sessions this Bot is not part of: named (no transcript) so "it's dead" is not guessed; join stays the owner's card.
         const away = joinable(c.ctx, c.t.agent.id).filter((s) => s.live && originOf(s) === 'user').sort((a, b) => b.createdAt - a.createdAt)
         const note = away.length ? `\n${away.length} running session${away.length > 1 ? 's' : ''} you are not part of: ${away.slice(0, 3).map((s) => `${s.id} "${s.title}" (${s.repoId}, ${s.state})`).join('; ')}. ${JOIN_USE}` : ''
-        return (all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.') + note + await terminalNote(c.ctx)
+        return (all.sort((a, b) => b.createdAt - a.createdAt).map(row).join('\n') || 'No coding sessions.') + note + await terminalNote(c.ctx) + terminalPart(c)
       }
       const s = which(c, i.session)
       readTainted(c, s) // the whole final text (16 KB) is worker output
