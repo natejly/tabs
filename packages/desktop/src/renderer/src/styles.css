@@ -612,8 +612,6 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-3); font-size: var(--fs-0); line-height: 16px; }
 .transcript { flex: 1; min-height: 0; overflow-y: auto; padding: var(--s-6) var(--s-6) 168px; /* side padding is the pane edge: 24 narrow, 32 / 40 on wide windows (see the media rules after .transcript-col) */ scroll-padding-bottom: 168px; /* scrollIntoView ignores padding: without this a card lands under the floating composer */ }
 .transcript-wrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
-.chat-jump { position: absolute; right: var(--s-5); bottom: 168px; z-index: 3 } /* above the floating composer (transcript bottom padding) */
-@container (max-width: 900px) { .chat-jump { right: auto; left: 50%; translate: -50% 0; } } /* the column fills the pane here, so a right-hand button sat on code Copy buttons */
 .transcript-col { width: 100%; display: flex; flex-direction: column; gap: var(--s-4); }
 /* Bot side hugs the left, the owner's right (.row-user / .bub-user fill the width and flex-end); each Bot item keeps a readable cap. */
 .transcript-col > :not(.empty-state, .bub-user, :has(> .row-user)) { max-width: var(--col-w); }
