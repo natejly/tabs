@@ -15,6 +15,8 @@ async function intoFull(page: Page) {
   await page.locator('body').click({ position: { x: 5, y: 5 } })
   await page.keyboard.press(`${MOD}+o`)
   await expect(page.locator('.top-rail')).toHaveAttribute('data-layout', 'full')
+  await page.waitForTimeout(800) // a composer-focus request from picking the Bot can land late and float the chat: fold it, and let the quiet period after a close pass
+  if (await drawer(page).count()) { await page.keyboard.press('Escape'); await expect(drawer(page)).toHaveCount(0); await page.waitForTimeout(800) }
 }
 const away = (page: Page) => page.mouse.move(300, 300) // the Stage, clear of the tab, the chip and the window
 
