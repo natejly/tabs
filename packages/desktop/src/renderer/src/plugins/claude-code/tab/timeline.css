@@ -103,4 +103,26 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 
 /* Pictures a tool returned, under its row (WorkRows ToolThumbs). */
 .tl-imgs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-1) 28px; }
-.tl-img { display: inline-block; width: 64px; height: 64px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
+.tl-img { display: block; width: auto; height: auto; max-width: 320px; max-height: 240px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.tl-img.wait { width: 160px; height: 100px; }
+
+/* Picture thumbnails are buttons that open the lightbox (Lightbox.tsx). */
+.tl-imgbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: var(--radius-md); cursor: zoom-in; }
+.tl-imgbtn:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.tl-imgbtn:hover .tl-img, .tl-imgbtn:hover .ct-sent-img { border-color: var(--text-3); }
+
+/* Verb + monospace target, duration at the right. */
+.tl-verb { color: var(--text-3); }
+.tl-target { font: var(--t-12)/var(--lh-2) var(--mono); color: var(--text-2); }
+.tl-range { font-size: var(--t-12); color: var(--text-3); }
+.tl-base { color: var(--text-2); }
+.tl-took { flex: none; font-size: var(--t-12); color: var(--text-3); opacity: .8; }
+.tl-row:hover .tl-took, .tl-row:focus-visible .tl-took { display: none; }
+
+/* Lightbox */
+.cc-lb { z-index: 150; background: color-mix(in srgb, var(--bg) 94%, transparent); animation: none; grid-template-rows: auto 1fr; grid-template-columns: 1fr; padding: 0; outline: 0; }
+.cc-lb-bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); color: var(--text); font-size: var(--t-13); }
+.cc-lb-name { flex: 1; min-width: 0; }
+.cc-lb-img { place-self: center; max-width: min(94vw, 100%); max-height: calc(100vh - 72px); object-fit: contain; border-radius: var(--radius-md); background: var(--surface-2); grid-row: 2; }
+.cc-lb-nav.ui-btn { position: fixed; top: 50%; transform: translateY(-50%); }
+.cc-lb-nav.prev { left: var(--s-3); } .cc-lb-nav.next { right: var(--s-3); }
