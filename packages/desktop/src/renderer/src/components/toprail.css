@@ -62,10 +62,9 @@
 .top-rail .bs-list { gap: 6px; }
 .top-rail .bs { gap: 8px; }
 .tr-stage { gap: 8px; }
-/* The × slot shrinks to nothing in a chip too narrow for it (an icon-only chip). A web chip shows the site's name, not the page's title (the title stays in the DOM and the tooltip). */
-.top-rail .bs-x { position: static; flex: 0 1 auto; width: 20px; min-width: 0; height: 20px; margin: 0 4px 0 0; padding: 0; overflow: hidden; opacity: 0; }
-.top-rail .bs-tab.on .bs-x { opacity: 0; }
-.top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
+/* The × slot keeps its 20px (a title truncates first); a chip too narrow for it drops it via the container query in browserstrip.css. A web chip shows the site's name, not the page's title (the title stays in the DOM and the tooltip). */
+.top-rail .bs-x { position: static; flex: none; width: 20px; min-width: 20px; height: 20px; margin: 0 4px 0 0; padding: 0; opacity: 0; } /* flex: none: a long title shrinks, never the x */
+.top-rail .bs-tab.on .bs-x, .top-rail .bs-tab:hover .bs-x, .top-rail .bs-tab:has(:focus-visible) .bs-x, .top-rail .bs-x:focus-visible { opacity: 1; }
 .top-rail .bs-site { display: block; flex: 1 1 auto; min-width: 0; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; } /* size to the content (a basis of 0 made a chip as wide as its icon), then shrink with the strip */
 .top-rail .bs-title:has(+ .bs-site) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
