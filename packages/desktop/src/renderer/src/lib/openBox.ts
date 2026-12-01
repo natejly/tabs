@@ -208,8 +208,10 @@ export function tabModel(query: string, input: BoxSource, now = Date.now()): Tab
   const bot = input.botId
   const mine = <T extends { botId: string }>(xs: T[]): T[] => xs.filter((x) => x.botId === bot)
   // With a Bot, the page shows only that Bot's things: no owner browsing (history, bookmarks, Chrome recents, owner web tabs) and no other Bots' files, sessions or favorites. Go (address or search) stays so typing still works.
-  const src: BoxSource = !bot ? input : { ...input, sites: [], home: { bookmarks: [], recent: [] }, files: mine(input.files), pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot),
+  const scoped: BoxSource = !bot ? input : { ...input, sites: [], home: { bookmarks: [], recent: [] }, files: mine(input.files), pages: input.pages.filter((p) => p.kind === 'browser' && p.botId === bot),
     stars: input.stars && { bots: [], files: mine(input.stars.files), sessions: mine(input.stars.sessions) }, computer: input.computer && { screens: mine(input.computer.screens), sessions: mine(input.computer.sessions) } }
+  // The New tab lists only running tasks: done, failed and stopped ones are history, not the Computer's present.
+  const src: BoxSource = !scoped.computer ? scoped : { ...scoped, computer: { ...scoped.computer, sessions: scoped.computer.sessions.filter((x) => x.status === 'running') } }
   let sections: TabSection[]
   if (!q) {
     const lib = [...src.files].sort((a, b) => b.updatedAt - a.updatedAt)
