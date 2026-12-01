@@ -63,7 +63,7 @@ test('journey 1: new bot opens a chat where the Bot greets you, with no starter 
   await dlg.getByLabel('Name').fill('Inbox Pilot')
   await dlg.getByRole('button', { name: 'Create' }).click()
   await expect(dlg).toHaveCount(0)
-  await expect(page.getByPlaceholder('Message Inbox Pilot…')).toBeVisible() // a Bot's own chat has no title bar (fe71579b); the composer names it
+  await expect(page.getByPlaceholder('Message Inbox Pilot')).toBeVisible() // a Bot's own chat has no title bar (fe71579b); the composer names it
   await expect(page.getByTestId('starter-cards')).toHaveCount(0)
   await expect(page.getByText('What can I do for you?')).toHaveCount(0)
   await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('?', { timeout: 15_000 }) // the Bot's own one-line greeting (a template when no model answers)

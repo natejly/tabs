@@ -46,6 +46,12 @@ const look = (box: Locator) => box.evaluate((el) => {
   const c = getComputedStyle(el), t = getComputedStyle(el.querySelector('textarea')!)
   return { border: c.borderTopColor, width: c.borderTopWidth, radius: c.borderTopLeftRadius, padding: `${c.paddingTop} ${c.paddingRight} ${c.paddingBottom} ${c.paddingLeft}`, font: t.fontSize, line: t.lineHeight, bg: c.backgroundColor }
 })
+const circle = async (b: Locator, what: string) => {
+  const m = await b.evaluate((el) => { const r = el.getBoundingClientRect(), i = el.querySelector('svg')!.getBoundingClientRect(); return { w: r.width, h: r.height, radius: getComputedStyle(el).borderTopLeftRadius, dx: Math.abs(r.x + r.width / 2 - (i.x + i.width / 2)), dy: Math.abs(r.y + r.height / 2 - (i.y + i.height / 2)) } })
+  expect(m.w, `${what}: width === height`).toBe(m.h)
+  expect(m.radius, `${what}: border-radius 50%`).toMatch(/^(50%|15px)$/) // computed 50% reads back as a percent or as half the side
+  expect(m.dx, `${what}: icon centred x`).toBeLessThan(1); expect(m.dy, `${what}: icon centred y`).toBeLessThan(1)
+}
 const ORDER = async (box: Locator, names: (string | RegExp)[]) => {
   const xs: number[] = []
   for (const n of names) { const b = box.getByRole('button', { name: n }).first(); await expect(b).toBeVisible(); xs.push((await b.boundingBox())!.x) }
@@ -80,6 +86,12 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await shot('bot-idle')
   await bot.getByLabel('Message', { exact: true }).blur()
   const botIdle = await look(bot)
+  const botH = (await bot.boundingBox())!.height
+  const ph = await bot.getByLabel('Message', { exact: true }).getAttribute('placeholder')
+  expect(ph, 'bot placeholder: Message <name>, no ellipsis').toMatch(/^Message [^.…]+$/)
+  await circle(bot.locator('.cshell-send'), 'bot send')
+  await expect(bot.locator('.mp-effort svg')).toHaveCount(0) // no effort glyph
+  expect(await bot.locator('.cshell-model').evaluate((el) => [...el.querySelectorAll('svg')].filter((x) => getComputedStyle(x).display !== 'none').length)).toBe(0)
   expect(botIdle.border, 'bot: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
   await dragFile(bot)
   await expect(bot).toHaveClass(/dragging/)
@@ -102,6 +114,11 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await shot('code-idle')
   await code.getByRole('textbox').blur()
   const codeIdle = await look(code)
+  const codeH = (await code.boundingBox())!.height
+  expect(await code.getByRole('textbox').getAttribute('placeholder'), 'coding placeholder names the engine, no ellipsis').toBe('Message Claude Code')
+  await circle(code.getByTestId('ct-stop'), 'coding stop')
+  expect(Math.abs(codeH - botH), `empty heights equal (bot ${botH}, coding ${codeH})`).toBeLessThanOrEqual(1)
+  expect(await code.locator('.cshell-model').evaluate((el) => [...el.querySelectorAll('svg')].filter((x) => getComputedStyle(x).display !== 'none').length)).toBe(0)
   expect(codeIdle.border, 'coding: transparent border at rest').toMatch(/rgba\(0, 0, 0, 0\)|transparent/)
   await code.evaluate((el) => { const dt = new DataTransfer(); dt.items.add(new File(['x'], 'a.txt')); el.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true })) })
   await expect(code).toHaveClass(/dragging/)
@@ -111,6 +128,7 @@ test('both composers: no border at rest, accent border on file drag, same row or
   await expect(code.getByTestId('ct-stop')).toBeVisible() // running and empty: Stop takes the send button's place
   await code.getByRole('textbox').fill('hi')
   await expect(code.getByTestId('ct-stop')).toHaveCount(0)
+  await circle(code.locator('.ct-send'), 'coding send')
   await ORDER(code, [/^Attach files/, /^Permission:/, /^Model and effort/, /^Send/])
   const codeBar = await code.locator('.cshell-bar').boundingBox()
   const send2 = await code.locator('.ct-send').boundingBox()

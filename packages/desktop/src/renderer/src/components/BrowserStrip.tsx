@@ -13,6 +13,7 @@ import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../li
 import { emit } from '../lib/bus'
 import { withMotion } from '../lib/motion'
 import { tabIcon, tabTitle } from '../lib/tabKinds'
+import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
 import { tabSite } from '../../../shared/siteName'
@@ -30,6 +31,12 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
     const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded), ord))
     return { tabs, active: lit(st.current, st.items, tabs, (b) => { const k = botWebKeyOfTab(b, feedStateOf(b)?.tabId); return k ? itemId('botweb', k) : undefined }) }
   }, [st.items, st.current, bots, ord])
+}
+
+/** A file tab's icon: a rounded square tinted by type (the Library's colours), PDF spelled out. */
+function FileBadge({ name }: { name: string }) {
+  const b = tabBadge(name)
+  return <span className={`bs-ft t-${b.tint}`} data-ft={b.ext} aria-hidden="true">{b.glyph ? <Icon name={b.glyph} size={11} /> : 'PDF'}</span>
 }
 
 export const BS_MIME = 'application/x-boathouse-tab'
@@ -53,6 +60,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const needs = !!bot && !!pendingForTab(pending, item.botId, entry?.wc !== undefined ? `t${entry.wc}` : undefined, acted) // the Bot is waiting on you in this tab
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   const title = tabTitle(item)
+  const isFile = !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
   const owner = ownerLine(item, bot?.name)
   const tip = [item.hint ?? title, owner].filter(Boolean).join('\n')
   const site = url ? tabSite(url) : ''
@@ -66,7 +74,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
-        <span className="bs-ico">{bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico">{isFile ? <FileBadge name={item.title} /> : bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history' ? <Icon name={tabIcon(item)} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0] : title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
@@ -82,6 +90,16 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const { tabs, active } = useStripTabs(bots)
   const close = useCloseItem()
   const list = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const titleKey = tabs.map((t) => t.id + t.title).join('\n')
+  useEffect(() => { // the fade-out mask only goes on a title that is actually cut (.over); short titles stay crisp
+    const el = root.current
+    if (!el) return
+    const mark = () => el.querySelectorAll<HTMLElement>('.bs-title, .bs-site').forEach((t) => t.classList.toggle('over', t.scrollWidth > t.clientWidth + 1))
+    mark()
+    const ro = new ResizeObserver(mark); ro.observe(el)
+    return () => ro.disconnect()
+  }, [titleKey])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => list.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
@@ -117,7 +135,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
       : chip(t)}</Fragment>
   })
   return (
-    <div className="bs" data-testid="browser-strip" data-tight={tight || undefined}>
+    <div className="bs" ref={root} data-testid="browser-strip" data-tight={tight || undefined}>
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={(e) => { if (e.deltaX === 0 && list.current) list.current.scrollLeft += e.deltaY }}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>

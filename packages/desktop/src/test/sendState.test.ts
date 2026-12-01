@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { clearSend, markSend, pendingSendMode, sendChipText } from '../renderer/src/lib/sendState'
+import { clearSend, isQueuedSend, markSend, pendingSendMode, sendChipText } from '../renderer/src/lib/sendState'
 import { suggestionText } from '../renderer/src/lib/apps'
 import { humanCron } from '../renderer/src/lib/routines'
 
@@ -16,7 +16,10 @@ test('a steered or queued chip shows until the Bot answers', () => {
 
 test('the chip follows what the server did: Not sent beats the reply mode; none before a reply', () => {
   assert.equal(sendChipText({ answered: false }), undefined) // no server answer yet: no guess
-  assert.equal(sendChipText({ mode: 'queued', answered: false }), 'Queued')
+  assert.equal(sendChipText({ mode: 'queued', answered: false }), undefined) // queued has no words, only the muted bubble
+  assert.equal(isQueuedSend({ mode: 'queued', answered: false }), true)
+  assert.equal(isQueuedSend({ mode: 'queued', answered: true }), false) // taken up: a normal bubble
+  assert.equal(isQueuedSend({ unsent: true, mode: 'queued', answered: false }), false)
   assert.equal(sendChipText({ mode: 'steered', answered: false }), 'Steered')
   assert.equal(sendChipText({ mode: 'steered', answered: true }), undefined)
   assert.equal(sendChipText({ unsent: true, mode: 'queued', answered: true }), 'Not sent')

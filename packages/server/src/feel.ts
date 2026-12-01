@@ -255,7 +255,11 @@ function deleteOutside(cmd: string, cwd?: string): boolean {
 }
 
 export const SEND_NAME = /(^|_)(send|mail|imessage|sms|reply)(_|$)|send_thing/i
-export const SEND_CMD = /\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\bgh\s+(issue|pr)\s+(comment|review|create)\b|\bglab\s+(mr|issue)\s+(note|approve|create)\b|\btea\s+(pulls?|prs?|issues?)\s+(create|approve|reject|review|comment)\b|\btea\s+comment\b|\baz\s+repos\s+pr\s+(create|set-vote|reviewers)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b/i
+/** Forge CLI comment/review/create: a send for normal modes, but waived under a Bot's Skip (GitHub actions are allowed). */
+const FORGE_SEND = String.raw`\bgh\s+(issue|pr)\s+(comment|review|create)\b|\bglab\s+(mr|issue)\s+(note|approve|create)\b|\btea\s+(pulls?|prs?|issues?)\s+(create|approve|reject|review|comment)\b|\btea\s+comment\b`
+const SEND_REST = String.raw`\b(sendmail|mailx|msmtp|swaks|ssmtp|mutt|neomutt|himalaya)\b|\bmail\s+-s\b|\bimsg\s+send\b|\bshortcuts\s+run\b|\bgit\s+send-email\b|osascript[\s\S]*(Messages|Mail)[\s\S]*send|mail\/send|chat\.postMessage|hooks\.slack\.com|api\.telegram\.org|api\.twilio\.com|\bses\s+send-email\b|smtps?:\/\/|\baz\s+repos\s+pr\s+(create|set-vote|reviewers)\b|(?=[\s\S]*(?:-X\s*POST|--method\s+POST|\s-[fF]\s))[\s\S]*api\.github\.com\S*\/(comments|reviews)\b`
+export const SEND_CMD = new RegExp(`${SEND_REST}|${FORGE_SEND}`, 'i')
+const SEND_CMD_NO_FORGE = new RegExp(SEND_REST, 'i')
 /** Command text only: bare checkout|pay|charge|buy are everyday words (`git checkout`, `grep charge`); a tool NAME with those tokens is PAY_NAME. */
 export const PAY = /\b(stripe|venmo|paypal|zelle)\b|api\.stripe\.com|checkout\.stripe\.com|\/charges\b|\/payment_intents\b|\/checkout\/sessions\b/i
 const PAY_NAME = /(^|_)(purchase|checkout|stripe|venmo|paypal|zelle|pay|payment|charge|buy|invoice|transfer)(_|$)/i
@@ -268,6 +272,8 @@ const textOf = (name: string, input: Record<string, unknown>): string => {
 }
 // One send / payment test for dangerHit and skipFloor, so the two cannot disagree. A host_session_* name is a keystroke tool, never a send by name.
 const sendHit = (name: string, cmd: string): boolean => (!name.startsWith('host_session_') && SEND_NAME.test(snake(name))) || SEND_CMD.test(cmd)
+/** Skip variant: gh/glab/tea comment, review and create are waived; every other send (mail, Slack, SMS, curl to GitHub comments) still counts. */
+const sendHitNoForge = (name: string, cmd: string): boolean => (!name.startsWith('host_session_') && SEND_NAME.test(snake(name))) || SEND_CMD_NO_FORGE.test(cmd)
 const payHit = (name: string, cmd: string): boolean => PAY_NAME.test(snake(name)) || PAY.test(cmd)
 const SYSTEM = /\b(sudo|doas|launchctl|systemctl|diskutil|shutdown|reboot|halt|poweroff|csrutil|nvram|pfctl|mkfs)\b|\bdefaults\s+write\b/i
 const SECRET = /(\.ssh|id_rsa|\.env\b|credentials|keychain|security\s+find-|api[_-]?key|secret[_-]?key|AWS_SECRET|GITHUB_TOKEN)/i
@@ -499,7 +505,7 @@ export function clearCheckin(ctx: Ctx, taskId: string): void {
   try { ctx.scheduler.remove(id) } catch { /* already gone */ }
 }
 
-/** What still asks the owner under a Bot's Skip permissions: vault secrets, sends as the owner, payments, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Force-push/hard reset, a Bot overriding an owner session and imported sessions are approved (audited). Everything else is waived. */
+/** What still asks the owner under a Bot's Skip permissions: vault secrets, sends as the owner (GitHub/forge CLI actions are not sends here), payments, and a call whose caller passes `taint` (browser MCP, Codex outside-sandbox). Force-push/hard reset, a Bot overriding an owner session and imported sessions are approved (audited). Everything else is waived. */
 /** Skip is the owner's standing setting on the Bot, so it holds on every turn source: their own messages, woken turns, subagents, routines, heartbeats and Bot-to-Bot wakes. One definition for every Skip check. Skip approves everything; `skipFloor` only names the old floor classes (auto mode and normal modes still ask for them, and the audit row for a Skip approval records which one it was). */
 export const skipSource = (_s?: string): boolean => true
 export type SkipFloor = 'send' | 'payment' | 'override' | 'force-push' | 'vault' | 'taint' // taint: set by the gate caller, never by skipFloor()
@@ -507,7 +513,7 @@ export function skipFloor(name: string, input: unknown, o: { send?: boolean; sec
   const cmd = textOf(name, input && typeof input === 'object' ? (input as Record<string, unknown>) : {})
   if (o.secret || o.touchid || VAULT_ANY.test(name)) return 'vault'
   if (!o.skip && forceOrReset(cmd)) return 'force-push' // o.skip: the Bot's Skip approves force pushes and hard resets
-  if (o.send || sendHit(name, cmd)) return 'send'
+  if (o.send || (o.skip ? sendHitNoForge(name, cmd) : sendHit(name, cmd))) return 'send'
   const sens = input && typeof input === 'object' ? (input as Record<string, unknown>)._sensitive : undefined
   if (sens === 'payment' || sens === 'send' || (sens === 'override' && !o.skip)) return sens // override: a Bot stopping or joining a session the owner is using (the tool refuses unless a human approved). Browser takeover (the owner's tab, an upload, a preview) is waived: the sensitive-site takeover is refused outright by the browser plugin, not by a card // a prepared browser action carries its own sensitivity
   if (payHit(name, cmd)) return 'payment'

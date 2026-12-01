@@ -30,5 +30,5 @@ test('new bot: recommended tools are pre-checked and can be changed before Creat
   expect(bot.plugins).toContain('imessage')
   expect(bot.plugins).toContain('google')
   expect(bot.plugins).toContain('web')
-  await expect(page.getByPlaceholder('Message Tool Review Bot…')).toBeVisible()
+  await expect(page.getByPlaceholder('Message Tool Review Bot')).toBeVisible()
 })
