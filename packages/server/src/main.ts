@@ -1,3 +1,4 @@
+import { join } from 'node:path'
 import { dataRootWarning, leaveAppBundle, resolveDataRoot } from '@boathouse/protocol/dataroot'
 import { resolveLoginPath } from '@boathouse/protocol/loginpath'
 import { log } from './log.js';
@@ -16,7 +17,7 @@ import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
 import { attachBind, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from './bind.js'
 
-resolveLoginPath() // GUI-launched app has a bare PATH; every child shell inherits this one
+resolveLoginPath(process.env, { cacheFile: join(resolveDataRoot(), 'login-path.json') }) // GUI-launched app has a bare PATH; every child shell inherits this one
 installProcessHandlers()
 const left = leaveAppBundle(resolveDataRoot()) // before anything reads or spawns relative to cwd: a write into the signed bundle breaks its seal
 if (left) log.info('server', `[server] ${left}`)
