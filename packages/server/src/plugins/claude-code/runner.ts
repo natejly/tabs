@@ -360,12 +360,12 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
         const sub = trackSub(s, parent, b)
         addEvent(ctx, s.id, { kind: 'thinking', text: redactSecrets(b.thinking.slice(0, 8192)), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
       } else if (b.type === 'text' && b.text?.trim()) {
-        s.lastText = redactSecrets(b.text.slice(0, LAST))
-        lastFull.set(s.id, b.text)
-        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000) })
+        const sub = trackSub(s, parent, {})
+        if (!parent) (s.lastText = redactSecrets(b.text.slice(0, LAST)), lastFull.set(s.id, b.text)) // a subagent's words are never the session's reply
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
       } else if (b.type === 'tool_use' && b.id && b.name === 'SendUserMessage') { // --brief: Claude's message to the owner is a message, not a tool row
         const t = String((b.input ?? {}).message ?? (b.input ?? {}).content ?? '')
-        if (t.trim()) { addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
+        if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
