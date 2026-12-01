@@ -3,7 +3,7 @@ import { openSettingsPage } from '../settingsNav'
 
 // The Claude plan card lists each rate-limit window the status route reports, with its exact percent.
 test('Claude plan card shows each reported window with its percent', async ({ page }) => {
-  const st = { state: 'signed_in', plan: 'max', enabled: true, prewarm: false, windows: [{ kind: 'five_hour', status: 'allowed', utilization: 0.37 }, { kind: 'seven_day_opus', status: 'allowed_warning', utilization: 0.04 }] }
+  const st = { state: 'signed_in', plan: 'max', enabled: true, prewarm: false, windows: [{ kind: 'five_hour', status: 'allowed', percent: 37 }, { kind: 'seven_day_opus', status: 'allowed_warning', percent: 4 }] }
   await page.evaluate((cur) => {
     const real = window.fetch.bind(window)
     window.fetch = async (input, init) => {
