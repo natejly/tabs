@@ -380,13 +380,13 @@ test('mac carryover: Skip waives taint, so a read then a Mac call never cards; w
   }
 })
 
-// Skip waives taint everywhere (Mac, outbound-when-tainted, box); only the floors (force-push, send) still card. Without Skip every one cards.
-test('same-turn taint under Skip: Mac, outbound and box calls are waived; a force push and a send still card; without Skip all card', async () => {
+// Skip waives taint everywhere (Mac, outbound-when-tainted, box); only the floors (send, payment, secrets) still card; a force push is waived too. Without Skip every one cards.
+test('same-turn taint under Skip: Mac, outbound and box calls are waived; a force push is waived and a send still cards; without Skip all card', async () => {
   const cases: [string, ReturnType<typeof toolUse>[], boolean][] = [
     ['box tool', [toolUse('g', 'acme_gate', {})], false],
     ['Mac tool', sh('h'), false],
     ['outbound tool', [toolUse('s', 'acme_start', {})], false],
-    ['force push', [toolUse('f', 'host_shell', { command: 'git push --force origin x' })], true],
+    ['force push', [toolUse('f', 'host_shell', { command: 'git push --force origin x' })], false],
     ['send', [toolUse('m', 'host_shell', { command: 'mail -s hi a@b.co' })], true],
   ]
   for (const skip of [true, false]) for (const [label, call, floor] of cases) {

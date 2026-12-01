@@ -31,6 +31,16 @@ export function claudeState(st: ClaudePlanStatus): ClaudeState {
   }
 }
 
+const WINDOW_NAMES: Record<string, string> = { seven_day_oauth_apps: 'Weekly (apps)', extra_usage: 'Extra usage', five_hour: '5-hour', seven_day: 'Weekly', seven_day_opus: 'Weekly Opus', seven_day_sonnet: 'Weekly Sonnet', seven_day_overage_included: 'Weekly (extra usage included)', overage: 'Extra usage' }
+/** One line per window the plan reported, e.g. "5-hour: 37% used, resets Mon 3:00 PM". Without a number it says the status, never a made-up percent. */
+export function windowLines(st: ClaudePlanStatus, fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })): string[] {
+  return (st.windows ?? []).map((w) => {
+    const use = w.percent !== undefined ? `${+w.percent.toFixed(1)}% used` : w.status === 'rejected' ? 'limit reached' : w.status === 'allowed_warning' ? 'near limit' : 'within limit'
+    const name = w.label ?? WINDOW_NAMES[w.kind] ?? (w.kind[0]!.toUpperCase() + w.kind.slice(1).replace(/_/g, ' '))
+    return `${name}: ${use}${w.resetsAt ? `, resets ${fmt(w.resetsAt)}` : ''}`
+  })
+}
+
 export const CLAUDE_LOGIN = 'claude auth login'
 export const CLAUDE_INSTALL_URL = 'https://claude.com/claude-code'
 export const CLAUDE_LIMITS = "Chats, routines, heartbeats, voice and other background work all run on your Claude plan and count against its usage limits."

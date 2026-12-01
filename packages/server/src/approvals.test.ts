@@ -434,13 +434,13 @@ test('skipFloor: only vault, force-push/reset, sends and payments', () => {
   assert.equal(skipFloor('buy_item', {}), 'payment')
 })
 
-test('skip permissions: floors still ask (send, payment, force push, hard reset, vault)', async () => {
+test('skip permissions: floors still ask (send, payment, vault)', async () => {
   const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
   try {
     s.ctx.agents.update(s.agent.id, { skipPermissions: true })
     const ctrl = new AbortController()
     const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
-      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['boathouse_browser', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }], ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }],
+      ['gmail_send', {}], ['x', {}, { floor: 'send' }], ['boathouse_browser', { _sensitive: 'payment' }], ['host_shell', { command: 'stripe charges create' }],
       ['vault_use', {}, { strict: true, secret: true }], ['x', {}, { strict: true, secret: true }], ['x', {}, { strength: 'touchid', verify: () => true }],
     ]
     const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal))
@@ -449,6 +449,27 @@ test('skip permissions: floors still ask (send, payment, force push, hard reset,
     assert.equal(skipRows(s).length, 0)
     ctrl.abort()
     assert.ok((await Promise.all(pend)).every((r) => !r.ok))
+  } finally {
+    s.cleanup()
+  }
+})
+
+test('skip permissions: force push, hard reset and an override of an owner session are approved and audited; without Skip they ask', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    const calls: [string, Record<string, unknown>, Record<string, unknown>?][] = [
+      ['host_shell', { command: 'git push --force' }], ['host_shell', { command: 'git reset --hard' }], ['x', {}, { floor: 'force-push' }], ['x', {}, { floor: 'override' }], ['x', { _sensitive: 'override' }], ['x', {}, { pluginFloor: 'override' }],
+    ]
+    const ctrl = new AbortController()
+    const pend = calls.map(([n, i, o]) => callGate(s, n, i, { force: true, ...o }, ctrl.signal)) // Skip off: each asks
+    await waitFor(() => s.approvalEntries().length === calls.length)
+    ctrl.abort()
+    await Promise.all(pend)
+    s.ctx.agents.update(s.agent.id, { skipPermissions: true })
+    const before = s.approvalEntries().length
+    for (const [n, i, o] of calls) assert.deepEqual(await callGate(s, n, i, { force: true, ...o }), { ok: true, authorizedBy: 'standing' }, n)
+    assert.equal(s.approvalEntries().length, before)
+    assert.equal(skipRows(s).length, calls.length)
   } finally {
     s.cleanup()
   }
@@ -683,8 +704,7 @@ test('gate: Skip with an always-allow surface and a floor still raises a card, n
     const cases = [
       { toolName: 'gmail_send', surface: 'outbound', input: { to: 'a@b.c' }, floor: 'send' },
       { toolName: 'box_shell', surface: 'box_shell', input: { command: 'stripe charges create' }, floor: 'payment' },
-      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'git push --force' }, floor: 'force-push' },
-      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'git push --force' } }, // gate derives the floor itself
+      { toolName: 'box_shell', surface: 'box_shell', input: { command: 'stripe charges create' } }, // gate derives the floor itself
     ]
     for (const c of cases) {
       const toolEntry = ctx.tx.add(t.tAgentId, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: c.toolName, input: {}, status: 'running', startedAt: 0 } as never)

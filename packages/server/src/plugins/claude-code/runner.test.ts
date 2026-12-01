@@ -2028,6 +2028,35 @@ t('L5: a persisted Skip session mode is downgraded to Act when the server starts
   assert.equal(x.get(b.id).startMode, 'review')
 })
 
+const asst = (parent: string | null, content: unknown[], uuid = 'u') => ({ type: 'assistant', uuid, parent_tool_use_id: parent, session_id: 'sdk-s', message: { id: `m${uuid}`, role: 'assistant', content } }) as never
+t('subagent text carries its agent and parent, and never becomes the session reply (background agent, text after the launch result)', [[init('sdk-s'),
+  asst(null, [{ type: 'tool_use', id: 'ag1', name: 'Agent', input: { subagent_type: 'reviewer', description: 'review it', run_in_background: true } }], 'a1'),
+  { type: 'user', parent_tool_use_id: null, session_id: 'sdk-s', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'ag1', content: 'Async agent launched' }] } } as never,
+  asst(null, [{ type: 'text', text: 'main says hi' }], 'a2'),
+  asst('ag1', [{ type: 'text', text: 'subagent musing' }], 'a3'), // arrives after the launch result
+  asst('ag1', [{ type: 'tool_use', id: 'c1', name: 'Read', input: { file_path: 'x' } }], 'a4'),
+  done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  const ev = events(x.ctx, id)
+  const sub = ev.find((e) => e.kind === 'text' && e.text === 'subagent musing') as { agent?: string; parent?: string } | undefined
+  assert.deepEqual([sub?.agent, sub?.parent], ['reviewer', 'ag1'])
+  const main = ev.find((e) => e.kind === 'text' && e.text === 'main says hi') as { agent?: string; parent?: string }
+  assert.equal(main.agent, undefined); assert.equal(main.parent, undefined)
+  assert.equal(x.get(id).lastText, 'main says hi')
+})
+
+t('task_started then task_notification (with tool_use_id) logs a task_end for the launching call', [[init('sdk-s'),
+  asst(null, [{ type: 'tool_use', id: 'bg1', name: 'Agent', input: { description: 'd', run_in_background: true } }], 'b1'),
+  { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'bg1', description: 'd', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q1' } as never,
+  { type: 'system', subtype: 'task_notification', task_id: 't1', tool_use_id: 'bg1', status: 'completed', summary: 'all good', output_file: '/x', session_id: 'sdk-s', uuid: 'q2' } as never,
+  done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  const end = events(x.ctx, id).find((e) => e.kind === 'task_end') as { toolUseId: string; status: string; summary: string } | undefined
+  assert.deepEqual(end && [end.toolUseId, end.status, end.summary], ['bg1', 'completed', 'all good'])
+})
+
 t('rewind: the next resume carries resumeSessionAt, the init clears it, and the last assistant uuid is kept', [[init('sdk-r'), { type: 'assistant', uuid: 'a-uuid-1', parent_tool_use_id: null, session_id: 'sdk-r', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } } as never, done()], [init('sdk-r')]], async (x) => {
   const id = await x.start()
   await idle(x, id)
