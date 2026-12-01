@@ -129,7 +129,7 @@ test('file viewer (expanded) and side panel use the same heading scale', async (
     await shot(testInfo, page, 'viewer-expanded')
     await page.keyboard.press('Escape')
     await page.locator('.top-rail .bs-tab.on .bs-x').click() // the tab's ×: a tab's viewer has no Close
-    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+i')
+    if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+u')
   } finally { await resize(env, page, size.width, size.height).catch(() => {}) }
 })
 
