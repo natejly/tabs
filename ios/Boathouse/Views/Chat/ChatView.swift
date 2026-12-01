@@ -29,6 +29,11 @@ struct ChatView: View {
     @State private var confirmFresh = false
     /// This Bot's tasks, polled: children still running after the main turn ended keep the shimmer up.
     @State private var childTasks: [TaskItem] = []
+    @State private var arrivals = ArrivalBox()
+    /// The message a link or quote jumped to, tinted while desktop's .entry-flash holds.
+    @State private var flash: String?
+    @State private var flashFade: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var crewMembers: [Agent] { (state.crew(id)?.memberIds ?? []).compactMap { state.agent($0) } }
 
     private var agent: Agent? { state.agent(id) }
@@ -54,12 +59,19 @@ struct ChatView: View {
         let breaks: [String: Double] = state.bubbles ? Bubbles.timestampBreaks(visible) : [:]
         let typers: [String] = typing(list)
         let statusers: [String] = statusing(list)
-        let childLine: String? = (isCrew || !typers.isEmpty || !statusers.isEmpty) ? nil : Typing.childStatus(childTasks, agentId: id)
+        // A Bot's chat: its crewmate shows only while it works (desktop `Presence`), never on finished replies.
+        let working: AgentStatus = isCrew ? .idle : WorkingPresence.status(agent?.status ?? .idle, list: list)
+        let busy = WorkingPresence.shows(working)
+        let childLine: String? = (isCrew || busy) ? nil : Typing.childStatus(childTasks, agentId: id)
+        let entering = arrivals.note(id, list, load: state.transcriptLoads[id])
         VStack(spacing: 0) {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if !raw.isEmpty {
+                        if state.earlierHidden(id) {
+                            Button("Show earlier messages") { pinned = false; state.revealEarlier(id) }
+                                .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
+                        } else if !raw.isEmpty {
                             Button("Load earlier messages") { pinned = false; Task { await state.loadOlder(id) } }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         }
@@ -73,16 +85,20 @@ struct ChatView: View {
                             }.frame(maxWidth: .infinity).padding(.vertical, 48)
                         }
                         ForEach(visible) { e in
-                            entryRow(e, raw: raw, marks: marks, run: runs[e.entryId], stamp: breaks[e.entryId], proxy: proxy).id(e.entryId)
+                            entryRow(e, raw: raw, marks: marks, run: runs[e.entryId], stamp: breaks[e.entryId], rise: entering.contains(e.entryId), proxy: proxy).id(e.entryId)
                         }
                         ForEach(queued) { OutboxBubble(item: $0) }
                         ForEach(typers, id: \.self) { who in typingRow(who) }
                         ForEach(statusers, id: \.self) { who in statusRow(who) }
+                        // Desktop drops in the row at once and fades it out when the turn ends.
+                        if busy { presenceRow(working).transition(.asymmetric(insertion: .identity, removal: .opacity)) }
                         if let childLine { StatusShimmer(text: childLine).frame(maxWidth: .infinity, alignment: .leading) }
                         Color.clear.frame(height: 1).id("bottom")
                             .onAppear { atBottom = true; pinned = true }.onDisappear { atBottom = false }
                     }
                     .padding(.horizontal, 16).padding(.vertical, 8)
+                    // Desktop .presence: opacity over --dur-hover on --ease-out; none with Reduce Motion.
+                    .animation(reduceMotion ? nil : Motion.easeOut(Motion.hover), value: busy)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 // Open at the newest message, and stay pinned there as late messages and images grow the content.
@@ -98,17 +114,17 @@ struct ChatView: View {
                 .onChange(of: state.transcriptLoads[id]) { _, _ in follow(proxy) }
                 .onAppear { focusIfNeeded(proxy, list); follow(proxy) }
                 .onDisappear { stopSettle() }
+                // Desktop .chat-jump: shows and hides without motion, and jumps straight to the newest (no smooth scroll).
                 .overlay(alignment: .bottomTrailing) {
                     if !atBottom {
-                        Button { withAnimation { proxy.scrollTo("bottom", anchor: .bottom) } } label: {
+                        Button { proxy.scrollTo("bottom", anchor: .bottom) } label: {
                             BHIcon(name: "chevron", size: 20).rotationEffect(.degrees(90)).foregroundStyle(Theme.text)
                                 .frame(width: 44, height: 44).glassSurface(Circle(), interactive: true)
                         }
-                        .padding(.trailing, 16).padding(.bottom, 16).transition(.opacity)
+                        .padding(.trailing, 16).padding(.bottom, 16)
                         .accessibilityLabel("Scroll to latest")
                     }
                 }
-                .animation(.easeInOut(duration: 0.15), value: atBottom)
                 .safeAreaInset(edge: .bottom, spacing: 0) { ComposerView(agentId: id, isCrew: isCrew, reply: $reply) }
             }
         }
@@ -163,12 +179,13 @@ struct ChatView: View {
 
     /// Same busy condition as the composer; the typing dots cover the streaming case.
     @ViewBuilder
-    private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], run: Bubbles.Mark?, stamp: Double?, proxy: ScrollViewProxy) -> some View {
+    private func entryRow(_ e: Entry, raw: [Entry], marks: [String: SpeakerRuns.Mark], run: Bubbles.Mark?, stamp: Double?, rise: Bool, proxy: ScrollViewProxy) -> some View {
         let (quote, tag) = extras(e, raw)
-        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, mate: !isCrew, run: run, reply: $reply, viewing: $viewing) { entryId in
-            withAnimation { proxy.scrollTo(entryId, anchor: .center) }
+        let row = EntryRow(entry: e, agentId: id, quote: quote, tag: tag, run: run, rise: rise, reply: $reply, viewing: $viewing) { entryId in
+            jump(to: entryId, proxy)
         }.equatable()
         let body = Group { if let m = marks[e.entryId] { SpeakerRow(mark: m, agent: state.agent(m.speaker)) { row } } else { row } }
+            .entryFlash(flash == e.entryId)
         // A run of bubbles sits 2pt apart (the stack gap is 12); a stamp above a group opens a new one.
         VStack(spacing: 12) {
             if let stamp { Text(RowTime.stamp(stamp)).font(.caption2).foregroundStyle(Theme.text3).frame(maxWidth: .infinity).padding(.top, 4) }
@@ -187,48 +204,41 @@ struct ChatView: View {
         }
     }
 
-    @ViewBuilder
+    /// Crew chats: the speaker's name and avatar over its dots (one row per Bot typing).
     private func typingRow(_ who: String) -> some View {
-        Group {
-            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() } }
-            else { TypingBubble() }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { TypingBubble() }
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
+    /// Crew chats: the speaker's name and avatar over its status word.
     private func statusRow(_ who: String) -> some View {
         let text = Visibility.presenceLine(state.activity[who]) ?? ((state.agent(who)?.status ?? .idle) == .idle ? "Thinking" : state.agent(who)!.status.call)
-        let rowAgent = state.agent(who)
-        Group {
-            if isCrew { SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: rowAgent) { StatusShimmer(text: text) } }
-            else {
-                // The Bot's Crewmate beside its status word ("Thinking") while it works.
-                HStack(spacing: 10) {
-                    BotCrewmate(agent: rowAgent, size: 22)
-                    StatusShimmer(text: text, size: 14)
-                }
-            }
+        return SpeakerRow(mark: SpeakerRuns.Mark(speaker: who, first: true, last: true), agent: state.agent(who)) { StatusShimmer(text: text) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A Bot's chat (desktop `Presence`): its crewmate and what it is doing, after the transcript, only while it works.
+    /// The status is the raised one, so a Bot still streaming while the server says idle looks busy, not asleep.
+    private func presenceRow(_ status: AgentStatus) -> some View {
+        let a = agent.map { x -> Agent in var c = x; c.status = status; return c }
+        return HStack(spacing: 8) {
+            BotCrewmate(agent: a, size: 64)
+            if let line = WorkingPresence.line(status, activity: state.activity[id]) { StatusShimmer(text: line, size: 14) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("workingPresence")
     }
 
-    /// Dots: bots actively outputting tokens.
+    /// Crew dots: bots actively outputting tokens. A Bot's chat uses `presenceRow` instead.
     private func typing(_ list: [Entry]) -> [String] {
-        if isCrew {
-            guard let f = state.crewFloors[id], f.running else { return [] }
-            return Typing.crew(thinking: f.thinking, list: list)
-        }
-        return Typing.bot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+        guard isCrew, let f = state.crewFloors[id], f.running else { return [] }
+        return Typing.crew(thinking: f.thinking, list: list)
     }
 
-    /// Shimmer: bots active but not yet outputting tokens.
+    /// Crew shimmer: bots active but not yet outputting tokens.
     private func statusing(_ list: [Entry]) -> [String] {
-        if isCrew {
-            guard let f = state.crewFloors[id], f.running else { return [] }
-            return Typing.statusCrew(thinking: f.thinking, list: list)
-        }
-        return Typing.statusBot(id, busy: (agent?.status ?? .idle) != .idle, list: list)
+        guard isCrew, let f = state.crewFloors[id], f.running else { return [] }
+        return Typing.statusCrew(thinking: f.thinking, list: list)
     }
 
     private static let signposter = OSSignposter(subsystem: "app.boathouse", category: "perf")
@@ -259,12 +269,26 @@ struct ChatView: View {
     private func focusIfNeeded(_ proxy: ScrollViewProxy, _ list: [Entry]) {
         if let f = state.focusEntry, list.contains(where: { $0.entryId == f }) {
             pinned = false; stopSettle()
-            withAnimation { proxy.scrollTo(f, anchor: .center) }
+            jump(to: f, proxy)
             state.focusEntry = nil
             didInitialScroll = true; revealed = true
         } else if !didInitialScroll, !list.isEmpty, state.focusEntry == nil {
             proxy.scrollTo("bottom", anchor: .bottom)
             didInitialScroll = true
+        }
+    }
+
+    /// Desktop scrollToEntry: centre the message at once (no smooth scroll), then .entry-flash: the tint holds 60% of 2.2s and fades on --ease-out.
+    /// Reduce Motion: the jump only, as desktop drops the animation.
+    private func jump(to entryId: String, _ proxy: ScrollViewProxy) {
+        proxy.scrollTo(entryId, anchor: .center)
+        guard !reduceMotion else { return }
+        flashFade?.cancel()
+        flash = entryId
+        flashFade = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(Motion.entryFlash * 0.6))
+            guard !Task.isCancelled else { return }
+            withAnimation(Motion.easeOut(Motion.entryFlash * 0.4)) { flash = nil }
         }
     }
 
@@ -428,18 +452,41 @@ struct OutboxBubble: View {
     }
 }
 
+/// Holds `Arrivals` across renders. Noted during body, like desktop's render-time noteArrive, so a reply's first frame already knows it enters.
+private final class ArrivalBox {
+    private var agentId: String?
+    private var arrivals = Arrivals()
+    func note(_ agentId: String, _ entries: [Entry], load: Int?) -> Set<String> {
+        if agentId != self.agentId { self.agentId = agentId; arrivals = Arrivals() }
+        arrivals.note(entries, load: load)
+        return arrivals.entering
+    }
+}
+
 /// iMessage-style typing indicator: three dots in a small grey bubble. Static dots with Reduce Motion.
+/// Desktop .typing-bubble i: a 1.2s ease-in-out loop (opacity .35 -> 1 and up 2pt at 30%, back by 60%), each dot .15s behind the last.
+/// The loop lives only while the row is on screen, as desktop's does.
 struct TypingBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { ctx in
-            let t = ctx.date.timeIntervalSinceReferenceDate
-            HStack(spacing: 4) {
-                ForEach(0..<3, id: \.self) { i in
-                    let wave: Double = sin(t * 2 * Double.pi / 1.2 - Double(i) * 0.7)
-                    let phase: Double = reduceMotion ? 0 : max(0, wave)
-                    Circle().fill(Theme.text3).frame(width: 7, height: 7)
-                        .opacity(0.45 + 0.55 * phase).offset(y: -2 * phase)
+        HStack(spacing: 4) {
+            ForEach(0..<3, id: \.self) { i in
+                let dot = Circle().fill(Theme.text3).frame(width: 7, height: 7)
+                // One period: rest, rise (30% of it), fall (30%), rest. The lead and tail rests shift each dot by its delay; no segment is zero-length.
+                let p = Motion.typingPeriod, lead = 0.06 + Double(i) * Motion.typingStagger
+                if reduceMotion {
+                    dot.opacity(0.6)
+                } else {
+                    dot.keyframeAnimator(initialValue: 0.0) { content, v in
+                        content.opacity(0.35 + 0.65 * v).offset(y: -2 * v)
+                    } keyframes: { _ in
+                        KeyframeTrack {
+                            LinearKeyframe(0, duration: lead)
+                            LinearKeyframe(1, duration: p * 0.3, timingCurve: .easeInOut)
+                            LinearKeyframe(0, duration: p * 0.3, timingCurve: .easeInOut)
+                            LinearKeyframe(0, duration: p * 0.4 - lead)
+                        }
+                    }
                 }
             }
         }
@@ -449,36 +496,53 @@ struct TypingBubble: View {
     }
 }
 
-/// Port of the desktop `.activity-line.shimmer` sweep (2.2s, text-3 → text). Static with Reduce Motion.
+/// Port of the desktop `.activity-line.shimmer` and `.status-flip`. Static text-2 with Reduce Motion.
 struct StatusShimmer: View {
     let text: String
     var size: CGFloat = 17
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
-        Group {
+        label
+            .id(text) // a new word remounts, so the flip replays and the sweep restarts, like desktop's keyed .status-flip
+            .accessibilityElement().accessibilityLabel(text).accessibilityIdentifier("statusShimmer")
+    }
+
+    @ViewBuilder private var label: some View {
+        let t = Text(text).font(.system(size: size)).lineLimit(1).truncationMode(.tail)
         if reduceMotion {
-            Text(text).font(.system(size: size)).foregroundStyle(Theme.text3).lineLimit(1).truncationMode(.tail)
+            t.foregroundStyle(Theme.text2)
         } else {
-            TimelineView(.animation(minimumInterval: 1 / 30)) { ctx in
-                let t = ctx.date.timeIntervalSinceReferenceDate
-                let phase = (t.truncatingRemainder(dividingBy: 2.2)) / 2.2
-                Text(text)
-                    .font(.system(size: size))
-                    .lineLimit(1).truncationMode(.tail)
-                    .foregroundStyle(
-                        LinearGradient(
-                            stops: [
-                                .init(color: Theme.text3, location: max(0, phase - 0.15)),
-                                .init(color: Theme.text, location: phase),
-                                .init(color: Theme.text3, location: min(1, phase + 0.15)),
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                    )
+            t.keyframeAnimator(initialValue: 0.0) { content, p in
+                content.foregroundStyle(Self.sweep(p))
+            } keyframes: { _ in
+                KeyframeTrack {
+                    MoveKeyframe(0)
+                    LinearKeyframe(1, duration: Motion.shimmerPeriod)
+                }
             }
+            .modifier(StatusFlip())
         }
-        }
-        .accessibilityElement().accessibilityLabel(text).accessibilityIdentifier("statusShimmer")
+    }
+
+    /// Desktop's band: a gradient 2.5x the text's width (text-2, text at its middle, text-2 again 10% either side) sliding from
+    /// background-position 100% to 0, so the bright line crosses from a quarter-width before the text to a quarter-width past it.
+    private static func sweep(_ p: Double) -> LinearGradient {
+        let start = -1.5 * (1 - p)
+        return LinearGradient(
+            stops: [.init(color: Theme.text2, location: 0.4), .init(color: Theme.text, location: 0.5), .init(color: Theme.text2, location: 0.6)],
+            startPoint: UnitPoint(x: start, y: 0.5), endPoint: UnitPoint(x: start + 2.5, y: 0.5)
+        )
+    }
+}
+
+/// Desktop .status-flip: the word swings up from 60 degrees behind its baseline and fades in, 120ms CSS ease-out, once per mount.
+private struct StatusFlip: ViewModifier {
+    @State private var flat = false
+    func body(content: Content) -> some View {
+        content
+            .rotation3DEffect(.degrees(flat ? 0 : -60), axis: (x: 1, y: 0, z: 0), anchor: .bottom, perspective: 0.5)
+            .opacity(flat ? 1 : 0)
+            .onAppear { withAnimation(Motion.cssEaseOut(Motion.statusFlip)) { flat = true } }
     }
 }
 

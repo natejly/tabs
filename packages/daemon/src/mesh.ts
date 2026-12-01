@@ -26,7 +26,11 @@ export interface MeshOpts {
 interface Conn { spec: ServerSpec; ac: AbortController; executor?: ReturnType<typeof createExecutor>; waiting?: (c: string) => void; done: Promise<void> }
 
 const jitter = (ms: number) => Math.round(ms * (0.8 + 0.4 * Math.random()))
-const sleep = (ms: number, s: AbortSignal) => new Promise<void>((r) => { const t = setTimeout(r, ms); s.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) })
+const sleep = (ms: number, s: AbortSignal) => new Promise<void>((r) => {
+  const done = () => { clearTimeout(t); s.removeEventListener('abort', done); r() } // a listener left per retry piles up on the long-lived signal
+  const t = setTimeout(done, ms)
+  s.addEventListener('abort', done, { once: true })
+})
 const REMINT_GAP_MS = 1000 // a credential that is rejected again right after a mint is not fixed by minting again
 const NEED_TIMEOUT_MS = 60_000
 

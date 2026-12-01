@@ -14,17 +14,17 @@ struct EntryRow: View, Equatable {
     var quote: String?
     var tag: String?
     var stop = false
-    /// Bot chats draw the Bot's small Crewmate beside its prose; crew chats put it on the speaker row instead.
-    var mate = false
     /// The texting UI: set when message bubbles are on and this row is a bubble (see `Bubbles.runs`).
     var run: Bubbles.Mark?
+    /// A reply that arrived while the chat was open (`Arrivals`): it rises in once, like desktop's `.enter`.
+    var rise = false
     @Binding var reply: ReplyDraft?
     @Binding var viewing: ViewerItem?
     var scrollTo: (String) -> Void = { _ in }
 
     static func == (a: EntryRow, b: EntryRow) -> Bool {
         a.entry.entryId == b.entry.entryId && a.entry.updatedSeq == b.entry.updatedSeq && a.agentId == b.agentId
-            && a.quote == b.quote && a.tag == b.tag && a.stop == b.stop && a.run == b.run
+            && a.quote == b.quote && a.tag == b.tag && a.stop == b.stop && a.run == b.run && a.rise == b.rise
     }
 
     var body: some View {
@@ -34,7 +34,8 @@ struct EntryRow: View, Equatable {
         case .assistantText(let m):
             if m.streaming == true { TypingDots() } // simple chat shows the bubble once it is finished
             else if !NoReply.strip(m.text).isEmpty {
-                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), mate: mate, run: run, reply: $reply, scrollTo: scrollTo)
+                AssistantBubble(entry: entry, m: { var c = m; c.text = NoReply.strip(m.text); return c }(), run: run, reply: $reply, scrollTo: scrollTo)
+                    .entrance(rise, y: Motion.msgRise, animation: Motion.snappy(Motion.spring), once: "msg:\(entry.entryId)")
             }
         case .approval(let a): ApprovalCardView(approval: a, agentId: agentId).id(a.approvalId) // fresh @State per approval: a reused card must not keep busy from the last one
         case .routineReport(let r):
@@ -306,10 +307,8 @@ struct InlineImage: View {
 }
 
 struct AssistantBubble: View {
-    @Environment(AppState.self) private var state
     let entry: Entry
     let m: AssistantTextBody
-    var mate = false
     var run: Bubbles.Mark?
     @Binding var reply: ReplyDraft?
     var scrollTo: (String) -> Void
@@ -317,14 +316,12 @@ struct AssistantBubble: View {
         if let run { bubble(run) } else { prose }
     }
 
-    /// Texting UI (desktop `.bubbles .bub-agent .assistant`): raised surface, radius 20 with 4pt corners where a run joins, the Bot's avatar beside the first bubble of a run.
+    /// Texting UI (desktop `.bubbles .bub-agent .assistant`): raised surface, radius 20 with 4pt corners where a run joins.
+    /// No avatar: the Bot's crewmate shows only while it works (`WorkingPresence`); crew chats name the speaker in `SpeakerRow`.
     private func bubble(_ run: Bubbles.Mark) -> some View {
         let r = Theme.radiusBubble
         let shape = UnevenRoundedRectangle(topLeadingRadius: run.joinsPrevious ? 4 : r, bottomLeadingRadius: run.tail ? r : 4, bottomTrailingRadius: r, topTrailingRadius: r, style: .continuous)
         return HStack(alignment: .top, spacing: 8) {
-            if mate {
-                Group { if run.first { BotCrewmate(agent: state.agent(entry.agentId), size: 28) } else { Color.clear } }.frame(width: 28, height: 28)
-            }
             VStack(alignment: .leading, spacing: 6) {
                 if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
                 Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
@@ -340,9 +337,8 @@ struct AssistantBubble: View {
     }
 
     private var prose: some View {
-        // Prose, not a bubble: the Bot's small Crewmate at the top left, the reply running to the right edge.
+        // Prose, not a bubble: the reply running edge to edge, no avatar (desktop shows the Bot only while it works).
         HStack(alignment: .top, spacing: 10) {
-            if mate { BotCrewmate(agent: state.agent(entry.agentId), size: 22).padding(.top, 2) }
             VStack(alignment: .leading, spacing: 8) {
                 if let t = m.tag { Text(t).font(.caption).foregroundStyle(Theme.text3) }
                 Group { if m.plain == true { Text(verbatim: m.text) } else { MarkdownText(text: m.text) } }
@@ -351,7 +347,7 @@ struct AssistantBubble: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, mate ? 0 : 4)
+        .padding(.leading, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu { ReactionMenu(entry: entry, quote: m.text, reply: $reply) }
     }
@@ -802,22 +798,31 @@ struct SuggestionCard: View {
 struct EventLineRow: View {
     let line: EventLineBody
     @State private var expanded = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var base: some View { Text(line.text).font(.caption).foregroundStyle(Theme.text3).multilineTextAlignment(.center) }
     var body: some View {
         if let items = line.items, !items.isEmpty {
             VStack(spacing: 4) {
-                Button { expanded.toggle() } label: {
+                // Desktop .collapse: height and opacity over --dur-snap on --ease-out; the chevron turns on --spring-snappy.
+                Button { Motion.run(Motion.easeOut(Motion.snap), reduce: reduceMotion) { expanded.toggle() } } label: {
                     HStack(spacing: 4) {
                         base
-                        Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(Theme.text3).accessibilityHidden(true)
+                        Image(systemName: "chevron.down").font(.caption2).foregroundStyle(Theme.text3).accessibilityHidden(true)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .animation(reduceMotion ? nil : Motion.snappy(Motion.snap), value: expanded)
                     }.frame(maxWidth: .infinity)
                 }.buttonStyle(.plain)
                 if expanded {
                     VStack(alignment: .leading, spacing: 2) {
-                        ForEach(items, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.text2) }
+                        // Desktop .tool-group-body rows: each rises 4pt, 30ms apart, capped at the sixth.
+                        ForEach(Array(items.enumerated()), id: \.offset) { i, s in
+                            Text(s).font(.caption).foregroundStyle(Theme.text2)
+                                .entrance(true, y: Motion.rowRise, animation: Motion.easeOut(Motion.snap).delay(Double(min(i, Motion.rowStaggerCap)) * Motion.rowStagger))
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(Color(uiColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: Theme.radiusLg))
+                        .transition(.opacity)
                 }
             }
         } else {
