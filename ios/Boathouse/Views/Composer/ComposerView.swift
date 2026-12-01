@@ -23,6 +23,7 @@ struct ComposerView: View {
     @State private var modelError: String?
     @State private var showModels = false
     @State private var confirmAct = false
+    @State private var confirmSkip = false
 
     private var agent: Agent? { state.agent(agentId) }
     /// The pill, ring and Send button take the Bot's color (the mockup's tinted composer); crews stay neutral.
@@ -54,7 +55,7 @@ struct ComposerView: View {
             HStack(alignment: .bottom, spacing: 10) {
                 attachMenu
                 HStack(alignment: .bottom, spacing: 4) {
-                    TextField(state.halted ? "Stopped" : "Message \(state.name(of: agentId))…", text: $text, axis: .vertical)
+                    TextField(state.halted ? "Stopped" : "Ask \(state.name(of: agentId))", text: $text, axis: .vertical)
                         .lineLimit(1...6).focused($focused).font(.system(size: 17))
                         .padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 11)
                         .disabled(state.halted)
@@ -123,19 +124,27 @@ struct ComposerView: View {
                 }
                 .accessibilityLabel("Model: \(modelChipText)").accessibilityHint("Opens the model picker")
                 Menu {
-                    Picker("Mode", selection: Binding(get: { step }, set: setStep)) {
-                        ForEach(PermissionSteps.steps, id: \.id) { Label($0.label, systemImage: Self.stepIcon($0.id)).tag($0.id) }
+                    ForEach(PermissionSteps.steps, id: \.id) { l in
+                        Button { setStep(l.id) } label: {
+                            if step == l.id { Label(l.label, systemImage: "checkmark") } else { Label(l.label, systemImage: Self.stepIcon(l.id)) }
+                            Text(l.desc)
+                        }
                     }
                     Divider()
-                    Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) { Label("Plan first", systemImage: "list.clipboard") }
+                    Toggle(isOn: Binding(get: { plan }, set: { v in Task { await state.rowAction { _ = try await $0.updateAgent(agentId, AgentPatch(planMode: v)); return nil } } })) { Label("Plan first", systemImage: "list.clipboard"); Text(PermissionSteps.planDesc) }
+                    Divider()
+                    Button(role: .destructive) { setStep("skip") } label: {
+                        if step == "skip" { Label(PermissionSteps.skipLabel, systemImage: "checkmark") } else { Label(PermissionSteps.skipLabel, systemImage: "exclamationmark.triangle") }
+                        Text(PermissionSteps.skipDesc)
+                    }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: plan ? "list.clipboard" : Self.stepIcon(step)).font(.system(size: 11, weight: .semibold))
-                        Text(plan ? "Plan" : PermissionSteps.label(step)).lineLimit(1)
+                        Image(systemName: step == "skip" ? "exclamationmark.triangle" : plan ? "list.clipboard" : Self.stepIcon(step)).font(.system(size: 11, weight: .semibold))
+                        Text(modeChipText).lineLimit(1)
                         Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-                    }.chip(tint: plan ? Theme.warn : nil)
+                    }.chip(tint: step == "skip" ? Theme.bad : plan ? Theme.warn : nil)
                 }
-                .accessibilityLabel("Mode: \(plan ? "Plan" : PermissionSteps.label(step))").accessibilityHint("Opens the mode choices")
+                .accessibilityLabel("Mode: \(modeChipText)").accessibilityHint("Opens the mode choices")
                 .disabled(!state.canWrite)
                 Spacer(minLength: 0)
             }
@@ -145,22 +154,38 @@ struct ComposerView: View {
             .confirmationDialog("Act on its own?", isPresented: $confirmAct, titleVisibility: .visible) {
                 Button("Turn on", role: .destructive) { applyStep("act") }
             } message: { Text(PermissionSteps.actConfirmationCopy) }
+            .confirmationDialog("Skip permissions?", isPresented: $confirmSkip, titleVisibility: .visible) {
+                Button("Turn on", role: .destructive) { applyStep("skip") }
+            } message: { Text(PermissionSteps.skipConfirmCopy) }
         }
     }
 
-    private var step: String { PermissionSteps.chatStep(agent, global: state.autonomy) }
+    /// The mode chip text: the mode, plus " · Plan" when Plan first is on (desktop modeLabel).
+    private var modeChipText: String { PermissionSteps.label(step) + (plan ? " · Plan" : "") }
+
+    /// "ask" / "review" / "act", or "skip" while Skip permissions is on.
+    private var step: String { PermissionSteps.mode(agent, global: state.autonomy) }
     private static func stepIcon(_ id: String) -> String { id == "ask" ? "hand.raised" : id == "review" ? "checkmark.shield" : "bolt" }
     private func setStep(_ s: String) {
+        if s == "skip" { if step != "skip" { confirmSkip = true }; return }
         if PermissionSteps.needsActConfirmation(from: step, to: s) { confirmAct = true } else { applyStep(s) }
     }
-    private func applyStep(_ s: String) { Task { await state.rowAction { _ = try await $0.updateAgent(agentId, PermissionSteps.patch(s)); return nil } } }
+    /// A phone paired without an owner code is refused (the server keeps autonomy on the home device); say how to fix it.
+    private func applyStep(_ s: String) {
+        Task {
+            guard let api = state.api else { return }
+            do { _ = try await api.updateAgent(agentId, PermissionSteps.patch(s)); await state.refresh() }
+            catch { state.show(OwnerOnly.text(error, doing: "change permissions")) }
+        }
+    }
 
     /// The model this chat runs on: "Default (Opus 5.5)" until the owner picks one here, then the pick's name.
     private var modelChipText: String {
         let eff = ModelPick.effective(prefs: prefs, botModel: agent?.model, settingsModel: nil)
         let n = ModelPick.name(eff, groups: groups).replacingOccurrences(of: "^Claude\\s+", with: "", options: .regularExpression)
         if eff.isEmpty { return "Model" }
-        return (prefs?.model).map { $0.isEmpty || prefs?.usable == false } ?? true ? "Default (\(n))" : n
+        let effort = EffortLevel.label(prefs?.effort ?? prefs?.botEffort)
+        return ((prefs?.model).map { $0.isEmpty || prefs?.usable == false } ?? true ? "Default (\(n))" : n) + " · " + effort
     }
 
     private func loadModels() async {
@@ -385,6 +410,11 @@ struct ModelPickerSheet: View {
                 Section {
                     row("Use the Bot's model", sub: ModelPick.name(ModelPick.full(prefs?.botModel ?? state.agent(agentId)?.model ?? ""), groups: groups), selected: own == nil) { pick(nil) }
                 } footer: { Text("A pick here applies to this chat only. The Bot keeps its own model.") }
+                Section {
+                    Picker("Thinking effort", selection: Binding(get: { prefs?.effort ?? prefs?.botEffort ?? "medium" }, set: { pickEffort($0) })) {
+                        ForEach(EffortLevel.all, id: \.id) { Text($0.label).tag($0.id) }
+                    }.pickerStyle(.segmented)
+                } header: { Text("Thinking effort") } footer: { Text("Higher thinks longer and costs more. This chat only.") }
                 ForEach(groups) { g in
                     Section(g.label) {
                         ForEach(g.options) { o in row(o.label, sub: nil, selected: own == o.id) { pick(o.id) } }
@@ -412,6 +442,17 @@ struct ModelPickerSheet: View {
             }.contentShape(Rectangle())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func pickEffort(_ e: String) {
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await state.api?.setChatEffort(agentId, effort: e == prefs?.botEffort ? nil : e) // the Bot's default clears the pick
+                prefs = try? await state.api?.chatPrefs(agentId)
+            } catch { state.fail(error, doing: "change this chat's effort") }
+        }
     }
 
     private func pick(_ id: String?) {
