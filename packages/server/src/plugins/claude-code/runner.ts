@@ -422,7 +422,7 @@ function contextOf(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   if (l.ctxTokens && max) s.context = { pct: Math.min(100, Math.round((l.ctxTokens / max) * 100)), tokens: l.ctxTokens, max }
   const q = l.query as Partial<Query>
   if (typeof q.getContextUsage !== 'function') return
-  void q.getContextUsage().then((u) => { s.context = { pct: Math.round(u.percentage), tokens: u.totalTokens, max: u.maxTokens }; save(ctx, s) }).catch(() => { /* closed: a Bot session shuts at its turn's end */ })
+  void q.getContextUsage().then((u) => { const breakdown = (u.categories ?? []).filter((c) => c.kind === 'used' && c.tokens > 0).map((c) => ({ label: c.name, tokens: c.tokens })); s.context = { pct: Math.round(u.percentage), tokens: u.totalTokens, max: u.maxTokens, ...(breakdown.length ? { breakdown } : {}) }; save(ctx, s) }).catch(() => { /* closed: a Bot session shuts at its turn's end */ })
 }
 
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */

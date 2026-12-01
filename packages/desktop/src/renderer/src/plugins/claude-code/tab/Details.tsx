@@ -17,7 +17,7 @@ import { ConfirmRun } from './ConfirmRun'
 import { wantShell } from './sessionLog'
 import { forkAndOpen, openSession } from './Handoff'
 import { detailsApi, viewApi, type ServerPort } from './viewApi'
-import { CcDetails } from './CcDetails'
+import { CcDetails, CcUsage } from './CcDetails'
 import { isClaude } from './claude'
 import './details.css'
 
@@ -164,6 +164,8 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             {note && <p className={`dp-note${note.ok ? '' : ' bad'}`} role="status" data-testid="dp-note">{note.text}</p>}
           </Section>
         )}
+
+        {isClaude(s) && <CcUsage s={s} />}
 
         {list.length > 0 && (
           <Section label="servers" title="Servers">

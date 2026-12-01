@@ -4,12 +4,12 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeCaps, CodeControl, CodeEvent, CodeSession, CodeSetup } from '@boathouse/protocol'
 import type { MenuEntry } from '../renderer/src/ui'
-import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, contextChip, costTip, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
+import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, compact, contextChip, ctxLine, tokensLine, costTip, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
 import { PartialRow, showSuggestion, StatusLine, SuggestionChip, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
 import { ElicitCard, elicitContent, elicitLink, elicitStart } from '../renderer/src/plugins/claude-code/tab/ElicitCard'
 import { Tasks } from '../renderer/src/plugins/claude-code/tab/Tasks'
 import { ToolThumbs } from '../renderer/src/plugins/claude-code/tab/ToolThumbs'
-import { CcFacts, SetupView } from '../renderer/src/plugins/claude-code/tab/CcDetails'
+import { CcFacts, CcUsage, SetupView } from '../renderer/src/plugins/claude-code/tab/CcDetails'
 import { EFFORTS } from '../renderer/src/plugins/claude-code/tab/ModelChip'
 import { partialText, runEventStream } from '../renderer/src/plugins/claude-code/tab/liveEvents'
 import { buildRows } from '../renderer/src/plugins/claude-code/tab/model'
@@ -207,13 +207,24 @@ test('model chip: Claude Code\'s own model list with a Default entry, and only t
 
 test('details: the Claude Code section shows the mode, options, caps, tokens, context and the setup', () => {
   assert.deepEqual(ccWords({ thinking: { type: 'adaptive' }, agent: 'planner', addDirs: ['/a'], debug: true, sandbox: true }), ['thinking adaptive', 'agent planner', '1 more folder', 'debug', 'sandbox'])
-  const facts = html(createElement(CcFacts, { s: { ccMode: 'acceptEdits', cc: { debug: true }, tokens: { input: 1000, output: 20, cacheRead: 3, cacheWrite: 4 }, context: { pct: 42, tokens: 84_000, max: 200_000 } }, caps }))
-  for (const w of ['Accept edits', 'debug', '2.1.0', 'Explanatory', 'Tools', 'MCP servers', 'Slash commands', 'Agents', 'Skills', 'Plugins', '1,000 input', 'Context: 42% (84,000 of 200,000 tokens)']) assert.ok(facts.includes(w), w)
+  const facts = html(createElement(CcFacts, { s: { ccMode: 'acceptEdits', cc: { debug: true } }, caps }))
+  for (const w of ['Accept edits', 'debug', '2.1.0', 'Explanatory', 'Tools', 'MCP servers', 'Slash commands', 'Agents', 'Skills', 'Plugins']) assert.ok(facts.includes(w), w)
+  assert.ok(!facts.includes('cache read') && !facts.includes('Context:'), 'tokens and context moved to Usage')
   assert.match(facts, /data-testid="dp-cc-tools"[^>]*>.*Tools.*>3</)
-  assert.match(html(createElement(CcFacts, { s: { tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }, caps: undefined })), /Loading what Claude Code reports/)
+  assert.match(html(createElement(CcFacts, { s: {}, caps: undefined })), /Loading what Claude Code reports/)
   const setup: CodeSetup = { memory: [{ scope: 'project', path: '/r/CLAUDE.md', exists: true, editable: true }, { scope: 'user', path: '/home/u/.claude/CLAUDE.md', exists: false, editable: false }], hooks: [{ scope: 'project', event: 'PreToolUse', matcher: 'Bash', command: 'lint.sh' }], rules: [{ scope: 'user', kind: 'deny', rule: 'Bash(rm *)' }], agents: [{ scope: 'project', name: 'reviewer', path: '/r/.claude/agents/reviewer.md' }] }
   const v = html(createElement(SetupView, { id: 's1', setup }))
   assert.equal(v.match(/data-testid="dp-cc-memory"/g)?.length, 2)
   assert.equal(v.match(/aria-label="Edit project memory"/g)?.length, 1, 'only an editable file offers Edit')
   for (const w of ['Setup', 'project · CLAUDE.md', 'none yet', 'Hooks', 'Permission rules', 'Agents']) assert.ok(v.includes(w), w)
+})
+
+test('details: Usage shows context bar, real breakdown, cost, tokens and the plan limit', () => {
+  assert.deepEqual([2500, 322_623, 70_852_751, 2_358_417, 191_125, 1_000_000, 999_999, 0].map(compact), ['2.5k', '323k', '70.9M', '2.4M', '191k', '1M', '1M', '0'])
+  assert.equal(ctxLine({ pct: 19.1, tokens: 191_125, max: 1_000_000 }), '19% \u00b7 191k / 1M')
+  assert.equal(tokensLine({ input: 2500, output: 322_623, cacheRead: 70_852_751, cacheWrite: 2_358_417 }), '2.5k in \u00b7 323k out \u00b7 70.9M cache read \u00b7 2.4M cache write')
+  const u = html(createElement(CcUsage, { s: { costUsd: 11.74, tokens: { input: 2500, output: 322_623, cacheRead: 70_852_751, cacheWrite: 2_358_417 }, context: { pct: 19, tokens: 191_125, max: 1_000_000, breakdown: [{ label: 'Messages', tokens: 150_000 }, { label: 'System prompt', tokens: 8000 }] }, rateLimit: { status: 'allowed_warning', kind: 'five_hour' } } }))
+  for (const w of ['19% \u00b7 191k / 1M', 'Messages', '150k', '$11.74', '70.9M cache read', 'Near limit']) assert.ok(u.includes(w), w)
+  assert.ok(!html(createElement(CcUsage, { s: { costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })).includes('Usage'), 'nothing to show, no block')
+  assert.ok(!html(createElement(CcUsage, { s: { costUsd: 0, tokens: undefined as never, context: { pct: 5, tokens: 10_000, max: 200_000 } } })).includes('ctx-list'), 'no breakdown list without Claude Code\'s categories')
 })
