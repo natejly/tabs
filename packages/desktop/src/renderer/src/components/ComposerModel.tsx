@@ -1,3 +1,4 @@
+import { modelDisplay } from '../lib/modelDisplay'
 import type { Effort, ModelCapsInfo, ProviderInfo } from '@boathouse/protocol'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -187,8 +188,8 @@ export function ComposerModel({ agentId }: { agentId: string }) {
   const pickRoute = (k: string) => { setRoute(k); setQ(''); setActive(0) }
 
   const name = dead
-    ? `${(prefs?.model ?? '').slice((prefs?.model ?? '').indexOf(':') + 1)}`
-    : (curRow ? short(curRow) : list ? modelName(list)(current)?.replace(/^Claude\s+/i, '') : undefined) ?? current.slice(current.indexOf(':') + 1)
+    ? modelDisplay(prefs?.model ?? '')
+    : modelDisplay(current, curRow ? curRow.label : list ? modelName(list)(current) : undefined)
   const tipText = `${dead ? 'Unavailable: ' : ''}${cur?.title ?? 'Model'} · ${name}${hasEffort && !dead ? ` · ${lvl.label}` : ''}${picked ? ' · this chat' : ''}`
   const sub = shown?.pays
   const fullLabel = (r: Row) => r.label
