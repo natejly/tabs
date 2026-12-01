@@ -9,7 +9,7 @@ enum NavDestination: Hashable {
     case botEditor(String)     // Bot id
     case files(String)         // Bot id
     case context(String)       // Bot id
-    case library, apps
+    case library, apps, crews
     case backends              // Settings > Backends
     case memory                // what the Bots remember (the /memory command)
     case work                  // delegate: coding sessions, missions, crews, background workers
@@ -30,6 +30,7 @@ struct DestinationView: View {
         case .context(let id): ContextView(agentId: id)
         case .library: LibraryView()
         case .apps: AppsView()
+        case .crews: CrewsListView()
         case .work: WorkView()
         case .memory: MemoryFilesSettingsView()
         case .backends: ServersView()
