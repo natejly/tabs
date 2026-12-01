@@ -4,7 +4,7 @@
 
 /* What the Bot is doing, drawn above the page (BotWebHost Overlay). Ring: 2px in the Bot's color; the caption is one short line. */
 .bw-ov { position: absolute; overflow: hidden; pointer-events: none; z-index: 1; }
-.bw-ring { position: absolute; box-sizing: border-box; border: 2px solid var(--bot); border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); animation: bw-ring-in .16s var(--ease); }
+.bw-ring { position: absolute; box-sizing: border-box; border: 2px solid var(--bot); border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); animation: bw-ring-in var(--dur-pop) var(--ease-out); }
 @keyframes bw-ring-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
 .bw-cap { position: absolute; max-width: 280px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); border-radius: var(--radius-sm); background: rgba(26, 26, 34, .92); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bw-cap-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--bot); flex: none; }
