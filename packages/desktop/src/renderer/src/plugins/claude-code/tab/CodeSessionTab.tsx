@@ -24,7 +24,7 @@ import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
 import { codeKey, stepSession, type CodeKey } from './keys'
-import { approvalView, needsYou, planTextFor, phaseOf, planAskId, queueAfter, runningAgents, todosOf } from './model'
+import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
@@ -261,6 +261,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
   // Sends never hold the shared `busy` flag (it disabled the composer between rapid messages) and go out one at a time in the order typed.
+  // Take a waiting message back: the server withdraws it (or says it was already sent), and its words go into the composer.
+  const queuedAct = (seq: number, action: 'edit' | 'remove') => {
+    tabApi.withdraw(id, seq).then((r) => { if (action === 'edit') emit('code-edit-queued', { sessionId: id, text: r.text }) }).catch((e) => setErr(errText(e))).finally(() => { void run.reload(); emit('code:update', { sessionId: id }) })
+  }
+  const lastQueuedSeq = (() => { if (!s?.live) return undefined; const rows = buildRows(events, { engine: s.engine }); for (let i = rows.length - 1; i >= 0; i--) { const r = rows[i]!; if (r.kind === 'owner' && r.queued && !r.undelivered) return r.seq } return undefined })() // Up arrow in an empty box edits this one
   const send = (text: string, steer: boolean, extras?: CodeSendExtras) => {
     const key = ++outKey.current
     const files = !!extras?.attachments?.length // attachments stay in the composer until accepted, so a refusal shows there, not here
@@ -322,7 +327,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="truncate">{w.title.split('\n')[0]}</span>
         </div>
       )}
-      <Transcript sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      <Transcript onQueued={s.live ? queuedAct : undefined} sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
       {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>Not sent: {m.failed} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>Retry</Button></> : 'Sending\u2026'}</span></div>)}
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (
@@ -339,7 +344,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
-        : <CodeComposer s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+        : <CodeComposer editLast={lastQueuedSeq ? () => queuedAct(lastQueuedSeq, 'edit') : undefined} s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}

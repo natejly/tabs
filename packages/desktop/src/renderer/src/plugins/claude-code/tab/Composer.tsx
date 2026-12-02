@@ -62,8 +62,9 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
  * the bubble stays muted until it does). ⌘Enter sends now: it cuts the step in flight and everything queued goes in order. ⌘Enter on an empty box does that for what is already queued (nothing, while idle). Esc interrupts a running turn
  * (the @ and / lists take Esc first).
  */
-export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
+export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
+  /** Up arrow in an empty box: take the newest waiting message back for editing (absent: nothing waits). */ editLast?(): void
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
   /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** Messages queued behind the running turn, and "Send now" for them (⌘Enter on an empty box). */ queued?: number; onSendQueued?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
@@ -71,6 +72,9 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
   const draftKey = sessionDraftKey(s.id)
   const [text, setText] = useState(() => getDraft(draftKey)) // survives a Bot switch (the tab remounts) and a reload
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
+  // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
+  const [editing, setEditing] = useState<string | null>(null)
+  useEffect(() => on('code-edit-queued', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setEditing(r.text); setText(r.text); area.current?.focus() }), [s.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
   const mac = /Mac/.test(navigator.platform)
@@ -149,6 +153,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
     return onSend(typed, false) // the engine's own command or a skill: `/<name> args` as the message
   }
   const go = async (steer0: boolean) => {
+    setEditing(null)
     const steer = steer0 && !limit // a usage-limit wait has no turn to steer: it queues
     const t = text.trim()
     if ((!t && !att.ids.length) || att.busy) return
@@ -210,6 +215,8 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
           }
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
+          if (e.key === 'ArrowUp' && !text && !att.ids.length && editLast && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing) { e.preventDefault(); editLast(); return } // like Claude Code: pull the newest waiting message back
+          if (e.key === 'Escape' && editing !== null && !e.nativeEvent.isComposing) { e.preventDefault(); const orig = editing; setEditing(null); setText(''); void onSend(orig, false); return } // cancel the edit: the original goes back in line
           if (e.key === 'Escape' && running && !e.nativeEvent.isComposing && !stopping) { e.preventDefault(); onStop?.(); return } // Claude Code's Esc: interrupt the turn (the text stays)
           if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()

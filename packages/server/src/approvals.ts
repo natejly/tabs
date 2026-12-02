@@ -672,6 +672,13 @@ export class Approvals {
   wasTold(messageId: string): boolean {
     return this.told.delete(messageId)
   }
+  /** Non-consuming: was it shown to the model in a decline note? (An edit or remove must be refused then: the model has the words.) */
+  isTold(messageId: string): boolean { return this.told.has(messageId) }
+  /** Forget a steer the owner withdrew before the model read it. */
+  withdrawSteer(agentId: string, messageId: string): void {
+    const keep = (this.steers.get(agentId) ?? []).filter((m) => m.id !== messageId)
+    if (keep.length) this.steers.set(agentId, keep); else this.steers.delete(agentId)
+  }
   private steerNote(agentId: string, session?: string): string {
     const ms = this.steersFor(agentId, session)
     ms.forEach((m) => this.told.add(m.id))

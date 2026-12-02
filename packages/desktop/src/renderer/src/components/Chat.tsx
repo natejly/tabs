@@ -5,6 +5,7 @@ import { notifyError, useApp } from '../context'
 import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
+import { lastEditable } from '../lib/queuedEdit'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { reconcilePending, usePendingSends, withPending } from '../lib/pendingSends'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
@@ -456,7 +457,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         </div>
       )}
       {!readOnly && (
-        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+        <Composer queuedTail={lastEditable(shownEntries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
           above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />
