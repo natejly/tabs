@@ -170,6 +170,7 @@ public final class TermStream {
         running = true
         task = Task { [weak self] in
             var cursor = TermCursor()
+            var failures = 0
             while !Task.isCancelled {
                 do {
                     var guardN = 0
@@ -182,11 +183,15 @@ public final class TermStream {
                         guardN += 1
                     } while TermCursor.more(page) && guardN < 8
                     failed(nil)
+                    failures = 0
                 } catch {
                     guard let self, self.generation == gen, !Task.isCancelled else { return }
                     failed(error.localizedDescription)
+                    failures += 1
                 }
-                try? await Task.sleep(nanoseconds: intervalNs)
+                // A dead link backs off (1 s doubling to 15 s, jittered) instead of polling every 300 ms.
+                let wait = failures == 0 ? Double(intervalNs) / 1e9 : max(Double(intervalNs) / 1e9, Backoff.delay(attempt: failures - 1, base: 1, cap: 15))
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
             }
         }
     }
@@ -250,10 +255,19 @@ public final class TermWriter {
         guard !busy else { return }
         busy = true
         Task { @MainActor in
+            var failures = 0
             while !pending.isEmpty {
                 let chunk = String(pending.prefix(8192))
-                pending.removeFirst(chunk.count)
-                do { try await send(chunk) } catch { onError?(error.localizedDescription) }
+                do {
+                    try await send(chunk)
+                    pending.removeFirst(chunk.count) // only once the Mac has it: keystrokes typed during a drop are not lost
+                    failures = 0
+                } catch {
+                    onError?(error.localizedDescription)
+                    failures += 1
+                    if failures >= 5 { break } // give up for now; the chunk stays and goes out with the next keystroke
+                    try? await Task.sleep(nanoseconds: UInt64(Backoff.delay(attempt: failures - 1, base: 0.5, cap: 4) * 1_000_000_000))
+                }
             }
             busy = false
         }

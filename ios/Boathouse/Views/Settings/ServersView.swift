@@ -65,8 +65,11 @@ struct ServersView: View {
         } message: { Text("Your unsent messages and offline copy for each backend are kept.") }
         .confirmationDialog("Remove this backend?", isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }), titleVisibility: .visible) {
             Button("Remove", role: .destructive) { if let c = forgetting { state.forget(c) } }
+            if let c = forgetting, state.unsentCount(for: c) > 0 {
+                Button("Remove and discard \(state.unsentCount(for: c)) unsent", role: .destructive) { state.forget(c, discardUnsent: true) }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("The token is removed from this phone and the server is asked to revoke it. Its offline copy and unsent messages are deleted.") }
+        } message: { Text("The token is removed from this phone and the server is asked to revoke it. Its offline copy is deleted. Unsent messages are kept, and go out if you pair this server again.") }
     }
 
     private func save() async {
