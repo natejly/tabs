@@ -1,0 +1,30 @@
+# Launcher-only dock, bottom centre, ~44px tall, translucent dark with rounded corners. Runs as `chrome`.
+rounded = 10
+border_width = 0
+background_color = #1e1e1e 70
+border_color = #000000 0
+rounded = 0
+border_width = 0
+background_color = #000000 0
+border_color = #000000 0
+
+panel_items = L
+panel_size = 136 44
+panel_margin = 0 6
+panel_padding = 6 4 6
+panel_position = bottom center horizontal
+panel_background_id = 1
+panel_dock = 0
+wm_menu = 0
+strut_policy = follow_size
+panel_layer = top
+autohide = 0
+
+launcher_padding = 4 2 8
+launcher_background_id = 2
+launcher_icon_size = 36
+launcher_icon_asb = 100 0 0
+launcher_tooltip = 0
+launcher_item_app = /usr/local/share/boathouse/browser.desktop
+launcher_item_app = /usr/local/share/boathouse/terminal.desktop
+launcher_item_app = /usr/local/share/boathouse/files.desktop
