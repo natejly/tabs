@@ -207,7 +207,7 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
   /**
-   * Items of this plugin in a Bot's (or crew's) Trash, listed beside the deleted files (`/api/files/trash`) and restored or purged from there.
+   * Items of this plugin in an owner's Trash (a Bot's; `shared` = a shared folder's), listed beside the deleted files (`/api/files/trash`) and restored or purged from there.
    * `tid` must not collide with another plugin's (use the item's own id). `restore` and `purge` return false for a tid that is not this plugin's.
    * The plugin purges its own expired items (TRASH_DAYS).
    */
