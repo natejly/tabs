@@ -6,7 +6,7 @@ import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
 import { buildRows, needsYou, type Row } from './model'
-import { buildTimeline, type Item } from './timeline'
+import { buildTimeline, withoutWork, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
@@ -49,12 +49,13 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone } = p
+  const showTools = useApp().settings.showToolCalls !== false
   return <>{p.items.map((it) => {
     switch (it.kind) {
       case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
       case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} />
-      case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} />
+      case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} />
       case 'fold': return <FoldRow key={it.seq} label={it.label}><Rows {...p} items={it.items} /></FoldRow>
       case 'approval': return p.cardBelow ? null : <ApprovalRow key="approval" a={it.a} />
       case 'row': {
@@ -77,7 +78,8 @@ function Rows(p: RowsProps) {
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial, sendNow }: { /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
-  const { devMode } = useApp()
+  const { devMode, settings } = useApp()
+  const showTools = settings.showToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
   const rows = useMemo(() => buildRows(shown, { engine: session.engine }), [shown, session.engine])
   const [limit, setLimit] = useState(WINDOW)
@@ -109,7 +111,8 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
   const w = session.waiting
   const live = session.live && session.state === 'running'
   const approval = w?.kind === 'approval' && !waitingPlan && w.toolName !== 'ExitPlanMode' ? { title: w.title.split('\n')[0]!, ...((w.command ?? w.detail) ? { command: w.command ?? w.detail } : {}) } : undefined
-  const all = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const built = useMemo(() => buildTimeline(shown, { engine: session.engine, live, open: session.live, waitingPlan, ...(approval ? { approval } : {}) }), [shown, session.engine, live, session.live, waitingPlan, approval?.title, approval?.command]) // eslint-disable-line react-hooks/exhaustive-deps
+  const all = useMemo(() => (showTools ? built : withoutWork(built)), [built, showTools])
   const list = all.slice(-limit)
   const ranges = useMemo(() => rewoundRanges(events), [events])
   const settledNow = session.state !== 'running' && session.state !== 'waiting' && session.state !== 'queued' // a live session between turns can be rewound too (the server closes its process first)
