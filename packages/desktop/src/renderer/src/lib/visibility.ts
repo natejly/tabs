@@ -37,7 +37,7 @@ export function isSettledCard(b: EntryBody, dev: boolean): boolean {
       if (b.state !== 'done' || !SETTLES_WHEN_DONE.has(b.type)) return false
       return b.type !== 'core.notice' || (Array.isArray((b.data as { actions?: unknown[] } | null)?.actions) && (b.data as { actions: unknown[] }).actions.length > 0) // an action-less notice is a line, not a card
     case 'suggestion': return b.status === 'dismissed' || (b.status === 'accepted' && b.note !== 'needs connection')
-    case 'outbox': return b.status === 'sent' || b.status === 'cancelled'
+    case 'outbox': return b.status === 'cancelled' // a sent hold stays as one quiet "Sent" line (OutboxCard)
     default: return false
   }
 }
