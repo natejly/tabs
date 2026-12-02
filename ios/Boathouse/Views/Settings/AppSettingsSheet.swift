@@ -59,8 +59,11 @@ struct ThisPhoneSettingsView: View {
         } message: { Text("You can only resume on \(state.serverName.isEmpty ? "the server" : state.serverName).") }
         .confirmationDialog("Forget this server?", isPresented: $confirmUnpair, titleVisibility: .visible) {
             Button("Forget", role: .destructive) { dismiss(); state.unpair() }
+            if let c = state.creds, state.unsentCount(for: c) > 0 {
+                Button("Forget and discard \(state.unsentCount(for: c)) unsent", role: .destructive) { dismiss(); state.unpair(discardUnsent: true) }
+            }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("The token is removed from this phone, the server is asked to revoke it, and unsent messages are discarded.") }
+        } message: { Text("The token is removed from this phone and the server is asked to revoke it. Unsent messages are kept, and go out if you pair this server again.") }
     }
 }
 

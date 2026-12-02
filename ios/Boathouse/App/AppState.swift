@@ -145,7 +145,16 @@ final class AppState {
     private var healthOK: Bool?
     private var unauthorized = false
     private var streamConnected = false
-    private var maxSeq = 0
+    /// Where the live stream resumes. Moved only by applied stream frames, never by a REST transcript page.
+    private var cursor = StreamCursor()
+    /// Chats whose cached transcript may have a hole (after a `resync`): their next page replaces the cache.
+    private var staleChats = StaleChats()
+    private var lastPath: NetworkPath?
+    private var outboxTimer: Task<Void, Never>?
+    private var lastResync = Date.distantPast
+    /// Cache and cursor writes run here, off the main actor.
+    @ObservationIgnored private let ioQueue = DispatchQueue(label: "boathouse.cache", qos: .utility)
+    private static let log = Logger(subsystem: "app.boathouse", category: "connection")
 
     init() {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Boathouse", isDirectory: true)
@@ -177,42 +186,83 @@ final class AppState {
     func launch() {
         Notify.install(self)
         monitor.pathUpdateHandler = { [weak self] p in
-            Task { @MainActor in
-                guard let self else { return }
-                let ok = p.status == .satisfied
-                let was = self.pathOK
-                self.pathOK = ok
-                self.cellular = p.usesInterfaceType(.cellular)
-                self.recomputeBanner()
-                if ok && !was { self.foreground() }
-            }
+            let kinds: [(NWInterface.InterfaceType, String)] = [(.wifi, "wifi"), (.cellular, "cellular"), (.wiredEthernet, "wired"), (.other, "other")]
+            let np = NetworkPath(online: p.status == .satisfied, interfaces: kinds.filter { p.usesInterfaceType($0.0) }.map(\.1), expensive: p.isExpensive)
+            let cell = p.usesInterfaceType(.cellular)
+            Task { @MainActor in self?.pathChanged(np, cellular: cell) }
         }
         if !monitorStarted { monitorStarted = true; monitor.start(queue: DispatchQueue(label: "boathouse.path")) }
         if phase == .unpaired { showPairing = true }
-        guard phase == .ready else { return }
-        agents = cache.agents()
-        if let c = cache.crews() { crews = c }
-        for a in agents { let e = cache.entries(agentId: a.id); if !e.isEmpty { entries[a.id] = e; maxSeq = max(maxSeq, e.map(\.updatedSeq).max() ?? 0) } }
-        sinceSnapshot = maxSeq
-        Task { outbox = await outboxStore.items() }
-        foreground()
+        guard phase == .ready, let url = creds?.url else { return }
+        let dir = storeDir(url), cache = self.cache
+        cursor = StreamCursor.load(from: dir)
+        sinceSnapshot = cursor.value
+        Task {
+            // Read the offline copy off the main actor: many Bots on slow storage must not hitch the first frame.
+            let snap = await Task.detached(priority: .userInitiated) { () -> ([Agent], CrewsState?, [String: [Entry]]) in
+                let agents = cache.agents()
+                var e: [String: [Entry]] = [:]
+                for a in agents { let l = cache.entries(agentId: a.id); if !l.isEmpty { e[a.id] = l } }
+                return (agents, cache.crews(), e)
+            }.value
+            guard creds?.url == url else { return } // switched server while reading
+            if agents.isEmpty { agents = snap.0 }
+            if let c = snap.1, crews.crews.isEmpty { crews = c }
+            for (id, list) in snap.2 { entries[id] = upsertEntries(list, entries[id] ?? []) }
+            if snap.0.isEmpty { cursor.reset(); sinceSnapshot = 0 } // no offline copy to be contiguous with
+            outbox = await outboxStore.items()
+            if let r = await outboxStore.recovery() {
+                Self.log.error("outbox.json was damaged: kept \(r.recovered), lost \(r.lost), backup \(r.backup.lastPathComponent)")
+                show("Some unsent messages could not be read. A copy was saved on this phone.")
+            }
+            foreground()
+        }
+    }
+
+    /// Every path update. The first only records where we are; after that a lost path just shows the banner, a restored one
+    /// restarts everything, and a switch (Wi-Fi to cellular, Tailscale interface change) replaces the socket that was on the old route.
+    private func pathChanged(_ np: NetworkPath, cellular: Bool) {
+        let old = lastPath
+        lastPath = np
+        pathOK = np.online
+        self.cellular = cellular
+        recomputeBanner()
+        guard let old else { return }
+        switch NetworkPath.change(from: old, to: np) {
+        case .restored: foreground()
+        case .switched: restartStream(); Task { await replayOutbox() }
+        case .lost, .none: break
+        }
+    }
+
+    private func restartStream() {
+        guard phase == .ready, !unauthorized, api?.token.isEmpty == false else { return }
+        stream?.stop(); stream = nil; streamConnected = false
+        startStream()
     }
 
     func foreground() {
         guard let api, phase == .ready else { return }
         Task {
-            // Validate the token first: a revoked phone gets a clear message instead of an empty app.
             let url = creds?.url
-            if api.token.isEmpty { unauthorized = true }  // token was cleared as dead; nothing to validate
-            else {
-                do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
-                catch APIError.unauthorized { tokenDied(url) }
-                catch { noteFailure(error) }
-            }
+            if api.token.isEmpty { unauthorized = true; recomputeBanner(); return } // token was cleared as dead; nothing to validate
+            // The stream, the token check and the data refresh start together: on a link that swallows packets each
+            // would otherwise wait out its own timeout in turn. A revoked phone still gets its clear message (tokenDied
+            // stops the stream the moment `me` answers 401).
+            startStream()
+            async let checked: Void = validate(api, url)
+            async let loaded: Void = refresh()
+            _ = await (checked, loaded)
             recomputeBanner()
-            if !unauthorized { await refreshTokenIfDue(); await refresh(); startStream(); await replayOutbox() }
+            if !unauthorized { await refreshTokenIfDue(); await replayOutbox() }
         }
         startHealthLoop()
+    }
+
+    private func validate(_ api: BoathouseAPI, _ url: URL?) async {
+        do { let me = try await api.me(); unauthorized = false; healthOK = true; hostReachable = true; isOwner = me.isOwner; myLabel = me.label; noteExpiry(me.expiresAt, for: url); Task { await loadInstance() } }
+        catch APIError.unauthorized { tokenDied(url) }
+        catch { noteFailure(error) }
     }
 
     // MARK: device token lifetime
@@ -226,13 +276,15 @@ final class AppState {
               Date().timeIntervalSince(c.lastRefreshed ?? .distantPast) > Self.refreshAfter else { return }
         refreshing = true; defer { refreshing = false }
         do {
-            guard let r = try await api.refreshDevice() else { return }
+            // The server answers a repeat of this call (old token, new one not yet used) with the same successor, so a lost
+            // response is simply asked again, here and at the next foreground, until the new token is stored.
+            guard let r = try await Retry.run(attempts: 3, { _ in try await api.refreshDevice() }) else { return }
             guard creds?.url == c.url else { return }  // switched server while waiting
             var n = c
             n.token = r.deviceToken; n.lastRefreshed = Date(); n.expiresAt = r.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) }
             var next = saved
             next.servers = next.servers.map { $0.url == c.url ? n : $0 }
-            guard Keychain.save(next) else { return }  // keep the old token (still valid ~60s, then the next foreground 401s into re-pair)
+            guard Keychain.save(next) else { return }  // keep the old token: it stays valid until the new one is used, and the next refresh returns the same successor
             saved = next; creds = n
             stream?.stop(); stream = nil; streamConnected = false  // sockets captured the old token
             self.api = BoathouseAPI(baseURL: n.url, token: n.token)
@@ -266,7 +318,7 @@ final class AppState {
         streamDropped = false
         stream?.stop(); stream = nil; streamConnected = false
         healthTask?.cancel(); healthTask = nil; wakeProbe()
-        flushEntries(); flushSaves()
+        flushEntries(); flushSaves(sync: true)
     }
 
     private func startStream() {
@@ -288,7 +340,7 @@ final class AppState {
     private func streamState(_ s: EventStream.State) {
         switch s {
         case .connected: streamDropped = false; streamConnected = true; healthOK = true; hostReachable = true; unauthorized = false
-            Task { await refresh(); await replayOutbox() }
+            Task { async let r: Void = refresh(); async let o: Void = replayOutbox(); _ = await (r, o) }
         case .unauthorized: streamConnected = false; unauthorized = true
         case .connecting, .disconnected: streamConnected = false; if s == .disconnected { streamDropped = true; Task { await probe() } }
         }
@@ -407,7 +459,7 @@ final class AppState {
         if !keepData {
             agents = []; crews = CrewsState(); crewFloors = [:]; entries = [:]; activity = [:]; outbox = []; pendingList = []; previews = [:]
             instance = nil; devices = []; isOwner = false
-            maxSeq = 0; sinceSnapshot = 0
+            cursor.reset(); sinceSnapshot = 0; staleChats.clear()
             path = []
             openStores(for: c?.url)
         }
@@ -464,8 +516,9 @@ final class AppState {
     }
 
     /// Removes a server and its token from this phone, and asks the server to revoke it (best effort).
-    func forget(_ c: Credentials) {
+    func forget(_ c: Credentials, discardUnsent: Bool = false) {
         Task { await BoathouseAPI(baseURL: c.url, token: c.token).forgetMe() }
+        let unsent = unsentCount(for: c)
         var next = saved
         next.servers.removeAll { $0.url == c.url }
         let wasActive = c.url == creds?.url
@@ -473,10 +526,23 @@ final class AppState {
         next.active = to?.url
         Keychain.save(next)
         if wasActive { activate(to, next) } else { saved = next }
-        try? FileManager.default.removeItem(at: storeDir(c.url))
+        let dir = storeDir(c.url)
+        if unsent > 0, !discardUnsent {
+            // Unsent messages are the owner's words: keep them (and their files) in the server's folder. The offline copy goes.
+            for name in ["cache", "stream-cursor.json"] { try? FileManager.default.removeItem(at: dir.appendingPathComponent(name)) }
+            show(unsent == 1 ? "1 unsent message was kept. It goes out if you pair this server again." : "\(unsent) unsent messages were kept. They go out if you pair this server again.")
+        } else {
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 
-    func unpair() { if let c = creds { forget(c) } }
+    /// Messages typed for this server that never reached it.
+    func unsentCount(for c: Credentials) -> Int {
+        if c.url == creds?.url { return outbox.count }
+        return Outbox.pendingCount(in: storeDir(c.url).appendingPathComponent("outbox"))
+    }
+
+    func unpair(discardUnsent: Bool = false) { if let c = creds { forget(c, discardUnsent: discardUnsent) } }
 
     /// Moves the active server to a new address after checking this phone's token works there.
     func editServerURL(_ url: URL) async throws {
@@ -538,7 +604,7 @@ final class AppState {
             bubbles = Bubbles.on(settings["messageBubbles"]?.stringValue)
             autonomy = settings["autonomy"]?.stringValue ?? "high"
             Appearance.apply(server: settings) // theme/accent picked on the Mac or here
-            cache.saveAgents(agents); cache.saveCrews(crews)
+            persistAgents(); persistCrews()
             Task { await refreshApprovals() }
             if let p = try? await api.agentPreviews() { previews = p }
             healthOK = true; hostReachable = true; unauthorized = false
@@ -577,7 +643,8 @@ final class AppState {
         guard let api else { return }
         do {
             let page = try await api.transcript(id, limit: 100)
-            merge(page, into: id)
+            // After a resync the cached list may have a hole; the fresh page then replaces what is not contiguous with it.
+            if staleChats.consume(id) { entries[id] = TranscriptSync.reload(existing: entries[id] ?? [], page: page) } else { merge(page, into: id) }
             dirty.insert(id); scheduleSave()
             transcriptErrors[id] = nil
         } catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
@@ -596,30 +663,37 @@ final class AppState {
         if let page = try? await api.transcript(id, before: first, limit: 100) { merge(page, into: id) }
     }
 
+    /// Applies entries to a chat. Does NOT move the stream cursor: a REST page for one Bot says nothing about what the
+    /// others missed while the stream was down. Only `flushEntries` (frames the stream delivered) advances it.
     private func merge(_ new: [Entry], into id: String) {
         entries[id] = upsertEntries(entries[id] ?? [], new)
-        bump(new)
-    }
-
-    private func bump(_ new: [Entry]) {
-        let m = new.map(\.updatedSeq).max() ?? 0
-        if m > maxSeq { maxSeq = m; sinceSnapshot = m }
     }
 
     /// An SSE event decoded off the main actor (the pump task), so the main actor only applies it.
     private enum Frame: Sendable {
         case entry(Entry), agent(Agent), activity(LiveSync.Activity), crews(CrewsState), crewfloor(CrewFloor), canvas(CanvasPush), settings(JSONValue)
+        /// The server dropped rows older than its replay cap (`since` was too old): refetch instead of trusting the stream.
+        case resync
+        /// A frame of a kind we know that would not decode: the stream may have skipped something, so treat it like a resync.
+        case undecodable(String)
 
         init?(_ e: SSEEvent) {
+            if e.event == StreamEvent.resync { self = .resync; return }
+            if StreamEvent.isIgnorable(e.event) { return nil } // heartbeats and events from a newer server
+            guard let f = Frame.decode(e) else { self = .undecodable(e.event); return }
+            self = f
+        }
+
+        private static func decode(_ e: SSEEvent) -> Frame? {
             let d = Data(e.data.utf8), dec = JSONDecoder()
             switch e.event {
-            case "entry": guard let v = try? dec.decode(Entry.self, from: d) else { return nil }; self = .entry(v)
-            case "agent": guard let v = try? dec.decode(Agent.self, from: d) else { return nil }; self = .agent(v)
-            case "activity": guard let v = try? dec.decode(LiveSync.Activity.self, from: d) else { return nil }; self = .activity(v)
-            case "crews": guard let v = try? dec.decode(CrewsState.self, from: d) else { return nil }; self = .crews(v)
-            case "crewfloor": guard let v = try? dec.decode(CrewFloor.self, from: d) else { return nil }; self = .crewfloor(v)
-            case "canvas": guard let v = try? dec.decode(CanvasPush.self, from: d) else { return nil }; self = .canvas(v)
-            case "settings": guard let v = try? dec.decode(JSONValue.self, from: d) else { return nil }; self = .settings(v)
+            case "entry": return (try? dec.decode(Entry.self, from: d)).map(Frame.entry)
+            case "agent": return (try? dec.decode(Agent.self, from: d)).map(Frame.agent)
+            case "activity": return (try? dec.decode(LiveSync.Activity.self, from: d)).map(Frame.activity)
+            case "crews": return (try? dec.decode(CrewsState.self, from: d)).map(Frame.crews)
+            case "crewfloor": return (try? dec.decode(CrewFloor.self, from: d)).map(Frame.crewfloor)
+            case "canvas": return (try? dec.decode(CanvasPush.self, from: d)).map(Frame.canvas)
+            case "settings": return (try? dec.decode(JSONValue.self, from: d)).map(Frame.settings)
             default: return nil
             }
         }
@@ -651,6 +725,11 @@ final class AppState {
         defer { Self.signposter.endInterval("entry flush", sp) }
         let haptic = batch.contains { en in ChatParity.wantsHaptic(en) && !(entries[en.agentId] ?? []).contains { $0.entryId == en.entryId } }
         for (id, list) in Dictionary(grouping: batch, by: \.agentId) { merge(list, into: id); dirty.insert(id) }
+        // These came from the stream and are applied: resume after them. (Only here, never from a REST page.)
+        if cursor.advance(toAtLeast: batch.map(\.updatedSeq).max() ?? 0) { sinceSnapshot = cursor.value }
+        // A user message the server now holds is no longer "unsent": its entry id is the message id.
+        let landed = batch.compactMap { en -> String? in if case .userMessage = en.body, outbox.contains(where: { $0.messageId == en.entryId }) { return en.entryId }; return nil }
+        if !landed.isEmpty { Task { for id in landed { await outboxStore.remove(messageId: id) }; outbox = await outboxStore.items() } }
         for en in batch {
             var preview: String?
             switch en.body {
@@ -678,17 +757,19 @@ final class AppState {
     private func handle(_ f: Frame) {
         switch f {
         case .entry(let en): queue(en)
+        case .resync: resync("server asked")
+        case .undecodable(let name): resync("undecodable \(name) frame")
         case .agent(let a):
             if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
             if a.status == .idle { activity[a.id] = nil }
-            cache.saveAgents(agents)
+            persistAgents()
         case .activity(let frame):
             let step = LiveSync.activity(frame.line)
             if step.idle {
                 activity[frame.agentId] = nil
                 if let i = agents.firstIndex(where: { $0.id == frame.agentId }) { agents[i].status = .idle }
             } else { activity[frame.agentId] = step.text }
-        case .crews(let c): crews = c; cache.saveCrews(c)
+        case .crews(let c): crews = c; persistCrews()
         case .crewfloor(let f): crewFloors[f.crewId] = f
         case .canvas(let c): canvasPush = CanvasPush(id: c.id, version: c.version, n: canvasPush.n + 1)
         case .settings(let s):
@@ -706,50 +787,92 @@ final class AppState {
         }
     }
 
-    func flushSaves() {
-        for id in dirty { cache.saveEntries(entries[id] ?? [], agentId: id) }
+    /// Writes the dirty chats, then the stream cursor (so the cursor never runs ahead of what is on disk). Off the main actor
+    /// unless the app is about to be suspended (`sync`).
+    func flushSaves(sync: Bool = false) {
+        guard let url = creds?.url else { dirty.removeAll(); return }
+        let work = dirty.map { ($0, entries[$0] ?? []) }, cache = self.cache, cur = cursor, dir = storeDir(url)
         dirty.removeAll()
+        let write = { for (id, list) in work { cache.saveEntries(list, agentId: id) }; if cur.value > 0 { cur.save(to: dir) } }
+        if sync { ioQueue.sync(execute: write) } else { ioQueue.async(execute: write) }
+    }
+
+    private func persistAgents() { let c = cache, a = agents; ioQueue.async { c.saveAgents(a) } }
+    private func persistCrews() { let c = cache, v = crews; ioQueue.async { c.saveCrews(v) } }
+
+    /// The stream cannot be trusted to be contiguous (the server truncated its replay, or a frame would not decode):
+    /// every cached chat is marked, the lists reload, and the chats on screen refetch now; the rest on next open.
+    private func resync(_ why: String) {
+        guard Date().timeIntervalSince(lastResync) > 5 else { return } // a burst of bad frames is one resync
+        lastResync = Date()
+        Self.log.notice("resync: \(why, privacy: .public)")
+        staleChats.markAll(entries.keys)
+        Task {
+            await refresh()
+            for d in path { switch d { case .chat(let id), .crew(let id): await loadTranscript(id); default: break } }
+        }
     }
 
     // MARK: sending
 
-    /// Online: upload documents, then sendPrompt. Offline or a dropped connection: the message goes to the outbox.
-    /// false = the server refused it (bad file, halted, unpaired): the caller puts the draft back so nothing typed or picked is lost.
+    /// Every message is written to the Outbox first, then sent through it, so a kill, crash or dead link at any moment loses
+    /// nothing (the message id makes a repeat harmless on the server), and a new message goes out after the ones queued before it.
+    /// false = the server refused it (bad file, halted): the caller puts the draft back so nothing typed or picked is lost.
     @discardableResult
     func send(agentId: String, text: String, images: [ImageInput], files: [PendingFile], replyTo: String? = nil, mode: SendPromptRequest.Mode) async -> Bool {
         let messageId = UUID().uuidString
         sends[agentId, default: 0] += 1
-        if let api, banner.canWrite {
-            var uploading: String?
-            do {
-                var ids: [String] = []
-                for f in files {
-                    uploading = f.name
-                    ids.append(try await api.uploadAttachment(agentId: agentId, fileURL: f.url, name: f.name, mime: f.mime).id)
-                }
-                uploading = nil
-                try await api.sendPrompt(SendPromptRequest(agentId: agentId, messageId: messageId, text: text, images: images, attachments: ids, replyTo: replyTo, mode: mode))
-                return true
-            } catch let e as APIError where !e.isTransient {
-                if e == .unauthorized { unauthorized = true; recomputeBanner(); return false }
-                // The server's own sentence ("That file type isn't supported…", "Image is too large…"), not a bare "Something went wrong".
-                let why = OwnerOnly.text(e, doing: uploading == nil ? "send messages" : "attach files")
-                show(uploading.map { "\($0): \(why)" } ?? why)
-                return false
-            } catch { /* fall through to the outbox */ }
+        // Ask iOS for a little time if the owner leaves the app mid-request.
+        let bg = BackgroundTask.begin("boathouse.send")
+        defer { bg.end() }
+        await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId, replyTo: replyTo, mode: mode)
+        outbox = await outboxStore.items()
+        defer { kickOutboxTimer() }
+        guard let api, banner.canWrite else { return true } // offline: it waits in the outbox and goes out when the link is back
+        switch await outboxStore.deliver(messageId: messageId, using: api) {
+        case .sent, .queued: break
+        case .unauthorized: unauthorized = true; recomputeBanner()
+        case .refused(let why):
+            outbox = await outboxStore.items()
+            show(why) // the server's own sentence ("That file type isn't supported...", "Image is too large..."), not a bare "Something went wrong"
+            return false
         }
-        await outboxStore.add(agentId: agentId, text: text, images: images, files: files.map { ($0.name, $0.mime, $0.url) }, messageId: messageId, replyTo: replyTo)
         outbox = await outboxStore.items()
         return true
     }
 
-    func replayOutbox() async {
-        guard let api else { return }
-        _ = await outboxStore.replay(using: api)
-        outbox = await outboxStore.items()
+    /// Sends what is queued, in order. `respectBackoff` is the retry timer's: skip messages that are not due yet.
+    func replayOutbox(respectBackoff: Bool = false) async {
+        await runOutbox(respectBackoff: respectBackoff)
+        kickOutboxTimer()
     }
+
+    private func runOutbox(respectBackoff: Bool) async {
+        guard let api else { return }
+        // Unstructured on purpose: cancelling the timer task must not cancel a request that is already on the wire.
+        let report = await Task { await outboxStore.run(using: api, respectBackoff: respectBackoff) }.value
+        outbox = await outboxStore.items()
+        if report.unauthorized { unauthorized = true; recomputeBanner() }
+    }
+
+    /// Wakes when the next queued message is due (backoff with jitter), tries it, and goes back to sleep; it ends when nothing waits.
+    /// A reconnect, a path change, the foreground and the Retry button replay at once instead of waiting for it.
+    private func kickOutboxTimer() {
+        outboxTimer?.cancel()
+        outboxTimer = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, let due = await self.outboxStore.nextDue() else { return }
+                let ready = self.pathOK && !self.unauthorized && self.api != nil
+                let wait = ready ? min(max(due.timeIntervalSinceNow, 0.5), 30) : 10
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
+                if self.pathOK && !self.unauthorized { await self.runOutbox(respectBackoff: true) }
+            }
+        }
+    }
+
     func retryOutbox(_ id: String) async { await outboxStore.retry(messageId: id); await replayOutbox() }
-    func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items() }
+    func deleteOutbox(_ id: String) async { await outboxStore.remove(messageId: id); outbox = await outboxStore.items(); kickOutboxTimer() }
 
     func interrupt(_ agentId: String, messageId: String? = nil) async {
         do { _ = try await api?.interrupt(agentId: agentId, messageId: messageId) } catch { show(Visibility.surfaceError(error.localizedDescription)) }
@@ -791,22 +914,33 @@ final class AppState {
 
     func resolve(_ a: ApprovalBody, agentId: String, _ r: ApprovalResolution) async {
         guard let api, let h = a.actionHash else { return }
-        do { try await api.resolveApproval(a.approvalId, r, actionHash: h); Haptics.nudge() }
+        do { try await resolveWithRetry(api, a.approvalId, r, h); Haptics.nudge() }
+        catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await loadTranscript(agentId) }
         catch APIError.server(409, _) { show("This card is out of date. Reopen it to see what will run."); await loadTranscript(agentId) }
         catch APIError.server(410, _) { show("This request expired; the action did not run."); await loadTranscript(agentId) }
         catch APIError.server(400, _) where r == .always { show("This can't be always allowed. Approve it once instead.") }
-        catch { show(Visibility.surfaceError(error.localizedDescription)) }
+        catch { show(OwnerOnly.text(error, doing: "answer this")) } // says "Is Tailscale on?" for a dead link, not a bare "Something went wrong"
+    }
+
+    /// An answer lost on the way is asked once more. Safe: if the first one did arrive, the second gets 404 ("Already answered"),
+    /// which after a retry means ours went through.
+    private func resolveWithRetry(_ api: BoathouseAPI, _ id: String, _ r: ApprovalResolution, _ hash: String) async throws {
+        var retried = false
+        do {
+            try await Retry.run(attempts: 2, delay: { _ in 1 }) { n in retried = n > 0; try await api.resolveApproval(id, r, actionHash: hash) }
+        } catch APIError.notFound where retried { return }
     }
 
     /// Approve or decline a pending approval from Home without opening its chat. False when it could not be answered here (no action hash, offline, out of date).
     func resolvePending(_ p: PendingApproval, _ r: ApprovalResolution) async -> Bool {
         guard let api, let h = p.actionHash else { open(agentId: p.botId); return false }
-        do { try await api.resolveApproval(p.approvalId, r, actionHash: h); Haptics.nudge(); await refreshApprovals(); return true }
+        do { try await resolveWithRetry(api, p.approvalId, r, h); Haptics.nudge(); await refreshApprovals(); return true }
+        catch APIError.unauthorized { unauthorized = true; recomputeBanner() }
         catch APIError.notFound { show("Already answered."); await refreshApprovals() }
         catch APIError.server(409, _) { show("This card is out of date. Open the chat to see what will run."); await refreshApprovals() }
         catch APIError.server(410, _) { show("This request expired; the action did not run."); await refreshApprovals() }
-        catch { show(Visibility.surfaceError(error.localizedDescription)) }
+        catch { show(OwnerOnly.text(error, doing: "answer this")) }
         return false
     }
 
@@ -830,7 +964,7 @@ final class AppState {
     /// Swap in an Agent the API just returned (the live "agent" frame does the same).
     func applyAgent(_ a: Agent) {
         if let i = agents.firstIndex(where: { $0.id == a.id }) { agents[i] = a } else { agents.append(a) }
-        cache.saveAgents(agents)
+        persistAgents()
     }
     func crew(_ id: String) -> Crew? { crews.crews.first { $0.id == id } }
     func name(of id: String) -> String { agent(id)?.name ?? crew(id)?.name ?? "Bot" }
@@ -853,5 +987,21 @@ final class AppState {
     }
     func pendingApprovals() -> Int {
         entries.values.reduce(0) { n, l in n + l.filter { if case .approval(let a) = $0.body { return a.status == .pending }; return false }.count }
+    }
+}
+
+/// A short grace period from iOS when the owner leaves the app while a message is on its way.
+@MainActor
+final class BackgroundTask {
+    private var id = UIBackgroundTaskIdentifier.invalid
+    static func begin(_ name: String) -> BackgroundTask {
+        let t = BackgroundTask()
+        t.id = UIApplication.shared.beginBackgroundTask(withName: name) { t.end() }
+        return t
+    }
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
