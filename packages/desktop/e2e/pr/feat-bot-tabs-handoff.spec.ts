@@ -84,8 +84,8 @@ test('a Bot opens two tabs and switches; its tab context line reaches the turn w
   const [t1, t2] = [...list.matchAll(/tabId (t\d+)/g)].map((m) => m[1]!)
   expect(list).toContain('Page /one'); expect(list).toContain('Page /two')
   expect(list).toMatch(/\* tabId t\d+: "Page \/two"/) // the newest tab is the active one
-  // a narrow window is Chat only, whose chip counts every tab of this Bot (its two pages plus the owner's /form); the wide layout counts the Bot's pages
-  await expect(page.getByTestId('pages-chip')).toContainText(vp.width < 1000 ? '3 tabs' : '2 pages', { timeout: 20_000 })
+  // a narrow window is Chat only and shows no tab count; the wide layout counts the Bot's pages
+  if (vp.width >= 1000) await expect(page.getByTestId('pages-chip')).toContainText('2 pages', { timeout: 20_000 })
   // switch to the first tab and list again: it is the active one now
   script(env, { 'bt-sw': { match: 'bth switch back', steps: [step({ action: 'tab_switch', tabId: t1 }), step({ action: 'tabs_list' })] } })
   await run('bth switch back')
