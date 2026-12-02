@@ -288,7 +288,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const showTools = settings.showToolCalls !== false
+  const showTools = settings.showBotToolCalls !== false
   const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
   const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
   const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools) || leaving.has(e.entryId)) && !announcedByDock(e, dock)))), [ordered, devMode, showTools, dock, leaving])

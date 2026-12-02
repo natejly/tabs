@@ -24,7 +24,7 @@ test('dots show for the whole turn (silent start, streaming text, hidden tool ca
   const dots = page.getByTestId('stream-dots')
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
   try {
-    await call(e, 'PUT', '/api/settings', { ...(await call(e, 'GET', '/api/settings')), showToolCalls: false })
+    await call(e, 'PUT', '/api/settings', { ...(await call(e, 'GET', '/api/settings')), showBotToolCalls: false })
     await page.keyboard.press('ControlOrMeta+k')
     await page.locator('.palette input').fill('Bot 05')
     await page.keyboard.press('Enter')
