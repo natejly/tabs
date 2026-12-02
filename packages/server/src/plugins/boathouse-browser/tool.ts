@@ -279,7 +279,7 @@ export const browserTool: ToolDef = {
   summary: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   detail: (i) => `${label(i)}${i._site ? ` on ${String(i._site)}` : ''}`,
   present: async (_ctx, i, o) => {
-    if (i.action === 'take_owner_tab') return { title: `Take over your ${String(i._site)} tab?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Tab', value: String(i._target || i._site) }, { label: 'Site', value: String(i._site) }], warning: `The Bot drives this tab itself: your signed-in page, what you typed and where you scrolled. It can only act on ${String(i._site)} in it, and cannot read your cookies. You can take it back at any time.` }
+    if (i.action === 'take_owner_tab') return { title: `Take over your ${String(i._site)} tab?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Tab', value: String(i._target || i._site) }, { label: 'Site', value: String(i._site) }], warning: `The Bot drives this tab itself: your signed-in page, what you typed and where you scrolled. It runs in your own session, so it can follow links to other sites too (never banks or money sites), but it cannot read your cookies or use your saved passwords. You can take it back at any time.` }
     if (i.action === 'give_tab') return { title: `Open ${String(i._site)} for you?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Site', value: String(i._site) }], warning: 'The page opens fresh as one of your tabs; nothing is copied from the Bot\'s browser, and the Bot stops driving it.' }
     if (i.action === 'upload') return { title: `Upload a file to ${String(i._site || 'this page')}?`, fields: [{ label: 'Action', value: label(i) }, { label: 'File', value: String(i._file ?? '') }, { label: 'Site', value: String(i._site ?? '') }], warning: `${String(i._site || 'This page')} can read the whole file. Only one file goes in; this always asks, and nothing is submitted.` }
     if (i.action === 'preview_open') return { title: `Let ${String(i._bot || 'the Bot')} open ${String(i._site)}?`, fields: [{ label: 'Action', value: label(i) }, { label: 'Address', value: String(i._site) }], warning: 'Other services on this Mac listen on local ports (databases, Ollama, Docker). The preview can reach only this address while the Bot works, and approving covers this run only. This asks again next run. The page can reach whatever this dev server reaches (its proxies and APIs).' }
@@ -381,7 +381,7 @@ async function runAction(input: Record<string, unknown>, c: Parameters<ToolDef['
           s.current = r.targetId; s.snap = undefined; B.touch(s, r.targetId)
           claim(ctx, id, r.targetId)
           ctx.audit.log('browser_takeover', id, { agentId: id, event: 'taken', site: r.site })
-          return `Took over the owner's tab ${r.targetId}: ${JSON.stringify(dataTitle(r.title, 80))} ${siteOf(r.url) ?? ''}. It is their real tab, with their sign-in and what they typed. In it you can act only on ${r.site}; open other sites with tab_new. Call read_page first, and give_tab when you are done.`
+          return `Took over the owner's tab ${r.targetId}: ${JSON.stringify(dataTitle(r.title, 80))} ${siteOf(r.url) ?? ''}. It is their real tab, with their sign-in and what they typed. You may navigate it to other sites (it uses the owner's session), but never to banks or money sites, and saved passwords are not available in it; use tab_new for your own browser. Call read_page first, and give_tab when you are done.`
         }
         case 'give_tab': {
           const t = await B.tabOf(s, tabId)

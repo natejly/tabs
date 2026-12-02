@@ -26,7 +26,7 @@ export const isBotPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'bo
 /** The hover line saying whose browser a page is in; panels, files and the like have none. */
 export const ownerLine = (i: Pick<StageItem, 'kind'>, botName?: string): string | undefined => (i.kind === 'web' ? 'In your browser' : isBotPage(i) && botName ? `In ${botName}'s browser` : undefined)
 /** Your tabs first, then the chat's Bot pages; each group keeps its order. */
-export const groupTabs = <T extends Pick<StageItem, 'kind'>>(tabs: readonly T[]): T[] => [...tabs.filter((t) => !isBotPage(t)), ...tabs.filter(isBotPage)]
+export const groupTabs = <T extends Pick<StageItem, 'kind'>>(tabs: readonly T[], extra: (t: T) => boolean = () => false): T[] => { const theirs = (t: T) => isBotPage(t) || extra(t); return [...tabs.filter((t) => !theirs(t)), ...tabs.filter(theirs)] }
 /** The tab to light for `current`: a hidden followed `browser` item lights its Bot's page the Bot last acted on (`acted`), else the first. */
 export function lit(current: string | null, items: readonly StageItem[], tabs: readonly StageItem[], acted: (botId: string) => string | undefined): string | null {
   if (!current || tabs.some((t) => t.id === current)) return current
