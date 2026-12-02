@@ -285,7 +285,7 @@ const CLASS: Record<string, Class> = {
   'POST /api/meetings/ask': 'device',
   'PUT /api/meetings/speakers/:id': 'device',
   'POST /api/memories': 'device',
-  'DELETE /api/memories/:id': 'device',
+  'DELETE /api/memories/:id': 'owner', // L5: a deletion changes what every Bot remembers; restore was already owner-only
   'PATCH /api/memories/:id': 'owner',
   'POST /api/memories/import': 'owner',
   'POST /api/memories/restore': 'owner', // Undo of a delete: the line returns with its original source
