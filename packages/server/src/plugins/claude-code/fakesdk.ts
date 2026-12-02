@@ -94,6 +94,11 @@ export const usage = (inputTokens: number, outputTokens: number, cacheRead = 0, 
 export const done = (o: { cost?: number; turns?: number; models?: Record<string, ReturnType<typeof usage>>; subtype?: string; errors?: string[] } = {}): SDKMessage =>
   ({ ...base, type: 'result', subtype: o.subtype ?? 'success', is_error: false, duration_ms: 1200, duration_api_ms: 1000, num_turns: o.turns ?? 1, result: 'ok', stop_reason: null, total_cost_usd: o.cost ?? 0.5, usage: {}, modelUsage: o.models ?? { 'claude-sonnet-4-5': usage(1000, 200) }, permission_denials: [], errors: o.errors ?? [] }) as unknown as SDKMessage
 
+/** Background-task messages as the CLI sends them (2.1.334): a start with its list, a notification with the list after it (REPLACE semantics). */
+const sysMsg = (subtype: string, o: Record<string, unknown>): SDKMessage => ({ ...base, type: 'system', subtype, ...o }) as unknown as SDKMessage
+export const taskStarted = (taskId: string, toolUseId: string, description = 'helper agent'): Step[] => [sysMsg('task_started', { task_id: taskId, tool_use_id: toolUseId, description, task_type: 'local_agent' }), sysMsg('background_tasks_changed', { tasks: [{ task_id: taskId, description, task_type: 'local_agent', status: 'running' }] })]
+export const taskDone = (taskId: string, toolUseId: string, left: string[] = []): Step[] => [sysMsg('task_notification', { task_id: taskId, tool_use_id: toolUseId, status: 'completed', summary: 'helper agent done' }), sysMsg('background_tasks_changed', { tasks: left.map((id) => ({ task_id: id, description: 'helper agent', task_type: 'local_agent', status: 'running' })) })]
+
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })

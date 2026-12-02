@@ -684,11 +684,14 @@ t('the default config uses the Claude CLI login: no key reaches the SDK even whe
   } finally { if (saved === undefined) delete process.env.ANTHROPIC_API_KEY; else process.env.ANTHROPIC_API_KEY = saved }
 })
 
-t('a Bot\'s SDK session is started with background tasks disabled, so helper agents keep the turn open; an owner\'s keeps them (it stays open between turns)', [[init()], [init()]], async (x) => {
-  await x.start({ origin: 'agent' })
-  assert.equal((x.fakes[0]!.options.env as Record<string, string>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1')
-  await x.start({ origin: 'user' })
-  assert.equal((x.fakes[1]!.options.env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
+t('no session is started with background tasks disabled, even when the server\'s own env carries the switch', [[init()], [init()]], async (x) => {
+  const saved = process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS
+  process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  try {
+    await x.start({ origin: 'agent' })
+    await x.start({ origin: 'user' })
+    for (const f of x.fakes) assert.equal((f.options.env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
+  } finally { if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS; else process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = saved }
 })
 
 // ---- memory confirmation and no session cap ----
@@ -969,10 +972,10 @@ ti('interactive: hooks move Starting -> running -> idle, set the session id and 
   assert.deepEqual(x.reports.map((r) => r.what), ['finished its turn'])
 })
 
-ti('interactive: a Bot\'s pty is started with background tasks disabled; an owner\'s keeps them', async (x, pty) => {
+ti('interactive: a Bot\'s pty is not started with background tasks disabled', async (x, pty) => {
   await x.start({ origin: 'agent' })
   const a = pty().argv
-  assert.ok(a.slice(0, a.indexOf('--settings')).includes('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1'))
+  assert.ok(!a.join(' ').includes('CLAUDE_CODE_DISABLE_BACKGROUND_TASKS'))
 })
 
 ti('interactive: steer writes the text, then Enter as a separate write', async (x, pty) => {
