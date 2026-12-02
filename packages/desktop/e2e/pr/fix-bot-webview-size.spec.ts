@@ -1,0 +1,132 @@
+import { toggleFull } from '../stage'
+import { expect, test } from '../fixtures'
+import { createServer, type Server } from 'node:http'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import type { AddressInfo } from 'node:net'
+
+// A Bot's page (a <webview> drawn in BotWebHost's layer) must sit exactly on its pane's content rect, and the page inside must be that size, through every layout change.
+// Local fixture pages only.
+const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/bot-webview-bounds'
+let srv: Server, port = 0
+test.beforeAll(async () => {
+  srv = createServer((req, res) => {
+    const p = (req.url ?? '/').split('?')[0]!
+    res.setHeader('content-type', 'text/html')
+    res.end(`<!doctype html><title>${p === '/owner' ? 'Owner Fixture' : p === '/two' ? 'Bot Two' : 'Bot Fixture'}</title><body style="margin:0;background:#cfe;border:6px solid #06c;box-sizing:border-box;min-height:100vh;font:20px sans-serif"><h1>${p}</h1>`)
+  })
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
+  port = (srv.address() as AddressInfo).port
+})
+test.afterAll(() => { srv.close() })
+let before = ''
+test.beforeEach(async ({ env }) => { before = readFileSync(env.fakeScript, 'utf8') })
+test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before) })
+
+test('Bot page stays on its pane through rail, resize, panel, focus, tab and split changes', async ({ page, env, theme, size: vp }) => {
+  test.setTimeout(240_000)
+  mkdirSync(SHOTS, { recursive: true })
+  const tag = process.env.SHOT_TAG ?? 'after'
+  const shot = (name: string) => page.screenshot({ path: `${SHOTS}/${tag}-${vp.width > 1000 ? 'large' : 'small'}-${theme}-${name}.png` })
+  const auth = { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }
+  const call = async (m: string, p: string, body?: unknown) => { const r = await fetch(env.url + p, { method: m, headers: auth, body: body === undefined ? undefined : JSON.stringify(body) }); if (!r.ok) throw new Error(`${m} ${p} ${r.status} ${await r.text()}`); return r.json() as Promise<any> }
+  const id = (await call('GET', '/api/agents')).find((b: { name: string }) => b.name === 'Bot 05').id
+  await call('PUT', '/api/plugins/boathouse-browser/enabled', { enabled: true })
+  const a = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id)
+  await call('PATCH', `/api/agents/${id}`, { plugins: [...new Set([...(a.plugins ?? []), 'boathouse-browser'])] })
+  const step = (input: Record<string, unknown>) => ({ tool: 'boathouse_browser', input })
+  const script = JSON.parse(readFileSync(env.fakeScript, 'utf8'))
+  writeFileSync(env.fakeScript, JSON.stringify({
+    ...script,
+    'bw-open': { match: 'bw open the page', steps: [step({ action: 'tab_new', url: `http://127.0.0.1:${port}/` })] },
+    'bw-open2': { match: 'bw open page two', steps: [step({ action: 'tab_new', url: `http://127.0.0.1:${port}/two` })] },
+  }))
+  await page.reload(); await page.locator('.rail').waitFor()
+  const run = async (text: string) => {
+    await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text })
+    const t0 = Date.now()
+    for (;;) {
+      for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
+      const st = (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status
+      if (st === 'idle' && Date.now() - t0 > 1500) break
+      if (Date.now() - t0 > 60_000) throw new Error('the run did not finish')
+      await new Promise((r) => setTimeout(r, 400))
+    }
+  }
+  await page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
+  await page.locator('.cs-chat').waitFor()
+  await run('bw open the page')
+  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 })
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  const tab = (t: string) => page.locator('.top-rail .bs-tab', { hasText: t }).locator('[role="tab"], .bs-body').first()
+  await tab('Bot Fixture').click()
+  await expect(page.locator('.bw-view')).toBeVisible()
+
+  /** Every shown Bot page: the webview box vs its slot (the .bt-stage of the shown item), and the guest page's own viewport vs that box. */
+  const measure = () => page.evaluate(async () => {
+    const out: { key: string; view: number[]; slot: number[]; guest: number[]; dpr: number }[] = []
+    for (const v of Array.from(document.querySelectorAll<HTMLElement & { executeJavaScript(c: string): Promise<number[]> }>('webview.bw-view'))) {
+      const r = v.getBoundingClientRect()
+      if (v.style.opacity === '0' || !(r.width > 0)) continue // parked: full size, invisible
+      const slots = Array.from(document.querySelectorAll<HTMLElement>('.stage-item:not(.kept) .bt-stage'))
+      const s = slots.map((x) => x.getBoundingClientRect()).find((x) => x.width > 0)
+      let guest: number[] = []
+      try { guest = await v.executeJavaScript('[innerWidth, innerHeight]') } catch { /* not ready */ }
+      out.push({ key: v.dataset.key ?? '', view: [r.left, r.top, r.width, r.height].map(Math.round), slot: s ? [s.left, s.top, s.width, s.height].map(Math.round) : [], guest: guest.map((g) => Math.round(g * (parseFloat(document.documentElement.style.zoom) || 1))), dpr: devicePixelRatio })
+    }
+    return out
+  })
+  /** The page is on its pane: within 2px on each edge, and the guest viewport is the box. */
+  const exact = async (label: string) => {
+    let last = ''
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(100)
+      const ms = (await measure()).filter((m) => m.slot.length)
+      last = JSON.stringify(ms)
+      if (ms.length && ms.every((m) => m.view.every((v, j) => Math.abs(v - m.slot[j]!) <= 2) && Math.abs(m.guest[0]! - m.view[2]!) <= 2 && Math.abs(m.guest[1]! - m.view[3]!) <= 2)) return
+    }
+    await shot(`FAIL-${label.replace(/\W+/g, '-')}`)
+    throw new Error(`${label}: ${last}`)
+  }
+  await exact('initial')
+  await shot('initial')
+
+  const resize = (w: number, h: number) => env.app.evaluate(({ BrowserWindow }, [w, h]) => { const win = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.getURL().includes('quick')); win?.setSize(w!, h!) }, [w, h])
+  const win = (fn: string) => env.app.evaluate(({ BrowserWindow }, f) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && !x.webContents.getURL().includes('quick')) as any; return new Function('w', f)(w) }, fn)
+  const fs = async (on: boolean) => { await win(`w.setFullScreen(${on})`); await page.waitForTimeout(2500) }
+  const toggleStage = () => page.keyboard.press('ControlOrMeta+i')
+  const showPanel = async () => { await page.keyboard.press('ControlOrMeta+Shift+i'); // ⌘⇧I: Details (the pill is hidden in native full screen)
+    await expect(page.locator('.stage-item[data-kind="pane"]:not(.kept)')).toBeVisible() }
+
+  // 1. Stage hidden (page parked), window changes, Stage shown again.
+  await toggleStage(); await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'off')
+  await resize(vp.width + 200, vp.height + 100); await page.waitForTimeout(500)
+  await resize(vp.width - 100, vp.height - 60); await page.waitForTimeout(500)
+  await toggleStage(); await exact('shown after resizes while hidden')
+  await resize(vp.width, vp.height); await exact('restored')
+  await toggleStage(); await fs(true); await toggleStage(); await exact('shown after full screen entered while hidden'); await shot('fs-entered-hidden')
+  await toggleStage(); await fs(false); await toggleStage(); await exact('shown after full screen left while hidden')
+
+  // 2. Page parked behind another item: full screen on and off, then back to the page.
+  await showPanel(); await fs(true); await tab('Bot Fixture').click(); await exact('page after full screen entered while parked'); await shot('fs-entered-parked')
+  await showPanel(); await fs(false); await tab('Bot Fixture').click(); await exact('page after full screen left while parked')
+
+  // 3. Page visible: full screen enter and leave, Focus page inside it, window grown while in Focus page.
+  await fs(true); await exact('full screen, page visible')
+  await toggleFull(page); await exact('focus page in full screen')
+  await fs(false); await exact('left full screen in focus page')
+  await resize(vp.width + 200, vp.height + 100); await exact('grown in focus page')
+  await toggleFull(page); await exact('focus page off'); await resize(vp.width, vp.height); await exact('restored 2')
+
+  // 4. Text size Compact sets CSS zoom 0.93 on <html>: the page must still fill its pane, in every state above.
+  const setDensity = async (density: string) => { await call('PUT', '/api/settings', { ...(await call('GET', '/api/settings')), density }); await page.waitForFunction((d) => document.documentElement.style.zoom === d, density === 'compact' ? '0.93' : density === 'comfortable' ? '1.07' : '', { timeout: 10_000 }) }
+  await setDensity('compact')
+  await shot('compact'); await exact('compact text size')
+  await toggleStage(); await resize(vp.width + 200, vp.height + 100); await toggleStage(); await exact('compact, grown while hidden')
+  await resize(vp.width, vp.height); await exact('compact, restored')
+  await showPanel(); await tab('Bot Fixture').click(); await exact('compact, back from panel')
+  await fs(true); await exact('compact, full screen'); await shot('compact-fullscreen')
+  await toggleFull(page); await exact('compact, focus page'); await toggleFull(page); await fs(false); await exact('compact, left full screen')
+  await page.keyboard.press('ControlOrMeta+\\'); await exact('compact, rail hidden'); await page.keyboard.press('ControlOrMeta+\\'); await exact('compact, rail shown')
+  await setDensity('comfortable'); await exact('comfortable text size')
+  await setDensity('default'); await exact('default text size')
+})
