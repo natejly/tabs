@@ -256,7 +256,7 @@ function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolea
   const p = usePending(entry.entryId)
   const failed = !!p?.failed
   // Every send shows at once, grey until the server has it (a failed one stays grey, with Retry under it).
-  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it when it is free', 'aria-label': 'Queued' } : {})}>{children}</div>
+  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it at its next step', 'aria-label': 'Queued' } : {})}>{children}</div>
 }
 
 /** Under a waiting bubble: "Queued", plus Send now / Don't send once the server holds it in the queue. A failed send: "Not sent" with Retry and Edit. */
@@ -290,10 +290,10 @@ function UserReactions({ entry }: { entry: Entry }) {
   return <><ReactionPills entry={entry} reactions={b.reactions} /><ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} /></>
 }
 
-/** A message waiting behind the running turn: send it into that turn now, or don't send it (AffectUI's steering "Now" and ×). No label: the muted bubble already says it waits. */
+/** A message waiting for the running turn (queued behind it, or typed into it and not read yet): send it now (cutting the step in flight), or don't send it. No label: the muted bubble already says it waits. */
 function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const [busy, setBusy] = useState(false)
-  if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && entry.body.queued })) return null
+  if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
   const go = (action: 'now' | 'cancel') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
   return (
     <div className="queued-actions" role="group" aria-label="Waiting to send">

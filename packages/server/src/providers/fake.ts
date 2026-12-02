@@ -4,7 +4,8 @@ import { NeedsUnattendedModel, type BetaMessage, type ClaudeClient, type Msg } f
 const lastUserText = (ms: Msg[]): string => {
   const m = [...ms].reverse().find((x) => x.role === 'user')
   if (!m) return ''
-  return typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
+  const raw = typeof m.content === 'string' ? m.content : (m.content as any[]).map((b) => (b.type === 'text' ? b.text : '')).join(' ')
+  return raw.replace(/<parallel>[\s\S]*?<\/parallel>/g, '') // a side turn's note quotes the other requests: they must not match a script entry or echo
 }
 
 type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: with `steps`, the text said after the last step (default Done.). */ final?: string; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }

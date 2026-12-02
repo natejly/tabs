@@ -15,7 +15,7 @@ Terms used below:
 
 > **Voice archived (2026-11-26).** Rows for voice turns, the voice lookup, live call transcription, text to speech, the desktop read-aloud and the iOS hold-to-talk and read-aloud (#6, #7, #30, #31, #37, #39, #40) describe code that was removed; see `docs/archive/voice.md`. File transcription (#28, #29) now lives in `plugins/transcription/` and serves Meetings only. Old ledger rows with source `voice`, `tts`, `realtime` and `voice-end` still read.
 
-> **One Background model (2026-11-12).** Every cheap or secondary call (activity line, memory, ctxindex, optmem, botid, meetings notes and assist, steer ack, steer/parallel triage, main Bot router, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, plain `task` workers) resolves its model through `settings.lowModel(agent)`. The per-provider `FAST` table, `activity.model`, meetings `notesModel` / `assistModel` and `quickChecks` are gone.
+> **One Background model (2026-11-12).** Every cheap or secondary call (activity line, memory, ctxindex, optmem, botid, meetings notes and assist, steer ack, main Bot router, heartbeat and proactive gates, voice end-of-call, Auto-mode classifier, approvals auto-review, Claude Code quick check, fast voice turns, plain `task` workers) resolves its model through `settings.lowModel(agent)`. The per-provider `FAST` table, `activity.model`, meetings `notesModel` / `assistModel` and `quickChecks` are gone.
 
 ## Summary table
 
@@ -25,7 +25,7 @@ Terms used below:
 | 2 | Sub-agents, `task`, `ask_bot`, `run_in_background` workers | `tools/task.ts:145` to `runConversation`; tiers in `routing.ts` | Bot's provider, except a plain `task` worker (`lowModel`'s) | plain `task`: `lowModel(persona)`; `ask_bot`: persona model; routed jobs: a tier from `routeJob` | same as #1 | same as #1 | yes |
 | 3 | Heartbeat turn | `heartbeat.ts:146` | Bot's provider | Bot model (full, effort low); a Claude plan Bot runs it on the Background model | same as #1 | same as #1 | yes |
 | 4 | Prompt-cache prewarm | `loop.ts:969` `prewarm`, `plugins/voice/thread.ts:198` `prewarmVoice` | Anthropic; Claude plan (process pre-spawn only) | Bot model (+ `lowModel` on voice, same provider only) | Messages, `max_tokens:0` (Anthropic) | Anthropic key; none for the Claude plan | no |
-| 5 | Steer/parallel triage fallback | `loop.ts:678` `triageDefault` | Bot's provider | `lowModel(agent)` | stream, `tools:[]` | per provider | yes (collected) |
+| 5 | (removed) Steer/parallel triage | none | none | none | none | none | none |
 | 6 | Voice spoken turn | `plugins/voice/thread.ts:290` `converse` | Bot's provider | `routeVoiceModel`: `lowModel` or Bot model | stream | per provider | yes |
 | 7 | Voice lookup answer | `plugins/voice/thread.ts:264` `answerLookup` | Bot's provider | same as #6 | stream | per provider | yes |
 | 8 | Meetings live assist (overlay) | `plugins/meetings/assist.ts:62` | Bot's provider | `lowModel(agent)` | stream | per provider | yes |
@@ -200,13 +200,9 @@ Everything else is API key (or local, free) only. That covers embeddings (#23, #
 - **API:** `messages.create` with `max_tokens:0` on Anthropic. On `claude-cli` (`warmable` in `providers/models.ts`) it only pre-spawns a CLI process and makes no model call. Other providers are skipped.
 - **Ledger:** yes for Anthropic, source `prewarm`. Failures are audited as `prewarm_failed`.
 
-### 5. Steer/parallel triage fallback
+### 5. Steer/parallel triage (removed)
 
-- **When:** a burst of owner messages arrives while a turn is live. The quick check (`triageDefault`, 1.5 s, 0.95 bar) runs first. When it does not decide, `triageDefault` streams this call.
-- **Model:** `lowModel(agent)`, `tools:[]`, effort low, `AbortSignal.timeout(1500)` (`TRIAGE_MS`).
-- **Output:** JSON `{verdict, target, long}`.
-- **Fallback:** any failure means "steer the newest".
-- **Ledger:** `source:'triage'` (was `user`).
+- A message typed while a turn runs no longer makes a model call: it goes into the running turn as a steer (Claude Code's behavior). A side turn starts only when the owner asks for one ("New request"). Row kept so the numbering of the rest stays stable.
 
 ### 6–7. Voice turns
 
@@ -266,7 +262,6 @@ Yes/no and pick-one questions go through `triage` / `triageChoice` in `decisions
 
 | Caller | Where | Question | Timeout and bar | On null |
 |---|---|---|---|---|
-| Steer/parallel triage | `loop.ts` `triageDefault` | steer, parallel or both? | 1.5 s, p >= 0.95 | the stream fallback (#5) on the Background model |
 | Heartbeat gate (opt-in `decisionsGate`) | `heartbeat.ts` | Is there something worth interrupting the owner about right now? | 4 s, skip the turn only when p < GATE_MIN | fail open: run the turn |
 | Voice end-of-call | `plugins/voice/index.ts` | Is the user ending the conversation? | 4 s | keep talking |
 | Meetings question veto | `plugins/meetings/assist.ts` | Is this a question addressed to the listener? (only `questionCheck: 'openai'`, shown as "Background model") | 4 s | no veto |
@@ -356,7 +351,7 @@ Sources and how they count toward budgets (`featureOf`, `packages/protocol/src/i
 | `user`, `routine`, `task`, `heartbeat`, `agent`, `claude-code` | main loop and plugins | chat, routines, tasks, heartbeat, agents, claude-code |
 | `crew-floor`, `crew-novelty` | no longer written; old rows only | agents |
 | any other label (`main-router`, `auto-mode`, `activity`, `memory`, `steer_ack`, ...) | background `review` callers | background (default) |
-| `triage` | steer fallback (#5), approvals quick checks, meetings veto, the default for any `decisions.ts` call | chat |
+| `triage` | approvals quick checks, meetings veto, the default for any `decisions.ts` call | chat |
 | `voice` | voice turns (#6, #7) | chat |
 | `meetings` | meetings assist (#8) and notes (#19) | background (default) |
 | `embeddings`, `rerank` | `plugins/retrieval/index.ts` | background (default) |
@@ -470,7 +465,6 @@ Shorthand for retry layers:
 | #2 Sub-agents and workers | as #1 on the worker's model (a plain `task` worker is on `lowModel`, so the provider can differ from the Bot's) | as #1 | as #1 | as #1 | as #1 |
 | #3 Heartbeat turn | as #1. A Claude plan Bot runs on the Background model if one is picked, else `NeedsUnattendedModel` | as #1 | as #1 | as #1 | as #1 |
 | #4 Prompt-cache prewarm | Anthropic: rejected (`prewarm_failed` audit). `claude-cli`: pre-spawns a process, no call. Other providers: skipped | none (Anthropic and Claude plan only) | T-A, then `prewarm_failed` | same | same |
-| #5 Steer/parallel triage fallback | Error, so "steer the newest" | same as no key | the 1.5 s abort cuts retries; failure means "steer the newest" | same | same |
 | #6, #7 Voice turn and lookup | as #1 on the routed model (`lowModel` or Bot model) | as #1 | as #1 | as #1 | as #1; the failure reaches the call. **UNCERTAIN:** exact message |
 | #8 Meetings live assist | Error written to the overlay (never throws). Model is `lowModel(agent)`, so the local stand-in applies as in #9 | OpenAI Bot: `gpt-6.1-terra` on the plan | as #1 | as #1 | as #1 |
 | #9 Approval auto-review | lowModel. With no key for the provider and a local server running: `local:default`. Else error, so "ask the owner". A chosen cloud `reviewerModel` is used as is | OpenAI: `gpt-6.1-terra` on the plan. Anthropic or Fireworks Bot: as no key | T-x (by provider), then error, so "ask the owner" | same | same, or the local stand-in if the owner chose a local `reviewerModel` |

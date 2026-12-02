@@ -864,8 +864,6 @@ test('C: a message sent after New chat is not steered into the old chat\'s turn;
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    ctx.loop.triage = async () => ({ verdict: 'steer' })
-    ctx.loop.batchMs = 20
     const oldSid = main.currentSessionId
     await send(ctx, main.id, 'a', 'old question')
     await waitFor(() => began === 1)
