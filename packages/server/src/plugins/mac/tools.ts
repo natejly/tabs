@@ -1,4 +1,5 @@
 import { presentShell } from '../computer/present.js'
+import { emitNotice } from '../../notices.js'
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { fallbackPresentation } from '../../present.js'
 import { FETCHES_OUTSIDE, clobbersFiles, isDestructive } from '../../destructive.js'
@@ -68,7 +69,7 @@ const prepare: NonNullable<ToolDef['prepare']> = async (raw, c) => {
   if (secret && !ctx.bridge.canReceiveSecrets(machine)) throw new Error(`Secrets are not allowed on ${machine.label}. Turn on "Can use saved secrets" for it in ${SETTINGS_PATHS.devices}.`)
   if (fallbackFrom) {
     const wanted = box.wanted ?? fallbackFrom.label
-    if (!c.turn.quiet) ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'notice', text: `${wanted} is offline. Running on ${machine.label} instead.` }, c.t.author)
+    if (!c.turn.quiet) emitNotice(ctx, c.t.tAgentId, c.t.tSessionId, `${wanted} is offline. Running on ${machine.label} instead.`)
     ctx.audit.log('agent_box_fallback', c.t.agent.id, { wanted: fallbackFrom.machineId, wantedLabel: fallbackFrom.label, ranOn: machine.machineId })
   }
   ctx.audit.log('host_machine_chosen', c.t.agent.id, { machineId: machine.machineId, machine: machine.label, why: box.why })

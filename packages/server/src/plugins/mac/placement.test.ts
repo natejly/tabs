@@ -1,3 +1,4 @@
+import { collectNotices } from '../../notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Platform, RequestFrame } from '@boathouse/protocol'
@@ -98,10 +99,11 @@ test('placement: an offline preferred computer falls back with a visible notice,
   const s = setup()
   try {
     s.ctx.settings.put({ agentBox: 'mini' }, 'owner')
+    const heard = collectNotices(s.ctx.hub)
     s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('mini')!, lastSeen: 0 })
     const f = await s.prep({ command: 'ls' })
     assert.deepEqual(dev(f), ['sliger-ubuntu (agent box Mac mini is offline)', 'sliger'])
-    assert.ok(s.ctx.tx.page(s.agent.id).some((e) => e.body.kind === 'notice' && /Mac mini is offline. Running on sliger-ubuntu instead/.test(e.body.text)))
+    assert.ok(heard.some((t) => /Mac mini is offline. Running on sliger-ubuntu instead/.test(t)))
     assert.match((s.ctx.db.prepare("SELECT data FROM audit WHERE kind='host_machine_chosen' ORDER BY rowid DESC").get() as { data: string }).data, /"why":"fallback"/)
     // the cloud computer goes away: only the Mac without the secrets flag remains for a secret-carrying call
     s.ctx.bridge.machines.put({ ...s.ctx.bridge.machines.get('sliger')!, lastSeen: 0 })

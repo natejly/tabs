@@ -1,3 +1,4 @@
+import { collectNotices } from '../../notices.js'
 import assert from 'node:assert/strict'
 import { afterEach, test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
@@ -94,12 +95,13 @@ test('tab_new past the cap closes the least recently used tab, never the active 
   s.current = 't3'
   for (let i = 1; i <= B.MAX_TABS; i++) B.touch(s, `t${i}`); s.touched!.set('t5', 1); s.touched!.set('t4', 5)
   c.t = { agent: { id: bot, name: 'Bot 1', currentSessionId: 's1' }, tAgentId: bot, tSessionId: 's1' }
+  const heard = collectNotices(ctx.hub)
   const out = await browserTool.run(await prepareBrowser(c, { action: 'tab_new' }), c)
   assert.match(out, /Closed tab t5, "Tab 5" on example\.com,/, 'the Bot is told which page went')
   assert.match(out, /Open it again with navigate/)
   assert.equal(tabs.has('t5'), false); assert.equal(tabs.size, B.MAX_TABS)
   assert.ok(tabs.has('t3'), 'the active tab stays')
-  assert.ok(ctx.tx.page(bot, undefined, 20, 's1').some((e) => e.body.kind === 'notice' && /closed the oldest \("Tab 5" on example\.com\)/.test(e.body.text)), 'the owner gets a notice in the chat')
+  assert.ok(heard.some((t) => /closed the oldest \("Tab 5" on example\.com\)/.test(t)), 'the owner gets a toast')
   // a held tab is not a victim either
   const { take } = await import('./control.js')
   take(ctx, bot, 't4'); s.touched!.set('t4', 1); s.touched!.set('t3', 9)

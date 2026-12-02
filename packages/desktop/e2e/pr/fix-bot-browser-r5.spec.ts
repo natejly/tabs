@@ -110,7 +110,7 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   // #5: eight pages against a cap of six: two are closed, and both the owner and the Bot are told.
   await run('r5 many pages')
   await expect(page.getByTestId('pages-chip')).toContainText('6 tabs', { timeout: 30_000 })
-  await expect(page.locator('.notice', { hasText: /closed the oldest/ }).first()).toBeVisible({ timeout: 20_000 })
+  await expect(page.locator('[data-sileo-toast]', { hasText: /closed the oldest/ }).first()).toBeVisible({ timeout: 20_000 }) // a toast now, not a chat row
   expect((await outputs()).join('\n')).toMatch(/Closed tab t\d+.*to stay within 6 tabs\. Open it again with navigate/)
   await page.screenshot({ path: `${SHOTS}/after-5-cap-${theme}.png` })
 })

@@ -19,7 +19,7 @@ const script = (env: { fakeScript: string }, retry: Record<string, unknown>) =>
 async function ask(page: Page) {
   const name = `Bot ${String(5 + (nextBot++ % 20)).padStart(2, '0')}`
   await page.keyboard.press('ControlOrMeta+k'); await page.locator('.palette input').fill(name); await page.keyboard.press('Enter')
-  await expect(page.locator('.composer')).toBeVisible()
+  await expect(page.locator('.composer:visible')).toHaveCount(1)
   const box = page.getByRole('textbox', { name: 'Message' })
   await box.fill('nudge keep reply'); await box.press('Enter')
 }

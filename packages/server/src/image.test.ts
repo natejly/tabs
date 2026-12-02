@@ -1,3 +1,4 @@
+import { collectNotices } from './notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import Anthropic from '@anthropic-ai/sdk'
@@ -53,12 +54,14 @@ test('loop: an image 400 strips images from history, adds a notice and retries o
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
+    const heard = collectNotices(ctx.hub)
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'look', images: [{ mediaType: 'image/png', dataBase64: png(100, 100).toString('base64') }] })
     await ctx.loop.idle(main.id)
     assert.match(JSON.stringify(fake.calls[0].messages), new RegExp(IMAGE_STUB.replace(/[[\]]/g, '\\$&')))
     assert.doesNotMatch(JSON.stringify(fake.calls[0].messages), /"image"/)
     const bodies = ctx.tx.page(main.id).map((e) => e.body)
-    assert.ok(bodies.some((b) => b.kind === 'notice' && /removed from this conversation/.test(b.text)))
+    assert.ok(heard.some((t) => /removed from this conversation/.test(t)))
+    assert.ok(!bodies.some((b) => b.kind === 'notice' && /removed from this conversation/.test(b.text)), 'a toast, not a chat row')
     assert.ok(bodies.some((b) => b.kind === 'assistant_text'))
     assert.ok(!bodies.some((b) => b.kind === 'error'))
   } finally {
