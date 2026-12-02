@@ -24,6 +24,7 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
+import { useViewActive } from './KeepAlive'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
@@ -67,7 +68,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const working = !crew && !!agent && agent.status !== 'idle' && threadState !== 'idle' // this thread, not another thread of the Bot
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
   const flagged = unread.has(agentId) || !!agent?.markedUnread
-  useEffect(() => { if (flagged) markRead(agentId) }, [flagged, agentId, markRead])
+  const vis = useViewActive(), visRef = useRef(vis); visRef.current = vis // a kept-alive chat that is hidden is not being read
+  useEffect(() => { if (flagged && vis) markRead(agentId) }, [flagged, vis, agentId, markRead])
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
@@ -153,8 +155,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(errText(r.message)) }), [agentId])
   useEffect(() => {
-    const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => openPanel(agentId, 'Computer'))
+    const offStop = on('stop-run', () => { if (!visRef.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
+    const offComputer = on('open-computer', () => { if (visRef.current) openPanel(agentId, 'Computer') })
     return () => { offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])

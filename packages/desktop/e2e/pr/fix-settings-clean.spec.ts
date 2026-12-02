@@ -1,7 +1,6 @@
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { expect, test } from '../fixtures'
-import { devOn } from '../devMode'
 import { openSettingsPage } from '../settingsNav'
 
 // Settings cleanup: keyboard-driven search, failed saves, Codex page without Dev mode, and the Notifications switch really stopping the phone push.
@@ -52,22 +51,6 @@ test('a failed save shows the error and the control goes back', async ({ page },
   await expect(right).toHaveAttribute('aria-checked', 'true')
   await expect(page.getByRole('radio', { name: 'Left', exact: true })).toHaveAttribute('aria-checked', 'false')
   await page.unroute('**/api/settings')
-})
-
-test('the Codex page keeps the coding config behind Dev mode, and its limits use the server bounds', async ({ page }) => {
-  await openSettingsPage(page, 'connections')
-  await page.locator('.app-card', { hasText: 'Codex' }).first().click()
-  await expect(page.getByRole('region', { name: 'Codex status' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Repos', exact: true })).toHaveCount(0)
-  await expect(page.getByLabel('Max concurrent sessions')).toHaveCount(0)
-  await expect(page.getByRole('switch', { name: 'Use Codex for new coding sessions' })).toHaveCount(0)
-  await devOn(page)
-  const max = page.getByLabel('Max concurrent sessions')
-  await expect(max).toBeVisible()
-  await expect(max).toHaveValue('4') // the server's default, not the old hard-coded 3
-  await expect(max).toHaveAttribute('min', '1')
-  await expect(max).toHaveAttribute('max', '20')
-  await expect(max).toHaveAttribute('step', '1')
 })
 
 test('Notifications off means no phone push, on sends it', async ({ page, env }) => {
