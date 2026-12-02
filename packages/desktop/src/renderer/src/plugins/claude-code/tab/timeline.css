@@ -1,0 +1,134 @@
+/* Work-log rows of the coding transcript (WorkRows.tsx), after T3 Code's work log: flat lines, a 20px icon cell, one muted label, hover-only time.
+   Tokens only, so light and dark follow the app. Failure = tinted icon + small x. A running call is the one brighter live row, never a spinner or an animation. */
+.tl-entry, .tl-group, .tl-agent, .tl-fold { min-width: 0; }
+.tl-row.ui-btn, .tl-row { display: flex; align-items: center; gap: var(--s-2); width: 100%; min-width: 0; min-height: 24px; padding: 0 2px; border: 0; background: none; color: var(--text-3); font: inherit; font-size: var(--t-13); line-height: var(--lh-2); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
+.tl-row.static { cursor: default; }
+button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
+.tl-row:focus-visible, .tl-foldbtn:focus-visible, .tl-agent-head:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.tl-ico { flex: none; display: grid; place-items: center; width: 20px; height: 20px; color: var(--text-3); opacity: .85; }
+.tl-ico.bad { color: var(--bad); opacity: 1; }
+.tl-ico.warn { color: var(--warn); opacity: 1; margin-top: 2px; }
+.tl-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-counts { flex: none; font-size: var(--t-12); }
+.tl-add { color: var(--ok); } .tl-del { color: var(--bad); }
+.tl-x { flex: none; display: inline-flex; color: var(--bad); opacity: .55; }
+.tl-time { flex: none; display: none; font-size: var(--t-12); color: var(--text-3); }
+.tl-row:hover .tl-time, .tl-row:focus-visible .tl-time { display: inline; }
+.tl-chev { flex: none; display: inline-flex; color: var(--text-3); opacity: .7; transition: transform var(--dur-1, 150ms) var(--ease, ease); }
+.tl-chev.open { transform: rotate(90deg); }
+.tl-entry.stopped .tl-label { opacity: .7; }
+
+/* Approval and automation notes folded under their call */
+.tl-note { margin: -2px 0 2px 28px; font-size: var(--t-12); line-height: var(--lh-1); color: var(--text-3); opacity: .8; }
+
+/* Expanded bodies line up under the label (icon cell + gap) */
+.tl-body { margin: 2px 0 6px 28px; display: flex; flex-direction: column; gap: var(--s-2); max-height: 384px; overflow: auto; padding: 2px; min-width: 0; }
+.tl-mono { font: var(--t-12)/var(--lh-1) var(--mono); }
+.tl-cmd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+.tl-prompt { color: var(--text-3); user-select: none; }
+.tl-out { margin: 0; padding: var(--s-1) 0; font: var(--t-12)/var(--lh-1) var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; color: var(--text-3); }
+.tl-cut { font-size: var(--t-12); color: var(--text-3); }
+.tl-exit { font-size: var(--t-12); color: var(--bad); }
+.tl-path { color: var(--text-3); overflow-wrap: anywhere; }
+.tl-filehead { display: flex; align-items: baseline; gap: var(--s-2); flex-wrap: wrap; }
+.tl-diff { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: auto; max-height: 280px; font: var(--t-12)/var(--lh-1) var(--mono); }
+.tl-dl { display: flex; white-space: pre-wrap; overflow-wrap: anywhere; padding: 0 var(--s-2); }
+.tl-dl.add { background: var(--ok-soft, color-mix(in srgb, var(--ok) 12%, transparent)); color: var(--ok); }
+.tl-dl.del { background: var(--bad-soft, color-mix(in srgb, var(--bad) 12%, transparent)); color: var(--bad); }
+.tl-dl.hunk { color: var(--text-3); }
+.tl-dm { flex: none; width: 1.5ch; user-select: none; }
+.tl-kv { margin: 0; display: flex; flex-direction: column; gap: 2px; }
+.tl-kv > div { display: flex; gap: var(--s-3); min-width: 0; font-size: var(--t-12); }
+.tl-kv dt { flex: none; min-width: 72px; color: var(--text-3); }
+.tl-kv dd { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); }
+.tl-md { color: var(--text); font-size: var(--t-13); }
+.tl-md .md { background: transparent; padding: 0; }
+
+/* Groups */
+.tl-group { padding-bottom: 2px; }
+.tl-list { margin: 0 0 var(--s-1); max-height: min(18rem, 50vh); overflow-y: auto; overflow-x: hidden; border-radius: var(--radius-sm); }
+.tl-list:has([aria-expanded='true']) { max-height: none; }
+.tl-thought-preview { padding: 0 2px 2px 28px; font-size: var(--t-12); color: var(--text-3); opacity: .8; }
+
+/* Live row: no animation, just a brighter label than the settled rows above it. */
+.tl-live .tl-label { color: var(--text-2); }
+
+/* Turn fold */
+.tl-fold { border-bottom: 1px solid var(--border); padding: 4px 2px 8px; }
+.tl-foldbtn.ui-btn, .tl-foldbtn { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0 4px; border-radius: var(--radius-sm); font: inherit; font-size: var(--t-13); color: var(--text-3); cursor: pointer; font-variant-numeric: tabular-nums; }
+.tl-foldbtn:hover { color: var(--text); }
+.tl-foldbody { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-2); }
+
+/* Subagent card */
+.tl-agent { border-radius: var(--radius-md); }
+.tl-agent-head.ui-btn, .tl-agent-head { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 6px var(--s-2); border: 0; background: none; border-radius: var(--radius-md); font: inherit; text-align: left; color: var(--text); cursor: pointer; }
+.tl-agent-head:hover:not(:disabled) { background: var(--surface-hover); }
+.tl-agent-head:disabled { cursor: default; }
+.tl-avatar { position: relative; flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: var(--radius-full); border: 1px solid var(--border); background: var(--surface-2); color: #d97757; /* the engine's own mark colour */ }
+.tl-dot { position: absolute; right: -1px; bottom: -1px; width: 8px; height: 8px; border-radius: var(--radius-full); box-shadow: 0 0 0 2px var(--bg); background: var(--text-3); }
+.tl-dot.running { background: var(--info); } .tl-dot.ok { background: var(--ok); } .tl-dot.error { background: var(--bad); } .tl-dot.stopped { background: var(--text-3); opacity: .6; }
+.tl-agent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tl-agent-title { font-size: var(--t-12); font-weight: 500; }
+.tl-agent-sub { font-size: var(--t-11); color: var(--text-3); line-height: var(--lh-2); }
+.tl-agent-sub.bad { color: var(--bad); }
+.tl-agent-time { flex: none; font-size: var(--t-12); color: var(--text-3); }
+.tl-agent-body { margin: 2px 0 4px 20px; padding-left: var(--s-3); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 2px; }
+
+/* Pending approval, inline */
+.tl-approval { display: flex; gap: var(--s-2); padding: 2px 2px 4px; min-width: 0; }
+.tl-approval-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.tl-approval-cmd { display: block; max-height: 160px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--t-12)/20px var(--mono); color: var(--text); }
+.tl-approval-title { font-size: var(--t-13); color: var(--text-2); }
+.tl-approval-wait { font-size: var(--t-12); color: var(--warn); }
+.tl-filehead .tl-add, .tl-filehead .tl-del { font-size: var(--t-12); }
+
+/* Subagent group (T3 V2SubagentGroup): stacked avatars with a ring in the page colour, -6px overlap, +N chip, down chevron that flips open */
+.tl-agentgroup { min-width: 0; border-radius: var(--radius-md); transition: opacity var(--dur-1, 150ms) var(--ease, ease); }
+.tl-agentgroup.calm { opacity: .55; }
+.tl-agentgroup.calm:hover, .tl-agentgroup.calm:focus-within { opacity: 1; }
+.tl-avatars { flex: none; display: flex; align-items: center; }
+.tl-avatars .tl-avatar { box-shadow: 0 0 0 2px var(--bg); }
+.tl-avatars .tl-avatar + .tl-avatar { margin-left: -6px; }
+.tl-avatar.more { color: var(--text-3); font-size: var(--t-11); font-weight: 500; }
+.tl-agent-sub.info { color: var(--info); }
+.tl-chev.down { transform: none; transform-origin: center; }
+.tl-chev.down.open { transform: rotate(180deg); }
+.tl-agent-status { flex: none; font-size: var(--t-12); color: var(--text-3); }
+.tl-agent-status.error { color: var(--bad); }
+.tl-agent-list { margin: 2px 0 4px; padding: 4px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); display: flex; flex-direction: column; gap: 2px; }
+/* Button primitive under the row skins: the .ui-btn selectors above out-rank primitives.css; keep its fixed height, centring and nowrap out of rows. */
+.tl-row.ui-btn, .tl-foldbtn.ui-btn, .tl-agent-head.ui-btn { height: auto; justify-content: flex-start; font-weight: inherit; white-space: normal; }
+.tl-foldbtn.ui-btn { justify-content: center; white-space: nowrap; }
+.tl-row > .ui-btn-label, .tl-foldbtn > .ui-btn-label, .tl-agent-head > .ui-btn-label { display: contents; }
+
+/* Pictures a tool returned, under its row (WorkRows ToolThumbs). */
+.tl-imgs { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0 0 var(--s-1) 28px; }
+.tl-img { display: block; width: auto; height: auto; max-width: 320px; max-height: 200px; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.tl-img.wait { width: 160px; height: 100px; }
+
+/* Picture thumbnails are buttons that open the lightbox (Lightbox.tsx). */
+.tl-imgbtn { display: inline-flex; padding: 0; border: 0; background: none; border-radius: var(--radius-md); cursor: zoom-in; }
+.tl-imgbtn:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.tl-imgbtn:hover .tl-img, .tl-imgbtn:hover .ct-sent-img { border-color: var(--text-3); }
+
+/* Verb + monospace target, duration at the right. */
+.tl-verb { color: var(--text-3); }
+.tl-target { font: var(--t-12)/var(--lh-2) var(--mono); color: var(--text-2); }
+.tl-range { font-size: var(--t-12); color: var(--text-3); }
+.tl-base { color: var(--text-2); }
+.tl-took { flex: none; font-size: var(--t-12); color: var(--text-3); opacity: .8; }
+.tl-row:hover .tl-took, .tl-row:focus-visible .tl-took { display: none; }
+
+/* Lightbox */
+.cc-lb { z-index: 150; background: color-mix(in srgb, var(--bg) 94%, transparent); animation: none; grid-template-rows: auto 1fr; grid-template-columns: 1fr; padding: 0; outline: 0; }
+.cc-lb-bar { display: flex; align-items: center; gap: var(--s-2); padding: var(--s-2) var(--s-3); color: var(--text); font-size: var(--t-13); }
+.cc-lb-name { flex: 1; min-width: 0; }
+.cc-lb-img { place-self: center; max-width: min(94vw, 100%); max-height: calc(100vh - 72px); object-fit: contain; border-radius: var(--radius-md); background: var(--surface-2); grid-row: 2; }
+.cc-lb-nav.ui-btn { position: fixed; top: 50%; transform: translateY(-50%); }
+.cc-lb-nav.prev { left: var(--s-3); } .cc-lb-nav.next { right: var(--s-3); }
+
+/* Folded group: a compact strip; the lightbox has full size. */
+.tl-imgs.compact { align-items: center; gap: var(--s-1); }
+.tl-imgs.compact .tl-img { max-width: 160px; max-height: none; height: 80px; width: auto; }
+.tl-imgs.compact .tl-img.wait { width: 120px; height: 80px; }
+.tl-more.ui-btn { color: var(--text-3); }
