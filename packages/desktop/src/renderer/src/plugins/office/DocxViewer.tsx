@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
-import { SegmentedControl, Skeleton } from '../../ui'
+import { Button, SegmentedControl, Skeleton } from '../../ui'
+import { DocxDoc, type DocPara, type Flag, type StyleChoice } from './docxEdit'
 import { blockExternalRels, docxPlainText, safeLink, sanitizeTree } from './officeSandbox'
 import type { OfficeProps } from './types'
 
@@ -29,7 +30,35 @@ const SHADOW_CSS = `
  * (a script element never runs from a DOM we build, and the page CSP `script-src 'self'` would refuse inline code anyway);
  * (3) the CSP's `img-src 'self' data: blob:` refuses http images even if one slipped through. Links open only through the OS on click.
  */
-export default function DocxViewer({ load, name }: OfficeProps) {
+/** One paragraph in the edit list: a plain-text field (commits on blur or Enter) with its own quick formatting. Locked paragraphs say why. */
+function ParaRow({ p, ids, onText, onFlag, onStyle }: { p: DocPara; ids: { h1?: string; h2?: string }; onText(i: number, t: string): void; onFlag(i: number, f: Flag, on: boolean): void; onStyle(i: number, c: StyleChoice): void }) {
+  const [v, setV] = useState(p.text)
+  useEffect(() => setV(p.text), [p.text])
+  if (p.readOnly) return <div className="docx-prow locked" data-locked="1"><span className="hint" title={`This paragraph ${p.readOnly}`}>Locked: {p.readOnly}</span><div className="docx-prow-text pre-wrap">{p.text || ' '}</div></div>
+  const commit = () => { if (v !== p.text) onText(p.index, v) }
+  return (
+    <div className={`docx-prow${p.heading ? ' heading' : ''}`}>
+      <div className="docx-ptools" role="toolbar" aria-label={`Format paragraph ${p.index + 1}`}>
+        <Button type="button" size="sm" variant={p.bold ? 'primary' : 'ghost'} aria-pressed={p.bold} aria-label="Bold" onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'b', !p.bold)}><b>B</b></Button>
+        <Button type="button" size="sm" variant={p.italic ? 'primary' : 'ghost'} aria-pressed={p.italic} aria-label="Italic" onMouseDown={(e) => e.preventDefault()} onClick={() => onFlag(p.index, 'i', !p.italic)}><i>I</i></Button>
+        <Button type="button" size="sm" variant={p.heading === 1 ? 'primary' : 'ghost'} disabled={!ids.h1} aria-label="Heading 1" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 1 ? 'normal' : 'h1')}>H1</Button>
+        <Button type="button" size="sm" variant={p.heading === 2 ? 'primary' : 'ghost'} disabled={!ids.h2} aria-label="Heading 2" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, p.heading === 2 ? 'normal' : 'h2')}>H2</Button>
+        <Button type="button" size="sm" variant="ghost" aria-label="Normal" onMouseDown={(e) => e.preventDefault()} onClick={() => onStyle(p.index, 'normal')}>Normal</Button>
+      </div>
+      <textarea className="docx-pin" aria-label={`Paragraph ${p.index + 1}`} rows={Math.max(1, Math.min(8, Math.ceil(v.length / 48) + v.split('\n').length - 1))} value={v} spellCheck onChange={(e) => setV(e.target.value)} onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commit(); e.currentTarget.blur() } }} />
+    </div>
+  )
+}
+
+export default function DocxViewer({ load, name, editable, session }: OfficeProps) {
+  const curBytes = useRef<Uint8Array | null>(null) // the package with our edits; the original from load() until the first one
+  const [rev, setRev] = useState(0)
+  const [edit, setEdit] = useState(false)
+  const [paras, setParas] = useState<DocPara[]>([])
+  const [ids, setIds] = useState<{ h1?: string; h2?: string }>({})
+  const [editErr, setEditErr] = useState<string | null>(null)
+  const chain = useRef<Promise<void>>(Promise.resolve())
   const host = useRef<HTMLDivElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const [state, setState] = useState<'loading' | 'ok' | 'text'>('loading')
@@ -43,7 +72,7 @@ export default function DocxViewer({ load, name }: OfficeProps) {
     let dead = false
     setState('loading'); setNotice([]); setCount(0)
     ;(async () => {
-      const buf = await load()
+      const buf = curBytes.current ?? (await load())
       if (dead) return
       const fall = async (why: string) => { const t = await docxPlainText(buf).catch(() => []); if (!dead) { setText(t); setNotice([why]); setState('text') } }
       if (buf.byteLength > BIG) return fall('This document is too large to lay out; showing plain text')
@@ -77,7 +106,32 @@ export default function DocxViewer({ load, name }: OfficeProps) {
       } catch (e) { await fall(`Showing plain text (${errText(e)})`) }
     })().catch((e) => { if (!dead) { setNotice([errText(e)]); setState('text') } })
     return () => { dead = true }
-  }, [load])
+  }, [load, rev])
+
+  // The paragraph list for the edit panel follows the package.
+  useEffect(() => {
+    if (!edit) return
+    let dead = false
+    void (async () => {
+      try { const d = await DocxDoc.open(curBytes.current ?? (await load())); if (!dead) { setParas(d.paragraphs()); setIds(d.styleIds()) } } catch (e) { if (!dead) setEditErr(errText(e)) }
+    })()
+    return () => { dead = true }
+  }, [edit, rev, load])
+
+  // Edits run one at a time, each on the bytes the last one produced.
+  const apply = (fn: (d: DocxDoc) => boolean | void) => {
+    chain.current = chain.current.then(async () => {
+      try {
+        const d = await DocxDoc.open(curBytes.current ?? (await load()))
+        if (fn(d) === false) return setEditErr('This document has no such style')
+        if (!d.dirty) return
+        curBytes.current = await d.toBytes()
+        setEditErr(null)
+        session.markDirty(async () => curBytes.current!)
+        setRev((n) => n + 1)
+      } catch (e) { setEditErr(errText(e)) }
+    })
+  }
 
   // Fit-to-width by scaling the page stack (zoom keeps layout size honest for scrolling).
   useEffect(() => {
@@ -99,10 +153,23 @@ export default function DocxViewer({ load, name }: OfficeProps) {
   return (
     <div className="office-docx" data-office="docx" data-page-count={count || undefined} aria-label={`Document ${name}`}>
       {notice.map((n) => <div key={n} className="sheet-banner hint" role="status">{n[0]!.toUpperCase() + n.slice(1)}</div>)}
-      {state === 'ok' && <div className="office-bar"><SegmentedControl label="Zoom" value={zoom} options={ZOOMS.map(([value, label]) => ({ value, label }))} onChange={setZoom} /></div>}
+      {state === 'ok' && <div className="office-bar"><SegmentedControl label="Zoom" value={zoom} options={ZOOMS.map(([value, label]) => ({ value, label }))} onChange={setZoom} />
+        <span className="grow" />
+        {editable && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit text'}</Button>}
+      </div>}
+      {edit && <div className="sheet-banner hint" role="note">Text, bold, italic and headings can be edited here, in place; layout, tables, pictures, links and fields are not changed. Every save is a new version. Use Open in default app for anything else.</div>}
+      {editErr && <div className="viewer-err error-text" role="alert">{editErr}</div>}
       {state === 'loading' && <Skeleton lines={6} />}
       {state === 'text' && <div className="docx-scroll"><article className="docx-page">{text.map((l, i) => <p key={i} className="pre-wrap">{l}</p>)}</article></div>}
-      <div className="docx-scroll office-docx-scroll" ref={scroll} hidden={state !== 'ok'}><div ref={host} /></div>
+      <div className={`office-docx-split${edit ? ' editing' : ''}`}>
+        <div className="docx-scroll office-docx-scroll" ref={scroll} hidden={state !== 'ok'}><div ref={host} /></div>
+        {edit && state === 'ok' && (
+          <aside className="docx-edit-panel" aria-label="Edit text">
+            {paras.map((p) => (p.text || p.readOnly ? <ParaRow key={`${p.index}`} p={p} ids={ids}
+              onText={(i, t) => apply((d) => d.setText(i, t))} onFlag={(i, f, on) => apply((d) => d.setFlag(i, f, on))} onStyle={(i, c) => apply((d) => d.setStyle(i, c))} /> : null))}
+          </aside>
+        )}
+      </div>
     </div>
   )
 }
