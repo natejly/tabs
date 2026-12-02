@@ -1,0 +1,42 @@
+import { lazy, Suspense } from 'react'
+import { CodeTab } from '../../../components/CodeTab'
+import type { TabKind, TabViewProps } from '../../../lib/tabKinds'
+import type { StageItem } from '../../../lib/stage'
+import { Icon } from '../../../components/icons'
+import { ProviderLogo } from '../../../components/ProviderLogo'
+import { ensureMeta, metaOf, useEnsureMeta } from './sessionMeta'
+import { sessionTabName, sessionTabTip, type SessionNameInfo } from './tabName'
+import { Spinner } from '../../../ui'
+import './views'
+import { closeHomeShell } from './homeShell'
+
+const SessionTab = lazy(() => import('./CodeSessionTab').then((m) => ({ default: m.CodeSessionTab })))
+const TerminalTab = lazy(() => import('./TerminalTab').then((m) => ({ default: m.TerminalTab })))
+const ViewTab = lazy(() => import('./ViewTab').then((m) => ({ default: m.ViewTab })))
+const fb = <div className="stage-panel"><Spinner label="Loading…" /></div>
+
+/** `code` kind: a session is the owner's coding tab; a bare coding terminal (`term:<id>`) keeps the watch-only terminal. */
+const CodeKind = (p: TabViewProps) => (p.tab.ref.startsWith('term:') ? <CodeTab {...p} /> : <Suspense fallback={fb}><SessionTab {...p} /></Suspense>)
+
+const infoOf = (t: StageItem): SessionNameInfo => { ensureMeta(t.ref); const m = metaOf(t.ref); return { title: m?.title ?? t.title, cwd: m?.cwd, branch: m?.branch, scratch: m?.scratch } }
+/** The session's provider logo (Claude, OpenAI), else the code glyph; a bare coding terminal keeps the terminal glyph. */
+function SessionIcon({ tab, size }: { tab: StageItem; size: number }) {
+  useEnsureMeta(tab.ref)
+  const m = tab.ref.startsWith('term:') ? undefined : metaOf(tab.ref)
+  return <ProviderLogo model={m?.model} engine={m ? m.engine ?? 'claude-code' : undefined} size={size} fallback={<Icon name="terminal" size={size} />} />
+}
+/** "Diff · <session>": the session part reads as the session's tab name. */
+function viewTitle(t: StageItem): string {
+  const [label, ...rest] = (t.title || 'Session view').split(' \u00b7 ')
+  if (!rest.length) return label!
+  const id = t.ref.slice(t.ref.indexOf(':') + 1)
+  return `${label} \u00b7 ${sessionTabName(infoOf({ ...t, ref: id, title: rest.join(' \u00b7 ') }))}`
+}
+const termRef = (t: StageItem): boolean => t.ref.startsWith('term:')
+
+/** Secondary views (Diff, Terminal, Files) as their own Stage item, so they open through the Stage split beside the transcript. */
+export const codeKinds: TabKind[] = [
+  { kind: 'code', icon: 'terminal', Icon: SessionIcon, title: (t) => (termRef(t) ? t.title || 'Terminal' : sessionTabName(infoOf(t))), tip: (t) => (termRef(t) ? undefined : [sessionTabTip(infoOf(t)), t.hint].filter(Boolean).join('\n')), component: CodeKind },
+  { kind: 'terminal', icon: 'terminal', title: (t) => t.title || 'Terminal', component: (p: TabViewProps) => <Suspense fallback={fb}><TerminalTab {...p} /></Suspense>, onClose: (t) => closeHomeShell(t.ref) },
+  { kind: 'codeview', icon: 'file', title: viewTitle, tip: (t) => t.title, component: (p: TabViewProps) => <Suspense fallback={fb}><ViewTab {...p} /></Suspense> },
+]
