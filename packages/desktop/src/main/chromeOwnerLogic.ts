@@ -11,7 +11,7 @@ export interface OwnerLogin { id: string; origin: string; username: string; pass
 /** What main keeps, sealed with Electron safeStorage in one file. `cookies` are names and addresses only (no values), kept so "Remove imported Chrome data" can take them back out. */
 /** A visited page: `imported` rows came from Chrome (removed with the import); the rest were recorded from the owner's own Browser-tab visits. */
 export type HistoryRow = OwnerSite & { visits: number; imported?: boolean }
-export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string> }
+export interface OwnerStore { importedAt: number; cookies: { url: string; name: string }[]; logins: OwnerLogin[]; bookmarks: OwnerSite[]; history: HistoryRow[]; /** Chrome's own favicons for bookmarked and recent sites (origin to data: URL), read at import and sealed with the bookmarks. */ icons: Record<string, string>; /** Settings > Browser > Autofill passwords; unset means on. */ autofill?: boolean }
 export const emptyStore = (): OwnerStore => ({ importedAt: 0, cookies: [], logins: [], bookmarks: [], history: [], icons: {} })
 /** The store read back from disk, forced to its shape: arrays that are arrays, rows that are objects with string titles and addresses. A hand-edited or half-written file costs its bad rows, never the New tab. */
 export function cleanStore(raw: unknown): OwnerStore {
@@ -23,7 +23,7 @@ export function cleanStore(raw: unknown): OwnerStore {
   const logins = rows(r.logins).filter((x): x is Record<string, unknown> & OwnerLogin => ['id', 'origin', 'username', 'password'].every((k) => typeof x[k] === 'string'))
   const cookies = rows(r.cookies).filter((x): x is Record<string, unknown> & { url: string; name: string } => typeof x.url === 'string' && typeof x.name === 'string')
   const icons = r.icons && typeof r.icons === 'object' && !Array.isArray(r.icons) ? Object.fromEntries(Object.entries(r.icons).filter(([, v]) => typeof v === 'string')) as Record<string, string> : {}
-  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons }
+  return { importedAt: Number(r.importedAt) || 0, cookies, logins, bookmarks, history, icons, ...(r.autofill === false ? { autofill: false } : {}) }
 }
 export const HISTORY_DAYS = 90
 export const CAPS = { cookies: 50_000, logins: 5_000, bookmarks: 5_000, history: 5_000, recorded: 20_000 }
@@ -126,7 +126,7 @@ const siteOf = (host: string): string => registrableDomain(host.replace(/^www\./
 /** What the renderer is told about a saved login: where and which account. The password is not a field of this type. */
 export const loginInfo = (l: OwnerLogin): OwnerLoginInfo => ({ id: l.id, site: siteOf(hostOf(l.origin)), host: hostOf(l.origin), username: l.username })
 
-const LOOPBACK = /^(127\.0\.0\.1|localhost|\[::1\])$/
+const LOOPBACK = /^(127\.0\.0\.1|([a-z0-9-]+\.)*localhost|\[::1\])$/ // *.localhost resolves to this Mac in Chromium too
 /** A page's host when a login may be offered or filled there: https, or plain http on this Mac itself (a secure context, and nothing crosses a network). No address with a user or password in it. */
 export function siteHost(pageUrl: string): string | null {
   let u: URL
@@ -150,23 +150,62 @@ export function forSite<L extends { origin: string }>(pageUrl: string, cookies: 
   return { cookies: cookies.filter((c) => hostsMatch(a, c.host.replace(/^\./, '').toLowerCase())), logins: logins.filter((l) => loginMatches(l, pageUrl)) }
 }
 
-/** The page script that says whether a sign-in form (a visible password field) is showing. Runs in the isolated world and returns only true or false. ponytail: a username-only first step (no password field yet) is not detected. */
-export const LOGIN_FORM_SCRIPT = `(() => [...document.querySelectorAll('input[type=password]')].some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }))()`
+/** Page-script helper: a field the owner could see and type in. Zero-size, tiny, off-screen, transparent, hidden or disabled fields are skipped, so a phishing page's invisible honeypot never receives a password. */
+const USABLE_JS = `const usable = (e) => {
+    if (!e || !e.isConnected || e.disabled || e.readOnly) return false
+    const r = e.getBoundingClientRect()
+    if (!(r.width >= 8 && r.height >= 8)) return false
+    if (r.right + (globalThis.scrollX || 0) <= 0 || r.bottom + (globalThis.scrollY || 0) <= 0) return false
+    for (let n = e; n && n.nodeType === 1; n = n.parentElement) { const s = getComputedStyle(n); if (s.display === 'none' || s.visibility === 'hidden' || s.opacity === '0') return false }
+    return true
+  }
+  const setValue = (e, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) }`
 
-/** The page script for one fill. Runs in an isolated world (its own copy of the DOM wrappers: the page's scripts cannot see its variables or patched setters). Returns only a status word. */
-export function fillScript(username: string, password: string): string {
+/** The page script that says whether a sign-in form (a visible password field) is showing. Runs in the isolated world and returns only true or false. ponytail: a username-only first step (no password field yet) is not detected. */
+export const LOGIN_FORM_SCRIPT = `(() => { ${USABLE_JS}
+  return [...document.querySelectorAll('input[type=password]')].some(usable) })()`
+
+/**
+ * The page script for one fill. Runs in an isolated world (its own copy of the DOM wrappers: the page's scripts cannot see its variables or patched setters). Returns only a status word.
+ * `auto` (autofill on load, no click): needs a password field, never overwrites something already typed. Every field it fills is remembered in the isolated world so a hand-over can clear them.
+ */
+export function fillScript(username: string, password: string, auto = false): string {
   return `(() => {
-  const U = ${JSON.stringify(username)}, P = ${JSON.stringify(password)}
-  const vis = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== 'hidden' }
-  const set = (e, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })) }
-  const pw = [...document.querySelectorAll('input[type=password]')].filter(vis)[0]
-  const users = [...(pw && pw.form ? pw.form : document).querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=tel]')].filter(vis)
+  const U = ${JSON.stringify(username)}, P = ${JSON.stringify(password)}, AUTO = ${auto ? 'true' : 'false'}
+  ${USABLE_JS}
+  const mine = (globalThis.__tabsAfFilled ||= new Map())
+  const set = (e, v) => { setValue(e, v); mine.set(e, v) }
+  const pw = [...document.querySelectorAll('input[type=password]')].filter(usable)[0]
+  if (AUTO && (!pw || pw.value)) return 'none'
+  const users = [...(pw && pw.form ? pw.form : document).querySelectorAll('input:not([type]),input[type=text],input[type=email],input[type=tel]')].filter(usable)
   const user = pw ? users.filter((u) => u.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING).pop() : users[0]
-  if (user && U) set(user, U)
+  const fillUser = user && U && !(AUTO && user.value)
+  if (fillUser) set(user, U)
   if (pw) set(pw, P)
-  return pw ? (user ? 'both' : 'password') : user ? 'username' : 'none'
+  return pw ? (fillUser ? 'both' : 'password') : fillUser ? 'username' : 'none'
 })()`
 }
+
+/** Empties whatever fillScript put in the page (only values still equal to what was filled), so a page handed to a Bot carries no saved password. Returns the count. */
+export const CLEAR_FILLED_SCRIPT = `(() => {
+  const mine = globalThis.__tabsAfFilled
+  if (!mine) return 0
+  let n = 0
+  for (const [e, v] of mine) { if (e.isConnected && e.value === v) { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ''); e.dispatchEvent(new Event('input', { bubbles: true })); n++ } }
+  mine.clear()
+  return n
+})()`
+
+/** The focused sign-in field, as numbers only: where it is (CSS px in the page) and whether it is the password box. Null when focus is elsewhere, in an iframe, or on a hidden field. */
+export const FOCUS_PROBE_SCRIPT = `(() => { ${USABLE_JS}
+  const e = document.activeElement
+  if (!e || e.tagName !== 'INPUT') return null
+  const t = (e.getAttribute('type') || 'text').toLowerCase()
+  if (!['text', 'email', 'tel', 'password'].includes(t) || !usable(e)) return null
+  if (t !== 'password' && ![...(e.form || document).querySelectorAll('input[type=password]')].some(usable)) return null
+  const r = e.getBoundingClientRect()
+  return { x: Math.round(r.left), y: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) }
+})()`
 
 const urlKey = (u: string): string => u.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, '').toLowerCase()
 

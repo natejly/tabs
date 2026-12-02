@@ -4,7 +4,7 @@ import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
-import { Select, type SelectOption } from '../../ui'
+import { Select, Switch, type SelectOption } from '../../ui'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { ChromeImportSheet } from './ChromeImportSheet'
 import { fmt, STAYS_LOCAL } from './ownerLib'
@@ -31,6 +31,9 @@ export function BrowserSettings() {
   useEffect(() => { void window.desktop?.web?.sitePermissions.get().then(setSites).catch(() => setSites({})) }, [])
   const setSite = (origin: string, kind: SitePermKind, v: string) => void window.desktop?.web?.sitePermissions.set(origin, kind, v as 'allow' | 'block' | 'ask').then(setSites).catch(notifyError)
   const forgetSite = (origin: string) => void window.desktop?.web?.sitePermissions.forget(origin).then(setSites).catch(notifyError)
+  const [autofill, setAutofill] = useState(true)
+  useEffect(() => { void window.desktop?.chromeOwner?.autofill.enabled().then(setAutofill).catch(() => {}) }, [])
+  const changeAutofill = (on: boolean) => { setAutofill(on); void window.desktop?.chromeOwner?.autofill.setEnabled(on).catch((e) => { setAutofill(!on); notifyError(e) }) }
   const siteRows = Object.entries(sites)
   const s = d.status
   const rows = d.logins.slice(0, MORE)
@@ -66,7 +69,9 @@ export function BrowserSettings() {
       </div>
       <div className="bset-block" data-setting="general.browser-passwords">
         <h3>Saved passwords</h3>
-        <p className="hint">{rows.length ? 'Passwords fill only when you click the key on a page. This list shows the site and username only.' : 'None. Passwords are filled only when you click the key on a page.'}</p>
+        <Switch checked={autofill} onChange={changeAutofill} label="Autofill passwords" showLabel />
+        <p className="hint">A page with a saved login for its exact address fills in for you, or offers a picker when you have several. Banks and other sensitive sites always wait for your click. Bots never see passwords.</p>
+        <p className="hint">{rows.length ? 'This list shows the site and username only.' : 'None saved yet.'}</p>
         {rows.map((l) => (
           <div key={l.id} className="bset-row"><div><strong>{l.host}</strong><span className="hint">{l.username || 'No username'}</span></div><Button type="button" aria-label={`Remove password for ${l.host}`} onClick={() => void d.removeLogin(l)} variant="danger" size="sm">Remove</Button></div>
         ))}

@@ -124,7 +124,7 @@ test('what the renderer gets about a login has no password; the fill script carr
   assert.doesNotThrow(() => new Function(code)) // still a valid program: the value is a JSON string, not code
   // run it against a tiny DOM
   const set: Record<string, string> = {}
-  const input = (name: string, type?: string, form?: unknown) => ({ name, type, form, getBoundingClientRect: () => ({ width: 1, height: 1 }), dispatchEvent() {}, compareDocumentPosition: () => 4 })
+  const input = (name: string, type?: string, form?: unknown) => ({ name, type, form, getBoundingClientRect: () => ({ width: 100, height: 20 }), isConnected: true, dispatchEvent() {}, compareDocumentPosition: () => 4 })
   const pw = input('pw', 'password', null), user = input('user', 'text', null)
   const doc = { querySelectorAll: (q: string) => (q.includes('password') ? [pw] : [user]) }
   const proto = { value: undefined }
