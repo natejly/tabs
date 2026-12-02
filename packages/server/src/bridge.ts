@@ -20,6 +20,13 @@ export class BridgeTimeoutError extends Error {
   constructor() { super(OFFLINE_MESSAGE) }
 }
 
+/** The target computer is not connected. Typed so callers (the coding-session runner) can wait for it instead of counting a crash; the SDK wraps messages, so `isMachineOfflineText` also matches by wording. */
+export class MachineOfflineError extends Error {
+  readonly code = 'MACHINE_OFFLINE'
+  constructor(readonly machineId: string | undefined, readonly label: string) { super(`${label} is offline or not responding`) }
+}
+export const isMachineOfflineText = (t: string): boolean => /is offline or not responding/.test(t) || t.includes(OFFLINE_MESSAGE)
+
 export interface BridgeOpts {
   /** H7: refuse requests while the kill switch is on. */
   halted?: () => boolean
@@ -207,6 +214,18 @@ export class Bridge {
   listMachines(): Machine[] {
     return this.machines.list().map((m) => ({ ...m, platform: m.platform ?? 'darwin', online: this.isConnected(m) }))
   }
+  /** Is this computer connected right now? */
+  isOnline(machineId: string): boolean {
+    const m = this.machines.get(machineId)
+    return !!m && this.isConnected(m)
+  }
+  /** Run `cb` once, the next time this computer says hello (it came back online). Returns the unregister fn. */
+  onOnline(machineId: string, cb: () => void): () => void {
+    const off = this.hub.subscribe((ch, p) => {
+      if (ch === 'machine' && (p as Machine).machineId === machineId && (p as { online?: boolean }).online) { off(); cb() }
+    })
+    return off
+  }
   /** `preferred` if connected, else the connected home machine, else the most recently seen connected one. */
   connectedMachine(preferred?: string): Machine | undefined {
     const up = this.machines.list().filter((m) => this.isConnected(m)).sort((a, b) => b.lastSeen - a.lastSeen)
@@ -318,7 +337,7 @@ export class Bridge {
   ): Promise<ResponseFrame> {
     if (this.opts.halted?.()) return Promise.reject(new Error('Tabs is stopped. Resume in Settings.'))
     const machine = this.connectedMachine(o.machineId)
-    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new Error(`${this.machines.get(o.machineId)?.label ?? 'That computer'} is offline or not responding`))
+    if (o.machineId && machine?.machineId !== o.machineId) return Promise.reject(new MachineOfflineError(o.machineId, this.machines.get(o.machineId)?.label ?? 'That computer'))
     if (!machine)
       return Promise.reject(new Error(this.machines.list().length ? OFFLINE_MESSAGE : 'No computer is connected. Open the desktop app.'))
     const rid = 'requestId' in frame ? frame.requestId : uid()
