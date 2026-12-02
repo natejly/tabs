@@ -237,8 +237,7 @@ final class AppState {
 
     private func restartStream() {
         guard phase == .ready, !unauthorized, api?.token.isEmpty == false else { return }
-        stream?.stop(); stream = nil; streamConnected = false
-        startStream()
+        if let stream { stream.reconnectNow() } else { startStream() } // the old socket may sit on a dead route: drop it and connect now, no backoff wait
     }
 
     func foreground() {
@@ -249,7 +248,9 @@ final class AppState {
             // The stream, the token check and the data refresh start together: on a link that swallows packets each
             // would otherwise wait out its own timeout in turn. A revoked phone still gets its clear message (tokenDied
             // stops the stream the moment `me` answers 401).
+            let running = stream != nil
             startStream()
+            if running, !streamConnected { stream?.reconnectNow() } // already running but not connected (waiting out a backoff): the app is in front again, go now
             async let checked: Void = validate(api, url)
             async let loaded: Void = refresh()
             _ = await (checked, loaded)
