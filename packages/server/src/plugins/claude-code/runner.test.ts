@@ -2019,6 +2019,20 @@ t('subagent text carries its agent and parent, and never becomes the session rep
   assert.equal(x.get(id).lastText, 'main says hi')
 })
 
+const asstM = (parent: string | null, model: string, content: unknown[], uuid: string) => ({ type: 'assistant', uuid, parent_tool_use_id: parent, session_id: 'sdk-s', message: { id: `m${uuid}`, role: 'assistant', model, content } }) as never
+t('a subagent event carries the model its own message reported; the main thread\'s events do not', [[init('sdk-s'),
+  asstM(null, 'claude-opus-5-5', [{ type: 'tool_use', id: 'ag9', name: 'Agent', input: { subagent_type: 'reviewer', description: 'review it', model: 'haiku' } }], 'm1'),
+  asstM('ag9', 'claude-haiku-5-5', [{ type: 'text', text: 'sub says' }], 'm2'),
+  asstM('ag9', 'claude-haiku-5-5', [{ type: 'tool_use', id: 'c9', name: 'Read', input: { file_path: 'x' } }], 'm3'),
+  done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  const ev = events(x.ctx, id) as { kind: string; id?: string; text?: string; model?: string }[]
+  assert.equal(ev.find((e) => e.kind === 'text' && e.text === 'sub says')?.model, 'claude-haiku-5-5')
+  assert.equal(ev.find((e) => e.kind === 'tool_use' && e.id === 'c9')?.model, 'claude-haiku-5-5')
+  assert.equal(ev.find((e) => e.kind === 'tool_use' && e.id === 'ag9')?.model, undefined)
+})
+
 t('task_started then task_notification (with tool_use_id) logs a task_end for the launching call', [[init('sdk-s'),
   asst(null, [{ type: 'tool_use', id: 'bg1', name: 'Agent', input: { description: 'd', run_in_background: true } }], 'b1'),
   { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'bg1', description: 'd', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q1' } as never,
