@@ -41,7 +41,7 @@ import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
 import { Presence } from './Presence'
-import { StatusIndicator } from './TypingIndicator'
+import { StatusIndicator, StreamDots } from './TypingIndicator'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
 import { childStatus } from '../lib/childStatus'
 import { dedupeArtifacts, foldCards, isDocCard } from '../lib/artifactCards'
@@ -361,6 +361,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const presence = drafting ? agent && { ...agent, status: 'idle' as const } : agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent // the reply typing in is the sign of life: the character and status line fade out under it
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
+  // Dots trail the transcript for the whole turn: the server's busy state (or an optimistic send) minus an owner card waiting or a held plan, so they stay up through streaming text, tool calls and thinking, with tool rows hidden or not.
+  const streamDots = !readOnly && (busy || pending) && !waiting && !(!crew && latestPlan(entries)?.pause === 'held')
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
@@ -449,6 +451,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
+          {streamDots && <StreamDots label={`${name} is working`} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
