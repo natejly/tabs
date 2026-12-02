@@ -5,6 +5,7 @@ import { botStyleOf } from '../lib/botColor'
 import { presenceLine } from '../lib/visibility'
 import { CLOCK_TICK_MS, statusClock, type ClockOut } from '../lib/statusClock'
 import { useViewActive } from './KeepAlive'
+import { BotCrewmate } from './crewmate/BotCrewmate'
 
 /** Three dots while a Bot is actively streaming output tokens. `showAvatar` in crew chats. */
 export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row (the chat-status slot), so it stays put between tool calls and streaming. Crew rows put it left of the name label. */ lead?: ReactNode }) {
@@ -19,9 +20,15 @@ export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; sho
   return <div className="typing-row" data-bot={agent.id}>{lead}{bubble}</div>
 }
 
-/** The same three dots, small, at the foot of a turn that is still going (text streaming, tool calls, thinking, queued). Mounted only while the turn runs: the owner's card or the end of the turn removes it. Fades in place, no movement. */
-export function StreamDots({ label = 'Working' }: { label?: string }) {
-  return <div className="stream-dots" role="status" aria-label={label} data-testid="stream-dots"><div className="typing-bubble"><i /><i /><i /></div></div>
+/** The same three dots, small, at the foot of a turn that is still going (text streaming, tool calls, thinking, queued). Mounted only while the turn runs: the owner's card or the end of the turn removes it. Fades in place, no movement. `bots` are the Bots answering (a crew names each one that is mid-turn), drawn as small Crewmates in front of the dots; the coding tab passes its provider logo as `lead` instead. The avatar is part of this row and leaves with it: the row's height is fixed, so neither the text above nor the dots move when it goes. */
+export function StreamDots({ label = 'Working', bots, lead }: { label?: string; bots?: Agent[]; lead?: ReactNode }) {
+  return (
+    <div className="stream-dots" role="status" aria-label={label} data-testid="stream-dots">
+      {bots?.slice(0, 3).map((b) => <span key={b.id} className="stream-dots-avatar" data-testid="stream-dots-avatar" data-bot={b.id}><BotCrewmate agent={{ ...b, status: b.status === 'working' ? 'working' : 'thinking' }} size={22} dots={false} label="" /></span>)}
+      {lead && <span className="stream-dots-avatar" data-testid="stream-dots-logo">{lead}</span>}
+      <div className="typing-bubble"><i /><i /><i /></div>
+    </div>
+  )
 }
 
 /** The clock for a status line: re-reads every few seconds in this component only (the chat does not re-render), so the text moves calmly. `turnStart` and `entryAt` come from the transcript; live events come from the app. */
