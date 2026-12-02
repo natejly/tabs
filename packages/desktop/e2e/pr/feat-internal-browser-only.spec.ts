@@ -102,7 +102,7 @@ test('a Bot browses in its own Stage tab; a site sign-in reaches only the Bot it
   }
   const outputs = async (id: string): Promise<string[]> => ((await call('GET', `/api/agents/${id}/transcript`)).entries as { body: { kind: string; name?: string; output?: string } }[]).filter((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser').map((e) => e.body.output ?? '')
   const openBot = async (id: string) => { await page.locator(`.rail .rail-bot[data-id="${id}"]`).click(); await showChat(page); await page.locator('.cs-chat').waitFor() }
-  const pagesChip = (n: number) => expect(page.getByTestId('pages-chip')).toContainText(`${n} ${n === 1 ? 'tab' : 'tabs'}`, { timeout: 20_000 })
+  const pagesChip = (_n: number) => expect(page.getByTestId('pages-chip')).toHaveCount(0) // Chat only shows no tab count any more; the run finishing means the page is open
 
   await page.reload(); await page.locator('.rail').waitFor()
   // Before any import: the Bot browses anyway, in its own tab in the Stage, signed out.
