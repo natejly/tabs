@@ -13,6 +13,7 @@ import { canPurge, deleteSession } from './deleteSession'
 import { ImportPane } from './ImportPane'
 import { byDate, recent, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
+import { useViewActive } from '../../../components/KeepAlive'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
 export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, beside = false): void => openItem(itemFor({ type: 'code', id: s.id, title: s.title }, botId), beside ? { beside: true } : {})
@@ -30,7 +31,9 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
   const [importing, setImporting] = useState(false)
   const [settledOpen, setSettledOpen] = useState(false)
   const load = useCallback(() => codeApi.sessions().then(setList).catch(() => setList((l) => l ?? [])), [])
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 4000); return () => clearInterval(t) }, [load])
+  const viewActive = useViewActive()
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 4000); return () => clearInterval(t) }, [load, viewActive])
   useEffect(() => { void codeApi.config().then((c) => setLabels(Object.fromEntries(c.repos.map((r) => [r.id, r.label])))).catch(() => undefined) }, [])
   const label = useCallback((id: string) => labels[id] ?? id, [labels])
   // Full-text search: two letters or more, after a short pause. The box also filters the list by title, branch and engine while the results load.

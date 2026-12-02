@@ -293,8 +293,8 @@ test('memory: a stated preference is saved once and shown in a later chat', asyn
     await ctx.loop.idle(main.id)
     const sys = (i: number) => JSON.stringify(claude.calls[i].system)
     assert.equal(sys(0).includes('oat milk'), false)
-    // The wake is pinned for this chat, so the line stays out of the cached prefix.
-    assert.equal(sys(1).includes('oat milk'), false)
+    // A fact captured at turn end reaches the next turn's wake (the pin is only reused at the same memory version).
+    assert.match(sys(1), /oat milk/)
     const lines = () => ctx.slots.get('memory', { agent: ctx.agents.get(main.id) as Agent }).list({ scope: 'owner' })
     assert.equal((await lines()).filter((l) => /oat milk/i.test(l.text)).length, 1)
     ctx.agents.fresh(main.id)

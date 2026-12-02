@@ -1,6 +1,7 @@
 import type { Agent, AuthorizedBy, Initiator, Presentation, Surface, Thumb } from '@boathouse/protocol'
 import type { Review } from '../approvals.js'
 import type { Ctx } from '../ctx.js'
+import type { EventOpen } from '../eventline.js'
 
 /** Where a turn's output goes, and whose persona/box/memory it uses. For a thread a plugin drives, entries land in that thread's transcript. */
 export interface Target {
@@ -62,6 +63,8 @@ export interface ToolCtx {
   authorizedBy: AuthorizedBy
   /** Push live output (replaces the entry's outputTail). */
   tail(s: string): void
+  /** Taint as it stood when the model wrote this call (before its batch ran). Siblings in the same batch cannot have shaped this call's input, so a gate on the input's provenance reads this; undefined = unknown (bridged calls): read `turn`. */
+  atCall?: { tainted: boolean; sources: readonly string[]; chat: readonly string[] }
   /** Untrusted content was read before this call or by a call beside it. Unlike turn.tainted, which the loop sets before an untrusted tool runs, so it can't tell that tool's own reads from earlier ones. Undefined = unknown: treat as true. */
   readBefore?: boolean
   /** Who started the run this call belongs to. */
@@ -122,6 +125,10 @@ export interface ToolDef {
   streamInput?: true
   /** Only reads: changes nothing, sends nothing, runs no code, and touches neither the Bot's computer nor the host. The only tools offered (and callable) while a Bot's `planMode` is on. */
   readOnly?: boolean
+  /** A one-line event the chat shows after a successful call (e.g. "Saved a memory ..."); undefined = none. `kind` is the event line's kind. */
+  eventLine?(input: Record<string, unknown>, output: string): { text: string; kind: EventOpen['kind'] } | undefined
+  /** Safe to run twice with the same input: after a dropped connection (ECONNRESET and the like) the loop runs it once more, in any turn. */
+  idempotent?: boolean
   /** Offered only while this returns true (default: always). `session` is the model session of the turn building its tool list (undefined when none is known). */
   when?(ctx: Ctx, agent: Agent, session?: string): boolean
   /** Why `when` is false, shown to the Bot when it calls the tool anyway ("needs an OpenAI key", "turned off in Settings › X"). */

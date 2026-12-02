@@ -33,6 +33,7 @@ import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendH
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
+import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
 import { sdkCwd } from './runner.js'
 import { dropImages } from './toolimages.js'
@@ -59,6 +60,7 @@ const Config = z.object({
   interactive: z.boolean().optional(),
   denyRules: z.array(z.string().trim().min(1).max(200).regex(/^[^\n\r\0]+$/)).max(50).optional(), // added to Tabs's fixed deny list on every session
   scratchRoot: absDir.optional(), // owner-only with the rest of this route; refused below when it is inside the data root or a secret folder
+  allowBypass: z.boolean().optional(), // owner-only with the rest of this route (bypass.ts): never mirrored to settings.plugins, so no other path sets it
   codexGlobalSetup: z.boolean().optional(), // owner-only with the rest of this route: loads the owner's own Codex plugins, apps and MCP servers into Codex sessions
   branchPrefix: z.string().max(40).optional().superRefine(async (p, x) => { const m = await checkPrefix(p ?? ''); if (m) x.addIssue({ code: 'custom', message: m }) }),
   worktreeLocation: z.enum(['repo', 'folder', 'perRepo']).optional(), worktreeFolder: absDir.optional(), autoCleanup: z.boolean().optional(),
@@ -115,7 +117,10 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     }
     if (p.data.scratchRoot && p.data.scratchRoot !== config(ctx).scratchRoot) { const m = scratchRootProblem(ctx.cfg.dataRoot, p.data.scratchRoot); if (m) throw new HttpError(400, `scratchRoot: ${m}`) }
     if (p.data.worktreeFolder && p.data.worktreeFolder !== config(ctx).worktreeFolder) { const m = safeDir(p.data.worktreeFolder); if (m) throw new HttpError(400, `worktreeFolder: ${m}`) }
+    const wasBypass = config(ctx).allowBypass === true
     saveConfig(ctx, { ...p.data, permissions: { ...config(ctx).permissions, ...p.data.permissions } })
+    if ((p.data.allowBypass === true) !== wasBypass) ctx.audit.log('code_bypass_setting', undefined, { allowBypass: p.data.allowBypass === true, by: 'owner' })
+    if (wasBypass && p.data.allowBypass !== true) await endBypassAll(ctx)
     return c.json(config(ctx))
   })
 

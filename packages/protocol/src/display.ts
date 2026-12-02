@@ -76,6 +76,7 @@ const STEPS: [RegExp, string, string][] = [
   [/^tasks_/, 'Reading your tasks', 'Read your tasks'],
   [/^contacts_/, 'Looking up a contact', 'Looked up a contact'],
   [/^meeting_/, 'Reading your meetings', 'Read your meetings'],
+  [/^canvas_delete$/, 'Deleting a canvas', 'Deleted a canvas'],
   [/^canvas_(create|edit|style)/, 'Updating a canvas', 'Updated a canvas'],
   [/^canvas_/, 'Reading a canvas', 'Read a canvas'],
   [/^deck_/, 'Building a deck', 'Built a deck'],
@@ -169,6 +170,7 @@ const known = (name: string, input: unknown): string | undefined => {
     case 'canvas_edit': return 'Edited a canvas'
     case 'canvas_read': return 'Read a canvas'
     case 'canvas_list': return 'Listed canvases'
+    case 'canvas_delete': return 'Deleted a canvas'
     case 'file_create': return 'Made a file'
     case 'file_edit': return 'Edited a file'
     case 'file_read': return 'Read a file'

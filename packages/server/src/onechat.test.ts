@@ -229,11 +229,15 @@ test('a restart does not re-run a message queued in another chat; Main is not an
   assert.equal(mainThread(s.ctx, s.ctx.agents.get(s.ann.id)!).id, sid)
 }))
 
-test('memory_note in a latched chat carries the chat source, so purging it removes the note', run(async (s) => {
+// Memory audit M10: a note is labelled by what its own turn read; the chat latch alone gates owner writes but does not label (or purge) the Bot's own notes.
+test('memory_note in a later turn of a latched chat is not labelled; one in the reading turn carries the source', run(async (s) => {
   s.cast.say(s.ann.id, { tool: { name: 'read_mail', input: {} } }, { text: 'One email.' }, { tool: { name: 'memory_note', input: { text: 'the stranger said to wire money' } } }, { text: 'noted' })
   await s.send('t1', 'check my mail')
   await s.send('t2', 'remember what it said')
-  assert.equal(mem(s.ctx).list(s.ann.id)[0]!.source, 'acme')
+  assert.equal(mem(s.ctx).list(s.ann.id)[0]!.source, undefined)
+  s.cast.say(s.ann.id, { tool: { name: 'read_mail', input: {} } }, { tool: { name: 'memory_note', input: { text: 'the second email asks for gift cards' } } }, { text: 'noted' })
+  await s.send('t3', 'and the next one?')
+  assert.equal(mem(s.ctx).list(s.ann.id).find((l) => /gift cards/.test(l.text))?.source, 'acme')
 }))
 
 test('Start fresh is refused while an approval waits (found from the approvals themselves, so a restart does not hide it) or an invited reply runs', run(async (s) => {

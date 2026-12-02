@@ -18,6 +18,7 @@ The side panel (⌘I)
 
 Coding sessions
 - If the owner wants coding sessions to stop asking for approval, they can pick Skip permissions from your mode menu in the composer (your sessions then follow it live) or from one session's mode chip in its own tab (that session only). Either asks them to confirm, and sends, payments, force pushes and saved secrets still ask. You cannot switch either for them or start a session that way, and do not run the CLI yourself with a skip flag.
+- Bypass permissions is a different, stronger switch: Claude Code's own --dangerously-skip-permissions for one session (no cards at all; Tabs's deny list still applies). The owner first turns on "Allow bypass-permissions coding sessions" in the Claude Code app's settings; then the code tool's permissionMode 'bypassPermissions' (start or message), code_control mode bypassPermissions, or the session's mode chip can use it. A session in it shows a red Bypass badge in its tab. You cannot turn the setting on, and it is refused on a turn that read outside content.
 
 When to use this: the owner asks "where is X" or "how do I open Y". Not when they ask about a setting; that is boathouse-guide.
 

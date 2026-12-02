@@ -1,10 +1,9 @@
 import type { AgentStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { useApp } from '../context'
+import { motionMs } from '../lib/motion'
 import { BotCrewmate } from './crewmate/BotCrewmate'
 import { useStatusClock } from './TypingIndicator'
-
-const FADE_MS = 200
 
 /** In-chat presence while the Bot isn't idle: the character and its status line. */
 export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; name: string; status: AgentStatus; watching?: string }; turnStart?: number; entryAt?: number }) {
@@ -16,7 +15,7 @@ export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; n
   useEffect(() => {
     if (busy) { setLive(true); setOut(false); return }
     setOut(true)
-    const t = setTimeout(() => setLive(false), FADE_MS)
+    const t = setTimeout(() => setLive(false), motionMs('--dur-1', 140)) // the .presence opacity transition
     return () => clearTimeout(t)
   }, [busy])
   if (!live && !busy) return null

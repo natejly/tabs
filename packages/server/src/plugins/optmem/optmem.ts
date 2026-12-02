@@ -4,7 +4,7 @@ import { kvGet, kvSet, type DB } from '../../db.js'
 import { recordError } from '../../errors.js'
 import { log } from '../../log.js'
 import { errMsg, regexFilter } from '../../util.js'
-import { untrustedLabel } from '../memory/facts.js'
+import { hiddenSource, untrustedLabel } from '../memory/facts.js'
 import { CtxWeakMap } from '../../rawctx.js'
 
 /** OptMem (github.com/VictorTaelin/OptMem): per-Bot (and one shared owner) append-only log + binary merge tree of one-line summaries. */
@@ -59,7 +59,10 @@ export function cover(T: number, budget: number): Range[] {
 }
 
 const bytes = (s: string) => Buffer.byteLength(s)
-const date = (ms: number) => new Date(ms).toISOString().slice(0, 10)
+/** Calendar day (YYYY-MM-DD) in `tz`, the owner's zone; an unknown zone falls back to UTC. */
+export const dayIn = (ms: number, tz?: string): string => {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz || undefined, year: 'numeric', month: '2-digit', day: '2-digit' }).format(ms) } catch { return new Date(ms).toISOString().slice(0, 10) }
+}
 const id = (lo: number, hi: number) => `${lo}-${hi - 1}`
 
 /** One line of at most ENTRY_BYTES; throws a message the model can act on. */
@@ -99,9 +102,13 @@ export function parseBlock(s: string): Range {
 
 interface Row { idx: number; text: string; created_at: number; dead: number; superseded_by: number | null; source: string | null }
 const current = (r: Row) => !r.dead && r.superseded_by == null
+/** Current and shown to the model without a taint: what summaries are built from (hiddenSource lines would be laundered into them). */
+const live = (r: Row) => current(r) && !hiddenSource(r.source)
+const EMPTY_NODE = '(nothing to show: its lines were removed or are hidden)'
 
 export class OptMem {
-  constructor(private db: DB) {}
+  constructor(private db: DB, private tz: () => string | undefined = () => undefined) {}
+  private date = (ms: number) => dayIn(ms, this.tz())
 
   /** Bumped by every change to a scope's lines or summaries, so a wake pinned for a chat knows when it went stale. */
   touch(agent: string): void {
@@ -122,13 +129,21 @@ export class OptMem {
       const idx = this.len(agent)
       if (idx > 0 && touch) this.touch(agent) // the first line into an empty scope only replaces the placeholder wake: not worth breaking the cached prefix (note() still touches)
       this.db.prepare('INSERT INTO mem_log(agent_id,idx,text,created_at,source,by,valid_from) VALUES(?,?,?,?,?,?,?)').run(agent, idx, oneLine(text), at, source ?? null, by ?? null, at)
+      this.settle(agent)
       return idx
     })()
   }
   private rows(agent: string, lo: number, hi: number): Row[] {
     return this.db.prepare('SELECT idx,text,created_at,dead,superseded_by,source FROM mem_log WHERE agent_id=? AND idx>=? AND idx<? ORDER BY idx').all(agent, lo, hi) as Row[]
   }
-  private line = (r: Row) => `#${r.idx} ${date(r.created_at)} ${r.dead ? '(removed)' : untrustedLabel(r.source) + r.text}`
+  private line = (r: Row) => `#${r.idx} ${this.date(r.created_at)} ${r.dead ? '(removed)' : untrustedLabel(r.source) + r.text}`
+  /** A line as the wake shows it: outside content is named, not quoted (the wake never taints the turn). */
+  private wakeLine = (r: Row) => (hiddenSource(r.source) ? `#${r.idx} ${this.date(r.created_at)} (hidden: noted after reading outside content from ${r.source}; memory_recall shows it)` : this.line(r))
+  /** A line that is no longer current, so the numbering has no silent gaps. */
+  private gone = (r: Row) => `#${r.idx} ${r.dead ? '(removed)' : `(replaced by #${r.superseded_by})`}`
+  private hiddenCount(agent: string): number {
+    return (this.db.prepare("SELECT COUNT(*) n FROM mem_log WHERE agent_id=? AND dead=0 AND superseded_by IS NULL AND source IS NOT NULL AND source NOT IN ('owner','device')").get(agent) as { n: number }).n
+  }
 
   node(agent: string, lo: number, hi: number): string | undefined {
     return (this.db.prepare('SELECT text FROM mem_tree WHERE agent_id=? AND lo=? AND hi=?').get(agent, lo, hi) as { text: string } | undefined)?.text
@@ -143,6 +158,28 @@ export class OptMem {
     return this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>=?').run(agent, lo, hi).changes
   }
 
+  /**
+   * Blocks with nothing to summarise settle without a model: no shown lines -> '', one -> that line (a big block: one empty half -> the other).
+   * Run after every change to the log, so a nap is never asked for an empty body or for a block whose only change was a removed line.
+   */
+  settle(agent: string): void {
+    let changed = false
+    for (const [lo, hi] of this.pending(agent)) {
+      let text: string | undefined
+      if (hi - lo <= RAW_MAX) {
+        const rs = this.rows(agent, lo, hi).filter(live)
+        if (rs.length <= 1) text = rs[0]?.text ?? ''
+      } else {
+        const mid = (lo + hi) / 2, a = this.node(agent, lo, mid), b = this.node(agent, mid, hi)
+        if (a !== undefined && b !== undefined && (a === '' || b === '')) text = a || b
+      }
+      if (text === undefined) continue
+      this.db.prepare('INSERT OR REPLACE INTO mem_tree(agent_id,lo,hi,text) VALUES(?,?,?,?)').run(agent, lo, hi, text)
+      changed = true
+    }
+    if (changed) this.touch(agent)
+  }
+
   /** Buildable blocks without a summary, smallest level first (a block's halves always come before it). */
   pending(agent: string): Range[] {
     const T = this.len(agent)
@@ -154,14 +191,14 @@ export class OptMem {
 
   /** What a block summarises: its live raw lines, or its two halves' summaries. */
   body(agent: string, lo: number, hi: number): string {
-    if (hi - lo <= RAW_MAX) return this.rows(agent, lo, hi).filter(current).map((r) => `  ${this.line(r)}`).join('\n')
+    if (hi - lo <= RAW_MAX) return this.rows(agent, lo, hi).filter(live).map((r) => `  ${this.line(r)}`).join('\n')
     const mid = (lo + hi) / 2
     return [[lo, mid], [mid, hi]].map(([a, b]) => `  #${id(a!, b!)} ${this.node(agent, a!, b!) ?? ''}`).join('\n')
   }
 
   /** The start of a block's live lines, shown until the block has a summary. */
   private head(agent: string, lo: number, hi: number): string {
-    const t = this.rows(agent, lo, hi).find(current)?.text ?? ''
+    const t = this.rows(agent, lo, hi).find(live)?.text ?? ''
     const n = lo ? 14 : 32 // the oldest block gets a longer taste; the rest only enough to tell them apart (prompt budget)
     return t.length > n ? `${t.slice(0, n - 1)}…` : t || '(empty)'
   }
@@ -177,7 +214,7 @@ export class OptMem {
     return (
       `Compress memories #${id(lo, hi)} into one line of at most ${ENTRY_BYTES} bytes.\n` +
       `Keep lasting facts, names, preferences and decisions; drop one-off status. Invent nothing.\n\n${body}\n${tail}\n` +
-      `Call memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', scope: "owner"' : ''}}`
+      `Call the memory_nap tool (it may be listed as mcp__boathouse__memory_nap): memory_nap {range: "${id(lo, hi)}", text: "<your line>"${agent === OWNER ? ', scope: "owner"' : ''}}`
     )
   }
 
@@ -189,12 +226,17 @@ export class OptMem {
     for (const [lo, hi] of cover(T, size)) {
       if (hi - lo === 1) {
         const r = this.rows(agent, lo, hi)[0]!
-        if (current(r)) lines.push(this.line(r))
-      } else lines.push(`#${id(lo, hi)} ${this.node(agent, lo, hi) ?? this.head(agent, lo, hi)}`)
+        lines.push(current(r) ? this.wakeLine(r) : this.gone(r))
+      } else {
+        const n = this.node(agent, lo, hi)
+        lines.push(`#${id(lo, hi)} ${n === '' ? EMPTY_NODE : n ?? this.head(agent, lo, hi)}`)
+      }
     }
+    const hidden = this.hiddenCount(agent)
+    const note = hidden ? `; ${hidden} noted after reading outside content are not quoted here, memory_recall finds them` : ''
     const todo = this.pending(agent)
     const next = nap ? this.nextNap(agent, todo) : undefined
-    const head = shared ? `What you know about the owner, shared by all Bots, oldest first (${T} notes; summaries need memory_zoom {scope: "owner"})` : `Your memory, oldest first (${T} memories)`
+    const head = shared ? `What you know about the owner, shared by all Bots, oldest first (${T} notes${note}; summaries need memory_zoom {scope: "owner"})` : `Your memory, oldest first (${T} memories${note})`
     return `${head}. "#a-b" lines are summaries of that range.\n${lines.join('\n')}${next ? `\n\n${next}` : ''}`
   }
 
@@ -214,9 +256,9 @@ export class OptMem {
     return [[lo, mid], [mid, hi]]
       .filter(([a]) => a! < T)
       .flatMap(([a, b]) => {
-        if (b! - a! !== 1) return [`#${id(a!, b!)} ${this.node(agent, a!, b!) ?? 'not compressed yet'}`]
+        if (b! - a! !== 1) { const n = this.node(agent, a!, b!); return [`#${id(a!, b!)} ${n === '' ? EMPTY_NODE : n ?? 'not compressed yet'}`] }
         const r = this.rows(agent, a!, b!)[0]!
-        return r.superseded_by == null ? [this.line(r)] : []
+        return [r.superseded_by == null ? this.line(r) : this.gone(r)]
       })
       .join('\n')
   }
@@ -235,6 +277,7 @@ export class OptMem {
       const changes = this.db.prepare('UPDATE mem_log SET superseded_by=? WHERE agent_id=? AND idx=? AND dead=0 AND superseded_by IS NULL').run(byIdx, agent, idx).changes
       if (!changes) return undefined
       this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
+      this.settle(agent)
       return idx
     })()
   }
@@ -245,6 +288,7 @@ export class OptMem {
         this.db.prepare("UPDATE mem_log SET text='', dead=1 WHERE agent_id=? AND idx=?").run(agent, i)
         this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, i, i)
       }
+      this.settle(agent)
     })()
   }
   purgeSource(source: string): number {
@@ -259,17 +303,24 @@ export class OptMem {
     this.tombstone(m![1]!, [Number(m![2])])
     return true
   }
-  /** Owner edit. The log stays append-only except this and tombstone; summaries that covered the line are dropped so the next nap rebuilds them. */
+  /**
+   * Owner edit. The log stays append-only except this and tombstone; summaries that covered the line are dropped so the next nap rebuilds them.
+   * Only a current line: a superseded one is hidden everywhere, so an edit would change text nobody sees (and the index would disagree).
+   * The edited words are the owner's, so the line loses its untrusted label.
+   */
   edit(lineId: string, text: string): boolean {
     const m = /^(.+):(\d+)$/.exec(lineId)
     if (!m) return false
     const agent = m[1]!, idx = Number(m[2])
-    const live = this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx=? AND dead=0').get(agent, idx)
-    if (!live) return false
-    this.db.prepare('UPDATE mem_log SET text=? WHERE agent_id=? AND idx=?').run(oneLine(text), agent, idx)
-    this.touch(agent)
-    this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
-    return true
+    const t = oneLine(text)
+    return this.db.transaction(() => {
+      if (!this.db.prepare('SELECT 1 x FROM mem_log WHERE agent_id=? AND idx=? AND dead=0 AND superseded_by IS NULL').get(agent, idx)) return false
+      this.db.prepare("UPDATE mem_log SET text=?, source='owner' WHERE agent_id=? AND idx=?").run(t, agent, idx)
+      this.touch(agent)
+      this.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(agent, idx, idx)
+      this.settle(agent)
+      return true
+    })()
   }
   delByAgent(agent: string): void {
     this.touch(agent)
@@ -325,7 +376,7 @@ export class OptMem {
 
 const cache = new CtxWeakMap<OptMem>()
 /** The Bot memory store of this ctx. */
-export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new OptMem(ctx.db)), cache.get(ctx)!)
+export const mem = (ctx: Ctx): OptMem => cache.get(ctx) ?? (cache.set(ctx, new OptMem(ctx.db, () => ctx.settings.timezone())), cache.get(ctx)!)
 /** Legacy pre-OptMem memories; read only by the one-time migration and the P6 purge. */
 export const legacy = (ctx: Ctx) => ctx.store<Memory>('memories')
 
@@ -345,6 +396,14 @@ export function migrateMemory(ctx: Ctx): void {
   if (!kvGet(ctx.db, 'memory.owner_migrated')) {
     if (mem(ctx).importOwner(ctx.settings.get().loop.profile)) scheduleCompress(ctx, [OWNER]) // settings.get() already reads the older globalInstructions as the profile
     kvSet(ctx.db, 'memory.owner_migrated', '1')
+  }
+  if (!kvGet(ctx.db, 'memory.tree_v2')) { // once: summaries built from outside-content lines laundered them into the wake; drop those, settle trivial blocks, rebuild in the background
+    const m = mem(ctx)
+    const rows = ctx.db.prepare("SELECT agent_id a, idx i FROM mem_log WHERE dead=0 AND source IS NOT NULL AND source NOT IN ('owner','device')").all() as { a: string; i: number }[]
+    for (const r of rows) ctx.db.prepare('DELETE FROM mem_tree WHERE agent_id=? AND lo<=? AND hi>?').run(r.a, r.i, r.i)
+    for (const k of m.keys()) { m.settle(k); m.touch(k) }
+    if (rows.length) scheduleCompress(ctx, [...new Set(rows.map((r) => r.a))])
+    kvSet(ctx.db, 'memory.tree_v2', '1')
   }
 }
 
@@ -367,9 +426,12 @@ export function compressBacklog(ctx: Ctx, key: string): Promise<void> {
       for (let n = 0; n < 2000; n++) {
         const first = m.pending(key)[0]
         if (!first) return
-        const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: NAP_SYSTEM, user: m.body(key, first[0], first[1]), schema: NAP_SCHEMA, agentId: agent.id, source: 'memory-compress' })) as { text?: unknown }
+        const body = m.body(key, first[0], first[1])
+        const r = (await ctx.claude.review({ model: ctx.settings.lowModel(agent), system: NAP_SYSTEM, user: body, schema: NAP_SCHEMA, agentId: agent.id, source: 'memory-compress' })) as { text?: unknown }
         const t = typeof r?.text === 'string' ? r.text.replace(/\s+/g, ' ').trim() : ''
         if (!t) return
+        // The log moved while the model worked (a delete, a supersede, a Bot's own nap): never store a summary of lines that are gone. Recompute.
+        if (m.node(key, first[0], first[1]) !== undefined || m.body(key, first[0], first[1]) !== body) continue
         m.putNode(key, first[0], first[1], bytes(t) > ENTRY_BYTES ? Buffer.from(t).subarray(0, ENTRY_BYTES - 3).toString().replace(/�+$/, '') + '…' : t)
       }
     } catch (e) {
@@ -382,7 +444,14 @@ export function compressBacklog(ctx: Ctx, key: string): Promise<void> {
   return p
 }
 
-/** After an import, migration or purge: compress in the background once the burst of writes is over. */
+const timers = new CtxWeakMap<Map<string, ReturnType<typeof setTimeout>>>()
+/** After an owner write, import, migration or purge: compress in the background once the burst of writes is over (one timer per scope, pushed back by each write). */
 export function scheduleCompress(ctx: Ctx, keys: string[]): void {
-  setTimeout(() => { for (const k of keys) void compressBacklog(ctx, k) }, 1000).unref()
+  const m = timers.get(ctx) ?? (timers.set(ctx, new Map()), timers.get(ctx)!)
+  for (const k of new Set(keys)) {
+    clearTimeout(m.get(k))
+    const t = setTimeout(() => { m.delete(k); void compressBacklog(ctx, k) }, 1000)
+    t.unref()
+    m.set(k, t)
+  }
 }

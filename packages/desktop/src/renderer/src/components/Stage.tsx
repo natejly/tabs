@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
-import { useApp } from '../context'
+import { ScopedBot, useApp } from '../context'
 import { Avatar, Button, modalOpen } from '../ui'
 import type { PendingApproval } from '@boathouse/protocol'
 import { HAND_MIME } from '../lib/pageAttach'
@@ -19,6 +19,7 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
+import { useViewActive, ViewActive, KeepAlive } from './KeepAlive'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
 import { TopRail } from './TopRail'
 import { useChatBox, useSideWidth } from './ChatResize'
@@ -79,7 +80,8 @@ export function ChatStage() {
   useChatLinks()
   const ownerBot = selected ?? agents.find((a) => selectedCrew?.memberIds.includes(a.id)) ?? agents.find((a) => a.isMain) ?? agents[0]
   const ownerRef = useRef(ownerBot); ownerRef.current = ownerBot
-  useEffect(() => on('new-tab', () => { if (ownerRef.current) openNewTab(ownerRef.current.id) }), [])
+  const vis = useViewActive(), V = useRef(vis); V.current = vis // the Stage stays mounted (hidden) in Settings: its window shortcuts and bus handlers sleep
+  useEffect(() => on('new-tab', () => { if (V.current && ownerRef.current) openNewTab(ownerRef.current.id) }), [])
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
@@ -224,6 +226,7 @@ export function ChatStage() {
   const X = useRef({ owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }); X.current = { owner: ownerBot, bots, codeOn, crew: selectedCrew?.id }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (!V.current) return
       const s = S.current
       const mod = (MAC ? e.metaKey : e.ctrlKey) && !(MAC ? e.ctrlKey : e.metaKey)
       const eat = () => { e.preventDefault(); e.stopImmediatePropagation() }
@@ -260,15 +263,16 @@ export function ChatStage() {
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!s.shown) return; const to = L.current ?? F.current; if (!to) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
+    const offClose = on('close-focus', () => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
+      if (!V.current) return
       const at = (d as { at?: number } | undefined)?.at ?? Date.now()
       if (D.current.strip) { setDrawer(true); return } // browse mode: the chat slides over the page
       if (!N.current || !S.current.shown || shownAt.current > at) return
       stageDispatch({ t: 'hide' })
-      setTimeout(() => document.querySelector<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')?.focus(), 80) // the chat has just come back (and may be a different Bot's)
+      setTimeout(() => [...document.querySelectorAll<HTMLTextAreaElement>('.cs-chat textarea[aria-label="Message"]')].find((t) => t.offsetParent)?.focus(), 80) // the chat has just come back (and may be a different Bot's)
     })
     return () => { window.removeEventListener('keydown', onKey, true); offClose(); offFocus() }
   }, [close])
@@ -344,7 +348,9 @@ export function ChatStage() {
 
   const chat = selectedCrew
     ? <Suspense fallback={null}><CrewView key={selectedCrew.id} bare /></Suspense>
-    : selected ? <Chat key={selected.id} bare /> : null
+    : null
+  // ponytail: the last 8 visited Bots' chats stay mounted (hidden, scoped to their own Bot); lib/keepAlive.ts holds the LRU. A crew's thread is not kept.
+  const botChats = <KeepAlive active={selectedCrew ? null : selected?.id ?? null} render={(id) => { const a = agents.find((x) => x.id === id && x.kind === 'bot'); return a ? <ScopedBot agent={a}><Chat bare /></ScopedBot> : null }} />
   const chatHidden = narrow && on_
   // The Bot name in Full: the chat comes over the Stage as a window, or, in a narrow window, back as the view (Chat only).
   const onChat = () => { if (N.current) setLayout('hidden'); else flip() }
@@ -354,7 +360,7 @@ export function ChatStage() {
       <div className="cs-body">
         <section className={`cs-chat${strip ? ' strip' : ''}${strip && drawer ? ' drawer' : ''}${strip && expanded ? ' expanded' : ''}`} hidden={chatHidden} aria-label="Chat" style={strip && expanded ? { width: side.w } : undefined}>
           <div className="cs-chat-in" ref={winRef} onPointerDownCapture={pinDrawer} onKeyDownCapture={pinDrawer} {...(strip && !drawer ? { inert: '' } : {})} style={strip && !expanded ? box.style : undefined}>
-            {chat}
+            {chat}{botChats}
             {strip && <div className="cr-h cr-l" data-testid="chat-resize-l" {...(expanded ? side.grab : box.grab({ l: true }))} />}
             {strip && <Button type="button" variant="ghost" size="sm" icon={expanded ? 'collapse' : 'expand'} className="icon fp-pin" data-testid="chat-expand" aria-label={expanded ? 'Collapse to window' : 'Expand to sidebar'} tip={expanded ? 'Collapse to window' : 'Expand to sidebar'} onClick={() => setExpand(!expanded)} />}
           </div>
@@ -395,6 +401,7 @@ const Item = memo(function Item({ item, slot, count, half, stacked, focused }: {
   const bot = agents.find((a) => a.id === item.botId)
   const View = tabKindOf(item.kind)?.component
   const hidden = slot < 0
+  const parentLive = useViewActive()
   const props: TabViewProps = useMemo(() => ({
     tab: item, focused, close: () => close(item.id),
     setTitle: (title) => stageDispatch({ t: 'patch', id: item.id, patch: { title } }),
@@ -415,7 +422,7 @@ const Item = memo(function Item({ item, slot, count, half, stacked, focused }: {
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && !titled(item) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
-      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><View {...props} /></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
+      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><View {...props} /></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
     </div>
   )
 })
@@ -427,14 +434,16 @@ function NeedsToast({ chatShown, onChat }: { chatShown: boolean; onChat(): void 
   const key = agents.filter((a) => a.status === 'waiting').map((a) => a.id).join()
   const [pending, setPending] = useState<PendingApproval[]>([])
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set())
+  const vis = useViewActive()
   useEffect(() => {
     if (!key) { setPending([]); return }
     let live = true
     const load = () => { api.pendingApprovals().then((l) => { if (live) setPending(l) }).catch(() => {}) }
     load()
+    if (!vis) return () => { live = false }
     const t = setInterval(load, 4000)
     return () => { live = false; clearInterval(t) }
-  }, [key])
+  }, [key, vis])
   const inline = useInlineAsks() // asks a tab in front already shows itself; any other ask still gets the toast
   const hit = pending.find((p) => !gone.has(p.approvalId) && !inline.has(p.approvalId) && agents.some((a) => a.id === p.botId && a.status === 'waiting') && !(chatShown && p.botId === selectedId))
   const bot = hit && agents.find((a) => a.id === hit.botId)
