@@ -40,7 +40,7 @@ test('canvas pane: zoom bar sits above the tool bar when the pane is narrow, no 
   await page.locator('.composer textarea').first().press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 40_000 })
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 08 canvas"]') // the viewer is a workbench tab pane now
   await expect(pane.getByRole('toolbar', { name: 'Canvas tools' })).toBeVisible()
   const t = (await pane.locator('.canvas-tools').boundingBox())!

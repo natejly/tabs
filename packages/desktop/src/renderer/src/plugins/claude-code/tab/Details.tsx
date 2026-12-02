@@ -218,7 +218,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
             <ul className="dp-helpers" data-testid="dp-helpers">
               {helpers.map((x) => (
                 <li key={x.id ?? x.title} className="dp-split" data-testid="dp-helper">
-                  <Button variant="ghost" className="dp-row" disabled={!x.id} title="Open beside" onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title, true) }}>
+                  <Button variant="ghost" className="dp-row" disabled={!x.id} title="Open in new tab" onClick={() => { if (x.id) openSession(x.id, x.agentId ?? s.agentId, x.title) }}>
                     <span className={`cs-dot ${x.live ? 'running' : 'ended'}`} data-testid="dp-helper-dot" aria-label={x.live ? 'Working' : 'Not running'} />
                     <span className="dp-label truncate">{x.title}</span><span className="dp-count">{[x.engine && engineLabel({ engine: x.engine }), x.phase].filter(Boolean).join(' · ')}</span>
                   </Button>

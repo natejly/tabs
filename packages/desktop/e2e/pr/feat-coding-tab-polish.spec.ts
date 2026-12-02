@@ -57,7 +57,7 @@ test('New tab: no Bookmarks, Favorites only with items, Start coding session las
   await page.keyboard.press('ControlOrMeta+t')
   await expect(page.getByTestId('newtab').locator('section[aria-label="Favorites"]').getByText('Venue shortlist')).toBeVisible()
   await page.keyboard.press('Escape')
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Kite canvas"]')
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
   await pane.getByRole('button', { name: 'More', exact: true }).click() // in a tab, Pin and Unpin are in the More menu

@@ -6,6 +6,7 @@ import { thumbUrl } from './FileThumb'
 import { Icon } from './icons'
 import { badgeOf, baseName, sourceLine } from '../lib/library'
 import { qlKey } from '../lib/quicklook'
+import { backgroundClick } from '../lib/openClick'
 import { ContextMenu, Tip } from '../ui'
 
 const key = qlKey
@@ -17,7 +18,7 @@ const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spr
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
 /** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
-export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged, onTrash, onTrashing }: { /** A Move to Trash from the menu has started: hide the tile now, restore it if the promise rejects. */ onTrashing?(i: LibraryItem, p: Promise<void>): void; /** Delete / Backspace on the focused tile (files and canvases). */ onTrash?(i: LibraryItem, el: HTMLElement): void; i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
+export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged, onTrash, onTrashing }: { /** A Move to Trash from the menu has started: hide the tile now, restore it if the promise rejects. */ onTrashing?(i: LibraryItem, p: Promise<void>): void; /** Delete / Backspace on the focused tile (files and canvases). */ onTrash?(i: LibraryItem, el: HTMLElement): void; i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file in a new tab (⌘/Ctrl-click or middle-click: a background tab). */ onBeside(i: LibraryItem, background?: boolean): void; onChanged(): void }) {
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
@@ -43,10 +44,12 @@ export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged
   const tile = {
     'data-lib-key': key(i),
     onClick: (e: React.MouseEvent<HTMLElement>) => {
+      if (backgroundClick(e)) return onBeside(i, true)
       if (e.detail === 0 || e.detail >= 2) return onBeside(i) // Enter on the focused tile (or the second click of a double-click)
       const r = e.currentTarget.getBoundingClientRect()
       onQuick(i, { x: r.left + r.width / 2, y: r.top + r.height / 2 })
     },
+    onAuxClick: (e: React.MouseEvent<HTMLElement>) => { if (e.button === 1) { e.preventDefault(); onBeside(i, true) } },
     onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
       if (e.key === ' ') { e.preventDefault(); onQuick(i, null) }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (i.open?.type === 'file' || i.open?.type === 'canvas') && onTrash) { e.preventDefault(); onTrash(i, e.currentTarget) }

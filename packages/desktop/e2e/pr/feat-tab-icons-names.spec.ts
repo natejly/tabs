@@ -35,7 +35,7 @@ test('coding tabs wear the provider logo and a short name; a canvas tab has its 
   await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
 
   await page.evaluate(({ agentId, sleep }) => {
     const orig = window.fetch.bind(window)
