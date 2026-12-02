@@ -1,7 +1,7 @@
 import { libraryUploadError } from '@boathouse/protocol'
 import { api, errText } from '../api'
 
-export interface Job { id: string; botId: string; name: string; size: number; progress: number; status: 'up' | 'done' | 'err'; error?: string; file?: File; fileId?: string }
+export interface Job { id: string; botId: string; name: string; size: number; progress: number; status: 'up' | 'done' | 'err'; error?: string; file?: File; fileId?: string; /** Library folder it goes into (List mode, inside a folder); absent = top level. */ folder?: string }
 type Listener = () => void
 
 let jobs: Job[] = []
@@ -25,7 +25,7 @@ function pump(): void {
     const file = j.file
     patch(j.id, { progress: 0, file: undefined })
     running++
-    api.uploadFile(j.botId, file, undefined, undefined, (f) => patch(j.id, { progress: f }))
+    api.uploadFile(j.botId, file, undefined, j.folder, (f) => patch(j.id, { progress: f }))
       .then((row) => {
         patch(j.id, { status: 'done', progress: 1, fileId: row.id })
         fresh = [...fresh, row.id]; emit()
@@ -38,12 +38,12 @@ function pump(): void {
 }
 
 /** Queue files for one Bot's library. A file the app already knows it can't take fails at once with the reason (no Retry: it would fail again). */
-export function enqueueUploads(botId: string, list: Iterable<File>): void {
+export function enqueueUploads(botId: string, list: Iterable<File>, folder?: string): void {
   for (const file of list) {
     const id = crypto.randomUUID()
     const why = libraryUploadError(file.name, file.size)
     if (why) jobs = [...jobs, { id, botId, name: file.name, size: file.size, progress: 0, status: 'err', error: why }]
-    else jobs = [...jobs, { id, botId, name: file.name, size: file.size, progress: 0, status: 'up', file }]
+    else jobs = [...jobs, { id, botId, name: file.name, size: file.size, progress: 0, status: 'up', file, ...(folder ? { folder } : {}) }]
   }
   emit()
   pump()
