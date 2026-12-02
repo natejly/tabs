@@ -25,6 +25,8 @@ export interface VSpec {
   derive?(item: any): Record<string, unknown>
   /** Extra fields for the one-version GET (canvas: its format and compiled js). */
   versionOut?(v: Record<string, unknown>): Record<string, unknown>
+  /** What `DELETE <base>/:id` does instead of removing for good (canvas: move to the Trash). False = no such item. */
+  trash?(ctx: Ctx, id: string): boolean
   /** After an item is deleted (e.g. sweep what it referenced). */
   onRemove?(ctx: Ctx, id: string): void
   /** Runs before a restore writes (files: an uncommitted owner draft becomes its own version first). */
@@ -252,7 +254,7 @@ export function versioned<T extends VItem>(s: VSpec) {
       return c.json(write(ctx, { ...(back as unknown as T), ...s.derive?.(back) }, 'owner', `revert v${version}`))
     })
     app.delete(`${base}/:id`, (c) => {
-      if (!remove(ctx, c.req.param('id'))) throw new HttpError(404, `No such ${s.noun}`)
+      if (!(s.trash ?? remove)(ctx, c.req.param('id'))) throw new HttpError(404, `No such ${s.noun}`)
       return c.json({ ok: true })
     })
   }

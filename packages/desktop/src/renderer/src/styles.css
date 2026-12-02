@@ -790,9 +790,17 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .approval.ok { border-left-color: var(--ok); }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
-.bubble.user.queued { opacity: .55; }
+.bubble.user.queued { opacity: .55; filter: grayscale(1); }
 /* Taken up (a turn or Send now): the waiting bubble brightens into place instead of snapping. */
-.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out); }
+.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out), filter var(--dur-reveal) var(--ease-out); }
+/* A send that never reached the server: kept in place, outlined, with Retry and Edit under it. */
+.bubble.user.failed { box-shadow: inset 0 0 0 1px var(--bad); }
+/* Under a waiting or failed bubble: its state in words, right-aligned like the bubble. */
+.send-waiting, .send-failed { display: flex; justify-content: flex-end; align-items: center; gap: var(--s-1); margin-top: var(--s-1); }
+.send-waiting .queued-actions { margin-top: 0; }
+.send-state-label { font-size: var(--t-12); color: var(--text-3); }
+.send-failed .send-state-label { color: var(--bad); }
+.send-failed .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); }
 /* Under a waiting bubble: Send now (into the running turn) and Don't send. Quiet, right-aligned like the bubble, arrives with it. */
 .queued-actions { display: flex; justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
 .queued-actions .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
