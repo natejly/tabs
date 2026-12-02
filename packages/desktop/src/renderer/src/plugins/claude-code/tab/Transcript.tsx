@@ -5,7 +5,7 @@ import { Button } from '../../../ui'
 import { JumpToLatest, useJumpToLatest } from '../../../components/JumpToLatest'
 import { useApp } from '../../../context'
 import { capped, isEngineNote, visible } from './clean'
-import { agentCount, buildRows, foregroundWait, needsYou, type Row } from './model'
+import { agentCount, buildRows, foregroundWait, needsYou, reportedModels, type Row } from './model'
 import { buildTimeline, withoutWork, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { RowSession } from './ToolThumbs'
@@ -23,7 +23,7 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
+type RowsProps = { /** Full model ids this session has seen (subagents' reported ones): pins a subagent's alias to a version. */ known?: string[]; onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Foreground agents a queued message waits behind. */ wait?: number; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
   const pt = rw && pointFor(row.seq, rw.points)
@@ -53,8 +53,8 @@ function Rows(p: RowsProps) {
   const showTools = settings.showCodeToolCalls !== false
   return <>{p.items.map((it) => {
     switch (it.kind) {
-      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
-      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} inherited={session.model} children={(kids) => <Rows {...p} items={kids} />} />
+      case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
+      case 'agents': return <AgentGroup key={it.seq} g={it} live={p.live} engine={session.engine} inherited={session.model} known={p.known} catalog={session.caps?.models} children={(kids) => <Rows {...p} items={kids} />} />
       case 'group': return <GroupRow key={it.seq} label={it.label} works={it.works} failed={it.failed} tone={it.tone} />
       case 'live': return <LiveRow key={it.seq} latest={it.latest} works={it.works} thought={it.thought} still={!showTools} />
       case 'fold': return <FoldRow key={it.seq} label={it.label}><Rows {...p} items={it.items} /></FoldRow>
@@ -83,6 +83,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
   const showTools = settings.showCodeToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
   const rows = useMemo(() => buildRows(shown, { engine: session.engine }), [shown, session.engine])
+  const known = useMemo(() => [...reportedModels(shown).values()], [shown])
   const [limit, setLimit] = useState(WINDOW)
   const end = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
@@ -141,7 +142,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
         {runsOf(list, ranges).map((run, i) => run.rewound
           ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
-          : <Rows key={`ok${i}`} onQueued={onQueued} wait={fg} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
+          : <Rows key={`ok${i}`} known={known} onQueued={onQueued} wait={fg} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
