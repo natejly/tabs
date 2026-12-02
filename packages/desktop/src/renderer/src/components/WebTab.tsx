@@ -32,7 +32,8 @@ import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
-import { patchPin, usePinnedSites } from '../lib/pinnedSites'
+import { isPinned, leavesSite, patchPin, pinnedSites, usePinnedSites } from '../lib/pinnedSites'
+import { lastBotId } from '../lib/pinnedWorkspace'
 import { originOf } from '../lib/favicon'
 import { noteVisit } from './LinkIcon'
 import { SignInOffer } from './SignInOffer'
@@ -286,8 +287,19 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => registerWebView(tab.id, () => (ready.current && wv.current ? wv.current.getWebContentsId() : null)), [tab.id]) // so a chat can attach this page (lib/pageAttach.ts)
   // A link that wanted a new window arrives from main with this page's id: it opens as a new Browser tab right after this one, focused unless it asked for the background (⌘-click, middle-click).
   useEffect(() => window.desktop.web?.onOpen((e) => {
-    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
-  }), [tab.botId, tab.id])
+    if (!(ready.current && wv.current && e.guestId === wv.current.getWebContentsId())) return
+    if (isPinned(tab.ref)) {
+      const home = pinnedSites().find((p) => p.id === tab.ref)?.home
+      if (home && !e.background && !leavesSite(home, e.url)) { go(e.url); return } // its own link that asked for a new tab (target=_blank) stays in the site
+      // a link out of a pinned site: a normal tab in the Bot workspace last in front, which comes forward unless the link asked for the background
+      const to = lastBotId() ?? bots[0]?.id
+      if (!to) return
+      openWebTab(to, e.url, { background: e.background })
+      if (!e.background) select(to)
+      return
+    }
+    openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
+  }), [tab.botId, tab.id, tab.ref, bots, select, go])
   // A popup the page opened with no click behind it was blocked (main/popups.ts): the toolbar says so, with Allow and Always allow for this site.
   const [popupBlocked, setPopupBlocked] = useState<{ site: string; count: number } | null>(null)
   useEffect(() => window.desktop.web?.onPopupBlocked((e) => {
@@ -443,7 +455,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar slim={!!pin} onFind={() => act.current?.find()} more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
