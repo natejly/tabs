@@ -58,7 +58,22 @@ function rawNotificationFor(entry: Entry, agentName: string, dev: boolean): { ti
   return null
 }
 
-export interface DeskNote { agentId: string; /** The thread (not a side turn) the entry is in; a click opens it, no session means the Main chat. */ sessionId?: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
+export interface DeskNote { /** Not before this time (ms): a coding approval waits for its coding note. */ due?: number; agentId: string; /** The thread (not a side turn) the entry is in; a click opens it, no session means the Main chat. */ sessionId?: string; agentName: string; title: string; body: string; key?: string; approvalId?: string }
+
+/** A coding session's own approval card: the coding note (it opens the session's tab and carries the same approvalId) announces it, so the card's banner must not be a second one. */
+export const isCodeApproval = (entry: Entry): boolean => entry.body.kind === 'approval' && entry.body.open?.kind === 'code'
+/** How long that card's banner waits for the coding note: the server holds a state 1.5 s before saying it, then the frame has to arrive. If the note never comes (Settings → Coding → Off, a rate limit) the banner shows after all: an approval is never lost. */
+export const CODE_ASK_HOLD_MS = 2500
+
+/** A Bot's own words about a coding session (its finish or failure, said after the coding note's banner) are the same event: that banner still shows but makes no sound. */
+export const CODE_FOLLOWUP_QUIET_MS = 3 * 60_000
+export const quietAfterCode = (lastCodeNoteAt: number | undefined, now: number): boolean => lastCodeNoteAt !== undefined && now - lastCodeNoteAt < CODE_FOLLOWUP_QUIET_MS
+
+/** Splits queued notes into those due now and the wait until the next one (null when none is left). */
+export function dueNotes<T extends { due?: number }>(items: T[], now: number): { ready: T[]; later: T[]; nextIn: number | null } {
+  const ready = items.filter((i) => (i.due ?? 0) <= now), later = items.filter((i) => (i.due ?? 0) > now)
+  return { ready, later, nextIn: later.length ? Math.max(0, Math.min(...later.map((i) => i.due!)) - now) : null }
+}
 
 /** Notification keys an entry update makes stale: an approval someone already answered (here, on the phone, expiry). */
 export function handledKeys(entry: Entry): string[] {
