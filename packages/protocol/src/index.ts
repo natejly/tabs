@@ -961,7 +961,7 @@ export interface Machine {
 }
 
 /** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
-export type Principal = { kind: 'owner'; via?: string } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform }
+export type Principal = { kind: 'owner'; via?: string; /** The paired device's scope: it reaches only the paths that scope allows (auth.ts). */ scope?: PairScope } | { kind: 'device'; deviceId: string; /** The paired device's platform: a phone is 'ios'. */ platform?: Platform; scope?: PairScope }
 export type DeviceKind = 'home' | 'computer' | 'phone'
 /** What `GET /api/devices` returns; the home row comes from its machine only. */
 export interface Device { id: string; label: string; platform: Platform; kind: DeviceKind; online: boolean; lastSeen: number; canRunAgents: boolean; revocable: boolean; expiresAt?: number
@@ -975,6 +975,8 @@ export interface Device { id: string; label: string; platform: Platform; kind: D
   local?: true
   /** Paired devices: `owner` acts as the owner, `device` is limited. */
   grant?: PairGrant
+  /** Paired devices: the area the token is limited to (e.g. `code`: another Tabs server driving coding sessions here). */
+  scope?: PairScope
   /** The owner-grant device that minted the code this one redeemed, and its name; revoking that device revokes this one. */
   parentDeviceId?: string; addedBy?: string }
 /** What `GET /api/devices` says about a computer's command permission. */
@@ -1001,11 +1003,13 @@ export interface LocalServing { state: 'no-tailscale' | 'no-address' | 'server-d
 export interface ComputerCode { address: string; code: string; expiresAt: number; command: string }
 export interface JoinResult { name: string; url: string; ok: boolean; error?: string }
 /** `grant` defaults to `device`; `secrets` (default false) also lets the paired computer receive saved secrets. */
-export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
+/** What a paired device's token may reach: `code` = coding sessions, their approvals and folder pickers only (plugins declare the paths). */
+export type PairScope = 'code'
+export interface PairStartRequest { url: string; grant?: PairGrant; secrets?: boolean; /** Limits the redeemed token to one area of the server. Absent = everything its grant allows. */ scope?: PairScope; /** Names the device in Settings › Devices instead of the redeemer's own hostname. */ label?: string }
 export interface PairStartResponse { code: string; url: string; expiresAt: number; grant: PairGrant; secrets: boolean }
 /** No grant field: what a code grants is decided at minting, never by the redeemer. */
 export interface PairCompleteRequest { code: string; label: string; platform: Platform; machineId?: string }
-export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean }
+export interface PairCompleteResponse { deviceId: string; deviceToken: string; expiresAt: number; grant: PairGrant; secrets: boolean; scope?: PairScope }
 /** `POST /api/devices/me/refresh`: the old token keeps working for ~60 s. */
 export interface DeviceRefreshResponse { deviceId: string; deviceToken: string; expiresAt: number }
 export interface TailscaleStatus { installed: boolean; connected: boolean; selfDnsName?: string; serveUrl?: string; funnel: boolean
@@ -2537,6 +2541,8 @@ export interface CodeSession {
   machineId?: string
   /** That computer's name (its `label`), a snapshot at start, refreshed from the paired machine when the session is read. */
   machineLabel?: string
+  /** Owned by another paired Tabs server (listed through it): every action goes to that server. */
+  peer?: { id: string; label: string; online: boolean }
   branch?: string
   title: string
   prompt: string
@@ -2800,6 +2806,8 @@ export interface CodeMachine {
   online: boolean
   /** The computer that runs the server: its paths are browsed and spawned directly, no daemon round-trip. */
   server: boolean
+  /** This computer runs its own Tabs server (a linked server, Settings > Coding): sessions started here are owned by that server, so they keep running when this computer is closed. */
+  peerId?: string
   /** A coding session can start here now (online, and its daemon can run processes). */
   canRun: boolean
   /** Why `canRun` is false, in plain words, for the disabled option. */
@@ -2808,3 +2816,6 @@ export interface CodeMachine {
 export interface CodeMachinesRes { machines: CodeMachine[]; /** The last one the owner started on, else the server's own. */ defaultId: string }
 /** GET /api/claude-code/browse: one folder of a computer, for the folder picker. Directories only, `.git` repos flagged. */
 export interface CodeBrowseRes { path: string; parent?: string; home: string; dirs: { name: string; repo: boolean }[]; /** This folder is a git repo. */ repo: boolean }
+
+/** A Tabs server on another computer this server is linked to (`GET /api/claude-code/peers`). It owns the sessions started there; this server lists, starts, steers and stops them through it. Never carries the token. */
+export interface CodePeer { id: string; name: string; url: string; online: boolean; pairedAt: number; lastOkAt?: number; error?: string; /** The computer that server runs on. */ machineId?: string; machineLabel?: string; sessions?: number }

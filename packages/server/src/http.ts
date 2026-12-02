@@ -11,7 +11,7 @@ import { bridgeRoutes } from './bridge.js'
 import { contextReport } from './context.js'
 import { actorOf } from './scheduler.js'
 import { actAs } from './actor.js'
-import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, trackSession, type Principal } from './auth.js'
+import { denyNonApp, denyNonOwner, isLoopback, makeAuthenticate, ownerDirect, ownerOnly, recheckToken, scopeAllows, trackSession, type Principal } from './auth.js'
 import { dataRootId } from '@boathouse/protocol/dataroot'
 import { pluginHealth } from './plugins/pluginhealth.js'
 import type { PluginManifest } from './plugins/types.js'
@@ -129,7 +129,7 @@ function checkAllowTools(ctx: Ctx, agent: Agent | undefined, names: string[] | u
 
 export function createApp(ctx: Ctx, token: string): Hono {
   const app = new Hono()
-  const authenticate = makeAuthenticate(ctx, token)
+  const authenticate = makeAuthenticate(ctx, token, { scoped: true })
 
   app.onError((err, c) => {
     if (err instanceof HttpError) return c.json({ error: redact(err.message) }, err.status)
@@ -156,6 +156,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.use('/api/*', async (c, next) => {
     const p = authenticate(bearer(c))
     if (!p) return deny(c)
+    if (!scopeAllows(ctx, p, new URL(c.req.url).pathname)) { ctx.audit.log('scope_denied', undefined, { path: new URL(c.req.url).pathname, scope: p.scope }); return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403) }
     pc(c).set('principal', p)
     await actAs(p, next)
   })
@@ -182,6 +183,7 @@ export function createApp(ctx: Ctx, token: string): Hono {
     pc(c).set('eventsToken', presented)
     const p = authenticate(presented)
     if (!p) return deny(c)
+    if (!scopeAllows(ctx, p, '/events')) return c.json({ error: 'forbidden', message: 'This token is limited to coding sessions.' }, 403)
     pc(c).set('principal', p)
     await actAs(p, next)
   })

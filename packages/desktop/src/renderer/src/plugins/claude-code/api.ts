@@ -1,4 +1,4 @@
-import type { CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
+import type { CodePeer, CodeCaps, CodeBrowseRes, CodeMachinesRes, CodeNeedsConfirm, CodeRenameRes, CodeCommandsRes, CodeEngineView, CodeStartReq, CodeStartRes, CodeConfig, CodeDiffFile, CodeSearchHit, CodeSession, CodeSummary, EngineProfile, NativeEngine, NativeListing, NativeTranscript, ProfileEngine, ProfileLogin, ProfileStatus, ProfilesRes } from '@boathouse/protocol'
 import { req } from '../../api'
 
 export interface TerminalRow { engine: NativeEngine; id: string; title: string; cwd: string; branch?: string; updatedAt: number; running: boolean; repo?: { id: string; label: string } }
@@ -117,3 +117,10 @@ export const codeApi = {
 }
 export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }
 export interface UndoPlan { restore: string[]; remove: string[]; skipped: { path: string; reason: string }[]; conflicts?: { path: string; reason: string }[]; notes: string[] }
+
+/** Other computers' Tabs servers this one is linked to. They own the sessions started on them; this app lists and drives those through its own server (owner only). */
+export const peersApi = {
+  list: () => req<CodePeer[]>('GET', `${B}/peers`),
+  link: (b: { url: string; code: string; name?: string }) => req<CodePeer>('POST', `${B}/peers`, b),
+  unlink: (id: string) => req<{ ok: true }>('DELETE', `${B}/peers/${encodeURIComponent(id)}`),
+}

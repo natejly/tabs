@@ -100,6 +100,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   /** Mounted before auth, like `/hooks/:id`. Only for routes that authenticate themselves (pairing). Boot-time only. */
   publicRoutes?(app: Hono, ctx: Ctx): void
   /** Resolve a non-owner bearer token (a paired device). Return undefined when it is not yours. `touch: false` is a stream's periodic re-check: answer the same, but slide no expiry and record no last-seen. */
+  /** Paths a limited paired device (a code's `scope`) may reach: scope name -> path prefixes (an exact path or a prefix ending in `/`). A scoped token is refused everywhere else, owner grant or not. */
+  principalScopes?: Record<string, readonly string[]>
   principal?(ctx: Ctx, token: string, opts?: { touch?: boolean }): Principal | undefined
   /**
    * Websocket upgrades this plugin serves, matched against the request path (no query). Boot-time only, like `routes`.
