@@ -42,7 +42,7 @@ import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
 import { registerPeerApproval } from '../../../lib/peerApprovals'
-import { useViewActive } from '../../../components/KeepAlive'
+import { useStreamActive, useViewActive } from '../../../components/KeepAlive'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
 const DETAILS_MIN = 712
@@ -224,12 +224,13 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
   }, [id, tick, up, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
   const viewActive = useViewActive()
+  const streamOk = useStreamActive() // a split with several streaming panes gives each only so many slots (the connection limit); the rest poll
   useEffect(() => { if (!viewActive) return; const t = setInterval(() => setTick((n) => n + 1), up ? 30_000 : 4000); return () => clearInterval(t) }, [up, viewActive]) // fallback pull; with the stream up it is only a slow safety net
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
   useEffect(() => { const f = () => setVisible(document.visibilityState === 'visible'); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
   const hasS = !!s
   useEffect(() => { // the stream runs only while this tab is in front and the window visible; it reopens from the cursor, so hiding loses nothing
-    if (!hasS || gone || !front || !visible) return
+    if (!hasS || gone || !front || !visible || !streamOk) return
     const mine = id
     return runEventStream({
       open: (a, signal) => tabApi.eventStream(mine, a, signal),
@@ -239,7 +240,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       onUp: (v) => { if (idNow.current === mine) { setUp(v); if (!v) setPartial(null) } },
       onPartial: (t) => { if (idNow.current === mine) setPartial(t) },
     })
-  }, [id, hasS, gone, front, visible, take])
+  }, [id, hasS, gone, front, visible, streamOk, take])
   useEffect(() => { if (s?.queued !== undefined) setQueued(s.queued) }, [s]) // the server's count is the truth after every read (a reload, a second window); the local bump only covers the gap between reads
   const turnOn = !!s?.live && (s.state === 'running' || s.state === 'waiting')
   useEffect(() => { if (!turnOn) setPartial(null) }, [turnOn]) // a turn that ended leaves no streamed text behind
