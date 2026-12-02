@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { deleteBotsItCreates, expect, test } from '../fixtures'
 import { openLibraryTab } from '../library'
-import { docx, pptx, xlsx } from '../../../server/src/uploads/fixtures/make-fixtures'
+import { makeDocx, makePptx, makeXlsx } from '../../src/test/officeFixtures'
 
 deleteBotsItCreates()
 
@@ -24,13 +24,11 @@ test('library toggles between Canvas and List, and List walks folders and opens 
     const r = await fetch(`${env.url}/api/files`, { method: 'POST', headers: { ...h, 'content-type': 'application/json' }, body: JSON.stringify({ agentId: bot.id, path, text }) })
     expect(r.ok, `${path}: ${r.status}`).toBe(true)
   }
-  await upload('view-deck.pptx', pptx())
-  await upload('view-report.docx', docx({
-    'word/document.xml': '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Quarterly report</w:t></w:r></w:p><w:p><w:r><w:t>Offsite plan for October. Body text that should be readable on the card.</w:t></w:r></w:p></w:body></w:document>',
-  }))
-  await upload('view-sales.xlsx', xlsx(6))
+  const deckId = await upload('view-deck.pptx', Buffer.from(await makePptx()))
+  await upload('view-report.docx', Buffer.from(await makeDocx({ paragraphs: ['Offsite plan for October. Body text that should read clearly on the card.', 'Boldwords then plain text.', 'Closing paragraph.'] })))
+  await upload('view-sales.xlsx', Buffer.from(makeXlsx()))
   const oldDoc = await upload('view-old.doc', Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]))
-  await create('view-top.md', '# Top note\n\nAt the top level.\n')
+  await create('view-top.md', '# Top note\n\nAt the top level. A longer note shows more of its body on the card.\n\n- first thing to do\n- second thing to do\n- third thing to do\n\nSome closing words about the plan.\n')
   await create('plans/view-inside.md', '# Inside\n\nA note inside the plans folder.\n')
   await create('plans/2026/view-deep.md', '# Deep\n')
   // A legacy .doc with no LibreOffice has no thumbnail: the server answers 404 for it. Answered in-page, because a Playwright route is opaque to the file:// renderer.
@@ -42,7 +40,7 @@ test('library toggles between Canvas and List, and List walks folders and opens 
   await page.locator('.rail').waitFor()
 
   const pane = await openLibraryTab(page, 'View Bot')
-  const shot = async (name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await pane.page().waitForTimeout(400); await page.screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png` }) } }
+  const shot = async (name: string) => { if (SHOTS) { mkdirSync(SHOTS, { recursive: true }); await expect(pane.locator('.lib-card-wait')).toHaveCount(0, { timeout: 60_000 }).catch(() => {}); await pane.page().waitForTimeout(600); await page.screenshot({ path: `${SHOTS}/${info.project.name}-${name}.png` }) } }
 
   // Canvas is the default: cards only, every one the same height, the .doc with its type icon.
   await expect(pane.locator('.lib-grid')).toBeVisible()
@@ -52,9 +50,18 @@ test('library toggles between Canvas and List, and List walks folders and opens 
   const cards = pane.locator('.lib-card')
   await expect(cards).toHaveCount(7) // every file, whatever its folder
   await expect(pane.locator('.lib-card', { hasText: 'view-old.doc' }).locator('.lib-fallback')).toBeVisible()
-  const heights = await cards.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10))
+  const heights = await cards.evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().height)))
   expect(new Set(heights).size, `card heights ${heights}`).toBe(1)
+  // One toolbar row: the Trash button sits on the same line as Upload.
+  const top = async (name: string) => (await pane.getByRole('button', { name, exact: true }).boundingBox())!.y
+  expect(Math.abs((await top('Trash')) - (await top('Upload')))).toBeLessThan(2)
+  // The first slide shows once LibreOffice has drawn it (a machine without it keeps the icon).
+  const thumb = await fetch(`${env.url}/api/thumb/file/${deckId}`, { headers: h }).catch(() => null)
+  if (thumb?.ok) await expect(pane.locator('.lib-card', { hasText: 'view-deck.pptx' }).locator('.lib-thumb img')).toBeVisible({ timeout: 30_000 })
   await shot('canvas')
+  await cards.last().scrollIntoViewIfNeeded()
+  await shot('canvas-bottom')
+  await pane.page().evaluate(() => document.querySelector('.lib-grid')?.scrollIntoView({ block: 'start' }))
 
   // List: folders first, one row each; the choice survives a reload.
   await pane.getByRole('radio', { name: 'List' }).click()

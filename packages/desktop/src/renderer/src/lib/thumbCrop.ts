@@ -1,5 +1,5 @@
-/** Word and Excel thumbnails are a whole page with the text a few pixels tall. These helpers find where the ink is so the card can show the top of the content at readable size. */
-export const CROP_EXT = /\.(docx?|xlsx?|odt|ods|rtf)$/i
+/** Word-style thumbnails are a whole page with the text a few pixels tall. These helpers find where the ink is so the card can show the top-left of the content at reading size. (Spreadsheets arrive from the server already drawn as a grid.) */
+export const CROP_EXT = /\.(docx?|odt|rtf)$/i
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 /** Bounding box of the non-white pixels (RGBA data), or null for a blank image. */
@@ -13,11 +13,11 @@ export function inkBox(d: ArrayLike<number>, w: number, h: number): Box | null {
   return x1 < 0 ? null : { x0, y0, x1: x1 + 1, y1: y1 + 1 }
 }
 
-/** The source rectangle to draw: the ink's width (never under `minFrac` of the page, so a one-line file is not blown up) from the top of the ink, as tall as the card's aspect asks. */
-export function cropRect(box: Box, w: number, h: number, aspect: number, minFrac = 0.55): { sx: number; sy: number; sw: number; sh: number } {
+/** The source rectangle to draw: `frac` of the page width (0.5 puts 12pt body text at about 12px on a card), starting at the ink's left edge and top, as tall as the card's aspect asks. */
+export function cropRect(box: Box, w: number, h: number, aspect: number, frac = 0.5): { sx: number; sy: number; sw: number; sh: number } {
   const pad = Math.round(w * 0.02)
-  const sw = Math.min(w, Math.max(box.x1 - box.x0 + pad * 2, Math.round(w * minFrac)))
-  const sx = Math.min(w - sw, Math.max(0, Math.round((box.x0 + box.x1) / 2 - sw / 2)))
+  const sw = Math.min(w, Math.round(w * frac))
+  const sx = Math.min(w - sw, Math.max(0, box.x0 - pad))
   const sy = Math.min(Math.max(0, box.y0 - pad), Math.max(0, h - 1))
   const sh = Math.min(h - sy, Math.round(sw / aspect))
   return { sx, sy, sw, sh }

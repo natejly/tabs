@@ -15,7 +15,7 @@ import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { stageDispatch } from '../lib/stage'
 import { showError } from '../lib/toast'
 import { trashCanvas, trashFile, trashFolder } from '../lib/trashActions'
-import { Button, EmptyState, Modal, SegmentedControl, SkeletonList } from '../ui'
+import { Button, EmptyState, Modal, SegmentedControl, SkeletonList, Tip } from '../ui'
 import { ErrorBanner } from '../pages/common'
 import { Icon } from './icons'
 import { INTRO_MS, LibraryCard } from './LibraryCard'
@@ -231,7 +231,8 @@ export function LibraryPane({ agent }: { agent: Agent }) {
 
   return (
     <section className={`pane-section lib-pane${drop.over ? ' drop-over' : ''}`} aria-label="Library files" {...drop.handlers}>
-      <div className="row gap lib-pane-bar"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
+      <div className="lib-bars">
+      <div className="row gap lib-pane-bar">
         <input className="input grow" type="search" placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="row gap" role="group" aria-label="Whose files">
           <button type="button" className="lib-chip" aria-pressed={!all} onClick={() => setAll(false)}>This Bot</button>
@@ -239,7 +240,7 @@ export function LibraryPane({ agent }: { agent: Agent }) {
         </div>
         <SegmentedControl<LibraryView> label="Library layout" icons value={view} onChange={setView} options={[{ value: 'canvas', label: 'Canvas', icon: 'apps', tip: 'Canvas: thumbnail cards' }, { value: 'list', label: 'List', icon: 'tasks', tip: 'List: folders and files' }]} />
       </div>
-      <div className="row gap lib-pane-bar"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
+      <div className="row gap lib-pane-bar lib-pane-actions"> {/* with one category the chips only repeat the total ("All 8", "Documents 8"), so they show from two up */}
         {shown.length > 1 && !trash ? <div className="lib-chips grow" role="group" aria-label="Category">
           {(['all', ...shown] as const).map((c) => (
             <button key={c} type="button" className="lib-chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
@@ -247,11 +248,13 @@ export function LibraryPane({ agent }: { agent: Agent }) {
             </button>
           ))}
         </div> : <span className="grow" />}
-        <Button type="button" onClick={() => void newNote()} size="sm" className="lib-new-note"><Icon name="file" size={14} />New note</Button>
-        <Button type="button" onClick={() => void newFolder()} size="sm" className="lib-new-folder"><Icon name="folder" size={14} />New folder</Button>
-        <Button type="button" onClick={() => pick.current?.click()} size="sm">Upload</Button>
-        <Button type="button" aria-pressed={trash} onClick={() => setTrash(!trash)} size="sm">{trash ? 'Files' : 'Trash'}</Button>
+        {/* One row at any width: the labels drop to icons (with tooltips) when the pane is narrow, and Trash is always an icon. */}
+        <Tip label="New note"><Button type="button" onClick={() => void newNote()} size="sm" className="lib-new-note" aria-label="New note"><Icon name="file" size={14} /><span className="lib-btn-label">New note</span></Button></Tip>
+        <Tip label="New folder"><Button type="button" onClick={() => void newFolder()} size="sm" className="lib-new-folder" aria-label="New folder"><Icon name="folder" size={14} /><span className="lib-btn-label">New folder</span></Button></Tip>
+        <Tip label="Upload files"><Button type="button" onClick={() => pick.current?.click()} size="sm" className="lib-new-note" aria-label="Upload"><Icon name="upload" size={14} /><span className="lib-btn-label">Upload</span></Button></Tip>
+        <Tip label={trash ? 'Back to files' : 'Trash'}><Button type="button" aria-pressed={trash} aria-label={trash ? 'Files' : 'Trash'} onClick={() => setTrash(!trash)} size="sm" className="icon"><Icon name={trash ? 'file' : 'trash'} size={14} /></Button></Tip>
         <input ref={pick} type="file" multiple hidden accept={LIBRARY_ACCEPT} aria-label={`Choose files to add to ${agent.name}'s library`} onChange={(e) => { if (e.target.files?.length) enqueueUploads(agent.id, Array.from(e.target.files), inDir); e.target.value = '' }} />
+      </div>
       </div>
       {drop.over && <p className="hint pane-drop-hint">Drop to add to {agent.name}'s library</p>}
       {trash ? <TrashPane agent={agent} /> : <>
