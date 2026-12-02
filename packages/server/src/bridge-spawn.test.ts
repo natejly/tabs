@@ -147,22 +147,19 @@ test('stdout backpressure: acks only follow the consumer reading', async () => {
   } finally { r.done() }
 })
 
-test('machine goes offline mid-run: streams end with the offline error, timers and watchers cleaned', async () => {
+test('machine goes offline mid-run: the process is not given up; the stream waits and is re-attached when the computer is back', async () => {
   const r = rig()
   try {
-    const before = process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length
-    const p = node(r, 'console.log("up");setInterval(()=>{},1000)')
+    const links: boolean[] = []
+    const p = node(r, 'console.log("up");setInterval(()=>{},1000)', { onLink: (up: boolean) => links.push(up) })
     await p.ready
-    const errP = new Promise<Error>((res) => p.once('error', res))
-    const exit = exited(p)
+    p.on('error', () => {})
     r.stop() // the daemon stops polling; the machine row goes stale after onlineMs
-    assert.equal((await errP).message, OFFLINE_MESSAGE)
-    assert.deepEqual(await exit, [null, 'SIGKILL'])
-    assert.equal(await read(p), 'up\n')
-    await assert.rejects(new Promise((_, rej) => p.stdin.write('x', (e) => (e ? rej(e) : undefined))), /ended|destroyed/i)
-    r.ex.cancelAll()
-    await new Promise((res) => setTimeout(res, 50))
-    // only our rig's own timers remain: the per-spawn start timeout and watchOffline interval are gone
-    assert.ok(process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length <= before + 1)
+    await until(() => links.includes(false), 5000)
+    assert.equal(p.exitCode, null, 'not ended')
+    assert.equal(p.killed, false, 'not killed')
+    assert.equal(await Promise.race([exited(p).then(() => 'ended'), new Promise((res) => setTimeout(() => res('waiting'), 300))]), 'waiting')
+    r.ex.cancelAll() // the far side ends it; its exit frame still reaches the waiting stream
+    assert.deepEqual(await exited(p), [null, 'SIGKILL'])
   } finally { r.done() }
 })
