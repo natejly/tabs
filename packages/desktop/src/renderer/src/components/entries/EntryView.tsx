@@ -5,6 +5,7 @@ import { BackgroundModelFix } from '../BackgroundModelFix'
 import { type ReactNode, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
+import { backgroundClick } from '../../lib/openClick'
 import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
 import { editQueued } from '../../lib/queuedEdit'
@@ -116,7 +117,7 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
     return () => clearTimeout(t)
   }, [b.version])
   /** The only way a chat card opens an artifact; `version` picks an older canvas version. */
-  const openArtifact = (version?: number) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId)
+  const openArtifact = (version?: number, background?: boolean) => openInLibrary({ type: b.type, id: b.id, title: b.title, ...(version ? { version } : {}) }, entry.agentId, background ? { focus: false } : undefined)
   if (b.type === 'ui') return <UiCard agentId={entry.agentId} id={b.id} title={b.title} version={b.version} />
   const versions = hist.length > 1 && (
     <PopoverTrigger label="Version history" align="start" content={(close) => (
@@ -134,11 +135,11 @@ function ArtifactCard({ entry, body: b }: { entry: Entry; body: Extract<Entry['b
   )
   const changes = settings.docDiffs !== false && (b.type === 'file' || b.type === 'canvas') && (b.version ?? 0) > 1 && <ChangesMenu kind={b.type} id={b.id} version={b.version!} onAll={() => openArtifact(b.type === 'canvas' ? b.version : undefined)} />
   const hist2 = changes || versions ? <>{changes}{versions}</> : undefined
-  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={() => openArtifact(b.version)} history={hist2} />
-  return <FileCard entry={entry} body={b} now={now} flash={flash} history={changes || undefined} onOpen={() => openArtifact()} />
+  if (b.type === 'canvas') return <CanvasCard id={b.id} title={b.title} version={b.version} onOpen={(bg) => openArtifact(b.version, bg)} history={hist2} />
+  return <FileCard entry={entry} body={b} now={now} flash={flash} history={changes || undefined} onOpen={(bg) => openArtifact(undefined, bg)} />
 }
 
-function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: () => void }) {
+function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entry; body: Extract<Entry['body'], { kind: 'artifact' }>; now: number; flash: boolean; history?: ReactNode; onOpen: (background?: boolean) => void }) {
   const live = useLiveFile(b.type, b.id, b.title)
   const gone = live.deleted
   const kind = b.type === 'file' ? kindOfName(live.name) : undefined
@@ -151,7 +152,7 @@ function FileCard({ entry, body: b, now, flash, history, onOpen }: { entry: Entr
       actions={gone ? undefined : <>
         <span className="hint">{b.version ? `v${b.version} · ` : ''}{formatShort(entry.createdAt, now)}</span>
         <span className="spacer" />
-        {history || <Button type="button" onClick={onOpen} variant="ghost" size="sm">Open</Button>}
+        {history || <Button type="button" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm">Open</Button>}
         <FileMenu f={{ type: b.type as 'file', id: b.id, name: live.name, version: b.version, agentId: entry.agentId }} hide={history ? [] : ['open']} />
       </>} />
   )

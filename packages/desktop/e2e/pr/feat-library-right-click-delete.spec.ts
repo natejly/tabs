@@ -32,7 +32,7 @@ test('Library: right-click a file, Move to Trash, it leaves the grid and the ser
   await expect(tile).toBeVisible()
   await tile.getByRole('button').first().click({ button: 'right' })
   const menu = page.getByRole('menu')
-  for (const name of ['Open side by side', 'Rename', 'Duplicate', 'Download', 'Version history', 'Move to Trash']) await expect(menu.getByRole('menuitem', { name })).toBeVisible()
+  for (const name of ['Open in new tab', 'Open side by side', 'Rename', 'Duplicate', 'Download', 'Version history', 'Move to Trash']) await expect(menu.getByRole('menuitem', { name })).toBeVisible()
   await menu.getByRole('menuitem', { name: 'Move to Trash' }).click()
   await expect(tile).toHaveCount(0)
   await expect.poll(() => exists(env, f.id)).toBe(false)

@@ -217,7 +217,7 @@ test('journey 4: genui card in chat, open in panel', async ({ page, env }, info)
   const panel = page.locator('aside.stage')
   await expect(page.locator('.chat-stage[data-stage="on"]')).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
   await shot('card-in-chat')
-  await page.getByRole('button', { name: 'Open in panel' }).click()
+  await page.getByRole('button', { name: 'Open in new tab' }).click()
   await expect(panel.locator('.genui')).toBeVisible()
   await shot('opened-in-panel')
   await page.keyboard.press('Escape')

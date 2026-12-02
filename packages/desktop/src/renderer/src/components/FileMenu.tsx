@@ -13,7 +13,7 @@ import { Icon } from './icons'
 import { usePopOut } from './PopOutButton'
 
 export interface FileRef { type: 'file' | 'canvas' | 'doc'; id: string; name: string; /** Canvas only: shows Pin / Unpin. */ pinned?: boolean; version?: number; agentId?: string; ownerKind?: 'crew' | 'section'; kind?: string }
-export type FileAction = 'pin' | 'open' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
+export type FileAction = 'pin' | 'open' | 'side' | 'popout' | 'rename' | 'duplicate' | 'move' | 'download' | 'export' | 'copy' | 'reveal' | 'history' | 'delete'
 type Dialog = 'rename' | 'delete' | 'move' | 'history' | null
 const canReveal = () => typeof window !== 'undefined' && typeof window.desktop?.revealPath === 'function'
 const canExport = () => typeof window !== 'undefined' && typeof window.desktop?.exportDoc === 'function'
@@ -44,7 +44,7 @@ export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'i
 export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, onTrashing, button = true, trigger = 'more', children }: {
   f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; /** Hands the caller the Move to Trash request the moment it starts, so it can hide the item at once and put it back (with the error) if it rejects; the menu then keeps quiet about the failure. */ onTrashing?(p: Promise<void>): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. 'viewer': the Stage-tab header's single "More" ⋯. */ trigger?: 'more' | 'share' | 'viewer'; children?: ReactNode
 }) {
-  const { openBeside } = useApp()
+  const { openTab } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
   const [at, setAt] = useState<{ x: number; y: number } | null>(null)
   const [dlg, setDlg] = useState<Dialog>(null)
@@ -68,7 +68,8 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   const place = async () => { const l = await api.fileLocation(f.id); return l.file ?? l.dir }
   const items = (): MenuItem[] => {
     const all: [FileAction, MenuItem | false][] = [
-      ['open', { label: 'Open side by side', icon: 'panel', onSelect: () => openBeside({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
+      ['open', { label: 'Open in new tab', icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId) }],
+      ['side', { label: 'Open side by side', icon: 'panel', onSelect: () => openTab({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind }, f.agentId, { beside: true }) }],
       ['popout', { label: 'Pop out', icon: 'panel', onSelect: pop.run }],
       ['pin', f.type === 'canvas' && { label: f.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => run(api.pinCanvas(f.id, !f.pinned)) }],
       ['rename', f.type !== 'doc' && { label: 'Rename', icon: 'edit', onSelect: () => setDlg('rename') }],
@@ -81,7 +82,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],
       ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
     ]
-    const shown = all.filter(([a, m]) => m && !hide.includes(a)).map(([, m]) => m as MenuItem)
+    const shown = all.filter(([a, m]) => m && !hide.includes(a) && !(a === 'side' && hide.includes('open'))).map(([, m]) => m as MenuItem)
     const top = extra?.() ?? []
     if (top.length) {
       const have = new Set(top.flatMap((m) => (typeof m === 'object' && 'label' in m ? [m.label] : [])))

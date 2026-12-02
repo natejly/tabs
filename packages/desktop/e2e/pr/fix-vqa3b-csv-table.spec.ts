@@ -13,7 +13,7 @@ test('CSV in the side pane renders as a table, with a View source toggle', async
   await page.reload(); await page.locator('.rail').waitFor() // the app reads the Bot list at load: the palette must know Csv Bot
   const grid = await openLibraryTab(page, 'Csv Bot')
   await grid.locator('.lib-card-main', { hasText: 'venues' }).first().click()
-  await page.getByRole('dialog', { name: /Quick Look/ }).getByRole('button', { name: 'Open beside chat' }).click()
+  await page.getByRole('dialog', { name: /Quick Look/ }).getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.getByRole('group', { name: /^Csv Bot (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane (the Bot panel is gone)
   await expect(pane.locator('table.csv-table')).toBeVisible()
   await page.waitForTimeout(800)

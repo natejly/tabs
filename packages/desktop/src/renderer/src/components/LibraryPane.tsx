@@ -81,9 +81,9 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
     const k = list[qlLast.current] ? qlKey(list[qlLast.current]!) : ''
     ;(document.querySelector<HTMLElement>(`[data-lib-key="${CSS.escape(k)}"]`) ?? document.querySelector<HTMLElement>('.lib-grid [data-lib-key]'))?.focus()
   }, [ql]) // eslint-disable-line react-hooks/exhaustive-deps
-  const open = (i: LibraryItem) => {
+  const open = (i: LibraryItem, background?: boolean) => {
     const p = panelItemOf(i)
-    if (p) { opened.current = true; setQl(null); openTab(p, i.agentId ?? agent.id) }
+    if (p) { opened.current = true; setQl(null); openTab(p, i.agentId ?? agent.id, background ? { focus: false } : undefined) }
     else if (i.external && isWidgetUrl(i.external.url)) void window.desktop.openWidgetUrl(i.external.url).catch((e) => setErr(e))
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: qlKey(i), at: from }); else open(i) }
