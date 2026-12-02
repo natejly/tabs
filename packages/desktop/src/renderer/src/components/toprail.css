@@ -39,8 +39,14 @@
 .top-rail .bs-tab { container-type: inline-size; isolation: isolate; position: relative; flex: 0 1 200px; width: 200px; min-width: 128px; max-width: 200px; height: 28px; margin: 0 0 3px; padding: 0; box-sizing: border-box; border-radius: 8px; background: transparent; box-shadow: none; color: var(--text-2); }
 .top-rail .bs-tab:hover { background: var(--tab-hover-bg); color: var(--text); }
 .top-rail .bs-tab .bs-body { padding: 0 4px 0 12px; gap: 8px; font-size: var(--t-12); font-weight: 500; }
-.top-rail .bs-title, .top-rail .bs-site { text-overflow: clip; white-space: nowrap; overflow: hidden; }
-.top-rail .bs-title.over, .top-rail .bs-site.over { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); } /* a cut title fades out over its last 24px */
+.top-rail .bs-title, .top-rail .bs-site { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; } /* a cut title ends in an ellipsis; the icon (.bs-ico) never shrinks */
+.top-rail .bs-ico { flex: none; }
+/* An overflowing strip fades the edge that is cut (BrowserStrip.tsx marks data-cut-l / -r) and snaps to chip starts, so a half chip never sits at the edge looking broken. */
+.top-rail .bs-scroll[data-cut-l] { -webkit-mask-image: linear-gradient(to right, transparent 24px, #000 56px); mask-image: linear-gradient(to right, transparent 24px, #000 56px); }
+.top-rail .bs-scroll[data-cut-r] { -webkit-mask-image: linear-gradient(to left, transparent 24px, #000 56px); mask-image: linear-gradient(to left, transparent 24px, #000 56px); }
+.top-rail .bs-scroll[data-cut-l][data-cut-r] { -webkit-mask-image: linear-gradient(to right, transparent 24px, #000 56px, #000 calc(100% - 56px), transparent calc(100% - 24px)); mask-image: linear-gradient(to right, transparent 24px, #000 56px, #000 calc(100% - 56px), transparent calc(100% - 24px)); }
+.top-rail .bs-scroll { scroll-snap-type: x proximity; }
+.top-rail .bs-scroll :is(.bs-tab, .bs-group) { scroll-snap-align: start; }
 .top-rail .bs-body, .top-rail .bs-title { flex: 1 1 auto; }
 .top-rail .bs-site { display: block; flex: 1 1 auto; min-width: 0; }
 .top-rail .bs-title:has(+ .bs-site) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } /* a web chip shows the site's name; the title stays in the DOM and the tooltip */
