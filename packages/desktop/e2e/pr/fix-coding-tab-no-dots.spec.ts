@@ -57,9 +57,9 @@ test('the coding tab shows no typing dots while streaming, only the tool-call li
   if (test.info().project.name.includes('dark')) await page.screenshot({ path: `/tmp/claude-1001/code-dots/coding-tab-${test.info().project.name}.png` })
 })
 
-test('Bot chat still shows the dots with the avatar', async ({ page, env }) => {
+test('Bot chat still shows the dots with the avatar while its reply text streams', async ({ page, env }) => {
   const raw = readFileSync(env.fakeScript, 'utf8')
-  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'cd-slow': { match: 'cd-slow', tool: 'none', input: {}, reply: 'Slow.', holdMs: 8000 } }))
+  writeFileSync(env.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'cd-slow': { match: 'cd-slow', flow: [{ say: { text: 'Slow. w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29', ms: 7000 } }] } }))
   await page.keyboard.press('ControlOrMeta+k')
   await page.locator('.palette input').fill('Bot 05')
   await page.keyboard.press('Enter')

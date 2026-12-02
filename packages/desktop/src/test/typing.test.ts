@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { typingBots, statusBots, statusPaused } from '../renderer/src/lib/typing'
+import { typingBots, statusBots, statusPaused, openText, flowStep, flowTyping, flowExpiry, TEXT_GAP_MS, type TextFlow } from '../renderer/src/lib/typing'
 
 const text = (agentId: string, t: string, streaming = true, authorAgentId?: string) => ({ agentId, authorAgentId, sessionId: 's', body: { kind: 'assistant_text', streaming, text: t } })
 
@@ -60,4 +60,57 @@ test('statusPaused: only a pending approval pauses the shimmer', () => {
   assert.equal(statusPaused([ap('pending')]), true)
   assert.equal(statusPaused([ap('approved'), text('a', 'x')]), false)
   assert.equal(statusPaused([]), false)
+})
+
+// The reply dots: text tokens only, held for TEXT_GAP_MS so a brief gap does not flicker.
+const ent = (entryId: string, kind: string, extra: Record<string, unknown> = {}, agentId = 'a', authorAgentId?: string) => ({ entryId, agentId, authorAgentId, sessionId: 's', body: { kind, ...extra } })
+const say = (id: string, t: string, streaming = true, author?: string) => ent(id, 'assistant_text', { streaming, text: t }, 'a', author)
+const run = (steps: { entries: ReturnType<typeof ent>[]; at: number; tool?: string[] }[]) => {
+  let f = new Map<string, TextFlow>()
+  return steps.map((st) => { f = flowStep(f, openText(st.entries, 's'), st.at, st.tool); return flowTyping(f, st.at) })
+}
+
+test('openText: only a growing text block counts; thinking, tool calls and finished replies are not text', () => {
+  assert.equal(openText([ent('1', 'thinking', { streaming: true, summary: 'hm' })], 's').size, 0)
+  assert.equal(openText([say('1', '')], 's').size, 0)                                   // stream open, nothing typed yet
+  assert.deepEqual([...openText([say('1', 'Hi')], 's')], [['a', { key: '1', len: 2 }]])
+  assert.equal(openText([say('1', 'Hi', false)], 's').size, 0)
+  assert.equal(openText([say('1', 'Hi'), ent('2', 'tool_call', { name: 'x' })], 's').size, 0) // the text entry stays flagged streaming while a tool_use starts: the tool ends it
+  assert.equal(openText([say('1', 'Hi'), ent('2', 'thinking', { streaming: true })], 's').size, 0)
+  assert.equal(openText([say('1', 'Hi'), ent('u', 'user_message', { text: 'again' })], 's').size, 0)
+  assert.deepEqual([...openText([say('1', 'x', true, 'b'), say('2', 'y', true, 'c')], 's').keys()].sort(), ['b', 'c']) // crew: per author
+})
+
+test('flow: thinking and tools show no dots; text shows them; a tool or a 600ms lull hands back', () => {
+  const T = TEXT_GAP_MS
+  const out = run([
+    { entries: [ent('t', 'thinking', { streaming: true })], at: 0 },                    // thinking: no dots
+    { entries: [ent('t', 'thinking', { streaming: false }), ent('c', 'tool_call')], at: 100 }, // tool: no dots
+    { entries: [ent('c', 'tool_call'), say('x', 'He')], at: 200 },                       // first text delta: dots at once
+    { entries: [ent('c', 'tool_call'), say('x', 'Hello')], at: 200 + T - 50 },           // still arriving
+    { entries: [ent('c', 'tool_call'), say('x', 'Hello')], at: 200 + T - 50 + T - 1 },   // just inside the gap: stays up (no flicker)
+    { entries: [ent('c', 'tool_call'), say('x', 'Hello')], at: 200 + T - 50 + T },       // 600ms without a delta: back to the character
+    { entries: [ent('c', 'tool_call'), say('x', 'Hello w')], at: 2000 },                 // growth of the same block after a lapse restarts the dots
+  ])
+  assert.deepEqual(out, [[], [], ['a'], ['a'], ['a'], [], ['a']])
+})
+
+test('flow: a tool_use that starts mid-text ends the dots at once, and only a new text block brings them back', () => {
+  const out = run([
+    { entries: [say('x', 'Let me look')], at: 0 },
+    { entries: [say('x', 'Let me look')], at: 100, tool: ['a'] },                       // tool_use began (live signal)
+    { entries: [say('x', 'Let me look up')], at: 150 },                                  // a late flush of the same block: not typing
+    { entries: [say('x', 'Let me look up', false), ent('c', 'tool_call')], at: 200 },
+    { entries: [ent('c', 'tool_call'), say('y', 'Found')], at: 5000 },                   // the next text block: dots again
+  ])
+  assert.deepEqual(out, [['a'], [], [], [], ['a']])
+})
+
+test('flow: crew bots are tracked apart; expiry says when to re-render', () => {
+  let f = flowStep(new Map(), openText([say('1', 'hi', true, 'b'), say('2', 'yo', true, 'c')], 's'), 0)
+  assert.deepEqual(flowTyping(f, 0).sort(), ['b', 'c'])
+  f = flowStep(f, openText([say('1', 'hi', true, 'b'), say('2', 'yo there', true, 'c')], 's'), 400) // only c grew
+  assert.deepEqual(flowTyping(f, 700), ['c'])
+  assert.equal(flowExpiry(f, 700), TEXT_GAP_MS - 300)
+  assert.equal(flowExpiry(flowStep(f, new Map(), 700), 700), undefined)
 })
