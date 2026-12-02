@@ -17,9 +17,9 @@ const read = <T,>(k: string, d: T, st?: Store): T => { try { return JSON.parse((
 const write = (k: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
 
 /** Tabs to draw: your pages and the owner's Bot pages. A Bot's followed `browser` item hides while that Bot has page tabs of its own (the strip lights the one it acted on), unless it was handed over. */
-export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>, handed: (id: string) => boolean = () => false): StageItem[] {
+export function stripTabs(items: readonly StageItem[], bots: ReadonlySet<string>, handed: (id: string) => boolean = () => false, /** A pinned site lives in the sidebar, not the strip (while a Bot drives it, it shows in that Bot's group). */ hidden: (i: StageItem) => boolean = () => false): StageItem[] {
   const own = new Set(items.filter((i) => i.kind === 'botweb').map((i) => i.botId))
-  return items.filter((i) => isTab(i) && visibleFor(i, bots) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
+  return items.filter((i) => isTab(i) && visibleFor(i, bots) && !hidden(i) && !(i.kind === 'browser' && own.has(i.botId) && !handed(i.id)))
 }
 /** A page of a Bot's own browser (as opposed to yours). */
 export const isBotPage = (i: Pick<StageItem, 'kind'>): boolean => i.kind === 'botweb' || i.kind === 'browser'

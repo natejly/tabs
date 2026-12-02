@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keptTabs, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
+import { keptTabs, PIN_KEEP, touchMru, WEB_CAP } from '../renderer/src/lib/tabKeep'
 import { restoreScroll, saveScroll } from '../renderer/src/lib/scrollKeep'
 
 const tab = (id: string, kind = 'web') => ({ id, kind })
@@ -59,4 +59,13 @@ test('a background tab opened from a page link is started at once, behind viewed
   assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru: ['w1', 'w2'] }), ['w2', 'b1'], 'b1 is warm, n1 (never viewed, no opener) is not')
   assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru: ['w1', 'w2'], cap: 2 }), ['w2'], 'the cap still holds')
   assert.deepEqual(keptTabs({ tabs, shown: ['b1'], mru: ['b1', 'w1'] }), ['w1'], 'once shown it is an ordinary tab')
+})
+
+test('pinned sites stay running in the background outside the cap, up to PIN_KEEP', () => {
+  const tabs = ['p1', 'p2', 'w1', 'w2'].map((id) => tab(id))
+  assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru: ['w1', 'w2'], cap: 2, pinned: ['p1', 'p2'] }), ['p1', 'p2', 'w2'], 'pins never take room from viewed tabs')
+  assert.deepEqual(keptTabs({ tabs, shown: ['p1'], mru: ['p1'], pinned: ['p1', 'p2'] }), ['p2'], 'a shown pin is not listed twice')
+  const many = Array.from({ length: 12 }, (_, i) => tab(`q${i}`))
+  assert.equal(keptTabs({ tabs: many, shown: [], mru: [], pinned: many.map((t) => t.id) }).length, PIN_KEEP)
+  assert.deepEqual(keptTabs({ tabs, shown: [], mru: [], pinned: ['gone'] }), [])
 })

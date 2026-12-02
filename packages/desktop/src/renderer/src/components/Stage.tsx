@@ -25,6 +25,7 @@ import { TopRail } from './TopRail'
 import { useChatBox, useSideWidth } from './ChatResize'
 import { Icon } from './icons'
 import { useChatLinks } from './useChatLinks'
+import { pinItemId, pinOfItem, usePinnedSites } from '../lib/pinnedSites'
 import { BrowserStateDriver } from './BrowserStateDriver'
 import { useStageScope } from './useStageScope'
 import { useCloseItem } from './useCloseItem'
@@ -270,7 +271,7 @@ export function ChatStage() {
       }
     }
     window.addEventListener('keydown', onKey, true)
-    const offClose = on('close-focus', () => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
+    const offClose = on('close-focus', () => { const s = S.current; if (!V.current || !s.shown) return; const to = L.current ?? F.current; if (!to || pinOfItem(to)) setLayout('hidden'); else close(to) }) // nothing left to close: ⌘W goes to Chat only (and again does nothing: the key never switches Bots or closes the window)
     // Something wants the composer (Ask <Bot>, a hand-off, ⌘L) while the Stage has the whole window (900px): the chat comes back first.
     // A request older than the last time the owner showed the Stage is stale (a delayed emit must not hide a Stage that was just reopened).
     const offFocus = on('focus-composer', (d) => {
@@ -313,7 +314,8 @@ export function ChatStage() {
   // Pages that are not shown stay mounted (never display:none), so a page keeps its state; the least recently viewed past the cap are discarded.
   const mru = useRef<string[]>([])
   const shownKey = ids.join('|')
-  const kept = useMemo(() => { mru.current = touchMru(mru.current, ids); return keptTabs({ tabs: st.items, shown: ids, mru: mru.current }) }, [shownKey, st.items]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pins = usePinnedSites()
+  const kept = useMemo(() => { mru.current = touchMru(mru.current, ids); return keptTabs({ tabs: st.items, shown: ids, mru: mru.current, pinned: pins.map((p) => pinItemId(p.id)) }) }, [shownKey, st.items, pins]) // eslint-disable-line react-hooks/exhaustive-deps
   const { held } = useBotWeb()
   const hold = heldIds(st.items, held)
   const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id)) // item order is stable: React never moves a mounted page's node (that would reload it)
