@@ -5,6 +5,7 @@ import { OWNER_HOLD_MS } from '@boathouse/protocol'
 import { controlFor, epochOf, ownerInput, softHeld, take } from './control.js'
 import boathouseBrowser from './index.js'
 import { relayOf } from './relay.js'
+import { webFetchTool } from '../web/tools.js'
 import * as B from './session.js'
 import { ACTIONS, browserTool, prepareBrowser } from './tool.js'
 
@@ -207,4 +208,9 @@ test('Take over: with no current tab, acts and reads naming no tab are refused o
     assert.match(String(await run(a)), /^The owner is using the browser right now/, a.action)
   }
   assert.equal(calls.slice(before).some((x) => /^(Input|Page\.navigate|Accessibility)/.test(x.method)), false, 'nothing reached the page')
+})
+
+test('web search hint: the browser tool says how to search and web_fetch says not to', () => {
+  assert.match(browserTool.description, /google\.com\/search\?q=.*get_text.*web_fetch/s)
+  assert.match(webFetchTool.description, /google\.com\/search/)
 })

@@ -211,7 +211,7 @@ export const BRAVE_HOST = 'api.search.brave.com'
 export const webFetchTool: ToolDef = {
   name: 'web_fetch',
   readOnly: true,
-  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages.',
+  description: 'Fetch a web page by URL and return its text (PDFs too). Only public http(s) pages. Not for search-engine result pages (DuckDuckGo and Bing fail): use the browser tool with google.com/search?q=.',
   properties: { url: S('Full http(s) URL'), page: { type: 'number', description: 'PDF page (1-based); a long PDF says what to ask for next' }, pages: S('PDF pages "3" or "1-4"'), offset: { type: 'integer', description: 'Start at this character of a long page; a cut page says which offset to ask for next' } },
   required: ['url'],
   outboundWhenTainted: true,
