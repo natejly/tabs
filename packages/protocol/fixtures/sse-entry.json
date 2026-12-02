@@ -1,0 +1,29 @@
+{
+  "seq": 1,
+  "updatedSeq": 1,
+  "entryId": "e-assistant_text",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "assistant_text",
+    "text": "Friday is **clear** after 2pm.",
+    "streaming": false,
+    "tag": "⏰ Reminder",
+    "proactive": {
+      "source": "routine",
+      "why": "Morning check"
+    },
+    "turn": {
+      "model": "claude-sonnet-4-5",
+      "inputTokens": 1200,
+      "outputTokens": 80,
+      "cacheReadTokens": 900,
+      "cacheWriteTokens": 0,
+      "usd": 0.0042,
+      "priced": true,
+      "ms": 2300,
+      "toolCalls": 1
+    }
+  },
+  "createdAt": 1760000000000
+}

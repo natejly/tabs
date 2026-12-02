@@ -1,0 +1,33 @@
+// Every shortcut the app window handles, in one place: the badge labels (renderer/lib/shortcuts.ts) and what leaves a web page or an iframe for the app (main/appKeys.ts, main/web.ts) both read it.
+// A new window-level shortcut is added here and nowhere else. Composer-scoped keys (⌘⇧M/P/L) are not here: they act on the message box, which a page never replays into.
+// "Mod" is ⌘ on macOS and Ctrl elsewhere; "Ctrl" is always Control. Letters, digits and , . match e.key; [ ] \ (and a letter with Option held, and a digit with Shift or Option held) match e.code, since Shift and Option change e.key.
+export const APP_CHORDS: Record<string, string> = {
+  new: 'Mod+N', open: 'Mod+K', settings: 'Mod+,', stop: 'Mod+.', stage: 'Mod+I', chatkey: 'Mod+U', fullkey: 'Mod+O', details: 'Mod+Shift+I', dev: 'Mod+Alt+Shift+D', files: 'Mod+Shift+E', newnote: 'Mod+Shift+N', code: 'Mod+Shift+C',
+  composer: 'Mod+L', sidebar: 'Mod+B', hidesidebar: 'Mod+\\', find: 'Mod+F', thread: 'Mod+T', reopen: 'Mod+Shift+T', close: 'Mod+W',
+  layout: 'Mod+Shift+B', chatonly: 'Mod+Alt+1', splitlayout: 'Mod+Alt+2', fulllayout: 'Mod+Alt+3', split: 'Mod+Shift+\\', splitright: 'Mod+Alt+\\', splitdown: 'Mod+Alt+Shift+\\', prevpane: 'Mod+Alt+[', nextpane: 'Mod+Alt+]',
+  back: 'Mod+[', forward: 'Mod+]', prevtab: 'Mod+Shift+[', nexttab: 'Mod+Shift+]', ctrltab: 'Ctrl+Tab', ctrltabback: 'Ctrl+Shift+Tab', prevbot: 'Mod+Alt+ArrowUp', nextbot: 'Mod+Alt+ArrowDown',
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [[`agent:${n}`, `Mod+${n}`], [`section:${n}`, `Ctrl+${n}`]])),
+}
+/** Handled only by an owner's Browser tab (WebTab): from a Bot's tab or a frame ⌘R would be swallowed for nothing. */
+export const OWNER_TAB_CHORDS: Record<string, string> = { reload: 'Mod+R' }
+
+export interface KeyInput { key: string; code: string; shift: boolean; meta: boolean; control: boolean; alt: boolean }
+const CODES: Record<string, string> = { '[': 'BracketLeft', ']': 'BracketRight', '\\': 'Backslash' }
+const codeOf = (key: string, shift: boolean, alt: boolean): string | undefined => CODES[key] ?? (alt && /^[A-Za-z]$/.test(key) ? `Key${key.toUpperCase()}` : (shift || alt) && /^[0-9]$/.test(key) ? `Digit${key}` : undefined)
+const parse = (chord: string) => {
+  const p = chord.split('+'), key = p[p.length - 1]!
+  return { mod: p[0] === 'Mod', ctrl: p[0] === 'Ctrl', shift: p.includes('Shift'), alt: p.includes('Alt'), key, code: codeOf(key, p.includes('Shift'), p.includes('Alt')) }
+}
+const PARSED = Object.values(APP_CHORDS).map(parse)
+const OWNER = [...PARSED, ...Object.values(OWNER_TAB_CHORDS).map(parse)]
+
+/** Is this key press one of the app's shortcuts? `ownerTab`: it came from an owner's Browser tab, which also takes ⌘R. */
+export function isAppChord(i: KeyInput, mac: boolean, ownerTab = false): boolean {
+  const cmd = mac ? i.meta : i.control
+  for (const c of ownerTab ? OWNER : PARSED) {
+    if (c.shift !== i.shift || c.alt !== i.alt) continue
+    if (c.ctrl ? !(i.control && !i.meta) : !(cmd && (mac ? !i.control : !i.meta))) continue // Mod: the platform's key alone; Ctrl: Control without ⌘
+    if (c.code ? i.code === c.code : i.key.toLowerCase() === c.key.toLowerCase()) return true
+  }
+  return false
+}

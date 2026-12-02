@@ -1,0 +1,565 @@
+import { refreshPending } from './lib/botApprovals'
+import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew, type CrewFloor, type InstanceInfo, type Machine, type Routine, type CrewsState, type Settings, type Task } from '@boathouse/protocol'
+import { setDevModeLocal } from './lib/devMode'
+import { toggleRail } from './lib/railHidden'
+import { scoped } from './lib/workspace'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { isAuthExpired, subscribeAuth } from './lib/authState'
+import { kickOutbox } from './lib/chatSend'
+import { api, errText, getConnection } from './api'
+import { setModelsHost } from './components/ModelSelect'
+import { emit, noteSelected, on } from './lib/bus'
+import { openAppNext } from './lib/tour'
+import { unreadWatcher, upsertById } from './lib/entries'
+import { replyText } from './lib/visibility'
+import { createMoments } from './lib/moments'
+import { applyLook } from './lib/appearance'
+import { mergeSettingsPatch, sameSettings } from './lib/settingsPatch'
+import { mergeExchanges, type Muted } from './lib/exchanges'
+import { parseHref } from './lib/href'
+import { isMock } from './lib/mock'
+import type { PanelItem } from './lib/panel'
+import { VIEWS, botTabOf, parseConnect, resolvePage, settingsPage, viewTarget, type BotTab, type SettingsPage, type View } from './lib/nav'
+import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
+import { useEvents } from './useEvents'
+import { dismissLayer, isCloseKey } from './lib/closeKey'
+import { appKey, inEditor } from './lib/inEditor'
+import { refetchThreads, setThreads } from './lib/threads'
+import { aimSettings } from './lib/botSettings'
+import { htmlPageItem } from './lib/htmlPage'
+import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
+import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
+import { failedAfter, type FailedChat } from './lib/failedChats'
+import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
+import { hereMachineId } from './plugins/claude-code/FolderBrowser'
+import { showError, showToast, ToastLayer } from './lib/toast'
+import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
+
+
+export type { View }
+/** `by`: who wrote the version. `meta`: its pin or live-refresh link changed (no new version). */
+export type CanvasMsg = { type: 'updated'; id: string; version: number; by?: 'agent' | 'owner' } | { type: 'deleted'; id: string } | { type: 'meta'; id: string }
+export type BotEditorState = null | { mode?: 'bot'; agent?: Agent; /** Tab to open first (e.g. 'proactivity'). */ tab?: BotTab; /** Open the General tab's "More" group (a search result for the model or permissions row). */ more?: boolean }
+export const nameForId = (agents: Agent[], crews: Crew[], id?: string): string => agents.find((a) => a.id === id)?.name ?? crews.find((c) => c.id === id)?.name ?? 'Bot'
+
+/** Toast an action failure; it stays until dismissed. For non-component code: `.catch(notifyError)`. */
+export function notifyError(e: unknown) { showError(errText(e)) }
+
+interface AppState {
+  /** Transient bottom-right toast (`ms` default 4s). `undo` adds a button; give it a longer `ms`. Failures use notifyError. */
+  toast: (msg: string, opts?: { ms?: number; undo?: { label: string; run(): void } }) => void
+  agents: Agent[]
+  /** Rail folders and order (crews plugin). `setCrews` is the optimistic update. */
+  crews: CrewsState
+  setCrews(s: CrewsState): void
+  /** Live floor per crew (who is thinking, whether it is running). */
+  crewFloors: Record<string, CrewFloor>
+  /** Bot-to-Bot exchanges by id: live over SSE, loaded when a chat opens (newest ~300 kept). */
+  exchanges: Record<string, BotExchange>
+  /** Pairs the owner muted (from -> to). */
+  mutedPairs: Muted[]
+  /** Fetch exchanges (one Bot's, one crew's, or all) into `exchanges`. */
+  loadExchanges(opts?: { agentId?: string; crewId?: string; limit?: number }): Promise<void>
+  setMutedPairs(m: Muted[]): void
+  tasks: Task[]
+  routines: Routine[]
+  machines: Machine[]
+  /** What this server is called ("sliger-ubuntu"), for every sentence that says where something runs. */
+  instance: InstanceInfo | null
+  settings: Settings
+  /** Re-read settings from the server without writing. */
+  reloadSettings(): Promise<void>
+  /** Merges onto the latest settings locally and sends only the patch (the server merges; nested records one level deep). */
+  patchSettings(patch: Partial<Settings>): Promise<void>
+  /** Desktop-local display preference (main/local-settings.ts). */
+  /** Desktop-local: reveals the advanced Settings crews. */
+  devMode: boolean
+  setDevMode(on: boolean): Promise<void>
+  /** Selected Settings page (remembered across launches). */
+  page: SettingsPage
+  setPage(p: SettingsPage): void
+  /** Chat entry to scroll to and highlight once its Bot's transcript has loaded; Chat clears it. */
+  focusEntry: { agentId: string; entryId: string } | null
+  setFocusEntry(f: { agentId: string; entryId: string } | null): void
+  /** Open a `chat/<agentId>?entry=<entryId>` link (a notice card, a notification). */
+  openHref(href: string): void
+  halted: boolean
+  stopAll(): Promise<void>
+  resume(): Promise<void>
+  /** False once the live stream has been down for 3 s after it first opened (server restart, network drop). */
+  offline: boolean
+  /** The server rejected this computer's token and a refresh did not fix it: show "Sign-in expired" with Pair again. */
+  authExpired: boolean
+  /** When this Bot last had any entry, delta or activity event on the live stream (client clock). Read it on a timer; it never re-renders. */
+  eventAt(agentId: string): number | undefined
+  unread: Set<string>
+  /** Raw newest owner/assistant text per Bot (expanded sidebar preview); live from 'entry' events. */
+  previews: Record<string, string>
+  /** agent id -> session id of a chat whose newest outcome is an error (cleared by any later reply or message). */
+  failedChats: Record<string, FailedChat>
+  /** Transient live line per working Bot (server `activity` events); absent = none yet. */
+  activity: Record<string, string>
+  markRead(id: string): void
+  /** 'chat' | 'chat:<agentId>' | 'library' | 'settings' | 'settings:<page>' | 'usage' | 'activity' | 'routines' | 'tasks' (usage, activity, routines and tasks open Settings) */
+  navigate(view: string): void
+  selectedId: string | null
+  /** The selected Bot; null while a crew is open. */
+  selected: Agent | null
+  /** The open crew, when `selectedId` is a crew id. */
+  selectedCrew: Crew | undefined
+  /** Open a Bot (or crew). `sessionId`: the thread an item belongs to (a side thread's approval or card); without it a Bot opens on its Main chat. */
+  select(id: string, o?: { open?: boolean }): void
+  view: View
+  setView(v: View): void
+  /** Select that Bot's chat and open the item in its side panel. */
+  /** Open a doc/canvas as a focused tab in its Bot's workspace (agentId omitted: selected Bot, else main). A name from before tabs: it is not a split. */
+  openBeside(item: PanelItem, agentId?: string): void
+  /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
+  openInLibrary(item: PanelItem, agentId?: string, opts?: { focus?: boolean }): void
+  /** Open a viewer item as a focused tab on the Stage, or focus it if already open (`beside`: split beside the current item; `focus: false`: a background tab). */
+  openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean; focus?: boolean }): void
+  /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
+  subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
+  editor: BotEditorState
+  setEditor(e: BotEditorState): void
+  refreshAgents(): Promise<void>
+  refreshRoutines(): Promise<void>
+  removeAgent(id: string): void
+  agentName(id?: string): string
+}
+
+const Ctx = createContext<AppState | null>(null)
+/** The doc/canvas/file currently shown in this Bot's side panel; the composer sends it with each message as "owner is viewing X vN". */
+export const useActivePanelItem = (agentId: string): PanelItem | null => {
+  return viewingItem(useStage(), agentId)
+}
+/** A canvas changed on the server: refresh open items' version, or close them when it was deleted. */
+function canvasToStage(m: Exclude<CanvasMsg, { type: 'meta' }>): void {
+  for (const i of stageGet().items) {
+    if (i.item?.id !== m.id) continue
+    if (m.type === 'deleted') stageDispatch({ t: 'close', id: i.id })
+    else stageDispatch({ t: 'patch', id: i.id, patch: { item: { ...i.item, version: m.version } } })
+  }
+}
+/** Renders children as if `agent` were the selected Bot (a split-screen tile's chat). */
+/** `sessionId`: show that thread of the Bot instead of its open one (two threads of one Bot side by side). */
+export function ScopedBot({ agent, sessionId, children }: { agent: Agent; sessionId?: string; children: ReactNode }) {
+  const v = useApp()
+  const value = useMemo(() => {
+    const me = sessionId && sessionId !== agent.currentSessionId ? { ...agent, currentSessionId: sessionId } : agent
+    return { ...v, agents: me === agent ? v.agents : v.agents.map((a) => (a.id === agent.id ? me : a)), selected: me, selectedId: agent.id, selectedCrew: undefined }
+  }, [v, agent, sessionId])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+export const useApp = (): AppState => {
+  const v = useContext(Ctx)
+  if (!v) throw new Error('useApp outside provider')
+  return v
+}
+/** The assist window renders outside AppProvider. Callers there get null instead of a thrown tree. */
+export const useAppOptional = (): AppState | null => useContext(Ctx)
+
+/** Provider for a pop-out window: just enough of AppState for the viewers (live canvas events, defaults for the rest). Docking sends the item back to the main window. */
+export function PopOutProvider({ subscribeCanvas, children }: { subscribeCanvas: AppState['subscribeCanvas']; children: ReactNode }) {
+  const value = useMemo(() => ({
+    agents: [], crews: { crews: [], layout: EMPTY_LAYOUT }, exchanges: {}, settings: DEFAULT_SETTINGS, devMode: false, selectedId: null, selected: null,
+    subscribeCanvas, openBeside: (item: PanelItem) => void Promise.resolve(window.desktop.dock?.(item as never)).catch(() => {}),
+  }) as unknown as AppState, [subscribeCanvas])
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>
+}
+
+/** Dev galleries (`#chat-states`): AppState from fixtures, no server. Unlisted members are no-op functions, so a component that calls one never throws. */
+export function StaticAppProvider({ value, children }: { value: Partial<Record<keyof AppState, unknown>>; children: ReactNode }) {
+  const v = useMemo(() => new Proxy(value, { get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : () => Promise.resolve()) }) as unknown as AppState, [value])
+  return <Ctx.Provider value={v}>{children}</Ctx.Provider>
+}
+
+export function AppProvider({ children }: { children: ReactNode }) {
+  const [error, setError] = useState<string | null>(null)
+  const [ready, setReady] = useState(false)
+  const [splash, setSplash] = useState(true) // overlay outlives `ready` just long enough to cross-fade into the app
+  useEffect(() => { if (ready) { const t = setTimeout(() => setSplash(false), 360); return () => clearTimeout(t) } }, [ready])
+  const [agents, setAgents] = useState<Agent[]>([])
+  const [crews, setCrews] = useState<CrewsState>({ crews: [], layout: EMPTY_LAYOUT })
+  const [crewFloors, setCrewFloors] = useState<Record<string, CrewFloor>>({})
+  const [exchanges, setExchanges] = useState<Record<string, BotExchange>>({})
+  const [mutedPairs, setMutedPairs] = useState<Muted[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [routines, setRoutines] = useState<Routine[]>([])
+  const [machines, setMachines] = useState<Machine[]>([])
+  const [instance, setInstance] = useState<InstanceInfo | null>(null)
+  const [focusEntry, setFocusEntry] = useState<{ agentId: string; entryId: string } | null>(null)
+  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
+  // The open chat survives a reload or a relaunch (the workbench used to restore it through its focused pane); a Bot that is gone falls back to the main Bot below.
+  // Per server (lib/workspace): another backend's Bot ids mean nothing here. Before the connection the key is the local one; the first load re-reads it under this server's key.
+  const [selectedId, setSelectedId] = useState<string | null>(() => { try { return localStorage.getItem(scoped('boathouse.selected')) } catch { return null } })
+  const savedSelection = useRef(false)
+  useEffect(() => { try { if (selectedId) localStorage.setItem(scoped('boathouse.selected'), selectedId); else localStorage.removeItem(scoped('boathouse.selected')) } catch { /* private mode */ } }, [selectedId])
+  // A Bot deleted while it was open (here or elsewhere): fall back to the main Bot, or none, so nothing keeps requesting the dead id.
+  useEffect(() => {
+    if (!ready) return
+    setSelectedId((cur) => cur && (agents.some((x) => x.id === cur) || crews.crews.some((c) => c.id === cur)) ? cur : (agents.find((x) => x.isMain) ?? agents[0])?.id ?? null)
+  }, [ready, agents, crews])
+  const [view, setViewState] = useState<View>('chat')
+  // 'library' is not a page: every way in (⌘⇧E, the sidebar, a link) opens the Library tab for the current Bot.
+  const setView = useCallback((v: View) => {
+    if (v !== 'library') return setViewState(v)
+    const id = selectedIdRef.current ?? agentsRef.current[0]?.id
+    setViewState('chat')
+    if (id) openPanel(id, 'Library')
+  }, [])
+  const canvasSubs = useRef(new Set<(m: CanvasMsg) => void>())
+  const subscribeCanvas = useCallback<AppState['subscribeCanvas']>((cb) => { canvasSubs.current.add(cb); return () => { canvasSubs.current.delete(cb) } }, []) // stable: a new identity per render would resubscribe every canvas hook and reset its presence chip
+  const [editor, setEditorState] = useState<BotEditorState>(null)
+  const [previews, setPreviews] = useState<Record<string, string>>({})
+  const [unread, setUnread] = useState<Set<string>>(() => new Set())
+  const [failedChats, setFailedChats] = useState<Record<string, FailedChat>>({})
+  const [activity, setActivity] = useState<Record<string, string>>({})
+  const [devMode, setDevModeState] = useState(false)
+  const [page, setPageState] = useState<SettingsPage>(() => {
+    try { return resolvePage(localStorage.getItem('settings-page') ?? '') ?? 'general' } catch { return 'general' }
+  })
+  const setPage = useCallback((p: SettingsPage) => { setPageState(p); try { localStorage.setItem('settings-page', p) } catch { /* private mode */ } }, [])
+  const startedAt = useRef(Date.now())
+  const moments = useRef(createMoments(startedAt.current))
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  const missed = useRef(false) // an event/refetch was skipped while patching; resync once the patches settle
+  const patching = useRef(0) // in-flight patchSettings calls; a `settings` event or refetch landing meanwhile would clobber the optimistic state
+  const agentsRef = useRef(agents)
+  agentsRef.current = agents
+  const selectedIdRef = useRef(selectedId)
+  selectedIdRef.current = selectedId
+  const viewRef = useRef({ view, selectedId })
+  viewRef.current = { view, selectedId }
+
+  const load = useCallback(async () => {
+    const [a, t, r, m, s, sec] = await Promise.all([api.agents(), api.tasks(), api.routines(), api.machines(), api.settings(), api.crews().catch(() => null)])
+    if (sec) setCrews(sec)
+    setAgents(a); setTasks((cur) => t.map((x) => { const c = cur.find((y) => y.id === x.id); return c && x.status === 'running' && c.status !== 'running' ? c : x }).concat(cur.filter((c) => !t.some((x) => x.id === c.id)))); // a slow snapshot must not turn a task the stream already finished back into running
+    setRoutines(r); setMachines(m); setSettings({ ...DEFAULT_SETTINGS, ...s })
+    api.instance().then((i) => { setInstance(i); setModelsHost(i.name) }).catch(() => {}) // an older server has none: copy falls back to "this computer"
+    api.agentPreviews().then(setPreviews).catch(() => {}) // older servers have none
+    api.failedChats().then(setFailedChats).catch(() => {})
+    const first = !savedSelection.current
+    let saved: string | null = null
+    if (first) { savedSelection.current = true; try { saved = localStorage.getItem(scoped('boathouse.selected')) } catch { /* private mode */ } }
+    setSelectedId((c) => { const cur = first ? saved : c; return cur && (a.some((x) => x.id === cur) || sec?.crews.some((cr) => cr.id === cur)) ? cur : (a.find((x) => x.isMain) ?? a[0])?.id ?? null })
+  }, [])
+
+  const boot = useCallback(() => {
+    setError(null)
+    getConnection().then(load).then(() => { setReady(true); void hereMachineId(); prefetchStartCoding() }).catch((e) => setError(errText(e)))
+  }, [load])
+  useEffect(boot, [boot])
+  // Keep the error splash up while retrying quietly (remote server down at startup).
+  // `tries` re-arms the timer when a retry fails with the same text (the message alone would not change state, so it would retry once and stop).
+  const [tries, setTries] = useState(0)
+  useEffect(() => {
+    if (!error) return
+    const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => { setError(errText(e)); setTries((n) => n + 1) }) }, 3000)
+    return () => clearTimeout(t)
+  }, [error, tries, load])
+
+  // The start-coding cache stays warm while the app is open: back to the window, and every few minutes (its freshness window keeps this to one quiet request).
+  useEffect(() => {
+    if (!ready) return
+    const on = (): void => { if (!document.hidden) prefetchStartCoding() }
+    document.addEventListener('visibilitychange', on); window.addEventListener('focus', on)
+    const t = setInterval(on, 120_000)
+    return () => { document.removeEventListener('visibilitychange', on); window.removeEventListener('focus', on); clearInterval(t) }
+  }, [ready])
+
+  useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
+  // data-dev mirrors Dev mode for CSS hooks.
+  useEffect(() => { document.documentElement.toggleAttribute('data-dev', devMode); try { setDevModeLocal(devMode) } catch { /* no storage */ } }, [devMode]) // devModeOn() (errText, useDevMode) reads this mirror
+  const setDevMode = useCallback(async (on: boolean) => {
+    setDevModeState(on)
+    try { await window.desktop.setDevMode(on) } catch (e) { setDevModeState(!on); throw e }
+  }, [])
+
+  // Main points prefers-color-scheme at the chosen theme (nativeTheme.themeSource), so popups and the overlay follow it.
+  useEffect(() => {
+    if (!ready) return // defaults would overwrite the pre-painted look until Settings loads
+    window.desktop.setTheme?.(settings.theme).catch(() => {})
+    applyLook(settings)
+  }, [ready, settings.theme, settings.fontFamily, settings.density, settings.accent, settings.radius, settings.chatWidth])
+
+  const refreshSettings = useCallback(async () => {
+    const s = await api.settings()
+    if (patching.current) { missed.current = true; return } // the patch response is newer
+    setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s }))
+  }, [])
+  // Pick up changes made elsewhere (theme/accent from the phone) when the window comes back.
+  useEffect(() => {
+    if (!ready) return
+    const back = () => { if (document.visibilityState === 'visible') void refreshSettings().catch(() => {}) }
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', back)
+    return () => { window.removeEventListener('focus', back); document.removeEventListener('visibilitychange', back) }
+  }, [ready, refreshSettings])
+  const markRead = useCallback((id: string) => {
+    setUnread((u) => { if (!u.has(id)) return u; const n = new Set(u); n.delete(id); return n })
+    if (agentsRef.current.find((a) => a.id === id)?.markedUnread) api.updateAgent(id, { markedUnread: false }).catch(() => {})
+  }, [])
+  const select = useCallback((id: string, o?: { open?: boolean }) => {
+    void o // `open` is kept for callers: the chat is always home now
+    selectedIdRef.current = id // navigate() reads this in the same tick (a memory hit selects its Bot, then opens that Bot's editor)
+    setSelectedId(id); setView('chat'); markRead(id)
+  }, [markRead])
+  // Settings of an existing Bot are the lower half of its Details tab; the dialog is only for a new Bot.
+  const setEditor = useCallback((e: BotEditorState) => {
+    if (!e?.agent) return setEditorState(e)
+    select(e.agent.id)
+    aimSettings(e.agent.id, { tab: e.tab, more: e.more })
+    openPanel(e.agent.id, 'Details')
+  }, [select])
+  useEffect(() => noteSelected(selectedId), [selectedId])
+  useEffect(() => { if (view === 'chat' && selectedId) markRead(selectedId) }, [view, selectedId, markRead])
+  useEffect(() => { window.desktop.setVisibleChat?.(view === 'chat' ? selectedId : null)?.catch(() => {}) }, [view, selectedId])
+  // The main process shows a banner for a coding note only while the owner is away; it needs to know which session tabs are on screen.
+  useEffect(() => {
+    let last = ''
+    const report = () => { const ids = viewingCodeIds(stageGet(), view); if (ids.join() === last) return; last = ids.join(); window.desktop.setViewingCode?.(ids)?.catch(() => {}) }
+    report()
+    return stageSubscribe(report)
+  }, [view])
+
+  // Opening a crew: fetch its floor once; the 'crewfloor' channel keeps it current after that.
+  const openCrewId = crews.crews.some((c) => c.id === selectedId) ? selectedId : null
+  useEffect(() => {
+    if (!openCrewId) return
+    api.crewFloor(openCrewId).then((f) => setCrewFloors((cur) => ({ ...cur, [f.crewId]: f }))).catch(() => {})
+  }, [openCrewId])
+
+  const loadExchanges = useCallback(async (opts: { agentId?: string; crewId?: string; limit?: number } = {}) => {
+    const r = await api.exchanges({ limit: 100, ...opts })
+    setExchanges((c) => mergeExchanges(c, r.exchanges))
+    // a scoped fetch only knows its own muted pairs: union; an unscoped one is the full list
+    setMutedPairs((cur) => (opts.agentId || opts.crewId ? [...cur, ...r.muted.filter((m) => !cur.some((c) => c.from === m.from && c.to === m.to))] : r.muted))
+  }, [])
+  // Opening a chat: load its Bot-to-Bot exchanges once (cards find theirs by entry id); 'exchange' events keep them current.
+  useEffect(() => {
+    if (!ready || !selectedId) return
+    void loadExchanges(openCrewId ? { crewId: openCrewId } : { agentId: selectedId }).catch(() => {})
+  }, [ready, selectedId, openCrewId, loadExchanges])
+
+  const openHref = useCallback((href: string) => {
+    const t = parseHref(href)
+    if (!t) return
+    if (!t.entryId) return select(t.agentId)
+    setFocusEntry({ agentId: t.agentId, entryId: t.entryId })
+    select(t.agentId, { open: true })
+  }, [select])
+
+  const openCodeSession = useCallback((agentId: string, sessionId: string, title = 'Coding session') => { openItem(itemFor({ type: 'code', id: sessionId, title }, agentId)); select(agentId) }, [select])
+  const navigate = useCallback((raw: string) => {
+    const target = viewTarget(raw)
+    const code = parseCodeTarget(target) // a coding note was clicked: that session's tab
+    if (code) return openCodeSession(code.agentId, code.sessionId)
+    if (target.startsWith('chat:')) { return select(target.slice(5).split('?')[0]!) } // chat:<id> (an old `?thread=` suffix is ignored: a Bot has one chat)
+    if (target.startsWith('connect:') && target.length > 8) { const c = parseConnect(target.slice(8)); openAppNext(c.id, !c.account, c.account); emit('apps:open'); setPage('connections'); return setView('settings') } // open the app's page and start its connect flow (or one account's Reconnect)
+    if (target === 'chat') {
+      const a = agentsRef.current
+      const main = a.find((x) => x.isMain) ?? a[0]
+      return main ? select(main.id) : setView('chat')
+    }
+    const tab = botTabOf(target)
+    if (tab) { // Memory, routines and the rest of what belongs to one Bot live in its editor: the selected Bot's, else the main one
+      const a = agentsRef.current.filter((x) => x.kind === 'bot')
+      const bot = a.find((x) => x.id === selectedIdRef.current) ?? a.find((x) => x.isMain) ?? a[0]
+      return bot ? setEditor({ agent: bot, tab }) : undefined
+    }
+    const p = settingsPage(target)
+    if (p) { setPage(p); return setView('settings') }
+    if ((VIEWS as readonly string[]).includes(target)) setView(target as View)
+  }, [select, setPage, openCodeSession, setEditor])
+  const navRef = useRef(navigate)
+  navRef.current = navigate
+  useEffect(() => { window.desktop.onNavigate?.((v) => navRef.current(v)) }, [])
+  useEffect(() => window.desktop.onFullScreen?.((on) => document.documentElement.classList.toggle('native-fs', on)), []) // the Bot pill sits by the traffic lights, which native full screen removes
+  useEffect(() => on('navigate', (t) => navRef.current(String(t))), [])
+  const besideRef = useRef<AppState['openBeside']>(() => {})
+  useEffect(() => window.desktop.onDock?.((item) => besideRef.current(item)), []) // a pop-out window was docked: show it in the side viewer
+
+  const stopAll = useCallback(async () => {
+    setSettings((s) => ({ ...s, halted: true }))
+    try { await api.stopAll() } catch (e) { setSettings((s) => ({ ...s, halted: false })); throw e }
+    await refreshSettings().catch(() => {})
+  }, [refreshSettings])
+  const resume = useCallback(async () => {
+    setSettings((s) => ({ ...s, halted: false }))
+    try { await api.resume() } catch (e) { setSettings((s) => ({ ...s, halted: true })); throw e }
+    // E29: routines stay paused after Resume; offer back only the ones Stop all paused.
+    const n = (await api.routines().catch(() => [] as Routine[])).filter((r) => r.paused && r.pausedBy === 'halt').length
+    if (n > 0 && await askConfirm({ title: `Resume ${n} routine${n === 1 ? '' : 's'} paused by Stop all?`, body: 'Routines you paused yourself stay paused.', confirmLabel: `Resume ${n} routine${n === 1 ? '' : 's'}` })) await api.resumeHaltPaused().catch(() => {})
+    await refreshSettings().catch(() => {})
+  }, [refreshSettings])
+
+  // Global shortcuts: ⌘T and ⌘N New tab, ⌘K open anything, ⌘, settings, ⌘. stop current run, ⌘⌥⇧D Dev mode (ctrl on non-mac).
+  const advRef = useRef(devMode)
+  advRef.current = devMode
+  const setAdvRef = useRef(setDevMode)
+  setAdvRef.current = setDevMode
+  // One path for the ⌘⌥⇧D keydown, the View menu item (main sends navigate 'dev:toggle') and /dev.
+  const toggleDevMode = () => { const on = !advRef.current; void setAdvRef.current(on).catch(() => {}) }
+  const toggleRef = useRef(toggleDevMode)
+  toggleRef.current = toggleDevMode
+  useEffect(() => {
+    const off = on('toggle-dev', () => toggleRef.current())
+    window.desktop.onNavigate?.((v) => { if (v === 'dev:toggle') toggleRef.current(); else if (v === 'rail:toggle') toggleRail(true) })
+    return off
+  }, [])
+  useEffect(() => {
+    if (!ready) return
+    const mac = window.desktop.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+    const onKey = (e: KeyboardEvent) => {
+      if ((mac ? e.metaKey : e.ctrlKey) && e.shiftKey && e.altKey && e.code === 'KeyD') { e.preventDefault(); toggleDevMode(); return }
+      // ⌘W / ⌘T / ⌘N work from anywhere, editors included (no editor binds them). ⌘W's order is in lib/closeKey.ts.
+      if (isCloseKey(e, mac)) { e.preventDefault(); if (!e.repeat && !dismissLayer()) emit('close-focus'); return }
+      const k = appKey(e, mac)
+      if (!k && !(((mac ? e.metaKey : e.ctrlKey) && !e.altKey && !e.shiftKey) && /^[tnk]$/i.test(e.key))) return
+      if (e.key.toLowerCase() === 'k' && !inEditor(e)) { e.preventDefault(); if (!e.repeat && !modalOpen()) emit('omnibox') } // ⌘K: open anything (components/Omnibox.tsx)
+      else if (e.key.toLowerCase() === 'k') return // ⌘K is the link key inside an editor
+      else if (e.key.toLowerCase() === 't' || e.key.toLowerCase() === 'n') { // ⌘T and ⌘N: the New tab
+        e.preventDefault()
+        if (e.repeat) return
+        if (viewRef.current.view !== 'chat') { setView('chat'); setTimeout(() => emit('new-tab'), 50) }
+        else emit('new-tab')
+      }
+      else if (k === ',') { e.preventDefault(); setView('settings') }
+      else if (k === '.') { e.preventDefault(); emit('stop-run') }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [ready])
+
+  // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
+  const lastUser = useRef<Record<string, string>>({}) // the owner's last message per Bot, for Try again
+  const toasted = useRef(new Set<string>())
+  const showPlan = (p: ToastPlan | null, agentId: string) => {
+    if (!p || toasted.current.has(p.id)) return
+    if (p.kind === 'status') { showToast(p.text, { id: p.id, ms: 6000 }); return }
+    toasted.current.add(p.id)
+    const text = lastUser.current[agentId]
+    const action = p.action === 'settings' ? { label: 'Open settings', run: () => navRef.current('settings:models') }
+      : p.action === 'retry' && text ? { label: 'Try again', run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
+    showError(p.text, { key: p.id, ...(action ? { action } : {}) })
+  }
+  const onScreen = (agentId: string) => viewRef.current.view === 'chat' && viewRef.current.selectedId === agentId
+
+  // One global stream for status/task/routine/machine updates (entries are handled per chat view).
+  const seenAt = useRef<Record<string, number>>({})
+  const watcher = useRef(unreadWatcher(startedAt.current))
+  const connected = useEvents({
+    getSince: () => watcher.current.since(),
+    activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
+    onOpen: () => { void load().catch(() => {}); refetchThreads(); kickOutbox() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
+    onMessage: (m) => {
+      if (m.channel === 'entry') {
+        const e = m.data
+        const b = e.body
+        if (b.kind === 'approval' || (b.kind === 'widget' && b.pluginId === 'claude-code')) emit('code:update', { agentId: e.agentId }) // a coding card or approval changed: the open coding tab re-reads
+        if (b.kind === 'approval') refreshPending() // an ask arrived or was answered (here or elsewhere): the Waiting list and bell follow the event, not the 1.5 s poll
+        moments.current.entry(e)
+        const { view: v, selectedId: sel } = viewRef.current
+        const flag = watcher.current.flags(e, v === 'chat' ? sel : null)
+        seenAt.current[e.agentId] = seenAt.current[e.authorAgentId ?? e.agentId] = Date.now()
+        const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
+        if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
+        setFailedChats((m) => failedAfter(m, e))
+        if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) lastUser.current[e.agentId] = b.text
+        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
+        if (flag) {
+          setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
+        }
+      } else if (m.channel === 'agent') { moments.current.agent(m.data); setAgents((l) => upsertById(l, m.data, (x) => x.id)) }
+      else if (m.channel === 'threads') setThreads(m.data.agentId, m.data.threads)
+      else if (m.channel === 'activity') { seenAt.current[m.data.agentId] = Date.now(); setActivity((a) => { const { agentId: id, line } = m.data; if (line === null) { if (!(id in a)) return a; const { [id]: _g, ...rest } = a; return rest } return a[id] === line ? a : { ...a, [id]: line } }) }
+      else if (m.channel === 'task') setTasks((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'routine') setRoutines((l) => upsertById(l, m.data, (x) => x.id))
+      else if (m.channel === 'canvas') { if (m.data.type !== 'meta') canvasToStage(m.data); canvasSubs.current.forEach((cb) => cb(m.data)) }
+      else if (m.channel === 'crews') setCrews(m.data)
+      else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
+      else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
+      else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
+      else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
+    },
+  }, [ready, devMode])
+  // Offline = the stream is down for 3 s (not at boot, where the splash covers it).
+  const [offline, setOffline] = useState(false)
+  const authExpired = useSyncExternalStore(subscribeAuth, isAuthExpired)
+  useEffect(() => {
+    if (connected || !ready) { setOffline(false); return }
+    const t = setTimeout(() => setOffline(true), 3000)
+    return () => clearTimeout(t)
+  }, [connected, ready])
+
+  const value = useMemo<AppState>(() => ({
+    toast: showToast,
+    agents, crews, setCrews, crewFloors, exchanges, mutedPairs, loadExchanges, setMutedPairs, tasks, routines, machines, instance, settings,
+    reloadSettings: refreshSettings,
+    patchSettings: async (patch) => { // sends only the patch: a whole-object PUT would revert writes other clients/endpoints made meanwhile
+      setSettings(mergeSettingsPatch(settingsRef.current, patch))
+      patching.current++
+      try {
+        const s = await api.patchSettings(patch)
+        if (patching.current === 1) setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...s })) // the last in flight carries every earlier patch
+      } catch (e) { missed.current = true; throw e } // optimistic state may be wrong: resync below, callers still see the failure
+      finally {
+        if (!--patching.current && missed.current) { missed.current = false; void refreshSettings().catch(() => {}) }
+      }
+    },
+    activity, devMode, setDevMode, page, setPage,
+    focusEntry, setFocusEntry, openHref,
+    halted: settings.halted === true,
+    stopAll, resume,
+    offline, authExpired, eventAt: (id) => seenAt.current[id],
+    unread, previews, failedChats, markRead, navigate,
+    selectedId,
+    selected: agents.find((a) => a.id === selectedId) ?? null,
+    selectedCrew: crews.crews.find((c) => c.id === selectedId),
+    select,
+    view, setView,
+    openTab: (item, agentId, opts) => {
+      const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+      if (!id) return
+      openItem(htmlPageItem(item, id) ?? itemFor(item, id), opts) // an HTML file opens as a web page (lib/htmlPage.ts)
+      if (opts?.focus !== false) select(id)
+    },
+    openBeside: (item, agentId) => value.openTab(item, agentId),
+    openInLibrary: (item, agentId, opts) => value.openTab({ ...item, version: undefined }, agentId, opts),
+    subscribeCanvas,
+    editor, setEditor,
+    refreshAgents: async () => setAgents(await api.agents()),
+    refreshRoutines: async () => setRoutines(await api.routines()),
+    removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
+    agentName: (id) => nameForId(agents, crews.crews, id),
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
+  besideRef.current = value.openBeside
+  // #mock only: lets the screenshot hook open each viewer fixture in the side panel
+  useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])
+
+  if (error) {
+    return (
+      <div className="splash" role="alert">
+        <h1>Can't reach the server</h1>
+        <p>{error}</p>
+        <Button onClick={boot} variant="primary">Retry</Button>
+      </div>
+    )
+  }
+  return (
+    <>
+      {ready && <Ctx.Provider value={value}>{children}</Ctx.Provider>}
+      <ToastLayer />
+      {splash && (
+        <div className={`splash-over${ready ? ' leaving' : ''}`} role="status" aria-busy={!ready}>
+          <BoathouseMark size={72} motion="launch" />
+          <p>Starting Tabs…</p>
+        </div>
+      )}
+    </>
+  )
+}
