@@ -1,6 +1,7 @@
 import { isSensitiveSite, type ChromeWebShare } from '@boathouse/protocol'
 import { webLabel } from '../../../shared/webUrl'
-import { itemId, openItem, replaceItem, type OpenItem } from './stage'
+import { markFresh, placeAfterOpener } from './browserTabs'
+import { itemId, openItem, replaceItem, stageGet, type OpenItem } from './stage'
 
 /**
  * Browser tabs (kind `web`). A tab's `ref` is a unique id, not its address: the page can navigate, and two tabs can show one site. The address
@@ -79,8 +80,14 @@ export function newWebTab(botId: string, url?: string): OpenItem {
   if (url) setWebUrl(ref, url)
   return { kind: 'web', ref, botId, title: url ? webLabel(url) : 'New page' }
 }
-/** Open a page as a new focused tab in the owner's tab strip (never a split). */
-export const openWebTab = (botId: string, url: string): void => openItem(newWebTab(botId, url))
+/** Open a page as a new focused tab in the owner's tab strip (never a split). From a page link (`from`: the page's tab) it sits right after that tab; `background` leaves the current tab in front (⌘-click, middle-click). */
+export function openWebTab(botId: string, url: string, o: { from?: string; background?: boolean } = {}): void {
+  const item = { ...newWebTab(botId, url), ...(o.from ? { opener: o.from } : {}) }
+  const id = itemId(item.kind, item.ref, item.botId)
+  if (o.background) markFresh(id)
+  openItem(item, o.background ? { focus: false } : {})
+  if (o.from) placeAfterOpener(id, o.from, (x) => stageGet().items.find((i) => i.id === x)?.opener === o.from)
+}
 
 /** The tab for the Bot's own browser opened on `url` (Hand to <Bot>). */
 export const botBrowserTab = (botId: string, url: string): OpenItem => ({ id: itemId('browser', url, botId), kind: 'browser', ref: url, botId, title: 'Browser' })

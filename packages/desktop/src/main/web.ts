@@ -83,7 +83,7 @@ export function installWebGuard(appUrls: () => string[]): void {
           webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false },
         } }
       }
-      if (d.kind === 'tab' && tab && tabHost) tabHost.send('web:open', { guestId: tab.id, url: d.url }) // from a popup too: a new Browser tab in the opener's window
+      if (d.kind === 'tab' && tab && tabHost) tabHost.send('web:open', { guestId: tab.id, url: d.url, ...(d.background ? { background: true } : {}) }) // from a popup too: a new Browser tab in the opener's window
       return { action: 'deny' }
     })
     wc.on('did-create-window', (win) => {
