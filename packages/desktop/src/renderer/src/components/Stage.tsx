@@ -10,7 +10,8 @@ import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
 import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
-import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, layoutOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { clampRatio, cycleLayout, focusedPane, frontCount, stageGet as stageGetNow, itemOf, layoutOf, openPanel, setLayout, shownIds, shownPanes, stageDispatch, toggleSplit, useStage, type StageItem } from '../lib/stage'
+import { gridSizes, rects, splitEdgeFor, stackedRects, streamPanes, type PaneRect, type SplitGroup } from '../lib/splitGrid'
 import { isPage, layoutFor, pickActive, rememberActive, rememberLayout, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
 import { heldIds, KEEP_KINDS, keptTabs, touchMru } from '../lib/tabKeep'
 import { useBotWeb } from '../lib/botWeb'
@@ -19,8 +20,10 @@ import { restoreScroll, saveScroll } from '../lib/scrollKeep'
 import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
-import { useViewActive, ViewActive, KeepAlive } from './KeepAlive'
+import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
 import { BS_MIME, useStripTabs } from './BrowserStrip'
+import { GridDividers, SplitDrop } from './StageGrid'
+import { PanePicker } from './PanePicker'
 import { TopRail } from './TopRail'
 import { useChatBox, useSideWidth } from './ChatResize'
 import { Icon } from './icons'
@@ -39,8 +42,6 @@ export const NARROW = 960
 
 /** Each side keeps this much when the divider is dragged. */
 const SIDE_MIN = 360
-/** A split pane never gets narrower (or, stacked, shorter) than this. */
-const PANE_MIN = 340, PANE_MIN_STACKED = 140
 /** Below this Stage width two panes side by side are too narrow: the split stacks, one above the other. */
 export const STACK_BELOW = 700
 
@@ -85,7 +86,7 @@ export function ChatStage() {
   const half = st.half // the share of the Stage the left (stacked: top) of two items takes; persisted with the split
   const [body, bodyW, bodyH] = useBody()
   const stacked = bodyW > 0 && bodyW < STACK_BELOW
-  const [dragTab, setDragTab] = useState(false) // a tab chip is being dragged: the Stage shows where it would split
+  const [drag, setDrag] = useState<{ id: string | null } | null>(null) // a tab chip is being dragged: the Stage shows where it would split
   const D = useRef({ strip, drawer, expanded }); D.current = { strip, drawer, expanded }
   useEffect(() => { setDrawer(strip && D.current.expanded) }, [strip]) // an expanded chat is open whenever Full is
   // The Bot name morphs into the chat window and back (FLIP on clip-path: paint only, no layout per frame): the window's clip runs from the pill's box to its own, with a little overshoot opening and none closing; the contents rise 5px after 60ms. The composer takes focus when the morph ends (a dialog up keeps focus where it is). Reduced motion: a plain 100ms fade.
@@ -129,6 +130,12 @@ export function ChatStage() {
   const mine = (id: string) => { const i = itemOf(st, id); return !!i && visibleFor(i, bots) }
   // The Stage is this Bot's (or crew's): your own pages and its items. Other Bots' items stay open but are not in front.
   const ids = shownIds(st).filter(mine)
+  const panes = shownPanes(st) // with the empty pane as null: an item's slot is its pane, not its place among the items
+  const real = st.split && panes.length >= 2 ? st.split : null // the group on show (it keeps its shape whatever the width)
+  // A narrow body: a pair stacks (the shares are heights); three or four panes become equal rows with no dividers (a grid would be unusably tight).
+  const flat = !!real && stacked && real.ids.length >= 3
+  const grid: SplitGroup | null = real ? (stacked && real.cols.join() === '1,1' ? { ...real, cols: [2] } : real) : null
+  const paneRects = !real || !grid ? [] : flat ? stackedRects(real.ids.length) : rects(grid, gridSizes(grid, half, st.rows))
   const front = st.current && mine(st.current) ? st.current : null
   const F = useRef(front); F.current = front
   const { tabs: pageTabs, active: lit_ } = useStripTabs(bots)
@@ -157,22 +164,22 @@ export function ChatStage() {
   // Switching Bots with the Stage open: what each Bot (or crew) last had in front comes back, else your page, else its first page. A hidden Stage stays hidden.
   const seenOwner = useRef<string | null>(null) // the owner whose front item `st.current` is: right after a switch it is still the previous Bot's
   useEffect(() => { if (owner && seenOwner.current === owner && st.current && mine(st.current)) rememberActive(owner, st.current) }, [owner, st.current, bots]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (owner && seenOwner.current === owner) rememberSplit(owner, st.split && st.split.every(mine) ? st.split : null) }, [owner, st.split, st.items, bots]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if (owner && seenOwner.current === owner) rememberLayout(owner, { shown: st.shown, full: st.full, ratio: st.ratio, half: st.half }) }, [owner, st.shown, st.full, st.ratio, st.half]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (owner && seenOwner.current === owner) rememberSplit(owner, st.split && st.split.ids.every((x) => x === null || mine(x)) ? st.split : null) }, [owner, st.split, st.items, bots]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (owner && seenOwner.current === owner) rememberLayout(owner, { shown: st.shown, full: st.full, ratio: st.ratio, half: st.half, rows: st.rows }) }, [owner, st.shown, st.full, st.ratio, st.half, st.rows]) // eslint-disable-line react-hooks/exhaustive-deps
   // Each Bot has its own tabs, active tab, split and layout (hidden, split or full, and where the dividers sit): the ones on show are the previous Bot's, so end that split before the focus below swaps tabs into it.
   useEffect(() => {
     if (!owner) return
     const vis = (id: string) => { const i = itemOf(S.current, id); return !!i && visibleFor(i, bots) }
-    if (S.current.split && !S.current.split.every(vis)) stageDispatch({ t: 'unsplit' })
+    if (S.current.split && !S.current.split.ids.every((x) => x === null || vis(x))) stageDispatch({ t: 'unsplit' })
     const want = pickActive(S.current.items, bots, S.current.current, owner)
     seenOwner.current = owner
     if (want && want !== S.current.current) stageDispatch({ t: 'focus', id: want, quiet: true })
     else if (want) rememberActive(owner, want)
     const sp = splitOf(owner)
-    if (sp && !S.current.split && sp.every(vis)) stageDispatch({ t: 'split', id: sp[0], with: sp[1], side: 'left', focus: want ?? sp[0], quiet: true })
+    if (sp && !S.current.split && sp.ids.every((x) => x === null || vis(x))) stageDispatch({ t: 'group', group: sp, focus: want ?? sp.ids.find((x) => x !== null) ?? undefined, quiet: true })
     const l = layoutFor(owner) // a Bot never seen keeps the layout on screen
     if (l) {
-      stageDispatch({ t: 'ratio', ratio: l.ratio }); stageDispatch({ t: 'half', half: l.half })
+      stageDispatch({ t: 'ratio', ratio: l.ratio }); stageDispatch({ t: 'half', half: l.half }); stageDispatch({ t: 'rows', y: l.rows })
       const now = layoutOf(S.current), was = !l.shown ? 'hidden' : l.full ? 'full' : 'split'
       if (now !== was && (was === 'hidden' || want)) setLayout(was) // nothing of this Bot's left to show: stay hidden rather than open a blank tab
     }
@@ -199,6 +206,15 @@ export function ChatStage() {
       // ⌘U Chat only, ⌘I Split, ⌘O Full; ⌘⌥1/2/3 are the same three. They never toggle: pressed again in that layout, nothing changes. ⌘U and ⌘I stay out of the editors (underline, italic).
       const pick = mod && !e.shiftKey && (e.altKey ? ({ Digit1: 'hidden', Digit2: 'split', Digit3: 'full' } as const)[e.code as 'Digit1'] : ({ KeyU: 'hidden', KeyI: 'split', KeyO: 'full' } as const)[e.code as 'KeyU'])
       if (pick && !(!e.altKey && e.code !== 'KeyO' && (e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]'))) { eat(); if (!e.repeat) setLayout(pick); return }
+      if (mod && e.altKey && s.shown) { // ⌘⌥\ split right (an empty pane to pick into), ⌘⌥⇧\ split below; ⌘⌥[ ⌘⌥] focus the previous / next pane
+        if (e.code === 'Backslash') {
+          eat()
+          const g = s.split && s.current && s.split.ids.includes(s.current) ? s.split : null, edge = s.current ? splitEdgeFor(g, s.current, e.shiftKey ? 'bottom' : 'right') : null // two columns at most: "right" stacks under a pane of a two-column grid
+          if (!e.repeat && edge) withMotion(() => stageDispatch({ t: 'split', edge }))
+          return
+        }
+        if ((e.code === 'BracketLeft' || e.code === 'BracketRight') && !e.shiftKey) { eat(); stageDispatch({ t: 'cyclePane', dir: e.code === 'BracketLeft' ? -1 : 1 }); focusPaneEl(focusedPane(stageGetNow())); return }
+      }
       if (mod && e.shiftKey && !e.altKey) {
         if (e.code === 'Backslash' && s.shown) { eat(); withMotion(toggleSplit); return } // ⌘⇧\: split with the previous tab, or unsplit
         if ((e.code === 'KeyB') && !(e.target as HTMLElement | null)?.closest?.('.cm-editor, [data-md-editor]')) { eat(); cycleLayout(N.current); return } // ⌘⇧B: split, full, chat only
@@ -221,10 +237,10 @@ export function ChatStage() {
       // Esc goes to the innermost thing first: a menu or dialog (or any overlay marked data-esc-owner, which closes itself), the drawer (above), then Full. Never while a field has focus (a typed Open box, a panel's text, a terminal: the CLI needs Esc); a page keeps Esc itself.
       if (e.key === 'Escape' && D.current.strip && !e.defaultPrevented && !e.metaKey && !e.ctrlKey && !e.altKey && !document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]') && !(document.activeElement as HTMLElement | null)?.closest?.('input, textarea, select, [contenteditable], webview, .xterm, .cm-editor')) { e.preventDefault(); stageDispatch({ t: 'full', on: false }); return }
       if (e.key === 'Escape') {
-        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.includes(s.current)) return
+        if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !s.split || !s.shown || !s.current || !s.split.ids.includes(s.current)) return
         if ((e.target as HTMLElement | null)?.closest?.('.ntp')) return // the New tab's field: Esc clears it, then closes the tab (its own rule)
         if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .palette') || document.querySelector('[role="dialog"], [role="menu"], .palette, [data-esc-owner]')) return // an open popover (or an overlay that closes itself) owns Escape even when focus has left it
-        e.preventDefault(); withMotion(() => stageDispatch({ t: 'unsplit' }))
+        e.preventDefault(); withMotion(() => stageDispatch(s.pane !== null ? { t: 'cancelPane', index: s.pane } : { t: 'unsplit' })) // Esc on the empty pane removes it; otherwise leaves the split
         return
       }
       if (e.key === 'Tab' && e.ctrlKey && !e.metaKey && !e.altKey) { // Ctrl+Tab and Ctrl+Shift+Tab: next and previous tab in strip order, wherever focus is
@@ -281,6 +297,7 @@ export function ChatStage() {
   const kept = useMemo(() => { mru.current = touchMru(mru.current, ids); return keptTabs({ tabs: st.items, shown: ids, mru: mru.current, pinned: pins.map((p) => pinItemId(p.id)) }) }, [shownKey, st.items, pins]) // eslint-disable-line react-hooks/exhaustive-deps
   const { held } = useBotWeb()
   const hold = heldIds(st.items, held)
+  const streams = useMemo(() => streamPanes(ids, front), [ids.join('|'), front]) // eslint-disable-line react-hooks/exhaustive-deps
   const mounted = st.items.filter((i) => ids.includes(i.id) || kept.includes(i.id) || hold.includes(i.id)) // item order is stable: React never moves a mounted page's node (that would reload it)
 
   const divide = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -291,23 +308,10 @@ export function ChatStage() {
     const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
   }
-  const paneHalf = (h: number) => { const total = stacked ? bodyH : bodyW, min = (stacked ? PANE_MIN_STACKED : PANE_MIN) / Math.max(1, total); return Math.min(1 - min, Math.max(min, clampHalf(h))) } // 20-80%, and never under a pane's minimum
-  const splitDivide = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.preventDefault()
-    const el = e.currentTarget, r = el.parentElement!.getBoundingClientRect()
-    el.setPointerCapture(e.pointerId)
-    const move = (m: PointerEvent) => stageDispatch({ t: 'half', half: paneHalf(stacked ? (m.clientY - r.top) / r.height : (m.clientX - r.left) / r.width) })
-    const up = () => { el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up) }
-    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up)
-  }
-  const splitKey = (e: React.KeyboardEvent) => {
-    const d = e.key === (stacked ? 'ArrowUp' : 'ArrowLeft') ? -0.02 : e.key === (stacked ? 'ArrowDown' : 'ArrowRight') ? 0.02 : 0
-    if (d) { e.preventDefault(); stageDispatch({ t: 'half', half: paneHalf(half + d) }) }
-  }
-  // A tab chip dragged over the Stage: two drop zones show where it would split.
+  // A tab chip dragged over the Stage: every pane's drop zones show where it would split.
   useEffect(() => {
-    const start = (e: DragEvent) => { if (e.dataTransfer?.types.includes(BS_MIME)) setDragTab(true) }
-    const end = () => setDragTab(false)
+    const start = (e: DragEvent) => { if (e.dataTransfer?.types.includes(BS_MIME)) setDrag({ id: e.dataTransfer.getData(BS_MIME) || null }) } // the chip set its data first (this listener is further up the tree)
+    const end = () => setDrag(null)
     window.addEventListener('dragstart', start); window.addEventListener('dragend', end); window.addEventListener('drop', end)
     return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', end); window.removeEventListener('drop', end) }
   }, [])
@@ -345,10 +349,11 @@ export function ChatStage() {
         </section>
         {on_ && !narrow && !strip && <div className="stage-divider" role="separator" aria-orientation="vertical" aria-label="Resize Stage" aria-valuenow={Math.round(st.ratio * 100)} tabIndex={0} onPointerDown={divide} onKeyDown={divideKey} />}
         <aside className={`stage${on_ ? '' : ' off'}`} aria-label="Stage" {...(on_ ? {} : { inert: '' })} style={on_ ? (narrow || strip ? undefined : { width: stageW }) : { width: stageW || 480 }}>
-          <div className="stage-body" ref={body} data-panes={ids.length} data-stacked={stacked && ids.length === 2 ? '' : undefined}>
-            {mounted.map((i) => <Item key={i.id} item={i} slot={ids.indexOf(i.id)} count={ids.length} half={half} stacked={stacked} focused={front === i.id} />)}
-            {ids.length === 2 && <div className="stage-divider stage-half" role="separator" aria-orientation={stacked ? 'horizontal' : 'vertical'} aria-label="Resize the two items" aria-valuenow={Math.round(half * 100)} tabIndex={0} style={stacked ? { top: `${half * 100}%` } : { left: `${half * 100}%` }} onPointerDown={splitDivide} onKeyDown={splitKey} onDoubleClick={() => stageDispatch({ t: 'half', half: 0.5 })} />}
-            {ids.length === 0 && (
+          <div className="stage-body" ref={body} data-panes={panes.length || ids.length} data-stacked={stacked && panes.length >= 2 ? '' : undefined} data-flat={flat || undefined}>
+            {mounted.map((i) => { const at = ids.includes(i.id) ? panes.indexOf(i.id) : -1; return <Item key={i.id} item={i} slot={at} count={panes.length} rect={at >= 0 ? paneRects[at] : undefined} focused={front === i.id && st.pane === null} stream={streams.has(i.id)} /> })}
+            {panes.map((p, at) => p === null && paneRects[at] && <EmptyPane key="empty" slot={at} rect={paneRects[at]!} focused={st.pane === at} active={vis} bots={bots} shown={new Set(ids)} />)}
+            {grid && real && ids.length === real.ids.filter((x) => x !== null).length && !flat && <GridDividers grid={grid} sizes={gridSizes(grid, half, st.rows)} bodyW={bodyW} bodyH={bodyH} />}
+            {ids.length === 0 && panes.length === 0 && (
               <div className="stage-empty"><p className="hint">Nothing open yet.</p><Button variant="ghost" icon="plus" onClick={() => emit('new-tab')}>New tab ({MAC ? '⌘' : 'Ctrl+'}T)</Button></div>
             )}
           </div>
@@ -359,7 +364,7 @@ export function ChatStage() {
             <Avatar agent={ownerBot} size={26} />
           </button>
         )}
-        {dragTab && on_ && ids.length > 0 && <SplitDrop target={body} stacked={stacked && ids.length === 2} />}
+        {drag && on_ && front && <SplitDrop target={body} group={real} panes={panes} paneRects={paneRects} current={front} dragId={drag.id} />}
       </div>
       <BrowserStateDriver front={on_ ? lit_ : null} />
     </div>
@@ -371,8 +376,31 @@ const SELF_TITLED = new Set(['web', 'botweb', 'browser', 'newtab'])
 /** A tab that draws its own title in its header (the coding session) gets no second title bar in a split. */
 const titled = (i: { kind: string; ref: string }): boolean => SELF_TITLED.has(i.kind) || (i.kind === 'code' && !i.ref.startsWith('term:'))
 
+/** Focus a real element inside pane `slot` (the picker's search box, a page, a field), so typing goes where the pane focus went. */
+function focusPaneEl(slot: number): void {
+  requestAnimationFrame(() => {
+    const el = document.querySelector<HTMLElement>(`.stage-body [data-slot="${slot}"]`)
+    const t = el?.querySelector<HTMLElement>('.pane-picker input, webview, textarea, [contenteditable="true"], .xterm-helper-textarea, input')
+    ;(t ?? el)?.focus()
+  })
+}
+
+/** The box of pane `rect` in the body, plus which of its sides touch a neighbour (the CSS draws a 1px rule there). */
+const paneBox = (rect: PaneRect) => ({ style: { left: `${rect.left * 100}%`, top: `${rect.top * 100}%`, width: `${rect.width * 100}%`, height: `${rect.height * 100}%` }, 'data-l': rect.left > 0.001 || undefined, 'data-t': rect.top > 0.001 || undefined })
+
+/** The empty pane of a grid: the picker for its tab. */
+function EmptyPane({ slot, rect, focused, active, bots, shown }: { slot: number; rect: PaneRect; focused: boolean; active: boolean; bots: ReadonlySet<string>; shown: ReadonlySet<string> }) {
+  const b = paneBox(rect)
+  return (
+    <div className={`stage-item split pane-empty${focused ? ' focused' : ''}`} data-slot={slot} data-l={b['data-l']} data-t={b['data-t']} data-kind="picker" role="group" aria-label="Empty pane" style={b.style}
+      onPointerDownCapture={() => { if (!focused) stageDispatch({ t: 'focusPane', index: slot }) }}>
+      <PanePicker index={slot} focused={focused} active={active} bots={bots} shown={shown} />
+    </div>
+  )
+}
+
 /** One item in the Stage: shown in its slot, or parked invisible at full size (a page that stays mounted). */
-const Item = memo(function Item({ item, slot, count, half, stacked, focused }: { item: StageItem; slot: number; count: number; half: number; stacked: boolean; focused: boolean }) {
+const Item = memo(function Item({ item, slot, count, rect, focused, stream }: { item: StageItem; slot: number; count: number; rect?: PaneRect; focused: boolean; /** This pane may hold a live event stream (lib/splitGrid streamPanes). */ stream: boolean }) {
   const { agents } = useApp()
   const close = useCloseItem()
   const bot = agents.find((a) => a.id === item.botId)
@@ -391,15 +419,16 @@ const Item = memo(function Item({ item, slot, count, half, stacked, focused }: {
     const stop = restoreScroll(item.id, el)
     return () => { stop(); saveScroll(item.id, el) }
   }, [item.id, item.kind])
-  const at = slot ? `${half * 100}%` : 0, size = `${(slot ? 1 - half : half) * 100}%`
-  const box = hidden || count < 2 ? undefined : stacked ? { top: at, height: size } : { left: at, width: size }
+  const grid = count > 1 && !hidden && !!rect
+  const b = grid ? paneBox(rect!) : null
   const press = useCallback(() => { if (count > 1 && !focused) stageDispatch({ t: 'focus', id: item.id }) }, [count, focused, item.id])
   return (
-    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-bot={item.botId} data-kind={item.kind}
-      role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...box }}
+    <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind}
+      role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} tabIndex={-1} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...b?.style }}
       onPointerDownCapture={press} onFocusCapture={press}>
       {count > 1 && !hidden && !titled(item) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
-      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><View {...props} /></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
+      {count > 1 && !hidden && <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label="Close pane" tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />}
+      {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
     </div>
   )
 })
@@ -460,25 +489,4 @@ function useBody() {
     return () => ro.disconnect()
   }, [])
   return [ref, sz[0], sz[1]] as const
-}
-
-/** While a tab chip is dragged: the Stage body in two halves (left and right, or top and bottom when stacked). Dropping splits the tab onto that side. Fixed to the body's rect and above the Bot-page layer, which would otherwise swallow the drag. */
-function SplitDrop({ target, stacked }: { target: React.RefObject<HTMLDivElement | null>; stacked: boolean }) {
-  const [side, setSide] = useState<'left' | 'right' | null>(null)
-  const r = target.current?.getBoundingClientRect()
-  if (!r) return null
-  const drop = (e: React.DragEvent, s: 'left' | 'right') => {
-    const id = e.dataTransfer.getData(BS_MIME)
-    e.preventDefault(); setSide(null)
-    if (!id) return
-    withMotion(() => stageDispatch(stageGet().split?.includes(id) ? { t: 'unsplit' } : { t: 'split', id, side: s })) // a tab dragged out of its group onto the Stage leaves the group
-  }
-  const zone = (s: 'left' | 'right') => (
-    <div key={s} className="split-zone" data-side={s} data-over={side === s || undefined} data-testid={`split-zone-${s}`}
-      onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setSide(s) } }}
-      onDragLeave={() => setSide((o) => (o === s ? null : o))} onDrop={(e) => drop(e, s)}>
-      <span className="split-zone-label">{stacked ? (s === 'left' ? 'Split above' : 'Split below') : s === 'left' ? 'Split left' : 'Split right'}</span>
-    </div>
-  )
-  return <div className="split-drop" data-stacked={stacked || undefined} style={{ left: r.left, top: r.top, width: r.width, height: r.height }}>{zone('left')}{zone('right')}</div>
 }

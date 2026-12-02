@@ -27,12 +27,12 @@ test('open focus:false adds without showing; a browser item id includes its Bot'
 test('beside: an explicit split of two; a third beside replaces the group; focus never adds to it', () => {
   assert.deepEqual(shownIds(run([open(f('1'), { beside: true })])), ['file:1']) // nothing showing: a plain open
   let s = run([open(f('1')), open(f('2'), { beside: true })])
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.equal(s.current, 'file:2')
   s = run([open(f('3'), { beside: true })], s)
-  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.deepEqual(s.split?.ids, ['file:2', 'file:3'])
   s = run([{ t: 'focus', id: 'file:1' }], s) // outside the group: shown alone, group intact
-  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.deepEqual(s.split?.ids, ['file:2', 'file:3'])
   assert.deepEqual(shownIds(s), ['file:1'])
   s = run([{ t: 'close', id: 'file:2' }], s)
   assert.equal(s.split, null)
@@ -129,7 +129,7 @@ test('persistence round-trips and drops the dirty flag', () => {
   const s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'patch', id: 'file:1', patch: { dirty: true } }])
   saveState(s, st)
   const back = loadState(st)
-  assert.deepEqual(back.split, ['file:1', 'file:2'])
+  assert.deepEqual(back.split?.ids, ['file:1', 'file:2'])
   assert.equal(back.current, 'file:2')
   assert.equal(back.items[0]!.dirty, undefined)
   assert.equal(back.shown, true)
@@ -146,7 +146,7 @@ test('the old workbench state migrates: tabs that map stay, the rest drop', () =
   const st = mem({ 'boathouse.workbench': JSON.stringify(old) })
   const s = loadState(st)
   assert.deepEqual(ids(s), ['canvas:canvas:c', 'history:s1'])
-  assert.deepEqual(s.split, ['canvas:canvas:c', 'history:s1'])
+  assert.deepEqual(s.split?.ids, ['canvas:canvas:c', 'history:s1'])
   assert.equal(s.current, 'canvas:canvas:c')
   assert.equal(s.shown, true)
   assert.equal(st.getItem('boathouse.workbench'), null) // read once, then gone
@@ -230,16 +230,16 @@ const three = () => run([open(f('1')), open(f('2')), open(f('3'))]) // 3 focused
 
 test('split: the dragged or chosen tab goes on its side of the focused one and takes focus', () => {
   let s = run([{ t: 'split', id: 'file:1', side: 'left' }], three())
-  assert.deepEqual(s.split, ['file:1', 'file:3'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:3'])
   assert.equal(s.current, 'file:1')
   assert.deepEqual(shownIds(s), ['file:1', 'file:3'])
   s = run([{ t: 'split', id: 'file:2' }], three()) // default side: right
-  assert.deepEqual(s.split, ['file:3', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:3', 'file:2'])
 })
 
 test('split with the focused tab itself pairs it with the one viewed before; nothing to pair is a no-op', () => {
   const s = run([{ t: 'split', id: 'file:3', side: 'right' }], three())
-  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.deepEqual(s.split?.ids, ['file:2', 'file:3'])
   const one = run([open(f('1'))])
   assert.equal(run([{ t: 'split', id: 'file:1' }], one), one)
   assert.equal(run([{ t: 'split', id: 'file:9' }], three()).split, null)
@@ -247,13 +247,13 @@ test('split with the focused tab itself pairs it with the one viewed before; not
 
 test('split with `with` and `focus`: the previous-tab shortcut keeps the current tab focused', () => {
   const s = run([{ t: 'split', id: 'file:2', with: 'file:3', side: 'left', focus: 'file:3' }], three())
-  assert.deepEqual(s.split, ['file:2', 'file:3'])
+  assert.deepEqual(s.split?.ids, ['file:2', 'file:3'])
   assert.equal(s.current, 'file:3')
 })
 
 test('swap flips the sides, unsplit keeps both tabs open, focus stays', () => {
   let s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'swap' }])
-  assert.deepEqual(s.split, ['file:2', 'file:1'])
+  assert.deepEqual(s.split?.ids, ['file:2', 'file:1'])
   assert.equal(s.current, 'file:2')
   s = run([{ t: 'unsplit' }], s)
   assert.equal(s.split, null)
@@ -270,7 +270,7 @@ test('closing the focused side ends the split and leaves the other side focused'
 
 test('focus moves between the two sides without changing the split', () => {
   const s = run([open(f('1')), open(f('2'), { beside: true }), { t: 'focus', id: 'file:1' }])
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.equal(s.current, 'file:1')
 })
 
@@ -280,7 +280,7 @@ test('half is clamped, and persists with the split across a reload', () => {
   const st = mem()
   saveState(run([open(f('1')), open(f('2'), { beside: true }), { t: 'half', half: 0.35 }, { t: 'swap' }]), st)
   const back = loadState(st)
-  assert.deepEqual(back.split, ['file:2', 'file:1'])
+  assert.deepEqual(back.split?.ids, ['file:2', 'file:1'])
   assert.equal(back.half, 0.35)
   assert.equal(sanitizeState({ items: [], half: 'x' }).half, 0.5)
 })
@@ -318,7 +318,7 @@ test('move: canvases, files and sessions move too; tabs tied to one Bot never do
 test('split restore on a Bot switch can be quiet: a hidden Stage stays hidden', () => {
   const base = run([open(f('1')), open(f('2')), { t: 'hide' }])
   const s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left', quiet: true }], base)
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.equal(s.shown, false)
 })
 
@@ -327,7 +327,7 @@ test('group: a tab outside it fills the Stage and the group (sides, divider, foc
   let s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left', focus: 'file:2' }, { t: 'half', half: 0.3 }], three())
   s = run([{ t: 'focus', id: 'file:3' }], s)
   assert.deepEqual(shownIds(s), ['file:3'])
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.equal(s.half, 0.3)
   s = run([{ t: 'focus', id: 'file:1' }], s)
   assert.deepEqual(shownIds(s), ['file:1', 'file:2'])
@@ -337,10 +337,10 @@ test('group: a tab outside it fills the Stage and the group (sides, divider, foc
 test('group: a new tab opened from outside never joins it', () => {
   let s = run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left' }, { t: 'focus', id: 'file:3' }], three())
   s = run([open(f('4'))], s)
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.deepEqual(shownIds(s), ['file:4'])
   s = run([{ t: 'replace', id: 'file:4', item: f('5') }], s)
-  assert.deepEqual(s.split, ['file:1', 'file:2'])
+  assert.deepEqual(s.split?.ids, ['file:1', 'file:2'])
   assert.deepEqual(shownIds(s), ['file:5'])
 })
 
@@ -355,7 +355,7 @@ test('group: persists while a tab outside it is in front', () => {
   const st = mem()
   saveState(run([{ t: 'split', id: 'file:1', with: 'file:2', side: 'left' }, { t: 'focus', id: 'file:3' }], three()), st)
   const back = loadState(st)
-  assert.deepEqual(back.split, ['file:1', 'file:2'])
+  assert.deepEqual(back.split?.ids, ['file:1', 'file:2'])
   assert.equal(back.current, 'file:3')
 })
 

@@ -1,6 +1,6 @@
 import { containBox, keyMsg, pagePoint, type Agent, type EntryBody, type PendingApproval } from '@boathouse/protocol'
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as RKeyboardEvent, type MouseEvent as RMouseEvent } from 'react'
-import { useViewActive } from '../../components/KeepAlive'
+import { useStreamActive } from '../../components/KeepAlive'
 import { api, errText, req } from '../../api'
 import { actionOf, pendingForTab, draftEdits, draftOf, refLabels, wantsTo, clearDone, useBrowserStates } from '../../lib/browserStates'
 import { refreshPending, usePendingApprovals } from '../../lib/botApprovals'
@@ -43,7 +43,7 @@ function useApprovalBar(agentId: string, tab: string | undefined, acted: boolean
     return () => { dead = true }
   }, [id, agentId])
   useEvents({
-    enabled: useViewActive(),
+    enabled: useStreamActive(),
     agentId,
     onMessage: (m) => {
       if (m.channel !== 'entry' || m.data.agentId !== agentId || m.data.body.kind !== 'approval') return
