@@ -1,0 +1,35 @@
+/* Plan, todo and question surfaces of the coding tab (PlanCard, Todos, QuestionCard). T3's ProposedPlanCard: rounded card, collapsed body with a flat fade, quiet actions. Tokens only. */
+.ct-plan, .ct-question { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; box-sizing: border-box; padding: var(--s-3) var(--s-4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.ct-plan.pending, .ct-plan.proposed, .ct-question { border-color: var(--warn); }
+.ct-plan-head { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--t-13); }
+.ct-plan-head > strong { flex: 1; min-width: 0; font-weight: 500; }
+.ct-plan-body { position: relative; min-width: 0; max-height: 416px; overflow: hidden; font-size: var(--t-13); line-height: var(--lh-2); overflow-wrap: anywhere; }
+.ct-plan-body.full { max-height: none; overflow: visible; }
+.ct-plan-body .md { background: transparent; padding: 0; }
+.ct-plan-fade { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; background: linear-gradient(to top, var(--surface), transparent); pointer-events: none; } /* a flat fade into the card colour, no hue */
+.ct-plan-more { display: flex; justify-content: center; }
+.ct-plan-edit { width: 100%; box-sizing: border-box; min-height: 160px; max-height: 360px; resize: vertical; padding: var(--s-2) var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: var(--t-12)/var(--lh-2) var(--mono); }
+.ct-plan-edit:focus-visible, .ct-plan-reason:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
+.ct-plan-reason { width: 100%; box-sizing: border-box; height: 32px; padding: 0 var(--s-3); border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font: inherit; font-size: var(--t-13); }
+.ct-plan-actions { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; position: sticky; bottom: 0; background: var(--surface); padding-top: var(--s-1); } /* in the scrolling ask area the buttons stay on screen */
+.ct-ask .ct-plan-body { max-height: min(416px, 32vh); }
+.ct-ask .ct-plan-body.full { max-height: min(560px, 55vh); overflow-y: auto; }
+.ct-ask .ct-plan-edit { max-height: min(360px, 40vh); }
+.ct-q { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
+.ct-q-head { font-size: var(--t-12); color: var(--text-3); }
+.ct-q-text { font-size: var(--t-13); font-weight: 500; overflow-wrap: anywhere; }
+
+/* Todo line above the composer */
+.ct-todos { flex: none; width: calc(100% - 2 * var(--s-4)); max-width: 736px; margin: 0 auto var(--s-1); box-sizing: border-box; min-width: 0; }
+.ct-todos-head { width: 100%; justify-content: flex-start; gap: var(--s-2); color: var(--text-2); font-size: var(--t-12); }
+.ct-todos-head > svg { margin-left: auto; transition: transform var(--dur-1) var(--ease); }
+.ct-todos-head[aria-expanded='true'] > svg { transform: rotate(90deg); }
+.ct-todos-cur { flex: 1; min-width: 0; text-align: left; color: var(--text-3); }
+.ct-todos-list { list-style: none; margin: 0; padding: var(--s-1) var(--s-2) var(--s-2); display: flex; flex-direction: column; gap: 2px; max-height: 160px; overflow: auto; }
+.ct-todos-list li { display: flex; align-items: flex-start; gap: var(--s-2); font-size: var(--t-12); color: var(--text-2); min-width: 0; }
+.ct-todos-list li.in_progress { color: var(--text); }
+.ct-todos-list li.completed .ct-todo-text { color: var(--text-3); text-decoration: line-through; }
+.ct-todo-box { flex: none; display: grid; place-items: center; width: 14px; height: 14px; margin-top: 1px; border: 1px solid var(--control-border); border-radius: var(--radius-sm); color: var(--ok); }
+.ct-todos-list li.in_progress .ct-todo-box { border-color: var(--info); }
+.ct-todo-text { min-width: 0; overflow-wrap: anywhere; }
+.ct-agent { flex: none; max-width: 96px; padding: 0 var(--s-1); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--t-11); color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
