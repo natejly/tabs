@@ -17,4 +17,12 @@ public enum FreshCut {
         guard seq > 0, seq != revealed, let i = entries.firstIndex(where: { $0.seq >= seq }) else { return (entries, false) }
         return (Array(entries[i...]), i > 0)
     }
+
+    /// Just cleared: a divider still in force and nothing shown after it. The phone keeps the chat fully blank then
+    /// (no Show/Load earlier row, no "No messages yet"); the reveal row comes back once the new topic has a message.
+    public static func blank(_ entries: [Entry], revealed: Int = 0) -> Bool {
+        let seq = dividerSeq(entries)
+        guard seq > 0, seq != revealed else { return false }
+        return Visibility.feed(entries.filter { $0.seq > seq }).isEmpty
+    }
 }
