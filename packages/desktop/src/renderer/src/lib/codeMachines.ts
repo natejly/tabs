@@ -13,10 +13,10 @@ export function envOptions(ms: CodeMachine[]): EnvOption[] {
   })
 }
 
-/** The wanted computer if it can run a session, else the server's default if it can, else the first that can; with none able, the default (the picker shows it disabled). */
-export function chooseMachine(ms: CodeMachine[], wanted: string | undefined, defaultId: string): string {
+/** The wanted computer if it can run a session, else the one this app runs on, else the server's default, else the first that can; with none able, the default (the picker shows it disabled). */
+export function chooseMachine(ms: CodeMachine[], wanted: string | undefined, defaultId: string, here?: string): string {
   const ok = (id?: string) => (id && ms.find((m) => m.id === id)?.canRun ? id : undefined)
-  return ok(wanted) ?? ok(defaultId) ?? ms.find((m) => m.canRun)?.id ?? defaultId
+  return ok(wanted) ?? ok(here) ?? ok(defaultId) ?? ms.find((m) => m.canRun)?.id ?? defaultId
 }
 
 /** The computer that runs the server; its repos have no machineId. */
@@ -27,8 +27,8 @@ export const repoMachine = (r: Pick<CodeRepo, 'machineId'>, ms: CodeMachine[]): 
   !r.machineId || r.machineId === CODE_LOCAL_MACHINE ? serverMachineId(ms) ?? CODE_LOCAL_MACHINE : r.machineId
 export const reposOn = <R extends Pick<CodeRepo, 'machineId'>>(repos: R[], machineId: string | undefined, ms: CodeMachine[]): R[] => repos.filter((r) => repoMachine(r, ms) === machineId)
 
-/** The native OS folder dialog only when the app runs its own server (no remote server) and the chosen computer is that server's. Otherwise browse through the server. */
-export const nativePicker = (remoteServer: boolean, m: Pick<CodeMachine, 'server'> | undefined): boolean => !remoteServer && !!m?.server
+/** The native OS folder dialog when the chosen computer is the one this app runs on (its own server's, or this app's paired id). Otherwise browse through the server. */
+export const nativePicker = (remoteServer: boolean, m: Pick<CodeMachine, 'server' | 'id'> | undefined, here?: string): boolean => (!remoteServer && !!m?.server) || (!!here && m?.id === here)
 
 /** The name to show for a session's computer: its own label, else a lookup, never a guessed "This Mac". */
 export const machineName = (ms: CodeMachine[], id: string | undefined, label?: string): string | undefined => label ?? ms.find((m) => m.id === (id ?? serverMachineId(ms)))?.label

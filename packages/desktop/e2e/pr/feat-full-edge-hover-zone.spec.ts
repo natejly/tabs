@@ -94,25 +94,15 @@ test('the session switcher is a left-edge tab: hover opens the list, leaving fol
   await expect(view.locator('.ct-owner .ct-bubble')).toContainText('Edge task')
 
   const sw = page.getByTestId('ct-switcher'), menu = page.getByRole('menu', { name: 'Sessions' })
-  await expect(view.locator('.ct-head [data-testid="ct-switcher"]')).toHaveCount(0) // not by the title any more
-  const t = (await sw.boundingBox())!, v = (await view.boundingBox())!, title = (await view.locator('.ct-head .ct-row').first().boundingBox())!
-  expect(Math.abs(t.x - v.x)).toBeLessThanOrEqual(1) // flush with the view's left edge
-  expect(t.y).toBeLessThan(title.y + title.height) // at the top, beside the title
-  expect(t.x + t.width).toBeLessThanOrEqual(title.x + 1) // clear of the title
-
-  await sw.hover()
-  await expect(menu).toBeVisible()
-  await expect(menu.getByRole('menuitem', { name: 'New session' })).toBeVisible()
-  await menu.hover(); await page.waitForTimeout(600) // tab to list: stays up
-  await expect(menu).toBeVisible()
-  await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2)
-  await expect(menu).toHaveCount(0)
-
-  await page.waitForTimeout(800)
+  await expect(view.locator('.ct-head [data-testid="ct-switcher"]')).toHaveText('Sessions') // a plain button in the header, not an edge tab
+  const v = (await view.boundingBox())!
+  await sw.hover(); await page.waitForTimeout(600)
+  await expect(menu).toHaveCount(0) // hover alone opens nothing
   await sw.click()
   await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'New session' })).toBeVisible()
   await page.mouse.move(v.x + v.width / 2, v.y + v.height / 2); await page.waitForTimeout(800)
-  await expect(menu).toBeVisible() // pinned
+  await expect(menu).toBeVisible() // stays open until dismissed
   await page.keyboard.press('Escape')
   await expect(menu).toHaveCount(0)
   for (const s of await call(env, 'GET', '/api/claude-code/sessions')) if (s.live) await call(env, 'POST', `/api/claude-code/sessions/${s.id}/stop`).catch(() => undefined)

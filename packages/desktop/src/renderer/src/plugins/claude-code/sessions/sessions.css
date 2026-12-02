@@ -6,8 +6,6 @@
 .ss-purge-hint { margin: 0 0 0 var(--s-8); } /* under the checkbox's label, past its 24px box */
 .ss-back .ui-btn-icon, .ss-back svg { transform: rotate(180deg); }
 .ss-group { gap: var(--s-1); }
-.ss-title { display: flex; align-items: center; gap: var(--s-2); color: var(--text-2); }
-.ss-title .hint { margin-left: auto; }
 .ss-tile { display: flex; align-items: center; }
 .ss-tile > .ss-row { flex: 1; min-width: 0; }
 .ss-row { display: flex; align-items: center; gap: var(--s-2); text-align: left; height: auto; padding-block: var(--s-2); }
@@ -49,7 +47,6 @@
 .ss-date { margin: var(--s-2) 0 0; padding-inline: var(--s-2); font-size: var(--t-12); font-weight: 500; color: var(--text-3); }
 .ss-import, .ss-import-quiet { color: var(--text-3); }
 .ss-import-quiet { align-self: center; margin-top: calc(-1 * var(--s-6)); }
-.ss .ss-title { font-size: var(--fs-1); font-weight: 500; }
 .ss:not([data-empty]) .ss-group, .ss:not([data-empty]) .ss-top { color: var(--text-2); }
 /* Wide windows: the list and composer widen a step instead of floating as a narrow column in a big pane. */
 @media (min-width: 1900px) { .ss > :not(.ss-hero), .ss-hero { max-width: 800px; } }
