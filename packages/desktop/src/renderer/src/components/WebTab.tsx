@@ -208,10 +208,10 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   }, [sync])
 
   useEffect(() => registerWebView(tab.id, () => (ready.current && wv.current ? wv.current.getWebContentsId() : null)), [tab.id]) // so a chat can attach this page (lib/pageAttach.ts)
-  // A link that wanted a new window arrives from main with this page's id: it opens as a new, focused Browser tab in the strip.
+  // A link that wanted a new window arrives from main with this page's id: it opens as a new Browser tab right after this one, focused unless it asked for the background (⌘-click, middle-click).
   useEffect(() => window.desktop.web?.onOpen((e) => {
-    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url)
-  }), [tab.botId])
+    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
+  }), [tab.botId, tab.id])
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
