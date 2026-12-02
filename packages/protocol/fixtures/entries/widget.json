@@ -1,0 +1,22 @@
+{
+  "seq": 12,
+  "updatedSeq": 12,
+  "entryId": "e-widget",
+  "agentId": "a-1",
+  "sessionId": "sess-1",
+  "body": {
+    "kind": "widget",
+    "pluginId": "core",
+    "type": "core.confirm",
+    "data": {
+      "question": "Book it?",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    },
+    "fallback": "Book it? Yes / No",
+    "state": "active"
+  },
+  "createdAt": 1760000000011
+}
