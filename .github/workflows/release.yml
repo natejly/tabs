@@ -1,0 +1,60 @@
+# UNTESTED SKELETON. Signed + notarized macOS release. Manual only. See docs/shipping.md for the secrets and the flow.
+# NOTE: GitHub Actions is currently blocked by account billing.
+# scripts/package.mjs passes `--publish never` to electron-builder, so this uploads the artifacts itself with gh.
+# Beta builds need the app version to carry a -beta.N suffix (that is what makes electron-builder write beta-mac.yml).
+name: Release
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Release channel
+        type: choice
+        options: [stable, beta]
+        default: stable
+concurrency:
+  group: release
+  cancel-in-progress: false
+permissions:
+  contents: write # gh release create/upload with GITHUB_TOKEN
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    env:
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+      APPLE_API_KEY_B64: ${{ secrets.APPLE_API_KEY_B64 }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: Check version matches channel
+        run: |
+          v=$(node -p "require('./packages/desktop/package.json').version")
+          echo "version=$v" >> "$GITHUB_ENV"
+          case "$v" in *-beta.*) is_beta=1 ;; *) is_beta= ;; esac
+          if [ "${{ inputs.channel }}" = beta ] && [ -z "$is_beta" ]; then echo "beta needs a -beta.N version, got $v"; exit 1; fi
+          if [ "${{ inputs.channel }}" = stable ] && [ -n "$is_beta" ]; then echo "stable cannot have a prerelease version, got $v"; exit 1; fi
+      - name: Write App Store Connect key
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          echo "$APPLE_API_KEY_B64" | base64 --decode > "$RUNNER_TEMP/keys/AuthKey.p8"
+          echo "APPLE_API_KEY=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
+      - run: pnpm package
+      - name: Verify
+        run: |
+          app=packages/desktop/release/mac-arm64/Tabs.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          spctl -a -vvv -t exec "$app"
+          xcrun stapler validate "$app"
+      - name: Draft release
+        run: |
+          flags="--draft"
+          [ "${{ inputs.channel }}" = beta ] && flags="$flags --prerelease"
+          gh release create "v$version" $flags --target "$GITHUB_SHA" --title "Tabs $version" --generate-notes || true # exists on re-run
+          gh release upload "v$version" packages/desktop/release/*.dmg packages/desktop/release/*.zip packages/desktop/release/*.yml packages/desktop/release/*.blockmap --clobber
