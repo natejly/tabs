@@ -1,4 +1,5 @@
 import type { ClaudePlanStatus, PlanWindow } from '@boathouse/protocol'
+import type { BarWindow } from '../../components/PlanBars'
 import type { Badge } from '../../lib/providerStates'
 
 export interface ClaudeState {
@@ -47,3 +48,15 @@ export const CLAUDE_LIMITS = "Chats, routines, heartbeats, voice and other backg
 
 /** The plan's windows in the shared bar shape: a real label for each, and only those with a number. */
 export const claudePlanWindows = (st: ClaudePlanStatus | null | undefined): PlanWindow[] => (st?.state === 'signed_in' ? st.windows ?? [] : []).filter((w) => w.percent !== undefined).map((w) => ({ kind: w.kind, label: w.label ?? WINDOW_NAMES[w.kind] ?? (w.kind[0]!.toUpperCase() + w.kind.slice(1).replace(/_/g, ' ')), percent: w.percent!, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) }))
+
+const USAGE_NAMES: Record<string, string> = { five_hour: 'Current session', seven_day: 'Weekly (all models)', seven_day_opus: 'Weekly (Opus)', seven_day_sonnet: 'Weekly (Sonnet)' }
+const usageRank = (k: string): number => (k === 'five_hour' ? 0 : k === 'seven_day' ? 1 : 2)
+/** The windows Claude's own /usage lists, in its order: session, weekly, then per model. Other windows (extra usage, apps) are left out here.
+ *  With no plan numbers, a session's own rate-limit notice stands in as one bar with just its status words. */
+export function claudeUsageBars(st: ClaudePlanStatus | null | undefined, rate?: { status: string; kind?: string; resetsAt?: number; utilization?: number }): BarWindow[] {
+  const planned = (st?.state === 'signed_in' ? st.windows ?? [] : []).filter((w) => w.percent !== undefined && (w.kind in USAGE_NAMES || w.kind.startsWith('model_scoped_')))
+  if (planned.length) return planned.map((w) => ({ kind: w.kind, label: USAGE_NAMES[w.kind] ?? w.label ?? 'Weekly (model)', percent: w.percent!, ...(w.resetsAt ? { resetsAt: w.resetsAt } : {}) })).sort((a, b) => usageRank(a.kind) - usageRank(b.kind))
+  if (!rate || rate.status === 'allowed') return []
+  const kind = rate.kind ?? 'seven_day'
+  return [{ kind, label: USAGE_NAMES[kind] ?? WINDOW_NAMES[kind] ?? 'Usage limit', ...(rate.utilization !== undefined ? { percent: rate.utilization * 100 } : { note: rate.status === 'rejected' ? 'Limit reached' : 'Near limit' }), ...(rate.resetsAt ? { resetsAt: rate.resetsAt } : {}) }]
+}
