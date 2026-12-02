@@ -99,7 +99,8 @@ export default function InPlaceDoc({ text, onText, embeds, find, api: apiRef, on
     const m = mdToDoc(text)
     meta.current = m.meta
     cur.current = text
-    editor.commands.setContent(m.doc, { emitUpdate: false })
+    // Not undoable: Cmd+Z after a reload must not bring the old text back as if the owner had typed it.
+    editor.chain().setMeta('addToHistory', false).setContent(m.doc, { emitUpdate: false }).run()
   }, [text, editor])
 
   // Find: highlight matches in the page, report the count, scroll to the current one on navigation.

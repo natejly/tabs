@@ -7,9 +7,14 @@ import { filterSlash, type SlashId, type SlashItem } from './slash'
 
 export interface SlashHooks { pickImage(): void; uploadImage(): void }
 
+const LIFTS: SlashId[] = ['text', 'h1', 'h2', 'h3', 'quote', 'code', 'table', 'divider']
+
 /** Replace the typed "/query" with the chosen block. */
 export function runSlash(editor: Editor, range: Range, id: SlashId, hooks: SlashHooks): void {
-  const c = editor.chain().focus().deleteRange(range)
+  editor.chain().focus().deleteRange(range).run()
+  // A list item holds only a paragraph and nested blocks: a heading, quote, code, table or rule replaces the item, so lift it out of its list(s) first.
+  if (LIFTS.includes(id)) for (let i = 0; i < 8; i++) { const t = editor.isActive('taskItem') ? 'taskItem' : editor.isActive('listItem') ? 'listItem' : null; if (!t || !editor.commands.liftListItem(t)) break }
+  const c = editor.chain().focus()
   switch (id) {
     case 'text': c.setParagraph().run(); break
     case 'h1': c.setHeading({ level: 1 }).run(); break
@@ -22,8 +27,8 @@ export function runSlash(editor: Editor, range: Range, id: SlashId, hooks: Slash
     case 'code': c.setCodeBlock().run(); break
     case 'table': c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break
     case 'divider': c.setHorizontalRule().run(); break
-    case 'image-library': c.run(); hooks.pickImage(); break
-    case 'image-upload': c.run(); hooks.uploadImage(); break
+    case 'image-library': hooks.pickImage(); break
+    case 'image-upload': hooks.uploadImage(); break
   }
 }
 
@@ -37,8 +42,14 @@ export const SlashCommand = Extension.create<{ hooks: () => SlashHooks }>({
       editor: this.editor,
       pluginKey: key,
       char: '/',
+      decorationClass: 'ip-slash-query', // the default, "suggestion", is the approval card's class in styles.css
       // Not inside code (a path or a fence's content) or a raw block.
-      allow: ({ state, range }) => { const p = state.doc.resolve(range.from).parent; return !p.type.spec.code && p.type.name !== 'rawBlock' },
+      // A table cell is one paragraph of text: no blocks there either.
+      allow: ({ state, range }) => {
+        const $f = state.doc.resolve(range.from)
+        for (let d = $f.depth; d > 0; d--) if ($f.node(d).type.name === 'tableCell' || $f.node(d).type.name === 'tableHeader') return false
+        return !$f.parent.type.spec.code && $f.parent.type.name !== 'rawBlock'
+      },
       items: ({ query }) => filterSlash(query),
       command: ({ editor, range, props }) => runSlash(editor, range, props.id, this.options.hooks()),
       render: () => {
