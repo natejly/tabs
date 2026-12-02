@@ -32,6 +32,7 @@ import { disableDnsPrefetch, installPreviewGuard } from './preview'
 import { appOrigins } from './previewGuard'
 import { installWebGuard } from './web'
 import { installDownloads } from './downloads'
+import { installHtmlPages } from './htmlPages'
 import { installAppKeys } from './appKeys'
 import { startBotRelay } from './botRelay'
 
@@ -86,7 +87,7 @@ async function syncDesktopPlugins() {
   } catch (e) { console.error('[desktop] plugins:', e) }
 }
 
-protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'tabsdl', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]) // tabsdl: the download viewer (main/downloads.ts), served only in its own partition
+protocol.registerSchemesAsPrivileged([{ scheme: 'canvas', privileges: { standard: true, secure: true, supportFetchAPI: true } }, { scheme: 'tabspage', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }, { scheme: 'tabsdl', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]) // tabsdl: the download viewer (main/downloads.ts), served only in its own partition
 
 async function serveCanvas(url: string): Promise<Response> {
   if (isKitUrl(url)) {
@@ -218,6 +219,7 @@ if (!e2e && !app.requestSingleInstanceLock()) {
     ready.catch((e) => console.error('[desktop] server:', e))
     const ipc = registerIpc(() => mainWindow, ready, { quick, popouts, overlay: () => meetingsSlot.overlay, openMain: (id) => navigate(`chat:${id}`), syncPlugins: () => ready.then(() => syncDesktopPlugins()) })
     installDownloads({ handle: ipc.handle, getWindow: () => mainWindow })
+    installHtmlPages({ handle: ipc.handle, getWindow: () => mainWindow, appUrls: () => appOrigins(serverUrl()) }) // HTML files as web pages (htmlPages.ts)
     startBotRelay({ handle: ipc.handle, getWindow: () => mainWindow, ready })
     desktopPlugins.add(meetingsMainPlugin({ handle: ipc.handle, getWindow: () => mainWindow, showMain: () => showMain(), slot: meetingsSlot }))
     desktopPlugins.add(codingMainPlugin())

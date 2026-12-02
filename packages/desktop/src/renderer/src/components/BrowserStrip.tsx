@@ -1,3 +1,4 @@
+import { fileSourceOf, fileTitle, isFileRef } from '../lib/htmlPage'
 import type { ReactNode, WheelEvent } from 'react'
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { Agent } from '@boathouse/protocol'
@@ -69,7 +70,8 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
-  const isFile = !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
+  const fileSrc = item.kind === 'web' ? fileSourceOf(item.ref) : null // an HTML file shown as a page keeps its file badge
+  const isFile = !!fileSrc || !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const tip = [tabTip(item) ?? item.hint ?? title, owner].filter(Boolean).join('\n')
   const site = url ? tabSite(url) : ''
@@ -85,7 +87,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
-        <span className="bs-ico">{isFile ? <FileBadge name={item.title} /> : bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history' ? <TabIcon tab={item} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico">{isFile ? <FileBadge name={fileSrc ? fileTitle(fileSrc) : item.title} /> : bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history' ? <TabIcon tab={item} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0] : title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
@@ -201,7 +203,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
       <div ref={ref} className="bs-menu" role="menu" aria-label="Tab menu">
         {splitItems.map(entry)}
         {splitItems.length > 0 && <div className="bs-menu-sep" role="separator" />}
-        {tab.kind === 'web' && <>
+        {tab.kind === 'web' && !isFileRef(tab.ref) && <>
           {bots.length > 1 && entry({ label: 'Move to…', run: () => setSub('move') })}
           {bots.some((b) => b.id !== tab.botId) && <>
             <div className="bs-menu-head">Hand to</div>
@@ -210,7 +212,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
           </>}
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
-        {tab.kind === 'web' && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!addPin({ id: tab.ref, url: webUrlOf(tab.ref), title: tab.title })) toast('Could not pin this page') } })}
+        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!addPin({ id: tab.ref, url: webUrlOf(tab.ref), title: tab.title })) toast('Could not pin this page') } })}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>}
     </LayerPortal>

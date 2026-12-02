@@ -46,6 +46,12 @@ const api: DesktopApi = {
   openExternal: (url) => ipcRenderer.invoke('desktop:openExternal', url),
   openInChrome: (url) => ipcRenderer.invoke('desktop:openInChrome', url),
   frameFocus: (inFrame) => ipcRenderer.send('desktop:frameFocus', inFrame === true),
+  htmlPage: {
+    open: (src) => ipcRenderer.invoke('htmlpage:open', src),
+    served: (token) => ipcRenderer.invoke('htmlpage:served', token),
+    source: (token) => ipcRenderer.invoke('htmlpage:source', token),
+    onChanged: (cb) => sub('htmlpage:changed', cb),
+  },
   web: {
     onOpen: (cb) => sub('web:open', cb),
     onDownload: (cb) => sub('web:download', cb),

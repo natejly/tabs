@@ -1,3 +1,4 @@
+import { isFileRef } from '../lib/htmlPage'
 import { CREW_COLORS, MATE_COLORS, mateFor, normalizeLayout, type Agent, type Crew, type CrewLayout } from '@boathouse/protocol'
 import { prefetchChat } from '../lib/chatCache'
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from 'react'
@@ -458,7 +459,7 @@ export function Sidebar() {
           <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label="Pinned sites"
             onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setPinOver({ id: 'drop', zone: 'after' }) } }}
             onDragLeave={() => setPinOver((o) => (o?.id === 'drop' ? null : o))}
-            onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || !webUrlOf(it.ref)) return; e.preventDefault(); addPin({ id: it.ref, url: webUrlOf(it.ref), title: it.title }) }}>
+            onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || isFileRef(it.ref) || !webUrlOf(it.ref)) return; e.preventDefault(); addPin({ id: it.ref, url: webUrlOf(it.ref), title: it.title }) }}>
             {pins.length === 0 ? <span className="rail-pin-hint" aria-hidden="true"><Icon name="pin" size={14} /></span> : pins.map(siteTile)}
           </div>
         )}

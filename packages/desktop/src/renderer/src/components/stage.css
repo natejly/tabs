@@ -279,3 +279,5 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .chat-edge:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .chat-edge[data-open] { opacity: 1; width: 46px; } /* a toggle: it stays while the window is up */
 .chat-stage[data-side='left'] .chat-edge { right: auto; left: 0; border-right: 1px solid var(--border-strong); border-left: 0; border-radius: 0 var(--radius-lg) var(--radius-lg) 0; }
+/* View source on a file page: the file's text over the page (the page stays loaded underneath, so View page returns to it as it was). */
+.web-source { position: absolute; inset: 0; overflow: auto; background: var(--bg); color: var(--text); z-index: 1; }
