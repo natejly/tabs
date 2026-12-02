@@ -216,6 +216,9 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.tool-calls" label="Show tool calls" desc="Show the commands and tools a Bot or coding session runs. Off keeps just the messages, files and approvals.">
         <Switch checked={settings.showToolCalls !== false} label="Show tool calls" onChange={(v) => void save({ showToolCalls: v })} />
       </SettingRow>
+      <SettingRow setting="appearance.bot-names" label="Show Bot names" desc="Put the Bot's name above its messages in a chat, once per run of replies. Crew chats always show who is speaking.">
+        <Switch checked={settings.showBotNames === true} label="Show Bot names" onChange={(v) => void save({ showBotNames: v })} />
+      </SettingRow>
     </Sec>
     </>
   )
