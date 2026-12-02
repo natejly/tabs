@@ -312,9 +312,9 @@ test('empty doc: typing into the placeholder paragraph works', () => {
   assert.equal(doc.content!.length, 1)
   const d = clone(doc)
   d.content![0] = para('hi')
-  assert.equal(docToMd(d, meta), 'hi')
+  assert.equal(docToMd(d, meta), 'hi\n')
   const ws = rt('\n\n')
-  assert.equal(docToMd({ type: 'doc', content: [para('x')] }, ws.meta), '\n\nx')
+  assert.equal(docToMd({ type: 'doc', content: [para('x')] }, ws.meta), '\n\nx\n')
 })
 
 test('5000-line doc converts quickly and round-trips', () => {
@@ -376,4 +376,11 @@ test('a doc passed through a real PM node (schema defaults added) still serializ
     const viaPm = PMNode.fromJSON(schema, doc).toJSON() as JSONContent
     assert.equal(docToMd(viaPm, meta), s, name)
   }
+})
+
+test('typing into an empty file writes a final newline; clearing it again writes nothing', () => {
+  const { meta } = mdToDoc('')
+  const para = (t: string): JSONContent => ({ type: 'paragraph', content: t ? [{ type: 'text', text: t }] : [] })
+  assert.equal(docToMd({ type: 'doc', content: [{ type: 'heading', attrs: { level: 1 }, content: [{ type: 'text', text: 'Title' }] }, para('')] }, meta), '# Title\n')
+  assert.equal(docToMd({ type: 'doc', content: [para('')] }, meta), '')
 })

@@ -12,7 +12,7 @@ import { block, Unsupported, type MdNode } from './fromMdast'
 import { toMdast } from './toMdast'
 import { detectStyle, print } from './style'
 
-export interface MdMeta { eol: '\n' | '\r\n'; lead: string; trail: string }
+export interface MdMeta { eol: '\n' | '\r\n'; lead: string; trail: string; /** The file was empty: the first thing written ends with a newline, like any text file. */ fresh?: boolean }
 
 export const SOURCE_ATTRS = ['_src', '_sig', '_gap'] as const
 export const isRawTypeNode = (n: JSONContent): boolean => n.type === 'rawBlock'
@@ -133,7 +133,7 @@ export function mdToDoc(text: string): { doc: JSONContent; meta: MdMeta } {
     ranges.push({ node: c, start, end })
   }
 
-  if (!ranges.length) return { doc: { type: 'doc', content: [{ type: 'paragraph', attrs: { _src: '', _sig: '', _gap: '' } }] }, meta: { eol, lead: text, trail: '' } }
+  if (!ranges.length) return { doc: { type: 'doc', content: [{ type: 'paragraph', attrs: { _src: '', _sig: '', _gap: '' } }] }, meta: { eol, lead: text, trail: '', fresh: true } }
 
   const content: JSONContent[] = ranges.map((r, i) => {
     const rs = toRaw(r.start)
@@ -168,5 +168,5 @@ export function docToMd(doc: JSONContent, meta: MdMeta): string {
     const keep = p.gap && (newlines(p.gap) >= 2 || (p.orig && next.orig))
     out += keep ? p.gap : meta.eol + meta.eol
   })
-  return out + meta.trail
+  return out + (meta.fresh && parts.length ? meta.eol : meta.trail)
 }
