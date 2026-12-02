@@ -86,10 +86,13 @@ The right pane beside a chat has four tabs: **Details** (recent activity, tasks 
 
 ## Memory
 
-Memory is permanent and kept as a log of one-line notes that older Bots compress into summaries as it grows.
+Memory is permanent and kept as a log of one-line notes. As it grows, older lines are compressed into summaries: a Bot's own memory by the Bot when it is asked to (the memory_nap tool), shared owner memory in the background by the app.
 
 - **Own memory**: for the Bot's own work (tasks, what it learned, project details).
-- **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a chat you started and after reading nothing untrusted; otherwise the note goes to its own memory.
+- **Shared owner memory**: lasting facts about you (name, work, preferences) that every Bot reads. A Bot only writes to it in a turn you started, in a chat that has read nothing untrusted (web pages, email, files from outside). If the chat read outside content in an earlier turn, Start fresh clears that. Otherwise the note goes to the Bot's own memory, and the reply says why.
+- **Notes made after reading outside content** are kept but not quoted in the memory a Bot wakes up with; it sees a placeholder line and can read the note with memory_recall.
+- **Secrets are refused**: API keys, tokens, passwords, private keys, card numbers and values stored in the vault are never saved as memory. Note where a secret lives, not the secret itself.
+- Deleting or editing a memory takes effect in the next turn of every chat; a deleted line does not come back from a cached summary.
 - Bots save notes themselves. You can add one with `/remember` (this Bot) or `/remember-all` (every Bot).
 - See, edit and delete memories in Settings → Memory. Pick a Bot to see its notes, and the shared notes every Bot reads. `/memory` opens that page.
 
