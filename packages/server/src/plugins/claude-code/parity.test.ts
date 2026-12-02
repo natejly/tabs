@@ -374,7 +374,7 @@ p('A24', 'GET /commands lists code-review (Claude Code\'s own) with its argument
   assert.deepEqual([c?.source, c?.arg], ['builtin', '[focus]'])
 })
 
-p('A25', 'background tasks: owner sessions keep them, Bot sessions do not; control background and stopTask make their calls; task_started lands in s.tasks', () => [[init(), sys('task_started', { task_id: 'task-7', description: 'npm run dev', task_type: 'local_bash' }), hold()], [init(), hold()]], async (x) => {
+p('A25', 'background tasks: every session keeps them (the variable is never set); control background and stopTask make their calls; task_started lands in s.tasks', () => [[init(), sys('task_started', { task_id: 'task-7', description: 'npm run dev', task_type: 'local_bash' }), hold()], [init(), hold()]], async (x) => {
   const id = await x.start()
   await waitFor(() => !!x.get(id).tasks?.length)
   assert.equal((x.opts(id).env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
@@ -384,7 +384,7 @@ p('A25', 'background tasks: owner sessions keep them, Bot sessions do not; contr
   assert.equal((await x.ctl(id, { op: 'stopTask', value: 'task-7' })).status, 200)
   assert.deepEqual(calls(x.q(id), 'stopTask'), [['task-7']])
   const b = await x.bot({ prompt: 'Bot work' })
-  assert.equal((x.opts(b).env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, '1')
+  assert.equal((x.opts(b).env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
 })
 
 p('A26', 'GET /caps names the agents Claude Code reports, and cc.agent picks one for the main thread', HOLD, async (x) => {

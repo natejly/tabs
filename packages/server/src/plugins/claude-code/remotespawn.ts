@@ -8,7 +8,7 @@ import type { Ctx } from '../../ctx.js'
 export const remote = { spawn: spawnRemote }
 
 /** Env that names the server's own machine, login or secrets: never sent to another computer, whose `claude` has its own. */
-const SERVER_ONLY = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|PWD|OLDPWD|XDG_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_(API_KEY|AUTH_TOKEN)|BOATHOUSE_.*|BH_.*)$/
+const SERVER_ONLY = /^(PATH|HOME|USER|LOGNAME|SHELL|TMPDIR|PWD|OLDPWD|XDG_.*|CLAUDE_CONFIG_DIR|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_(API_KEY|AUTH_TOKEN)|BOATHOUSE_.*|BH_.*|CLAUDE_CODE_DISABLE_BACKGROUND_TASKS)$/ // the last: a server started inside a Claude Code session may carry it, and background tasks stay on
 
 export interface RemoteHooks { machineId: string; authorizedBy: AuthorizedBy; onStderr?: (t: string) => void; onCursor?: (off: number) => void; onLink?: (up: boolean) => void }
 

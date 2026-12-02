@@ -19,7 +19,7 @@ test('the SDK spawn becomes the target computer\'s own claude, with no server pa
   const o = remoteSpawnOptions(sdk(), x)
   assert.deepEqual([o.machineId, o.command, o.lookup, o.cwd, o.authorizedBy], ['mac', 'claude', true, '/Users/nate/proj', 'approval'])
   assert.deepEqual(o.args, ['--output-format', 'stream-json', '--verbose'])
-  assert.deepEqual(o.env, { CLAUDE_AGENT_SDK_VERSION: '0.3', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' })
+  assert.deepEqual(o.env, { CLAUDE_AGENT_SDK_VERSION: '0.3' })
   assert.ok(o.signal)
 })
 
@@ -62,7 +62,7 @@ test('a session on a paired Mac spawns through the bridge stream with its cwd on
     assert.equal(o.pathToClaudeCodeExecutable, undefined) // the server's cliPath and binary never apply
     assert.equal(o.mcpServers, undefined)
     assert.equal((o.extraArgs as Record<string, unknown> | undefined)?.['mcp-config'], undefined)
-    assert.deepEqual(Object.keys(o.env as object), ['CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']) // nothing of the server's env
+    assert.deepEqual(Object.keys(o.env as object), []) // nothing of the server's env, and no background-tasks switch
     const spawn = o.spawnClaudeCodeProcess as (s: SpawnOptions) => unknown
     spawn(sdk())
     assert.equal(spawned.length, 1)
