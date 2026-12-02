@@ -99,11 +99,11 @@ test('a Bot page in the background: ⌘I shows it and the chip clears the panel 
     await page.locator('.cs-chat').waitFor()
     await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sf open the page' })
     const t0 = Date.now()
-    while (!(await page.getByTestId('pages-chip').count()) && Date.now() - t0 < 60_000) {
+    while (!(((await call('GET', `/api/agents/${id}/transcript`)).entries ?? []) as { body: { kind: string; name?: string } }[]).some((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser') && Date.now() - t0 < 60_000) {
       for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
       await page.waitForTimeout(400)
     }
-    await expect(page.getByTestId('pages-chip')).toContainText('1 tab')
+    await page.waitForTimeout(1500) // Chat only shows no tab count: give the page a moment to open
     if ((await page.locator('.chat-stage').getAttribute('data-stage')) === 'on') await page.keyboard.press('ControlOrMeta+u') // start with the Stage hidden
     await page.locator('.cs-chat').click({ position: { x: 5, y: 300 } })
     await page.keyboard.press('ControlOrMeta+i')
