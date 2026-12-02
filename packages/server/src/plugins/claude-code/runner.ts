@@ -43,7 +43,7 @@ import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
-import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { addEvent, codeBus, config, env as clock, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -56,8 +56,9 @@ import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { cancelElicits, elicitFor } from './elicit.js'
-import { otherMessage, runningTasks, taskOf, type Loose } from './sdkmsgs.js'
+import { otherMessage, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
+import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
@@ -118,6 +119,8 @@ interface Live {
   /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
   carried?: number
   procCost?: number
+  /** Started with allowDangerouslySkipPermissions (a bypass session): only such a process can be switched into bypass live. */
+  bypassOk?: true
   /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
   ready?: boolean
   /** Provider-error tries in a row (reset when a turn ends cleanly) and the timers that hold the session meanwhile (backoff, usage-limit wait). */
@@ -274,10 +277,11 @@ const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === 
 /** A session on another computer: that computer's own Claude Code setup applies (it never sees this server's config, MCP servers or settings paths). */
 const remoteClaude = (ctx: Ctx, s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => ({ ...(originOf(s) === 'user' ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const } } : {}), ...isolation(useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted)) })
 export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
-/** Anti-goals, enforced in code: the runner never auto-approves anything. */
-export function assertSafe(o: Options): void {
-  if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
-  if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
+/** Anti-goals, enforced in code: the runner never auto-approves anything, except bypassPermissions on a session the owner's switch allowed (`bypass`, decided by spawn from bypass.ts). */
+export function assertSafe(o: Options, bypass = false): void {
+  if (bypass) { if (o.permissionMode !== BYPASS || o.allowDangerouslySkipPermissions !== true) throw new Error('bypass needs permissionMode bypassPermissions with allowDangerouslySkipPermissions') }
+  else if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
+  else if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
   for (const k of Object.keys(o.extraArgs ?? {})) if (!EXTRA_ARGS_OK.has(k)) throw new Error(`CLI flag --${k} is not one Tabs passes`)
   if (o.settings && typeof o.settings === 'object' && settingsGrantBypass(o.settings)) throw new Error('settings may not turn on bypassPermissions or auto mode')
@@ -614,7 +618,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
     accrue(ctx, l, mu)
   }
   let err: string | undefined
-  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? (config(ctx).maxBudgetUsd ? `Budget of $${config(ctx).maxBudgetUsd} reached` : 'Session budget reached') : r.subtype
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? 'Session budget reached' : r.subtype
   else if (r.is_error) err = r.result
   const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
@@ -949,8 +953,6 @@ function shut(l: Live): void {
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
 const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
-/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
-export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'
@@ -964,15 +966,9 @@ export function repoShipsRules(dir: string): boolean {
     } catch { return false }
   })
 }
-/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
-/** Starts that passed admit() and are still making their worktree: not live yet, so the cap counts them here (starts made together would otherwise all pass). */
-const starting = new WeakMap<object, Set<string>>()
-const startingOf = (ctx: Ctx): Set<string> => starting.get(ctx) ?? (starting.set(ctx, new Set()), starting.get(ctx)!)
+/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
 export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
-  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  const lives = livesOf(ctx)
-  if ([...lives.values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length + [...startingOf(ctx)].filter((id) => !lives.has(id)).length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
   const level = mem.level()
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
@@ -997,7 +993,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
   const c = config(ctx)
-  const cap = s.cc?.maxBudgetUsd || c.maxBudgetUsd // the session's own cap, else the global one; unset or 0 = no cap
+  const cap = s.cc?.maxBudgetUsd // only the session's own start option; unset or 0 = no cap
   const budgetLeft = cap ? cap - carried : undefined // a crash restart does not get a fresh cap
   if (budgetLeft !== undefined && budgetLeft <= 0) return failNow(ctx, s, `Budget of $${cap} reached`)
   const eng = engineFor(s)
@@ -1021,6 +1017,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (remote && !s.startedAt) note(ctx, s, `Running on ${machineLabel(ctx, s.machineId)}, in that folder directly: no worktree, diff or branch tracking here yet.`)
   if (!eng && !remote && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
+  if (s.bypassPermissions) { // the owner's switch, the engine and the taint are checked at every start: a resume after the switch went off runs Normal, and says so
+    const why = bypassProblem(ctx, s)
+    if (why) { delete s.bypassPermissions; note(ctx, s, `Running in Normal mode, not bypass-permissions: ${why}`); auditMode(ctx, s, 'default', 'system', why) }
+  }
   const model = s.model ?? (eng ? undefined : c.model) // an engine session's model is the engine's to resolve (Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' && !remote && !ccForcesSdk(s.cc) ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
@@ -1040,10 +1040,11 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
-    assertSafe(options)
+    if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
+    assertSafe(options, !!s.bypassPermissions)
     let q: Query
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
   if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
@@ -1169,7 +1170,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
       lastFull.set(s.id, h.last_assistant_message)
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
-    const cap = s.cc?.maxBudgetUsd || config(ctx).maxBudgetUsd // the SDK path's maxBudgetUsd, checked at each turn's end on Claude Code's own running cost (its status line)
+    const cap = s.cc?.maxBudgetUsd // the SDK path's maxBudgetUsd, checked at each turn's end on Claude Code's own running cost (its status line)
     if (cap && s.costUsd >= cap) { finish(ctx, l, 'failed', `Budget of $${cap} reached`); return shut(l) }
     if (s.cc?.maxTurns && s.turns >= s.cc.maxTurns) { note(ctx, s, `Reached the limit of ${s.cc.maxTurns} turns; Resume continues it`); finish(ctx, l, 'idle'); return shut(l) }
     turnEnded(ctx, l)
@@ -1225,11 +1226,11 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.cc?.mode, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
-  s.ccMode = s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
+  s.ccMode = s.bypassPermissions ? BYPASS : s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
   s.pid = proc.pid
   termSource(ctx, s.id, 'pty')
   let ready = false
@@ -1351,15 +1352,14 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
   const id = uid()
-  startingOf(ctx).add(id) // held from the cap check to the end of the start, with no await in between
-  try { return await createAdmitted(ctx, o, id) } finally { startingOf(ctx).delete(id) }
+  return createAdmitted(ctx, o, id)
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
@@ -1376,6 +1376,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (repo && o.machineId && !(isServerMachine(ctx, o.machineId) && isServerMachine(ctx, repo.machineId)) && o.machineId !== repo.machineId) throw new HttpError(400, `"${repo.label}" is on ${machineLabel(ctx, repo.machineId)}, not ${machineLabel(ctx, o.machineId)}. Pick that computer, or add the folder there.`)
   const machine = resolveMachine(ctx, want)
   const remote = !machine.server
+  if (o.bypass) { const why = bypassProblem(ctx, { engine, remote, tainted: o.tainted }); if (why) throw new HttpError(403, `Not started: ${why}`) }
   if (remote && o.scratch) throw new HttpError(400, `A scratch folder lives on the server, so it cannot run on ${machine.label}. Pick a project there, or run on the server.`)
   if (remote && engine !== 'claude-code') throw new HttpError(400, `Only Claude Code can run on ${machine.label} for now. Pick ${CODE_ENGINE_LABELS['claude-code']}, or run on the server.`)
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
@@ -1417,7 +1418,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1647,7 +1648,7 @@ export function haltSessions(ctx: Ctx): number {
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
 /** The running session's query, for a mid-session model switch (modelswitch.ts). */
-export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec } } // rec: the live record, the one the runner keeps writing
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk } } // rec: the live record, the one the runner keeps writing
 
 /** The live terminal of a session, for controls typed as keys (sessionctl.ts). */
 export const livePty = (ctx: Ctx, id: string): PtyProc | undefined => livesOf(ctx).get(id)?.pty
@@ -1677,30 +1678,12 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   } finally { drainStart(ctx, id) }
 }
 
-/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
-const lastTick = new CtxWeakMap<number>()
-const WAKE_GAP_MS = 120_000
+/** Every 15 s: flush held messages; when the plugin is off, every live session is stopped. */
 export function tick(ctx: Ctx): void {
-  const c = config(ctx)
-  const now = clock.now()
-  // Wall time jumped far past the 15 s interval: the Mac slept. The stall, turn-cap and idle clocks measured sleep, not silence, so restart them instead of failing healthy sessions.
-  const gap = now - (lastTick.get(ctx) ?? now)
-  lastTick.set(ctx, now)
-  if (gap > WAKE_GAP_MS) for (const l of livesOf(ctx).values()) {
-    l.activeAt = now
-    if (l.idleAt) l.idleAt = now
-    if (l.toolSince !== undefined) l.toolSince = now
-    if (l.rec.turnAt) l.rec.turnAt = now
-    log.info('claude-code', `wake from sleep: the computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks of ${l.rec.id} were restarted so it is not counted as silence`) // the owner has no use for it in the transcript
-  }
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
     if (l.pty && l.rec.state === 'idle' && l.rec.held?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
-    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000 || runningTasks(l.rec).length) continue // a background task still running keeps its session open
-    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
-    finish(ctx, l, 'idle')
-    shut(l)
   }
 }
 
@@ -1784,7 +1767,6 @@ export const recoverAll = async (ctx: Ctx): Promise<void> => measureRecovered(ct
 export async function watch(ctx: Ctx): Promise<void> {
   const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
   if (!ls.length) return
-  const c = config(ctx)
   const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx, [...new Set(ls.filter((l) => !engineFor(l.rec)).map((l) => { try { return profileEnv(ctx, l.rec)?.CLAUDE_CONFIG_DIR } catch { return undefined } }))]) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
   for (const l of ls) {
     try {
@@ -1795,7 +1777,7 @@ export async function watch(ctx: Ctx): Promise<void> {
       const agent = sid ? agents?.get(sid) : undefined
       const asking = !!s.waiting || !!pendingAsks.get(s)?.length
       if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
-      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, ...(c.turnCapMin ? { capMs: c.turnCapMin * 60_000 } : {}) })
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now)
       if (v.kind === 'done') turnEnded(ctx, l, v.text)
       else if (v.kind === 'waiting') {
         if (l.blocked) continue
@@ -1803,9 +1785,6 @@ export async function watch(ctx: Ctx): Promise<void> {
         s.step = 'Needs you: answer in the terminal'
         setState(ctx, s, 'waiting')
         env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
-      } else if (v.kind === 'stalled' || v.kind === 'failed') {
-        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
-        shut(l)
       }
     } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
   }

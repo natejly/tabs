@@ -70,7 +70,8 @@ function tick(now: number) {
       for (let k = 0; k < 6; k++) { const s = i.sparks[k], b = k * 4; set(s, 'cx', f.sparks[b]); set(s, 'cy', f.sparks[b + 1]); set(s, 'r', f.sparks[b + 2]); set(s, 'opacity', f.sparks[b + 3]) }
     }
   }
-  raf = requestAnimationFrame(tick)
+  // nothing on screen: park; the IntersectionObserver kicks the loop when one scrolls back in
+  for (const i of insts) if (i.visible) { raf = requestAnimationFrame(tick); return }
 }
 
 /** Register a rendered Crewmate svg. `sim` is the one that produced its first frame. Returns the cleanup. */

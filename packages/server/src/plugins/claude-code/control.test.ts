@@ -12,7 +12,7 @@ import { Gate, init, installFake, newRec } from './fakesdk.js'
 import { wordCut, OWNER_ACTIVE_MS, ownerActive, visibleTo } from './control.js'
 import { mem } from './memory.js'
 import { deliver, liveRec, stop } from './runner.js'
-import { cardData, DEFAULT_CONFIG, env, events, MAX_SESSIONS, saveConfig, sessions, type Rec } from './store.js'
+import { cardData, DEFAULT_CONFIG, env, events, saveConfig, sessions, type Rec } from './store.js'
 import { codeTools, WAIT } from './tools.js'
 import type { PluginManifest } from '../types.js'
 
@@ -158,7 +158,6 @@ t('the code tool and status expose the enum values, queue, wait and timeout', as
   assert.equal(status.readOnly, true)
   assert.equal(status.poll, true)
   assert.ok(x.ctx.plugins.get('claude-code')!.untrusted!.includes('code_status'))
-  assert.equal(MAX_SESSIONS, 4)
 })
 
 // ---- participants: owner hand-over, removal, join ----
