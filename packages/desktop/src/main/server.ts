@@ -12,6 +12,7 @@ import { dataFile, dataRoot, forkPackaged, launchSpec, logsDir } from './paths'
 import { sealedSpawn } from './spawnGuard'
 import { LOCAL_URL, resolveServer, type RemoteServer } from './remote'
 import { reportServerExit } from './crashes'
+import { AdaptiveProbe, classifyProbeError, type ProbeResult } from './probe'
 import { lifecycle } from './state'
 import { LAUNCH_WAIT_MS, retryDelayMs, startState, step, wantsLocal, workspaceInfo, type LaunchEvent, type LaunchState } from './workspace'
 
@@ -41,8 +42,11 @@ const lockedPid = (): number => { try { return Number(readFileSync(pidFile(), 'u
 async function healthy(): Promise<boolean> {
   let res: Response
   try {
-    res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(1500) })
-  } catch {
+    // Remote links get an adaptive timeout (4-10 s); loopback keeps a short one so a dead local server is noticed fast.
+    res = await fetch(`${serverUrl()}/health`, { signal: AbortSignal.timeout(remoteServer() ? probeFor(serverUrl()).timeoutMs() : 1500) })
+    if (remoteServer()) probeFor(serverUrl()).record({ ok: res.ok, rttMs: 0, ...(res.ok ? {} : { reason: 'other' as const }) })
+  } catch (e) {
+    if (remoteServer()) probeFor(serverUrl()).record({ ok: false, reason: classifyProbeError(e), rttMs: 0 })
     return false
   }
   if (!res.ok || remoteServer()) return res.ok // a remote server has its own data folder
@@ -161,12 +165,28 @@ const current = () => {
   const r = remember(resolveServer(remoteServer(), readLocalToken))
   return run === undefined ? r : (resolved = r) // before the decision the token may be the home one: never cache it
 }
+/** A refreshed device token: later calls in this run use it (the stored copy is written by authRefresh). */
+export function adoptRemoteToken(token: string): void {
+  const r = homeServer()
+  if (!r) return
+  remote = { ...r, token }
+  rememberSecret(token)
+  if (resolved) resolved = remote
+}
 export const serverUrl = () => remoteServer()?.url ?? LOCAL_URL
 export const serverToken = () => current().token
 
+const probes = new Map<string, AdaptiveProbe>()
+/** Per-server probe history: timeout and consecutive-failure count. */
+export const probeFor = (url: string): AdaptiveProbe => { let p = probes.get(url); if (!p) probes.set(url, (p = new AdaptiveProbe())); return p }
+
+/** Probes `url` with an adaptive timeout and says why it failed. `auth` checks the stored token too (/api/devices/me), so a revoked sign-in is 'unauthorized'. */
+export const probeHome = (url: string, o: { auth?: boolean; timeoutMs?: number } = {}): Promise<ProbeResult> =>
+  probeFor(url).run(url, { timeoutMs: o.timeoutMs, token: o.auth ? serverToken() : undefined })
+
 /** Does this server's /health answer OK? Home counts as unreachable when it does not, whatever the reason. */
-export async function homeAnswers(url: string, timeoutMs = 3000): Promise<boolean> {
-  try { return (await fetch(`${url}/health`, { signal: AbortSignal.timeout(timeoutMs) })).ok } catch { return false }
+export async function homeAnswers(url: string, timeoutMs?: number): Promise<boolean> {
+  return (await probeHome(url, { timeoutMs })).ok
 }
 
 /**
@@ -186,6 +206,7 @@ async function decideWorkspace(): Promise<void> {
       s = next
       clearTimeout(timer)
       if (s === 'probing') (attempt = 0, timer = setTimeout(() => apply('wait-elapsed'), LAUNCH_WAIT_MS)) // "Keep trying" restarts the backoff
+      else if (s === 'asking' && !probeFor(home!.url).confirmedDown) (s = 'probing', timer = setTimeout(() => apply('wait-elapsed'), 3000)) // one failed probe is not an outage: ask only after two in a row
       else if (s === 'asking') void askUnreachable(home!.url, 'launch').then((choice) => apply(choice))
       else (run = s, resolve())
     }

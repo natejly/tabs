@@ -57,8 +57,8 @@ test('loop: memory_note tool round trip produces the expected entries and histor
     // tools prefix is stable across rounds (prompt caching)
     assert.deepEqual(claude.calls[0].tools, claude.calls[1].tools)
 
-    // idempotent per messageId
-    assert.equal((await send(ctx, main.id, 'm1', 'again')).mode, 'queued')
+    // idempotent per messageId; the retry reports the mode the first send got
+    assert.equal((await send(ctx, main.id, 'm1', 'again')).mode, 'started')
     assert.equal(ctx.tx.page(main.id).length, 5)
   } finally {
     cleanup()

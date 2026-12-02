@@ -268,8 +268,8 @@ function SendState({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
     return (
       <div className="send-failed" role="alert">
         <span className="send-state-label">Not sent: {p.failed}</span>
-        {h && <Button variant="ghost" size="sm" onClick={() => h.retry(p.id)}>Retry</Button>}
-        {h && <Button variant="ghost" size="sm" onClick={() => h.edit(p.id)}>Edit</Button>}
+        {h && <Button variant="ghost" size="sm" data-testid="outbox-retry" onClick={() => h.retry(p.id)}>Retry</Button>}
+        {h && <Button variant="ghost" size="sm" data-testid="outbox-edit" onClick={() => h.edit(p.id)}>Edit</Button>}
       </div>
     )
   }

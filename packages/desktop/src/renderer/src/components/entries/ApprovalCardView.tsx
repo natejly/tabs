@@ -4,6 +4,7 @@ import { ApiError, api, errText } from '../../api'
 import { formatCountdown } from '../../lib/format'
 import { coordFromDetail, markerPercent } from '../../plugins/computer/screen'
 import { revealCard } from '../../lib/transcriptScroll'
+import { emit } from '../../lib/bus'
 import { approvalOf } from '../../lib/vault'
 import { fieldsBody, KIND_FIELDS, keptSecret, parseSites, SECRET_SAVE_FAILED, type SecretKind } from '../../plugins/vault/lib'
 import { Banner, Field, Kbd, Spinner, useNow, Button } from '../../ui'
@@ -92,6 +93,21 @@ function badgeText(a: Approval, status: Approval['status']): string {
     case 'expired': return 'Expired'
     case 'skipped': return 'Skipped. You replied in chat'
     case 'stopped': return 'Stopped'
+  }
+}
+
+/** The server has no pending approval with that id: the first POST landed (or someone else resolved it) and only its response was lost. 410 is different: the card expired and the action did not run. */
+export const alreadyHandled = (e: unknown): boolean => e instanceof ApiError && e.status === 404
+
+/** Run a resolve call: a network error (no HTTP status) is retried a few times, since resolving twice is safe (the second answer is 404 = handled). Resolves true when the card was already handled, false on a normal success. */
+export async function resolveResilient(call: () => Promise<unknown>, o: { tries?: number; wait?: (ms: number) => Promise<void> } = {}): Promise<boolean> {
+  const tries = o.tries ?? 3, wait = o.wait ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms)))
+  for (let i = 1; ; i++) {
+    try { await call(); return false } catch (e) {
+      if (alreadyHandled(e)) return true
+      if (e instanceof ApiError || i >= tries) throw e
+      await wait(400 * i)
+    }
   }
 }
 
@@ -290,7 +306,11 @@ export function ApprovalCardView({ approval, dev, agents, reviews = {}, agentId,
         const t = window.desktop.touchid
         if (!t || !(await t.available())) throw new Error('Touch ID needed. Open Tabs on your Mac')
         await t.approve(approval.approvalId, approval.nonce ?? '', `Tabs: ${approval.summary}`, approval.actionHash ?? '')
-      } else await api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined)
+      } else if (await resolveResilient(() => api.resolveApproval(approval.approvalId, r, approval.actionHash ?? '', r === 'allow-once' ? edits : undefined))) {
+        // Already handled (the first answer landed, its response was lost): no error, just show the card's real state.
+        setBusy(false)
+        emit('refresh-chat', { agentId })
+      }
     } catch (e) {
       setErr(approvalErr(e))
       setBusy(false)
