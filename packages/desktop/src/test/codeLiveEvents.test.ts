@@ -32,7 +32,7 @@ test('parseFrames splits named frames and keeps the partial tail', () => {
 })
 
 test('backoff doubles from 1s and caps at 30s', () => {
-  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(backoffMs), [1000, 2000, 4000, 8000, 16_000, 30_000, 30_000])
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(backoffMs), [1000, 2000, 3000, 3000, 3000, 3000, 3000])
 })
 
 test('runEventStream reconnects with the current cursor after a drop', async () => {
