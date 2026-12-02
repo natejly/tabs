@@ -6,10 +6,10 @@ mkdirSync(SHOTS, { recursive: true })
 
 type Env = { fakeScript: string }
 
-test('the answering Bot leads the streaming dots (Bot chat and Crew chat) and nothing jumps when text arrives', async ({ page, env }, info) => {
+test('the answering Bot leads the dots while its text streams (Bot chat; a crew holds its text, so no dots) and nothing jumps when text arrives', async ({ page, env }, info) => {
   const e = env as unknown as Env
   const raw = readFileSync(e.fakeScript, 'utf8')
-  writeFileSync(e.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'ta-slow': { match: 'ta-slow', tool: 'none', input: {}, reply: 'Slow answer arrives.', holdMs: 8000 } }))
+  writeFileSync(e.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'ta-slow': { match: 'ta-slow', flow: [{ say: { text: 'Slow answer arrives. w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29', ms: 7000 } }] } }))
   const dots = page.getByTestId('stream-dots')
   const avatar = dots.getByTestId('stream-dots-avatar')
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
@@ -51,20 +51,14 @@ test('the answering Bot leads the streaming dots (Bot chat and Crew chat) and no
     await shot('2-bot-reply')
     expect(top).toBeGreaterThan(0)
 
-    // Crew chat: the avatar is the Bot that is answering.
+    // Crew chat: a crew Bot's reply text is held server-side until it is done (plugins/crew), so no tokens stream and no dots show; the reply lands whole.
     await page.locator('.rail-folder').first().click()
     await expect(page.getByRole('region', { name: /^Crew/ })).toBeVisible()
     const cbox = page.getByPlaceholder('Message Crew')
     await cbox.fill('ta-slow crew')
     await cbox.press('Enter')
-    await expect(dots).toBeVisible({ timeout: 15_000 })
-    await expect(avatar.first()).toBeVisible()
-    const botId = await avatar.first().getAttribute('data-bot')
-    expect(botId).toBeTruthy()
-    const members: string[] = (await (await fetch(`${(env as any).url}/api/crews`, { headers: { authorization: `Bearer ${(env as any).token}` } })).json()).crews.flatMap((c: { memberIds: string[] }) => c.memberIds)
-    expect(members).toContain(botId)
-    await shot('3-crew-waiting')
-    await zoom('3-crew-dots-zoom')
+    await expect(page.getByRole('region', { name: /^Crew/ }).getByText(/Slow answer arrives\.|Mock reply: .*ta-slow crew/).last()).toBeVisible({ timeout: 30_000 })
+    await expect(dots).toHaveCount(0)
   } finally { writeFileSync(e.fakeScript, raw) }
 })
 
@@ -93,7 +87,7 @@ test('no layout jump: the row keeps its height and the dots keep their place fro
 test('reduced motion: the avatar still shows beside the dots', async ({ page, env }) => {
   const e = env as unknown as Env
   const raw = readFileSync(e.fakeScript, 'utf8')
-  writeFileSync(e.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'ta-reduce': { match: 'ta-reduce', tool: 'none', input: {}, reply: 'Reduced answer.', holdMs: 5000 } })) // a held turn: the dots stay up long enough to check
+  writeFileSync(e.fakeScript, JSON.stringify({ ...JSON.parse(raw), 'ta-reduce': { match: 'ta-reduce', flow: [{ say: { text: 'Reduced answer. w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25 w26 w27 w28 w29', ms: 7000 } }] } })) // streaming text: the dots stay up long enough to check
   try {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.keyboard.press('ControlOrMeta+k')

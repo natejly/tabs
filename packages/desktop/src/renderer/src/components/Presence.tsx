@@ -3,10 +3,10 @@ import { useEffect, useState } from 'react'
 import { useApp } from '../context'
 import { motionMs } from '../lib/motion'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { StreamDots, useStatusClock } from './TypingIndicator'
+import { useStatusClock } from './TypingIndicator'
 
 /** In-chat presence while the Bot isn't idle: the character and its status line. */
-export function Presence({ agent, turnStart, entryAt, row }: { /** The turn's single waiting indicator: [Bot] [dots] [status line] in one row (the large character is not drawn). */ row?: boolean; agent: { id: string; name: string; status: AgentStatus; watching?: string }; turnStart?: number; entryAt?: number }) {
+export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; name: string; status: AgentStatus; watching?: string }; turnStart?: number; entryAt?: number }) {
   const { activity } = useApp()
   const clock = useStatusClock(agent.id, turnStart, entryAt)
   const busy = agent.status === 'thinking' || agent.status === 'working'
@@ -18,15 +18,6 @@ export function Presence({ agent, turnStart, entryAt, row }: { /** The turn's si
     const t = setTimeout(() => setLive(false), motionMs('--dur-1', 140)) // the .presence opacity transition
     return () => clearTimeout(t)
   }, [busy])
-  if (row) {
-    const rowLine = busy ? clock.replace ?? (!clock.replace ? agent.watching : undefined) ?? activity[agent.id] ?? (clock.suffix ? 'Working' : undefined) : undefined
-    const calm = !clock.replace && !!agent.watching
-    return (
-      <StreamDots label={`${agent.name} is working`} bots={[agent]}>
-        {rowLine && <div key={rowLine} className={`activity-line${clock.replace ? ' status-offline' : calm ? ' status-calm' : ' shimmer status-flip'}`} aria-label={clock.spoken && !clock.replace ? `${rowLine}. ${clock.spoken}` : rowLine}>{rowLine}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
-      </StreamDots>
-    )
-  }
   if (!live && !busy) return null
   // Dev mode has no activity line, so the bean sat wordless: the same clock and offline text show here once there is something to say.
   const watching = busy && !clock.replace ? agent.watching : undefined // only waiting on outside work: a calm line, no shimmer (the eyes do the watching)

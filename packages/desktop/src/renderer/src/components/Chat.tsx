@@ -39,6 +39,7 @@ import { BubbleWrap } from './entries/BubbleWrap'
 import { liveReduce, renderLiveTool, type Live } from '../lib/liveTools'
 import { ChatEntries, SelectionQuote } from './entries/reactions'
 import { SubagentFold, ToolGroup } from './entries/ToolGroup'
+import { useTextFlow } from '../lib/useTextFlow'
 import { Presence } from './Presence'
 import { StatusIndicator, StreamDots } from './TypingIndicator'
 import { answeringStartedAt, lastActivityAt, turnStartedAt } from '../lib/statusClock'
@@ -63,6 +64,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const { selected: agent, selectedCrew: crew, agents, crewFloors, halted, devMode, settings, focusEntry, setFocusEntry, activity, tasks, offline, unread, markRead, toast } = useApp()
   const floor = crew ? crewFloors[crew.id] : undefined
   const mountedAt = useRef(Date.now())
+  const toolStartedRef = useRef<(botId: string) => void>(() => {}) // the live tool_use signal reaches the typing state through this
   const agentId = (crew ?? agent)!.id
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
   useThreadsTick() // the pane identity names a side thread by its title
@@ -146,7 +148,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onResync: () => load(true),
       onMessage: (m) => {
-        if (m.channel === 'toolinput') { if (m.data.agentId === agentId && m.data.sessionId === sessionId) setLive((l) => liveReduce(l, { t: 'input', ev: m.data })); return }
+        if (m.channel === 'toolinput') { if (m.data.agentId === agentId && m.data.sessionId === sessionId) { toolStartedRef.current(agentId); setLive((l) => liveReduce(l, { t: 'input', ev: m.data })) } return }
         if (m.channel !== 'entry' || m.data.agentId !== agentId) return
         add([m.data])
         const b = m.data.body
@@ -352,19 +354,18 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const tick = entries.length
   const answering = agent?.answering
   useEffect(() => { setChatInfo(agentId, { plan, thread: crew ? undefined : { sessionId, turnStart: answeringStartedAt(entries, answering), tick } }) }, [agentId, plan, crew, sessionId, tick, answering]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : working
-  const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
-  const presence = drafting ? agent && { ...agent, status: 'idle' as const } : agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent // the reply typing in is the sign of life: the character and status line fade out under it
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
-  const name = (crew ?? agent)!.name
-  // Dots trail the transcript for the whole turn: the server's busy state (or an optimistic send) minus an owner card waiting or a held plan, so they stay up through streaming text, tool calls and thinking, with tool rows hidden or not.
-  const streamDots = !readOnly && (busy || pending) && !waiting && !(!crew && latestPlan(entries)?.pause === 'held')
-  // Whose avatar leads the dots: the Bot of a 1:1 chat; in a crew, each Bot with a turn in progress (else the last one that spoke), so it is the Bot actually answering.
-  const lastSpeaker = crew ? entries.findLast((e) => e.authorAgentId)?.authorAgentId : undefined
-  const dotBots = crew ? (floor?.thinking?.length ? floor.thinking : lastSpeaker ? [lastSpeaker] : []).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a) : agent ? [agent] : []
-  // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
+  const { typing, toolStarted } = useTextFlow(entries, sessionId, !readOnly && (busy || pending) && !waiting && !held)
+  toolStartedRef.current = toolStarted
+  if (!agent && !crew) return null
+  const presence = agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent // the thinking/working character and its status line: shown for everything except streamed reply text
+  const name = (crew ?? agent)!.name
+  // The dots are for streamed reply text only (plain mode holds the text back, Dev mode shows it): they stay up while text deltas keep arriving and hand back to the character after a tool call starts or ~600ms without a delta. Thinking, tool calls and waits show the character and status line.
+  const streamDots = typing.length > 0
+  // Whose avatar leads the dots: the Bot of a 1:1 chat; in a crew, each Bot whose text is streaming.
+  const dotBots = crew ? typing.map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a) : agent ? [agent] : []
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
   const turnStart = crew ? turnStartedAt(entries, sessionId) : answeringStartedAt(entries, agent?.answering) // a Bot's wake or routine has no owner turn: no elapsed text
   const entryAt = lastActivityAt(entries, sessionId, undefined)
@@ -448,7 +449,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {streamDots && (!crew && presence ? <Presence row agent={presence} turnStart={turnStart} entryAt={entryAt} /> : <StreamDots label={`${name} is working`} bots={dotBots} />)}
+          {streamDots && <StreamDots label={`${name} is typing`} bots={dotBots.length ? dotBots : undefined} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
