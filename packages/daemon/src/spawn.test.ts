@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { test } from 'node:test'
 import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import { ptyModule, type PtyLike } from './pty.js'
@@ -22,6 +23,7 @@ function rig(settings: Partial<DaemonSettings> = {}) {
   const ctl = (spawnId: string, c: Partial<Extract<RequestFrame, { type: 'spawn_ctl' }>> & { op: Extract<RequestFrame, { type: 'spawn_ctl' }>['op'] }) => ex.handle({ type: 'spawn_ctl', requestId: `c${Math.random()}`, spawnId, ...c })
   return { frames, ex, out, exit, until, spawnF, ctl }
 }
+const require_ps = (pid: number): string => execFileSync('ps', ['-o', 'pgid=', '-p', String(pid)], { encoding: 'utf8' }).trim()
 const refusal = (frames: ResponseFrame[], id: string) => (frames.find((f) => f.type === 'refused' && f.requestId === id) as { reason: string } | undefined)?.reason
 
 test('spawn: stdout, stderr, exit code, started carries pid', async () => {
@@ -257,4 +259,26 @@ test('replay spawn: with no server in contact the child keeps running well past 
   assert.ok(Buffer.byteLength(r.out('dt')) > SPAWN_WINDOW * 2)
   await r.ctl('dt', { op: 'kill' })
   await p
+})
+
+test('two sessions never share fate: stopping one, or the link dropping, leaves the other with the same pid', async () => {
+  const r = rig()
+  const sleeper = ['-e', 'setInterval(() => {}, 1000)']
+  const p1 = r.ex.handle(r.spawnF('s1', sleeper)); const p2 = r.ex.handle(r.spawnF('s2', sleeper))
+  await r.until(() => r.frames.filter((f) => f.type === 'control' && f.event === 'started').length === 2)
+  const pid = (id: string) => (r.frames.find((f) => f.type === 'control' && f.event === 'started' && f.requestId === id) as { pid: number }).pid
+  const [pid1, pid2] = [pid('s1'), pid('s2')]
+  assert.notEqual(pid1, pid2)
+  const group = (p: number) => Number(require_ps(p)) // own process group: a signal to one group cannot reach the other
+  assert.notEqual(group(pid1), group(pid2))
+  r.ex.setLink(false) // the link drops: processes keep running
+  await new Promise((res) => setTimeout(res, 300))
+  process.kill(pid1, 0); process.kill(pid2, 0)
+  await r.ctl('s1', { op: 'kill' }) // an explicit Stop of session 1
+  await r.until(() => r.exit('s1'))
+  process.kill(pid2, 0) // session 2 is the same process, still alive
+  assert.equal(r.exit('s2'), undefined)
+  r.ex.setLink(true)
+  await r.ctl('s2', { op: 'kill' })
+  await Promise.all([p1, p2])
 })

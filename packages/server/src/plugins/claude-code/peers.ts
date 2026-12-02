@@ -11,7 +11,7 @@ import { sessions } from './store.js'
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
 // it lists, starts, watches, steers, approves and stops those sessions THROUGH that server. Nothing of this server's provider credentials or logins is ever sent; the session uses the other computer's own.
 
-interface PeerRow { id: string; name: string; url: string; tokenSealed: string; deviceId?: string; scope?: string; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
+export interface PeerRow { id: string; name: string; url: string; tokenSealed: string; deviceId?: string; scope?: string; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
 const rows = (ctx: Ctx) => ctx.store<PeerRow>('claude_code_peers')
 
 export const PEER_PREFIX = 'peer:'
@@ -202,4 +202,22 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
     ctx.audit.log('peer_session_started', body.id, { peerId: p.id, name: p.name, by }) // never the prompt
   } else if (!r.ok) body.message = body.message ?? body.error
   return { status: r.status, body }
+}
+
+/** Say which computer a link stands for (a link made through a daemon is for that daemon's computer). */
+export function setPeerMachine(ctx: Ctx, id: string, machine: { id: string; label: string; platform: Platform }): PeerRow {
+  const cur = rows(ctx).get(id)
+  if (!cur) throw new HttpError(404, 'No such linked server')
+  const next = { ...cur, machine }
+  rows(ctx).put(next)
+  return next
+}
+
+/** One JSON request to a linked server (its own token). `ok` false carries the other server's plain message. */
+export async function relayJson(ctx: Ctx, p: PeerRow, method: string, path: string, body?: unknown, ms = 120_000): Promise<{ ok: boolean; status: number; message: string; body: unknown }> {
+  try {
+    const r = await call(ctx, p, path, { method, headers: { 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, ms)
+    const j = (await r.json().catch(() => null)) as { message?: string; error?: string } | null
+    return { ok: r.ok, status: r.status, message: j?.message ?? j?.error ?? `HTTP ${r.status}`, body: j }
+  } catch (e) { return { ok: false, status: 502, message: reasonOf(e, p.name), body: null } }
 }

@@ -52,9 +52,9 @@ function setup(reviewer: ConstructorParameters<typeof FakeClaude>[1]) {
   const m = makeCtx(fake)
   const agent = m.ctx.agents.ensureMain()
   const t: Target = { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId }
-  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean, grant?: boolean) => {
+  const gate = (surface: 'box_shell' | 'host_shell' = 'box_shell', signal = new AbortController().signal, source?: Initiator, force?: boolean, grant?: boolean, noExpiry?: boolean) => {
     const toolEntry = m.ctx.tx.add(agent.id, t.tSessionId, { kind: 'tool_call', toolUseId: 'tu', name: 'box_shell', input: {}, status: 'running', startedAt: 0 })
-    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force, grant })
+    return m.ctx.approvals.gate({ t, surface, toolName: 'box_shell', toolUseId: 'tu', toolEntryId: toolEntry.entryId, input: { command: 'ls' }, summary: '$ ls', detail: 'ls', signal, source, force, grant, noExpiry })
   }
   const approvalEntries = () => m.ctx.tx.page(agent.id).filter((e): e is Entry => e.body.kind === 'approval')
   return { ...m, fake, agent, gate, approvalEntries }
@@ -796,4 +796,26 @@ test('auto-review sends the reviewer a redacted input', async () => {
     await autoReview(s.ctx, { surface: 'box_shell', toolName: 'box_shell', input: { command: 'curl -H arsecret_abcdefghijklmnop x' }, ownerMessages: [], botInstructions: '' })
     assert.ok(!s.fake.reviews[0]!.user.includes('arsecret_abcdefghijklmnop'))
   } finally { s.cleanup() }
+})
+
+test('noExpiry: a coding session\'s card waits with no clock while no device is open, then is answered later', async () => {
+  const s = setup(() => ({ verdict: 'ask', reason: 'unsure' }))
+  try {
+    s.ctx.approvals.attendedTtlMs = 40 // the ordinary owner card would be gone after this
+    const kept = s.gate('box_shell', new AbortController().signal, 'user', undefined, undefined, true)
+    await waitFor(() => s.approvalEntries().length === 1)
+    await new Promise((r) => setTimeout(r, 250))
+    const b = s.approvalEntries()[0].body
+    assert.ok(b.kind === 'approval' && b.status === 'pending', 'still pending long after the ordinary limit')
+    assert.equal(s.ctx.approvals.resolve(b.kind === 'approval' ? b.approvalId : '', 'allow-once'), true) // a device opens later and approves
+    assert.equal((await kept).ok, true)
+    const gone = s.gate('box_shell', new AbortController().signal, 'user') // without the flag the old limit still applies
+    await waitFor(() => s.approvalEntries().length === 2)
+    await new Promise((r) => setTimeout(r, 250))
+    const g = s.approvalEntries()[1].body
+    assert.ok(g.kind === 'approval' && g.status === 'expired')
+    assert.equal((await gone).ok, false)
+  } finally {
+    s.cleanup()
+  }
 })

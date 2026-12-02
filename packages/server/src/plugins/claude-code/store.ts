@@ -33,6 +33,10 @@ export const SCALAR = {
 type Key = keyof typeof SCALAR
 const TEXT: Key[] = ['model', 'cliPath', 'defaultAgentId']
 /** Non-safety scalars only. repos, permissions (approval modes) and interactive (turns off approval gating) stay in the claude_code_config collection. Desktop keeps its bespoke ReposSettings page, so no generic form renders this. */
+/** How long a session may sit idle before its process is suspended. */
+export const STALE_MS: Record<string, number | undefined> = { '1h': 3600_000, '6h': 6 * 3600_000, '24h': 24 * 3600_000, '3d': 72 * 3600_000, never: undefined }
+const STALE_OPTIONS = [{ value: '1h', label: '1 hour' }, { value: '6h', label: '6 hours' }, { value: '24h', label: '24 hours' }, { value: '3d', label: '3 days' }, { value: 'never', label: 'Never' }]
+export const staleMs = (ctx: Ctx): number | undefined => { const v = ctx.settings.pluginSetting('claude-code', 'staleAfter'); return typeof v === 'string' && v in STALE_MS ? STALE_MS[v] : STALE_MS['24h'] }
 export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }], default: 'cli' },
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
@@ -42,6 +46,7 @@ export const CODE_SETTINGS: SettingsSchema = { fields: [
   { key: 'codingReportTo', kind: 'select', label: 'When a coding session you started finishes', desc: "The Bot tells you in a sentence or two what the session found and what is left (one Bot turn), or stays quiet.", options: [{ value: 'bot', label: 'Tell the Bot in its chat' }, { value: 'none', label: "Don't" }], default: 'bot' },
   { key: 'sendMedia', kind: 'toggle', label: 'Let coding agents send me files', desc: 'A session may show you screenshots, charts, recordings, PDFs and other files in its chat (its send_to_owner tool). Only files from its own folder, never secrets.', default: true },
   { key: 'mediaMaxMb', kind: 'number', label: 'Largest file an agent may send (MB)', desc: '0 uses the built-in limits (images 20, video 200, audio 50, PDF 50, text 5, other files 25).', min: 0, max: 2000, default: 0 },
+  { key: 'staleAfter', kind: 'select', label: 'Put idle sessions to sleep after', desc: 'A session with no turn running, nothing waiting on you and no activity for this long has its process closed (never deleted). It shows as Sleeping and wakes with its next message. Closing a tab, quitting an app or a computer sleeping never stops a session.', options: STALE_OPTIONS, default: '24h' },
   { key: 'globalSetup', kind: 'toggle', label: 'Use my global Claude Code setup', desc: 'Off (default): coding sessions ignore your own ~/.claude settings, hooks, plugins, MCP servers and CLAUDE.md, and use only the project\'s (project MCP servers are not loaded either). Your Claude login still works either way.', default: false },
 ] }
 

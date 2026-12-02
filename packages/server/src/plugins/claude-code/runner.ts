@@ -47,7 +47,7 @@ import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
-import { addEvent, codeBus, config, env as clock, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { addEvent, codeBus, config, env as clock, staleMs, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -203,6 +203,8 @@ interface Live {
 const lastFull = new Map<string, string>()
 const livesByCtx = new CtxWeakMap<Map<string, Live>>()
 /** The live session's shared record, if it is running. */
+/** The live record's process handle (tests and the stale timer). */
+export const liveOf = (ctx: Ctx, id: string): Live | undefined => livesOf(ctx).get(id)
 export const liveRec = (ctx: Ctx, id: string): Rec | undefined => livesByCtx.get(ctx)?.get(id)?.rec
 saveWith.liveRec = liveRec
 export { save }
@@ -1250,6 +1252,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (live.pty) s.pty = true
   else delete s.pty
   live.activeAt = clock.now()
+  if (s.sleepingAt) { delete s.sleepingAt; if (s.notice?.kind === 'info' && s.notice.text.startsWith('Sleeping')) clearNotice(s) } // woken by a message: one process again
   livesOf(ctx).set(s.id, live)
   termRegister(ctx, {
     id: s.id, agentId: s.agentId, cli: engineLabel(s), title: s.title, startedAt: clock.now(), live: () => livesOf(ctx).has(s.id),
@@ -1553,13 +1556,14 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }, /** Keep this id (a session moved here from another server). */ forceId?: string): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
-  const id = uid()
+  const id = forceId ?? uid()
+  if (forceId && sessions(ctx).get(forceId)) throw new HttpError(409, 'This server already has that session')
   return createAdmitted(ctx, o, id)
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
@@ -1838,6 +1842,19 @@ export function closeIdle(ctx: Ctx, id: string): boolean {
 }
 
 /** `byOwner`: the owner's own Stop (route or phone button): messages still held are dropped with a note and no offer to send them again. */
+/**
+ * Stop a session and return only once its process is confirmed gone (the daemon's exit for a session on another computer). A move to another server relies on this:
+ * exactly one `claude --resume <id>` exists at any time. Throws when the exit cannot be confirmed (the computer is offline: the process may still run there).
+ */
+export async function stopConfirmed(ctx: Ctx, id: string, ms = 20_000): Promise<void> {
+  const s = need(ctx, id)
+  if (!livesOf(ctx).has(id) && s.remoteRun) throw new HttpError(409, 'This session is still reconnecting to its computer, so its process cannot be confirmed stopped yet. Try again in a moment.')
+  const p = livesOf(ctx).get(id)?.remoteOf?.()
+  await stop(ctx, id, true)
+  if (!p || p.exitCode !== null || p.signalCode !== null) return
+  await new Promise<void>((res, rej) => { const t = setTimeout(() => rej(new HttpError(409, 'The session did not confirm that it stopped, so it was not moved.')), ms); p.once('exit', () => { clearTimeout(t); res() }) })
+}
+
 export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void> {
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
@@ -1906,10 +1923,29 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
 }
 
 /** Every 15 s: flush held messages; when the plugin is off, every live session is stopped. */
+/**
+ * Stale: no turn running, nothing waiting on the owner (approval, question, plan), nothing queued, background work finished, and no activity (the worker's, the owner's) for the owner's limit
+ * (Settings > Coding, default 24 h). The process then exits cleanly and the record is marked `sleepingAt`; it is never deleted, and the next message resumes it (`claude --resume`, one process).
+ * A session mid-turn is never stale, however long it runs.
+ */
+export function suspendIfStale(ctx: Ctx, l: Live, now = clock.now()): boolean {
+  const limit = staleMs(ctx)
+  const s = l.rec
+  if (limit === undefined || !isIdleLive(s) || s.elicit || queuedCount(ctx, s.id) > 0) return false
+  if (now - Math.max(l.activeAt ?? 0, s.ownerInputAt ?? 0, s.endedAt ?? 0, s.startedAt ?? 0) < limit) return false
+  if (!closeIdle(ctx, s.id)) return false
+  s.sleepingAt = now
+  setNotice(ctx, s, { kind: 'info', text: 'Sleeping: it wakes when you send a message' })
+  save(ctx, s, true)
+  ctx.audit.log('claude_code_session_sleeping', s.agentId, { sessionId: s.id, idleMs: limit })
+  return true
+}
+
 export function tick(ctx: Ctx): void {
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
+    suspendIfStale(ctx, l)
     if (l.pty && l.rec.state === 'idle' && l.rec.held?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
   }
 }
