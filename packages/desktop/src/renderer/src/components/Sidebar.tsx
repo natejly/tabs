@@ -14,9 +14,10 @@ import { dropOn, nudge, pin, railBubble, railModel, railMood, unlistedBots, unpi
 import { RAIL_AV, RAIL_FOLDER_AV } from '../lib/railBots'
 import { CALLS } from '../lib/bean'
 import './rail-bots.css'
+import './rail-sites.css'
 import './rail-fidelity.css'
 import { BotCrewmate } from './crewmate/BotCrewmate'
-import { askConfirm, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { askConfirm, Avatar, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
 import { botDeleteCopy, crewDeleteCopy } from '../lib/undoDelete'
 import { ArchiveDialog, BenchPanel, MergeDialog } from './Bench'
 import { BotLabel } from './BotId'
@@ -25,6 +26,15 @@ import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
+import { addPin, movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
+import { driverOf, ensurePinItem, openPinned, sendPinned } from '../lib/pinnedActions'
+import { drivenBy, useDriven } from '../lib/drivenTabs'
+import { stageDispatch, stageGet, useStage } from '../lib/stage'
+import { webBarOf } from '../lib/webBar'
+import { webUrlOf } from '../lib/webTab'
+import { useCloseItem } from './useCloseItem'
+import { BS_MIME } from './BrowserStrip'
+import { PinnedSiteIcon } from './PinnedSiteIcon'
 
 const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
   { view: 'library', label: 'Library', icon: 'library' },
@@ -32,7 +42,7 @@ const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
 ]
 
 type TileProps = {
-  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail'; main?: boolean; shortcut?: string
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
@@ -59,6 +69,7 @@ function Tile({ label, description, tip = label, active, className = '', style, 
 type Menu =
   | { kind: 'agent'; agent: Agent; x: number; y: number; confirm: boolean; del?: boolean }
   | { kind: 'crew'; crew: Crew; x: number; y: number; confirm: 'delete' | null; files?: number }
+  | { kind: 'site'; pin: PinnedSite; x: number; y: number }
 
 /** Small inline popover to rename a crew, anchored to a rail tile. Saves on blur. */
 function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
@@ -106,6 +117,21 @@ export function Sidebar() {
   const [dragId, setDragId] = useState<string | null>(null)
   const [over, setOver] = useState<{ id: string; zone: Zone | 'pin' } | null>(null)
   const refocus = useRef<string | null>(null)
+  // ---- pinned sites: web pages that live under the Bots (lib/pinnedSites.ts). The page is the same Stage item and webview, so pinning never reloads it. ----
+  const pins = usePinnedSites()
+  const stage = useStage()
+  useDriven()
+  const closeItem = useCloseItem()
+  const [pinDrag, setPinDrag] = useState<string | null>(null)
+  const [pinOver, setPinOver] = useState<{ id: string; zone: 'before' | 'after' } | null>(null)
+  const [tabDrag, setTabDrag] = useState(false) // a tab chip is being dragged: the pinned section opens as a drop target
+  const [renamingSite, setRenamingSite] = useState<string | null>(null)
+  useEffect(() => {
+    const start = (e: globalThis.DragEvent) => { if (e.dataTransfer?.types.includes(BS_MIME)) setTabDrag(true) }
+    const end = () => setTabDrag(false)
+    window.addEventListener('dragstart', start); window.addEventListener('dragend', end); window.addEventListener('drop', end)
+    return () => { window.removeEventListener('dragstart', start); window.removeEventListener('dragend', end); window.removeEventListener('drop', end) }
+  }, [])
   // Pending approval counts per Bot for the tile's count bubble; fetched only while some Bot is waiting.
   const waitingKey = agents.filter((a) => a.status === 'waiting').map((a) => a.id).join()
   const [pending, setPending] = useState<Record<string, number>>({})
@@ -119,6 +145,11 @@ export function Sidebar() {
   }, [waitingKey])
 
   const allBots = agents.filter((a) => a.kind === 'bot')
+  const ownerId = selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
+  const openPin = (p: PinnedSite) => openPinned(p, ownerId, select)
+  // A restart (or a close) can lose a pinned page's Stage item: bring it back, running in the background (kept alive, so a mail or calendar page keeps its badge).
+  const homeBot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))?.id
+  useEffect(() => { if (homeBot) for (const p of pins) ensurePinItem(p, ownerId ?? homeBot) }, [pins, homeBot]) // eslint-disable-line react-hooks/exhaustive-deps
   // The mark is the default chat: the main Bot, else the first Bot.
   const home = allBots.find((a) => a.isMain) ?? allBots[0]
   const byId = new Map(agents.map((a) => [a.id, a]))
@@ -207,8 +238,8 @@ export function Sidebar() {
   /** The Bot's character with its status as the mood. */
   const face = (a: Agent) => <BotCrewmate agent={a} size={RAIL_AV} mood={railMood(a, failed(a))} />
   /** Count bubble in the given color: approvals pending, else a plain dot for unread. */
-  const bubble = (b: ReturnType<typeof railBubble>, hex: string) => b && (
-    <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? 'Unread messages' : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
+  const bubble = (b: ReturnType<typeof railBubble>, hex: string, noun?: 'unread') => b && (
+    <span className={`rail-count${b === 'dot' ? ' dot' : ''}`} style={{ '--tile-bot': hex } as CSSProperties} role="img" aria-label={b === 'dot' ? 'Unread messages' : noun ? `${b.n} unread` : `${b.n} ${b.n === 1 ? 'approval' : 'approvals'} waiting`}>{b === 'dot' ? '' : b.n}</span>
   )
   const item = (id: string, list: 'pins' | 'rail') => {
     const a = byId.get(id)
@@ -220,6 +251,42 @@ export function Sidebar() {
       <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
+      </Tile>
+    )
+  }
+  const siteCtx = (p: PinnedSite) => (e: React.MouseEvent) => { e.preventDefault(); setMenu({ kind: 'site', pin: p, x: e.clientX, y: e.clientY }) }
+  const siteDrag = (p: PinnedSite): TileProps['drag'] => ({
+    start: () => { setTimeout(() => setPinDrag(p.id)) },
+    end: () => { setPinDrag(null); setPinOver(null) },
+    over: (e, el) => {
+      if (!pinDrag || pinDrag === p.id) return
+      e.preventDefault(); e.stopPropagation()
+      const r = el.getBoundingClientRect(), zone = e.clientY < r.top + r.height / 2 ? 'before' : 'after'
+      setPinOver((o) => (o?.id === p.id && o.zone === zone ? o : { id: p.id, zone }))
+    },
+    drop: (e, el) => {
+      e.preventDefault(); e.stopPropagation()
+      const r = el.getBoundingClientRect(), after = e.clientY >= r.top + r.height / 2
+      const d = pinDrag
+      setPinDrag(null); setPinOver(null)
+      if (!d || d === p.id) return
+      const at = pins.findIndex((x) => x.id === p.id)
+      movePin(d, (after ? pins[at + 1]?.id : p.id) ?? null)
+    },
+    mark: pinOver?.id === p.id ? pinOver.zone : undefined,
+  })
+  const siteTile = (p: PinnedSite) => {
+    const itemId = pinItemId(p.id)
+    const active = view === 'chat' && stage.shown && stage.current === itemId
+    const driver = driverOf(p, agents)
+    const count = titleCount(p.title)
+    const hue = `hsl(${siteHue(p.url)} 45% 45%)`
+    const label = pinLabel(p)
+    const note = driver ? `${driver.name} is driving` : count ? `${count} unread` : undefined
+    return (
+      <Tile key={p.id} id={p.id} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
+        <PinnedSiteIcon pin={p} />
+        {driver ? <span className="rail-site-drv" role="img" aria-label={`${driver.name} is driving`}><Avatar agent={driver} size={16} /></span> : bubble(count ? { n: count } : null, hue, 'unread')}
       </Tile>
     )
   }
@@ -243,6 +310,11 @@ export function Sidebar() {
     if (e.altKey) {
       const id = cur?.dataset.id
       if (!id) return
+      if (cur.dataset.list === 'sites') {
+        const at = pins.findIndex((x) => x.id === id), to = at + (e.key === 'ArrowDown' ? 1 : -1)
+        if (at >= 0 && to >= 0 && to < pins.length) { refocus.current = id; movePin(id, e.key === 'ArrowDown' ? (pins[to + 1]?.id ?? null) : pins[to]!.id) }
+        return
+      }
       const next = nudge(layout, id, e.key === 'ArrowDown' ? 1 : -1, cur.dataset.list === 'pins' ? 'pins' : 'rail')
       if (next !== layout) { refocus.current = id; apply(next) }
       return
@@ -288,6 +360,26 @@ export function Sidebar() {
       { label: 'Merge into another Bot…', icon: 'sparkle', onSelect: () => setDialog({ kind: 'merge', agent: a }) },
       'sep',
       remove,
+    ]
+  }
+  const siteMenu = (m: Extract<Menu, { kind: 'site' }>): MenuItem[] => {
+    const p = m.pin, itemId = pinItemId(p.id)
+    const driver = driverOf(p, agents)
+    const bots = allBots.filter((b) => !b.archived && !b.hidden && b.id !== driver?.id)
+    const unpin: MenuItem = { label: 'Unpin (move back to tabs)', icon: 'pin', onSelect: () => {
+      removePin(p.id)
+      if (ownerId && !drivenBy(itemId)) stageDispatch({ t: 'move', id: itemId, botId: ownerId })
+    } }
+    const close: MenuItem = { label: 'Close', icon: 'x', danger: true, onSelect: () => { removePin(p.id); closeItem(itemId) } }
+    return [
+      { label: 'Open', icon: 'globe', onSelect: () => openPin(p) },
+      { label: 'Reload', icon: 'routines', onSelect: () => { if (stageGet().items.some((i) => i.id === itemId)) webBarOf(itemId)?.act.reload() } },
+      { label: 'Copy link', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
+      { label: 'Rename…', icon: 'edit', onSelect: () => setRenamingSite(p.id) },
+      ...(bots.length ? [{ label: 'Send to workspace', icon: 'bot' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => sendPinned(p, b.id, ownerId, select) })) }] : []),
+      'sep',
+      unpin,
+      close,
     ]
   }
   const crewMenu = (m: Extract<Menu, { kind: 'crew' }>): MenuItem[] => {
@@ -362,6 +454,14 @@ export function Sidebar() {
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}
+        {(pins.length > 0 || tabDrag) && (
+          <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label="Pinned sites"
+            onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setPinOver({ id: 'drop', zone: 'after' }) } }}
+            onDragLeave={() => setPinOver((o) => (o?.id === 'drop' ? null : o))}
+            onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || !webUrlOf(it.ref)) return; e.preventDefault(); addPin({ id: it.ref, url: webUrlOf(it.ref), title: it.title }) }}>
+            {pins.length === 0 ? <span className="rail-pin-hint" aria-hidden="true"><Icon name="pin" size={14} /></span> : pins.map(siteTile)}
+          </div>
+        )}
         {devMode && benchAgents.length > 0 && (
           <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
             <span className="bench-n tnum">{benchAgents.length}</span>
@@ -374,10 +474,13 @@ export function Sidebar() {
         {navBtn(FOOT[1]!)}
         <PluginPanels slot="rail-nav" />
       </div>
-      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : crewMenu(menu)} />}
+      {menu && <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} items={menu.kind === 'agent' ? agentMenu(menu) : menu.kind === 'site' ? siteMenu(menu) : crewMenu(menu)} />}
       {renamingCrew && (
         <NamePop anchor={renamingCrew.id} label="Crew name" initial={renamingCrew.name} saveOnBlur onDone={() => setRenaming(null)}
           onSubmit={(n) => { void api.updateCrew(renamingCrew.id, { name: n }).catch(notifyError) }} />
+      )}
+      {renamingSite && pins.some((p) => p.id === renamingSite) && (
+        <NamePop anchor={renamingSite} label="Site name" initial={pinLabel(pins.find((p) => p.id === renamingSite)!)} saveOnBlur onDone={() => setRenamingSite(null)} onSubmit={(n) => renamePin(renamingSite, n)} />
       )}
       {naming && <NewCrew preselect={naming} onClose={() => setNaming(null)} />}
       {settingsId && <CrewSettings id={settingsId} onClose={() => setSettingsId(null)} />}

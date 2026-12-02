@@ -17,6 +17,8 @@ import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
+import { leavesSite } from '../shared/pinnedNav'
+import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
 
 /**
  * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no app preload or node (only the sandboxed Google sign-in stub, which exposes nothing), sandboxed,
@@ -98,6 +100,13 @@ export function installWebGuard(appUrls: () => string[]): void {
     const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
     wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     wc.on('will-navigate', nav)
+    wc.on('will-navigate', (e, url) => { // a pinned page stays on its site: a link to another site opens as a normal tab beside the app's other tabs
+      const home = pinnedGuests.get(wc.id), host = wc.hostWebContents
+      if (!home || !host || host.isDestroyed() || !isWebUrl(url) || !leavesSite(home, url)) return
+      e.preventDefault()
+      host.send('web:open', { guestId: wc.id, url })
+    })
+    wc.once('destroyed', () => pinnedGuests.delete(wc.id))
     wc.on('will-redirect', nav)
     wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
@@ -260,4 +269,44 @@ export async function webFavicon(pageUrl: string, probe: boolean): Promise<strin
   const data = await fetchFavicon(favFetch, `${origin}/favicon.ico`)
   if (data) favRemember(origin, data); else favMiss.set(origin, Date.now())
   return data
+}
+
+// ---- pinned sites (sidebar): which guests are pinned (their off-site links become tabs), and the best icon for a page ----
+const pinnedGuests = new Map<number, string>()
+const ownerGuest = (guestId: number): WebContents | null => {
+  const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
+  return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
+}
+/** The app window says this owner page is pinned (its home address) or no longer is (null). */
+export function webPinned(guestId: number, home: string | null): void {
+  const wc = ownerGuest(guestId)
+  if (!wc) return
+  if (home && isWebUrl(home)) pinnedGuests.set(wc.id, home); else pinnedGuests.delete(wc.id)
+}
+/**
+ * The best icon for a page as a data: URL (apple-touch-icon and manifest icons before the favicon), fetched through the tab's session. Reads only the page's link tags in an isolated world
+ * and the manifest JSON; the first candidate that fits the size cap wins. Null when nothing could be fetched (the tile draws a letter).
+ */
+export async function webPageIcon(guestId: number): Promise<string | null> {
+  const wc = ownerGuest(guestId)
+  const page = wc?.getURL() ?? ''
+  if (!wc || !isWebUrl(page)) return null
+  try {
+    const r = (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: ICON_PROBE_JS }])) as { links?: IconCandidate[] } | undefined
+    const links = (Array.isArray(r?.links) ? r!.links : []).filter((l) => l && typeof l.href === 'string').map((l): IconCandidate => ({ href: l.href, rel: String(l.rel ?? ''), sizes: String(l.sizes ?? ''), type: String(l.type ?? ''), from: 'link' }))
+    const man = links.find((l) => l.rel === 'manifest')
+    let fromManifest: IconCandidate[] = []
+    if (man && isWebUrl(man.href)) {
+      try {
+        const res = await webSession().fetch(man.href, { redirect: 'follow', credentials: 'include', signal: AbortSignal.timeout(4000) })
+        const text = res.ok ? await res.text() : ''
+        if (text.length < 200_000) fromManifest = manifestIcons(JSON.parse(text), man.href)
+      } catch { /* no manifest icons */ }
+    }
+    for (const u of rankIcons(page, links, fromManifest).slice(0, 5)) {
+      const d = await fetchFavicon(favFetch, u)
+      if (d) return d
+    }
+  } catch { /* the page went away */ }
+  return null
 }
