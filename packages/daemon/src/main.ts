@@ -9,6 +9,7 @@ import { resolveLoginPath } from '@boathouse/protocol/loginpath'
 import { createAudit } from './audit.js'
 import { scrubProcessEnv } from './env.js'
 import { machineId as readMachineId } from './machine-id.js'
+import { makeLinkOffer } from './linkoffer.js'
 import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
 import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
@@ -110,7 +111,7 @@ async function main() {
     }
   }
   const mesh = createMesh({
-    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard },
+    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard, ...(existsSync(join(root, 'server.json')) ? { linkOffer: makeLinkOffer(root, serverUrl) } : {}) },
     debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
     onFatal: () => { process.exit(3) }, // env credential: nobody here can mint another
