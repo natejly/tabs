@@ -164,6 +164,20 @@ test('quiet items keep state but post no card and wake nobody; items with button
   } finally { s.cleanup() }
 })
 
+test('a Bot that cannot take an unattended turn: no wake, no card, one next-turn heads-up (deduped)', () => {
+  const s = mk()
+  try {
+    ;(s.ctx.claude as { runsUnattended?: () => boolean }).runsUnattended = () => false
+    s.ctx.inbox.publish(plain(s))
+    s.ctx.inbox.publish(plain(s)) // same words: not queued twice
+    assert.equal(s.wakes.length, 0)
+    assert.equal(s.cards().length, 0)
+    const n = s.ctx.suggestions.pendingNotices(s.main.id)
+    assert.equal(n.length, 1)
+    assert.match(n[0]!, /Calendar is off: Reconnect it/)
+  } finally { s.cleanup() }
+})
+
 test('a failing wake is only logged: it publishes no item that could wake again; boot reconcile never wakes', async () => {
   const s = mk()
   try {
