@@ -9,6 +9,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { onOtherComputer } from './remotefiles.js'
 import { ownedElsewhere } from './routes.peers.js'
+import { linkSoon } from './autolink.js'
 import { sessions } from './store.js'
 import { isServerMachine, listCodeMachines, remoteExec, resolveMachine, setLastMachine } from './machines.js'
 
@@ -55,7 +56,9 @@ export function machineRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get('/api/claude-code/machines', (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json(listCodeMachines(ctx))
+    const res = listCodeMachines(ctx)
+    linkSoon(ctx, res.machines) // a computer with its own Tabs server gets linked in the background: the next poll shows it as owned there
+    return c.json(res)
   })
   app.put('/api/claude-code/machine', async (c) => {
     const no = denyNonOwner(c); if (no) return no

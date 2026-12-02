@@ -40,6 +40,8 @@ export interface ExecutorOpts {
   transfers?: Transfers
   /** Spawn registry + watchdog: children are recorded before exec and killed if this daemon dies without cleanup. Unset in tests. */
   spawnGuard?: SpawnGuard
+  /** This computer's own Tabs server mints a one-time code-scoped pairing code (unset: no server here, so there is nothing to link). */
+  linkOffer?: () => Promise<{ port: number; addrs: string[]; code: string }>
 }
 /** Said when a redelivered frame was picked up by a daemon that died before it finished. */
 export const RESTARTED = 'The computer\'s Tabs helper restarted while running this; the outcome is unknown, so it was not run again'
@@ -53,7 +55,7 @@ const HALT_CHECK_MS = 1000
 
 const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', upload_chunk: 'write-file', transfer_status: 'write-file', read_chunk: 'read-file', restore: 'write-file', spawn: 'run-command', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
-type Plain = Exclude<RequestFrame, { type: 'cancel' | 'spawn_ctl' | 'chrome_origins' | 'chrome_cookies' }>
+type Plain = Exclude<RequestFrame, { type: 'cancel' | 'spawn_ctl' | 'chrome_origins' | 'chrome_cookies' | 'link_offer' }>
 const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : f.type === 'desktop' && READ_OPS.has(f.op) ? 'read-desktop' : ACTION[f.type])
 const DEFAULT_TIMEOUT_SEC = 120
 const MAX_TIMEOUT_SEC = 3600
@@ -338,6 +340,13 @@ export function createExecutor(o: ExecutorOpts) {
         inflight.set(f.requestId, () => {})
         try { await runChrome(f) } finally { inflight.delete(f.requestId) }
         return
+      }
+      if (f.type === 'link_offer') {
+        if (f.authorizedBy !== 'approval') return refuse(f.requestId, "That action was not approved on the user's computer")
+        const ok = decide('run-command', f.authorizedBy, settings) // a code-scoped link lets that server start sessions here: it needs the same permission as running a command
+        if (!ok.allow) return refuse(f.requestId, ok.reason)
+        if (!o.linkOffer) return refuse(f.requestId, 'No Tabs server runs on this computer')
+        try { const r = await o.linkOffer(); audit({ ev: 'link_offer', requestId: f.requestId }); return send({ type: 'link', requestId: f.requestId, ...r }) } catch { return refuse(f.requestId, 'The Tabs server on this computer would not make a link code') }
       }
       if (!(f.type in ACTION)) return refuse((f as { requestId: string }).requestId, 'Unknown request') // never fall through to decide() with no action
       const d = decide(actionOf(f), f.authorizedBy, settings)
