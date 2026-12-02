@@ -318,7 +318,7 @@ const HOLD_TEXT = /^The owner is controlling the screen/
 export class BlockStreams implements StreamHandlers {
   /** Set before finish(): stamped on final text blocks. */
   turn?: TurnStats
-  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout; live?: boolean }[] = []
+  private blocks: { kind: 'text' | 'thinking'; buf: string; entryId?: string; last: number; timer?: NodeJS.Timeout; live?: boolean; t0?: number; t1?: number }[] = []
   /** `pro` set = proactive turn: text is held back until final, NO_REPLY dropped, entries marked (P5). */
   constructor(private ctx: Ctx, private t: Target, private quiet: boolean, private pro?: { source: ProactiveSource; why: string }, private hold?: (text: string) => void, private replyTo?: () => string | undefined) {}
 
@@ -328,7 +328,9 @@ export class BlockStreams implements StreamHandlers {
   private get record(): boolean { return !this.quiet || !!(this.t.sideSessionId && !this.t.via) }
 
   start(kind: 'text' | 'thinking'): void {
-    this.blocks.push({ kind, buf: '', last: 0 })
+    const prev = this.blocks.at(-1)
+    if (prev && prev.t1 === undefined) prev.t1 = Date.now() // a block ends when the next one starts
+    this.blocks.push({ kind, buf: '', last: 0, t0: Date.now() })
   }
   delta(kind: 'text' | 'thinking', text: string): void {
     const b = this.blocks.at(-1)
@@ -424,7 +426,7 @@ export class BlockStreams implements StreamHandlers {
     if (b.entryId) { this.ctx.tx.update(b.entryId, this.body(b, streaming)); b.live = streaming }
   }
   private body(b: (typeof this.blocks)[number], streaming: boolean) {
-    if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming } as const
+    if (b.kind === 'thinking') return { kind: 'thinking', summary: streaming ? redactStreaming(b.buf) : redactSecrets(b.buf), streaming, ...(!streaming && b.t0 ? { ms: (b.t1 ?? Date.now()) - b.t0 } : {}) } as const
     const extras = this.pro ? proactiveExtras(this.ctx, this.t.agent, this.pro.source, this.pro.why) : {}
     if ('held' in extras) this.ctx.audit.log('proactive_held', this.t.tAgentId, { source: this.pro?.source })
     const replyTo = this.replyTo?.()
@@ -958,6 +960,25 @@ export class Loop {
   private stoppedIds = new Map<string, number>()
 
   /** Abort the stream and running tools of every turn (main and side) and drop queued messages, in every thread; with `chat`, only that thread's. With `messageId`: stop only the turn answering that message. */
+  /** The owner acts on one of their messages waiting behind a running turn: "now" delivers it into that turn as a steer, "cancel" keeps it in the chat marked Not sent. False when it is no longer waiting (a turn took it up). */
+  async queued(agentId: string, messageId: string, action: 'now' | 'cancel'): Promise<boolean> {
+    const agent = this.ctx.agents.get(agentId)
+    if (!agent) return false
+    for (const run of this.runsOf(agentId)) {
+      const i = run.queue.findIndex((q) => q.messageId === messageId && q.initiator === 'user' && !q.steer)
+      if (i < 0) continue
+      const q = run.queue.splice(i, 1)[0]!
+      this.save(agentId)
+      if (action === 'cancel') { this.unsent(q); this.changed(agentId); return true }
+      this.release(q)
+      q.steer = true
+      this.ctx.tx.update(messageId, { steering: true })
+      await this.place(agent, q, []) // the turn ended meanwhile: place() makes it an ordinary message and starts it
+      return true
+    }
+    return false
+  }
+
   interrupt(agentId: string, messageId?: string, chat?: string, pending?: string[]): boolean {
     // Sends the client has in flight that this server has not seen yet: when one lands it is kept in the transcript but starts no turn (a Stop must not be lost to the race).
     const now = Date.now()

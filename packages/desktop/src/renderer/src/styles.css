@@ -726,7 +726,9 @@ button.sysline:hover { color: var(--text-2); }
 .tool-preview { color: var(--text-3); font-size: var(--fs-0); flex: 0 1 auto; }
 .tool-tail { margin: 0 0 var(--s-1) var(--s-6); padding: var(--s-2) var(--s-3); max-height: 84px; overflow: hidden; border-left: 2px solid var(--border-strong); color: var(--text-3); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-body { padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
-.tool-sect { font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
+.tool-sect { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
+.tool-sect .copy-chip { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-3); }
+.tool-sect .copy-chip.copied { color: var(--ok); }
 .tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-group-head { width: auto; display: inline-flex; color: var(--text-3); }
 .tool-group-head:hover { color: var(--text-2); }
@@ -788,6 +790,13 @@ button.sysline:hover { color: var(--text-2); }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
 .bubble.user.queued { opacity: .55; }
+/* Taken up (a turn or Send now): the waiting bubble brightens into place instead of snapping. */
+.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out); }
+/* Under a waiting bubble: Send now (into the running turn) and Don't send. Quiet, right-aligned like the bubble, arrives with it. */
+.queued-actions { display: flex; justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
+.queued-actions .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
+@starting-style { html:not([data-input='key']) .queued-actions { opacity: 0; } }
+.queued-actions { transition: opacity var(--dur-pop) var(--ease-out); }
 .steer-chip { align-self: flex-end; font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .approval.bad { border-left-color: var(--bad); }
 .approval:not(.pending) { padding: var(--s-3) var(--s-4); }
@@ -2068,6 +2077,14 @@ button.reaction-pill { cursor: pointer; }
 @media (hover: none) { .reaction-bar { opacity: 1; pointer-events: auto; } }
 .reaction-bar button { display: inline-flex; align-items: center; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-2); line-height: 22px; cursor: pointer; }
 .reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+/* Copy: the two glyphs share one cell; copying crossfades copy -> check with a small scale, so the success registers without a toast. */
+.reaction-bar .copy-btn { width: 24px; height: 24px; min-height: 0; padding: 0; color: var(--text-2); }
+.copy-ico { display: grid; place-items: center; }
+.copy-ico > svg { grid-area: 1 / 1; transition: opacity var(--dur-hover) var(--ease-out), scale var(--dur-snap) var(--spring-snappy); }
+.copy-ico > svg:last-child { opacity: 0; scale: 0.6; color: var(--ok); }
+.copy-btn.copied .copy-ico > svg:first-child { opacity: 0; scale: 0.6; }
+.copy-btn.copied .copy-ico > svg:last-child { opacity: 1; scale: 1; }
+@media (prefers-reduced-motion: reduce) { .copy-ico > svg { scale: none !important; } }
 .bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
 .bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); white-space: nowrap; }
