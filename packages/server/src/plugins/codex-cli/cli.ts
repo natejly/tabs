@@ -53,10 +53,29 @@ export function resolveCodex(override?: string): string | undefined {
   const home = os.homedir()
   const known = ['/opt/homebrew/bin/codex', '/usr/local/bin/codex', path.join(home, '.local/bin/codex'), path.join(home, '.npm-global/bin/codex')].find(ok)
   if (known) return known
+  return viaShell()
+}
+
+// The login-shell lookup blocks the event loop (~150 ms), and the start box asks on every refresh: remember the answer. A miss is retried after a few minutes (or at once via forgetCodexLookup).
+const SHELL_MEMO_MS = 5 * 60_000
+let shellMemo: { at: number; p?: string } | undefined
+export const forgetCodexLookup = (): void => void (shellMemo = undefined)
+function viaShell(): string | undefined {
+  if (shellMemo && Date.now() - shellMemo.at < SHELL_MEMO_MS && (!shellMemo.p || ok(shellMemo.p))) return shellMemo.p
+  let p: string | undefined
   try {
-    const p = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v codex'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop()
-    return p && path.isAbsolute(p) && ok(p) ? p : undefined
-  } catch { return undefined }
+    const out = execFileSync(process.env.SHELL || '/bin/zsh', ['-ilc', 'command -v codex'], { timeout: 3000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], killSignal: 'SIGKILL' }).trim().split('\n').pop()
+    p = out && path.isAbsolute(out) && ok(out) ? out : undefined
+  } catch { p = undefined }
+  shellMemo = { at: Date.now(), p }
+  return p
+}
+
+/** Cheap, sync: which binary would run and when it last changed. A different value means Codex was installed, removed or updated. */
+export function codexFingerprint(): string {
+  const p = resolveCodex()
+  if (!p) return 'none'
+  try { return `${p}:${fs.statSync(p).mtimeMs}` } catch { return p }
 }
 
 /**

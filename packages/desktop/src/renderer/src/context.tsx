@@ -29,6 +29,8 @@ import { aimSettings } from './lib/botSettings'
 import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
+import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
+import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
 
 
@@ -245,7 +247,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const boot = useCallback(() => {
     setError(null)
-    getConnection().then(load).then(() => setReady(true)).catch((e) => setError(errText(e)))
+    getConnection().then(load).then(() => { setReady(true); void hereMachineId(); prefetchStartCoding() }).catch((e) => setError(errText(e)))
   }, [load])
   useEffect(boot, [boot])
   // Keep the error splash up while retrying quietly (remote server down at startup).
@@ -256,6 +258,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const t = setTimeout(() => { getConnection().then(load).then(() => { setReady(true); setError(null) }).catch((e) => { setError(errText(e)); setTries((n) => n + 1) }) }, 3000)
     return () => clearTimeout(t)
   }, [error, tries, load])
+
+  // The start-coding cache stays warm while the app is open: back to the window, and every few minutes (its freshness window keeps this to one quiet request).
+  useEffect(() => {
+    if (!ready) return
+    const on = (): void => { if (!document.hidden) prefetchStartCoding() }
+    document.addEventListener('visibilitychange', on); window.addEventListener('focus', on)
+    const t = setInterval(on, 120_000)
+    return () => { document.removeEventListener('visibilitychange', on); window.removeEventListener('focus', on); clearInterval(t) }
+  }, [ready])
 
   useEffect(() => { window.desktop.getDevMode?.().then(setDevModeState).catch(() => {}) }, [])
   // data-dev mirrors Dev mode for CSS hooks.
@@ -453,8 +464,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'crews') setCrews(m.data)
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
-      else if (m.channel === 'machine') setMachines((l) => upsertById(l, m.data, (x) => x.machineId))
-      else if (m.channel === 'settings') { if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
+      else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])
   // Offline = the stream is down for 3 s (not at boot, where the splash covers it).
