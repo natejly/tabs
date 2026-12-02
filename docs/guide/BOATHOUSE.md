@@ -151,6 +151,17 @@ Cards say what will actually happen, in plain words: a title ("Archive 3 emails"
 
 Plugin authors: give a tool an optional `present(ctx, input, { agent })` that returns `{ title, summary?, items?: [{ icon, primary, secondary?, meta?, href? }], fields?: [{ label, value }], warning? }`. Icons: mail, calendar, file, terminal, globe, key, user, bot, clock, task, plug (anything else shows a generic icon). Field labels "Command" and "Change" render as a monospace block (Change lines starting with + or - are colored); a field labelled "Details" is folded. Look names up with `lookupTimeout`, and if an id does not resolve, show it ("Not found: <id>") instead of dropping it. If `present` throws or times out, the generic card is used.
 
+### Coding sessions in bypass-permissions mode
+
+Claude Code sessions normally ask on an approval card before each shell command and risky edit. The owner can let a session skip that: Claude Code's own bypassPermissions mode (the CLI's `--dangerously-skip-permissions`).
+
+- **The setting.** "Allow bypass-permissions coding sessions" in the Claude Code app's settings (Apps > Claude Code). Off by default. Only the owner can change it, from that page; no Bot tool can, and a Bot asking for the mode while it is off gets an error saying the owner must turn it on.
+- **Using it.** With the setting on, a Bot passes `permissionMode: "bypassPermissions"` on the code tool's start (or on message, which switches an existing session), or uses `code_control` op mode with `bypassPermissions`. The owner can also pick Bypass permissions from a session's mode chip in its tab. A running session started in another mode switches at its next start; `permissionMode: "default"` (or any other mode) switches it back.
+- **What still holds.** Tabs's deny list (Settings > the Claude Code permissions section), Stop all, and the start card itself (it says the session runs without approval cards). A request from a turn that read untrusted content (web, email, outside files) is refused, and a bypass session that is sent such a message leaves bypass first. Sessions on another paired computer and other engines (Codex, Cursor) do not support it.
+- **Seeing it.** A session in this mode shows a red **Bypass** badge beside its Claude Code controls, and its mode reads "Bypass permissions". Every switch in or out (and the setting itself) is written to the audit log (Settings > Activity): `code_permission_mode` and `code_bypass_setting`.
+- **Turning it off.** Switching the setting off refuses new requests and takes every session out of bypass at once, with a note in its transcript. A session in the live terminal view keeps its mode until that terminal closes, then starts in Normal mode.
+- Not the same as **Skip** on a Bot's mode menu: Skip auto-approves Tabs's own cards for that Bot; bypass removes Claude Code's permission checks inside one session.
+
 ## Routines and heartbeat
 
 - **Routines**: recurring tasks on a cron schedule that message the Bot with a prompt. Ask a Bot to create one, or see them in the Details tab, or open the Routines page from Cmd+N (type >).
