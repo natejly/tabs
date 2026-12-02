@@ -33,11 +33,11 @@
 @media (max-width: 700px) { .ql { padding: var(--s-2); } .ql-body { padding: var(--s-3) 44px; } .ql-panel { height: 92vh; } }
 
 @keyframes ql-scrim-in { from { opacity: 0; } }
-@keyframes ql-grow { from { opacity: 0; transform: scale(0.86); } }
+@keyframes ql-grow { from { opacity: 0; transform: scale(0.94); } }
 @keyframes ql-fade { from { opacity: 0; } }
-.ql-scrim { animation: ql-scrim-in 160ms var(--ease-out); }
-.ql-panel[data-at] { animation: ql-grow 220ms var(--ease-out); }
-.ql-stage > * { animation: ql-fade 100ms var(--ease-out); }
+.ql-scrim { animation: ql-scrim-in var(--dur-snap) var(--ease-out); }
+.ql-panel[data-at] { animation: ql-grow var(--dur-reveal) var(--ease-out); }
+.ql-stage > * { animation: ql-fade var(--dur-1) var(--ease-out); }
 html[data-input='key'] :is(.ql-scrim, .ql-panel, .ql-stage > *) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .ql-panel[data-at] { animation-name: ql-fade; animation-duration: 120ms; } .ql-scrim { animation-duration: 120ms; } }
 .ql-paper .md { background: transparent; padding: 0; border-radius: 0; }

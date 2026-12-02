@@ -5,6 +5,7 @@ import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
 import { askConfirm, Banner, Button, Checkbox, EmptyState, Skeleton, Tip } from '../../../ui'
 import type { TabCtx } from './index'
+import { useFilesHere } from '../useCodeMachines'
 import { viewApi, type FileEntry, type Listing, type Preview } from './viewApi'
 import './view.css'
 
@@ -51,7 +52,8 @@ function PreviewPane({ session, path, onBack, onDirty }: { session: TabCtx['sess
     } catch (e) { setSaveErr({ text: errText(e), stale: (e as { status?: number }).status === 409 }) } finally { setSaving(false) }
   }
   const name = path.split('/').pop() ?? path
-  const editor = typeof window.desktop?.openInEditor === 'function'
+  const filesHere = useFilesHere(session.machineId)
+  const editor = filesHere && typeof window.desktop?.openInEditor === 'function'
   const working = session.live && session.state === 'running'
   const ta = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (draft !== null && p && draft === p.text) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts

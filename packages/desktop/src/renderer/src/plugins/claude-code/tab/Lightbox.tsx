@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '../../../ui'
+import { useFilesHere } from '../useCodeMachines'
 import { useImage } from './ToolThumbs'
 
 export interface LbItem { kind: 'tool' | 'att'; id: string; name: string; path?: string }
@@ -20,6 +21,7 @@ export function Lightbox({ sessionId, items, index, onIndex, onClose, opener }: 
   const src = useImage(sessionId, it.id, it.kind)
   const box = useRef<HTMLDivElement>(null)
   const desk = typeof window !== 'undefined' ? window.desktop : undefined
+  const filesHere = useFilesHere()
   const abs = !!it.path && it.path.startsWith('/')
   useEffect(() => {
     box.current?.focus()
@@ -40,7 +42,7 @@ export function Lightbox({ sessionId, items, index, onIndex, onClose, opener }: 
     <div className="ui-scrim cc-lb" role="dialog" aria-modal="true" aria-label={`Preview ${it.name}`} data-testid="cc-lightbox" ref={box} tabIndex={-1} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div className="cc-lb-bar">
         <span className="cc-lb-name truncate" title={it.path ?? it.name}>{it.name}{items.length > 1 ? ` (${index + 1} of ${items.length})` : ''}</span>
-        {abs && typeof desk?.revealPath === 'function' && <Button size="sm" variant="ghost" icon="folder" onClick={() => void desk.revealPath(it.path!).catch(() => {})}>Show in Finder</Button>}
+        {abs && filesHere && typeof desk?.revealPath === 'function' && <Button size="sm" variant="ghost" icon="folder" onClick={() => void desk.revealPath(it.path!).catch(() => {})}>Show in Finder</Button>}
         {it.path && <Button size="sm" variant="ghost" icon="copy" onClick={() => void navigator.clipboard?.writeText(it.path!).catch(() => {})}>Copy path</Button>}
         <Button size="sm" variant="ghost" icon="x" aria-label="Close preview" onClick={onClose} />
       </div>

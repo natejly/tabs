@@ -1,5 +1,5 @@
 /* The shared composer box (ComposerShell): filled surface, no border until a file is dragged over it. Doubled selectors beat the older .composer / .ct-composer rules in any import order. */
-.cshell.cshell { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; padding: 10px 10px 8px; border: 1px solid transparent; border-radius: 16px; background: var(--surface-2); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color .12s, border-color .12s; }
+.cshell.cshell { container-type: inline-size; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; padding: 10px 10px 8px; border: 1px solid transparent; border-radius: 16px; background: var(--surface-2); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out); }
 .cshell.cshell:focus-within { background: color-mix(in srgb, var(--surface-2) 93%, var(--text)); } /* focus is a faint fill, never a border; inner controls keep :focus-visible */
 .cshell.cshell.dragging { border-color: var(--info); box-shadow: 0 0 0 3px color-mix(in srgb, var(--info) 25%, transparent); } /* a file is over the box: the ring is the drop cue */
 .cshell.cshell textarea, .cshell.cshell textarea:hover:not(:disabled) { display: block; width: 100%; flex: none; box-sizing: border-box; min-height: 36px; max-height: 180px; field-sizing: content; resize: none; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; padding: 4px 6px; font: inherit; font-size: 15px; line-height: 24px; color: var(--text); }
@@ -31,4 +31,7 @@
 .cshell .ctx-btn { height: 28px; padding: 0 8px; border-radius: 8px; }
 .cshell .ctx-btn.ok { --c: var(--bot-strong); }
 /* The hole is a mask, not a --bg disc: the composer is translucent glass, so a painted hole never matched it and read as a detached arc. */
+/* The ring fills to its new value instead of jumping (a registered --pct can transition). */
+@property --pct { syntax: '<percentage>'; inherits: false; initial-value: 0%; }
+.ctx-ring { transition: --pct var(--dur-reveal) var(--ease-out); }
 .ctx-ring { display: block; width: 14px; height: 14px; border-radius: 50%; background: conic-gradient(from 0deg, var(--c) var(--pct), var(--border-strong) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }

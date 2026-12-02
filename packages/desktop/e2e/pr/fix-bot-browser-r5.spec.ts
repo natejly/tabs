@@ -106,9 +106,7 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   await expect(page.getByRole('button', { name: /for this chat/i })).toHaveCount(0)
   for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
   await expect.poll(async () => (await call('GET', '/api/agents')).find((b: { id: string }) => b.id === id).status, { timeout: 60_000 }).toBe('idle')
-  const resolved = page.locator('.approval-line').last()
-  await expect(resolved).toContainText('…')
-  expect(await resolved.getAttribute('title')).toContain('page-end') // the full line is the tooltip
+  await expect(page.locator('.approval.pending')).toHaveCount(0) // answered: the card leaves the chat
   // #5: eight pages against a cap of six: two are closed, and both the owner and the Bot are told.
   await run('r5 many pages')
   await expect(page.getByTestId('pages-chip')).toContainText('6 tabs', { timeout: 30_000 })

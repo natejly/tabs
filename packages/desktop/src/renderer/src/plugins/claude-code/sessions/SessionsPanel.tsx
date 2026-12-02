@@ -11,7 +11,7 @@ import { Banner, Button, Checkbox, Dialog, EmptyState, Skeleton, useNow } from '
 import { codeApi } from '../api'
 import { canPurge, deleteSession } from './deleteSession'
 import { ImportPane } from './ImportPane'
-import { byDate, group, snippetParts, stateLabel, stateOf } from './model'
+import { byDate, recent, snippetParts, stateLabel, stateOf } from './model'
 import './sessions.css'
 
 /** Open a coding session as its own tab under `botId`, the Bot whose panel it is opened from, so the chat stays put (⌘-click opens it beside). The session's home Bot (`agentId`) is not used: opening a tab is a view, not a join. */
@@ -19,7 +19,7 @@ export const openCode = (s: Pick<CodeSession, 'id' | 'title'>, botId: string, be
 
 const dotClass = (s: CodeSession): string => { const st = stateOf(s); return st === 'running' ? 'running' : st === 'needs-you' ? 'waiting' : st === 'failed' ? 'failed' : st === 'ready' || st === 'waiting' ? 'ready' : 'ended' }
 
-/** The Stage's Sessions list (T3's thread list): the coding composer on top (a start opens that session's tab), then every coding session grouped by project, state, branch and engine, pin and settle on each row, a quiet search box, and a small Import link. */
+/** The Stage's Sessions list (T3's thread list): the coding composer on top (a start opens that session's tab), then every coding session in one list by recency (project, state and branch on each row), pin and settle on each row, a quiet search box, and a small Import link. */
 export function SessionsPanel({ agent }: { agent: Agent }) {
   const { toast } = useApp()
   const now = useNow(30_000)
@@ -41,7 +41,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
     const t = setTimeout(() => void codeApi.search(term).then((h) => { if (live) setHits(h) }).catch(() => { if (live) setHits([]) }), 200)
     return () => { live = false; clearTimeout(t) }
   }, [q])
-  const g = useMemo(() => group(list ?? [], label, hits ? '' : q), [list, label, q, hits])
+  const g = useMemo(() => recent(list ?? [], label, hits ? '' : q), [list, label, q, hits])
   const byId = useMemo(() => new Map((list ?? []).map((s) => [s.id, s])), [list])
 
   const flag = (s: CodeSession, kind: 'pin' | 'settle', on: boolean) => {
@@ -69,7 +69,7 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           <span className={`cs-dot ${dotClass(s)}`} aria-hidden="true" />
           <span className="ss-main">
             <span className="truncate item-title" title={s.title}>{s.title}</span>
-            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), s.branch, engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>
+            <span className="hint truncate">{[s.delegatedBy ? 'Helper' : '', stateLabel(s), label(s.repoId), s.branch, (s.engine ?? 'claude-code') === 'claude-code' ? '' : engineLabel(s), formatRelative(s.endedAt ?? s.startedAt ?? s.createdAt, now)].filter(Boolean).join(' · ')}</span>{/* Claude Code is the usual engine: only another one is named */}
           </span>
           {s.pinnedAt && <span className="ss-pinned" aria-label="Pinned"><Icon name="pin" size={13} /></span>}
         </Button>
@@ -128,19 +128,18 @@ export function SessionsPanel({ agent }: { agent: Agent }) {
           </ul>
         </section>
       )}
-      {!hits && list !== null && !g.groups.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
+      {!hits && list !== null && !g.rows.length && !g.settled.length && q.trim() && <EmptyState title="No sessions match" />}
       {quiet && <Button variant="ghost" size="sm" className="ss-import-quiet" data-testid="sessions-import" onClick={() => setImporting(true)}>Import sessions</Button>}
-      {!hits && g.groups.map((x) => (
-        <section key={x.repoId} className="pane-section ss-group" aria-label={x.label} data-testid="sessions-group">
-          <h3 className="pane-title ss-title"><Icon name="folder" size={13} /><span className="truncate">{x.label}</span><span className="hint">{x.rows.length}</span></h3>
-          {byDate(x.rows, now).map((b) => (
+      {!hits && g.rows.length > 0 && (
+        <section className="pane-section ss-group" aria-label="Sessions" data-testid="sessions-group">
+          {byDate(g.rows, now).map((b) => (
             <Fragment key={b.label ?? 'lead'}>
               {b.label && <h4 className="ss-date" data-testid="sessions-date">{b.label}</h4>}
               <ul className="list compact">{b.rows.map(row)}</ul>
             </Fragment>
           ))}
         </section>
-      ))}
+      )}
       {!hits && g.settled.length > 0 && (
         <section className="pane-section ss-group" aria-label="Settled">
           <Button variant="ghost" size="sm" className="ss-settled" aria-expanded={settledOpen} data-testid="sessions-settled-toggle" onClick={() => setSettledOpen((v) => !v)}>Settled · {g.settled.length}</Button>

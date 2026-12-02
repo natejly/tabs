@@ -40,7 +40,7 @@ test.describe('chat renders', () => {
       await box.fill('render md: **bold words** and `inline`\n\n```ts\nconst answer: number = 42\n```\n\n- one\n- two')
       await box.press('Enter')
       await expect(page.locator('.transcript')).toContainText('Mock reply:', { timeout: 20_000 })
-      await expect(page.locator('.transcript .md strong').first()).toHaveText('bold words') // .md: a leftover "3 things need a look" widget title is a strong too
+      await expect(page.locator('.transcript .md strong').first()).toHaveText('bold words') // .md: an old widget title could be a strong too
       await expect(page.locator('.transcript pre').first()).toContainText('const answer: number = 42')
       await expect(page.locator('.transcript li')).toHaveCount(await page.locator('.transcript li').count()) // lists draw
       expect(await page.locator('.transcript li').count()).toBeGreaterThanOrEqual(2)

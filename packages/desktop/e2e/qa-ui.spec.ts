@@ -174,7 +174,7 @@ test('Approvals & privacy shows the danger list, and a dangerous action still as
     await expect(card.getByRole('button', { name: /^Approve/ })).toBeVisible()
     await card.getByRole('button', { name: /^Not now/ }).click()
     await expect(card).toHaveCount(0)
-    await expect(page.locator('.approval.bad.resolved').last()).toContainText('Denied') // resolved approval cards collapse to one muted line (d01de616)
+    await expect(page.locator('.approval.bad.resolved')).toHaveCount(0) // a card the owner answered leaves the chat
   } finally { restore() }
 })
 

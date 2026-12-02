@@ -6,7 +6,7 @@ import { useStatusClock } from './TypingIndicator'
 
 const FADE_MS = 200
 
-/** In-chat presence while the Bot isn't idle (devMode only). */
+/** In-chat presence while the Bot isn't idle: the character and its status line. */
 export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; name: string; status: AgentStatus; watching?: string }; turnStart?: number; entryAt?: number }) {
   const { activity } = useApp()
   const clock = useStatusClock(agent.id, turnStart, entryAt)
@@ -26,7 +26,8 @@ export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; n
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
       <BotCrewmate agent={agent} size={64} />
-      {line && <div className={`activity-line${clock.replace ? ' status-offline' : watching ? ' status-calm' : ' shimmer'}`} role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div>}
+      {/* The live region stays mounted (a remounted one is not announced); the keyed line rolls in on each new label, like StatusIndicator. */}
+      {line && <div className="status-wrap" role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}><div key={line} className={`activity-line${clock.replace ? ' status-offline' : watching ? ' status-calm' : ' shimmer status-flip'}`}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div></div>}
     </div>
   )
 }

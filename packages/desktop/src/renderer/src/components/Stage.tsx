@@ -8,7 +8,7 @@ import { botStyleOf } from '../lib/botColor'
 import { emit, on, requestCodeComposer } from '../lib/bus'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { openNewTab } from '../lib/newTab'
-import { withMotion } from '../lib/motion'
+import { keyDriven, motionMs, motionToken, withMotion } from '../lib/motion'
 import { useInlineAsks } from '../lib/inlineAsks'
 import { clampHalf, clampRatio, cycleLayout, frontCount, itemOf, openPanel, setLayout, shownIds, stageDispatch, stageGet, toggleSplit, useStage, type StageItem } from '../lib/stage'
 import { isPage, pickActive, rememberActive, rememberSplit, splitOf, stepTab, visibleFor } from '../lib/browserTabs'
@@ -96,7 +96,8 @@ export function ChatStage() {
     const win = document.querySelector<HTMLElement>('.cs-chat.strip .cs-chat-in'), pill = document.querySelector<HTMLElement>('.top-rail .chat-id')
     if (!win || !pill) return
     morphs.current.forEach((a) => a.cancel()); morphs.current = []; win.removeAttribute('data-closing')
-    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, key = keyDriven() // ⌘L and Esc: no morph
+    const out = motionToken('--ease-out', 'cubic-bezier(0.23, 1, 0.32, 1)'), snappy = motionToken('--spring-snappy', out)
     const P = pill.getBoundingClientRect()
     const W = win.getBoundingClientRect()
     const r = getComputedStyle(win).borderTopLeftRadius
@@ -105,13 +106,13 @@ export function ChatStage() {
     const run = (el: Element, k: Keyframe[], o: KeyframeAnimationOptions) => { const a = el.animate(k, { fill: drawer ? 'backwards' : 'forwards', ...o }); morphs.current.push(a); return a }
     const kids = [...win.children]
     let main: Animation
-    if (calm) { main = run(win, [{ opacity: drawer ? 0 : 1 }, { opacity: drawer ? 1 : 0 }], { duration: 100 }) }
+    if (calm || key) { main = run(win, [{ opacity: drawer ? 0 : 1 }, { opacity: drawer ? 1 : 0 }], { duration: key ? 0 : 100 }) }
     else if (drawer) {
-      main = run(win, [{ clipPath: small }, { clipPath: full }], { duration: 220, easing: 'cubic-bezier(.2,.9,.25,1.05)' })
-      kids.forEach((k) => run(k, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: 160, delay: 60, easing: 'cubic-bezier(.2,0,0,1)' }))
+      main = run(win, [{ clipPath: small }, { clipPath: full }], { duration: motionMs('--dur-reveal', 240), easing: snappy })
+      kids.forEach((k) => run(k, [{ opacity: 0, transform: 'translateY(5px)' }, { opacity: 1, transform: 'none' }], { duration: motionMs('--dur-pop', 160), delay: 60, easing: out }))
     } else {
-      main = run(win, [{ clipPath: full }, { clipPath: small }], { duration: 160, easing: 'cubic-bezier(.4,0,.6,1)' })
-      kids.forEach((k) => run(k, [{ opacity: 1 }, { opacity: 0 }], { duration: 90 }))
+      main = run(win, [{ clipPath: full }, { clipPath: small }], { duration: motionMs('--dur-pop', 160), easing: out }) // exits ease out too: the response snaps
+      kids.forEach((k) => run(k, [{ opacity: 1 }, { opacity: 0 }], { duration: motionMs('--dur-1', 90) }))
     }
     if (!drawer) { win.setAttribute('data-closing', ''); const done = () => { if (!D.current.drawer || !D.current.strip) win.removeAttribute('data-closing') }; main.finished.then(done, () => win.removeAttribute('data-closing')) } // the window stays up for the morph, then hides
     if (drawer) main.finished.then(() => { if (D.current.drawer && !modalOpen()) emit('focus-composer') }).catch(() => {})

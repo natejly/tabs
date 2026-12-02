@@ -215,7 +215,10 @@ async function allFiles(cwd: string, fresh = false): Promise<{ files: string[]; 
 }
 /** Worktree files for the picker: every word of `q` anywhere in the path, basename hits first. */
 export async function listFiles(cwd: string, q: string, limit = 30): Promise<string[]> {
-  const { files } = await allFiles(cwd)
+  return rankFiles((await allFiles(cwd)).files, q, limit)
+}
+/** The picker's match and order, for a list from any computer. */
+export function rankFiles(files: string[], q: string, limit = 30): string[] {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
   const hit = files.filter((f) => { const l = f.toLowerCase(); return words.every((w) => l.includes(w)) })
   const base = (f: string): number => (words.length && words.every((w) => path.basename(f).toLowerCase().includes(w)) ? 0 : 1)

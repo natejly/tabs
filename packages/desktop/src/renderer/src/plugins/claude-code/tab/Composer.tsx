@@ -1,23 +1,20 @@
-import { carriedMode, engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
-import { primeStartBox } from '../../../components/NewTabCoding'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
-import { ContextRing } from '../../../components/ContextRing'
-import { codeDial } from '../../../lib/contextRing'
+import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
 import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
-import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
 import { tabApi } from './api'
@@ -120,15 +117,9 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
       setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus())
     }
   }
-  /** Start a fresh session with this one's repo, engine, model and mode: with words after /clear it starts at once; bare, it opens the start box set up the same way to type into. */
+  /** /clear: the agent forgets this conversation but the session stays (same view, folder and machine). Words after it become the first message of the cleared conversation and its title. */
   const fresh = async (prompt: string): Promise<boolean> => {
-    const engine = s.engine ?? 'claude-code'
-    if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
-    try {
-      const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(carriedMode(s.startMode) ? { mode: carriedMode(s.startMode)! } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
-      openSession(r.id, r.agentId, r.title)
-      return true
-    } catch (e) { att.setNotice(errText(e)); return false }
+    try { await tabApi.clear(s.id, prompt); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false }
   }
   /** One command, from the menu or typed whole: Boathouse's own act here, the engine's (and skills) go to it as the message exactly as typed. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
@@ -179,7 +170,6 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
-  const dial = codeDial(s.context)
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <ComposerShell
@@ -198,7 +188,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
       </>}
-      right={<>{dial && <ContextRing pct={dial.pct} title={dial.title} />}<ModelChip s={s} /></>}
+      right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
         {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
       </>}
