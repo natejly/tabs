@@ -62,7 +62,7 @@ function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
   const sub = x.subtype ?? ''
   const n = (t: string) => note(ctx, s, t)
   switch (sub) {
-    case 'compact_boundary': { const c = obj(x.compact_metadata); n(`Conversation compacted (${str(c.trigger) || 'auto'}): ${num(c.pre_tokens) ?? '?'} → ${num(c.post_tokens) ?? '?'} tokens`); if (s.context) s.context = { ...omitBreakdown(s.context), tokens: num(c.post_tokens) ?? s.context.tokens, pct: num(c.post_tokens) !== undefined && s.context.max ? Math.round((num(c.post_tokens)! / s.context.max) * 100) : s.context.pct }; return true }
+    case 'compact_boundary': { const c = obj(x.compact_metadata); n(`Conversation compacted (${str(c.trigger) || 'auto'}): ${num(c.pre_tokens) ?? '?'} → ${num(c.post_tokens) ?? '?'} tokens`); if (s.context) { const post = num(c.post_tokens); if (post === undefined) delete s.context; else s.context = { ...omitBreakdown(s.context), tokens: post, pct: s.context.max ? Math.round((post / s.context.max) * 100) : s.context.pct } }; return true }
     case 'local_command_output': addEvent(ctx, s.id, { kind: 'text', text: str(x.content).slice(0, 20_000) }); return false // a typed /context, /usage, /cost: its output is the reply
     case 'api_retry': { const secs = Math.round((num(x.retry_delay_ms) ?? 0) / 1000); s.step = `Retrying the API (${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'})`; n(`API retry ${num(x.attempt) ?? '?'}/${num(x.max_retries) ?? '?'}${x.error_status ? ` after HTTP ${x.error_status}` : ''}${secs ? `; next try in ${secs}s` : ''}`); return true }
     case 'notification': n(`Claude Code: ${str(x.text).slice(0, 1000)}`); return false
