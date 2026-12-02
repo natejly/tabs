@@ -296,10 +296,10 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const views = secondaryViews.filter((v) => (v.id === 'diff' && s.vcs !== 'none') || v.id === 'files' || (v.id === 'terminal' && !!s.pty)) // a session in the live terminal shows that terminal too // a plain folder has no diff to show // the only header buttons: everything else is said in words or with a / command
   return (
     <div className="ct-frame">
-    <SessionSwitcher tab={tab} />
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">
+          <SessionSwitcher tab={tab} />
           <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
           {(stat.kind !== 'running' || stopping) && <Chip tone={chip.tone}>{chip.label}</Chip>}

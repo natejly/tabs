@@ -25,8 +25,12 @@ const mapEffort = (w: string): Effort | 'default' | undefined =>
   : undefined
 
 const ALIAS = /^(opus|sonnet|haiku|fable|best|default)$/
-const CLAUDE_ID = /^claude-[\w.-]{2,60}$/
+const CLAUDE_ID = /^claude-[\w.-]{2,60}(\[1m\])?$/
 const MODEL_ID = /^[\w.:/#-]{2,80}$/
+/** Words Claude Code takes as a model whether or not the last probe listed it: an alias or a full claude-* id. */
+export const isClaudeModel = (id: string): boolean => /^(opus|sonnet|haiku|fable)(\[1m\])?$/.test(id) || CLAUDE_ID.test(id)
+/** Claude Code's "fable" alias can trail the newest Fable, so a named version becomes its full id ("fable 5.2" -> claude-fable-5-2). */
+const fableId = (m: string): string | undefined => { const v = /\b(fable|mythos)-?(\d{1,2})(?:[.-](\d{1,2}))?\b/.exec(m); return v ? `claude-${v[1]}-${v[2]}${v[3] ? `-${v[3]}` : ''}` : /\bfable\b/.test(m) ? 'fable' : undefined }
 
 /** A model word for the engine it will run on. Claude Code takes an alias (opus, sonnet, haiku) or a full claude-* id; the other engines take their own `provider/model` ids and fall back to their own default on anything they cannot list. */
 function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]): string | undefined {
@@ -36,6 +40,8 @@ function mapModel(w: string | undefined, engine: CodeEngineId, notes: string[]):
   const alias = m.match(/\b(opus|sonnet|haiku)\b/)?.[1]
   if (engine === 'claude-code') {
     if (CLAUDE_ID.test(raw)) return raw
+    const fable = fableId(m)
+    if (fable) return fable
     if (alias) return alias
     if (m === 'default' || m === 'best') return
     notes.push(`I did not know the model "${raw.slice(0, 40)}", so it uses the default.`)

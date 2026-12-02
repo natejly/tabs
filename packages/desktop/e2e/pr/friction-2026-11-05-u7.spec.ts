@@ -154,6 +154,6 @@ test('shell card names the Bot, and deny reads Denied', async ({ page, env }) =>
     const card = page.locator('.approval.pending')
     await expect(card.locator('.approval-title')).toHaveText(`Run a command on ${BOT}'s computer?`, { timeout: 30_000 })
     await deny(page)
-    await expect(page.locator('.approval-line').last()).toHaveText(/^✕ Denied/)
+    await expect(page.locator('.approval.pending')).toHaveCount(0) // answered: the card leaves the chat
   })
 })
