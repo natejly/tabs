@@ -20,12 +20,11 @@ export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; sho
   return <div className="typing-row" data-bot={agent.id}>{lead}{bubble}</div>
 }
 
-/** The one waiting indicator at the foot of a turn that is still going (text streaming, tool calls, thinking, queued): [Bot] [dots] and, in a 1:1 chat, the status line after them (`children`). Mounted only while the turn runs: the owner's card or the end of the turn removes it. `bots` are the Bots answering (a crew names each one mid-turn), drawn as ~30px Crewmates in their thinking or working mood; the coding tab passes its provider logo as `lead` instead. The row has a fixed height and sits where the reply text will start, so when it goes nothing above or below it moves. */
-export function StreamDots({ label = 'Working', bots, lead, children }: { label?: string; bots?: { id: string; name?: string; status?: AgentStatus; watching?: string; isMain?: boolean; avatar?: AvatarSpec }[]; lead?: ReactNode; children?: ReactNode }) {
+/** The one waiting indicator at the foot of a turn that is still going (text streaming, tool calls, thinking, queued): [Bot] [dots] and, in a 1:1 chat, the status line after them (`children`). Mounted only while the turn runs: the owner's card or the end of the turn removes it. `bots` are the Bots answering (a crew names each one mid-turn), drawn as ~30px Crewmates in their thinking or working mood. The row has a fixed height and sits where the reply text will start, so when it goes nothing above or below it moves. */
+export function StreamDots({ label = 'Working', bots, children }: { label?: string; bots?: { id: string; name?: string; status?: AgentStatus; watching?: string; isMain?: boolean; avatar?: AvatarSpec }[]; children?: ReactNode }) {
   return (
     <div className="stream-dots" role="status" aria-label={label} data-testid="stream-dots">
       {bots?.slice(0, 3).map((b) => <span key={b.id} className="stream-dots-avatar" data-testid="stream-dots-avatar" data-bot={b.id}><BotCrewmate agent={{ ...b, status: b.status === 'working' ? 'working' : 'thinking' }} size={30} dots={false} label="" /></span>)}
-      {lead && <span className="stream-dots-avatar" data-testid="stream-dots-logo">{lead}</span>}
       <div className="typing-bubble"><i /><i /><i /></div>
       {children}
     </div>
