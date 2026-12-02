@@ -5,7 +5,7 @@ import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
 import type { SpawnGuard } from './spawnreg.js'
-import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { SPAWN_GAP, SPAWN_RETAIN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 
 type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
 type CtlFrame = Extract<RequestFrame, { type: 'spawn_ctl' }>
@@ -38,7 +38,13 @@ export async function resolveCommand(cmd: string, env: Record<string, string> = 
 
 /** `pty`: node-pty. `script`: a pty through script(1), no resize. `line`: no terminal possible, plain pipes (the owner is told). `pipe`: a plain spawn. */
 export type SpawnMode = 'pipe' | 'pty' | 'script' | 'line'
-export interface Spawned { ctl(f: CtlFrame): void; cancel(): void; done: Promise<void>; mode: SpawnMode }
+export interface Spawned {
+  ctl(f: CtlFrame): void; cancel(): void; done: Promise<void>; mode: SpawnMode
+  /** The owner started it (approved on their computer), not a standing grant: it may outlive its server for hours. */
+  owner: boolean
+  /** Whether a server is in contact. With none, a `replay` spawn may hold much more unacknowledged output before it pauses (SPAWN_RETAIN, not SPAWN_WINDOW). */
+  setLink(up: boolean): void
+}
 
 /** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
 export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void, guard?: SpawnGuard): Spawned {
@@ -60,14 +66,24 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
     }
   } else child = plain(command, f.args)
   if (child.pid) { live.add(child.pid); guard?.spawned(id, child.pid) }
-  let unacked = 0
+  const replay = f.replay === true
+  let unacked = 0 // stdout bytes the server has not acknowledged
+  let got = 0 // all stdout bytes read from the child
+  let produced = 0 // stdout bytes already sent as frames (offset of the next chunk)
+  let committed = 0 // the server holds everything before this offset durably
+  let link = true
+  const retained: { off: number; len: number; text: string }[] = [] // replay only: sent chunks the server has not committed, for a server that comes back
   let paused = false
   let exited = false
   let killTimer: NodeJS.Timeout | undefined
   const line = mode === 'line'
   const bufs = { stdout: note ? `\x1b[2m${note}\x1b[0m\r\n` : '', stderr: '' }
   const flush = () => {
-    for (const s of ['stdout', 'stderr'] as const) if (bufs[s]) { const chunk = bufs[s]; bufs[s] = ''; send({ type: 'client', requestId: id, stream: s, chunk }) }
+    for (const s of ['stdout', 'stderr'] as const) if (bufs[s]) {
+      const chunk = bufs[s]; bufs[s] = ''
+      if (replay && s === 'stdout') { const len = Buffer.byteLength(chunk); retained.push({ off: produced, len, text: chunk }); send({ type: 'client', requestId: id, stream: s, chunk, off: produced }); produced += len }
+      else send({ type: 'client', requestId: id, stream: s, chunk })
+    }
   }
   const tick = setInterval(flush, FLUSH_MS)
   const setPaused = (p: boolean) => {
@@ -75,13 +91,38 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
     paused = p
     for (const s of [child.stdout, child.stderr]) if (p) s?.pause(); else s?.resume()
   }
+  /** Pause the child while too much output is unacknowledged (or, for a replay spawn, uncommitted); lossless, the process just waits. */
+  const reeval = () => {
+    const lim = link ? SPAWN_WINDOW : SPAWN_RETAIN
+    if (!paused && (unacked > lim || (replay && got - committed > SPAWN_RETAIN))) setPaused(true)
+    else if (paused && unacked <= lim / 2 && (!replay || got - committed <= SPAWN_RETAIN / 2)) setPaused(false)
+  }
+  const commit = (off: number) => {
+    committed = Math.max(committed, Math.min(off, produced))
+    while (retained[0] && retained[0].off + retained[0].len <= committed) retained.shift()
+    reeval()
+  }
+  /** A server (the same one back after a restart) takes the output from byte `from` on: resend what is held, then carry on live. */
+  const attach = (from: number): boolean => {
+    flush()
+    if (!replay || from > produced || from < (retained[0]?.off ?? produced)) return false
+    send({ type: 'control', requestId: id, event: 'attached', bytes: produced, pid: child.pid })
+    for (const r of retained) {
+      if (r.off + r.len <= from) continue
+      const text = r.off >= from ? r.text : Buffer.from(r.text).subarray(from - r.off).toString('utf8') // the server's cursor is a line end: always a character boundary
+      send({ type: 'client', requestId: id, stream: 'stdout', chunk: text, off: Math.max(r.off, from) })
+    }
+    unacked = produced - from
+    link = true
+    commit(from)
+    return true
+  }
   for (const s of ['stdout', 'stderr'] as const) {
     const dec = new StringDecoder('utf8')
     child[s]!.on('data', (b: Buffer) => {
       const t = line ? dec.write(b).replace(/\r?\n/g, '\r\n') : dec.write(b) // no tty to translate newlines for xterm
       bufs[s] += t
-      unacked += Buffer.byteLength(t)
-      if (unacked > SPAWN_WINDOW) setPaused(true)
+      if (s === 'stdout') { const n = Buffer.byteLength(t); unacked += n; got += n; reeval() }
     })
     child[s]!.on('end', () => { bufs[s] += dec.end() })
   }
@@ -112,10 +153,13 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
     })
   })
   return {
-    done, mode,
+    done, mode, owner: f.authorizedBy === 'approval',
+    setLink(up) { if (up !== link) { link = up; reeval() } },
     cancel: () => kill('SIGKILL'),
     ctl(c) {
-      if (c.op === 'ack') { unacked = Math.max(0, unacked - (c.bytes ?? 0)); if (unacked <= SPAWN_WINDOW / 2) setPaused(false) }
+      if (c.op === 'ack') { unacked = Math.max(0, unacked - (c.bytes ?? 0)); reeval() }
+      else if (c.op === 'commit') commit(c.off ?? 0)
+      else if (c.op === 'attach') { if (!attach(c.off ?? 0)) send({ type: 'refused', requestId: id, reason: SPAWN_GAP }) }
       else if (c.op === 'stdin') {
         let data = c.data ?? ''
         if (line) { bufs.stdout += data.replace(/\r/g, '\r\n'); data = data.replace(/\r/g, '\n') } // no tty echo or ICRNL: do both here

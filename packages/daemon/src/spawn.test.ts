@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { SPAWN_GAP, SPAWN_UNKNOWN, SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import { ptyModule, type PtyLike } from './pty.js'
 import { createExecutor, HALTED, type DaemonSettings } from './executor.js'
 
@@ -19,7 +19,7 @@ function rig(settings: Partial<DaemonSettings> = {}) {
   const exit = (id: string) => frames.find((f) => f.type === 'control' && f.requestId === id && f.event === 'exit') as Extract<ResponseFrame, { type: 'control' }> | undefined
   const until = async (fn: () => unknown, ms = 5000) => { const t = Date.now(); while (!fn()) { if (Date.now() - t > ms) throw new Error('timeout'); await new Promise((r) => setTimeout(r, 10)) } }
   const spawnF = (requestId: string, args: string[], extra: Partial<Extract<RequestFrame, { type: 'spawn' }>> = {}): RequestFrame => ({ type: 'spawn', requestId, command: process.execPath, args, cwd, env: { PATH: process.env.PATH ?? '' }, authorizedBy: 'approval', ...extra })
-  const ctl = (spawnId: string, c: Partial<Extract<RequestFrame, { type: 'spawn_ctl' }>> & { op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill' }) => ex.handle({ type: 'spawn_ctl', requestId: `c${Math.random()}`, spawnId, ...c })
+  const ctl = (spawnId: string, c: Partial<Extract<RequestFrame, { type: 'spawn_ctl' }>> & { op: Extract<RequestFrame, { type: 'spawn_ctl' }>['op'] }) => ex.handle({ type: 'spawn_ctl', requestId: `c${Math.random()}`, spawnId, ...c })
   return { frames, ex, out, exit, until, spawnF, ctl }
 }
 const refusal = (frames: ResponseFrame[], id: string) => (frames.find((f) => f.type === 'refused' && f.requestId === id) as { reason: string } | undefined)?.reason
@@ -211,4 +211,50 @@ test('spawn: stdin sent in the same tick as the spawn frame is not dropped (fram
   await r.ctl('early', { op: 'eof' })
   await p
   assert.equal(r.exit('early')?.exitCode, 0)
+})
+
+test('replay spawn: chunks carry their byte offset; an attach resends from any line end, a commit lets the daemon forget', async () => {
+  const r = rig()
+  const p = r.ex.handle(r.spawnF('rp', ['-e', 'process.stdout.write("héllo\\n"); setTimeout(() => process.stdout.write("two\\nthree\\n"), 150); process.stdin.on("data", () => {}); setTimeout(() => process.exit(0), 1500)'], { replay: true }))
+  await r.until(() => r.out('rp').includes('three'))
+  const chunks = r.frames.filter((f): f is Extract<ResponseFrame, { type: 'client' }> => f.type === 'client' && f.requestId === 'rp')
+  assert.equal(chunks[0]!.off, 0)
+  assert.equal(chunks[1]!.off, Buffer.byteLength('héllo\n'))
+  const all = Buffer.from('héllo\ntwo\nthree\n')
+  // a restarted server: its cursor is the end of line 1 (a byte offset inside the first chunk's text if the chunks were joined)
+  const from = Buffer.byteLength('héllo\n')
+  r.frames.length = 0
+  await r.ctl('rp', { op: 'attach', off: from })
+  assert.ok(r.frames.some((f) => f.type === 'control' && f.event === 'attached' && f.bytes === all.length))
+  const replayed = r.frames.filter((f): f is Extract<ResponseFrame, { type: 'client' }> => f.type === 'client')
+  assert.equal(replayed.map((c) => c.chunk).join(''), 'two\nthree\n')
+  assert.equal(replayed[0]!.off, from)
+  // a cursor in the middle of a chunk is cut at that byte
+  r.frames.length = 0
+  await r.ctl('rp', { op: 'attach', off: Buffer.byteLength('héllo\ntwo\n') })
+  assert.equal(r.out('rp'), 'three\n')
+  // committed output is forgotten: an attach older than that is a gap
+  await r.ctl('rp', { op: 'commit', off: all.length })
+  r.frames.length = 0
+  await r.ctl('rp', { op: 'attach', off: 0 })
+  assert.equal(refusal(r.frames, 'rp'), SPAWN_GAP)
+  await r.ctl('rp', { op: 'kill' })
+  await p
+})
+
+test('replay spawn: attach to a process that is not here is refused as unknown', async () => {
+  const r = rig()
+  await r.ctl('nope', { op: 'attach', off: 0 })
+  assert.equal(refusal(r.frames, 'nope'), SPAWN_UNKNOWN)
+})
+
+test('replay spawn: with no server in contact the child keeps running well past the window', async () => {
+  const r = rig()
+  const p = r.ex.handle(r.spawnF('dt', ['-e', `const chunk = "x".repeat(65536) + "\\n"; let n = 0; const t = setInterval(() => { process.stdout.write(chunk); if (++n >= 48) { clearInterval(t); process.stdout.write("done\\n"); setTimeout(() => process.exit(0), 3000) } }, 5)`], { replay: true }))
+  await r.until(() => r.frames.some((f) => f.type === 'control' && f.event === 'started'))
+  r.ex.setLink(false) // 3 MB is far past SPAWN_WINDOW (1 MB), never acked
+  await r.until(() => r.out('dt').endsWith('done\n'), 15_000)
+  assert.ok(Buffer.byteLength(r.out('dt')) > SPAWN_WINDOW * 2)
+  await r.ctl('dt', { op: 'kill' })
+  await p
 })
