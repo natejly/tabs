@@ -13,7 +13,7 @@ import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
 import { ComposerShell } from './ComposerShell'
 import { PluginPanels } from './PluginSurfaces'
-import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
+import { pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
 import { useStage } from '../lib/stage'
 import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
 import { FILE_MIME, unpackDrag } from '../lib/filetree'
@@ -32,9 +32,10 @@ const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.
 import { Icon } from './icons'
 import { runMeetingCommand } from '../plugins/meetings/command'
 import { showHelp } from '../lib/helpme'
-import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
-import { clearSend, markSend } from '../lib/sendState'
-import { addPending, dropPending, failPending, onPendingActions, retryPending } from '../lib/pendingSends'
+import { composerButtons, isStopIntent, replayer, retryPayload, setOutboxDev, startOutboxReplay, surfaceError } from '../lib/chatSend'
+import { addPending, dropPending, onPendingActions, outbox } from '../lib/pendingSends'
+import { scoped } from '../lib/workspace'
+import type { OutboxEntry } from '../lib/outbox'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { useViewActive } from './KeepAlive'
 import { showToast } from '../lib/toast'
@@ -336,32 +337,41 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     setChips((cur) => (cur.length ? cur : payload.mentions))
     if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
   }
-  const submitRef = useRef<(p: Payload) => Promise<void>>(async () => {})
+  const textNow = useRef(text)
+  textNow.current = text
+  setOutboxDev(devMode)
+  useEffect(() => { startOutboxReplay() }, [])
+  /** The outbox entry as a composer payload (a send restored after a reload has no live File objects; its attachments are already uploaded). */
+  const payloadOf = (id: string): Payload | undefined => {
+    const live = payloads.current.get(id)
+    if (live) return live
+    const e = outbox().get(id)
+    if (!e) return undefined
+    return { text: e.text, images: e.images ?? [], docs: e.attachments.map((a) => ({ key: a.id, name: a.name, size: a.size, kind: a.kind, progress: 1, file: new File([], a.name), ref: a })), mentions: e.mentions ?? [], replyTo: e.replyTo, messageId: e.id, queue: e.queue, ...(e.page ? { page: e.page } : {}) }
+  }
+  /** Run one send through the shared replayer (first try, Retry): the bubble, outbox and send chips follow from its hooks. */
+  const run = async (id: string) => {
+    inflight.current++
+    setError(null)
+    try {
+      const r = await replayer.attempt(id, true)
+      if (r.status === 'sent') { last.current = null; payloads.current.delete(id) } // stored: the server's copy replaces the pending bubble
+      // A refusal the server will repeat, with an empty box: put the words back so nothing typed is lost.
+      else if (r.status === 'failed' && r.definitive && !textNow.current) { const p = payloadOf(id); if (p) { dropPending(id); payloads.current.delete(id); restore(p) } }
+    } finally { onPending?.(false); inflight.current-- }
+  }
+  const submitRef = useRef(run)
   useEffect(() => onPendingActions(agentId, {
-    retry: (id) => { const p = payloads.current.get(id); if (!p) return; retryPending(id, busyNow.current); onPending?.(true); void submitRef.current(retryPayload(p)) },
-    edit: (id) => { const p = payloads.current.get(id); dropPending(id); payloads.current.delete(id); if (p) { restore(p); area.current?.focus() } },
+    retry: (id) => { if (!outbox().get(id)) return; outbox().patch(id, { queue: false }); onPending?.(true); void submitRef.current(id) },
+    edit: (id) => { const p = payloadOf(id); dropPending(id); payloads.current.delete(id); if (p) { restore(p); area.current?.focus() } },
   }), [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (payload: Payload) => {
-    inflight.current++
-    setError(null)
     last.current = payload
     payloads.current.set(payload.messageId, payload)
-    try {
-      // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
-      const up = payload.page ? pageUpload(payload.page) : null
-      const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
-      const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, payload.replyTo, payload.messageId)
-      if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
-      last.current = null
-      payloads.current.delete(payload.messageId) // stored: the server's copy replaces the pending bubble
-    } catch (e) {
-      clearSend(payload.messageId)
-      // The bubble stays where it was, marked Not sent with Retry and Edit (Edit puts it back here), so nothing is lost.
-      failPending(payload.messageId, surfaceError(errText(e), devMode))
-    } finally { onPending?.(false); inflight.current-- }
+    await run(payload.messageId)
   }
-  submitRef.current = submit
+  submitRef.current = run
 
   const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
   const pickRef = useRef(pickPage)
@@ -384,6 +394,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     onPending?.(true)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     // On screen now, before any upload or request: muted as Queued when the Bot is busy; the server's copy (same id) takes over when it lands.
+    const entry: OutboxEntry = { id: payload.messageId, agentId, text: t, ...(images.length ? { images } : {}), ...(payload.mentions.length ? { mentions: payload.mentions } : {}), ...(payload.replyTo ? { replyTo: payload.replyTo } : {}), queue, attachments: ready.map((d) => d.ref!), ...(viewing ? { viewing: { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } } : {}), ...(pageCtx ? { page: pageCtx } : {}), at: Date.now(), attempts: 0, scope: scoped('') }
+    outbox().put(entry) // durable before anything else: survives reload, crash and quit
     addPending({ id: payload.messageId, agentId, text: t, images, mentions: payload.mentions, replyTo: payload.replyTo, queued: busy || queue })
     setReply(null)
     setPageContext(agentId, null)

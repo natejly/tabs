@@ -16,6 +16,8 @@ import { emit } from './lib/bus'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
+import { ApiError, DEFAULT_TIMEOUT_MS, LONG_TIMEOUT_MS, UPLOAD_CAP_MS, UPLOAD_IDLE_MS, ApiTimeoutError, fetchWithTimeout, guardUpload, request, withAuthRetry, type ReqEnv } from './lib/net'
+import { setAuthExpired } from './lib/authState'
 import { FILE_OFFLINE_ERROR, isNetworkError, OFFLINE_ERROR, shownError } from './lib/visibility'
 
 declare global {
@@ -32,11 +34,7 @@ export function getConnection(): Promise<ServerConnection> {
   return connPromise
 }
 
-export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
-  /** Server too old for this endpoint: show "This isn't available yet — update the server". */
-  get notImplemented(): boolean { return this.status === 404 || this.status === 405 || this.status === 501 }
-}
+export { ApiError, ApiTimeoutError } from './lib/net'
 
 /** `GET /api/apps/mcp/servers/:id` */
 export interface McpFolder { path: string; write: boolean }
@@ -64,12 +62,36 @@ export type AgentPatch = AgentInput & { proactivity?: Proactivity; /** null = us
 const PREWARM_MIN_GAP_MS = 60_000
 const lastPrewarm = new Map<string, number>()
 
-/** Authenticated fetch against the server with no JSON handling (audio upload / audio download). */
-export async function rawFetch(path: string, init: RequestInit = {}): Promise<Response> {
-  const conn = await getConnection()
-  const headers = new Headers(init.headers)
-  headers.set('authorization', `Bearer ${conn.token}`)
-  return fetch(conn.url + path, { ...init, headers })
+let refreshing: Promise<boolean> | null = null
+let isRemote = true
+/** A 401 on a paired computer: ask main to rotate the device token once (shared by every caller in flight). True = a fresh token is in use. */
+export function refreshAuth(): Promise<boolean> {
+  refreshing ??= (async () => {
+    try {
+      const r = await window.desktop.refreshAuth?.()
+      if (r) isRemote = r.remote !== false
+      if (r && r.remote === false) return false // the local server has no device token to rotate
+      if (!r?.ok) return false
+      connPromise = null // the next getConnection reads the rotated token
+      return true
+    } catch { return false } finally { setTimeout(() => { refreshing = null }, 0) }
+  })()
+  return refreshing
+}
+const authEnv = (): Pick<ReqEnv, 'refresh' | 'onAuthExpired' | 'onAuthOk'> => ({ refresh: refreshAuth, onAuthExpired: expiredOnRemote, onAuthOk: () => setAuthExpired(false) })
+/** Only a paired (remote) computer can be "signed out"; a 401 from the local server is not something Pair again fixes. */
+export function expiredOnRemote(): void { if (isRemote) setAuthExpired(true) }
+
+/** Authenticated fetch against the server with no JSON handling (audio upload / audio download). `timeoutMs` covers the wait for response headers (default 30 s; 0 = none); a streaming body is not cut. */
+export async function rawFetch(path: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> {
+  return withAuthRetry(authEnv(), async () => {
+    const conn = await getConnection()
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${conn.token}`)
+    const res = await fetchWithTimeout(fetch, conn.url + path, { ...init, headers })
+    if (res.status === 401) throw new ApiError(401, 'unauthorized')
+    return res
+  })
 }
 
 export async function rawOk(res: Response): Promise<Response> {
@@ -82,23 +104,11 @@ export async function rawOk(res: Response): Promise<Response> {
 
 export const transcriptionInfo = async (): Promise<TranscriptionInfo> => (await rawOk(await rawFetch('/api/transcription'))).json()
 export const transcriptionLocal = async (): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local'))).json()
-export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/transcription/local/install', { method: 'POST' })) }
+export const installWhisper = async (): Promise<void> => { await rawOk(await rawFetch('/api/transcription/local/install', { method: 'POST', timeoutMs: LONG_TIMEOUT_MS })) }
 export const setWhisperModel = async (model: string): Promise<LocalWhisperStatus> => (await rawOk(await rawFetch('/api/transcription/local/model', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model }) }))).json()
 
-export async function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false): Promise<T> {
-  const conn = await getConnection()
-  const res = await fetch(conn.url + path, {
-    method,
-    headers: { authorization: `Bearer ${conn.token}`, 'x-boathouse-client': window.desktop.environment.platform, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
-    body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
-  })
-  const text = await res.text()
-  if (!res.ok) {
-    let msg = text || res.statusText
-    try { msg = JSON.parse(text).error ?? msg } catch { /* plain text */ }
-    throw new ApiError(res.status, typeof msg === 'string' ? msg : JSON.stringify(msg))
-  }
-  return (asText ? text : text ? JSON.parse(text) : undefined) as T
+export function req<T>(method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  return request<T>({ fetch: (...a) => fetch(...a), getConnection, platform: window.desktop.environment.platform, ...authEnv() }, method, path, body, raw, asText, timeoutMs)
 }
 
 /** List endpoints may return a bare array or `{ <key>: [...] }`; accept both. */
@@ -113,7 +123,6 @@ const q = (params: Record<string, string | number | undefined>) => {
 
 /** Multipart upload with progress (fetch can't report upload progress). Never sets Content-Type: the browser adds the boundary. */
 async function upload<T>(path: string, agentId: string, file: File, onProgress?: (fraction: number) => void, ownerKind?: 'crew', folder?: string, web?: WebPageRef): Promise<T> {
-  const conn = await getConnection()
   const body = new FormData()
   body.set('agentId', agentId)
   if (ownerKind) body.set('ownerKind', ownerKind)
@@ -125,19 +134,27 @@ async function upload<T>(path: string, agentId: string, file: File, onProgress?:
     if (web.element) body.set('pageElement', JSON.stringify(web.element))
   }
   body.set('file', file)
+  const once = async () => {
+  const conn = await getConnection()
   return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest()
+    // No progress for a while (half-open path) or an absurdly long upload: abort so the caller's failure path runs instead of hanging.
+    const g = guardUpload({ idleMs: UPLOAD_IDLE_MS, capMs: UPLOAD_CAP_MS, onTimeout: () => { x.abort(); reject(new ApiTimeoutError(UPLOAD_IDLE_MS, 'The upload stalled. Check the connection and try again.')) } })
     x.open('POST', conn.url + path)
     x.setRequestHeader('authorization', `Bearer ${conn.token}`)
-    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
-    x.onerror = () => reject(new ApiError(0, 'Upload failed. Is the server reachable?'))
+    x.upload.onprogress = (e) => { g.progress(); if (e.lengthComputable) onProgress?.(e.loaded / e.total) }
+    x.upload.onload = () => g.progress() // the body is sent: now the idle clock covers the server's reply
+    x.onerror = () => { g.done(); reject(new ApiError(0, 'Upload failed. Is the server reachable?')) }
     x.onload = () => {
+      g.done()
       let msg: unknown = x.responseText
       try { const j = JSON.parse(x.responseText); if (x.status < 300) return resolve(j as T); msg = j.error ?? msg } catch { /* plain text */ }
       reject(new ApiError(x.status, typeof msg === 'string' && msg ? msg : `Upload failed (${x.status})`))
     }
     x.send(body)
   })
+  }
+  return withAuthRetry(authEnv(), once)
 }
 /** Original bytes (blob route, following the redirect from /api/files/:id/blob). */
 async function bytes(path: string): Promise<ArrayBuffer> {
@@ -582,7 +599,7 @@ export const api = {
   meetingHints: async (id: string, after?: number) => (isMock() ? [] : list<MeetingHint>(await req('GET', `/api/meetings/${id}/hints${q({ after })}`), 'hints')),
   meetingLookup: (id: string, query: string) => req<{ hits: RetrievalHit[] }>('POST', `/api/meetings/${id}/lookup`, { q: query }),
   meetingAssist: async (id: string, body: { kind: MeetingAssistKind; q?: string; segId?: string; image?: { mediaType: 'image/jpeg' | 'image/png'; data: string } }, signal: AbortSignal) =>
-    rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal })),
+    rawOk(await rawFetch(`/api/meetings/${id}/assist`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal, timeoutMs: 120_000 })),
   meetingClassifier: () => (isMock() ? Promise.resolve({ active: true, message: 'Local classifier: active' }) : req<{ active: boolean; message: string }>('GET', '/api/meetings/classifier')),
   meetingClassify: (id: string, text: string) => req<{ question: boolean }>('POST', `/api/meetings/${id}/classify`, { text }),
   recovery: () => req<import('./lib/recovery').RecoveryState>('GET', '/api/recovery'),

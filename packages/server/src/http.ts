@@ -22,7 +22,7 @@ import { hookRoutes } from './hooks.js'
 import { SlotError, slotRoutes } from './slots.js'
 import { feedbackLine } from './feel.js'
 import { recentErrors, recordError } from './errors.js'
-import { enqueueSSE } from './events.js'
+import { enqueueSSE, SSE_HEADERS } from './events.js'
 import { errMsg, HttpError, uid } from './util.js'
 import { redact } from './redact.js'
 import { isWildcardTool, unknownTools } from './snapshot.js'
@@ -191,9 +191,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const wantsActivity = c.req.query('activity') === '1' // simple chat only; Dev mode shows the real thinking instead
     const presented = pc(c).get('eventsToken')
     const principal = pc(c).get('principal')!
-    return streamSSE(c, async (stream) => {
+    try { (c.env as { incoming?: { socket?: { setKeepAlive?(on: boolean, ms?: number): void } } } | undefined)?.incoming?.socket?.setKeepAlive?.(true, 30_000) } catch { /* not a node socket */ }
+    const res = streamSSE(c, async (stream) => {
       if (wantsActivity) { ctx.hub.activityViewers++; stream.onAbort(() => void ctx.hub.activityViewers--) }
-      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() }) // a stalled or over-limit reader is cut loose; it reconnects with ?since=
       // Subscribe and replay in one synchronous block so nothing is missed or duplicated.
       const off = ctx.hub.subscribe((ch, p) => {
         if ((ch === 'entry' || ch === 'toolinput') && agentId && (p as Entry).agentId !== agentId) return
@@ -214,6 +215,8 @@ export function createApp(ctx: Ctx, token: string): Hono {
       }
       untrack() // ending here is not an abort, so the abort hook never runs
     })
+    for (const [k, v] of Object.entries(SSE_HEADERS)) res.headers.set(k, v) // after streamSSE, which sets a bare no-cache
+    return res
   })
 
   // ---- agents ----

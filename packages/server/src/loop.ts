@@ -527,6 +527,14 @@ export class Loop {
   /** A thread started or ended while the Bot's status did not change: clients refresh the per-thread working state from this. */
   private changed(agentId: string): void { const a = this.ctx.agents.get(agentId); if (a) this.ctx.hub.publish('agent', a) }
 
+  /** Mode each recent send reported, so a deduped retry answers the same (bounded; oldest dropped). */
+  private sentModes = new Map<string, SendPromptResponse['mode']>()
+  private noteMode(id: string, mode: SendPromptResponse['mode']): void {
+    this.sentModes.delete(id)
+    this.sentModes.set(id, mode)
+    if (this.sentModes.size > 500) this.sentModes.delete(this.sentModes.keys().next().value!)
+  }
+
   /** Start a turn, or queue the message behind the active run. Idempotent per messageId. */
   async sendPrompt(req: SendPromptRequest & { /** The message goes to the model only: no user_message card in the chat (the Bot speaks first). */ hidden?: boolean; /** Reply is a normal message, not a proactive badge. */ plain?: boolean; initiator?: Initiator; why?: string; wrapAs?: string; from?: BotFrom; inheritSources?: string[]; /** Text a Bot or plugin wrote on the owner's behalf (initiator stays 'user'): stored as `scripted`, never shown to a safety check as the owner's words. */ scripted?: boolean; /** The plan checkpoint from before stays open for this turn. */ keepPlan?: boolean; /** The thread (session) the message belongs to; default: the Bot's open one. */ sessionId?: string }): Promise<SendPromptResponse> {
     const { ctx } = this
@@ -536,7 +544,7 @@ export class Loop {
     if (!agent) throw new HttpError(404, 'No such agent')
     req.images?.forEach(checkImage)
     if (req.sessionId && req.sessionId !== agent.currentSessionId && !ctx.plugins.list().some((p) => p.ownsSession?.(ctx, req.sessionId!))) throw new HttpError(409, 'This chat is read-only.')
-    if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: 'queued' }
+    if (ctx.tx.get(req.messageId)) return { dispatched: true, mode: this.sentModes.get(req.messageId) ?? 'queued' } // a retry gets the mode the first send reported
     const stoppedAt = this.stoppedIds.get(req.messageId)
     this.stoppedIds.delete(req.messageId)
     const stoppedEarly = stoppedAt !== undefined && Date.now() - stoppedAt <= STOP_TTL_MS
@@ -612,6 +620,7 @@ export class Loop {
       // Cards the turn is waiting on are declined (never approved) with what the owner said; other plugins close theirs through `onSteer`.
       ctx.approvals.steer(agent.id, { id: q.messageId, text: q.text }, key) // the main turn's own cards only; a worker's, routine's or hook's keep waiting
       this.onSteer(agent, active!.turnAt, q)
+      this.noteMode(q.messageId, 'steered')
       return { dispatched: true, mode: 'steered' }
     }
     if (active) return { dispatched: true, mode: 'queued' }
@@ -619,6 +628,7 @@ export class Loop {
     if (q.initiator === 'user') ctx.agents.setStatus(agent.id, 'thinking') // before the batch wait, so the chat shows working as soon as the send lands
     this.changed(agent.id)
     run.done = this.drain(agent.id, run)
+    this.noteMode(q.messageId, 'started')
     return { dispatched: true, mode: 'started' }
   }
 
