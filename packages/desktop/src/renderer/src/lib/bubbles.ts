@@ -57,6 +57,33 @@ export function senderRuns(items: RenderItem[], gapMs?: number): { sender: strin
   })
 }
 
+/**
+ * Show Bot names, one-Bot chat: index of the item the name sits above, mapped to the Bot's id. The name heads the whole turn: the
+ * first message of a run, moved up over the tool folds and thinking rows just before it, or a tool fold that opens a turn
+ * which has no message yet (so the name does not jump when the reply lands). Same run rules as senderRuns.
+ */
+export function nameHeads(items: RenderItem[], gapMs: number): Map<number, string> {
+  const quiet = (it: RenderItem) => it.type !== 'entry' || it.entry.body.kind === 'thinking'
+  const heads = new Map<number, string>()
+  const runs = senderRuns(items, gapMs)
+  const agentSide = (it: RenderItem) => sideOf(it) === 'agent'
+  runs.forEach((r, i) => {
+    if (!r.sender || !r.first) return
+    let h = i
+    while (h > 0 && quiet(items[h - 1])) h--
+    heads.set(h, r.sender)
+  })
+  items.forEach((it, k) => {
+    if ((it.type !== 'tools' && it.type !== 'subagent') || heads.has(k) || !it.entries[0]) return
+    let a = k
+    while (a > 0 && quiet(items[a - 1])) a--
+    if (a !== k || (a > 0 && agentSide(items[a - 1]))) return // inside a stretch that something earlier heads, or after the Bot's own message
+    for (let j = k + 1; j < items.length; j++) if (!quiet(items[j])) { if (agentSide(items[j])) return; break }
+    heads.set(k, it.entries[0].authorAgentId ?? it.entries[0].agentId)
+  })
+  return heads
+}
+
 /** Prose layout: per item, is it the first Bot message after the owner's last one (the 24px character sits beside it)? */
 export function turnStarts(items: RenderItem[]): boolean[] {
   let open = false
