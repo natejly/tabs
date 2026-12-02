@@ -12,8 +12,12 @@ import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
 import type { PluginManifest } from '../types.js'
 import { injected, opened } from '../manifest.js'
 import { snippet } from '../../search.js'
+import { quoted } from '../../eventline.js'
 import { rememberLine } from './decide.js'
+import { dayIn } from '../optmem/optmem.js'
+import { refuseSecret } from './secret.js'
 import { captureTurn, catchUpAll, labelledSource, untrustedLabel } from './facts.js'
+import { ownerBlockReason, ownerWriteBlock, seenAtCall } from './gate.js'
 import { presentNote } from './present.js'
 
 const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your memory" block below is what you remember. Call memory_note {text} (one line, max 280 bytes) when you learn something new or worth keeping: a task that took real effort, something the owner teaches you, anything about their life, any event of lasting effect. Skip what you already know (a duplicate is skipped, a contradiction supersedes the old line). memory_recall {query} searches every memory word for word when the block lacks the detail. Subagents have no memory tools.
@@ -21,13 +25,10 @@ const GUIDE = `- memory_note / memory_recall: your permanent memory; the "Your m
 
 export const OWNER_REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
 
-/** A shared write is trusted only in a clean turn the owner started; anything else must not shape what every Bot believes. The rule is the same for every provider, so it lives here. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 const scopeOf = (v: unknown): MemoryScope | undefined => (v === 'owner' || v === 'bot' ? v : undefined)
 const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner: a lasting fact about the owner themselves, shared with every Bot' }
 const store = (c: ToolCtx) => c.ctx.slots.get('memory', { agent: c.t.agent })
 
-const day = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 /** Meaning-and-words search through the retrieval slot, laid out like the provider's regex recall; undefined = no provider or nothing found (the regex path then answers). */
 async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | undefined): Promise<string | undefined> {
   const id = c.t.agent.id
@@ -39,7 +40,7 @@ async function recallHybrid(c: ToolCtx, query: string, scope: MemoryScope | unde
     const shared: string[] = [], own: string[] = []
     for (const h of hits) {
       const l = lines.get(h.ref)
-      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${day(l.createdAt)} ${untrustedLabel(l.source)}${l.text}`)
+      if (l) (l.scope === 'owner' ? shared : own).push(`#${l.index} ${dayIn(l.createdAt, c.ctx.settings.timezone())} ${untrustedLabel(l.source)}${l.text}`)
     }
     const n = shared.length + own.length
     if (!n) return undefined
@@ -59,17 +60,26 @@ const tools: ToolDef[] = [
     required: ['text'],
     parentOnly: true,
     present: presentNote,
+    // The stored text: an UPDATE stores a merge, which the reply quotes.
+    eventLine: (i, out) => {
+      if (!/^Saved/.test(out)) return undefined
+      const text = /Updated #\d+: stored a merge of it and your line, "(.*)"\./.exec(out.split('\n')[0]!)?.[1] ?? (typeof i.text === 'string' ? i.text : '')
+      return text.trim() ? { text: `Saved a memory ${quoted(text)}`, kind: 'memory' } : undefined
+    },
     summary: (i) => `${i.scope === 'owner' ? 'Note (shared)' : 'Note'}: ${i.text}`,
     async run(i, c) {
       const scope = scopeOf(i.scope) ?? 'bot'
-      if (scope === 'owner' && !cleanOwnerTurn(c)) return OWNER_REFUSAL
-      const source = [...c.turn.sources][0] ?? [...(c.turn.chat ?? [])][0] // the chat latch counts: a note from a latched chat is purged with its source; ponytail: first untrusted source of the turn; a memory shaped by several is purged with the first
+      const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
+      if (block) return `${OWNER_REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
+      // Labelled by what this turn had read when the call was written; an earlier turn's read (the chat latch) gates owner writes but does not mark the Bot's own notes. ponytail: first source only.
+      const source = seenAtCall(c).sources[0]
       return rememberLine(c.ctx, c.t.agent, str(i.text, 'text'), { scope, ...(source ? { source } : {}) })
     },
   },
   {
     name: 'memory_recall',
     readOnly: true,
+    idempotent: true,
     description: 'Search every memory ever recorded (yours and the shared owner memory), by words. A regular expression is still accepted. Use it when your memory block does not have the detail.',
     describe: (ctx) => `Search every memory ever recorded (yours and the shared owner memory), ${searchHow(ctx).replace('and words', 'and by words')}. A regular expression is still accepted. Use it when your memory block does not have the detail.`,
     properties: { query: S('What to look for: words, a question, or a regular expression'), scope: { ...SCOPE, description: 'owner: search only the shared owner memory; bot: only your own; default both' } },
@@ -169,8 +179,10 @@ const memory: PluginManifest = {
     // Owner-written note: same one-line/280-byte validation as memory_note, no model turn. `shared` writes the shared owner memory.
     app.post('/api/memories', async (c) => {
       const { agentId, text, shared } = z.object({ agentId: z.string(), text: z.string(), shared: z.boolean().optional() }).parse(await c.req.json())
-      if (!ctx.agents.get(agentId)) throw new HttpError(404, 'No such Bot')
-      try { await provider(agentId).note(shared ? 'owner' : agentId, text, { scope: shared ? 'owner' : 'bot', source: (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? 'owner' : 'device' } /* a paired device's note is labelled unverified to Bots, not the owner's words */) } catch (e) { throw new HttpError(400, errMsg(e)) }
+      const agent = ctx.agents.get(agentId)
+      if (!agent) throw new HttpError(404, 'No such Bot')
+      // Same path as memory_note: secret check, duplicate/contradiction decision, and the search index updated now (not at the hourly sweep).
+      try { await rememberLine(ctx, agent, text, { scope: shared ? 'owner' : 'bot', ...(shared ? { writer: 'owner' } : {}), source: (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? 'owner' : 'device' } /* a paired device's note is labelled unverified to Bots, not the owner's words */) } catch (e) { throw new HttpError(400, errMsg(e)) }
       return c.json({ ok: true }, 201)
     })
     // The index is what auto-recall injects, so it follows an owner delete or edit at once instead of at the hourly sweep.
@@ -178,6 +190,7 @@ const memory: PluginManifest = {
     // The deleted line stays here (source and all) for Undo: the client gets a one-time token, never a payload to re-send.
     const undone = new Tombstones<{ agentId: string; scope: MemoryScope; text: string; createdAt: number; source?: string }>()
     app.delete('/api/memories/:id', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // same bar as restore and edit: a deletion changes what every Bot remembers
       const id = c.req.param('id')
       const was = (await provider().list()).find((x) => x.id === id)
       if (!(await provider().remove(id))) throw new HttpError(404, 'No such memory')
@@ -198,6 +211,7 @@ const memory: PluginManifest = {
       const m = provider()
       if (!m.edit) throw new HttpError(400, 'Not available yet')
       try {
+        refuseSecret(ctx, text)
         if (!(await m.edit(c.req.param('id'), text))) throw new HttpError(404, 'No such memory')
       } catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(400, errMsg(e)) }
       const id = c.req.param('id'), l = (await m.list()).find((x) => x.id === id)
@@ -218,6 +232,8 @@ const memory: PluginManifest = {
       const rows = raw.split('\n').filter((l) => l.trim()).map((l, n) => {
         try { return line.parse(JSON.parse(l)) } catch { throw new HttpError(400, `Line ${n + 1} is not a memory line`) }
       })
+      rows.forEach((r, n) => { try { refuseSecret(ctx, r.text) } catch (e) { throw new HttpError(400, `Line ${n + 1}: ${errMsg(e)}`) } })
+      rows.sort((a, b) => a.createdAt - b.createdAt) // the log is ordered by index: import oldest first
       const m = provider()
       let imported = 0
       for (const r of rows) {

@@ -43,7 +43,7 @@ import { resumeAtOptions } from './rewind.js'
 import { placeholderTitle, nameSession } from './autotitle.js'
 import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
-import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
+import { addEvent, codeBus, config, env as clock, events, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
@@ -56,7 +56,7 @@ import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { cancelElicits, elicitFor } from './elicit.js'
-import { otherMessage, runningTasks, taskOf, type Loose } from './sdkmsgs.js'
+import { otherMessage, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
@@ -618,7 +618,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
     accrue(ctx, l, mu)
   }
   let err: string | undefined
-  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? (config(ctx).maxBudgetUsd ? `Budget of $${config(ctx).maxBudgetUsd} reached` : 'Session budget reached') : r.subtype
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? 'Session budget reached' : r.subtype
   else if (r.is_error) err = r.result
   const cut = !!l.interrupted && (r.subtype === 'error_during_execution' || !err) // Stop, then a result that reads success, is still the stop's result; a real error (budget...) stays a failure
   if (cut) err = undefined // the result of our own interrupt
@@ -953,8 +953,6 @@ function shut(l: Live): void {
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
 const OFF = `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}`
-/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
-export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const TAINTED_ISOLATED = 'This session read untrusted content, so it runs without your Claude Code settings, hooks and MCP servers'
@@ -968,15 +966,9 @@ export function repoShipsRules(dir: string): boolean {
     } catch { return false }
   })
 }
-/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
-/** Starts that passed admit() and are still making their worktree: not live yet, so the cap counts them here (starts made together would otherwise all pass). */
-const starting = new WeakMap<object, Set<string>>()
-const startingOf = (ctx: Ctx): Set<string> => starting.get(ctx) ?? (starting.set(ctx, new Set()), starting.get(ctx)!)
+/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
 export function admit(ctx: Ctx, confirm?: boolean): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
-  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  const lives = livesOf(ctx)
-  if ([...lives.values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting').length + [...startingOf(ctx)].filter((id) => !lives.has(id)).length >= cap) throw new HttpError(429, `${cap} sessions are already running (${SETTINGS_PATHS.claudeCode} > Max concurrent sessions, Dev mode). Stop one or wait for it to finish.`) // idle ones do not count
   const level = mem.level()
   if (level < LOW_MEMORY_PCT && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
 }
@@ -1001,7 +993,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
 function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
   const c = config(ctx)
-  const cap = s.cc?.maxBudgetUsd || c.maxBudgetUsd // the session's own cap, else the global one; unset or 0 = no cap
+  const cap = s.cc?.maxBudgetUsd // only the session's own start option; unset or 0 = no cap
   const budgetLeft = cap ? cap - carried : undefined // a crash restart does not get a fresh cap
   if (budgetLeft !== undefined && budgetLeft <= 0) return failNow(ctx, s, `Budget of $${cap} reached`)
   const eng = engineFor(s)
@@ -1178,7 +1170,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
       lastFull.set(s.id, h.last_assistant_message)
       addEvent(ctx, s.id, { kind: 'text', text: h.last_assistant_message.slice(0, 20_000) })
     }
-    const cap = s.cc?.maxBudgetUsd || config(ctx).maxBudgetUsd // the SDK path's maxBudgetUsd, checked at each turn's end on Claude Code's own running cost (its status line)
+    const cap = s.cc?.maxBudgetUsd // the SDK path's maxBudgetUsd, checked at each turn's end on Claude Code's own running cost (its status line)
     if (cap && s.costUsd >= cap) { finish(ctx, l, 'failed', `Budget of $${cap} reached`); return shut(l) }
     if (s.cc?.maxTurns && s.turns >= s.cc.maxTurns) { note(ctx, s, `Reached the limit of ${s.cc.maxTurns} turns; Resume continues it`); finish(ctx, l, 'idle'); return shut(l) }
     turnEnded(ctx, l)
@@ -1367,8 +1359,7 @@ export async function create(ctx: Ctx, o: { agentId: string; /** The computer to
   const ask = admit(ctx, o.confirm)
   if (ask) return ask
   const id = uid()
-  startingOf(ctx).add(id) // held from the cap check to the end of the start, with no await in between
-  try { return await createAdmitted(ctx, o, id) } finally { startingOf(ctx).delete(id) }
+  return createAdmitted(ctx, o, id)
 }
 async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: string): Promise<Rec> {
   const engine = o.engine ?? pickEngine(ctx, o.agentId) // throws when the chosen engine is not available
@@ -1687,30 +1678,12 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   } finally { drainStart(ctx, id) }
 }
 
-/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
-const lastTick = new CtxWeakMap<number>()
-const WAKE_GAP_MS = 120_000
+/** Every 15 s: flush held messages; when the plugin is off, every live session is stopped. */
 export function tick(ctx: Ctx): void {
-  const c = config(ctx)
-  const now = clock.now()
-  // Wall time jumped far past the 15 s interval: the Mac slept. The stall, turn-cap and idle clocks measured sleep, not silence, so restart them instead of failing healthy sessions.
-  const gap = now - (lastTick.get(ctx) ?? now)
-  lastTick.set(ctx, now)
-  if (gap > WAKE_GAP_MS) for (const l of livesOf(ctx).values()) {
-    l.activeAt = now
-    if (l.idleAt) l.idleAt = now
-    if (l.toolSince !== undefined) l.toolSince = now
-    if (l.rec.turnAt) l.rec.turnAt = now
-    log.info('claude-code', `wake from sleep: the computer was asleep for about ${Math.round(gap / 60_000)} min; activity clocks of ${l.rec.id} were restarted so it is not counted as silence`) // the owner has no use for it in the transcript
-  }
   const off = ctx.plugins.isOff('claude-code')
   for (const l of [...livesOf(ctx).values()]) {
     if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
     if (l.pty && l.rec.state === 'idle' && l.rec.held?.length && !ownerTyping(l.rec)) flushQueued(ctx, l) // a Bot message held while the owner was typing goes in once they stop
-    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000 || runningTasks(l.rec).length) continue // a background task still running keeps its session open
-    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
-    finish(ctx, l, 'idle')
-    shut(l)
   }
 }
 
@@ -1794,7 +1767,6 @@ export const recoverAll = async (ctx: Ctx): Promise<void> => measureRecovered(ct
 export async function watch(ctx: Ctx): Promise<void> {
   const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
   if (!ls.length) return
-  const c = config(ctx)
   const agents = ls.some((l) => l.rec.sdkSessionId && !engineFor(l.rec)) ? await watchEnv.agents(ctx, [...new Set(ls.filter((l) => !engineFor(l.rec)).map((l) => { try { return profileEnv(ctx, l.rec)?.CLAUDE_CONFIG_DIR } catch { return undefined } }))]) : undefined // `claude agents` and Claude transcripts know nothing of another engine's sessions
   for (const l of ls) {
     try {
@@ -1805,7 +1777,7 @@ export async function watch(ctx: Ctx): Promise<void> {
       const agent = sid ? agents?.get(sid) : undefined
       const asking = !!s.waiting || !!pendingAsks.get(s)?.length
       if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
-      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, ...(c.turnCapMin ? { capMs: c.turnCapMin * 60_000 } : {}) })
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid, claudeConfigRoot(ctx, s, os.homedir())) : undefined }, now)
       if (v.kind === 'done') turnEnded(ctx, l, v.text)
       else if (v.kind === 'waiting') {
         if (l.blocked) continue
@@ -1813,9 +1785,6 @@ export async function watch(ctx: Ctx): Promise<void> {
         s.step = 'Needs you: answer in the terminal'
         setState(ctx, s, 'waiting')
         env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
-      } else if (v.kind === 'stalled' || v.kind === 'failed') {
-        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
-        shut(l)
       }
     } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
   }

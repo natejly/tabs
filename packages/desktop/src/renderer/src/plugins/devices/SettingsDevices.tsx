@@ -7,6 +7,7 @@ import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pai
 import { formatRelative } from '../../lib/format'
 import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
+import { useViewActive } from '../../components/KeepAlive'
 
 export function DevicesPage() {
   const { settings, patchSettings, instance } = useApp()
@@ -19,7 +20,9 @@ export function DevicesPage() {
   const [revoking, setRevoking] = useState<string | null>(null)
   const now = useNow(30_000)
   const load = useCallback(() => { api.devices().then((d) => { setDevices(d); setErr(null) }).catch((e) => setErr(errText(e))) }, [])
-  useEffect(() => { load(); const t = setInterval(load, 15_000); return () => clearInterval(t) }, [load])
+  const viewActive = useViewActive()
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(load, 15_000); return () => clearInterval(t) }, [load, viewActive])
   const act = async (fn: () => Promise<unknown>) => { setErr(null); try { await fn(); load() } catch (e) { setErr(errText(e)) } }
   return (
     <>

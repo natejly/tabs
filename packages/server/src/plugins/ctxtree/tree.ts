@@ -75,21 +75,22 @@ export function nudgeText(msgs: Msg[], blocks: Block[]): string | undefined {
   const folded = dueBlocks(blocks)
   if (folded) {
     const range = rangeLabel(folded)
-    return `Summaries ${range} are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
+    return `Summaries ${range} are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall the ctx_compress tool (it may be listed as mcp__boathouse__ctx_compress): ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
   }
   const m = dueMessages(msgs, blocks)
   if (!m) return undefined
   const range = `${refOf(m.lo)}-${refOf(m.hi)}`
-  return `About ${Math.round(tokens(msgs, m.lo, m.hi) / 1000)}k tokens are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
+  return `About ${Math.round(tokens(msgs, m.lo, m.hi) / 1000)}k tokens are ready to fold.\nKeep decisions, names, and outcomes. Invent nothing.\nCall the ctx_compress tool (it may be listed as mcp__boathouse__ctx_compress): ctx_compress {ranges: ["${range}"], summary: "<your summary>"}`
 }
 
-const pair = (b: Block): Msg[] => {
-  const text = `<ctx id="${b.id}" tier="${b.tier}" range="${refOf(b.lo)}-${refOf(b.hi)}">\n${b.summary}\n</ctx>`
-  return [
-    { role: 'user', content: [{ type: 'text', text }] },
-    { role: 'assistant', content: [{ type: 'text', text: `<ctx id="${b.id}"/>` }] },
-  ]
-}
+/**
+ * A folded span: the user turn is only a marker the server writes; the summary is the Bot's own words, so it sits in the assistant turn.
+ * In the user role it would carry the owner's authority, and a summary written after reading outside content could carry injected text with it.
+ */
+const pair = (b: Block): Msg[] => [
+  { role: 'user', content: [{ type: 'text', text: `<ctx id="${b.id}" tier="${b.tier}" range="${refOf(b.lo)}-${refOf(b.hi)}"/> (server note: these messages are folded; your own summary of them follows)` }] },
+  { role: 'assistant', content: [{ type: 'text', text: `<ctx id="${b.id}">\n${b.summary}\n</ctx>` }] },
+]
 const tag = (m: Msg, i: number): Msg => {
   const mark = { type: 'text' as const, text: `<m id="${refOf(i)}"/>` }
   if (typeof m.content === 'string') return { ...m, content: [mark, { type: 'text', text: m.content }] }

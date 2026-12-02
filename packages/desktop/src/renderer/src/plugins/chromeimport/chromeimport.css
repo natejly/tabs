@@ -16,7 +16,7 @@
 .cis-dot { width: 8px; height: 8px; border-radius: 50%; border: 1px solid currentColor; box-sizing: border-box; }
 .cis-steps li.now .cis-dot { background: currentColor; }
 .cis-bar { height: 4px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
-.cis-bar span { display: block; height: 100%; background: var(--accent); transition: width .4s ease-out; }
+.cis-bar span { display: block; height: 100%; background: var(--accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform .4s var(--ease-out); }
 .cis-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
 .cis-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 12px; background: var(--surface-2); }
 .cis-tiles strong { font-size: 22px; font-variant-numeric: tabular-nums; }

@@ -52,7 +52,7 @@ test('memory_note: SUPERSEDE retires the contradicted line; UPDATE stores the me
     assert.match(await note(ctx, a, { text: 'likes tea' }), new RegExp(`^Already remembered as ${a}:2\\.$`))
     assert.equal(mem(ctx).len(a), 3)
 
-    assert.match(await note(ctx, a, { text: 'likes tea, extra' }), /Supersedes #2/)
+    assert.match(await note(ctx, a, { text: 'likes tea, extra' }), /Updated #2: stored a merge of it and your line, "likes tea, no sugar"/)
     assert.deepEqual(mem(ctx).list(a).map((l) => l.text), ['lives in Lisbon', 'likes tea, no sugar'])
   } finally { cleanup() }
 })

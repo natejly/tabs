@@ -895,8 +895,8 @@ export interface BotFile {
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
 export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
-/** A deleted file waiting in the Trash (30 days). */
-export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
+/** A deleted file (or, with `pluginId`, another plugin's item such as a canvas) waiting in the Trash (30 days). */
+export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind'] | 'canvas'; size: number; deletedAt: number; expiresAt: number; /** Set for items another plugin keeps in this Trash (absent = a file). */ pluginId?: string }
 /** One search hit; `n` is the [n] citation. */
 export interface FileHit { n: number; id: string; path: string; line: number; text: string; shared: boolean }
 export interface BotFileVersion {
@@ -2394,13 +2394,6 @@ export interface CodeConfig {
   repos: CodeRepo[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
-  /** Dollar cap per coding session. Unset (the default) = no cap; 0 is stored as "unset" where a number is required. */
-  maxBudgetUsd?: number
-  idleCloseMin: number
-  /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
-  stallMin?: number
-  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Unset (the default) or 0 = no cap. */
-  turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
@@ -2412,8 +2405,6 @@ export interface CodeConfig {
   interactive?: boolean
   /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
   codexGlobalSetup?: boolean
-  /** Global cap on live Claude Code sessions. Default 3. */
-  maxSessions?: number
   /** Owner only (the config route, never a Bot tool): Claude Code sessions may run in bypassPermissions mode when asked. Off by default. */
   allowBypass?: boolean
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */

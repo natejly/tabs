@@ -8,6 +8,7 @@ write_document: longer prose to keep. Markdown becomes one of your files (versio
 
 Canvas: a live React page beside the chat. Make one with canvas_create (or write_document with format "tsx"); change it with canvas_edit str_replace, not by recreating it; call canvas_style before writing or redesigning one. A canvas beats a document when the owner will tick, filter, sort, compare, track over time or look at charts, or says "make me a page". It beats a chat reply when they will come back to it. Every edit saves a version, so the owner can go back. They can point at one element and ask for a change; you are told which. Stay within that element.
 - Compile errors come back with a line and column. Fix and retry; do not say the canvas is ready until it compiled.
+- To delete a canvas (an empty "Blank Canvas", one the owner no longer wants), call canvas_delete {id}; canvas_list gives the ids. It goes to the Trash with its history and saved state, and the owner can restore it from the Library's Trash for 30 days. file_delete is for files and refuses a canvas id.
 
 Files: real files in your folder (file_create, file_edit, file_read, file_search). Use them for code, data, configs. Text files show with a diff; the owner can edit them too, so read before you edit and use file_edit. Files you make in your computer are invisible until you call deliver.
 
