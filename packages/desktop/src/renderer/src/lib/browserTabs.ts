@@ -78,6 +78,19 @@ export function setOrder(ids: readonly string[]): void {
   ordSubs.forEach((f) => f())
 }
 export const subscribeOrder = (f: () => void): (() => void) => (ordSubs.add(f), () => void ordSubs.delete(f))
+/** A tab opened from a page link goes after its opener in an order the owner has set by dragging (tabs not in `ord` already follow the Stage's item order). `sameOpener(id)`: that tab was opened from the same opener. */
+export function placeAfterOpener(id: string, opener: string, sameOpener: (id: string) => boolean): void {
+  const o = orderNow().filter((x) => x !== id)
+  let at = o.indexOf(opener)
+  if (at < 0) return
+  while (o[at + 1] !== undefined && sameOpener(o[at + 1]!)) at++
+  setOrder([...o.slice(0, at + 1), id, ...o.slice(at + 1)])
+}
+/** Tabs that just opened in the background: the strip lights them for a moment so the owner sees where they went. */
+const fresh = new Map<string, number>()
+export const FRESH_MS = 1400
+export const markFresh = (id: string): void => void fresh.set(id, Date.now())
+export const isFresh = (id: string): boolean => Date.now() - (fresh.get(id) ?? 0) < FRESH_MS
 export const orderSnapshot = (): string[] => orderNow()
 
 /** The item each owner (a Bot or crew) last had in front, so switching Bots and back restores it. */
