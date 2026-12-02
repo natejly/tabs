@@ -6,7 +6,8 @@ export function queuedLast<T>(items: T[], isQueued: (t: T) => boolean): T[] {
   return q.length ? [...items.filter((t) => !isQueued(t)), ...q] : items
 }
 
-export const isQueuedEntry = (e: Entry): boolean => e.body.kind === 'user_message' && e.body.queued === true
+/** Waiting for the model: held behind the turn (`queued`) or typed into it and not read yet (`steering`). Both stay pinned below live output, like Claude Code's queue. */
+export const isQueuedEntry = (e: Entry): boolean => e.body.kind === 'user_message' && (e.body.queued === true || e.body.steering === true) && !e.body.unsent
 
 /** Chat order: a held message sits after everything live; once a turn takes it up the server records `deliveredSeq` and it lands right after that entry, not back at its send position. Old entries without it stay at their seq. */
 export function chatOrder(entries: Entry[]): Entry[] {

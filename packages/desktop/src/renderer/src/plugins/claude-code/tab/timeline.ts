@@ -355,7 +355,7 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   else out.push(...groupEntries(seg))
   const ordered = agentsLast(out)
   if (tailApproval) ordered.push(tailApproval)
-  return queuedLast(ordered, (it) => it.kind === 'row' && it.row.kind === 'owner' && it.row.queued) // held messages sit below the live tail until delivered
+  return queuedLast(ordered, (it) => it.kind === 'row' && it.row.kind === 'owner' && (it.row.queued || !!it.row.undelivered)) // an undelivered one keeps its place with its Retry; held messages sit below the live tail until delivered
 }
 
 const working = (it: Item): boolean => (it.kind === 'work' && it.w.tone === 'agent' && it.w.status === 'running') || (it.kind === 'agents' && it.active)
