@@ -1,6 +1,7 @@
 import type { CodeTask } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { redactSecrets } from '../../redact.js'
+import { setNotice } from './notice.js'
 import { addEvent, env as clock, type Rec } from './store.js'
 
 /**
@@ -92,11 +93,11 @@ export function otherMessage(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
       const i = obj(x.rate_limit_info)
       const status = str(i.status) || 'allowed'
       s.rateLimit = { status, ...(str(i.rateLimitType) ? { kind: str(i.rateLimitType) } : {}), ...(num(i.resetsAt) ? { resetsAt: num(i.resetsAt)! < 1e12 ? num(i.resetsAt)! * 1000 : num(i.resetsAt)! } : {}), ...(num(i.utilization) !== undefined ? { utilization: num(i.utilization)! } : {}) }
-      if (status !== 'allowed') note(ctx, s, `Claude usage ${status === 'rejected' ? 'limit reached' : 'is near its limit'}${i.rateLimitType ? ` (${str(i.rateLimitType).replace(/_/g, ' ')})` : ''}${s.rateLimit.resetsAt ? `; resets ${new Date(s.rateLimit.resetsAt).toISOString()}` : ''}`)
+      // the record's `rateLimit` is what the tab shows (its own status line): no transcript row
       return true
     }
     case 'prompt_suggestion': s.suggestion = str(x.suggestion).slice(0, 500); return true
-    case 'auth_status': if (x.error) note(ctx, s, `Claude Code sign-in: ${str(x.error).slice(0, 300)}`); else if (x.isAuthenticating) s.step = 'Signing in to Claude'; return true
+    case 'auth_status': if (x.error) setNotice(ctx, s, { kind: 'info', text: `Claude Code sign-in: ${str(x.error).slice(0, 300)}` }); else if (x.isAuthenticating) s.step = 'Signing in to Claude'; return true
     case 'conversation_reset': note(ctx, s, `Conversation cleared${x.reason ? ` (${str(x.reason)})` : ''}: earlier turns are no longer in Claude's context`); return false
     case 'tool_use_summary': return false
     default: unknownMsg(ctx, s, x); return false

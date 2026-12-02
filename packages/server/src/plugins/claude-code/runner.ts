@@ -27,6 +27,8 @@ import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
+import { isMachineOfflineText } from '../../bridge.js'
+import { clearNotice, endProblem, outageOver, sayLog, setNotice } from './notice.js'
 import { capMessage, gather, measuredLine, plainSummary, prLine } from './facts.js'
 import { measurePlain, snapStart } from './snapshot.js'
 import { outputTail } from './outputtail.js'
@@ -52,7 +54,7 @@ import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSou
 import { CtxWeakMap } from '../../rawctx.js'
 import { assertRoom, makeScratch, removeScratchDir } from './scratch.js'
 import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './checkpoint.js'
-import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
+import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
@@ -132,6 +134,12 @@ interface Live {
   liftLimit?: (early: boolean) => void
   /** A crash restart is waiting out its backoff: messages are queued for the new process. */
   respawn?: () => void
+  /** Waiting for a computer that is offline: drops the subscription to its next hello. */
+  unwait?: () => void
+  /** Resets the restart budget once the respawned process has run healthily for a while. */
+  healthyTimer?: NodeJS.Timeout
+  /** What a start was asked to do, until the process answered: a computer that was offline never saw it, so the respawn sends it again (not a bare "continue"). */
+  start?: { first: string; addDirs?: string[]; extra?: Extra; by: By | null }
   idleAt?: number
   /** Last hook or SDK message (watchdog). */
   activeAt?: number
@@ -219,8 +227,10 @@ function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
 }
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
-export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
 export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
+/** A row for who sent a message, unless the sender is a quiet system relay (the text still reaches the model). */
+const senderRow = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => { if (!by?.quiet) note(ctx, s, text, by, first, attachments) }
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -237,6 +247,7 @@ export function setState(ctx: Ctx, s: Rec, state: Rec['state']): void {
     s.state = state
     addEvent(ctx, s.id, { kind: 'status', state })
     beat(ctx, s)
+    if (state === 'idle' || state === 'stopped') clearNotice(s) // a problem does not outlive the session's rest
     if (state === 'stopped' || state === 'failed') for (const id of s.decidedCards?.splice(0) ?? []) ctx.tx.update(id, { state: 'done', note: 'Session ended' })
   }
   save(ctx, s, true)
@@ -343,6 +354,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   if (l.steerEnd && (m.type === 'assistant' || (m.type === 'system' && m.subtype === 'init'))) (clearTimeout(l.steerEnd), l.steerEnd = undefined) // the steered message is being worked on
   if (m.type === 'system' && m.subtype === 'init') {
     l.ready = true
+    delete l.start
+    if (s.notice?.kind === 'offline') clearNotice(s) // the computer is back and the process answered
     s.sdkSessionId = m.session_id
     delete s.cleared
     delete s.forkOnResume // the fork has its own id now
@@ -650,7 +663,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
   if (!byOwner) dropInCli(ctx, l, false) // an owner Stop leaves them: the CLI runs its queue as the next turn, and the echo clears each bubble
-  if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
+  if (err) (s.error = err, sayLog(ctx, s, `Turn ended: ${err}`)) // the error bar shows it
   else delete s.error
   delete s.waiting
   delete l.base
@@ -793,6 +806,7 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   delete s.step
   delete l.toolSince
   l.retries = 0
+  endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
   if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !s.held?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
@@ -819,41 +833,27 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
 /**
  * The process died or its stream ended mid-turn (not a stop, an interrupt or Stop all): start it again from the stored session id with a short "continue" message.
  * A transient provider error waits out its backoff first (MAX_RETRIES tries); any other end is a crash, capped at 3 restarts in 5 minutes (recover.ts). Each restart is audited. False = fail as before.
+ * A computer that is offline is not a crash: the session waits for it (waitForMachine) and the restart budget is never touched.
  */
 function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
   const s = l.rec
-  if (l.pty || l.interrupted || err.startsWith(CLI_MISSING) || !s.sdkSessionId || (s.state !== 'running' && s.state !== 'waiting') || ctx.settings.get().halted) return false
+  if (l.pty || l.interrupted || err.startsWith(CLI_MISSING) || (s.state !== 'running' && s.state !== 'waiting') || ctx.settings.get().halted) return false
+  if (awayMachine(ctx, s, err) && (s.sdkSessionId || l.start)) return waitForMachine(ctx, l)
+  if (!s.sdkSessionId) return false
   const transient = isTransient(err)
   const tries = l.retries ?? 0
   const n = transient ? (tries < MAX_RETRIES ? tries + 1 : undefined) : allowRestart(s.id, clock.now())
-  if (!n) { note(ctx, s, transient ? `Provider kept failing after ${MAX_RETRIES} tries` : 'Crashed 3 times in 5 minutes; not restarting again'); return false }
+  if (!n) { setNotice(ctx, s, { kind: transient ? 'failed' : 'crashed', text: transient ? `Provider kept failing after ${MAX_RETRIES} tries` : 'Crashed 3 times in 5 minutes; not restarting again' }); return false }
   const delay = transient ? backoffMs(tries) : 0
   const why = err.split('\n').slice(-1)[0]!.slice(0, 200)
-  note(ctx, s, `${transient ? 'Provider error' : 'Process ended'}: restarting${delay ? ` in ${delay / 1000}s` : ''} (${n}/${transient ? MAX_RETRIES : 3}). ${why}`)
+  setNotice(ctx, s, transient ? { kind: 'info', text: `Provider error: retrying${delay ? ` in ${delay / 1000}s` : ''} (${n}/${MAX_RETRIES})` } : { kind: 'restarting', text: `Restarting (${n}/${MAX_RESTARTS})` })
   ctx.audit.log('claude_code_restart', s.agentId, { sessionId: s.id, attempt: n, transient, reason: why })
   clearTimeout(l.steerEnd); l.steerEnd = undefined
+  clearTimeout(l.healthyTimer)
   dropInCli(ctx, l, false) // the CLI's queue died with the process: the tab offers to send each message again
   denyWaiting(ctx, s)
   shut(l)
-  const go = (): void => {
-    l.respawn = undefined; l.retryTimer = undefined
-    if (l.done) return // stopped while it waited
-    l.done = true
-    if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
-    const carried = (l.carried ?? 0) + (l.procCost ?? 0)
-    try {
-      // the same gates as a normal resume: plugin on, not halted, a free slot, memory, one worker per folder
-      assertRunning(ctx)
-      if (admit(ctx, false)) throw new HttpError(409, 'Not enough free memory to restart; resume it yourself')
-      const why = resumeProblem(ctx, s)
-      if (why) throw new HttpError(409, `Not restarted: ${why}.`)
-      spawn(ctx, s, CONTINUE_AFTER_CRASH, undefined, null, undefined, carried)
-    } catch (e) { l.done = false; return finish(ctx, l, 'failed', errMsg(e)) } // a refused restart ends like any other end: task row, MCP host, Bot report
-    const nl = livesOf(ctx).get(s.id)
-    if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (budget, folder, engine): failNow ended the record but not the rest
-    nl.retries = transient ? n : 0
-    if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
-  }
+  const go = (): void => restartLive(ctx, l, transient ? n : 0)
   if (!delay) go()
   else {
     s.step = `Retrying in ${delay / 1000}s`
@@ -865,6 +865,71 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
   return true
 }
 
+/** The computer this remote session runs on, when it is the machine (not the process) that is gone: the error says so, or the bridge does. */
+function awayMachine(ctx: Ctx, s: Rec, err: string): string | undefined {
+  if (!s.remote || !s.machineId) return undefined
+  if (isMachineOfflineText(err) || !ctx.bridge.isOnline(s.machineId)) return machineLabel(ctx, s.machineId)
+  return undefined
+}
+
+/**
+ * The computer is offline: hold the session as `waiting` (the status line says so; no restart is counted, no row, no failure) and carry on a short settle time after it says hello again.
+ * Messages sent meanwhile are held for the new process; Stop ends the wait; after `offlineMaxMs` it fails once. False = the wait is over budget (the caller fails the session).
+ */
+function waitForMachine(ctx: Ctx, l: Live): boolean {
+  const s = l.rec
+  const mid = s.machineId!
+  const label = machineLabel(ctx, mid)
+  const since = s.notice?.kind === 'offline' ? s.notice.at : clock.now() // one outage, however many respawns fail in it
+  const left = timing.offlineMaxMs - (clock.now() - since)
+  if (left <= 0) return false
+  clearTimeout(l.steerEnd); l.steerEnd = undefined
+  clearTimeout(l.healthyTimer); clearTimeout(l.retryTimer); l.unwait?.(); l.unwait = undefined
+  dropInCli(ctx, l, false)
+  denyWaiting(ctx, s)
+  shut(l)
+  setNotice(ctx, s, { kind: 'offline', text: `Waiting for ${label} to come online`, machine: label })
+  s.step = `Waiting for ${label} to come back`
+  setState(ctx, s, 'waiting')
+  const go = (): void => { l.unwait?.(); l.unwait = undefined; clearTimeout(l.retryTimer); restartLive(ctx, l, 0) }
+  l.respawn = go
+  const settle = (): void => { clearTimeout(l.retryTimer); l.retryTimer = setTimeout(go, timing.offlineSettleMs); l.retryTimer.unref?.() }
+  if (ctx.bridge.isOnline(mid)) settle() // it is up already (a timeout, or it came back while we failed): try again after the settle time
+  else {
+    l.retryTimer = setTimeout(() => { l.unwait?.(); l.unwait = undefined; l.respawn = undefined; l.retryTimer = undefined; finish(ctx, l, 'failed', `${label} stayed offline`) }, left)
+    l.retryTimer.unref?.()
+    l.unwait = ctx.bridge.onOnline(mid, () => { l.unwait = undefined; forgetRestarts(s.id); outageOver(ctx, s); settle() })
+  }
+  return true
+}
+
+/** Start the process again from the stored session id (or, if it never answered, with the start it was given). The same gates as a normal resume. */
+function restartLive(ctx: Ctx, l: Live, retries: number): void {
+  const s = l.rec
+  l.respawn = undefined; l.retryTimer = undefined
+  if (l.done) return // stopped while it waited
+  if (s.remote && s.machineId && !ctx.bridge.isOnline(s.machineId)) { if (!waitForMachine(ctx, l)) finish(ctx, l, 'failed', `${machineLabel(ctx, s.machineId)} stayed offline`); return } // gone again: wait, no budget used
+  l.done = true
+  if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
+  const carried = (l.carried ?? 0) + (l.procCost ?? 0)
+  const first = !l.ready ? l.start : undefined // it never answered: the computer was away, so the start itself was never seen
+  try {
+    // the same gates as a normal resume: plugin on, not halted, a free slot, memory, one worker per folder
+    assertRunning(ctx)
+    if (admit(ctx, false)) throw new HttpError(409, 'Not enough free memory to restart; resume it yourself')
+    const why = resumeProblem(ctx, s)
+    if (why) throw new HttpError(409, `Not restarted: ${why}.`)
+    spawn(ctx, s, first?.first ?? CONTINUE_AFTER_CRASH, first?.addDirs, first ? first.by : null, first?.extra, carried)
+  } catch (e) { l.done = false; return finish(ctx, l, 'failed', errMsg(e)) } // a refused restart ends like any other end: task row, MCP host, Bot report
+  const nl = livesOf(ctx).get(s.id)
+  if (!nl) { l.done = false; return finish(ctx, l, 'failed', s.error) } // spawn refused it itself (budget, folder, engine): failNow ended the record but not the rest
+  nl.retries = retries
+  if (l.queuedGoals?.length) nl.queuedGoals = l.queuedGoals
+  // A process that stays up for a while is healthy: the next crash starts a fresh count, and the problem is over.
+  nl.healthyTimer = setTimeout(() => { if (nl.done || !nl.ready) return; forgetRestarts(s.id); endProblem(ctx, s); save(ctx, s, true) }, timing.healthyMs)
+  nl.healthyTimer.unref?.()
+}
+
 /** A turn ended in a transient provider error: after the backoff, ask the same live session to carry on. False once the tries are used up. */
 function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
   const s = l.rec
@@ -872,7 +937,8 @@ function retryInPlace(ctx: Ctx, l: Live, err: string): boolean {
   if (l.done || l.pty || tries >= MAX_RETRIES) return false
   l.retries = tries + 1
   const delay = backoffMs(tries)
-  note(ctx, s, `Provider error: retrying in ${delay / 1000}s (${tries + 1}/${MAX_RETRIES}). ${err.split('\n')[0]!.slice(0, 200)}`)
+  setNotice(ctx, s, { kind: 'info', text: `Provider error: retrying in ${delay / 1000}s (${tries + 1}/${MAX_RETRIES})` })
+  sayLog(ctx, s, `Provider error: ${err.split('\n')[0]!.slice(0, 200)}`)
   s.step = `Retrying in ${delay / 1000}s`
   save(ctx, s, true)
   l.retryTimer = setTimeout(() => {
@@ -893,7 +959,7 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
   const when = hhmm(at)
   clearTimeout(l.steerEnd); l.steerEnd = undefined
   delete s.error; delete s.waiting; delete l.base
-  note(ctx, s, `Usage limit reached. Resumes at ${when}`)
+  setNotice(ctx, s, { kind: 'info', text: `Usage limit reached. Resumes at ${when}` })
   ctx.audit.log('claude_code_limit_wait', s.agentId, { sessionId: s.id, resumeAt: at })
   s.step = `Resumes at ${when}`
   l.liftLimit = (early) => {
@@ -901,7 +967,8 @@ function pauseUntilReset(ctx: Ctx, l: Live, at: number): void {
     l.limitTimer = undefined
     l.liftLimit = undefined
     if (l.done || l.interrupted || ctx.settings.get().halted) return // stopped, or Stop all, while it waited
-    note(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
+    clearNotice(s)
+    sayLog(ctx, s, early ? 'Resumed by the owner before the limit lifted' : 'Usage limit lifted: continuing')
     s.step = 'Thinking'
     l.activeAt = clock.now()
     l.seq = (l.seq ?? 0) + 1
@@ -935,13 +1002,14 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (s.elicit) delete s.elicit
   if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) }
   clearTimeout(l.steerEnd)
-  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.respawn = undefined
-  if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
+  clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
+  if (state === 'stopped') (delete s.error, forgetRestarts(s.id))
+  if (state !== 'failed') endProblem(ctx, s) // a stop or a clean end closes the problem (a failure keeps its own line) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
   dropHeld(ctx, s, l.ownerStop === true, l)
   if (state === 'failed' && error) {
-    if (s.error !== error) note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`) // failNow already said it
+    if (s.error !== error && s.notice?.kind !== 'crashed') setNotice(ctx, s, { kind: 'failed', text: `Failed: ${error.split('\n')[0]!.slice(0, 200)}` }) // failNow already said it; a crash cap already says why
     s.error = error
   }
   const publish = (): void => {
@@ -959,7 +1027,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
 function dropInCli(ctx: Ctx, l: Live, stopped: boolean): void {
   const left = l.inCli?.splice(0) ?? [] // handed to the CLI and never taken into a turn: the bubble offers to send it again
   const n = left.length
-  if (n) note(ctx, l.rec, droppedNote(left))
+  if (n) sayLog(ctx, l.rec, droppedNote(left)) // the bubbles say "not delivered" themselves
   if (n) addEvent(ctx, l.rec.id, { kind: 'queue', state: 'dropped', count: n, ...(stopped ? { stopped: true as const } : {}) })
 }
 function dropHeld(ctx: Ctx, s: Rec, stopped: boolean, l?: Live): void {
@@ -967,7 +1035,7 @@ function dropHeld(ctx: Ctx, s: Rec, stopped: boolean, l?: Live): void {
   const left = s.held?.splice(0) ?? []
   delete s.held
   if (!left.length) return
-  note(ctx, s, droppedNote(left))
+  sayLog(ctx, s, droppedNote(left))
   const owners = left.filter((m) => m.from === 'owner').length
   if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'dropped', count: owners, ...(stopped ? { stopped: true as const } : {}) })
 }
@@ -1011,7 +1079,7 @@ function failNow(ctx: Ctx, s: Rec, msg: string): void {
   s.live = false
   s.error = msg
   s.endedAt = clock.now()
-  note(ctx, s, `Failed: ${msg}`)
+  setNotice(ctx, s, { kind: 'failed', text: `Failed: ${msg.split('\n')[0]!.slice(0, 200)}` })
   setState(ctx, s, 'failed')
 }
 
@@ -1081,7 +1149,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   if (live.pty) s.pty = true
@@ -1099,6 +1167,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   s.startedAt ??= clock.now()
   s.step = 'Starting'
   for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
+  if (s.notice && s.notice.kind !== 'offline' && s.notice.kind !== 'restarting') delete s.notice // a new start answers an old failure; an outage or a restart goes on until it is over
+  if (!live.pty) live.start = { first, ...(addDirs ? { addDirs } : {}), ...(extra ? { extra } : {}), by: sender ? { ...sender, quiet: true } : null }
   setState(ctx, s, 'running')
   try {
     // A relaunch while a row is still open (resume, engine fallback) must not add a second one: finishHandle closes only one, so extras read Running forever.
@@ -1113,7 +1183,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000 }
+export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000, /** After a computer's hello, how long before its session is started again (the daemon has just reconnected; give it a moment). */ offlineSettleMs: 5000, /** A session waits this long for an offline computer, then fails once. */ offlineMaxMs: 24 * 3600_000, /** A respawned process this long up is healthy: the restart budget resets. */ healthyMs: 60_000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted', 'Elicitation']
 /** Hook events onHook reads by name; any other one is still noted (a hook Tabs injects but this file does not know). */
 const KNOWN_HOOKS = new Set([...HOOK_EVENTS, 'StatusLine'])
@@ -1213,7 +1283,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     const detail = (typeof h.error_details === 'string' && h.error_details) || err
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) (s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST)), lastFull.set(s.id, h.last_assistant_message))
     s.error = `${/rate.?limit|usage.?limit/i.test(err) ? 'Claude usage limit reached' : 'Claude Code turn failed'}: ${detail}`
-    note(ctx, s, s.error)
+    sayLog(ctx, s, s.error) // the error bar shows it
     delete s.step
     delete l.toolSince
     l.idleAt = clock.now()
@@ -1282,7 +1352,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     trust = true
     s.error = `Claude Code is asking whether to trust ${s.cwd}. Open the Log from this task's card in the chat and choose \u201cYes, I trust this folder\u201d, then it starts.`
     s.step = 'Needs you: trust this folder in the terminal'
-    note(ctx, s, s.error)
+    sayLog(ctx, s, s.error)
     setState(ctx, s, 'waiting')
     env.report(ctx, s, 'is waiting for the owner to trust the folder in its terminal')
   })
@@ -1316,7 +1386,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     const last = tail()
     s.error = signedOut() ? SIGN_IN : `Claude Code didn't start within ${Math.round(timing.startupMs / 1000)}s. ${last ? `Last terminal output: ${last}` : 'No terminal output. Check that `claude` is signed in by running it once in Terminal.'}`
     s.step = 'Not responding'
-    note(ctx, s, s.error)
+    sayLog(ctx, s, s.error)
     save(ctx, s, true)
     env.report(ctx, s, `failed to start: ${s.error}`)
   }, timing.startupMs)
@@ -1358,7 +1428,7 @@ function drainStart(ctx: Ctx, id: string): void {
   else {
     const s = sessions(ctx).get(id)
     if (!s) return
-    note(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`)
+    sayLog(ctx, s, `${held.length} message${held.length === 1 ? '' : 's'} not delivered: the session did not start`)
     const owners = held.filter((m) => m.from === 'owner').length
     if (owners) addEvent(ctx, s.id, { kind: 'queue', state: 'dropped', count: owners })
   }
@@ -1526,7 +1596,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (!text.trim()) throw new HttpError(400, 'Nothing to send')
     if (extra) throw new HttpError(409, 'The session is still starting. Send the words alone, or attach once it is up.')
     held!.push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
+    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
   }
   if (by.from === 'bot' && l.pty) text = ptyText(text)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
@@ -1536,7 +1606,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   }
   if (l.respawn) { // a crash restart is waiting out its backoff: the new process gets it
     hold(ctx, s, by, text, extra)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   if (extra && l.pty) throw new HttpError(409, "This session runs in the terminal, which can't take attachments. Send the words alone.")
   const shown = text, tail = extra?.tail ?? '' // text files and @file contents ride the words (`tail`); `shown` is what the log, the transcript and lastBrief say
@@ -1544,7 +1614,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (by.from === 'bot') { // never type a Bot's text into a line the owner is half-way through, or over a running turn: hold it until idle
       if (s.state === 'running' || s.state === 'waiting' || ownerTyping(s)) {
         hold(ctx, s, by, shown)
-        return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by)
+        return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by)
       }
     }
     const said = (by.from === 'bot' ? fromLine(ctx, by, shown) : shown) + tail
@@ -1552,7 +1622,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.pty.write(said) // typed into the TUI; it decides whether that queues or interrupts
     await new Promise((r) => setTimeout(r, timing.submitMs)) // a long chunk is taken as a paste, so the Enter must arrive separately to submit
     l.pty.write('\r')
-    return note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by)
+    return senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by)
   }
   // Same PushQueue the turn is already reading. Nothing is killed or restarted.
   const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
@@ -1560,7 +1630,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const wake = s.state === 'idle' || held2
   if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
   const direct = !wake && by.from === 'owner' && !s.engine && l.ready && !extra?.goal // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
-  if (priority === 'now' && direct && l.inCli?.length) { note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
+  if (priority === 'now' && direct && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
     const bash = s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : ''
@@ -1569,12 +1639,12 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
     l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
     s.lastBrief = shown; save(ctx, s)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
   }
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
     else hold(ctx, s, by, shown, extra)
-    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn
@@ -1587,7 +1657,7 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const msg = userMsg((wake ? beginTurn(ctx, s, said) : said) + tail + bash, priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
-  note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
+  senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
@@ -1629,7 +1699,7 @@ export async function interrupt(ctx: Ctx, id: string, expectedTurnId?: string): 
   clearTimeout(t)
   if (!answered) { // Stop (the same route) closes the query and the SDK kills the process; the owner is told it is the way out
     s.step = 'Not responding. Force stop to kill it'
-    note(ctx, s, `The session did not confirm the interrupt in ${Math.round(timing.interruptMs / 1000)}s. Force stop kills it.`)
+    setNotice(ctx, s, { kind: 'info', text: `The session did not confirm the interrupt in ${Math.round(timing.interruptMs / 1000)}s. Force stop kills it.` })
     ctx.audit.log('claude_code_interrupt_unconfirmed', s.agentId, { sessionId: s.id })
     return save(ctx, s, true)
   }
@@ -1714,6 +1784,8 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   if (ask) return ask
   const why = resumeProblem(ctx, s) // after admit (plugin off, cap, memory) so those answers stay as they were
   if (why) throw new HttpError(409, `Not resumed: ${why}.`)
+  const away = s.remote && s.machineId && !ctx.bridge.isOnline(s.machineId) ? machineLabel(ctx, s.machineId) : undefined
+  if (away) { setNotice(ctx, s, { kind: 'offline', text: `Waiting for ${away} to come online`, machine: away }); ctx.audit.log('claude_code_offline_resume', s.agentId, { sessionId: s.id, machine: away }) } // never a crash: the start below fails fast and the session waits (waitForMachine), the restart budget untouched
   startBuf.set(id, [])
   try {
     const bad = await ensureFolder(ctx, s, (t) => note(ctx, s, t)) // the folder was removed behind our back: rebuild it from the branch
@@ -1739,14 +1811,14 @@ export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
     s.live = false
-    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); note(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
+    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
     delete s.pid
     const cut = s.state === 'running' || s.state === 'waiting'
     if (cut || s.state === 'idle') s.state = 'idle'
     restoreWaiting(ctx, s)
     delete s.step
-    note(ctx, s, 'Server restarted; Resume continues it')
-    if (s.held?.length) note(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
+    sayLog(ctx, s, 'Server restarted; Resume continues it')
+    if (s.held?.length) sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
     save(ctx, s, true)
     out.push({ rec: s, cut })
   }
@@ -1767,7 +1839,7 @@ export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
 /** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
 export function recoverQuick(ctx: Ctx): Recovery[] {
   for (const s of sessions(ctx).list()) { // nothing stays queued across a restart (only startSession's await sets it): a ghost would hold its worktree forever, so it settles like a cut-off session
-    if (s.state === 'queued' && !s.live) { s.state = 'idle'; note(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
+    if (s.state === 'queued' && !s.live) { s.state = 'idle'; sayLog(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
     const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing
     if (from && !from.continuedOn) { from.continuedOn = { sessionId: s.id, engine: s.engine ?? 'claude-code', title: s.title.slice(0, 120), at: s.createdAt }; save(ctx, from, true) }
   }
@@ -1785,8 +1857,9 @@ async function autoResume(ctx: Ctx, s: Rec): Promise<boolean> {
   if (cur.waiting || !cur.sdkSessionId || clock.now() - (cur.autoResumedAt ?? 0) < AUTO_RESUME_GAP_MS) return false
   try {
     cur.autoResumedAt = clock.now(); save(ctx, cur, true)
-    if (await resume(ctx, cur.id, 'The server restarted. Continue where you left off.', undefined, undefined, { from: 'system' })) return false // a confirm card: not unattended
+    if (await resume(ctx, cur.id, 'The server restarted. Continue where you left off.', undefined, undefined, { from: 'system', quiet: true })) return false // a confirm card: not unattended
   } catch { return false }
+  if ((liveRec(ctx, cur.id) ?? sessions(ctx).get(cur.id))?.notice?.kind === 'offline') return true // its computer is away: it waits and goes on by itself, so nothing was "resumed" yet
   const line = `${engineLabel(cur)} was cut off by a server restart on "${cur.title.replace(/\s+/g, ' ').trim().slice(0, 200)}" and was resumed where it left off.`
   for (const b of new Set([cur.agentId, ...(cur.bots ?? [])])) { try { postInstead(ctx, b, line) } catch { /* no transcript (tests) */ } }
   return true
@@ -1818,6 +1891,7 @@ export async function watch(ctx: Ctx): Promise<void> {
     try {
       const s = l.rec
       if (l.done || (s.state !== 'running' && s.state !== 'waiting')) continue
+      if (l.respawn && s.notice?.kind === 'offline') continue // waiting for a computer is not a silent worker
       const now = clock.now()
       const sid = engineFor(s) ? undefined : s.sdkSessionId
       const agent = sid ? agents?.get(sid) : undefined

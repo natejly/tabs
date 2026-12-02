@@ -283,6 +283,13 @@ function routes(app: Hono, ctx: Ctx): void {
     const m = ctx.bridge.machines.get(id)
     return c.json({ id, label: ctx.bridge.nameOf(id) ?? d?.label ?? m?.hostLabel ?? m?.label ?? id })
   })
+  // Forget a computer's stale machine row (a reinstall made a new id; this one is offline for good). Owner only; refused while it is online or the home computer.
+  app.delete('/api/devices/:id/machine', (c) => {
+    const id = c.req.param('id')
+    if (!ctx.bridge.machines.get(id)) throw new HttpError(404, 'No such computer')
+    if (!ctx.bridge.removeMachine(id)) throw new HttpError(409, 'That computer is online or is the home computer')
+    return c.json({ ok: true })
+  })
   // "Commands on <computer>": Ask every time, Always allow, Never, match the other computer, or leave it to that computer's own setting. The daemon applies it; its own ceiling still caps it.
   app.put('/api/devices/:id/commands', async (c) => {
     const id = c.req.param('id')

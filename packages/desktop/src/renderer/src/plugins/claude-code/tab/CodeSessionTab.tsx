@@ -11,7 +11,7 @@ import { showInline } from '../../../lib/inlineAsks'
 import { isTypingTarget } from '../../../lib/keynav'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
-import { Banner, Button, EmptyState, modalOpen, Skeleton } from '../../../ui'
+import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../../ui'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
@@ -37,7 +37,7 @@ import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
 import { Clipped, Transcript } from './Transcript'
-import { isSleepNote } from './clean'
+import { isSleepNote, isStatusNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
@@ -205,7 +205,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     const r = ingest(after.current, b, page)
     if (r.take.length) {
       after.current = r.after
-      read.current = [...read.current, ...r.take.filter((e) => !isSleepNote(e))] // old sessions carry the wake-from-sleep note; it is not for the owner
+      read.current = [...read.current, ...r.take.filter((e) => !isSleepNote(e) && !isStatusNote(e))] // old sessions carry the wake-from-sleep note; it is not for the owner
       setEvents(read.current)
       if (r.take.some((e) => e.kind === 'text')) setPartial(null)
       if (!page) setQueued((q) => queueAfter(q, r.take)) // live frames only: a page replays history, whose old queue events would wipe the count the server just gave
@@ -343,6 +343,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <AgentsRunning n={agentsUp} />
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
+      {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
         : <CodeComposer s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />

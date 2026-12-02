@@ -18,6 +18,7 @@ import { measuredLine, prLine } from './facts.js'
 import { create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { commandRefusal } from './goal.js'
 import { contractFor } from './ship.js'
+import { waitingWord } from './notice.js'
 import { config, events, sessions, type Rec } from './store.js'
 import { codeTools } from './tools.js'
 
@@ -193,10 +194,10 @@ async function deliver(ctx: Ctx, a: Tok, s: Rec, text: string): Promise<string> 
   if (!liveRec(ctx, s.id) && (s.state === 'idle' || s.state === 'failed' || s.state === 'stopped')) {
     const m = await resume(ctx, s.id, text, undefined, undefined, { from: 'bot', botId: who(a), name: label(a) }) // resume logs the sender itself
     if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%.`)
-    return `Resumed "${s.title}" with the message.`
+    return waitingWord(ctx, s) ?? `Resumed "${s.title}" with the message.`
   }
   await steer(ctx, s.id, text, 'next', undefined, undefined, { from: 'bot', botId: who(a), name: label(a) })
-  return `Sent to "${s.title}".`
+  return waitingWord(ctx, s) ?? `Sent to "${s.title}".`
 }
 
 async function start(ctx: Ctx, a: Tok, args: Record<string, unknown>, t: ReturnType<typeof targetOf>, signal: AbortSignal, touched: { sessionId?: string }): Promise<string> {

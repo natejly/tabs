@@ -86,7 +86,7 @@ export const noteFor = (s: Rec, want: Pick<State, 'kind' | 'ask' | 'approvalId'>
   return { sessionId: s.id, agentId: s.agentId, kind: want.kind, ...(want.ask ? { ask: want.ask } : {}), ...(want.approvalId ? { approvalId: want.approvalId } : {}), title, text: codeNoteText(want.kind, want.ask, title) }
 }
 
-const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you', finished: 'A coding session finished', failed: 'A coding session failed', merged: 'A pull request was merged' }
+const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you', finished: 'A coding session finished', failed: 'A coding session failed', merged: 'A pull request was merged', offline: 'A coding session is waiting for its computer', restarting: 'A coding session is restarting' }
 
 function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
@@ -94,6 +94,11 @@ function announce(ctx: Ctx, s: Rec, want: State): void {
   ctx.hub.publish('codenote', note) // the desktop shows the banner; a viewer of that very tab hears nothing (decided there, where focus is known)
   // Phone: an approval or plan already has its own push, so does a question (prompts.ts), a Bot-started session's failure (runner pushEnded), and a finished turn is never pushed (the owner is usually at the Mac driving it). The rest would reach nobody.
   // ntfy topics are public: no title and no session name, only the state.
-  const covered = (want.kind === 'needs' && (want.ask === 'approval' || want.ask === 'plan' || want.ask === 'question')) || want.kind === 'finished' || (want.kind === 'failed' && originOf(s) === 'agent')
+  const covered = want.kind === 'restarting' || (want.kind === 'needs' && (want.ask === 'approval' || want.ask === 'plan' || want.ask === 'question')) || want.kind === 'finished' || (want.kind === 'failed' && originOf(s) === 'agent')
   if (!covered) void Promise.resolve(ntfyNotifier.push(ctx, s.agentId, { message: PHONE[want.kind], click: `boathouse://chat/${s.agentId}` })).catch(() => {})
+}
+
+/** The one announcement of a problem (offline wait, restart): the caller (notice.ts) decides it is new; the desktop keeps one banner per session and replaces it. Same mode gate and the same fixed words as every note. */
+export function announceProblem(ctx: Ctx, s: Rec, kind: 'offline' | 'restarting'): void {
+  try { announce(ctx, s, { key: `${kind}:${s.id}`, kind }) } catch { /* a notification must never break a session */ }
 }

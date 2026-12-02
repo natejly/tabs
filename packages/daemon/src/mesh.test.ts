@@ -51,6 +51,7 @@ const mesh = (extra: Partial<Parameters<typeof createMesh>[0]> = {}, level: Perm
   hello: () => ({ label: 't', localRoot: root, supervised: false, localToolPermission: level, capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }),
   getSettings: () => ({ localToolPermission: level, localRoot: root, ...(ceiling ? { localToolPermissionCeiling: ceiling } : {}) }),
   transport: { safetyPollMs: 200, minBackoffMs: 50, maxBackoffMs: 100 },
+  executor: { journal: null },
   ...extra,
 })
 const ran = (s: ReturnType<typeof stub>, id: string) => s.got.frames.some((f) => f.type === 'control' && f.requestId === id && f.event === 'exit' && f.exitCode === 0)
@@ -167,4 +168,34 @@ test('mintCredential uses the device token and this machine id', async () => {
   const f = (async (url: string, init: RequestInit) => { seen = { url, auth: (init.headers as Record<string, string>).authorization, body: JSON.parse(init.body as string) }; return new Response(JSON.stringify({ credential: 'c9' })) }) as unknown as typeof fetch
   assert.equal(await mintCredential('http://h:4000/', 'devtok', 'm7', 'box', f), 'c9')
   assert.deepEqual(seen, { url: 'http://h:4000/api/uc/credential', auth: 'Bearer devtok', body: { machineId: 'm7', label: 'box' } })
+})
+
+test('hello carries the live spawns of that server; a lease with no server contact kills them', async () => {
+  const root2 = realpathSync(mkdtempSync(join(tmpdir(), 'gb-lease-')))
+  const sp: { id: string; frame: RequestFrame } = { id: 'q-sp', frame: { type: 'spawn', requestId: 'sp1', command: '/bin/sleep', args: ['30'], cwd: root2, authorizedBy: 'standing' } }
+  const a = stub({ cred: 'ca', queue: [sp] })
+  const hellos: any[] = []
+  const origListen = a.srv.listeners('request')[0] as (...x: any[]) => void
+  a.srv.removeAllListeners('request')
+  a.srv.on('request', async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.url === '/uc/hello') { let s = ''; for await (const c of req) s += c; hellos.push(JSON.parse(s)); res.writeHead(200).end('{}'); return }
+    origListen(req, res)
+  })
+  const ua = await a.listen()
+  const m = mesh({ leaseMs: 800, leaseCheckMs: 100, hello: () => ({ label: 't', localRoot: root2, supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) })
+  try {
+    m.sync([{ url: ua, credential: 'ca' }])
+    await until(() => hellos.length > 0)
+    a.notify()
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'started'))
+    a.srv.closeAllConnections() // reconnect: the next hello names the running spawn
+    await until(() => hellos.some((h) => h.liveSpawns.includes('sp1')))
+    a.st.down = true // the server is gone: no successful exchange from now on
+    await new Promise((r) => setTimeout(r, 1500))
+    a.st.down = false
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 8000)
+    const exit = a.got.frames.find((f) => f.type === 'control' && f.event === 'exit') as { signal?: string }
+    assert.equal(exit.signal, 'SIGKILL', 'the lease killed the process')
+    assert.ok(hellos.some((h) => Array.isArray(h.liveSpawns)), 'hello has liveSpawns')
+  } finally { await m.close(); a.close() }
 })
