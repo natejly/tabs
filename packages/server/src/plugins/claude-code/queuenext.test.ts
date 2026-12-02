@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { Gate, done, init, installFake, newRec, say, setup, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
-import { queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop } from './runner.js'
+import { queuedCount, recoverSessions, resume, sendHeldNow, startSession, steer, stop, withdrawQueued } from './runner.js'
 import { env as clock, events, sessions, type Rec } from './store.js'
 
 /** Owner messages typed with Enter while a turn runs (priority `next`): handed to the CLI's own queue at once, taken into the same turn at its next tool result (or run as the next turn), echoed back so the tab's queued bubble clears, never lost. */
@@ -228,4 +228,27 @@ t('a message sent to a live session between turns goes in at once: its note is n
   assert.equal(queuedCount(x.ctx, id), 0, 'nothing is held')
   assert.equal(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && /\(queued\)/.test(e.text)), false, 'a delivered message is never logged as held')
   assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === 'Owner: now do the second thing'))
+})
+
+const g9 = { a: new Gate(), b: new Gate() }
+t('Edit/Remove a queued message withdraws it from the CLI queue (cancel_async_message); once the CLI took it the edit is refused as already sent', [[
+  init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: g9.a.promise }, toolResult('t1', 'ok'),
+  say('answered'), { wait: g9.b.promise }, done({ turns: 1 }), { wait: new Gate().promise },
+]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).step === 'Running sleep 9')
+  await steer(x.ctx, id, 'first', 'next')
+  await steer(x.ctx, id, 'second', 'next')
+  const seqOf = (text: string) => events(x.ctx, id, 0, 1000).find((e) => e.kind === 'note' && e.text === `Owner (queued): ${text}`)!.seq
+  assert.equal(queuedCount(x.ctx, id), 2)
+  assert.deepEqual(await withdrawQueued(x.ctx, id, seqOf('second')), { text: 'second' }) // the CLI still held it
+  assert.equal(queuedCount(x.ctx, id), 1)
+  assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'queue' && e.state === 'withdrawn' && e.of === seqOf('second')))
+  g9.a.open() // the tool answers: the CLI takes 'first' only; 'second' never reaches it
+  await waitFor(() => x.queueEvents(id).some((e) => e.state === 'sent'))
+  assert.equal(queuedCount(x.ctx, id), 0)
+  await assert.rejects(withdrawQueued(x.ctx, id, seqOf('first')), /Already sent/) // the race: the edit arrives after delivery
+  await assert.rejects(withdrawQueued(x.ctx, id, seqOf('second')), /Already sent/) // and a second withdraw finds nothing
+  g9.b.open()
+  await waitFor(() => x.get(id).state === 'idle')
 })

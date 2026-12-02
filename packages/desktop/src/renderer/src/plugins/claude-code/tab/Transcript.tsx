@@ -23,7 +23,7 @@ import { pointFor, rewoundRanges, runsOf, type Point } from './rewind'
 
 const WINDOW = 300
 
-type RowsProps = { items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
+type RowsProps = { onQueued?(seq: number, action: 'edit' | 'remove'): void; items: Item[]; session: CodeSession; sessionId?: string; botName?(id: string): string; onPlanDone(): void; live: boolean; /** The approval card is on screen right under the transcript, so its summary row would only repeat it. */ cardBelow?: boolean; /** Rewind points and the click, only while the session is settled; `none` says why there are no points at all. */ rw?: { points: Point[]; onRewind(turn: number): void; onFork?(turn: number): void; none?: string; lastSeq?: number } }
 /** What closes a turn: a quiet note only when it did not finish normally, and a hover-only Rewind icon. Nothing at all when neither applies. */
 function TurnEnd({ row, rw }: { row: Extract<Row, { kind: 'turn' }>; rw: RowsProps['rw'] }) {
   const pt = rw && pointFor(row.seq, rw.points)
@@ -48,7 +48,7 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
 }
 /** Items to markup: messages as before, work as T3-style lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
-  const { session, sessionId, botName, onPlanDone } = p
+  const { session, sessionId, botName, onPlanDone, onQueued } = p
   const showTools = useApp().settings.showToolCalls !== false
   return <>{p.items.map((it) => {
     switch (it.kind) {
@@ -61,7 +61,7 @@ function Rows(p: RowsProps) {
       case 'row': {
         const b = it.row
         return b.kind === 'text' ? <div key={b.seq} className="ct-text"><PlainMarkdown text={visible(capped(b.text))} /></div>
-          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? '' : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : ''}</span></div>
+          : b.kind === 'owner' ? <div key={b.seq} className="ct-owner">{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}<div className={`ct-bubble${b.queued ? ' queued' : ''}${b.cmd ? ' cmd' : ''}`} {...(b.cmd ? { 'data-command': '' } : {})} {...(b.queued ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}><Clipped text={b.text} /></div><span className="ct-owner-meta">{b.queued ? (onQueued ? <span className="ct-queued-actions" role="group" aria-label="Waiting to send"><button type="button" className="ct-queued-act" aria-label="Edit queued message" onClick={() => onQueued(b.seq, 'edit')}>Edit</button><button type="button" className="ct-queued-act" aria-label="Remove queued message" onClick={() => onQueued(b.seq, 'remove')}>Remove</button></span> : '') : b.undelivered ? (sessionId ? <SendAgain sessionId={sessionId} text={b.text} /> : 'Not delivered') : ''}</span></div>
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
@@ -77,7 +77,7 @@ function Rows(p: RowsProps) {
 }
 
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
-export function Transcript({ events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial, sendNow }: { /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
+export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial, sendNow }: { /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
   const { devMode, settings } = useApp()
   const showTools = settings.showToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
@@ -139,7 +139,7 @@ export function Transcript({ events, botName, session, waitingPlan, onPlanDone, 
         {all.length > list.length && <div><Button size="sm" variant="ghost" onClick={() => { stick.current = false; setLimit((n) => n + WINDOW) }}>Show {Math.min(WINDOW, all.length - list.length)} earlier ({(all.length - list.length).toLocaleString('en-US')} not shown)</Button></div>}
         {runsOf(list, ranges).map((run, i) => run.rewound
           ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
-          : <Rows key={`ok${i}`} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
+          : <Rows key={`ok${i}`} onQueued={onQueued} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
         {partial ? <PartialRow text={partial} /> : null}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip="Send it now: it interrupts the step that is running" disabled={sendNow.busy} onClick={sendNow.run}>Send now</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}

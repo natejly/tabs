@@ -25,8 +25,6 @@ async function live(opts: { queue?: boolean; extra?: Record<string, unknown>; si
   claude.stream = async (req, h) => { if (!started) { started = true; await gate } return orig(req, h) }
   const { ctx, cleanup } = makeCtx(claude)
   const main = ctx.agents.ensureMain()
-  ctx.loop.batchMs = 20
-  ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId })
   const { signal } = ctx.tasks.start(main.id, 'subagent', 'w')
   await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'do A' })
   await waitFor(() => started)
@@ -73,9 +71,8 @@ test('cancel all while the Bot is idle stops the worker and tells the model', as
 })
 
 test('cancel all while a side turn is live still stops the worker', async () => {
-  const s = await live()
+  const s = await live({ extra: { parallel: true } })
   try {
-    s.ctx.loop.triage = async () => ({ verdict: 'parallel' })
     const p = s.fire('cancel all')
     assert.equal(s.signal.aborted, true)
     s.release()

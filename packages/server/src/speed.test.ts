@@ -11,7 +11,6 @@ test('a single message starts the model call without waiting out the burst windo
   const orig = claude.stream.bind(claude)
   claude.stream = async (req, h) => { at = Date.now() - t0; return orig(req, h) }
   const { ctx, cleanup } = makeCtx(claude)
-  ctx.loop.batchMs = 1500
   try {
     const id = ctx.agents.ensureMain().id
     t0 = Date.now() // from the send, not ctx setup: DB + plugin boot under full-suite load ate the budget

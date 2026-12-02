@@ -163,7 +163,7 @@ interface Live {
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
   /** Owner `next` messages already handed to the CLI (its own command queue) and not yet consumed: the uuid each carries, in order sent. The CLI echoes one back (replay-user-messages) when it takes it into a turn; that echo clears the tab's queued bubble. */
-  inCli?: { uuid: string; text: string }[]
+  inCli?: { uuid: string; text: string; seq?: number }[]
   /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
   ownerStop?: true
   /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
@@ -233,9 +233,13 @@ function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
 export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.cmd ? { cmd: true as const } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
+export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void noteSeq(ctx, s, text, by, first, attachments)
+/** `note`, answering the log position it got. */
+export const noteSeq = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): number => addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.cmd ? { cmd: true as const } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) }).seq
 /** A row for who sent a message, unless the sender is a quiet system relay (the text still reaches the model). */
 const senderRow = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => { if (!by?.quiet) note(ctx, s, text, by, first, attachments) }
+/** `senderRow`, answering the log position of the row it wrote (none for a quiet relay). */
+const senderSeq = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): number | undefined => (by?.quiet ? undefined : noteSeq(ctx, s, text, by, first, attachments))
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
 export const pendingAsks = new WeakMap<Rec, CodeWaiting[]>()
 /** Change state (status event on a real change) and flush the card. */
@@ -770,6 +774,32 @@ async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, ta
   l.seq = (l.seq ?? 0) + 1
   l.steered = true // the abort answers with a result that is not the end of the work (result())
   try { await l.query.interrupt() } catch { /* the process is going away: finish() handles it */ }
+}
+
+/**
+ * The owner takes back one of their waiting messages (Edit, or Remove), named by the log position of its "(queued)" row. Race-safe: a message the server holds is removed in one synchronous step;
+ * one already handed to the CLI is withdrawn from the CLI's own queue (`cancel_async_message`) and only counts as withdrawn when the CLI says it was still there. Anything else (taken into a turn
+ * meanwhile, or the CLI refused) is 409 "Already sent", and the caller keeps the words.
+ */
+export async function withdrawQueued(ctx: Ctx, id: string, seq: number): Promise<{ text: string }> {
+  const s = need(ctx, id)
+  const gone = (text: string): { text: string } => { addEvent(ctx, id, { kind: 'queue', state: 'withdrawn', count: 1, of: seq }); return { text } }
+  const held = s.held?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
+  if (held >= 0) { const m = s.held!.splice(held, 1)[0]!; if (!s.held!.length) delete s.held; save(ctx, s); return gone(m.text) }
+  const buf = startBuf.get(id)
+  const b = buf?.findIndex((m) => m.seq === seq && m.from === 'owner') ?? -1
+  if (b >= 0) return gone(buf!.splice(b, 1)[0]!.text)
+  const l = livesOf(ctx).get(id)
+  const c = l?.inCli?.findIndex((m) => m.seq === seq) ?? -1
+  if (!l || c < 0) throw new HttpError(409, 'Already sent: the session read that message')
+  const entry = l.inCli![c]!
+  const q = l.query as unknown as { cancelAsyncMessage?: (uuid: string) => Promise<boolean> }
+  let cancelled = false
+  try { cancelled = (await q.cancelAsyncMessage?.(entry.uuid)) === true } catch { /* the process is going away */ }
+  const at = l.inCli!.indexOf(entry) // the CLI's echo may have taken it while we waited
+  if (!cancelled || at < 0) throw new HttpError(409, 'Already sent: the session read that message')
+  l.inCli!.splice(at, 1)
+  return gone(entry.text)
 }
 
 /** The owner's "Send now" on held messages: delivered as a steer. A session whose process is gone keeps them (they go in when it resumes). */
@@ -1611,8 +1641,10 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (!l) { // still starting: hold the words, they go out behind the first turn
     if (!text.trim()) throw new HttpError(400, 'Nothing to send')
     if (extra) throw new HttpError(409, 'The session is still starting. Send the words alone, or attach once it is up.')
-    held!.push({ text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) })
-    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
+    const m: Held = { text, from: by.from, botId: by.botId, ...(by.name ? { name: by.name } : {}) }
+    held!.push(m)
+    m.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${text.slice(0, NOTE_MAX)}`, by)
+    return
   }
   if (by.from === 'bot' && l.pty) text = ptyText(text)
   if (size) { l.cols = size.cols; l.rows = size.rows; l.pty?.resize(size.cols, size.rows) }
@@ -1660,12 +1692,15 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
     l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
     s.lastBrief = shown; save(ctx, s)
-    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+    l.inCli[l.inCli.length - 1]!.seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+    return
   }
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
     else hold(ctx, s, by, shown, extra)
-    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+    const seq = senderSeq(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs)
+    if (!extra?.goal) { const h = s.held![s.held!.length - 1]!; h.seq = seq; save(ctx, s) }
+    return
   }
   l.seq = (l.seq ?? 0) + 1
   if (priority === 'now' && !wake) { // the CLI aborts what is in flight and answers with a result: not an end of turn

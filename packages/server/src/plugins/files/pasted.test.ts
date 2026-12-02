@@ -4,7 +4,7 @@ import path from 'node:path'
 import { test } from 'node:test'
 import type { ImageInput } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse } from '../../testutil.js'
+import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from '../../testutil.js'
 import { blobPath, disk } from '../../uploads/blobs.js'
 import { png } from '../../uploads/fixtures/make-fixtures.js'
 import { attachments, boxPath } from './attach.js'
@@ -121,16 +121,19 @@ test('a message from another Bot, or a wrapped payload, is not upgraded to an ow
 }))
 
 test('queued messages that merge keep every picture, each once, each with its note', () => withCtx(async ({ ctx, a, claude }) => {
-  ctx.loop.batchMs = 300
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c1', text: 'one', images: [jpeg(1)] })
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c2', text: 'two', images: [jpeg(2), jpeg(3)] })
+  const hold = holdFirstCall(claude)
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c0', text: 'running' })
+  await waitFor(hold.started)
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c1', text: 'one', images: [jpeg(1)], queue: true })
+  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c2', text: 'two', images: [jpeg(2), jpeg(3)], queue: true })
+  hold.release()
   await ctx.loop.idle(a)
   const rows = attachments(ctx).list()
   assert.equal(rows.length, 3)
-  assert.equal(claude.calls.length, 1, 'one merged turn')
-  assert.equal(imgBlocks(claude.calls[0]!.messages.at(-1)), 3)
-  for (const r of rows) assert.equal((lastUser(claude.calls[0]!).match(new RegExp(`id=${r.id}`, 'g')) ?? []).length, 1)
-}, [[text('a')]]))
+  assert.equal(claude.calls.length, 2, 'the running turn, then one merged turn')
+  assert.equal(imgBlocks(claude.calls[1]!.messages.at(-1)), 3)
+  for (const r of rows) assert.equal((lastUser(claude.calls[1]!).match(new RegExp(`id=${r.id}`, 'g')) ?? []).length, 1)
+}, [[text('a')], [text('b')]]))
 
 test('a picture steered into a running turn reaches the model once, with its note', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('done')]])
@@ -139,7 +142,6 @@ test('a picture steered into a running turn reaches the model once, with its not
   try {
     const a = ctx.agents.ensureMain().id
     ctx.agents.update(a, { approvalModes: { box_shell: 'always-allow' } })
-    ctx.loop.triage = async () => ({ verdict: 'steer' })
     const exec = box.exec.bind(box)
     box.exec = async (id: string, c: string) => {
       if (c === 'ls') await ctx.loop.sendPrompt({ agentId: a, messageId: 's', text: 'use this one instead', images: [jpeg(9)] })

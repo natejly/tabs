@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
+import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
@@ -8,6 +8,7 @@ import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@b
 import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
@@ -50,7 +51,9 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** The newest waiting message the owner can take back (Up arrow in an empty box edits it). */
+  queuedTail?: Entry
   /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
   above?: ReactNode
   agentId: string
@@ -130,6 +133,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
+  // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
+  const [editing, setEditing] = useState<{ text: string; images: ImageInput[] } | null>(null)
+  const [resend, setResend] = useState(0)
+  useEffect(() => on('edit-queued', (d) => { const r = d as { agentId: string; text: string; images: ImageInput[] }; if (r.agentId !== agentId) return; setEditing({ text: r.text, images: r.images }); setText(r.text); setImages(r.images); area.current?.focus() }), [agentId])
+  const editUp = (): boolean => { if (!queuedTail) return false; void editQueued(queuedTail).then((err) => { if (err) setError(err) }); return true }
   useEffect(() => on('prefill', (t) => { if (active.current && typeof t === 'string') { setText(t); area.current?.focus() } }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
@@ -382,8 +390,15 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   ]
   const ready = docs.filter((d) => d.ref)
   const { uploading, failed } = chipState(docs)
-  /** Enter steers the running turn; Alt+Enter queues for after it. A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead. */
-  const send = (queue = false) => {
+  /**
+   * While a turn runs: Enter hands the message to it (read at its next tool result, like Claude Code); ⌘/Ctrl+Enter sends it now, cutting the step in flight (an empty box pushes what is waiting);
+   * ⌘/Ctrl+Alt+Enter, or the New request button, answers it as a separate request alongside the turn; Alt+Enter (dev mode) and the Queue button wait for the turn's end.
+   * A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead.
+   */
+  const restoring = useRef(false)
+  useEffect(() => { if (restoring.current) { restoring.current = false; send('steer') } }, [resend]) // eslint-disable-line react-hooks/exhaustive-deps
+  const send = (mode: 'steer' | 'queue' | 'now' | 'parallel' = 'steer') => {
+    const queue = mode === 'queue'
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
     if (unknown && armed !== text) return setArmed(text)
     const t = text.trim()
@@ -391,12 +406,13 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if ((!t && images.length === 0 && ready.length === 0) || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
+    setEditing(null)
     onPending?.(true)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     // On screen now, before any upload or request: muted as Queued when the Bot is busy; the server's copy (same id) takes over when it lands.
-    const entry: OutboxEntry = { id: payload.messageId, agentId, text: t, ...(images.length ? { images } : {}), ...(payload.mentions.length ? { mentions: payload.mentions } : {}), ...(payload.replyTo ? { replyTo: payload.replyTo } : {}), queue, attachments: ready.map((d) => d.ref!), ...(viewing ? { viewing: { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } } : {}), ...(pageCtx ? { page: pageCtx } : {}), at: Date.now(), attempts: 0, scope: scoped('') }
+    const entry: OutboxEntry = { id: payload.messageId, agentId, text: t, ...(images.length ? { images } : {}), ...(payload.mentions.length ? { mentions: payload.mentions } : {}), ...(payload.replyTo ? { replyTo: payload.replyTo } : {}), queue, ...(mode === 'now' && busy ? { now: true } : {}), ...(mode === 'parallel' && busy ? { parallel: true } : {}), attachments: ready.map((d) => d.ref!), ...(viewing ? { viewing: { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } } : {}), ...(pageCtx ? { page: pageCtx } : {}), at: Date.now(), attempts: 0, scope: scoped('') }
     outbox().put(entry) // durable before anything else: survives reload, crash and quit
-    addPending({ id: payload.messageId, agentId, text: t, images, mentions: payload.mentions, replyTo: payload.replyTo, queued: busy || queue })
+    addPending({ id: payload.messageId, agentId, text: t, images, mentions: payload.mentions, replyTo: payload.replyTo, queued: (busy && mode !== 'parallel') || queue })
     setReply(null)
     setPageContext(agentId, null)
     setText('')
@@ -504,8 +520,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
             <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop cshell-send" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
           ) : (
           <>
-          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}
-          <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send cshell-send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
+          {busy && <Tip label={`Answer this as a separate request, alongside the running one (${mac ? '⌘⌥' : 'Ctrl+Alt+'}Enter)`} side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('parallel')}>New request</Button></Tip>}
+          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send('queue')}>Queue</Button></Tip>}
+          <Tip label={busy ? `Queues for the running turn's next step (Enter). ${mac ? '⌘' : 'Ctrl+'}Enter sends now.` : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send cshell-send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
               aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
               <Icon name="send" />
             </button></Tip>
@@ -515,7 +532,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       >
           <textarea
             ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
-            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}`}
+            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}${busy ? `: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : ''}`}
             onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
             onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
             onFocus={warm}
@@ -531,8 +548,16 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
                 if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
                 if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
               }
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(devMode && e.altKey) }
-              else if (e.key === 'Escape' && !e.nativeEvent.isComposing) area.current?.blur() // nothing above consumed it: leave the box (⌘L comes back)
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                const now = e.metaKey || e.ctrlKey
+                // Claude Code's send-now with nothing typed: push what is waiting; nothing to do while idle.
+                if (now && !hasContent) { if (busy) void api.sendNow(agentId, isCrew ? undefined : sessionId).catch((err) => setError(errText(err))); return }
+                send(now ? (e.altKey ? 'parallel' : 'now') : devMode && e.altKey ? 'queue' : 'steer')
+              }
+              else if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && editUp()) e.preventDefault() // like Claude Code: pull the newest waiting message back for editing (nothing waiting: the key does what it always did)
+              else if (e.key === 'Escape' && !e.nativeEvent.isComposing && editing) { if (editing) { setText(editing.text); setImages(editing.images); restoring.current = true; setResend((n) => n + 1) } } // cancel the edit: the original goes back in line
+              else if (e.key === 'Escape' && !e.nativeEvent.isComposing) { if (busy && !halted) void stop(); else area.current?.blur() } // the pickers took Esc above; now it interrupts a running turn (the text stays), else leaves the box (⌘L comes back)
             }}
           />
       </ComposerShell>
