@@ -39,7 +39,7 @@ export const replayer = createReplayer({
     const up = pageUpload(page)
     return up ? api.uploadAttachment(e.agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
   },
-  send: (e: OutboxEntry, ids) => api.sendPrompt(e.agentId, e.text, e.images, ids, e.viewing as never, e.mentions, e.queue, e.replyTo, e.id),
+  send: (e: OutboxEntry, ids) => api.sendPrompt(e.agentId, e.text, e.images, ids, e.viewing as never, e.mentions, e.queue, e.replyTo, e.id, { now: e.now, parallel: e.parallel }),
   onStart: (e) => { retryPending(e.id, e.queue) },
   onSent: (e, mode) => { if (mode === 'started') clearSend(e.id); else markSend(e.id, mode) },
   onFail: (e, err) => { clearSend(e.id); failPending(e.id, surfaceError(errText(err), devNow)) },

@@ -24,3 +24,9 @@ test('nothing queued: same array', () => {
   assert.equal(chatOrder(l), l)
 })
 test('queuedLast is stable', () => assert.deepEqual(queuedLast([1, 2, 3, 4], (n) => n % 2 === 1), [2, 4, 1, 3]))
+test('a steer typed into the running turn stays last until the model reads it', () => {
+  const st = { entryId: 's', seq: 3, updatedSeq: 3, body: { kind: 'user_message', steering: true } } as unknown as Entry
+  assert.equal(ids(chatOrder([um('a', 1), st, ai('y', 4), ai('z', 6)])), 'a,y,z,s')
+  const read = { entryId: 's', seq: 3, updatedSeq: 9, body: { kind: 'user_message', steering: false, deliveredSeq: 5 } } as unknown as Entry
+  assert.equal(ids(chatOrder([um('a', 1), read, ai('y', 4), ai('z', 6)])), 'a,y,s,z')
+})

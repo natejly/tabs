@@ -47,6 +47,19 @@ export class FakeClaude implements ClaudeClient {
   }
 }
 
+/** Parks the model's first call until `release()`, so a test can send more messages while a turn is running. */
+export function holdFirstCall(claude: FakeClaude): { release(): void; started(): boolean } {
+  let release!: () => void
+  const gate = new Promise<void>((r) => (release = r))
+  let started = false
+  const orig = claude.stream.bind(claude)
+  claude.stream = async (req, h) => {
+    if (!started) { started = true; await gate }
+    return orig(req, h)
+  }
+  return { release, started: () => started }
+}
+
 export const text = (t: string): Block => ({ type: 'text', text: t, citations: null }) as unknown as Block
 export const toolUse = (id: string, name: string, input: Record<string, unknown>): Block =>
   ({ type: 'tool_use', id, name, input }) as unknown as Block
@@ -86,8 +99,6 @@ export function makeCtx(claude: ClaudeClient, box: Sandbox = new FakeBox(), plug
   const ctx = createCtx({ claude, cfg: loadConfig({}, root), plugins: [fakebox, ...(plugins ?? []).filter((p) => !BUILTIN.includes(p))], extraDefaults: ['computer'] /* the suite's Bots keep Bot computers; default-off.test.ts deletes this override */, slotDefaults: { sandbox: 'fake', retrieval: 'keyword', ...slotDefaults } })
   ctx.agents.update(ctx.agents.ensureMain().id, { autoMode: false }) // Auto is the product default; its tests opt in (no OpenAI key here, so Auto would park an unresolved card)
   ctx.settings.put({ autonomyOverride: true, approvalModes: DEFAULT_APPROVAL_MODES, assistant: { decide: false }, allowUnsignedPlugins: true, loop: { toolSearch: 'off', ctxtree: false } /* the default model is claude-cli now: auto would defer tools behind tool_search, and the unset tree would tag every message with <m id/>; the suite's scripted calls expect neither (their tests opt in) */ }, 'owner') // production defaults are on; tests opt in
-  ctx.loop.batchMs = 0 // P2 batching off unless a test opts in
-  ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId }) // no triage model call from the script; tests of it use `triageDefault`
   const wakes: { botId: string; text: string }[] = []
   ctx.inbox.sendWake = async (botId, text) => void wakes.push({ botId, text })
   return { ctx, root, wakes, cleanup: () => (ctx.tasks.stop(), ctx.plugins.stop(), ctx.scheduler.stop(), ctx.db.close(), fs.rmSync(root, { recursive: true, force: true }), roots.delete(root)) }

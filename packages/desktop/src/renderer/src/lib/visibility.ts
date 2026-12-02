@@ -27,6 +27,7 @@ export const replyText = (b: { text: string; streaming?: boolean }): string => s
 export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean {
   const b = e.body
   if (!dev && b.kind === 'notice' && classifyNotice(b.text) === 'status') return false // passing status (a fallback model, a retry, a restart) is a toast now; rows older servers stored stay out of the chat
+  if (b.kind === 'user_message' && b.withdrawn) return false // the owner took it back from the queue (Edit or Remove)
   if (b.kind === 'notice' && b.fresh) return false // /clear's cut marker: the Show earlier messages button is the only trace, no sentence
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration

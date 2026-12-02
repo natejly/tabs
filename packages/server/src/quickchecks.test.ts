@@ -98,20 +98,3 @@ test('host, send, payment and delete go to the owner and never reach a model, ev
   } finally { cleanup() }
 })
 
-test('message triage uses a sure choice and falls back to the stream call when it is not', async () => {
-  const claude = new FakeClaude([])
-  const { ctx, cleanup } = makeCtx(claude)
-  try {
-    const live = [{ messageId: 'a', text: 'draft the note' }]
-    const id = ctx.agents.ensureMain().id
-    claude.reviewer = () => ({ answer: 'parallel', confidence: QUICK_SURE + 0.02 })
-    assert.deepEqual(await ctx.loop.triageDefault({ agentId: id, text: 'unrelated question', live }), { verdict: 'parallel', asked: true })
-    assert.equal(claude.calls.length, 0)
-    claude.reviewer = () => ({ answer: 'parallel', confidence: 0.4 })
-    const v = await ctx.loop.triageDefault({ agentId: id, text: 'unrelated question', live })
-    assert.equal(v.verdict, 'steer') // the stream call is not scripted: failure steers the newest turn
-    assert.equal(claude.calls.length, 1)
-    assert.equal(claude.calls[0]!.model, ctx.settings.lowModel(ctx.agents.get(id)!)) // the Background model, not a hard-coded FAST row
-  } finally { cleanup() }
-})
-

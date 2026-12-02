@@ -36,9 +36,7 @@ function steerRig(script: Record<string, unknown>) {
   m.ctx.settings.put({ model: 'claude-cli:claude-sonnet-5-5' }, 'owner')
   const main = m.ctx.agents.ensureMain()
   m.ctx.agents.update(main.id, { plugins: ['core', 'sp'] })
-  m.ctx.loop.batchMs = 20
-  m.ctx.loop.triage = async (i) => ({ verdict: 'steer', target: i.live.at(-1)!.messageId })
-  const send = (messageId: string, text: string, queue?: boolean) => m.ctx.loop.sendPrompt({ agentId: main.id, messageId, text, ...(queue ? { queue } : {}) })
+  const send = (messageId: string, text: string, queue?: boolean, extra: { now?: boolean } = {}) => m.ctx.loop.sendPrompt({ agentId: main.id, messageId, text, ...(queue ? { queue } : {}), ...extra })
   const steering = (id: string) => (m.ctx.tx.get(id)?.body as { steering?: boolean } | undefined)?.steering
   const userTexts = () => m.ctx.msgs.load(m.ctx.agents.get(main.id)!.currentSessionId).filter((x) => x.role === 'user').flatMap((x) => (typeof x.content === 'string' ? [x.content] : x.content.flatMap((b) => (b.type === 'text' ? [b.text] : []))))
   return { ...r, ...m, main, ev, send, steering, userTexts, cleanup: () => { r.cleanup(); m.cleanup() } }
@@ -89,14 +87,13 @@ test('(c2) a call that only starts after the steer landed (queued behind a lock)
   } finally { r.cleanup() }
 })
 
-test('(a) a steer during a stuck model step: after the grace only that step is interrupted, the process lives, the steer is the next user content, once', async () => {
+test('(a) send now during a stuck model step: only that step is interrupted at once, the process lives, the message is the next user content, once', async () => {
   const r = steerRig({ turns: [[{ hold: 60_000, partial: 'working on it', blocks: [] }], [T('blue it is')]] })
   try {
-    r.ctx.loop.steerGraceMs = 150
     assert.equal((await r.send('m1', 'paint it')).mode, 'started')
     await waitFor(() => r.of('stdin').length === 1)
     await sleep(100)
-    assert.equal((await r.send('m2', 'make it blue')).mode, 'steered')
+    assert.equal((await r.send('m2', 'make it blue', false, { now: true })).mode, 'steered')
     assert.equal(r.steering('m2'), true)
     await r.ctx.loop.idle(r.main.id)
     const ctl = r.of('control')
@@ -115,10 +112,9 @@ test('(a) a steer during a stuck model step: after the grace only that step is i
   } finally { r.cleanup() }
 })
 
-test('(a2) a steer that the step answers before the grace is never interrupted', async () => {
+test('(a2) a plain steer never interrupts the step: it is read once the step ends', async () => {
   const r = steerRig({ turns: [[{ hold: 200, partial: 'x', blocks: [{ type: 'text', text: 'done' }] }], [T('again')]] })
   try {
-    r.ctx.loop.steerGraceMs = 5000
     await r.send('m1', 'go')
     await waitFor(() => r.of('stdin').length === 1)
     assert.equal((await r.send('m2', 'also this')).mode, 'steered')
@@ -133,7 +129,6 @@ test('(a2) a steer that the step answers before the grace is never interrupted',
 
 const queuedRig = (script: Record<string, unknown>) => {
   const r = steerRig(script)
-  r.ctx.loop.batchMs = 20
   return r
 }
 const stdinText = (r: { of(e: string): any[] }) => r.of('stdin').map((e) => JSON.stringify(e.content))
@@ -228,15 +223,3 @@ test('pending: a restart with owner messages still queued (one of them a steer) 
   } finally { r.cleanup() }
 })
 
-test('steer fallback: when the turn ends while the message is being triaged it starts as an ordinary turn, never lost', async () => {
-  const r = steerRig({ turns: [[T('quick answer')], [T('second answer')]] })
-  try {
-    r.ctx.loop.triage = async (i) => { await sleep(500); return { verdict: 'steer', target: i.live.at(-1)!.messageId } }
-    await r.send('m1', 'hello')
-    const b = await r.send('m2', 'one more thing')
-    assert.notEqual(b.mode, 'steered')
-    await r.ctx.loop.idle(r.main.id)
-    assert.ok(!r.steering('m2'))
-    assert.ok(stdinText(r).some((x) => /one more thing/.test(x)), stdinText(r).join(' || '))
-  } finally { r.cleanup() }
-})
