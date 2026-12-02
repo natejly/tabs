@@ -12,6 +12,7 @@ import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
 import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
+import { MediaRow } from './MediaRow'
 import { PlainMarkdown } from './PlainMarkdown'
 import { PlanCard } from './PlanCard'
 import { codeApi } from '../api'
@@ -66,6 +67,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} />
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task"><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task">{visible(b.text)}</p>)
+          : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
           : b.kind === 'note' ? <p key={b.seq} className={`ct-line ${b.kind}`}>{visible(b.text)}</p>
           : null
       }

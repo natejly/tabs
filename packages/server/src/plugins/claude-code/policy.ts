@@ -779,6 +779,7 @@ export function classify(i: PolicyInput): R {
     case 'TodoWrite': case 'Task': case 'Agent': case 'ExitPlanMode': case 'BashOutput': case 'KillShell': case 'KillBash': case 'SlashCommand': case 'Skill': return A(`${i.toolName} stays inside the session`)
     case 'Bash': return worst(commandRules(i, s(i.toolInput.command)))
     case 'mcp__boathouse__delegate_task': case 'mcp__boathouse__task_send': case 'mcp__boathouse__task_cancel': return G(`${i.toolName} starts or steers a helper session the owner sees: the session's own mode decides`) // never early-allowed (prompts.ask): Ask cards it, Skip waives it, as for any MCP tool
+    case 'mcp__boathouse__send_to_owner': return A('shows the owner a file from the session folder; the tool checks the path and type')
     default: return G(`${i.toolName} is not a known tool`)
   }
 }

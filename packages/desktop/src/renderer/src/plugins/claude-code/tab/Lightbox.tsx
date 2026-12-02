@@ -4,7 +4,7 @@ import { Button } from '../../../ui'
 import { useFilesHere } from '../useCodeMachines'
 import { useImage } from './ToolThumbs'
 
-export interface LbItem { kind: 'tool' | 'att'; id: string; name: string; path?: string }
+export interface LbItem { kind: 'tool' | 'att' | 'media'; id: string; name: string; path?: string }
 
 /** Every picture thumbnail in the lane, in order, and the index of the one clicked (null when the click was elsewhere). */
 export function collectImages(lane: HTMLElement, target: EventTarget | null): { items: LbItem[]; index: number; opener: HTMLElement } | null {

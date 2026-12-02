@@ -57,6 +57,8 @@ export const tabApi = {
   /** Bash mode (`!cmd`): runs in the session's folder; the command and its output ride the next message. */
   bash: (id: string, command: string) => req<{ ok: boolean; code: number; output: string }>('POST', `${B}/${encodeURIComponent(id)}/bash`, { command }),
   /** A picture a tool returned (its tool row's thumbnail). */
+  /** A file the agent sent (its send_to_owner tool); `download` asks for an attachment. */
+  media: async (id: string, name: string, download?: { name: string }): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/media/${encodeURIComponent(name)}${download ? `?download=1&name=${encodeURIComponent(download.name)}` : ''}`, { timeoutMs: 10 * 60_000 }))).blob(),
   toolImage: async (id: string, name: string): Promise<Blob> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/tool-images/${encodeURIComponent(name)}`))).blob(),
 
 }

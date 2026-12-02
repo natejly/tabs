@@ -1,5 +1,5 @@
 /** A coding session changed to a state the owner may want to hear about (SSE channel `codenote`). One per state change, already coalesced and gated by Settings → Coding on the server. */
-export const CODE_NOTE_KINDS = ['needs', 'finished', 'failed', 'merged', 'offline', 'restarting'] as const
+export const CODE_NOTE_KINDS = ['needs', 'finished', 'failed', 'merged', 'offline', 'restarting', 'media'] as const
 export type CodeNoteKind = (typeof CODE_NOTE_KINDS)[number]
 /** What a `needs` note is waiting for. */
 export type CodeNoteAsk = 'approval' | 'question' | 'plan'
@@ -31,7 +31,7 @@ export const codeNoteAllowed = (mode: CodeNotifyMode, kind: CodeNoteKind): boole
 export function codeNoteText(kind: CodeNoteKind, ask: CodeNoteAsk | undefined, title: string): string {
   const head = kind === 'needs'
     ? ask === 'approval' ? 'Needs your approval' : ask === 'plan' ? 'Needs you to review a plan' : ask === 'question' ? 'Has a question for you' : 'Needs you'
-    : kind === 'finished' ? 'Finished' : kind === 'failed' ? 'Failed' : kind === 'offline' ? 'Waiting for its computer to come back' : kind === 'restarting' ? 'Restarting' : 'Pull request merged'
+    : kind === 'finished' ? 'Finished' : kind === 'failed' ? 'Failed' : kind === 'offline' ? 'Waiting for its computer to come back' : kind === 'restarting' ? 'Restarting' : kind === 'media' ? 'Sent you something' : 'Pull request merged'
   return title ? `${head}: ${title}` : head
 }
 

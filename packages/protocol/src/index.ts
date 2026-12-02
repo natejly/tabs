@@ -2502,7 +2502,7 @@ export interface CodeResult {
 /** What was possible at start, and what the owner's start approval authorised. */
 export interface CodeShip { mode: 'pr' | 'branch'; why?: string; /** origin is a local folder: it has no pull requests, but the branch can still be pushed to it. */ noForge?: true; /** Absent = github (older records). */ forge?: CodeForge; base?: string; baseSha?: string; baseStale?: boolean; authorised?: boolean }
 export const CODE_MERGE_STATES = ['queued', 'running', 'passed', 'failed', 'conflict', 'merged', 'pushed'] as const
-import type { CodeAttachmentRef, CodeGoal, CodeLink } from './codeSession.js'
+import type { CodeAttachmentRef, CodeGoal, CodeLink, CodeMediaRef } from './codeSession.js'
 import type { CodeMode } from './codeMode.js'
 import type { SessionProfile } from './engineProfiles.js'
 import type { CodeNote } from './codeNote.js'
@@ -2624,6 +2624,8 @@ export type CodeEvent = CodeEventBase &
     | { kind: 'result'; costUsd: number; turns: number; durationMs: number; subtype: string; /** The turn ended in an error (not our own interrupt). */ failed?: true; /** The owner stopped this turn. */ stopped?: true; /** The owner's steer cut this turn short; the steered message is next, so it is not an end of the queue. */ steered?: true }
     | { kind: 'status'; state: CodeSessionState }
     /** The server's own word on held owner messages (the ones logged as "(queued)"): `sent` = that many went to the model (one joined message), `dropped` = that many never will (the session ended; `stopped` = the owner pressed Stop, which keeps no offer to send again). The tab clears its queue from this, never from guessing. */
+    /** The agent deliberately sent the owner files (its `send_to_owner` tool): images, video, audio, PDFs and other files, with an optional caption (the agent's words, shown as text). */
+    | { kind: 'media'; items: CodeMediaRef[]; caption?: string }
     | { kind: 'queue'; state: 'sent' | 'dropped'; count: number; stopped?: true }
     | { kind: 'rewind'; /** Rewound to the end of this turn. */ to: number; /** The log position where that turn ended: rows after it, up to this event, are void. */ after: number }
     | { kind: 'note'; text: string; /** Who a message note came from, logged by the server where it was sent (never inferred from the text). Missing on older events and on plain notes. */ from?: 'owner' | 'bot' | 'system' | 'terminal' | 'imported'; botId?: string; /** Files sent with this message (their bytes live in the session's attachment folder). */ attachments?: CodeAttachmentRef[]; /** The brief a session started or resumed with: not a steer. */ first?: boolean; /** The sender's display name when it is not a Bot of this Mac (an outside agent over MCP: "<client> (outside agent)"). */ name?: string }
