@@ -1,0 +1,98 @@
+{
+ "session": {
+  "state": "idle",
+  "live": true,
+  "turns": 2,
+  "costUsd": 0.011729300000000002,
+  "model": "claude-haiku-4-5",
+  "title": "tab sync mwn3im6l",
+  "tokens": {
+   "input": 20,
+   "output": 136,
+   "cacheRead": 28793,
+   "cacheWrite": 4075
+  },
+  "createdAt": 1795065274906,
+  "startedAt": 1795065274913,
+  "branch": "tab-sync-mwn3im6l-64d7",
+  "engine": "claude-code",
+  "repoId": "r1"
+ },
+ "events": [
+  {
+   "kind": "note",
+   "text": "Bot: Reply with exactly the word pong. Do not use any tools.",
+   "from": "bot",
+   "botId": "2fd86561-08dc-4b3a-84bc-0a18813cdfa6",
+   "seq": 1,
+   "at": 1795065274913
+  },
+  {
+   "kind": "status",
+   "state": "running",
+   "seq": 2,
+   "at": 1795065274913
+  },
+  {
+   "kind": "note",
+   "text": "Ships as a pull request into origin/main.",
+   "seq": 3,
+   "at": 1795065274923
+  },
+  {
+   "kind": "text",
+   "text": "pong",
+   "seq": 4,
+   "at": 1795065280267
+  },
+  {
+   "kind": "result",
+   "costUsd": 0.0095311,
+   "turns": 1,
+   "durationMs": 1803,
+   "subtype": "success",
+   "seq": 5,
+   "at": 1795065280293
+  },
+  {
+   "kind": "status",
+   "state": "idle",
+   "seq": 6,
+   "at": 1795065280645
+  },
+  {
+   "kind": "note",
+   "text": "Owner: Now reply with exactly the word ping. No tools.",
+   "from": "owner",
+   "seq": 7,
+   "at": 1795065280965
+  },
+  {
+   "kind": "status",
+   "state": "running",
+   "seq": 8,
+   "at": 1795065280965
+  },
+  {
+   "kind": "text",
+   "text": "ping",
+   "seq": 9,
+   "at": 1795065283082
+  },
+  {
+   "kind": "result",
+   "costUsd": 0.011729300000000002,
+   "turns": 1,
+   "durationMs": 1108,
+   "subtype": "success",
+   "seq": 10,
+   "at": 1795065283104
+  },
+  {
+   "kind": "status",
+   "state": "idle",
+   "seq": 11,
+   "at": 1795065283429
+  }
+ ]
+}
