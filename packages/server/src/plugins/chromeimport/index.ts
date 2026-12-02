@@ -44,7 +44,7 @@ const lapsed = (g: ChromeGrant, now = Date.now()) => g.expiresAt !== undefined &
 /** The sites this Bot is signed in on right now: active and not lapsed. The only source for what the model or an approval card is told. */
 const liveSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.status === 'active' && !lapsed(g)).map((g) => g.site)
 /** The sites shared from a Browser tab that are still live. */
-const webSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => g.source === 'web-tab' && g.status === 'active' && !lapsed(g)).map((g) => g.site)
+const webSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => (g.source === 'web-tab' || g.source === 'copied') && g.status === 'active' && !lapsed(g)).map((g) => g.site)
 /** The sites whose logins the sealed copy keeps: active and `missing` ones (a failed pass must never shrink the copy), not lapsed or being revoked. */
 const sealSites = (ctx: Ctx, agentId: string) => forBot(ctx, agentId).filter((g) => (g.status === 'active' || g.status === 'missing') && !lapsed(g)).map((g) => g.site)
 const idBody = z.object({ agentId: z.string().min(1).max(100) })
@@ -105,7 +105,12 @@ const watched = new CtxWeakMap<Map<string, () => void>>()
 function watch(ctx: Ctx, agentId: string): void {
   const m = watched.get(ctx) ?? watched.set(ctx, new Map()).get(ctx)!
   if (m.has(agentId)) return
-  try { m.set(agentId, browserFor(ctx, agentId).onStart(agentId, async () => { await applyPending(ctx, agentId); void reconcile(ctx, agentId) })) } catch { /* no browser provider yet; retried on the next import */ }
+  try { m.set(agentId, browserFor(ctx, agentId).onStart(agentId, async () => { await applyPending(ctx, agentId); await restoreWeb(ctx, agentId); void reconcile(ctx, agentId) })) } catch { /* no browser provider yet; retried on the next import */ }
+}
+/** The browser just started: the logins copied or shared from a tab are put back before the Bot's first page (awaited by the browser's start), so its first navigation is already signed in. */
+async function restoreWeb(ctx: Ctx, agentId: string): Promise<void> {
+  const sites = webSites(ctx, agentId)
+  if (sites.length) await withBrowser(ctx, agentId, (cdp) => loadWeb(ctx, agentId, cdp, sites)).catch(() => log.warn('chromeimport', '[chromeimport] tab logins not restored'))
 }
 /** The browser just started and nobody has used it yet: pending revokes and expiries land first (awaited by the browser's start). */
 async function applyPending(ctx: Ctx, agentId: string): Promise<void> {
@@ -334,6 +339,32 @@ async function webTake(ctx: Ctx, input: z.infer<typeof takeBody>): Promise<{ coo
   return { cookies }
 }
 
+/**
+ * "Copy logins to Bots" (Settings > Browser > Logins for Bots): the owner picked this Bot and site in the app and clicked Copy; main sent the site's cookies. They go into the Bot's
+ * browser if one is running (the server's own profile in cloud mode), and into the sealed copy that every browser start puts back. Unlike a tab share this works with the browser
+ * stopped and with no Keychain (a Linux server): the sealed row uses the server's own secret key. Sites that move money need `sensitive` (the owner typed the name) and last a day.
+ * Counts only in the audit and the return. Throws Fail with a sentence safe to show.
+ */
+export async function copyWeb(ctx: Ctx, agentId: string, siteName: string, cookies: ChromeCookie[], sensitive: boolean): Promise<{ cookies: number; live: boolean }> {
+  const agent = botOf(ctx, agentId)
+  const mine = forSite(cookies, siteName)
+  try {
+    if (!mine.length) throw new Fail('no_login', `No login found for ${siteName} to copy.`)
+    if (isSensitiveSite(siteName) && !sensitive) throw new Fail('bad_request', `${siteName} can move money or reset other accounts. Type the site's name to confirm.`)
+    // A browser that is up gets them now; one that is down loads them from the sealed copy when it starts. Never starts a browser just for this.
+    const live = (await withBrowser(ctx, agent.id, (cdp) => inject(cdp, [siteName], mine)).catch(() => null)) !== null
+    feed(agent.id, mine.map((c) => c.value))
+    const now = Date.now()
+    const old = forBot(ctx, agent.id).find((g) => g.site === siteName)
+    const first = forBot(ctx, agent.id).length === 0
+    grants(ctx).put({ id: old?.id ?? uid(), agentId: agent.id, site: siteName, importedAt: now, cookieCount: mine.length, status: 'active', machine: 'your computer', expiresAt: expiryFor('cookies', now, mine, sensitive), source: 'copied' })
+    watch(ctx, agent.id)
+    if (!sealWeb(ctx, agent.id, siteName, mine, { fileKey: true })) throw new Fail('failed', "The server could not protect the login at rest, so it was not kept.")
+    tighten(ctx, agent, first)
+    return { cookies: mine.length, live }
+  } finally { for (const c of cookies) c.value = '' }
+}
+
 function routes(app: Hono, ctx: Ctx): void {
   // The owner's real Chrome logins: a paired device (phone, extension) never reaches them. E22: it may read the grants list and revoke (lowers autonomy), nothing else.
   app.use('/api/chromeimport/*', (c, next) => {
@@ -433,6 +464,8 @@ const chromeimport: PluginManifest = {
     if (name === 'loginsOf') return loginsOf(ctx, agentId!)
     if (name === 'revokeSite') return revokeSite(ctx, agentId!, site!)
     if (name === 'chromeSites') return chromeSites(ctx)
+    if (name === 'copyWeb') return copyWeb(ctx, agentId!, site!, a[2] as ChromeCookie[], a[3] === true).catch((e) => { throw new Error(shareError(e)) })
+    if (name === 'grantsOf') return forBot(ctx, agentId!)
     throw new Error(`unknown call ${name}`)
   },
   tools: [], hot: [], outbound: [],
