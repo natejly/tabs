@@ -1,0 +1,13 @@
+#!/bin/bash
+# Start Chromium on the screen if it is not already running (as `chrome`, by the server). Its DevTools is a pipe shared on a unix socket in
+# chrome's private home; there is no DevTools port.
+[ "$(id -un)" = chrome ] || { echo "the browser is started by the computer tool, not from the shell" >&2; exit 1; }
+export DISPLAY=:1
+box-display || exit 1
+S=/home/chrome/run/cdp.sock
+if ! pgrep -r R,S,D -u chrome -f '[b]ox-cdp-broker' >/dev/null; then
+  rm -f $S
+  nohup box-cdp-broker "$@" >/home/chrome/log/chromium.log 2>&1 &
+fi
+for _ in $(seq 1 100); do [ -S $S ] && exit 0; sleep 0.3; done
+echo "chromium did not start" >&2; exit 1
