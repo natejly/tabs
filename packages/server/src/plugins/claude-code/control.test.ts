@@ -464,8 +464,8 @@ t('routes: send under /sessions/:id any time; shapes match the contract; steer i
   assert.deepEqual(await r.json(), { ok: true, queued: true }) // no take first: 200 straight away
   r = await x.http(`/sessions/${s.id}/send`, 'POST', { text: 'now', steer: true })
   assert.deepEqual(await r.json(), { ok: true, queued: false })
-  await waitFor(() => x.fakes[0]!.pushed.length === 2)
-  assert.deepEqual(x.fakes[0]!.pushed.slice(1).map((m) => [(m.message as { content: string }).content, m.priority]), [['now', 'now']]) // 'queue this' is held until the turn ends, not pushed into it
+  await waitFor(() => x.fakes[0]!.pushed.length === 3)
+  assert.deepEqual(x.fakes[0]!.pushed.slice(1).map((m) => [(m.message as { content: string }).content, m.priority]), [['queue this', 'next'], ['now', 'next']]) // 'queue this' is already in the CLI's queue, so the steer joins it after, in order, and cuts the step
   assert.equal((await x.http(`/sessions/${s.id}/send`, 'POST', { text: '  ' })).status, 400)
   assert.equal((await x.http('/sessions/nope/send', 'POST', { text: 'x' })).status, 404)
 })
