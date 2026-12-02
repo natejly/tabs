@@ -2730,35 +2730,53 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .pptx-notes { flex: none; max-height: 20%; overflow: auto; padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); }
 
 /* office: sheet */
-.xl-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.xl-view { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); outline: 0; }
 .xl-bar { flex: none; display: flex; align-items: center; gap: var(--s-2); padding: var(--s-1) var(--s-3); border-bottom: 1px solid var(--border); font-size: var(--fs-0); }
-.xl-addr { flex: none; min-width: 3.5rem; padding: 0 var(--s-2); border-right: 1px solid var(--border); font-weight: 600; color: var(--text); }
+.xl-bar .xl-addr:not(#x) { flex: 0 0 6.5rem; width: 6.5rem; min-height: 24px; height: 24px; box-sizing: border-box; padding: 0 var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); font: inherit; font-weight: 600; color: var(--text); text-align: left; } /* :not(#x) beats the global input rule */
+.xl-bar .xl-addr:not(#x):focus-visible { outline: 2px solid var(--info); outline-offset: -1px; }
 .xl-fx { flex: none; color: var(--text-3); font-style: italic; }
-.xl-fxin { flex: 1; min-width: 0; font-family: var(--mono); font-size: var(--fs-0); color: var(--text); background: transparent; border: 0; outline: 0; padding: var(--s-1) 0; }
+.xl-bar .xl-fxin:not(#x) { flex: 1; min-width: 0; min-height: 22px; height: 24px; border-radius: 0; font-family: var(--mono); font-size: var(--fs-0); color: var(--text); background: transparent; border: 0; outline: 0; padding: var(--s-1) 0; }
 .xl-fxin:focus-visible { box-shadow: inset 0 -2px 0 var(--info); }
 .xl-stale { flex: none; }
 .xl-tools { flex: none; display: inline-flex; gap: 2px; }
-.xl-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; }
-.xl-frame { position: sticky; top: 0; left: 0; overflow: hidden; outline: 0; font-size: var(--fs-0); color: var(--text); }
-.xl-cell { position: absolute; box-sizing: border-box; padding: 0 var(--s-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 21px; background: var(--surface); border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; user-select: none; cursor: cell; }
-.xl-cell.err { color: var(--bad); }
+.xl-scroll { flex: 1; min-height: 0; overflow: auto; position: relative; background: var(--surface-2); }
+.xl-scroll[hidden] { display: none; }
+.xl-skel { flex: 1; min-height: 0; padding: var(--s-3); overflow: hidden; }
+.xl-loading .xl-tabs, .xl-loading .xl-foot { min-height: 30px; }
+/* The sheet is white paper in both themes (as in Excel); only the chrome around it follows the theme. */
+.xl-frame { position: sticky; top: 0; left: 0; overflow: hidden; outline: 0; font-size: 14.67px; color: #000; user-select: none; cursor: cell; }
+.xl-pane { position: absolute; overflow: hidden; background: #fff; color: #000; }
+.xl-gl { position: absolute; background: #d4d4d4; pointer-events: none; }
+.xl-cell { position: absolute; isolation: isolate; box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; white-space: nowrap; line-height: 1.25; font-variant-numeric: tabular-nums; color: #000; }
+.xl-cell.err { color: #c00; }
 .xl-cell.stale::after { content: ''; position: absolute; top: 0; right: 0; border-top: 6px solid var(--warn); border-left: 6px solid transparent; }
-.xl-sel { position: absolute; box-sizing: border-box; border: 2px solid var(--info); pointer-events: none; z-index: 6; }
-.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 var(--s-2); font: inherit; color: var(--text); background: var(--surface); border: 2px solid var(--info); outline: 0; }
-.xl-ch, .xl-rh, .xl-corner { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-3); border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); font-weight: 600; user-select: none; overflow: hidden; }
+.xl-databar { position: absolute; z-index: -1; left: 2px; top: 2px; bottom: 2px; pointer-events: none; border-radius: 1px; }
+.xl-tint { position: absolute; background: color-mix(in srgb, #1a73e8 16%, transparent); pointer-events: none; }
+.xl-sel { position: absolute; box-sizing: border-box; border: 2px solid #1a73e8; pointer-events: none; }
+.xl-act { position: absolute; box-sizing: border-box; box-shadow: inset 0 0 0 1px #fff; pointer-events: none; }
+.xl-edit { position: absolute; box-sizing: border-box; z-index: 7; padding: 0 3px; font: inherit; color: #000; background: #fff; border: 2px solid #1a73e8; outline: 0; }
+.xl-hpane { position: absolute; overflow: hidden; z-index: 3; }
+.xl-ch, .xl-rh, .xl-corner { position: absolute; box-sizing: border-box; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-3); border-right: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); font-size: var(--fs-0); user-select: none; overflow: hidden; }
 .xl-ch { top: 0; }
 .xl-rh { left: 0; }
 .xl-corner { top: 0; left: 0; z-index: 6; }
-.xl-ch.cur, .xl-rh.cur { color: var(--text); }
-.xl-ch.on, .xl-rh.on { background: var(--accent-soft); color: var(--text); }
-.xl-tabs { flex: none; display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: var(--s-1) var(--s-2); border-top: 1px solid var(--border); background: var(--surface); }
-.xl-tab { flex: none; padding: var(--s-1) var(--s-3); border: 0; border-radius: 4px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-0); cursor: pointer; }
-.xl-tab.on { background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.xl-corner-tri { width: 0; height: 0; border-left: 9px solid transparent; border-bottom: 9px solid var(--border-strong); margin-top: 8px; }
+.xl-ch.cur, .xl-rh.cur { background: var(--bg-sunk); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px 0 #1a73e8; }
+.xl-rh.cur { box-shadow: inset -2px 0 0 #1a73e8; }
+.xl-ch.on, .xl-rh.on { background: color-mix(in srgb, #1a73e8 30%, var(--surface-2)); color: var(--text); font-weight: 600; }
+.xl-printed { flex: 1; min-height: 0; overflow: auto; background: var(--bg-sunk); padding: var(--s-4); outline: 0; }
+.xl-printed-in { margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.xl-printed-wait { display: flex; align-items: center; justify-content: center; }
+.xl-page { flex: none; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25); }
+.xl-tabs { flex: none; display: flex; align-items: center; gap: 2px; overflow-x: auto; padding: 0 var(--s-2); border-top: 1px solid var(--border); background: var(--surface-2); }
+.xl-tab { flex: none; --tabc: transparent; padding: var(--s-1) var(--s-3) calc(var(--s-1) + 3px); border: 0; border-radius: 0 0 4px 4px; background: transparent; color: var(--text-2); font: inherit; font-size: var(--fs-0); cursor: pointer; box-shadow: inset 0 -3px 0 var(--tabc); }
+.xl-tab.on { background: var(--surface); color: var(--text); font-weight: 600; }
 .xl-tab:focus-visible { outline: 2px solid var(--info); outline-offset: -2px; }
 .xl-tab-edit { display: inline-flex; flex-direction: column; }
 .xl-tab-edit input { font: inherit; font-size: var(--fs-0); color: var(--text); background: var(--surface); border: 1px solid var(--info); border-radius: 4px; padding: 2px var(--s-2); width: 12ch; }
-.xl-foot span:first-child { white-space: nowrap; }
-.xl-foot { flex: none; display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-top: 1px solid var(--border); font-size: var(--fs-0); }
+.xl-foot { flex: none; display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-top: 1px solid var(--border); font-size: var(--fs-0); }
+.xl-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-stats { flex: none; display: inline-flex; gap: var(--s-4); color: var(--text); }
 
 /* office: docx/pptx editing */
 .office-docx-split { flex: 1; min-height: 0; display: flex; }
@@ -2864,3 +2882,4 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 /* beats the global input rule (five :not() terms) without !important */
 .office-pager input.office-page-input.office-page-input.office-page-input.office-page-input { box-sizing: border-box; flex: none; width: 5ch; min-width: 0; height: 28px; padding: 0 var(--s-1); text-align: center; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-1); }
 @media (prefers-reduced-motion: reduce) { .docx-pdf { transition: none; } }
+.office-view:has(> .xl-view) { flex: 1; min-height: 0; display: flex; flex-direction: column; } /* the grid scrolls inside its own box, so the room must be definite */
