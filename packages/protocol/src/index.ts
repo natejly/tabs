@@ -895,8 +895,8 @@ export interface BotFile {
 }
 /** GET /api/files/tree: every file and every folder (empty ones too) of a Bot or section. */
 export interface FileTree { folders: string[]; files: Array<Omit<BotFile, 'text'> & { size: number; preview?: string }> }
-/** A deleted file waiting in the Trash (30 days). */
-export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind']; size: number; deletedAt: number; expiresAt: number }
+/** A deleted file (or, with `pluginId`, another plugin's item such as a canvas) waiting in the Trash (30 days). */
+export interface TrashItem { tid: string; id: string; path: string; name: string; kind: BotFile['kind'] | 'canvas'; size: number; deletedAt: number; expiresAt: number; /** Set for items another plugin keeps in this Trash (absent = a file). */ pluginId?: string }
 /** One search hit; `n` is the [n] citation. */
 export interface FileHit { n: number; id: string; path: string; line: number; text: string; shared: boolean }
 export interface BotFileVersion {
