@@ -65,3 +65,11 @@ export async function runOAuth(d: {
   const { code, state } = await d.open(url)
   await d.finish(code, state)
 }
+/** "Sent to Alex — Re: offsite plan": plain text, no icon (the card it replaces is gone). */
+export function sentRecord(o: Extract<EntryBody, { kind: 'outbox' }>): string {
+  const first = o.to?.[0]
+  const who = first ? `${first.replace(/\s*<.*>$/, '') || first}${o.to!.length > 1 ? ` +${o.to!.length - 1}` : ''}` : ''
+  const what = (o.subject || o.preview || o.summary || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+  return `Sent${who ? ` to ${who}` : ''}${what ? ` \u2014 ${what}` : ''}`
+}
+
