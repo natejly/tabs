@@ -1,9 +1,9 @@
 import type { CodeMachine } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
-import { errText } from '../../api'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context'
 import { nativePicker } from '../../lib/codeMachines'
-import { codeApi } from './api'
+import { startMachines } from '../../lib/startCoding'
+import { useCell } from '../../lib/swrCell'
 import { hereMachineId, isRemoteServer } from './FolderBrowser'
 
 /** True when a session's folder is on the Mac running this app, so Finder and editor buttons (local shell) point at the right place. False for a paired computer, or any folder of a server on another computer. Unknown id = the server's own. */
@@ -16,13 +16,13 @@ export function useFilesHere(machineId?: string): boolean {
   return nativePicker(env.remote, m, env.here)
 }
 
-/** The coding environments (computers) and the server's default. Refetches when the app's machine list changes (SSE `machine`), so online state stays current. */
+/** The coding environments (computers) and the server's default, from the shared start-coding cache (lib/startCoding.ts): instant when it was prefetched, refreshed quietly. Refetches when the app's machine list changes (SSE `machine`), so online state stays current. */
 export function useCodeMachines(): { machines: CodeMachine[]; defaultId: string; loaded: boolean; err: string | null; reload(): Promise<void> } {
   const { machines: live } = useApp()
-  const [d, setD] = useState<{ machines: CodeMachine[]; defaultId: string } | null>(null)
-  const [err, setErr] = useState<string | null>(null)
-  const reload = useCallback(async () => { try { setD(await codeApi.machines()); setErr(null) } catch (e) { setErr(errText(e)) } }, [])
+  const { value: d, error } = useCell(startMachines)
+  const first = useRef(true)
   const sig = live.map((m) => `${m.machineId}:${m.online}`).join()
-  useEffect(() => { void reload() }, [reload, sig])
-  return { machines: d?.machines ?? [], defaultId: d?.defaultId ?? '', loaded: !!d, err, reload }
+  useEffect(() => { void startMachines.revalidate(first.current ? 5000 : 0); first.current = false }, [sig])
+  const reload = useCallback(() => startMachines.revalidate(), [])
+  return { machines: d?.machines ?? [], defaultId: d?.defaultId ?? '', loaded: !!d, err: d ? null : error, reload }
 }
