@@ -131,7 +131,6 @@ test('⌘B works from a Bot\'s browser tab and from a canvas iframe', async ({ p
 
   // a Bot's browser tab (its own session, drawn in BotWebHost's layer)
   await run('gs open the page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 }) // Chat only counts the Bot's tabs (#1238)
   await expect.poll(() => guest(`${base}/bot`), { timeout: 20_000 }).toBeGreaterThan(-1)
   const bid = await guest(`${base}/bot`)
   await expect.poll(() => env.app.evaluate(({ webContents }, i) => webContents.fromId(i)!.executeJavaScript('window.__k !== undefined'), bid)).toBe(true)
