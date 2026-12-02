@@ -215,7 +215,7 @@ t('lastBrief and every reader of the sessions list see the owner\'s words, never
   assert.equal((await x.http(`/sessions/${s.id}/attachments/${b.id}`, 'GET', undefined, 'mac-tok')).status, 403)
 })
 
-t('a queued message with a file keeps the contents out of lastBrief; a queued /goal goes first as its own message', async (x) => {
+t('a queued message with a file keeps the contents out of lastBrief; a queued /goal goes out at the turn end as its own message', async (x) => {
   const gate = (x as unknown as { gate: Gate }).gate
   const s = await x.start()
   const b = await (await x.up(s.id, Buffer.from('QUEUED-FILE-TEXT'), 'q.txt')).json() as { id: string }
@@ -225,9 +225,10 @@ t('a queued message with a file keeps the contents out of lastBrief; a queued /g
   gate.open()
   await waitFor(() => x.fakes[0]!.pushed.length >= 3, 15_000)
   const got = x.fakes[0]!.pushed.slice(1).map((m) => (typeof m.message.content === 'string' ? m.message.content : JSON.stringify(m.message.content)))
-  assert.equal(got[0], '/goal all green', 'the goal is its own message, first')
-  assert.match(got[1]!, /^one\n\ntwo/); assert.match(got[1]!, /QUEUED-FILE-TEXT/); assert.ok(!got[1]!.includes('/goal'))
-  assert.equal(sessions(x.ctx).get(s.id)!.lastBrief, 'one\n\ntwo')
+  assert.equal(got[0], 'one', 'owner words go straight into the CLI queue')
+  assert.match(got[1]!, /^two/); assert.match(got[1]!, /QUEUED-FILE-TEXT/); assert.ok(!got[1]!.includes('/goal'))
+  assert.equal(got.length, 2, 'the goal change is held to the turn end (its own message then), not pushed into the running turn')
+  assert.equal(sessions(x.ctx).get(s.id)!.lastBrief, 'two')
 }, new Gate())
 
 t('a Bot cannot send a / command (so no native /goal), but a path or ordinary words are fine', async (x) => {
