@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { hasOpenLayer } from '../ui/hooks'
 import { sileo, Toaster, type SileoOptions } from 'sileo'
+import { createToastDedupe } from './toastDedupe'
 import { bodyClickDismisses, toastParts } from './toastText'
 
 // The app's one toast system. sileo keeps its own store, so notifyError works before the Toaster mounts.
@@ -9,6 +10,10 @@ const ID_CLASS = 'bh-toast-'
 let seq = 0
 // `id` works at runtime (createToast reads it) but is missing from sileo's SileoOptions type.
 const put = (kind: 'info' | 'success' | 'error', o: SileoOptions & { id: string }) => { clearComposers(); sileo[kind](o) }
+/** Every toast goes through showToast or showError, and both ask this first (lib/toastDedupe.ts): the same event twice shows once, whichever source repeats it. */
+const dedupe = createToastDedupe()
+/** Takes a toast down and lets the same event show again later. An error's id is `e<n>:<key>`, remembered by `err:<key>`. */
+function take(id: string) { dedupe.forget(id); if (/^e\d+:/.test(id)) dedupe.forget(`err:${id.slice(id.indexOf(':') + 1)}`); sileo.dismiss(id) }
 
 /** Any composer (chat or coding) marks itself `data-toast-clear`, and a card waiting for an answer counts too (its buttons): the toast stack sits above whichever is on screen at the bottom right, never over Send, mic, Stop or Approve. */
 const CLEAR = '[data-toast-clear], .approval.pending'
@@ -33,15 +38,16 @@ let alertSink: ((t: string) => void) | null = null
 export function showToast(msg: string, opts?: { /** A stable id: showing it again replaces that toast in place instead of stacking another. */ id?: string; ms?: number; undo?: { label: string; run(): void }; /** A plain button (Open), unlike `undo` it does not make the toast read as done. */ action?: { label: string; run(): void };  parts?: { title: string; description?: string } }) {
   const id = opts?.id ?? `t${++seq}`
   const { title, description } = opts?.parts ?? toastParts(msg, opts?.undo ? 'done' : 'info')
+  if (!dedupe.admit({ ...(opts?.id ? { id: opts.id } : {}), words: `${title}\n${description ?? ''}`, plain: !opts?.undo && !opts?.action })) return
   const ms = opts?.ms ?? (description ? 8000 : 4000) // a long message needs reading time
   put(opts?.undo ? 'success' : 'info', {
     id, title, description, duration: ms, autopilot: { expand: 150, collapse: ms }, styles: { title: ID_CLASS + encodeURIComponent(id) },
-    button: (opts?.undo ?? opts?.action) && { title: (opts.undo ?? opts.action)!.label, onClick: () => { sileo.dismiss(id); (opts.undo ?? opts.action)!.run() } },
+    button: (opts?.undo ?? opts?.action) && { title: (opts.undo ?? opts.action)!.label, onClick: () => { take(id); (opts.undo ?? opts.action)!.run() } },
   })
 }
 
 /** Take a toast down by the id it was shown with (a no-op when it is already gone). */
-export const dismissToast = (id: string) => sileo.dismiss(id)
+export const dismissToast = (id: string) => take(id)
 
 /** Errors stay until dismissed so a failure is never missed. A repeat of a showing error reuses its toast instead of piling up;
  *  a fresh id otherwise, because sileo's exit timer removes by id and would eat a same-id toast raised right after a dismiss. */
@@ -50,8 +56,9 @@ export function showError(text: string, opts?: { /** A one-click fix (Try again,
   const showing = live().map(idOf).find((i) => i?.startsWith('e') && i.slice(i.indexOf(':') + 1) === key)
   const id = showing || `e${++seq}:${key}`
   const { title, description } = toastParts(text, 'error')
+  if (!dedupe.admit({ id: `err:${key}`, words: `${title}\n${description ?? ''}`, plain: false }) && showing) return // the same error, still up: no second pop, no second announcement
   put('error', { id, title, description, duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) },
-    button: opts?.action && { title: opts.action.label, onClick: () => { sileo.dismiss(id); opts.action!.run() } } })
+    button: opts?.action && { title: opts.action.label, onClick: () => { take(id); opts.action!.run() } } })
   alertSink?.(text)
 }
 
@@ -68,14 +75,14 @@ export function ToastLayer() {
     // sileo only dismisses by swipe: a click (or Enter on the focused toast) dismisses, Escape closes the newest error.
     const click = (e: MouseEvent) => {
       const t = (e.target as Element).closest('[data-sileo-toast]')
-      if (t && !(e.target as Element).closest('[data-sileo-button]') && bodyClickDismisses(!!t.querySelector('[data-sileo-button]'))) { const id = idOf(t); if (id) sileo.dismiss(id) }
+      if (t && !(e.target as Element).closest('[data-sileo-button]') && bodyClickDismisses(!!t.querySelector('[data-sileo-button]'))) { const id = idOf(t); if (id) take(id) }
     }
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented || hasOpenLayer()) return // dialogs, menus and popovers own Escape
       if ((e.target as Element | null)?.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return // so does a text field
       const t = live().reverse().find((x) => x.getAttribute('data-state') === 'error')
       const id = t && idOf(t)
-      if (id) sileo.dismiss(id)
+      if (id) take(id)
     }
     document.addEventListener('click', click); document.addEventListener('keydown', key)
     const follow = setInterval(() => { if (live().length) clearComposers() }, 300) // the composer in front can change (a tab opens, a draft grows) while a toast is up
