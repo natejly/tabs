@@ -4,7 +4,8 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
 import { applyMove, canCheckpoint, NO_CHECKPOINTS_PLAIN, diffTurn, noteFor, previewMove, redoOf, refs, setUndoNote, turnsOf, type Opts } from './checkpoint.js'
 import { sharedWorktree } from './finish.js'
-import { commitsSince, diffCommit } from './git.js'
+import { commitsSince, diffCommit, type GitRun } from './git.js'
+import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addEvent, repoOf, sessions } from './store.js'
 
 /** Diff v2 owner routes: the turn list, one turn's diff, the commits list and one commit's diff, and Undo / Redo turn with a dry run (owner only: the Bot's `code` tool does not offer them). */
@@ -13,15 +14,24 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   const own = (id: string) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
-    if (!canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Tabs made, so there are no checkpoints.')
+    if (onOtherComputer(ctx, s) || !canCheckpoint(ctx, s)) throw new HttpError(409, 'This session has no worktree of its own that Tabs made, so there are no checkpoints.')
     return s
   }
   const read = async <T>(f: () => Promise<T>, what: string): Promise<T> => { try { return await f() } catch (e) { throw new HttpError(409, `${what}: ${errMsg(e).slice(0, 300)}`) } }
   const opts = (id: string): Opts => ({ isLive: () => !!sessions(ctx).get(id)?.live, isShared: () => { const s = sessions(ctx).get(id); return !s || sharedWorktree(ctx, s) } })
+  /** Commits and one commit's diff work on any computer: a session's git is read where its folder is. */
+  const gitSession = (id: string) => {
+    const s = sessions(ctx).get(id)
+    if (!s) throw new HttpError(404, 'No such session')
+    if (!onOtherComputer(ctx, s)) return { s: own(id), g: s.cwd as string | GitRun }
+    if (s.vcs === 'none') throw new HttpError(409, 'Not a git folder: there are no commits.')
+    return { s, g: gitOf(ctx, s) }
+  }
   const turnOf = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 1) throw new HttpError(400, 'Bad turn'); return n }
   app.get(`${B}/checkpoints`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const known = sessions(ctx).get(c.req.param('id'))
+    if (known && onOtherComputer(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: 'Turn checkpoints are not recorded for a session on another computer. The Diff and Commits views read its git there.' })
     // A read, not an error: the tab asks for every session. `none` says why the list is empty.
     if (known && !canCheckpoint(ctx, known)) return c.json({ turns: [], latest: null, redo: null, none: known.vcs === 'none' ? NO_CHECKPOINTS_PLAIN : 'Turns are recorded once the session works in a worktree of its own (EnterWorktree). This one is in the repo checkout or a worktree Tabs did not make, so nothing is recorded.' })
     const s = own(c.req.param('id'))
@@ -38,17 +48,17 @@ export function checkpointRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get(`${B}/commits`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = own(c.req.param('id'))
+    const { s, g } = gitSession(c.req.param('id'))
     const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
-    return c.json({ commits: await read(() => commitsSince(s.cwd, base), 'The commits could not be read') })
+    return c.json({ commits: await read(() => commitsSince(g, base), 'The commits could not be read') })
   })
   app.get(`${B}/diff/commit/:sha`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = own(c.req.param('id'))
+    const { g } = gitSession(c.req.param('id'))
     const sha = c.req.param('sha')
     if (!/^[0-9a-f]{7,64}$/.test(sha)) throw new HttpError(400, 'Bad commit')
-    return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(s.cwd, sha), 'The commit diff could not be read') })
+    return c.json({ base: sha.slice(0, 7), files: await read(() => diffCommit(g, sha), 'The commit diff could not be read') })
   })
   // Dry run: exactly which files an undo (or redo) would restore, remove, leave alone, or be blocked by.
   app.get(`${B}/undo-plan`, async (c) => {
