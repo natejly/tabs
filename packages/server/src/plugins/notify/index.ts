@@ -1,6 +1,8 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import { z } from 'zod'
 import type { SseChannelMap } from '@boathouse/protocol'
+import { stripNoReply } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
 import { S, str, type ToolDef } from '../../tools/types.js'
 import { denyNonOwner } from '../../auth.js'
 import { HttpError } from '../../util.js'
@@ -30,6 +32,11 @@ const view = (ctx: Parameters<NonNullable<PluginManifest['routes']>>[1]) => {
   return c ? { configured: true, provider: c.provider, server: c.server, topic: mask(open(ctx.cfg.dataRoot, c.topicSealed)) } : { configured: false, provider: 'ntfy', server: DEFAULT_SERVER }
 }
 
+const ringFor = (ctx: Ctx, agentId: string): void => {
+  const a = ctx.agents.get(agentId)
+  if (a && !a.hidden) void push(ctx, agentId, { title: a.name, message: 'New message', click: `boathouse://chat/${agentId}` }).catch(() => {})
+}
+
 const notify: PluginManifest = {
   id: 'notify',
   name: 'Phone notifications',
@@ -43,9 +50,16 @@ const notify: PluginManifest = {
   collections: ['notify_config'],
   guide: GUIDE,
   status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
+  // A Bot that speaks unprompted (a wake reply to a background result or notice, a heartbeat) buzzes the phone with a fixed line, never its text. Routines push for themselves.
+  turnDone: (ctx, e) => { if (e.source === 'task' && stripNoReply(e.text).trim()) ringFor(ctx, e.agentId) },
   halt: () => 0, // start() only clears already-sent pushes; nothing in flight acts for the owner
   // Generic signal: once a notice is retracted or an approval decided anywhere (expiry, routine done), its phone push goes too.
   start: (ctx) => ctx.hub.subscribe((ch, p) => {
+    if (ch === 'entry') { // a heartbeat's message is written straight to the chat, with no turn end to hook
+      const b = (p as SseChannelMap['entry']).body
+      if (b.kind === 'assistant_text' && !b.streaming && !b.held && b.proactive?.source === 'heartbeat') ringFor(ctx, (p as SseChannelMap['entry']).agentId)
+      return
+    }
     if (ch !== 'inbox') return
     const e = p as SseChannelMap['inbox']
     void clear(ctx, e.id)

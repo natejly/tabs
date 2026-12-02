@@ -5,6 +5,8 @@ const B = '/api/claude-code/sessions'
 
 /** The coding tab's routes. `send` is the owner's message route (codeSession.ts): always available, the starting Bot may be sending too. */
 export const tabApi = {
+  /** /clear: forget the conversation, keep the session; `prompt` is the first message of the cleared one. */
+  clear: (id: string, prompt = '') => req<unknown>('POST', `${B}/${encodeURIComponent(id)}/clear`, prompt ? { prompt } : {}),
   events: (id: string, after: number) => req<CodeEvent[]>('GET', `${B}/${encodeURIComponent(id)}/events?after=${after}&limit=500`),
   /** Live transcript (SSE): replay after `after`, then push. `liveEvents.ts` reads it. */
   eventStream: async (id: string, after: number, signal: AbortSignal) => rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/events/stream?after=${after}`, { headers: { accept: 'text/event-stream' }, signal })),

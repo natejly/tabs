@@ -120,4 +120,24 @@ final class VisibilityTests: XCTestCase {
         XCTAssertEqual(model.pinned, [])
         XCTAssertEqual(model.bench, ["archived"])
     }
+
+    private func widget(_ type: String, _ data: JSONValue) -> WidgetBody { WidgetBody(type: type, data: data, fallback: "f", state: "active") }
+    private let act: JSONValue = .object(["label": .string("Open"), "action": .string("open")])
+
+    func testActionlessNoticesHidden() {
+        let row = widget("core.notice", .object(["row": .string("ok"), "title": .string("Ready for review: x")]))
+        let items = widget("core.notice", .object(["title": .string("2 things need a look"), "items": .array([.string("a")]), "actions": .array([])]))
+        for w in [row, items] {
+            XCTAssertTrue(Visibility.isHiddenNotice(w))
+            XCTAssertFalse(Visibility.isShown(entry(.widget(w))))
+        }
+    }
+
+    func testNoticeWithActionsShownAndOthersUnaffected() {
+        let n = widget("core.notice", .object(["row": .string("ok"), "actions": .array([act])]))
+        XCTAssertFalse(Visibility.isHiddenNotice(n))
+        let c = widget("core.choice", .object([:]))
+        XCTAssertFalse(Visibility.isHiddenNotice(c))
+        XCTAssertTrue(Visibility.isShown(entry(.widget(c))))
+    }
 }

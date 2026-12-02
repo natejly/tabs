@@ -12,7 +12,7 @@ export function EnvPicker({ machines, value, onChange, readOnly, label }: { mach
   if (readOnly) {
     const name = machineName(machines, value, label)
     if (!name) return null
-    return <span className="env-picker env-ro" data-testid="env-picker" aria-label={`Runs on ${name}`}><Icon name="laptop" size={14} /><span className="truncate">{name}</span>{cur && <span className="hint">{platformLabel(cur.platform)}</span>}</span>
+    return <span className="env-picker env-ro" data-testid="env-picker" title={name} aria-label={`Runs on ${name}`}><Icon name="laptop" size={14} /><span className="env-name">{name.replace(/\.local$/, '')}</span>{cur && <span className="hint">{platformLabel(cur.platform)}</span>}</span>
   }
   if (!machines.length) return null
   return (

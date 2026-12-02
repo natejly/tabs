@@ -116,7 +116,7 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --dur-1: 120ms;
   --dur-2: 120ms;
-  /* motion clamps to 120ms, no overshoot (design-spec.md section 9) */
+  /* fallbacks only: motion.css loads after and owns the motion tokens (docs/motion.md) */
   --spring: var(--ease);
   --spring-soft: var(--ease);
   --dur-spring: 120ms;
@@ -215,6 +215,7 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+  .spinner { animation: spin 1.4s linear infinite !important; } /* a frozen ring reads as broken; slower, still turning */
 }
 
 /* ---------- layout ---------- */
@@ -561,8 +562,8 @@ html[data-mac]:not([data-fs]) .rail-div { width: 32px; margin: var(--s-2) 0; fle
 .palette-clear:hover { background: var(--surface-hover); color: var(--text); }
 .palette-input input, .palette-input input:hover:not(:disabled) { border: 0; background: transparent; box-shadow: none; height: 52px; padding: 0; flex: 1; min-width: 0; font-size: var(--fs-3); color: var(--text); }
 .palette-list { list-style: none; margin: 0; padding: var(--s-2); overflow-y: auto; }
-.palette-list li { display: flex; align-items: center; gap: var(--s-3); height: 38px; padding: 0 var(--s-3); border-radius: var(--radius-md); cursor: pointer; color: var(--text); transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease); }
-.palette-list li.sel { background: var(--surface-hover); transform: translateX(2px); }
+.palette-list li { display: flex; align-items: center; gap: var(--s-3); height: 38px; padding: 0 var(--s-3); border-radius: var(--radius-md); cursor: pointer; color: var(--text); }
+.palette-list li.sel { background: var(--surface-hover); } /* arrow keys move this: no slide, no fade */
 .palette-list li.palette-none, .palette-list li.palette-label { transform: none; }
 .palette-list li.palette-none { color: var(--text-3); cursor: default; justify-content: center; }
 .palette-list li.palette-label { height: 26px; cursor: default; color: var(--text-3); font-size: 12px; font-weight: 500; pointer-events: none; }
@@ -725,7 +726,9 @@ button.sysline:hover { color: var(--text-2); }
 .tool-preview { color: var(--text-3); font-size: var(--fs-0); flex: 0 1 auto; }
 .tool-tail { margin: 0 0 var(--s-1) var(--s-6); padding: var(--s-2) var(--s-3); max-height: 84px; overflow: hidden; border-left: 2px solid var(--border-strong); color: var(--text-3); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-body { padding: 0 var(--s-3) var(--s-3); display: flex; flex-direction: column; gap: var(--s-1); }
-.tool-sect { font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
+.tool-sect { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-0); font-weight: 500; color: var(--text-3); margin-top: var(--s-2); }
+.tool-sect .copy-chip { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-3); }
+.tool-sect .copy-chip.copied { color: var(--ok); }
 .tool-body pre { margin: 0; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tool-group-head { width: auto; display: inline-flex; color: var(--text-3); }
 .tool-group-head:hover { color: var(--text-2); }
@@ -764,9 +767,9 @@ button.sysline:hover { color: var(--text-2); }
 @keyframes shimmer-text { to { background-position: 0 0; } }
 /* A new status text flips in (transform/opacity only). The role=status wrap stays mounted for live announcements; later rule, so it lists the shimmer too. */
 .status-wrap { perspective: 240px; min-width: 0; max-width: 100%; }
-.status-flip { transform-origin: 50% 100%; animation: status-flip .12s ease-out; }
-.status-flip.shimmer { animation: status-flip .12s ease-out, shimmer-text 2s linear infinite; }
-@keyframes status-flip { from { transform: rotateX(-60deg); opacity: 0; } }
+.status-flip { transform-origin: 50% 100%; animation: status-flip var(--dur-1) var(--ease-out); }
+.status-flip.shimmer { animation: status-flip var(--dur-1) var(--ease-out), shimmer-text 2s linear infinite; }
+@keyframes status-flip { from { transform: perspective(200px) rotateX(-60deg); opacity: 0; } }
 /* Offline is not work in progress: static, readable text, no sweep. */
 .activity-line.status-offline { color: var(--text-2); animation: none; }
 /* Waiting on outside work (a coding session, a worker): not work in progress either. Static muted text; the Bot's eyes do the watching. */
@@ -787,6 +790,13 @@ button.sysline:hover { color: var(--text-2); }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
 .bubble.user.queued { opacity: .55; }
+/* Taken up (a turn or Send now): the waiting bubble brightens into place instead of snapping. */
+.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out); }
+/* Under a waiting bubble: Send now (into the running turn) and Don't send. Quiet, right-aligned like the bubble, arrives with it. */
+.queued-actions { display: flex; justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
+.queued-actions .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
+@starting-style { html:not([data-input='key']) .queued-actions { opacity: 0; } }
+.queued-actions { transition: opacity var(--dur-pop) var(--ease-out); }
 .steer-chip { align-self: flex-end; font-size: var(--fs-1); color: var(--text-3); margin-top: 2px; }
 .approval.bad { border-left-color: var(--bad); }
 .approval:not(.pending) { padding: var(--s-3) var(--s-4); }
@@ -1226,7 +1236,7 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 @keyframes mow-ripple { 0% { opacity: .5; transform: scale(.35, .5); } 100% { opacity: 0; transform: scale(1.15, 1.2); } }
 .empty-icon:has(.mow) { width: auto; height: auto; background: none; border-radius: 0; font-size: inherit; }
 .empty-icon:has(.pb) { width: auto; height: auto; background: none; border-radius: 0; font-size: inherit; margin-bottom: var(--s-3); }
-.splash-over { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: var(--s-4); color: var(--text-3); animation: splash-in var(--dur-1) ease-out; }
+.splash-over { position: fixed; inset: 0; z-index: 100; background: var(--bg); display: grid; place-content: center; justify-items: center; gap: var(--s-4); color: var(--text-3); animation: splash-in var(--dur-1) var(--ease-out); }
 .splash-over .bhm { color: var(--accent); }
 .splash-over.leaving { opacity: 0; transition: opacity var(--dur-1) ease-out; pointer-events: none; }
 @keyframes splash-in { from { opacity: 0; } }
@@ -1272,13 +1282,13 @@ input.vh-name-input.vh-name-input { box-sizing: border-box; width: 100%; max-wid
 .rower.st-thinking .blade { animation: t-square 3.4s ease-in-out infinite; }
 .rower.st-thinking .look { animation: look 3.4s ease-in-out infinite; }
 .rower.st-thinking .waves { animation: flow 3.2s linear infinite; }
-.rower.st-thinking .bub { animation: pop 3.4s ease-out infinite; transform: scale(0); }
+.rower.st-thinking .bub { animation: pop 3.4s var(--ease-out) infinite; transform: scale(.9); opacity: 0; }
 @keyframes t-body { 0%, 100% { transform: scale(.97); } 45%, 80% { transform: translateY(1.5px) scale(1.05); } }
 @keyframes t-oarL { 0%, 100% { transform: rotate(9deg); } 45%, 80% { transform: rotate(4deg); } }
 @keyframes t-oarR { 0%, 100% { transform: rotate(-9deg); } 45%, 80% { transform: rotate(-4deg); } }
 @keyframes t-square { 0%, 100% { transform: scaleY(.35); } 45%, 80% { transform: scaleY(1); } }
 @keyframes look { 0%, 18%, 100% { transform: translate(0, 0); } 28%, 46% { transform: translate(1.6px, -1px); } 56%, 76% { transform: translate(-1.6px, -1px); } }
-@keyframes pop { 0% { transform: scale(0); opacity: 1; } 12% { transform: scale(1.18); } 18%, 82% { transform: scale(1); opacity: 1; } 100% { transform: scale(.8); opacity: 0; } }
+@keyframes pop { 0% { transform: scale(.9); opacity: 0; } 12% { transform: scale(1.06); opacity: 1; } 18%, 82% { transform: scale(1); opacity: 1; } 100% { transform: scale(.8); opacity: 0; } }
 
 /* working */
 .rower.st-working .body { animation: w-body 1.6s ease-in-out infinite; }
@@ -2067,6 +2077,14 @@ button.reaction-pill { cursor: pointer; }
 @media (hover: none) { .reaction-bar { opacity: 1; pointer-events: auto; } }
 .reaction-bar button { display: inline-flex; align-items: center; padding: 0 var(--s-1); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-2); font: inherit; font-size: var(--fs-2); line-height: 22px; cursor: pointer; }
 .reaction-bar button:hover:not(:disabled), .reaction-bar button[aria-pressed="true"], .reaction-bar button[aria-expanded="true"] { background: var(--accent-soft); color: var(--text); }
+/* Copy: the two glyphs share one cell; copying crossfades copy -> check with a small scale, so the success registers without a toast. */
+.reaction-bar .copy-btn { width: 24px; height: 24px; min-height: 0; padding: 0; color: var(--text-2); }
+.copy-ico { display: grid; place-items: center; }
+.copy-ico > svg { grid-area: 1 / 1; transition: opacity var(--dur-hover) var(--ease-out), scale var(--dur-snap) var(--spring-snappy); }
+.copy-ico > svg:last-child { opacity: 0; scale: 0.6; color: var(--ok); }
+.copy-btn.copied .copy-ico > svg:first-child { opacity: 0; scale: 0.6; }
+.copy-btn.copied .copy-ico > svg:last-child { opacity: 1; scale: 1; }
+@media (prefers-reduced-motion: reduce) { .copy-ico > svg { scale: none !important; } }
 .bar-pop { position: absolute; top: 100%; right: 0; margin-top: 2px; display: flex; gap: 2px; padding: 2px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); box-shadow: var(--shadow-2, 0 4px 12px rgba(0,0,0,.15)); }
 .bar-pop.menu { flex-direction: column; min-width: 96px; }
 .bar-pop.menu button { justify-content: flex-start; padding: 0 var(--s-2); font-size: var(--fs-1); color: var(--text); white-space: nowrap; }
@@ -2127,7 +2145,7 @@ button.reaction-pill { cursor: pointer; }
 .tile-close:hover { background: var(--surface-hover); color: var(--text); transform: scale(1.06); }
 .tile-close:focus { outline: none; }
 .tile-close:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; }
-::view-transition-group(*) { animation-duration: var(--dur-spring); animation-timing-function: var(--spring); }
+::view-transition-group(*) { animation-duration: var(--dur-spring); animation-timing-function: var(--spring-snappy); }
 ::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .tile-close:hover { transform: none; }
@@ -2167,10 +2185,8 @@ button.reaction-pill { cursor: pointer; }
   position: absolute; transform: translate(-100%, -100%); min-width: 16px; padding: 1px 4px; text-align: center;
   font: 600 10.5px/14px -apple-system, BlinkMacSystemFont, system-ui, sans-serif; color: var(--text);
   background: var(--overlay-bg); border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-2); animation: kbd-in 120ms ease-out;
+  box-shadow: var(--shadow-2);
 }
-@keyframes kbd-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .kbd-hints kbd { animation: none; } }
 
 /* new crew dialog */
 .new-crew-bots { max-height: 220px; overflow-y: auto; }

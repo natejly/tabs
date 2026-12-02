@@ -10,7 +10,7 @@
   --dur-spring: 280ms;
   --dur-window: 200ms;
 
-  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1); /* strong ease-out; the one UI curve */
   /* damped springs sampled as linear(): bouncy zeta 0.7 (4.6% overshoot), snappy 0.85 (0.6%) */
   --spring-bouncy: linear(0, 0.043, 0.146, 0.28, 0.423, 0.561, 0.685, 0.79, 0.874, 0.938, 0.984, 1.015, 1.034, 1.043, 1.046, 1.044, 1.039, 1.033, 1.027, 1.02, 1.014, 1.01, 1);
   --spring-snappy: linear(0, 0.041, 0.138, 0.26, 0.388, 0.509, 0.618, 0.71, 0.786, 0.847, 0.895, 0.93, 0.956, 0.975, 0.988, 0.996, 1.002, 1.005, 1.006, 1.006, 1.006, 1.005, 1);
@@ -124,8 +124,8 @@ html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { transition: o
 
 @media (prefers-reduced-motion: reduce) {
   @starting-style { html[data-input='pointer'] :is(.thread-menu, .ctx-pop, .bar-pop) { scale: none; } }
-  .approval.settled .approval-line { animation-name: fade; }
-  .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation-name: fade; animation-delay: 0ms; }
+  /* styles.css stops every animation under reduce; these fades come back (gentler, not zero) */
+  .approval.settled .approval-line, .lib-grid[data-intro] > .lib-card, .greet-ava, .greet-body > .assistant, .greet-role, .greet-opt, .greet-list > li:nth-child(n) .greet-opt { animation: fade var(--dur-reveal) var(--ease-out) backwards !important; }
   .lib-card:has(.lib-card-main:active), .lib-chip:active, .lib-row:active, .mp-trigger:active { scale: none; }
 }
 

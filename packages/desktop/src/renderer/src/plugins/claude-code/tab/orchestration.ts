@@ -12,3 +12,5 @@ export const handChoices = <B extends { id: string; name: string }>(agents: read
 
 /** The server trims and collapses whitespace, then wants 1 to 200 characters. null = nothing to save. */
 export const cleanTitle = (raw: string): string | null => { const t = raw.replace(/\s+/g, ' ').trim(); return t && t.length <= 200 ? t : null }
+/** What an inline rename commits: the cleaned name, or null to keep the current one (empty, too long, unchanged). */
+export const renameTarget = (draft: string, current: string): string | null => { const t = cleanTitle(draft); return t === null || t === current ? null : t }
