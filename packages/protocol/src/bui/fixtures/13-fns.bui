@@ -1,0 +1,2 @@
+$q = "a"
+root = Stack([Text(@Format(@Sum(data.xs), 2)), Text(@If(@Eq($q, "a"), "yes", "no")), Text(@Join(@Map(data.xs, "n"), ", "))])
