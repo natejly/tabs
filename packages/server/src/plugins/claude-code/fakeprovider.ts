@@ -57,6 +57,10 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           }
         } catch (e) { push(say(`Fake browse failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const cx = /^ctx (\d+)$/i.exec(t.trim()) // e2e: "ctx <n>" is a reply whose usage puts n tokens in context (as the real engine reports); "compact <n>" is a compaction down to n
+      if (cx) push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `cx${cx[1]}`, type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: `Fake context: ${cx[1]}` }], stop_reason: null, usage: { input_tokens: 10, cache_read_input_tokens: +cx[1]! - 10, cache_creation_input_tokens: 0, output_tokens: 5 } } } as unknown as SDKMessage)
+      const cp = /^compact (\d+)$/i.exec(t.trim())
+      if (cp) push({ ...base, type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 300_000, post_tokens: +cp[1]! } } as unknown as SDKMessage)
       const del = /^delegate (.+)/is.exec(t.trim()) // e2e: "delegate <brief>" starts a helper over the session's own MCP server (permission check first, as the engine would)
       if (del && srv && options?.canUseTool) {
         const ok = await options.canUseTool('mcp__boathouse__delegate_task', { task: del[1] }, { signal: options.abortController!.signal, toolUseID: 'fake-delegate' } as never)

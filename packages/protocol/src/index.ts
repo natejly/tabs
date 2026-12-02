@@ -2653,7 +2653,7 @@ export interface CodeSession {
   /** Runs in Claude Code's bypassPermissions mode (no approval cards). Only while the owner's `allowBypass` setting is on; the runner re-checks it at every start. */
   bypassPermissions?: true
   /** Context window use: getContextUsage() on the SDK path, the transcript's last usage in the terminal. */
-  context?: { pct: number; tokens: number; max: number; /** Claude Code's own `/context` categories that hold tokens (real counts, not estimates); absent until it has reported once. */ breakdown?: { label: string; tokens: number }[] }
+  context?: { pct: number; tokens: number; max: number; /** Claude Code's own `/context` categories that hold tokens (real counts, not estimates); absent until it has reported once. */ breakdown?: { label: string; tokens: number; /** Not part of what is used: Claude Code's reserved autocompact buffer, and the free space. */ kind?: 'buffer' | 'free' }[]; /** Share of the context read from the prompt cache (Claude Code), 0-100. */ cachedPct?: number }
   /** Claude plan usage from the last rate_limit_event. */
   rateLimit?: { status: string; kind?: string; resetsAt?: number; utilization?: number }
   /** Background tasks and subagent runs Claude Code reported. */
