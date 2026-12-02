@@ -2,6 +2,7 @@ import type { Query } from '@anthropic-ai/claude-agent-sdk'
 import { engineLabel } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg } from '../../util.js'
+import { windowFor } from './ctxcalc.js'
 import { liveQuery } from './runner.js'
 import { save } from './save.js'
 import type { Rec } from './store.js'
@@ -35,7 +36,7 @@ export async function switchModel(ctx: Ctx, s: Rec, want: { model?: string; effo
     }
   } catch (e) { throw new HttpError(400, errMsg(e)) }
   const r = live?.rec ?? s // a live session's record is the runner's own object; writing a copy would be overwritten by its next save
-  if (want.model) r.model = want.model
+  if (want.model) { r.model = want.model; if (r.context && eng === 'claude-code' && want.model !== 'default') { const max = windowFor(undefined, undefined, want.model); r.context = { ...r.context, max, pct: Math.min(100, Math.round((r.context.tokens / max) * 100)) }; delete r.context.breakdown } } // the ring follows the new model's window at once
   if (want.effort) r.effort = want.effort
   save(ctx, r, true)
   return { applied, ...(r.model ? { model: r.model } : {}), ...(r.effort ? { effort: r.effort } : {}) }

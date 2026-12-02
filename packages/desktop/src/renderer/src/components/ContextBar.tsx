@@ -11,10 +11,12 @@ import { ContextRing } from './ContextRing'
 const k = (n: number) => `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`
 
 /** Per-category token bars, scaled to `total`. Shared by the Bot's popover and the coding Details panel. */
-export function ContextBreakdown({ breakdown, total }: { breakdown: { label: string; tokens: number }[]; total: number }) {
+export function ContextBreakdown({ breakdown, total }: { breakdown: { label: string; tokens: number; kind?: 'buffer' | 'free' }[]; total: number }) {
   return (
     <ul className="ctx-list">
-      {breakdown.map((b) => (
+      {breakdown.map((b) => b.kind ? (
+        <li key={b.label} className="ctx-rest" data-kind={b.kind}><span>{b.label}</span><span className="num">{k(b.tokens)}</span></li>
+      ) : (
         <li key={b.label}>
           <span>{b.label}</span><span className="num">{k(b.tokens)}</span>
           <span className="ctx-track sm" aria-hidden="true"><span style={{ width: `${Math.min(100, (b.tokens / Math.max(total, 1)) * 100)}%` }} /></span>
