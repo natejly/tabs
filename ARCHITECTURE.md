@@ -50,6 +50,16 @@ pnpm workspace (`pnpm-workspace.yaml`), TypeScript ESM throughout.
 - **Slots** (`slots.ts`, ids in `protocol`): swappable capabilities such as `sandbox`, `browser`, `memory`, `search`, `transcriber`, `notify`, `credential-store`, `retrieval`, `local-runtime`, `local-exec`. A plugin offers one with `provides` and depends on one with `consumes`; `SLOT_DEFAULTS` and `SLOT_DYNAMIC` in `builtin.ts` choose the default, and settings or a Bot override it.
 - **Desktop UI**: the renderer never imports a plugin's UI directly. It gets plugin info and widget entries from the server snapshot and renders them through registries: settings pages and views in `renderer/src/lib/nav.ts`, the command palette (`lib/palette.ts`), widget renderers under `renderer/src/widgets/<plugin>/` (entry kind `widget`, selected by `pluginId`), and desktop-only contributions through `lib/pluginHost.ts` (screens, settings sections, More rows, IPC, shortcuts, windows; see `docs/PLUGINS.md`).
 
+## Where Bot browsing runs
+
+The Bot browser plugin (`plugins/boathouse-browser`) has two places a Bot's pages can open, chosen per Bot (Bot Details > "Where the browser runs") over a global default (the Tabs browser plugin setting "Where it runs"):
+
+- **App** (`app`): tabs in a connected desktop app, reached over the owner-only relay socket (`relay.ts`). The owner watches and takes over in their own window. Cookies live in the app's `persist:bot-<id>` partition.
+- **Cloud** (`cloud`): a Chromium on the server computer with the Bot's own profile at `<dataRoot>/boathouse-browser/profiles/<botId>`. It keeps going when no app is connected. It runs headless (`--headless=new`; a Linux server without `DISPLAY` or `WAYLAND_DISPLAY` always does), and any connected app watches it as a screencast (`view.ts`, `peek.ts`) and takes over by forwarding input, so no display or Xvfb is needed.
+- **Automatic** (`auto`, the default): the app while one is connected, else cloud. `app` with no app connected refuses with a plain sentence rather than quietly browsing elsewhere.
+
+Several apps can be connected at once (a Mac and a desktop PC). Each sends a stable computer id (a second WebSocket subprotocol, never a query string), its name and an `active` ping when the owner focuses or types in it. A Bot's browser session is pinned to one computer when it starts, so its tabs never split; a new session goes to the computer chosen in Settings > Browser > "Bot tabs open on", else the most recently used one. If a session's computer drops and does not return within the grace period the session ends rather than moving.
+
 ## Database migrations and backups
 
 Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
