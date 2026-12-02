@@ -1,0 +1,20 @@
+# UI design rules
+
+Nate's rules for every Boathouse UI change (desktop, iOS, plugins). Reviewers and agent runs should check against these.
+
+## UI design rules
+
+1. **No AI slop.** Minimal, clean UI with no decorative excess: no gradients or glow, no emoji ornamentation, no filler copy, no generated icons.
+2. **As minimal as possible while still exposing features.** Every feature should be reachable; nothing extra should be on screen to reach it.
+3. **No "Emmanuel editions".** No ornate or over-designed variants of the same UI (Nate's term for fancy alternate versions of something that already exists). One plain version per surface.
+4. **Agents do most of the work.** The only obvious manual UI is hand-editing markdown files. Everything else is view-only or done through chat.
+
+## Reviewer checklist
+
+- [ ] No gradients, glows, shadows-for-show, emoji decoration, or generated/illustrative icons.
+- [ ] No filler copy (taglines, marketing text, "✨ magic" labels, empty-state essays).
+- [ ] No new buttons, menus, or toggles that aren't needed to expose a feature; no button sprawl.
+- [ ] No manual create/edit/delete controls except markdown editing; other actions go through chat.
+- [ ] No drag-and-drop, wizards, or form flows where asking the agent would do.
+- [ ] No second, fancier variant of an existing view.
+- [ ] Uses existing components and theme tokens; no one-off styling.
