@@ -257,7 +257,6 @@ export default function DocxViewer({ load, name, editable, session, pdf, exact, 
 
   const showPages = state === 'ok' || exactOn
   const left = <>
-    <Button type="button" size="sm" variant={zoomMode === 1 ? 'secondary' : 'ghost'} aria-pressed={zoomMode === 1} onClick={() => setZoom(1)}>100%</Button>
     {rendering && <span className="hint office-rendering" role="status"><Spinner label="Rendering exact pages" /> Rendering exact pages…</span>}
     {!!pdf && sp.status === 'failed' && !edited && <span className="hint" role="status">Exact pages unavailable; showing a preview</span>}
   </>

@@ -10,12 +10,14 @@ import { SheetPrinted } from './SheetPrinted'
 import { useSlidePdf } from './SlidePdf'
 import { CfEngine, type CfResult } from './sheetCond'
 import { key } from './sheetFormula'
+import { heightForLines, linesThatFit, wrapLineCount } from './sheetFit'
 import { ctrlJump, fmtStat, hitIndex, prefixSums, rectOf, selectionStats, toTsv, visibleWindow, type Rect } from './sheetGeom'
 import { addSheet, buildXlsx, deleteCols, deleteRows, deleteSheet, insertCols, insertRows, openModel, rawText, renameSheet, REWRITE_NOTE, setCell, shown, sheetDims, validSheetName, type Model } from './sheetModel'
 import { bigSource, cfEnv, smallSource, type SheetSource } from './sheetSource'
 import type { Edge, Look } from './sheetStyles'
 import type { OfficeProps } from './types'
 
+const FIT_MAX_ROWS = 20_000, FIT_MAX_CELLS = 3000 // row auto-fit measures at most this many wrapped cells, and not at all on taller sheets
 const HEAD_H = 24, ROW_H = 20, COL_W = 64, MIN_ROWS = 50, MIN_COLS = 26
 const GRID = '#d4d4d4'
 const ZOOM_KEY = 'boathouse.office.sheetZoom'
@@ -114,13 +116,40 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
   useEffect(() => { eng?.reset() }, [tick, eng])
 
   // Prefix sums of column widths and row heights at the current zoom (rows keep one height past 200k so a huge sheet costs no memory).
+  // Rows whose file gives no height grow to hold their wrapped cells (measured once per sheet at zoom 1; skipped on big view-only sheets).
+  const fitRows = useMemo(() => {
+    const out = new Map<number, number>()
+    if (!src || !sm || !model || sm.big || src.rows > FIT_MAX_ROWS) return out
+    const dw = sm.defaultW ?? COL_W, dh = sm.defaultH ?? ROW_H
+    const merged = new Map<string, XLSX.Range>()
+    for (const m of src.merges) merged.set(`${m.s.r},${m.s.c}`, m)
+    const colPx = (c: number) => src.colW(c) ?? dw
+    let budget = FIT_MAX_CELLS
+    src.each(0, 0, src.rows - 1, src.cols - 1, (r, c, cell) => {
+      if (budget <= 0 || src.rowH(r) !== undefined) return
+      const look = model.looks[src.style(r, c) || sm.colStyle.get(c) || 0]
+      if (!look?.wrap) return
+      const m = merged.get(`${r},${c}`)
+      if (m && m.e.r !== m.s.r) return // a block spanning rows: its height is shared, not ours to set
+      budget--
+      let w = 0
+      for (let k = c; k <= (m?.e.c ?? c); k++) w += colPx(k)
+      const px = look.size ? look.size * 4 / 3 : (model.base.size ?? 11) * 4 / 3
+      const font = `${look.italic ? 'italic ' : ''}${look.bold ? 'bold ' : ''}${px}px ${family(look.font ?? model.base.name)}`
+      const lines = wrapLineCount(shown(cell), w - 2 * (3 + (look.indent ? look.indent * 9 : 0)), (t) => textWidth(t, font))
+      const h = heightForLines(lines, px)
+      if (h > dh && h > (out.get(r) ?? 0)) out.set(r, h)
+    })
+    return out
+  }, [src, sm, model, tick, bigTick]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const geo = useMemo(() => {
     if (!src || !sm) return { colX: new Float64Array(2), rowY: new Float64Array(2) }
     const dw = sm.defaultW ?? COL_W, dh = sm.defaultH ?? ROW_H
     const colX = prefixSums(cols, (c) => { const w = src.colW(c); return w === 0 ? 0 : Math.max(2, Math.round((w ?? dw) * zoom)) })
-    const rowY = prefixSums(rows, (r) => { const h = rows <= 400_000 ? src.rowH(r) : undefined; return h === 0 ? 0 : Math.max(4, Math.round((h ?? dh) * zoom)) })
+    const rowY = prefixSums(rows, (r) => { const h = rows <= 400_000 ? src.rowH(r) : undefined; return h === 0 ? 0 : Math.max(4, Math.round((h ?? fitRows.get(r) ?? dh) * zoom)) })
     return { colX, rowY }
-  }, [src, sm, rows, cols, zoom, model?.structural, bigTick])
+  }, [src, sm, rows, cols, zoom, model?.structural, bigTick, fitRows])
   const { colX, rowY } = geo
   const fW = colX[fc]!, fH = rowY[fr]!
 
@@ -440,7 +469,7 @@ export default function SheetEditor({ name, load, editable, session, pdf, exact,
       <div key={a} role="gridcell" aria-selected={sel.r === r && sel.c === c} data-a={a} className={`xl-cell${spanned ? ' xl-merged' : ''}${type === 'e' ? ' err' : ''}${stale ? ' stale' : ''}`} style={st}
         title={stale ? 'Value will update when opened in Excel' : cell?.f ? `=${cell.f}` : undefined}>
         {cf?.bar && <span className="xl-databar" aria-hidden="true" style={{ width: `calc(${(cf.bar.pct * 100).toFixed(1)}% - 4px)`, background: `linear-gradient(90deg, ${cf.bar.color}, color-mix(in srgb, ${cf.bar.color} 35%, #fff))` }} />}
-        {text}
+        {wrap ? <span className="xl-wrap" style={{ WebkitLineClamp: linesThatFit(h, px) }}>{text}</span> : text}
       </div>
     )
   }
