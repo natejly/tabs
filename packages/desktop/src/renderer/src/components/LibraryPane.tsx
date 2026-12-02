@@ -9,7 +9,7 @@ import { enqueueUploads, freshIds, subscribeUploads } from '../lib/libraryUpload
 import { qlItems, qlKey, resolveIndex, stepIndex } from '../lib/quicklook'
 import { stageDispatch } from '../lib/stage'
 import { showError } from '../lib/toast'
-import { trashFile } from '../lib/trashActions'
+import { trashCanvas, trashFile } from '../lib/trashActions'
 import { Button, EmptyState, Modal, SkeletonList } from '../ui'
 import { ErrorBanner } from '../pages/common'
 import { Icon } from './icons'
@@ -36,7 +36,7 @@ function TrashPane({ agent }: { agent: Agent }) {
 
 /**
  * The Library tab's body: search, category chips with counts, a thumbnail grid of everything this Bot (or, with the toggle, every Bot) holds, and the old Library page's actions.
- * A click is Quick Look (Space too; ←/→ step, Esc closes); double-click or Enter opens the item as a tab; Delete moves a file to Trash (the toast has Undo).
+ * A click is Quick Look (Space too; ←/→ step, Esc closes); double-click or Enter opens the item as a tab; Delete moves a file or canvas to Trash (the toast has Undo).
  */
 export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder tree (move, Reveal in Finder), under the grid, always expanded. */ folders: ReactNode }) {
   const { subscribeCanvas, openTab, select } = useApp()
@@ -89,10 +89,11 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
   const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((s) => s && { ...s, key: qlKey(list[n]!) }) }
   const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId); if (window.innerWidth <= 900) stageDispatch({ t: 'hide' }) }
   const trashTile = (i: LibraryItem, el: HTMLElement) => {
-    if (i.open?.type !== 'file') return
+    const type = i.open?.type
+    if (type !== 'file' && type !== 'canvas') return
     const li = el.closest('li')
     ;(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>('[data-lib-key]')?.focus()
-    void trashFile({ id: i.open.id, agentId: i.agentId }).then(load).catch((e) => setErr(e))
+    void (type === 'file' ? trashFile : trashCanvas)({ id: i.open!.id, agentId: i.agentId }).then(load).catch((e) => setErr(e))
   }
 
   const [treeKey, setTreeKey] = useState(0) // bumps to reload the folder tree after New folder
