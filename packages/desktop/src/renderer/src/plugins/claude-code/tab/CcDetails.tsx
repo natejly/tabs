@@ -1,12 +1,14 @@
-import type { CodeCaps, CodeSession, CodeSetup } from '@boathouse/protocol'
+import type { ClaudePlanStatus, CodeCaps, CodeSession, CodeSetup } from '@boathouse/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
-import { errText } from '../../../api'
+import { api, errText } from '../../../api'
+import { PlanBars } from '../../../components/PlanBars'
+import { claudeUsageBars } from '../../claude-plan/state'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button } from '../../../ui'
 import { tabApi } from './api'
 import { ContextBreakdown } from '../../../components/ContextBar'
 import { usd } from '../text'
-import { ccModeLabel, ccModeOf, ccWords, ctxLine, rateChip, tokensLine, useCaps } from './claude'
+import { ccModeLabel, ccModeOf, ccWords, ctxLine, useCaps } from './claude'
 import { visible } from './clean'
 
 const base = (p: string): string => p.split(/[\\/]/).filter(Boolean).pop() ?? p
@@ -96,9 +98,11 @@ function DebugLog({ id }: { id: string }) {
 
 /** Context window, session cost, tokens and plan limit. The breakdown is Claude Code's own `/context` count; without it only the total shows. */
 export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'context' | 'rateLimit'> }) {
-  const c = s.context, t = s.tokens, rate = rateChip(s.rateLimit)
-  const hasTokens = !!t && !!(t.input || t.output || t.cacheRead || t.cacheWrite)
-  if (!c && !rate && !hasTokens && !(s.costUsd > 0)) return null
+  const c = s.context
+  const [plan, setPlan] = useState<ClaudePlanStatus | null>(null)
+  useEffect(() => { let live = true; api.claudePlan().then((p) => live && setPlan(p)).catch(() => undefined); return () => { live = false } }, [s.rateLimit?.status])
+  const bars = claudeUsageBars(plan, s.rateLimit)
+  if (!c && !bars.length && !(s.costUsd > 0)) return null
   const pct = c ? Math.min(100, Math.round(c.pct)) : 0
   return (
     <section className="dp-sec" aria-labelledby="dp-h-usage" data-testid="dp-usage">
@@ -112,8 +116,7 @@ export function CcUsage({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | 'co
           </div>
         )}
         {s.costUsd > 0 && <div className="dp-usage-line" data-testid="dp-usage-cost"><span>Cost</span><span className="tnum">{usd(s.costUsd)}</span></div>}
-        {hasTokens && <p className="dp-note tnum" data-testid="dp-usage-tokens">{tokensLine(t!)}</p>}
-        {rate && <p className="dp-note warn" role="status" data-testid="dp-usage-limit"><Icon name="warn" size={12} /> Plan usage: {rate.text}. {rate.tip}</p>}
+        <PlanBars windows={bars} detailed />
       </div>
     </section>
   )

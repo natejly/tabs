@@ -22,6 +22,7 @@ import { CcDetails, CcUsage } from './CcDetails'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
 import './details.css'
+import '../../../components/planbars.css'
 
 /*
  * The session tab's Details panel. Structure and styling follow T3 Code's ThreadDetailsPanel (MIT, Copyright (c) 2026 T3 Tools Inc.):
