@@ -41,3 +41,7 @@
 html[data-input='key'] :is(.ql-scrim, .ql-panel, .ql-stage > *) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .ql-panel[data-at] { animation-name: ql-fade; animation-duration: 120ms; } .ql-scrim { animation-duration: 120ms; } }
 .ql-paper .md { background: transparent; padding: 0; border-radius: 0; }
+.ql-office { width: 100%; height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border-radius: var(--radius-sm); }
+.ql-office > * { flex: 1; min-height: 0; }
+.ql-stage:has(.ql-office) { place-items: stretch; }
+.ql-none { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); color: var(--text-2); text-align: center; }
