@@ -7,8 +7,8 @@ const ENV = { BOATHOUSE_DATA_ROOT: '/data/x' }
 const TOKEN = 't'.repeat(64)
 
 test('parseArgs: defaults are limited, no secrets, port 4000; flags and values parse; junk is refused', () => {
-  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, yes: false, port: 4000, dataRoot: '/data/x' })
-  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: '/data/x' })
+  assert.deepEqual(parseArgs([], ENV), { owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x' })
+  assert.deepEqual(parseArgs(['--', '--owner', '--secrets', '--bind', '--yes', '--label', ' Nate Mac ', '--port', '4100'], ENV), { codeOnly: false, owner: true, secrets: true, bind: true, yes: true, label: 'Nate Mac', port: 4100, dataRoot: '/data/x' })
   assert.equal((parseArgs([], { ...ENV, PORT: '4321' }) as Opts).port, 4321)
   for (const bad of [['--root'], ['--label'], ['--label', '--owner'], ['--port', 'x'], ['--port', '70000'], ['--label', ' ']]) assert.ok('error' in (parseArgs(bad, ENV) as object), bad.join(' '))
 })
@@ -52,7 +52,7 @@ function fake(o: { bound?: string; restart?: boolean; status?: number; health?: 
   const deps = (ts: () => string, answer = true): Deps => ({ fetch: f, tailscaleIp: ts, readToken: () => TOKEN, now: () => 1_000_000, confirm: async (lines) => (asked.push(lines), answer) })
   return { calls, deps, asked, health }
 }
-const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, yes: false, port: 4000, dataRoot: '/data/x', ...x })
+const opts = (x: Partial<Opts> = {}): Opts => ({ owner: false, secrets: false, bind: false, codeOnly: false, yes: false, port: 4000, dataRoot: '/data/x', ...x })
 
 test('mint: sets the bind when none is set, mints with the chosen grant, prints address, code, grant and expiry', async () => {
   const s = fake()
