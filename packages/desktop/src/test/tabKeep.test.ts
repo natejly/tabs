@@ -20,10 +20,10 @@ test('LRU: shown tabs lead the order, hidden ones keep it, and the cap discards 
   assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru, cap: 3 }), ['w0', 'w4'])
 })
 
-test('only Browser tabs are kept; a tab never viewed is not started; split panes count against the cap', () => {
+test('Browser tabs are capped, every other viewed tab is kept until closed; a tab never viewed is not started; split panes count against the cap', () => {
   const tabs = [tab('w1'), tab('w2'), tab('t1', 'thread'), tab('f1', 'file'), tab('w3')]
   const mru = ['t1', 'w2', 'f1', 'w1']
-  assert.deepEqual(keptTabs({ tabs, shown: ['t1'], mru }), ['w2', 'w1'], 'threads and files are never kept; w3 was never viewed')
+  assert.deepEqual(keptTabs({ tabs, shown: ['t1'], mru }), ['w2', 'w1', 'f1'], 'files are kept uncapped; w3 was never viewed')
   assert.deepEqual(keptTabs({ tabs, shown: ['w1', 'w2'], mru: ['w1', 'w2', 'w3'], cap: 2 }), [], 'two shown web tabs use the whole cap')
   assert.equal(WEB_CAP, 12)
   assert.deepEqual(touchMru(['a', 'b'], ['b']), ['b', 'a'])

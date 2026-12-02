@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http'
 import type { Duplex } from 'node:stream'
-import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine, Task } from '@boathouse/protocol'
+import type { ConnectVia, Agent, AgentInput, AttachmentRef, ImageInput, InboxAction, InboxItem, InboxPublish, BotFrom, ManifestItem, LibraryItem, ConnectStep, MentionChip, Entry, EntryBody, Initiator, SendPromptRequest, SendPromptResponse, WidgetState, PluginManifestDto, AnyProviderId, Surface, Capability, ViewingRef, ContextSource, SearchHit, SuggestionPayload, Routine, Task, TrashItem } from '@boathouse/protocol'
 import type { Hono } from 'hono'
 import type { Principal } from '../auth.js'
 import type { Msg, ToolParam, TurnRequest } from '../claude.js'
@@ -206,6 +206,16 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   turnDone?(ctx: Ctx, e: TurnDone): void
   /** Every boot, idempotent; errors are logged, not fatal. May return a Promise: recover() awaits it (sequentially) before the scheduler starts. */
   migrate?(ctx: Ctx): void | Promise<void>
+  /**
+   * Items of this plugin in an owner's Trash (a Bot's; `shared` = a shared folder's), listed beside the deleted files (`/api/files/trash`) and restored or purged from there.
+   * `tid` must not collide with another plugin's (use the item's own id). `restore` and `purge` return false for a tid that is not this plugin's.
+   * The plugin purges its own expired items (TRASH_DAYS).
+   */
+  trash?: {
+    list(ctx: Ctx, owner: { id: string; shared: boolean }): TrashItem[]
+    restore(ctx: Ctx, owner: { id: string; shared: boolean }, tid: string): boolean
+    purge(ctx: Ctx, owner: { id: string; shared: boolean }, tid: string): boolean
+  }
   /** What this plugin holds that belongs in the Library. `text` (never sent to the client) is searched along with the title. */
   library?(ctx: Ctx, q: { agentId?: string }): (LibraryItem & { text?: string })[]
   /** Hits for the ⌘K palette; `q` is trimmed and non-empty. Errors are logged, not fatal. */
@@ -237,6 +247,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
+  onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */

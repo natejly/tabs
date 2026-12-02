@@ -1,6 +1,6 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
 import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
 import { Banner, Modal, Button, Checkbox } from '../../ui'
 import { doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
@@ -63,7 +63,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
             <ul className="cis-steps" aria-label="Progress">
               {steps.map((s, i) => <li key={s.key} className={i < now ? 'done' : i === now ? 'now' : ''} aria-current={i === now ? 'step' : undefined}>{i < now ? <Icon name="check" size={12} /> : <span className="cis-dot" />}{i < now ? s.done : s.step}</li>)}
             </ul>
-            <div className="cis-bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={now}><span style={{ width: `${Math.round((100 * Math.min(now + 0.5, steps.length)) / Math.max(1, steps.length))}%` }} /></div>
+            <div className="cis-bar" role="progressbar" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={now}><span style={{ '--p': Math.min(now + 0.5, steps.length) / Math.max(1, steps.length) } as CSSProperties} /></div>
             <p className="cis-note">Only counts are kept in the log. Nothing here talks to a Bot or a model.</p>
           </>
         )}

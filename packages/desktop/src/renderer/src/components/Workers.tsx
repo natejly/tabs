@@ -4,6 +4,7 @@ import { api } from '../api'
 import { notifyError, useApp } from '../context'
 import { canRetry, workerState } from '../lib/tasks'
 import { useNow, Button } from '../ui'
+import { useViewActive } from './KeepAlive'
 
 const KIND: Record<Task['kind'], string> = { shell: 'Shell', subagent: 'Helper', cli: 'Coding', build: 'Build' }
 
@@ -101,16 +102,17 @@ export function WorkerList({ tasks, now, dev, variant, tails, logId, onOpen, onS
 export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: string; variant: 'pane' | 'chat'; onOpen?: (t: Task) => void }) {
   const { tasks, devMode } = useApp()
   const now = useNow(1000, variant === 'pane' || devMode)
+  const viewActive = useViewActive()
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
   useEffect(() => {
-    if (!devMode || !logId) return
+    if (!devMode || !logId || !viewActive) return
     let stop = false
     const pull = () => { api.taskLog(logId).then((r) => { if (!stop) setTails((s) => ({ ...s, [logId]: r.tail })) }).catch(() => {}) }
     pull()
     const t = setInterval(pull, 2000)
     return () => { stop = true; clearInterval(t) }
-  }, [devMode, logId])
+  }, [devMode, logId, viewActive])
   return (
     <WorkerList
       tasks={tasks.filter((t) => t.agentId === agentId && t.kind !== 'cli')} // coding tasks are cards in the chat, not rows

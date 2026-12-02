@@ -70,7 +70,8 @@ test('P6 purge: tainted notes carry the source; purge tombstones them and invali
     assert.equal(r.plugins.memory, 1)
     assert.deepEqual(mem(ctx).list(a).map((m) => m.text), ['trusted 0', 'trusted 2', 'trusted 3'])
     assert.equal(mem(ctx).len(a), 4) // ids stay stable
-    assert.deepEqual(mem(ctx).pending(a), [[0, 2], [0, 4]])
+    assert.equal(mem(ctx).node(a, 0, 2), 'trusted 0') // one line left in 0-1: it stands for the block, no nap (audit M6)
+    assert.deepEqual(mem(ctx).pending(a), [[0, 4]])
     assert.equal(mem(ctx).node(a, 2, 4), 'sum 2-3') // untouched
     assert.doesNotMatch(mem(ctx).wake(a), /from the web/)
     assert.equal(await callAs(ctx, a, 'memory_recall', { query: 'web' }), 'No match.')
@@ -89,7 +90,7 @@ test('HTTP: list the log, delete tombstones', async () => {
     assert.deepEqual(l.map((m) => m.text), ['fact 0', 'fact 1'])
     assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 200)
     assert.deepEqual((await list()).map((m) => m.text), ['fact 1'])
-    assert.equal(mem(ctx).node(a, 0, 2), undefined)
+    assert.equal(mem(ctx).node(a, 0, 2), 'fact 1') // the old summary is gone; the one line left stands for the block (audit M6)
     assert.equal((await app.request(`/api/memories/${l[0]!.id}`, { method: 'DELETE', headers: h })).status, 404)
   })
 })
@@ -165,7 +166,7 @@ test('shared note: accepted only in a clean owner turn, else refused and the pro
       ['heartbeat', { source: 'heartbeat' }], ['task', { source: 'task' }], ['child', { isChild: true, source: 'task' }],
     ]
     const REFUSAL = 'Shared memory can only be written from a normal chat with the owner, before reading untrusted content. Note it as your own memory instead, or ask the owner to repeat it in a fresh chat.'
-    for (const [n, o] of cases) assert.equal(await callAs(ctx, a, 'memory_note', { text: `from ${n}`, scope: 'owner' }, o), REFUSAL, n)
+    for (const [n, o] of cases) assert.ok((await callAs(ctx, a, 'memory_note', { text: `from ${n}`, scope: 'owner' }, o)).startsWith(`${REFUSAL} (Why: `), n) // the reason follows (audit M2)
     assert.equal(mem(ctx).len(OWNER), 1)
     assert.deepEqual(mem(ctx).list(a), []) // no fallback to the Bot's own memory
     assert.match(await callAs(ctx, a, 'memory_note', { text: 'plain' }), /^Saved as #0/)
@@ -207,7 +208,7 @@ test('HTTP: shared list/post/delete tombstones and drops covering summaries', as
     assert.deepEqual(mem(ctx).list(a), []) // not in the Bot's own list
     assert.equal((await app.request('/api/memories/owner:0', { method: 'DELETE', headers: h })).status, 200)
     assert.deepEqual((await list()).map((m) => m.text), ['Has a cat'])
-    assert.equal(mem(ctx).node(OWNER, 0, 2), undefined)
+    assert.equal(mem(ctx).node(OWNER, 0, 2), 'Has a cat') // the summary with tea is gone; the one line left stands for the block (audit M6)
     assert.doesNotMatch(mem(ctx).wake(OWNER, false), /Likes tea/)
   })
 })
@@ -443,10 +444,11 @@ test('A5/A8: a purged note leaves the next prompt; a sourced note is marked whil
     const m = ctx.slots.get('memory', { agent: main })
     await m.note(main.id, 'POISONED-NOTE from webpage', { scope: 'bot', source: 'web:evil' })
     await run(ctx, main.id, 'u1', 'hello there my friend')
-    assert.match(sysOf(claude, 0), /\[untrusted: from web:evil\] POISONED-NOTE from webpage/)
+    assert.doesNotMatch(sysOf(claude, 0), /POISONED-NOTE/) // M11: outside content is named in the wake, never quoted
+    assert.match(sysOf(claude, 0), /\(hidden: noted after reading outside content from web:evil; memory_recall shows it\)/)
     await ctx.plugins.purgeSource('web:evil')
     await run(ctx, main.id, 'u2', 'second message to the bot')
-    assert.doesNotMatch(sysOf(claude, 1), /POISONED/)
+    assert.doesNotMatch(sysOf(claude, 1), /POISONED|web:evil/)
   } finally { cleanup() }
 })
 

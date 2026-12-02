@@ -184,7 +184,7 @@ test('http: list omits html, get/404, versions newest first, restore, delete', (
     ctx.hub.subscribe((ch, p) => ch === 'canvas' && seen.push(p))
     assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 200)
     assert.deepEqual(seen, [{ type: 'deleted', id }])
-    assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 0)
+    assert.equal(ctx.store<CanvasVersion>('canvas_versions').list(id).length, 3) // in the Trash: history kept for a restore
     assert.equal((await f(`/api/canvases/${id}`, { method: 'DELETE' })).status, 404)
   }))
 
@@ -232,7 +232,7 @@ test('http: version route returns format and compiled js; legacy html has none',
   assert.deepEqual(await (await f(`/api/canvases/${h}/versions/1`)).json(), { version: 1, html: '<p>a</p><p>b</p>', title: 'T', format: 'html' })
 }))
 
-test('http: canvas state roundtrip, size cap, cleared on delete', () => withCtx(async ({ ctx, a }) => {
+test('http: canvas state roundtrip, size cap, kept in Trash, cleared on purge', () => withCtx(async ({ ctx, a }) => {
   const f = api(ctx)
   const id = await mkTsx(ctx, a)
   assert.deepEqual(await (await f(`/api/canvases/${id}/state`)).json(), { state: {} })
@@ -242,5 +242,7 @@ test('http: canvas state roundtrip, size cap, cleared on delete', () => withCtx(
   assert.equal((await f(`/api/canvases/${id}/state`, { method: 'PUT', body: JSON.stringify({ state: 'no' }) })).status, 400)
   assert.equal((await f('/api/canvases/nope/state')).status, 404)
   await f(`/api/canvases/${id}`, { method: 'DELETE' })
+  assert.deepEqual(ctx.store<{ state: unknown }>('canvas_state').get(id)?.state, { k: [1, 2] })
+  await f(`/api/files/trash?agentId=${a}&tid=${id}`, { method: 'DELETE' })
   assert.equal(ctx.store('canvas_state').get(id), undefined)
 }))

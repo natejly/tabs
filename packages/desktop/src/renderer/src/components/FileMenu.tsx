@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
-import { trashFile } from '../lib/trashActions'
+import { trashCanvas, trashFile } from '../lib/trashActions'
 import { exportMarkdown } from '../lib/exportMd'
 import type { ExportFormat } from '../lib/exportDoc'
 import { docDir } from '../lib/embeds'
@@ -75,7 +75,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       ['copy', isFile && { label: 'Copy path', icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
       ['reveal', isFile && canReveal() && { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
       ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],
-      ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile ? run(trashFile(f), onDeleted) : setDlg('delete')) }], // a file needs no confirm: the toast has Undo
+      ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile ? run(trashFile(f), onDeleted) : f.type === 'canvas' ? run(trashCanvas(f), onDeleted) : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
     ]
     const shown = all.filter(([a, m]) => m && !hide.includes(a)).map(([, m]) => m as MenuItem)
     const top = extra?.() ?? []

@@ -16,7 +16,8 @@ const fake = (o: Partial<PluginManifest> = {}): PluginManifest => ({
   tools: [{ name: 'fake_tool', description: 'd', properties: {}, required: [], summary: () => 's', run: async () => 'ok' }],
   ...o,
 })
-const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).append(a, 'Owner is a vegetarian', undefined, 0)
+const NOON = Date.UTC(1970, 0, 1, 12)
+const memAppend = (ctx: ReturnType<typeof mk>['ctx'], a: string) => mem(ctx).append(a, 'Owner is a vegetarian', undefined, NOON) // dates are the owner's day now (audit M5): noon UTC is 1970-01-01 in every zone within 11 h
 const mk = (...plugins: PluginManifest[]) => makeCtx(new FakeClaude([]), undefined, plugins)
 const system = async (ctx: ReturnType<typeof mk>['ctx'], plugins: string[]) => {
   const a = ctx.agents.update(ctx.agents.ensureMain().id, { plugins })
@@ -210,7 +211,7 @@ test('buildSystem: block count, order and text are stable with memory, canvas an
   assert.equal(count(head, DOC_LINE), 1)
   // shared owner memory: its own block BEFORE the Bot's block, persona (cached block) untouched
   const persona = all[1]!.text
-  mem(ctx).append(OWNER, 'Name: Ada', 'owner', 0, main)
+  mem(ctx).append(OWNER, 'Name: Ada', 'owner', NOON, main)
   const withShared = await system(ctx, ['core', 'memory', 'docs', 'canvas'])
   assert.equal(withShared.length, 4)
   assert.equal(withShared[1]!.text, persona)

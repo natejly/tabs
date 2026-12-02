@@ -297,15 +297,8 @@
       "context.tree"
     ],
     "Agent loop": [
-      "limits.bot-global-hourly",
-      "limits.bot-hourly",
       "limits.concierge",
-      "limits.crew-cost-cap",
-      "limits.job-stall",
-      "limits.max-steps",
-      "limits.persistence",
-      "limits.subagent-parallel",
-      "limits.subagent-steps"
+      "limits.persistence"
     ],
     "Computer": [
       "computer.boxes",

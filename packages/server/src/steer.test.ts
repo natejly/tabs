@@ -883,3 +883,51 @@ test('a Stop naming a send that arrives after the TTL is forgotten: the late mes
     cleanup()
   }
 })
+
+test('routed send: its bubble is marked waiting (steering) the moment it is stored, and triage clears it unless it steers', async () => {
+  const { claude, release } = slowClaude([[text('first')], [text('side')], [text('third')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.batchMs = 50
+    let verdict!: (v: { verdict: 'parallel' }) => void
+    ctx.loop.triage = () => new Promise((r) => (verdict = r))
+    void send(ctx, main.id, 'a', 'long job')
+    await waitFor(() => (ctx.loop as unknown as { liveTurns(id: string): unknown[] }).liveTurns(main.id).length === 1) // the first turn is running, held at its model call
+    const flag = (id: string) => { const b = ctx.tx.get(id)?.body; return b?.kind === 'user_message' ? b.steering : 'missing' }
+    const p = send(ctx, main.id, 'm2', 'and another thing')
+    assert.equal(flag('m2'), true) // stored and marked before any batch wait or triage call
+    await waitFor(() => !!verdict)
+    assert.equal(flag('m2'), true) // still waiting while triage decides
+    verdict({ verdict: 'parallel' })
+    await p
+    assert.equal(flag('m2'), false) // a side turn took it up: a normal bubble
+    release()
+    await ctx.loop.idle(main.id)
+  } finally {
+    cleanup()
+  }
+})
+
+test('routed send: a turn that ends inside the batch window leaves an ordinary message, not one marked waiting', async () => {
+  const { claude, release } = slowClaude([[text('first')], [text('second')]])
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.loop.batchMs = 300
+    ctx.loop.triage = async () => { throw new Error('not reached') }
+    void send(ctx, main.id, 'a', 'long job')
+    await waitFor(() => (ctx.loop as unknown as { liveTurns(id: string): unknown[] }).liveTurns(main.id).length === 1)
+    const p = send(ctx, main.id, 'm2', 'next')
+    const b0 = ctx.tx.get('m2')!.body
+    assert.ok(b0.kind === 'user_message' && b0.steering === true)
+    release() // the first turn ends before the window closes
+    await p
+    await ctx.loop.idle(main.id)
+    const b = ctx.tx.get('m2')!.body
+    assert.ok(b.kind === 'user_message' && !b.steering && !b.queued)
+    assert.equal(claude.calls.length, 2) // it ran as its own turn
+  } finally {
+    cleanup()
+  }
+})

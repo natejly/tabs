@@ -33,6 +33,7 @@ import { RecentErrors } from './RecentErrors'
 import { HealthPage } from './Health'
 import { SetupChecklist } from '../components/SetupChecklist'
 import { MemoryTuning } from '../plugins/memory/SettingsMemory'
+import { useViewActive } from '../components/KeepAlive'
 
 // plugins/<id>/settings.tsx exports `settingsPages`: blocks that join a core page. No edit here to add a plugin's.
 const BLOCKS: SettingsBlock[] = Object.values(import.meta.glob<{ settingsPages: Record<string, SettingsBlock> }>('../plugins/*/settings.tsx', { eager: true })).flatMap((m) => Object.values(m.settingsPages))
@@ -270,11 +271,13 @@ function LoopLog() {
     api.loopLog().then(setLines).catch((e) => { setErr(e); setLines([]) })
     api.recentErrors().then(setErrors).catch((e) => { setErr(e); setErrors([]) })
   }, [])
+  const viewActive = useViewActive()
   useEffect(() => { load() }, [load])
   useEffect(() => { // new crashes show up live
+    if (!viewActive) return
     const t = setInterval(() => { api.recentErrors().then(setErrors).catch(() => {}) }, 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [viewActive])
   return (
     <>
       <Sec title="Loop log" setting="loop.log">

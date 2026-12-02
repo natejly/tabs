@@ -15,7 +15,7 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
-import { CODE_SETTINGS, config, migrateAutoPermissions, migrateBudgetUnset, migrateTurnCapUnset, repoOf, sessions, syncCodeConfig } from './store.js'
+import { CODE_SETTINGS, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -109,8 +109,6 @@ const plugin: PluginManifest = {
   migrate: (ctx) => {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
-    migrateBudgetUnset(ctx)
-    migrateTurnCapUnset(ctx)
     ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
     pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },

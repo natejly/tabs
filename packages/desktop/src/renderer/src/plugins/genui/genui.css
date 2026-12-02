@@ -23,7 +23,7 @@ h2.gu-heading { font-size: var(--fs-5); } h3.gu-heading { font-size: var(--fs-4)
 .gu-progress { display: flex; flex-direction: column; gap: var(--s-1); min-width: 120px; }
 .gu-label { font-size: var(--fs-1); color: var(--text-2); }
 .gu-bar { height: 8px; border-radius: var(--radius-full); background: var(--surface-hover); overflow: hidden; }
-.gu-bar > div { height: 100%; background: var(--accent); border-radius: inherit; transition: width var(--dur-2) var(--ease); }
+.gu-bar > div { height: 100%; background: var(--accent); border-radius: inherit; transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-2) var(--ease); }
 .gu-field { display: flex; flex-direction: column; gap: var(--s-1); min-width: 0; }
 .gu-row > .gu-field { min-width: 120px; flex: 1 1 160px; } /* in a Row only: a column Stack would read 160px as a height */
 .gu-field > label { font-size: var(--fs-1); font-weight: 500; color: var(--text-2); }

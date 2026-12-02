@@ -1,6 +1,6 @@
 import { CODE_FORGE_LABELS, DEFAULT_CODE_PERMISSIONS, isPlainFolder, PLAIN_NOTE, type CodeConfig, type CodeForge, type CodePermissions, type CodeRepo } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
-import { api, errText } from '../../api'
+import { errText } from '../../api'
 import { useApp } from '../../context'
 import { codeApi } from './api'
 import { addTool, MODES, TOOL_SUGGESTIONS } from './permissions'
@@ -28,19 +28,7 @@ export const DENY_RULES_MAX = 50
 /** The Extra deny rules box: one Claude Code rule per line; blanks and repeats dropped, the first 50 kept. */
 export const parseDenyRules = (text: string): string[] => [...new Set(text.split('\n').map((l) => l.trim()).filter(Boolean))].slice(0, DENY_RULES_MAX)
 
-type NumField = { min: number; max: number; default: number }
-/** The server's own bounds and defaults for the limit fields (CODE_SETTINGS), so the inputs never offer what Save would reject. */
-function useLimitSchema(): Record<string, NumField> {
-  const [m, setM] = useState<Record<string, NumField>>({})
-  useEffect(() => {
-    let live = true
-    api.plugins().then((l) => { if (live) setM(Object.fromEntries((l.find((p) => p.id === 'claude-code')?.settings?.fields ?? []).flatMap((f) => (f.kind === 'number' ? [[f.key, f]] : [])))) }).catch(() => {})
-    return () => { live = false }
-  }, [])
-  return m
-}
-
-/** Repos, permissions and the app's global limits; one Save sends the whole config. */
+/** Repos, permissions and session settings; one Save sends the whole config. */
 export function ReposSettings() {
   const { config, reload } = useCodeConfig()
   if (!config) return <Spinner label="Loading…" />
@@ -49,7 +37,6 @@ export function ReposSettings() {
 
 /** The form, drafted from the config as first loaded (so a test can render it without the network). */
 export function ReposSettingsForm({ config, reload }: { config: CodeConfig; reload(): Promise<void> }) {
-  const limits = useLimitSchema()
   const { agents } = useApp()
   const [draft, setDraft] = useState<CodeConfig>(config)
   const [denyText, setDenyText] = useState(() => (config.denyRules ?? []).join('\n')) // the box keeps what was typed; the draft gets the parsed rules
@@ -58,9 +45,6 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
   const [err, setErr] = useState<string | null>(null)
   const [ok, setOk] = useState(false)
   const bots = agents.filter((a) => a.kind === 'bot')
-  // The budget and turn cap are optional: blank or 0 = no cap (they have no default to fall back to).
-  const optional = (k: string) => k === 'maxBudgetUsd' || k === 'turnCapMin'
-  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: optional(k) && !Number(v) ? undefined : Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -69,9 +53,6 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
       setDraft(out); setDenyText((out.denyRules ?? []).join('\n')); setSaved((n) => n + 1); setOk(true); void reload()
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={limits[k]?.min ?? 0} max={limits[k]?.max} step={k === 'maxBudgetUsd' ? 'any' : 1} value={draft[k] ?? (optional(k) ? '' : limits[k]?.default ?? '')} placeholder={optional(k) ? 'No limit' : undefined} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
-  )
   return (
     <div className="stack gap-4">
       <section className="stack gap-3">
@@ -81,14 +62,7 @@ export function ReposSettingsForm({ config, reload }: { config: CodeConfig; relo
         <div><Button type="button" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }} size="sm">Add repo</Button></div>
       </section>
       <section className="stack gap-3">
-        <h3 className="code-group">Limits</h3>
-        <div className="code-grid">
-          {number('Budget per session (USD)', 'maxBudgetUsd', 'Blank means no limit.')}
-          {number('Close idle sessions after (min)', 'idleCloseMin')}
-          {number('Stop a silent session after (min)', 'stallMin')}
-          {number('Max minutes per turn', 'turnCapMin', 'Blank means no limit.')}
-          {number('Max concurrent sessions', 'maxSessions')}
-        </div>
+        <h3 className="code-group">Session</h3>
         <Field label="Sign in with">
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.</span></>}
         </Field>
