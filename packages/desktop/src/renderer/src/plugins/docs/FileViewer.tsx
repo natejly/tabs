@@ -11,6 +11,7 @@ import { escClose, ViewerHeader } from '../../components/viewer/ViewerHeader'
 import { ViewerError, ViewerGone, ViewerLoading } from '../../components/viewer/ViewerStates'
 import { FileBody } from './FileBody'
 import { docDir } from '../../lib/embeds'
+import { isOfficeKind, OfficeView } from '../office/OfficeView'
 
 const PdfView = lazy(() => import('./PdfView'))
 const SheetView = lazy(() => import('./SheetView'))
@@ -72,6 +73,8 @@ export default function FileViewer({ item, ...host }: ViewerProps) {
   const body = gone ? <ViewerGone kind={isAtt ? 'attachment' : 'file'} onRestore={!isAtt && f?.agentId ? restore : undefined} />
     : err && !f ? <ViewerError name={title} message={err} onRetry={() => void load()} onDownload={undefined} />
     : !f ? <ViewerLoading name={title} agentId={owner} />
+    : f.kind !== 'csv' && isOfficeKind(f.kind) && f.blob ? <OfficeView kind={f.kind} name={displayName(f.name)} fileId={isAtt ? undefined : item.id} version={isAtt ? undefined : f.version} load={loadBlob} bar={slot} onSaved={() => void load()}
+        pdf={() => api.bytes(`${f.base}/pdf`)} saveCopy={isAtt ? async () => { const r = await api.saveAttachment(item.id); setSaved(true); return { id: r.id, version: r.version } } : undefined} />
     : view === 'pdf' ? <PdfView load={loadBlob} text={f.text} bar={slot} />
     : view === 'sheet' ? <SheetView gridPath={f.grid} sheets={f.sheets} />
     : view === 'slides' ? <SlidesView path={`${f.base}/slides`} thumb={{ type: isAtt ? 'attachment' : 'file', id: item.id, version: isAtt ? undefined : item.version }} />

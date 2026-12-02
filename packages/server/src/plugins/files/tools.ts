@@ -17,7 +17,7 @@ import { dataTitle, MAX_OPS, versioned, type CollLike, type Op } from '../versio
 
 export { MAX_TEXT }
 const V = versioned<BotFile>({
-  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', onRemove: (ctx) => void sweep(ctx), beforeRestore: (ctx, id) => void commitDraft(ctx, id),
+  noun: 'file', items: 'files', vers: 'file_versions', body: 'text', title: 'name', titleOp: 'rename', idKey: 'fileId', maxBody: MAX_TEXT, readTool: 'file_read', extra: ['blobId', 'size', 'mediaType', 'pages', 'sheets'], onRemove: (ctx) => void sweep(ctx), beforeRestore: (ctx, id) => void commitDraft(ctx, id),
   // Files live in folders on disk (disk.ts), not in the Coll tables; those tables are what the migration reads.
   stores: { items: (ctx) => diskFiles(ctx) as unknown as CollLike<BotFile>, versions: (ctx) => diskFiles(ctx).versions as unknown as CollLike<object> },
 })
