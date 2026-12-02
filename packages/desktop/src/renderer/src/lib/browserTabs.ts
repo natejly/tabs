@@ -12,7 +12,7 @@ export const isTab = (i: Pick<StageItem, 'kind' | 'ref'>): boolean => isPage(i) 
 export const visibleFor = (i: Pick<StageItem, 'kind' | 'botId'>, bots: ReadonlySet<string>): boolean => bots.has(i.botId)
 
 type Store = Pick<Storage, 'getItem' | 'setItem'>
-const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active', SPLITS = 'boathouse.browser.splits'
+const ORDER = 'boathouse.browser.order', ACTIVE = 'boathouse.browser.active', SPLITS = 'boathouse.browser.splits', LAYOUTS = 'boathouse.browser.layouts'
 const read = <T,>(k: string, d: T, st?: Store): T => { try { return JSON.parse((st ?? localStorage).getItem(k) ?? 'null') ?? d } catch { return d } }
 const write = (k: string, v: unknown, st?: Store): void => { try { (st ?? localStorage).setItem(k, JSON.stringify(v)) } catch { /* private mode */ } }
 
@@ -101,6 +101,19 @@ export function rememberSplit(owner: string, pair: readonly [string, string] | n
   write(SPLITS, m)
 }
 export const splitOf = (owner: string): [string, string] | undefined => splNow()[owner]
+/** The Stage layout each owner last had (shown, full, divider and split shares): a Bot switch brings back that Bot's whole workspace. */
+export interface OwnerLayout { shown: boolean; full: boolean; ratio: number; half: number }
+let lay: Record<string, OwnerLayout> | undefined
+const layNow = (): Record<string, OwnerLayout> => (lay ??= read<Record<string, OwnerLayout>>(LAYOUTS, {}))
+export function rememberLayout(owner: string, l: OwnerLayout): void {
+  const m = layNow(), was = m[owner]
+  if (was && was.shown === l.shown && was.full === l.full && was.ratio === l.ratio && was.half === l.half) return
+  delete m[owner]; m[owner] = { shown: l.shown, full: l.full, ratio: l.ratio, half: l.half } // re-insert: newest last, so the cap drops the oldest
+  const ks = Object.keys(m)
+  for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete m[k]
+  write(LAYOUTS, m)
+}
+export const layoutFor = (owner: string): OwnerLayout | undefined => { const l = layNow()[owner]; return l && typeof l.shown === 'boolean' && typeof l.full === 'boolean' && Number.isFinite(l.ratio) && Number.isFinite(l.half) ? l : undefined }
 /** What the Stage should have in front for this owner: an item of this Bot already in front (just opened, or picked from a toast), else what they last had, else your page in front, else the first of their pages, else the first item. */
 export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string>, current: string | null, owner: string): string | undefined {
   const vis = items.filter((i) => visibleFor(i, bots))
@@ -109,7 +122,7 @@ export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string
   return vis.find((i) => i.id === activeOf(owner))?.id ?? cur?.id ?? vis.find(isPage)?.id ?? vis[0]?.id
 }
 /** Test hook. */
-export function resetBrowserTabs(): void { order = []; act = {}; spl = {} }
+export function resetBrowserTabs(): void { order = []; act = {}; spl = {}; lay = {} }
 
 /** The tab `dir` steps from `current` in strip order, wrapping. */
 export function stepTab(ids: readonly string[], current: string | null, dir: 1 | -1): string | undefined {

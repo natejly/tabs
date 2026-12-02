@@ -112,6 +112,7 @@ export const codeApi = {
   nativeTranscript: (engine: NativeEngine, id: string) => req<NativeTranscript>('GET', `${B}/import/transcript?engine=${engine}&id=${encodeURIComponent(id)}`),
   /** CLI sessions outside Boathouse that are not imported: running `claude` in any folder, and recent ones in approved repos. */
   terminalSessions: () => req<TerminalRow[]>('GET', `${B}/import/terminals`),
+  allSessions: () => req<(TerminalRow & { adopted?: string; messages: number })[]>('GET', `${B}/import/all`),
   adopt: (engine: NativeEngine, id: string, repo: string, botId: string) => req<{ session: CodeSession; already: boolean; warning?: string }>('POST', `${B}/import/adopt`, { engine, id, repo, botId }),
 }
 export type RewindPlan = UndoPlan & { /** Why only the files are rewound (null: the conversation is cut too). */ conversationNote: string | null }

@@ -228,7 +228,7 @@ export interface StepIn {
   shape: Shape; mood: Mood; size: number
   /** Dampens body motion to 20% and drops particles (reduced motion). */
   reduced?: boolean
-  /** Show the thinking dots at any size (larger, wider-spaced when small); reduced motion still drops them. */
+  /** Show the thinking dots at any size (larger, wider-spaced when small); reduced motion still drops them. false: never. */
   dots?: boolean
   /** Gentle talk bob (the app's `speaking`). */
   talk?: boolean
@@ -325,7 +325,7 @@ export function step(S: Sim, I: StepIn, dt: number): Frame {
   const wfS = sp(S, SI.wf, MD.wf, 8, 1, dt)
   const ringS = Math.max(0, sp(S, SI.ring, MD.ring, 8, 1, dt)) * M
   const fxOk = lod > 0 && !reduced
-  const dotsS = clamp(sp(S, SI.dots, (fxOk || (I.dots && !reduced)) ? MD.dots : 0, 10, 1, dt), 0, 1)
+  const dotsS = clamp(sp(S, SI.dots, I.dots !== false && (fxOk || (I.dots && !reduced)) ? MD.dots : 0, 10, 1, dt), 0, 1)
   const zzS = clamp(sp(S, SI.zz, fxOk ? MD.zz : 0, 10, 1, dt), 0, 1)
   const sparkS = clamp(sp(S, SI.spark, fxOk ? MD.spark : 0, 10, 1, dt), 0, 1)
   const errS = clamp(sp(S, SI.err, MD.err, 10, 1, dt), 0, 1)
