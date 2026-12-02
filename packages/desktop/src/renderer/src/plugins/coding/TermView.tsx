@@ -142,6 +142,7 @@ export function TermView({ load, open, onData, onResize, surface }: { load: (aft
         const gl = new WebglAddon()
         gl.onContextLoss(() => gl.dispose())
         t.loadAddon(gl)
+        requestAnimationFrame(() => { if (!dead) fit() }) // WebGL measures cells differently from the DOM renderer
       } catch { /* DOM renderer */ }
       el.addEventListener('mousedown', () => { if (dataRef.current) t.focus() })
       const fit = () => {
