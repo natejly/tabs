@@ -24,10 +24,11 @@ import { GoalLine } from './ComposerExtras'
 import { Pages } from './Pages'
 import { secondaryViews } from './index'
 import { codeKey, stepSession, type CodeKey } from './keys'
-import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, runningAgents, todosOf } from './model'
+import { approvalView, buildRows, needsYou, planTextFor, phaseOf, planAskId, queueAfter, reportedModels, runningAgents, todosOf } from './model'
 import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { AgentsRunning } from './AgentsRunning'
+import { subagentModel } from './subagentModel'
 import { Todos } from './Todos'
 import { ElicitCard } from './ElicitCard'
 import { StatusLine } from './CcParts'
@@ -255,7 +256,10 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
-  const agentsUp = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live).length
+  const upRows = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live)
+  const agentsUp = upRows.length
+  const reported = reportedModels(events)
+  const upModels = upRows.map((r) => { const m = subagentModel({ reported: reported.get(r.id), input: (r.input as { model?: unknown } | undefined)?.model, inherited: s.model }); return `${r.summary.replace(/^Subagent /, '')}${m ? ` · ${m.label}${m.source === 'inherited' ? ' (inherited)' : ''}` : ''}` })
   const phase = phaseOf(s)
   const stat = statusOf(s)
   const ctx = { session: s }
@@ -342,7 +346,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       {s.elicit && <div className="ct-ask"><ElicitCard key={s.elicit.id} sessionId={s.id} e={s.elicit} onDone={afterAnswer} /></div>}
-      <AgentsRunning n={agentsUp} />
+      <AgentsRunning n={agentsUp} models={upModels} />
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.notice && s.notice.kind !== 'failed' && !limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-notice" data-kind={s.notice.kind}>{(s.notice.kind === 'offline' || s.notice.kind === 'restarting') && <Spinner />}<span className="truncate" title={s.notice.text}>{s.notice.text}</span></p>}
