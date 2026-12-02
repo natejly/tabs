@@ -7,7 +7,6 @@ import { browserStatesNow, markDone, markFinished, resetBrowserStates } from '..
 import { pageCardSlot } from '../renderer/src/lib/pageCard'
 import { startEngineId } from '../renderer/src/lib/startEngine'
 import { diffSummary } from '../renderer/src/plugins/claude-code/diffModel'
-import { reviewable } from '../renderer/src/plugins/claude-code/status'
 import { modelShown } from '../renderer/src/plugins/claude-code/tab/labels'
 import { buildRows, queueAfter } from '../renderer/src/plugins/claude-code/tab/model'
 import { buildTimeline } from '../renderer/src/plugins/claude-code/tab/timeline'
@@ -83,11 +82,7 @@ test('#10 the Sessions start box opens on the Bot\'s own engine unless one was p
   assert.equal(startEngineId(['claude-code'], { id: 'b1', codingEngine: 'codex' }, {}), 'claude-code', 'an engine that is not ready falls back')
 })
 
-test('gap 3 Review shows for a finished or idle session that left changes, and the Diff header reads "N files · +A −D"', () => {
-  assert.equal(reviewable('ready', 2), true)
-  assert.equal(reviewable('idle', 1), true)
-  assert.equal(reviewable('running', 3), false)
-  assert.equal(reviewable('ready', 0), false)
+test('gap 3 the Diff header reads "N files · +A −D"', () => {
   assert.equal(diffSummary(3, 10, 2), '3 files · +10 −2')
   assert.equal(diffSummary(1, 1, 0), '1 file · +1 −0')
 })

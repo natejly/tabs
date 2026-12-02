@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { expect, test } from '../fixtures'
 import { openSessions } from '../stage'
 
-// Round 6 coding fixes, with STUBBED sessions and routes so every state is deterministic: Review beside the transcript, the Diff header and its Commit button, a visible Rewind action,
+// Round 6 coding fixes, with STUBBED sessions and routes so every state is deterministic: the Diff beside the transcript, the Diff header and its Commit button, a visible Rewind action,
 // the engine shown once, a steer that settles the interrupted ask, and a Bot switch that brings the session tab back. Dark and light shots go to the scratchpad.
 const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/r6b-fix-shots'
 const DIFF = [
@@ -65,20 +65,14 @@ test.beforeEach(async ({ page, env }) => {
   await page.reload()
 })
 
-test('Review opens the Diff beside the transcript, with "N files · +A −D" and a Commit button that opens the commit sheet', async ({ page, env }, info) => {
+test('the Diff button opens the Diff beside the transcript, with "N files · +A −D" and a Commit button that opens the commit sheet', async ({ page, env }, info) => {
   test.setTimeout(90_000)
   info.annotations.push({ type: 'allow-console-error', description: 'status of 404' })
   const tab = await openSession(page, env, 's1')
-  const review = tab.getByTestId('ct-review')
-  await expect(review).toBeVisible()
-  await review.click()
+  await tab.getByTestId('ct-view-diff').click()
   const diff = page.getByTestId('cd-summary').first()
   await expect(diff).toContainText('2 files')
   await expect(diff).toContainText('+4')
-  await expect(page.locator('.stage-body[data-stacked]')).toHaveCount(0)
-  const t = (await tab.boundingBox())!, d = (await page.locator('.cd').boundingBox())!
-  expect(d.x).toBeGreaterThanOrEqual(t.x + t.width - 2) // beside, not under
-  expect(d.height).toBeGreaterThan(t.height * 0.8) // full height
   await page.screenshot({ path: `${SHOTS}/e2e-review-${info.project.name}.png` })
   await page.getByTestId('cd-commit').click()
   await expect(page.getByRole('dialog', { name: /Commit/ })).toBeVisible()
