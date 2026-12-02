@@ -9,6 +9,7 @@ import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
 import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
+import { HANDED_NO_FILL, isGuestHanded } from './handedGuests'
 
 /**
  * The owner's own "Import from Chrome" for the Browser tab. Passwords, bookmarks and history are decrypted and kept here in main only, sealed with
@@ -58,7 +59,7 @@ const counts = (s: OwnerStore): OwnerCounts => ({ cookies: s.cookies.length, sit
 /** The Browser tab's page for `guestId`, or null when it is not a Browser-tab webview. Its address is read here, never taken from the renderer. */
 const guest = (id: unknown) => {
   const wc = typeof id === 'number' ? webContents.fromId(id) : undefined
-  return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
+  return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() && !isGuestHanded(wc.id) ? wc : null // a tab a Bot drives gets no saved login, no sign-in offer, no import
 }
 
 async function removeCookies(s: OwnerStore): Promise<void> {
@@ -109,6 +110,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   handle('chromeOwner:pwRemoveAll', async () => { const s = load(); s.logins = []; await save(s) })
   handle('chromeOwner:afList', (g: unknown) => { const wc = guest(g); return wc ? load().logins.filter((l) => loginMatches(l, wc.getURL())).map(loginInfo) : [] })
   handle('chromeOwner:afFill', async (g: unknown, id: unknown) => {
+    if (isGuestHanded(g)) return { ok: false, error: HANDED_NO_FILL }
     const wc = guest(g)
     const l = load().logins.find((x) => x.id === id)
     if (!wc || !l || !loginMatches(l, wc.getURL())) return { ok: false, error: 'This page does not match that login.' }

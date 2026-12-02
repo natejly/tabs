@@ -8,6 +8,7 @@ import { usePendingApprovals } from '../lib/botApprovals'
 import { pendingForTab, useBrowserStates } from '../lib/browserStates'
 import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { groupTabs, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, isFresh, FRESH_MS, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
+import { drivenBy, isDriven, useDriven } from '../lib/drivenTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
 import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
 import { emit } from '../lib/bus'
@@ -30,10 +31,11 @@ import './browserstrip.css'
 export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; active: string | null } {
   const st = useStage()
   const ord = useSyncExternalStore(subscribeOrder, orderSnapshot)
+  const dv = useDriven()
   return useMemo(() => {
-    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded), ord))
+    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded), ord), (t) => isDriven(t.id))
     return { tabs, active: lit(st.current, st.items, tabs, (b) => { const k = botWebKeyOfTab(b, feedStateOf(b)?.tabId); return k ? itemId('botweb', k) : undefined }) }
-  }, [st.items, st.current, bots, ord])
+  }, [st.items, st.current, bots, ord, dv])
 }
 
 /** A file tab's icon: a rounded square tinted by type (the Library's colours), PDF spelled out. */
@@ -47,11 +49,12 @@ export const BS_MIME = 'application/x-boathouse-tab'
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
-const TIGHT_BELOW = 600 // px of strip width under which the Bot group shows just its face
 function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; /** One of the two chips of a split group. */ grouped?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
-  const bot = item.kind === 'botweb' || item.kind === 'browser' ? agents.find((a) => a.id === item.botId) : undefined
-  const { state } = useBrowserFeed(item.botId, !!bot)
+  useDriven()
+  const botOf = item.kind === 'botweb' || item.kind === 'browser' ? item.botId : drivenBy(item.id) // a page a Bot is driving wears that Bot's face
+  const bot = botOf ? agents.find((a) => a.id === botOf) : undefined
+  const { state } = useBrowserFeed(botOf ?? item.botId, !!bot)
   const { entries, held } = useBotWeb()
   const entry = item.kind === 'botweb' ? entries.find((e) => e.key === item.ref) : undefined
   const acted = item.kind === 'browser' || (!!state?.tabId && entry?.wc !== undefined && state.tabId === `t${entry.wc}`)
@@ -65,7 +68,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
   const isFile = !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
-  const owner = ownerLine(item, bot?.name)
+  const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const tip = [tabTip(item) ?? item.hint ?? title, owner].filter(Boolean).join('\n')
   const site = url ? tabSite(url) : ''
   const [fresh, setFresh] = useState(() => isFresh(item.id)) // a tab that just opened in the background shows for a moment
@@ -110,16 +113,6 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => root.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late
-  const [tight, setTight] = useState(false)
-  useEffect(() => {
-    const el = list.current
-    if (!el) return
-    // `tight` (the Bot's group drops its name) follows the strip's width alone, never whether the tabs overflow: hiding the name frees room, and a strip that only just overflowed would flip every frame.
-    const check = () => { setTight((el.parentElement?.clientWidth ?? 9999) < TIGHT_BELOW) }
-    check()
-    const ro = new ResizeObserver(check); ro.observe(el); if (el.parentElement) ro.observe(el.parentElement)
-    return () => ro.disconnect()
-  }, [tabs.length])
   const wheelX = (e: WheelEvent<HTMLElement>) => { if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY } // a plain mouse wheel scrolls the strip sideways; a trackpad's own horizontal swipe already does
   const ids = tabs.map((t) => t.id)
   const st = useStage()
@@ -132,22 +125,26 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   }
   const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir)); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
   const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
-  const mine = tabs.filter((t) => !isBotPage(t)), theirs = tabs.filter(isBotPage)
+  useDriven()
+  const who0 = (x: StageItem) => drivenBy(x.id) ?? x.botId
+  const botSide = (t: StageItem) => isBotPage(t) || isDriven(t.id) // a page a Bot is driving sits with that Bot's pages
+  const mine = tabs.filter((t) => !botSide(t)), theirs = tabs.filter(botSide)
   // A split is drawn where its first chip sits, whichever group that is. A label (the Bot's face and "<Bot>'s browser") opens each Bot's run of pages.
   const row = (list: StageItem[], labels = false) => list.map((t, i) => {
     if (pair && pair.includes(t.id) && t.id !== first) return null
-    const bot = labels && (i === 0 || list[i - 1]!.botId !== t.botId) ? agents.find((a) => a.id === t.botId) : undefined
-    return <Fragment key={t.id}>{bot && <span className="bs-glabel" data-testid="bot-tabs-label" title={`${bot.name}'s browser`}><Avatar agent={bot} size={14} /><span className="bs-gname truncate">{bot.name}'s browser</span></span>}{pair && t.id === first
+    const who = (x: StageItem) => drivenBy(x.id) ?? x.botId
+    const next = labels && i > 0 && who(list[i - 1]!) !== who(t) ? agents.find((a) => a.id === who(t)) : undefined // several Bots: their runs are told apart by a plain divider
+    return <Fragment key={t.id}>{next && <span className="bs-sep" role="separator" aria-orientation="vertical" aria-label={`${next.name}'s browser`} data-testid="bot-tabs-sep" />}{pair && t.id === first
       ? <div className="bs-group" role="group" aria-label="Split tabs" data-testid="split-group" data-on={pair.includes(st.current ?? '') || undefined}>{pair.map((id) => chip(tabs.find((x) => x.id === id)!))}</div>
       : chip(t)}</Fragment>
   })
   return (
-    <div className="bs" ref={root} data-testid="browser-strip" data-tight={tight || undefined}>
+    <div className="bs" ref={root} data-testid="browser-strip">
       <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>
-      {theirs.length > 0 && <div className="bs-bot" role="group" aria-label="Bot browser tabs" data-testid="bot-tabs">
-        {mine.length > 0 && <span className="bs-sep" role="separator" aria-orientation="vertical" />}
+      {theirs.length > 0 && <div className="bs-bot" role="group" aria-label={theirs.length ? [...new Set(theirs.map((t) => agents.find((a) => a.id === who0(t))?.name ?? 'Bot'))].map((n) => `${n}\'s browser`).join(', ') : 'Bot browser tabs'} data-testid="bot-tabs">
+        {mine.length > 0 && <span className="bs-sep" role="separator" aria-orientation="vertical" aria-label={`${agents.find((a) => a.id === who0(theirs[0]!))?.name ?? 'Bot'}'s browser`} data-testid="bot-tabs-sep" />}
         <div className="bs-bot-list" role="tablist" aria-label="Bot browser tabs" onWheel={wheelX}>{row(theirs, true)}</div>
       </div>}
       {end}

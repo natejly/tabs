@@ -57,6 +57,7 @@ test('steps fold repeats and read in the present tense', () => {
 test('the strip groups your tabs first, then the chat\'s Bot pages, each keeping its order', () => {
   const tabs = [it('p1', 'botweb', 'a'), it('w1', 'web', 'a'), it('p2', 'botweb', 'a'), it('f', 'file', 'a'), it('w2', 'web', 'a')]
   assert.deepEqual(groupTabs(tabs).map((i) => i.id), ['w1', 'f', 'w2', 'p1', 'p2'])
+  assert.deepEqual(groupTabs(tabs, (t) => t.id === 'w1').map((i) => i.id), ['f', 'w2', 'p1', 'w1', 'p2'], 'a page a Bot is driving joins the Bot side, in its place')
 })
 
 test('held: a hold only reads as yours while the feed is up, and per tab', () => {

@@ -14,8 +14,9 @@ import { browserWho, clearOffer, dismissOffer, offersOff, lastWebBot, openWebTab
 import { HandOffSheet } from '../plugins/boathouse-browser/HandOffSheet'
 import { currentPage, setCurrentPage } from '../lib/currentPage'
 import { emit, on } from '../lib/bus'
-import { stageDispatch } from '../lib/stage'
-import { rememberActive } from '../lib/browserTabs'
+import { stageDispatch, stageGet } from '../lib/stage'
+import { markFresh, rememberActive } from '../lib/browserTabs'
+import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
 import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
@@ -117,6 +118,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => { if (gid !== null) void window.desktop.botweb?.ownerTab(gid, tab.botId) }, [gid, tab.botId]) // which Bot's tab set this page is in: scopes what that Bot is told about the owner's tabs
   const driver = gid !== null ? agents.find((a) => a.id === handed.get(gid)) : undefined // the Bot driving this very tab, if any
   const you = useOwnerDriving(gid) // the owner is using it: the Bot is paused (the tab stays the owner's to use while a Bot drives)
+  // A driven page moves out of the owner's tabs into that Bot's group, and home again when the drive ends: same item, same webview, so nothing reloads.
+  const driverId = driver?.id
+  useEffect(() => {
+    const was = stageGet().current === tab.id
+    const home = setDriven(tab.id, driverId ?? null, tab.botId)
+    markFresh(tab.id) // the chip rises into its new place (motion tokens; none under reduced motion)
+    if (driverId || home === undefined || home === tab.botId || !agents.some((a) => a.id === home)) return
+    stageDispatch({ t: 'move', id: tab.id, botId: home })
+    select(home); if (was) stageDispatch({ t: 'focus', id: tab.id }) // viewing it while it came back: it stays in front
+  }, [driverId]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => void setDriven(tab.id, null, tab.botId), [tab.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const handedRef = useRef(false)
   handedRef.current = !!driver // a Bot's navigation of this tab must not pull keyboard focus into it
   const [sheet, setSheet] = useState(false) // the hand-over sheet
@@ -159,12 +171,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useDismiss(keyOpen, keyRef, closeKey)
   useEffect(() => {
     setKeyOpen(false); setForm(false)
-    if (loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading) setSaved([]); return }
+    if (driverId || loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading || driverId) setSaved([]); return } // a Bot driving the tab: no saved logins offered (main refuses too)
     let dead = false
     try { void window.desktop.chromeOwner.loginForm(wv.current.getWebContentsId()).then((f) => { if (!dead) setForm(f) }).catch(() => {}) } catch { /* not attached */ }
     try { void window.desktop.chromeOwner.autofill.list(wv.current.getWebContentsId()).then((l) => { if (!dead) setSaved(l) }).catch(() => { if (!dead) setSaved([]) }) } catch { setSaved([]) }
     return () => { dead = true }
-  }, [url, loading])
+  }, [url, loading, driverId])
   const fillLogin = async (l: OwnerLoginInfo) => {
     setKeyOpen(false)
     const r = await window.desktop.chromeOwner!.autofill.fill(wv.current!.getWebContentsId(), l.id).catch(() => ({ ok: false, error: 'The page could not be filled.' }))
@@ -263,7 +275,9 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const moveToBot = async (id: string, _at: string) => {
     const g = guestId()
     if (g === null) return
+    rememberOrigin(tab.id, tab.botId)
     const r = await window.desktop.botweb?.handTab(id, g).catch(() => null)
+    if (!r?.ok) forgetOrigin(tab.id)
     if (!r?.ok) toast(r && !r.ok ? r.error : 'The tab could not be handed over') // the tab stays yours; the task message was already sent
     // Per-Bot tab sets: the page now belongs to the Bot that drives it, and it stays in front where the owner is looking (the chat follows it), so its banner and Take back are reachable.
     if (r?.ok) { stageDispatch({ t: 'move', id: tab.id, botId: id }); rememberActive(id, tab.id); select(id); stageDispatch({ t: 'focus', id: tab.id }) }
