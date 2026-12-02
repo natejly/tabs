@@ -2,7 +2,7 @@ import crypto from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
 import { COMMANDS_SETTINGS, isTailnetBindHost, PLATFORMS } from '@boathouse/protocol'
-import type { CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
+import type { PairScope, CommandsSetting, Device, DeviceCommands, Machine, DeviceRefreshResponse, Entry, PairCompleteResponse, PairGrant, PairStartResponse, Platform, Principal } from '@boathouse/protocol'
 import { bindView, listenExtra, writeExtraBind } from '../../bind.js'
 import { clientKey, closeSessions, isLoopback, isTailnet, ownerOnly, tailscaleLogin } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
@@ -18,6 +18,8 @@ import { CtxWeakMap, rawCtx } from '../../rawctx.js'
 interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: string; createdAt: number; lastSeenAt: number; pairedVia?: string; revokedAt?: number
   /** Set at pairing from what the code was minted with, never by the device. `owner` makes the token resolve to the owner principal; absent is limited. */
   grant?: 'owner'
+  /** Set at pairing from the code, never by the device: the token reaches only the paths this scope allows (auth.ts scopeAllows). */
+  scope?: PairScope
   /** The owner-grant device whose token minted the code this one redeemed; null/absent when the real owner token minted it. Revoking the parent revokes this device too. */
   parentDeviceId?: string
   /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
@@ -147,20 +149,20 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const replaceable = !!existing && (!!existing.revokedAt || Date.now() > expiryOf(existing))
     if (b.machineId && (ctx.bridge.isHome(b.machineId) || (existing && !replaceable))) return c.json({ error: 'That computer is already paired.' }, 409)
     if (b.machineId && !existing && ctx.bridge.known(b.machineId)) return c.json({ error: 'This server already knows that computer from a connection that was not paired. Remove it in Settings › Devices first, then pair again.' }, 409)
-    const { grant, secrets, label: named, by } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
+    const { grant, secrets, label: named, by, scope } = p.minted()! // read before complete() burns the code; the redeemer never chooses it
     p.complete(b.code)
     const deviceToken = crypto.randomBytes(32).toString('hex')
     const deviceId = b.machineId ?? uid()
     const now = Date.now()
     const label = named ?? b.label // the minter may name the device (`pnpm pair --label`)
-    rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(by ? { parentDeviceId: by } : {}) })
+    rows(ctx).put({ id: deviceId, label, platform: b.platform, tokenHash: sha(deviceToken), createdAt: now, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS, ...(login ? { pairedVia: login } : {}), ...(grant === 'owner' ? { grant } : {}), ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) })
     // A re-pair starts from nothing: the old credential and secrets flag go first, then the flag is exactly what the code carried. Secrets need a machine id to name the machine; a code that cannot be tied to one grants none.
     if (b.machineId) ctx.bridge.revokeCredential(deviceId)
     const secretsGranted = secrets && !!b.machineId && b.platform !== 'ios'
     if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
-    ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted, ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
+    ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted, ...(scope ? { scope } : {}), ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
     if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label })
-    const out = { deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted } satisfies PairCompleteResponse
+    const out = { deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted, ...(scope ? { scope } : {}) } satisfies PairCompleteResponse
     p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
     return c.json(out)
   })
@@ -244,7 +246,7 @@ function routes(app: Hono, ctx: Ctx): void {
     const roles = (id: string) => ({ ...(id === cloud?.machineId ? { cloud: true as const } : {}), ...(id === local?.machineId ? { local: true as const } : {}) })
     const out: Device[] = rows(ctx).list().filter((d) => !d.revokedAt).map((d) => {
       const m = machines.get(d.id)
-      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.parentDeviceId ? { parentDeviceId: d.parentDeviceId, addedBy: ctx.bridge.nameOf(d.parentDeviceId) ?? rows(ctx).get(d.parentDeviceId)?.label ?? 'a removed device' } : {}), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m), ...roles(d.id) } : {}) }) }
+      return { id: d.id, label: ctx.bridge.nameOf(d.id) ?? d.label, platform: d.platform, kind: d.platform === 'ios' ? 'phone' : 'computer', online: !!m?.online, lastSeen: m?.lastSeen ?? d.lastSeenAt, canRunAgents: !!m, revocable: true, expiresAt: expiryOf(d), grant: grantOf(d), ...(d.scope ? { scope: d.scope } : {}), ...(d.parentDeviceId ? { parentDeviceId: d.parentDeviceId, addedBy: ctx.bridge.nameOf(d.parentDeviceId) ?? rows(ctx).get(d.parentDeviceId)?.label ?? 'a removed device' } : {}), ...(d.platform === 'ios' ? {} : { secrets: m ? ctx.bridge.canReceiveSecrets(m) : ctx.bridge.secretsOn(d.id), ...(m ? { commands: commandsView(ctx, m), ...roles(d.id) } : {}) }) }
     })
     const paired = new Set(out.map((d) => d.id))
     for (const m of machines.values()) {
@@ -324,13 +326,13 @@ function routes(app: Hono, ctx: Ctx): void {
     return c.json({ topic, ntfyUrl: `ntfy://ntfy.sh/${topic}` })
   })
   app.post('/api/devices/pair/start', async (c) => {
-    const { url, grant, secrets, label } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
+    const { url, grant, secrets, label, scope } = z.object({ url: z.string().url().max(500), grant: z.enum(['device', 'owner']).default('device'), secrets: z.boolean().default(false), scope: z.enum(['code']).optional(), label: z.string().trim().min(1).max(200).optional() }).parse(await c.req.json())
     // A secrets code is the real owner's alone. An owner-grant device (`via`) may mint a device or owner code; the device that redeems it is its child and goes when it goes.
     const p = c.get('principal' as never) as Principal | undefined
     if (secrets && isViaDevice(p)) return c.json({ error: 'Only the home device can mint a secrets code' }, 403)
     rememberServe(ctx, url)
-    const out = pairing(ctx).start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined)
-    ctx.audit.log('pair_code_minted', undefined, { grant, canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
+    const out = pairing(ctx).start(url, grant, secrets, label, p?.kind === 'owner' ? p.via : undefined, scope)
+    ctx.audit.log('pair_code_minted', undefined, { grant, ...(scope ? { scope } : {}), canUseSaved: secrets, expiresAt: out.expiresAt }) // never the code; not named `secrets`, which the audit scrubber redacts; an owner-grant minter is stamped as viaDevice
     return c.json(out satisfies PairStartResponse)
   })
 }
@@ -359,8 +361,8 @@ const devices: PluginManifest = {
       rows(ctx).put({ ...rest, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
     } else if (touching && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
     // The one place a token becomes a principal: an owner grant resolves to the owner, carrying the device so the audit trail can name it. Revoked or expired rows returned above.
-    if (d.grant === 'owner') return { kind: 'owner', via: d.id }
-    return { kind: 'device', deviceId: d.id, platform: d.platform }
+    if (d.grant === 'owner') return { kind: 'owner', via: d.id, ...(d.scope ? { scope: d.scope } : {}) }
+    return { kind: 'device', deviceId: d.id, platform: d.platform, ...(d.scope ? { scope: d.scope } : {}) }
   },
 }
 export default devices

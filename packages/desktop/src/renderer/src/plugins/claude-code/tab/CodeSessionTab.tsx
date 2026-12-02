@@ -41,6 +41,7 @@ import { isSleepNote, isStatusNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
+import { registerPeerApproval } from '../../../lib/peerApprovals'
 import { useViewActive } from '../../../components/KeepAlive'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
@@ -53,6 +54,7 @@ function InlineApproval({ s }: { s: CodeSession }) {
   const w = s.waiting!
   const { data } = usePoll(() => tabApi.approval(s.id), 2000, w.approvalId)
   if (!data || data.approvalId !== w.approvalId) return <p className="hint">Loading the request…</p>
+  if (s.peer) registerPeerApproval(w.approvalId, s.peer.id) // another server owns this session: the answer goes there
   const { open: _here, context: _title, ...card } = approvalView(data) // the card lives in its own session: no "Open session" link back to it, no repeat of its title
   return <ApprovalCard key={w.approvalId} approval={card} agentId={s.agentId} fullPreview />
 }

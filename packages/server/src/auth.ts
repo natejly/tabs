@@ -58,6 +58,15 @@ export function devicePrincipal(ctx: Ctx, token: string): Principal | undefined 
   return undefined
 }
 
+/** What every scoped token may always reach: its own token's upkeep and the server's name. */
+const SCOPE_BASE = ['/api/devices/me', '/api/instance']
+/** A scoped token (pairing `scope`) reaches only the prefixes plugins declare for that scope, plus its own upkeep. Unscoped principals are not limited here. */
+export function scopeAllows(ctx: Ctx, p: Principal, path: string): boolean {
+  if (!p.scope) return true
+  const ok = (pre: string) => (pre.endsWith('/') ? path.startsWith(pre) : path === pre || path.startsWith(`${pre}/`))
+  return SCOPE_BASE.some(ok) || ctx.plugins.list().some((pl) => pl.principalScopes?.[p.scope!]?.some(ok))
+}
+
 export type Recheck = 'ok' | 'gone' | 'unknown'
 /**
  * Is `token` still a live paired device's? For streams that outlive the request they opened with: asks without touching (no sliding expiry, no last-seen), so an open socket never keeps a lost device's token alive.
@@ -73,12 +82,14 @@ export function recheckToken(ctx: Ctx, token: string): Recheck {
 }
 
 /** Owner token (constant time), else a paired device's. */
-export function makeAuthenticate(ctx: Ctx, ownerToken: string): (token?: string) => Principal | null {
+export function makeAuthenticate(ctx: Ctx, ownerToken: string, opts: { scoped?: boolean } = {}): (token?: string) => Principal | null {
   const want = digest(ownerToken)
   return (token) => {
     if (!token) return null
     if (crypto.timingSafeEqual(digest(token), want)) return { kind: 'owner' }
-    return devicePrincipal(ctx, token) ?? null
+    const d = devicePrincipal(ctx, token)
+    if (d?.scope && !opts.scoped) return null // a scoped token is for the HTTP routes that check its paths (http.ts); sockets and anything else that authenticates itself refuse it
+    return d ?? null
   }
 }
 

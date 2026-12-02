@@ -22,12 +22,14 @@ import { viewRoutes } from './viewroutes.js'
 import { machineRoutes } from './routes.machines.js'
 import { outsideRoutes } from './outside.js'
 import { claudeRoutes } from './routes.claude.js'
+import { peerRoutes } from './routes.peers.js'
 
 export function codeRoutes(app: Hono, ctx: Ctx): void {
   const guard: MiddlewareHandler = async (c, next) => ctx.plugins.isOff('claude-code') ? c.json({ error: 'off', message: `Claude Code is off. Turn it on from ${SETTINGS_PATHS.apps}` }, 404) : next()
   app.use('/api/claude-code', guard)
   app.use('/api/claude-code/*', guard)
-  machineRoutes(app, ctx) // first: its session guard must see a request before any handler
+  peerRoutes(app, ctx) // very first: a session another server owns never reaches the handlers below
+  machineRoutes(app, ctx) // then: its session guard must see a request before any handler
   viewRoutes(app, ctx) // before sessionRoutes: it wraps the session delete to close its terminals
   sessionRoutes(app, ctx)
   ownerStartRoutes(app, ctx)
