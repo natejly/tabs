@@ -1,0 +1,144 @@
+import { CODE_ENGINE_LABELS, PROFILE_ENGINES, PROFILE_NAME_MAX, type EngineProfile, type ProfileEngine, type ProfileLogin, type ProfilesRes, type ProfileStatus } from '@boathouse/protocol'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ApiError, errText } from '../../api'
+import { useApp } from '../../context'
+import { ExtLink } from '../../components/ExtLink'
+import { askConfirm, Button, Skeleton } from '../../ui'
+import { profilesApi } from './api'
+
+const NOTE: Record<ProfileEngine, string> = {
+  'claude-code': 'Each extra account signs in on its own. Sign in opens Claude\'s own login.',
+  codex: 'Each extra account signs in on its own. Sign in shows a one-time code to enter on OpenAI\'s page.',
+}
+// Dev mode keeps the folder and env-var detail.
+const NOTE_DEV: Record<ProfileEngine, string> = {
+  'claude-code': 'Each extra account has its own folder (CLAUDE_CONFIG_DIR). Sign in opens Claude\'s own login for that folder.',
+  codex: 'Each extra account has its own CODEX_HOME. Sign in shows a one-time code to enter on OpenAI\'s page.',
+}
+const badge = (s?: ProfileStatus, busy?: boolean): { text: string; cls: string } =>
+  busy || !s ? { text: 'Checking', cls: '' } : s.state === 'signed_in' ? { text: s.plan ? `Signed in · ${s.plan}` : 'Signed in', cls: 'ok' } : s.state === 'signed_out' ? { text: 'Not signed in', cls: '' } : s.state === 'not_installed' ? { text: 'Not installed', cls: '' } : { text: 'Problem', cls: 'bad' }
+
+/** Sign in for one extra account: the vendor's own flow. Boathouse shows a link or a one-time code at most and never sees the login. */
+function SignIn({ engine, p, onDone }: { engine: ProfileEngine; p: EngineProfile; onDone(): void }) {
+  const [login, setLogin] = useState<ProfileLogin>({ phase: 'idle' })
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const waiting = login.phase === 'waiting'
+  useEffect(() => {
+    if (!waiting) return
+    const t = setInterval(() => void profilesApi.login(engine, p.id).then((l) => { setLogin(l); if (l.phase === 'done') onDone() }).catch(() => undefined), 1500)
+    return () => clearInterval(t)
+  }, [waiting, engine, p.id, onDone])
+  const start = async () => { setErr(null); try { setLogin(await profilesApi.startLogin(engine, p.id)) } catch (e) { setErr(errText(e)) } }
+  const cancel = async () => { try { setLogin(await profilesApi.cancelLogin(engine, p.id)) } catch (e) { setErr(errText(e)) } }
+  const send = async () => { const c = code.trim(); if (!c) return; try { setLogin(await profilesApi.sendCode(engine, p.id, c)); setCode('') } catch (e) { setErr(errText(e)) } }
+  return (
+    <div className="stack gap-2">
+      {!waiting && <div className="row gap"><Button size="sm" onClick={() => void start()}>Sign in</Button></div>}
+      {waiting && (
+        <div className="stack gap-2" role="group" aria-label={`Sign in ${p.name}`}>
+          {login.url ? <span>Open <ExtLink href={login.url}>{new URL(login.url).host}</ExtLink> and sign in.{login.code ? <> Enter the code <strong className="mono">{login.code}</strong>.</> : null}</span> : <Skeleton lines={1} />}
+          {login.needsCode && (
+            <form className="row gap" onSubmit={(e) => { e.preventDefault(); void send() }}>
+              <input type="text" autoComplete="off" aria-label="Sign-in code" placeholder="Paste the code if the page shows one" value={code} onChange={(e) => setCode(e.target.value)} />
+              <Button type="submit" size="sm" disabled={!code.trim()}>Continue</Button>
+            </form>
+          )}
+          <div className="row gap"><span className="hint grow">Waiting for you to finish. The CLI keeps the login itself; Tabs never sees it.</span><Button size="sm" onClick={() => void cancel()}>Cancel</Button></div>
+        </div>
+      )}
+      {login.phase === 'failed' && <p className="error-text" role="alert">{login.error}</p>}
+      {err && <p className="error-text" role="alert">{err}</p>}
+    </div>
+  )
+}
+
+function Row({ engine, p, reload }: { engine: ProfileEngine; p: EngineProfile; reload(): void }) {
+  const { devMode } = useApp()
+  const [st, setSt] = useState<ProfileStatus>()
+  const [busy, setBusy] = useState(true)
+  const [editing, setEditing] = useState<string | null>(null)
+  const [err, setErr] = useState<string | null>(null)
+  const [showHint, setShowHint] = useState(false)
+  const alive = useRef(true)
+  useEffect(() => () => void (alive.current = false), [])
+  const check = useCallback(async () => {
+    setBusy(true)
+    try { const s = await profilesApi.status(engine, p.id); if (alive.current) setSt(s) } catch (e) { if (alive.current) setSt({ state: 'error', hint: errText(e) }) } finally { if (alive.current) setBusy(false) }
+  }, [engine, p.id])
+  useEffect(() => { void check() }, [check])
+  const b = badge(st, busy)
+  const rename = async () => { if (editing === null) return; try { await profilesApi.rename(p.id, editing); setEditing(null); setErr(null); reload() } catch (e) { setErr(errText(e)) } }
+  const remove = async () => {
+    if (!(await askConfirm({ title: `Remove the ${p.name} account?`, body: `This deletes its folder and its sign-in on the computer that runs Tabs. Sessions that ran under it can't be resumed.`, confirmLabel: 'Remove', danger: true }))) return
+    try { await profilesApi.remove(p.id); reload() } catch (e) { setErr(errText(e)) }
+  }
+  const needsHint = !!st && st.state !== 'signed_in' && st.state !== 'signed_out' && !!st.hint
+  return (
+    <li className="stack gap-2" aria-label={`${CODE_ENGINE_LABELS[engine]} account ${p.name}`}>
+      <div className="row gap">
+        {editing === null ? <strong className="grow">{p.name}</strong> : (
+          <form className="row gap grow" onSubmit={(e) => { e.preventDefault(); void rename() }}>
+            <input type="text" aria-label="Account name" maxLength={PROFILE_NAME_MAX} value={editing} onChange={(e) => setEditing(e.target.value)} autoFocus />
+            <Button type="submit" size="sm">Save</Button><Button size="sm" onClick={() => { setEditing(null); setErr(null) }}>Cancel</Button>
+          </form>
+        )}
+        {p.default && <span className="hint">{devMode ? "CLI's own sign-in" : 'Your main sign-in'}</span>}
+        <span className={`badge ${b.cls}`.trim()} title={devMode ? st?.hint : undefined}>{b.text}</span>
+        <Button size="sm" disabled={busy} onClick={() => void check()}>Check</Button>
+        {needsHint && !(devMode || showHint) && <Button size="sm" onClick={() => setShowHint(true)}>Set up</Button>}
+        {!p.default && editing === null && <><Button size="sm" onClick={() => setEditing(p.name)}>Rename</Button><Button size="sm" onClick={() => void remove()}>Remove</Button></>}
+      </div>
+      {needsHint && (devMode || showHint
+        ? <p className="hint" role="alert">{st!.hint}</p>
+        : <p className="hint">{st!.state === 'not_installed' ? 'This engine is not set up on this computer yet.' : 'Something is wrong with this account.'}</p>)}
+      {!p.default && st?.state !== 'signed_in' && st?.state !== 'not_installed' && <SignIn engine={engine} p={p} onDone={() => void check()} />}
+      {err && <p className="error-text" role="alert">{err}</p>}
+    </li>
+  )
+}
+
+function Group({ engine, list, reload }: { engine: ProfileEngine; list: EngineProfile[]; reload(): void }) {
+  const { devMode } = useApp()
+  const [name, setName] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const add = async () => {
+    setErr(null)
+    const n = name.trim().toLowerCase().replace(/\s+/g, ' ') // the server checks the same; saying it here avoids a failed request
+    if (/^(default|normal|main|usual|regular|claude|claude code|codex|cursor|opencode)$/.test(n)) return setErr(`"${name.trim()}" is reserved for the CLI's own sign-in`)
+    if (list.some((p) => p.name.toLowerCase() === n)) return setErr(`There is already a ${CODE_ENGINE_LABELS[engine]} account called "${name.trim()}"`)
+    try { await profilesApi.add(engine, name); setName(''); reload() } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <section className="stack gap-3" style={{ borderTop: '1px solid var(--border, rgba(128,128,128,.28))', paddingTop: 14 }} role="group" aria-label={`${CODE_ENGINE_LABELS[engine]} accounts`} data-setting={`models.accounts.${engine}`}>
+      <h4>{CODE_ENGINE_LABELS[engine]}</h4>
+      <p className="hint">{(devMode ? NOTE_DEV : NOTE)[engine]}</p>
+      <ul className="stack gap-3" style={{ listStyle: 'none', padding: 0, margin: 0 }}>{list.map((p) => <Row key={p.id} engine={engine} p={p} reload={reload} />)}</ul>
+      <form className="row gap" onSubmit={(e) => { e.preventDefault(); void add() }}>
+        <input type="text" aria-label={`New ${CODE_ENGINE_LABELS[engine]} account name`} placeholder="Name, e.g. Work" maxLength={PROFILE_NAME_MAX} value={name} onChange={(e) => setName(e.target.value)} />
+        <Button type="submit" size="sm" disabled={!name.trim()}>Add account</Button>
+      </form>
+      {err && <p className="error-text" role="alert">{err}</p>}
+    </section>
+  )
+}
+
+/** Settings > Models: several accounts per coding engine. Owner only: anyone else sees nothing. */
+export function ProfilesCard() {
+  const { devMode } = useApp()
+  const [all, setAll] = useState<ProfilesRes | null>(null)
+  const [hidden, setHidden] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const reload = useCallback(() => { void profilesApi.list().then(setAll).catch((e) => { if (e instanceof ApiError && e.status === 403) setHidden(true); else setNote(errText(e)) }) }, [])
+  useEffect(reload, [reload])
+  if (hidden) return null
+  return (
+    <div className="card stack gap-3" role="group" aria-label="Engine accounts" data-setting="models.engine-accounts">
+      <strong>{devMode ? 'Engine accounts' : 'Coding accounts'}</strong>
+      <p className="hint">Keep a work and a personal login for the same coding engine. Pick the account when you start a session, or tell a Bot ("use my work Claude"). Tabs never reads a login: each CLI keeps its own in its own folder. OpenCode and other agents have no accounts.</p>
+      {!all && !note && <Skeleton lines={2} />}
+      {all && PROFILE_ENGINES.map((e) => <Group key={e} engine={e} list={all[e]} reload={reload} />)}
+      {note && <div className="error-text" role="alert">{note}</div>}
+    </div>
+  )
+}
