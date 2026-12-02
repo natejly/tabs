@@ -12,7 +12,7 @@ import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache
 import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
-import { bubblesOn, bubbleRuns, senderRuns, BOT_NAME_GAP_MS } from '../lib/bubbles'
+import { bubblesOn, bubbleRuns, senderRuns, nameHeads, BOT_NAME_GAP_MS } from '../lib/bubbles'
 import { BotNameLabel } from './BotNameLabel'
 import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
@@ -317,6 +317,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const cardsAt = useMemo(() => pageCardSlot(items), [items])
   const pageCards = readOnly ? null : <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)?.id ?? agentId} />
   const soloNames = !crew && settings.showBotNames === true // a one-Bot chat: a quiet name above each run (crew chats always label speakers)
+  const nameAt = useMemo(() => (soloNames ? nameHeads(items, BOT_NAME_GAP_MS) : null), [items, soloNames])
   const senders = useMemo(() => (crew ? senderRuns(items) : soloNames ? senderRuns(items, BOT_NAME_GAP_MS) : null), [items, crew, soloNames])
 
   const shared = useMemo(() => ({ entries }), [entries])
@@ -407,7 +408,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out
-            if (soloNames) return <Fragment key={`g-${it.entry.entryId}`}>{sr.first && <BotNameLabel agent={who} solo />}{out}</Fragment>
+            if (soloNames) return <Fragment key={`g-${it.entry.entryId}`}>{out}</Fragment>
             // Group chats: the sender's name, in its color, above the first bubble of a run.
             return (
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
@@ -420,7 +421,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             )
             })()
             const eid = 'entry' in it ? it.entry.entryId : undefined
-            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
+            const nameId = nameAt?.get(i)
+            const label = n && nameId ? <BotNameLabel key={`bn-${eid ?? i}`} agent={agents.find((a) => a.id === nameId) ?? agent ?? undefined} solo /> : null // heads the turn, above any tool rows
+            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{label}{pageCards}{n}</Fragment> : label ? <Fragment key={`nl-${eid ?? i}`}>{label}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
   })
   const docFlags = items.map((it) => 'entry' in it && isDocCard(it.entry))
   const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
