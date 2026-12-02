@@ -18,6 +18,7 @@ import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
 import { folderCaps, peekProbe } from './caps.js'
 import { validateCc } from './ccopts.js'
+import { isClaudeModel } from './intent.js'
 import { EFFORTS } from './modelswitch.js'
 
 /** Test seam, read once like runner.ts's `env`: the fake provider stands in for a signed-in Claude Code. */
@@ -25,7 +26,7 @@ export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
 
 export type EngineView = CodeEngineView
 
-const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'fable', label: 'Fable' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
 const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'
 export { setClaudeCliState } from './clistate.js'
 /** Claude Code is the built-in path: no registered engine. Ready with an Anthropic key, or with its own login (`cliState`, filled by the claude-plan plugin that reads `claude auth status`). */
@@ -98,7 +99,8 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
     const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
     if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
-    if (b.model && !eng.models.some((m) => m.id === b.model)) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
+    // The start box listed Claude Code's own models, but that list is cached 10 minutes and a remote computer only has the short list: any alias or claude-* id is still one Claude Code takes.
+    if (b.model && !eng.models.some((m) => m.id === b.model) && !(b.engine === 'claude-code' && isClaudeModel(b.model))) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
     const model = b.model && b.model !== 'default' ? b.model : undefined
     const host = ctx.agents.ensureMain()
     if (b.botId && !ctx.agents.get(b.botId)) throw new HttpError(400, 'That Bot does not exist.')

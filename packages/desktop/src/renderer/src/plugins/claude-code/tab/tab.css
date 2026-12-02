@@ -155,12 +155,8 @@
 .ct-model.ui-btn:hover:not(:disabled), .ct-model.ui-btn[aria-expanded='true'] { background: var(--surface-hover); }
 .ct-model.ui-btn:disabled { background: none; }
 
-/* Session switcher: a tab flush with the view's left edge beside the title; hover brings the list out to the right. The header makes room for it. */
-.ct-switch.ui-btn { position: absolute; z-index: 6; top: var(--s-2); left: 0; width: var(--s-3); height: var(--s-8); min-width: 0; padding: 0; border: 1px solid var(--border); border-left: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: var(--surface); color: var(--text-3); transition: width .15s, color .15s; }
-.ct-switch.ui-btn svg { width: 10px; height: 10px; }
-.ct-switch.ui-btn:hover, .ct-switch.ui-btn[data-open] { width: var(--s-4); color: var(--text); background: var(--surface-2); }
-.ct-frame > .ct > .ct-head { padding-left: var(--s-6); }
-@media (prefers-reduced-motion: reduce) { .ct-switch.ui-btn { transition: none; } }
+/* Session switcher: a plain Sessions button at the start of the header row; its menu opens under it. */
+.ct-switch.ui-btn { flex: none; color: var(--text-2); }
 
 .ct-model-eff { color: var(--text-3); }
 

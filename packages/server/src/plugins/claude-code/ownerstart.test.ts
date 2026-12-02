@@ -84,6 +84,12 @@ test('refuses an unapproved repo, a not-ready engine, an unknown model', opts, (
   assert.equal(sessions(w.ctx).list().length, 0)
 }))
 
+test('a Claude Code id the start box listed still starts once that list has aged out (Fable 5.2)', opts, () => world(async (w) => {
+  const r = await w.post(w.as('owner'), body({ model: 'claude-fable-5-2' }))
+  assert.equal(r.status, 200)
+  assert.equal(w.fakes[0]!.options.model, 'claude-fable-5-2')
+}))
+
 test('Claude Code on its own login is not ready until that sign-in says so', opts, () => world(async (w) => {
   setClaudeCliState(async () => false)
   const cc = (await engineViews(w.ctx)).find((e) => e.id === 'claude-code')!
@@ -127,7 +133,7 @@ test('engine readiness: a not-ready engine is not offered; an engine that decide
   stubEngine('codex', false, async () => ({ ready: false, hint: 'Sign in to Codex.', models: [{ id: 'm', label: 'M' }] }))
   let by = Object.fromEntries((await engineViews(w.ctx)).map((e) => [e.id, e]))
   assert.equal(by['claude-code']!.ready, true)
-  assert.deepEqual(by['claude-code']!.models.map((m) => m.id), ['default', 'opus', 'sonnet', 'haiku'])
+  assert.deepEqual(by['claude-code']!.models.map((m) => m.id), ['default', 'opus', 'fable', 'sonnet', 'haiku'])
   assert.equal(by['codex']!.ready, false); assert.deepEqual(by['codex']!.models, []); assert.equal(by['codex']!.decides, true)
   assert.equal((await w.post(w.as('owner'), body({ engine: 'codex' }))).status, 409)
   stubEngine('codex', true, async () => ({ ready: true, models: [{ id: 'a/b', label: 'A B', isDefault: true }] }))
