@@ -193,7 +193,7 @@ export interface RagHit { docId: string; owner: string; kind: string; ref: strin
 /** A local model server. Chat and completion are required; logprobs and embeddings are optional. */
 export interface LocalRuntime {
   detect(): Promise<{ installed: boolean; running: boolean; version?: string }>
-  listModels(): Promise<{ id: string; label: string }[]>
+  listModels(): Promise<{ id: string; label: string; /** What the server reports for this model, when it does. */ contextWindow?: number }[]>
   chat(o: { model: string; messages: { role: string; content: string }[]; signal?: AbortSignal }): Promise<{ text: string }>
   complete(o: { model: string; prompt: string; signal?: AbortSignal }): Promise<{ text: string }>
   logprobs?(o: { model: string; prompt: string; n: number; signal?: AbortSignal }): Promise<{ token: string; logprob: number }[]>

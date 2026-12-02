@@ -1,5 +1,5 @@
 import type { AnyProviderId, ModelCapsInfo } from '@boathouse/protocol'
-import { isBuiltin, priceOf, splitModel } from './models.js'
+import { isBuiltin, OPENAI_MODELS, priceOf, splitModel } from './models.js'
 import { listedModel, overrideOf } from './registry.js'
 
 /**
@@ -30,8 +30,23 @@ export interface ModelCaps {
 }
 
 export const DEFAULT_WINDOW = 200_000
-/** Context window by model family on the full `provider:id`; first match wins. */
-const WINDOWS: [RegExp, number][] = [[/\[1m\]/i, 1_000_000], [/^anthropic:claude-(?:(?:fable|mythos)-5|opus-(?:4-[6-9]|[5-9])|sonnet-(?:4-[6-9]|[5-9])|haiku-5-5)/, 1_000_000], [/^openai:gpt-6/, 1_050_000]]
+/** Last resort for a local model nobody reported a window for: small local models are the common case, and a 200K guess would never trim before the server overflows. */
+export const LOCAL_DEFAULT_WINDOW = 32_768
+/**
+ * Context window by model family on the full `provider:id`; first match wins. Claude ids resolve to `claude-cli:` (the plan is the only
+ * Claude path; splitModel rewrites `anthropic:` and bare ids), so both prefixes are matched.
+ * Sources: the Claude Code 2.1.334 bundle's model catalog (context.window per model) and platform.claude.com/docs/en/models/overview
+ * (read 2026-12-02). Opus/Sonnet 4.6 are 1M on the API but 200K in the CLI unless `[1m]`; the plan runs through the CLI, so 4.6 needs the suffix.
+ */
+const CLAUDE = /^(?:anthropic|claude-cli):claude-/
+const WINDOWS: [RegExp, number][] = [
+  [/\[1m\]/i, 1_000_000],
+  [new RegExp(CLAUDE.source + '(?:(?:fable|mythos)-5|opus-(?:4-[7-9]|[5-9])|sonnet-[5-9]|haiku-5-5)'), 1_000_000],
+  [/^openai:gpt-6/, 1_050_000],
+]
+/** The OpenAI catalog's documented window for an id, else the table above. */
+const tableWindow = (full: string, provider: string, id: string): number | undefined =>
+  (provider === 'openai' ? OPENAI_MODELS.find((m) => m.id === id)?.ctx : undefined) ?? WINDOWS.find(([re]) => re.test(full))?.[1]
 const VISION = /vl|vision|llava|maverick|scout|gemma-3/i
 /** Custom endpoints serve anything, so the name guess is wider; the owner can correct it per model. */
 const CUSTOM_VISION = /vl|vision|llava|maverick|scout|gemma-3|gpt-4o|gpt-4\.1|gpt-5|gpt-6|claude|gemini|pixtral|llama-?4|omni/i
@@ -62,7 +77,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'] 
   const { provider, id } = splitModel(model)
   const full = `${provider}:${id}`
   const b = base(provider, id), o = overrideOf(full) ?? overrideOf(model), l = listedModel(full)
-  const table = WINDOWS.find(([re]) => re.test(full))?.[1]
+  const table = tableWindow(full, provider, id)
   const price = priceOf(full)
   const from: ModelCapsInfo['from'] = {
     contextWindow: o?.contextWindow ? 'override' : l?.contextWindow ? 'provider' : table ? 'built-in' : 'default',
@@ -74,7 +89,7 @@ function resolve(model: string): { caps: ModelCaps; from: ModelCapsInfo['from'] 
     from,
     caps: {
       ...b,
-      contextWindow: o?.contextWindow ?? l?.contextWindow ?? table ?? DEFAULT_WINDOW,
+      contextWindow: o?.contextWindow ?? l?.contextWindow ?? table ?? (provider === 'local' ? LOCAL_DEFAULT_WINDOW : DEFAULT_WINDOW),
       vision: o?.vision ?? l?.vision ?? b.vision,
       reasoning: o?.reasoning ?? b.reasoning,
       ...(price ? { priceIn: price.in, priceOut: price.out } : {}),

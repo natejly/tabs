@@ -80,7 +80,7 @@ struct BotDetailsView: View {
 
     private func loadContext() async {
         #if DEBUG
-        if state.api == nil, ProcessInfo.processInfo.arguments.contains("-uiPreviewFixtures") { ctx = try? JSONDecoder().decode(ContextResponse.self, from: Data(#"{"model":"claude-opus-5-5","window":200000,"used":74000}"#.utf8)); return }
+        if state.api == nil, ProcessInfo.processInfo.arguments.contains("-uiPreviewFixtures") { ctx = try? JSONDecoder().decode(ContextResponse.self, from: Data(#"{"model":"claude-opus-5-5","window":1000000,"used":74000}"#.utf8)); return }
         #endif
         ctx = try? await state.api?.contextWindow(agentId: agentId)
     }
