@@ -38,7 +38,7 @@ export function codeCommands(engine: CodeEngineId | undefined, where: CommandWhe
   if (where === 'session') {
     for (const c of slashFor(id)) own.push({ ...c, action: c.name === 'goal' ? 'goal' : 'send', kind: c.name === 'goal' ? 'boathouse' : 'engine' })
     own.push(
-      { name: 'clear', desc: 'Start a fresh session with the same repo, engine, model and mode', action: 'clear', kind: 'boathouse' },
+      { name: 'clear', desc: 'Clear this session\'s context and rename it; stays in this session', action: 'clear', kind: 'boathouse' },
       { name: 'stop', desc: 'Stop the current turn', action: 'stop', kind: 'boathouse' },
       { name: 'end', desc: 'End the session (closes it; a message wakes it again)', action: 'end', kind: 'boathouse' },
       { name: 'diff', desc: 'Open the changes', action: 'diff', kind: 'boathouse' },

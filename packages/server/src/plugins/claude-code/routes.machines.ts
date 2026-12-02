@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
+import { onOtherComputer } from './remotefiles.js'
 import { sessions } from './store.js'
 import { isServerMachine, listCodeMachines, remoteExec, resolveMachine, setLastMachine } from './machines.js'
 
@@ -39,13 +40,14 @@ function shape(dir: string, home: string, all: { name: string; repo: boolean }[]
 }
 
 /** Session routes that read the session's folder or git on the server's disk. */
-const SERVER_DISK = /^\/api\/claude-code\/sessions\/([^/]+)\/(diff|git|commits|files|checkpoints|view|rewind|review|handoff|scratch|refresh|discard|details|branches|branch|ports)(\/|$)/
+const SERVER_DISK = /^\/api\/claude-code\/sessions\/([^/]+)\/(git|view|rewind|review|handoff|scratch|refresh|discard|branch|ports)(\/|$)/
 
 export function machineRoutes(app: Hono, ctx: Ctx): void {
   // Registered before the other session routes: a session on another computer has no folder here, so these answer plainly instead of failing deep inside git.
   app.use('/api/claude-code/sessions/*', async (c, next) => {
     const id = SERVER_DISK.exec(new URL(c.req.url).pathname)?.[1]
-    if (id && sessions(ctx).get(id)?.remote) return c.json({ error: 'remote', message: 'Not available for sessions on another computer yet.' }, 409)
+    const s = id ? sessions(ctx).get(id) : undefined
+    if (s && onOtherComputer(ctx, s)) return c.json({ error: 'remote', message: 'Not available for sessions on another computer yet.' }, 409)
     return next()
   })
   app.get('/api/claude-code/machines', (c) => {

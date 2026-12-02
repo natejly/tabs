@@ -45,7 +45,7 @@ import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './con
 import { phaseOf } from './phase.js'
 import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
-import { CARD_HINT, CLI_MODE, claudeArgs } from './interactive.js'
+import { CARD_HINT, CLI_MODE, claudeArgs, continuesFolder } from './interactive.js'
 import { hookTools, missingToolNote } from './hooktools.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
 import { CtxWeakMap } from '../../rawctx.js'
@@ -337,6 +337,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   if (m.type === 'system' && m.subtype === 'init') {
     l.ready = true
     s.sdkSessionId = m.session_id
+    delete s.cleared
     delete s.forkOnResume // the fork has its own id now
     delete s.resumeAt // the truncated resume took
     s.model = m.model
@@ -1105,7 +1106,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
   if (typeof h.permission_mode === 'string') s.ccMode = h.permission_mode // Shift+Tab in the terminal, or our own control
   const running = () => { if (s.state === 'waiting' || s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running')) }
   if (ev === 'SessionStart') {
-    if (typeof h.session_id === 'string') { s.sdkSessionId = h.session_id; delete s.forkOnResume }
+    if (typeof h.session_id === 'string') { s.sdkSessionId = h.session_id; delete s.forkOnResume; delete s.cleared }
     if (typeof h.model === 'string') s.model = h.model
     s.step = 'Thinking'
     delete s.error
@@ -1224,7 +1225,7 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: !!s.startedAt, resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.cc?.mode, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.cc?.mode, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
