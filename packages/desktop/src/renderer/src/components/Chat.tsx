@@ -18,6 +18,7 @@ import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
 import { surfaceError } from '../lib/chatSend'
+import { useLeavingCards } from '../lib/leavingCards'
 import { conversationTotals, costLabel, dedupeEventLines, sessionNoticeRuns, sessionNoticeTitle, tokenParts, visibleEntry } from '../lib/visibility'
 import { isNavMessage } from '../lib/keynav'
 import { msgTime } from '../lib/msgTime'
@@ -289,7 +290,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
   const showTools = settings.showToolCalls !== false
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(chatOrder(shownEntries).filter((e) => visibleEntry(e, devMode, showTools) && !announcedByDock(e, dock)))), [shownEntries, devMode, showTools, dock])
+  const ordered = useMemo(() => chatOrder(shownEntries), [shownEntries])
+  const leaving = useLeavingCards(ordered, devMode, chatKey(agentId, sessionId)) // a card just answered collapses out before it leaves the feed
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(ordered.filter((e) => (visibleEntry(e, devMode, showTools) || leaving.has(e.entryId)) && !announcedByDock(e, dock)))), [ordered, devMode, showTools, dock, leaving])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
@@ -404,7 +407,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
                 </ErrorBoundary>
               </div>
             )
-            const out = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
+            const shell = wrapped ? <BubbleWrap key={it.entry.entryId} className={enter ? 'enter' : ''} side={r.side!} tail={r.tail}>{view}</BubbleWrap> : view
+            const out = leaving.has(it.entry.entryId) ? <div key={`l-${it.entry.entryId}`} className="entry-leave"><div className="entry-leave-in">{shell}</div></div> : shell
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out
