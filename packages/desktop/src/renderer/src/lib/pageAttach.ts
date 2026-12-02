@@ -3,9 +3,10 @@ import { webLabel } from '../../../shared/webUrl'
 import type { PageContext } from './pageContext'
 import { setPageContext } from './pageContext'
 import { webUrlOf } from './webTab'
-import { stageGet, type StageState } from './stage'
+import { stageGet, type StageItem, type StageState } from './stage'
 import type { PickedElement } from '../../../shared/pickElement'
 import { fileSourceOf } from './htmlPage'
+import { pinOfItem } from './pinnedSites'
 
 /**
  * Attach an open Browser tab (or a Bot's browser tab) to any chat as a page chip. The title, address and selection always travel; the page text
@@ -23,6 +24,8 @@ export function registerWebView(tabId: string, guest: () => number | null): () =
   views.set(tabId, guest)
   return () => { if (views.get(tabId) === guest) views.delete(tabId) }
 }
+/** The webview id of a showing page (null when it is not loaded). */
+export const webGuestOf = (tabId: string): number | null => views.get(tabId)?.() ?? null
 const hostOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./, '') } catch { return '' } }
 
 /** Browser tabs that have an address, and Bot browser tabs opened on one (a Bot browser's live address needs the server; see `pageFromTab`). */
@@ -41,9 +44,12 @@ export const pageLabel = (p: Pick<OpenPage, 'title' | 'host'>): string => (p.hos
 
 const NOTE_HIDDEN = 'Page text is read while the page is showing. Open it on the Stage to include it.'
 
+/** A pinned site's workspace is not a Stage item: this stands in for it (an Ask from its tile reads the page the same way). */
+const pinnedTab = (id: string): StageItem | undefined => { const p = pinOfItem(id); return p ? { id, kind: 'web', botId: '', ref: p.id, title: p.title } : undefined }
+
 /** Builds the chip for a tab: address, title, selection and (when asked and possible) text. Returns null when the tab has no address to share. */
 export async function pageFromTab(tabId: string, includeText = true): Promise<PageContext | null> {
-  const tab = stageGet().items.find((t) => t.id === tabId)
+  const tab = stageGet().items.find((t) => t.id === tabId) ?? pinnedTab(tabId)
   if (!tab) return null
   if (tab.kind === 'browser') { // the Bot's own browser: its address from the server; the Bot already has the page, so no text
     const at = /^https?:\/\//i.test(tab.ref) ? tab.ref : ''
