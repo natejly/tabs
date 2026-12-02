@@ -14,7 +14,10 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ more, blocked, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, onFind, more, blocked, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+  /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
+  slim?: boolean
+  onFind?(): void
   /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
   more: MenuEntry[]
   /** The page tried to open a popup with no click behind it: a "Popup blocked" chip beside the address, answered with Allow once, Always allow this site, or Keep blocking. */
@@ -75,17 +78,18 @@ export function WebToolbar({ more, blocked, file, botId, url, loading, nav, focu
         ]}>{(p) => <Button {...p} variant="secondary" size="sm" className="wtb-popup" icon="warn" aria-label={`Popup blocked${blocked.count > 1 ? ` (${blocked.count})` : ''}: allow`} tip="This site tried to open a popup. Allow it?">Popup blocked{blocked.count > 1 ? ` (${blocked.count})` : ''} &mdash; Allow</Button>}</MenuTrigger>
       )}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
-      <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />
-      <DownloadsButton botId={botId} />
+      {!slim && <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />}
+      {!slim && <DownloadsButton botId={botId} />}
+      {slim && <Button variant="ghost" icon="search" aria-label="Find in page" tip="Find in page" disabled={!url} onClick={onFind} />}
       <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
-      {driver
+      {!slim && (driver
         ? <div className="wtb-drive bot-scope" style={botStyleOf(driver)} role="status" aria-label={paused ? `You are driving, ${driver.name} is paused` : `${driver.name} is driving`}>
             <Avatar agent={driver} size={20} /><span className="wtb-drive-t truncate" title={paused ? `You're driving. ${driver.name} is paused.` : undefined}>{paused ? `You're driving. ${driver.name} is paused.` : `${driver.name} is driving`}</span>
             <Button size="sm" onClick={onTakeBack}>Take back</Button>
           </div>
         : bot && <MenuTrigger label={`${bot.name}: hand off or ask about this page`} items={items} side="bottom" align="end">{(p) => (
             <Button {...p} variant="ghost" className="wtb-agent bot-scope" style={botStyleOf(bot)} aria-label={`${bot.name}: hand off or ask about this page`} tip={`${bot.name}: hand off or ask about this page`}><Avatar agent={bot} size={20} /><span className="wtb-agent-t truncate">{bot.name}</span></Button>
-          )}</MenuTrigger>}
+          )}</MenuTrigger>)}
     </div>
   )
 }
