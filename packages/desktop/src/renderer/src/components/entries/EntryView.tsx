@@ -253,8 +253,10 @@ function useWaiting(entry: Entry, unsent?: boolean): boolean {
 /** The user bubble: muted while its message waits (see useWaiting), normal once the Bot takes it up; marked when its send failed. */
 function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolean; children: React.ReactNode }) {
   const q = useWaiting(entry, unsent)
-  const failed = !!usePending(entry.entryId)?.failed
-  return <div className={`bubble user${q ? ' queued' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it when it is free', 'aria-label': 'Queued' } : {})}>{children}</div>
+  const p = usePending(entry.entryId)
+  const failed = !!p?.failed
+  // Every send shows at once, grey until the server has it (a failed one stays grey, with Retry under it).
+  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it when it is free', 'aria-label': 'Queued' } : {})}>{children}</div>
 }
 
 /** Under a waiting bubble: "Queued", plus Send now / Don't send once the server holds it in the queue. A failed send: "Not sent" with Retry and Edit. */

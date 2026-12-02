@@ -1,3 +1,4 @@
+import { CODE_ATTACH_LIMITS as L } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { isSecretPath, rankFiles } from './attach.js'
@@ -65,6 +66,19 @@ export async function remoteReadFile(ctx: Ctx, s: Rec, rel: string): Promise<Pre
 export async function remoteRepoFiles(ctx: Ctx, machineId: string, repoPath: string, q: string): Promise<string[]> {
   const r = await remoteExec(ctx, machineId, 'git ls-files --cached --others --exclude-standard -z | head -c 3000000', repoPath)
   return rankFiles(r.stdout.split('\0').filter((f) => f && !isSecretPath(f)), q)
+}
+
+/** An @file for a message to a session on another computer, under readFileRef's rules: listed by git there (tracked or new, never ignored), not secret, inside the folder, text only, capped. */
+export async function remoteFileRef(ctx: Ctx, s: Rec, rel: string): Promise<{ path: string; text: string; cut: boolean }> {
+  if (typeof rel === 'string' && isSecretPath(rel)) throw new HttpError(403, `"${rel}" looks like a secret file, so it is never attached.`)
+  const at = (() => { try { return relOk(rel) } catch { throw new HttpError(400, `"${String(rel).slice(0, 80)}" is not a path inside the working folder.`) } })()
+  const listed = await remoteGit(ctx, s.machineId!, s.cwd)(['--literal-pathspecs', 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', at]).catch(() => '')
+  if (!listed.split('\0').includes(at)) throw new HttpError(403, `"${rel}" is not a file git lists in the working folder (ignored, or not there), so it is not attached.`)
+  let p: Preview
+  try { p = await remoteReadFile(ctx, s, at) } catch (e) { if (e instanceof FileRefused) throw new HttpError(e.status, e.message); throw e }
+  if (p.binary) throw new HttpError(400, `"${rel}" is not a text file. Attach it instead.`)
+  const buf = Buffer.from(p.text, 'utf8')
+  return { path: p.path, text: buf.length > L.fileRefBytes ? buf.subarray(0, L.fileRefBytes).toString('utf8') : p.text, cut: p.size > L.fileRefBytes }
 }
 
 /** Refuse plainly where an edit would write to a disk this server cannot check. */

@@ -24,7 +24,7 @@ export function Presence({ agent, turnStart, entryAt }: { agent: { id: string; n
   const line = busy ? clock.replace ?? watching ?? activity[agent.id] ?? (clock.suffix ? 'Working' : undefined) : undefined
   return (
     <div className={`presence${out && !busy ? ' out' : ''}`}>
-      <BotCrewmate agent={agent} size={64} />
+      <BotCrewmate agent={agent} size={64} dots={false} />{/* no dots over it: the status line already says it is thinking */}
       {/* The live region stays mounted (a remounted one is not announced); the keyed line rolls in on each new label, like StatusIndicator. */}
       {line && <div className="status-wrap" role="status" aria-label={clock.spoken && !clock.replace ? `${line}. ${clock.spoken}` : line}><div key={line} className={`activity-line${clock.replace ? ' status-offline' : watching ? ' status-calm' : ' shimmer status-flip'}`}>{line}{!clock.replace && clock.suffix && <span aria-hidden="true">{clock.suffix}</span>}</div></div>}
     </div>

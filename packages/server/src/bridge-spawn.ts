@@ -23,6 +23,8 @@ export type RemoteProcess = SpawnedProcess & { ready: Promise<{ pid?: number; co
 
 const LONG_MS = 24 * 3600_000
 const PART_CHARS = 16_384 // x4 bytes of utf8 = 64 KiB per stdin frame
+/** stdin frames in flight before waiting for the daemon's drains. One at a time cost a full poll round trip per 16 K chars: a picture (MBs of base64 in one SDK message) took minutes over a slow link, with every control message (approval, interrupt) stuck behind it. Bounded so other frames for the machine still get through. */
+const STDIN_WINDOW = 48
 
 /** Cut `s` into pieces of at most `n` UTF-16 units that never split a surrogate pair. */
 const parts = (s: string, n: number): string[] => {
@@ -68,13 +70,18 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
     write(chunk: string | Buffer, _enc, cb) {
       const text = typeof chunk === 'string' ? chunk : chunk.toString('utf8')
       const ps = parts(text, PART_CHARS)
-      const next = (i: number, err?: Error): void => {
-        if (err || i >= ps.length) return cb(err)
-        if (st.finished) return cb(new Error('The process has ended'))
-        waiters.push((e) => next(i + 1, e))
-        ctl({ op: 'stdin', data: ps[i] })
+      if (!ps.length) return cb()
+      let sent = 0, drained = 0, over = false
+      const end = (e?: Error): void => { if (!over) { over = true; cb(e) } }
+      const pump = (): void => { // the bridge queue is FIFO and the daemon handles spawn_ctl in order, so pipelined parts still land in order
+        while (!over && sent < ps.length && sent - drained < STDIN_WINDOW) {
+          if (st.finished) return end(new Error('The process has ended'))
+          const i = sent++
+          waiters.push((e) => { if (e) return end(e); if (++drained === ps.length) end(); else pump() })
+          ctl({ op: 'stdin', data: ps[i] })
+        }
       }
-      next(0)
+      pump()
     },
     final(cb) { if (!st.finished) ctl({ op: 'eof' }); cb() },
   })

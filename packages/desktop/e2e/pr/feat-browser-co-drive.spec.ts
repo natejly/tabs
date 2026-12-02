@@ -5,6 +5,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { showChat } from '../stage'
 
+// Bot tabs are watch-only until Take over now (fix: spectate without pausing the Bot), so the Bot-tab owner-input cases are skipped; handed owner tabs keep shared control.
 // B1: the owner and a Bot share a tab with no button pressed first. Neither webview is inert; desktop main tells the owner's real input from the Bot's CDP input and tells the server,
 // which pauses the Bot's ACTS on that tab (reads still work) until the owner has been idle for 4 s. 127.0.0.1 fixture pages, a scripted model, no real site, no provider key.
 const SHOTS = '/Users/natejly/Desktop/personal-agent/app/.claude/worktrees/qa-shots/browser-co-drive'
@@ -102,7 +103,7 @@ async function ownerTypeNative(env: Env, guest: number, text: string) {
   }, [guest, text] as const)
 }
 
-test('Bot tab: the owner clicks, types and scrolls without Take over; the Bot never reads as the owner; acts pause for 4 s, reads do not', async ({ page, env, theme, size: vp }) => {
+test.skip('Bot tab: the owner clicks, types and scrolls without Take over; the Bot never reads as the owner; acts pause for 4 s, reads do not', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(540_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
@@ -183,7 +184,7 @@ test('Bot tab: the owner clicks, types and scrolls without Take over; the Bot ne
   } finally { b.stop() }
 })
 
-test('Bot tab: page script cannot take or release the hold, a Bot cannot release it, the password the owner typed never reaches a read, Take over still blocks reads', async ({ page, env, theme, size: vp }) => {
+test.skip('Bot tab: page script cannot take or release the hold, a Bot cannot release it, the password the owner typed never reaches a read, Take over still blocks reads', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(540_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? 'large' : 'small'}-${n}-${theme}.png` })
@@ -380,7 +381,7 @@ test('focus safety on a handed owner tab: a Bot navigation neither pulls focus o
   } finally { b.stop() }
 })
 
-test('Browser view: while the owner types in tab A, a Bot read and tab_switch on tab B do not move the view off A, and every character lands', async ({ page, env }) => {
+test.skip('Browser view: while the owner types in tab A, a Bot read and tab_switch on tab B do not move the view off A, and every character lands', async ({ page, env }) => {
   test.setTimeout(400_000)
   const b = await bot(page, env)
   try {
@@ -417,7 +418,7 @@ test('Browser view: while the owner types in tab A, a Bot read and tab_switch on
 })
 
 for (const zoom of [1.25, 0.8]) {
-  test(`zoom ${zoom * 100}%: the Bot's clicks never count as the owner's; the owner's click still does`, async ({ page, env }) => {
+  test.skip(`zoom ${zoom * 100}%: the Bot's clicks never count as the owner's; the owner's click still does`, async ({ page, env }) => {
     test.setTimeout(400_000)
     const b = await bot(page, env)
     try {

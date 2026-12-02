@@ -23,9 +23,9 @@ function Shell({ sessionId, sh, bot, onClose, onAgain, onHand }: { sessionId: st
   return (
     <div className="tv-pane" data-testid="code-shell" data-live={sh.live || undefined}>
       {sh.machineLabel && <div className="tv-where" data-testid="code-shell-where" title="This shell runs on that computer, in the session's folder">{sh.machineLabel}{sh.cwd ? `: ${sh.cwd}` : ''}</div>}
-      {(sh.claude || handed) && (
+      {(sh.live || handed) && (
         <div className="tv-where" data-testid="code-shell-hand">
-          {handed ? `${bot.name} can read this terminal and type into it while Claude Code runs here.` : 'Claude Code is running here. Only you can use this terminal until you hand it to a Bot.'}
+          {handed ? `${bot.name} can read this terminal and type into it.` : sh.claude ? 'Claude Code is running here. Only you can use this terminal until you hand it to a Bot.' : `Only you can use this terminal. Hand it to ${bot.name} to let it watch and run commands here.`}
           <Button size="sm" variant={handed ? 'ghost' : 'secondary'} data-testid="code-shell-hand-btn" onClick={() => onHand(!handed)}>{handed ? 'Take back' : `Hand to ${bot.name}`}</Button>
         </div>
       )}

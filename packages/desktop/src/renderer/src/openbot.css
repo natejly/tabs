@@ -138,7 +138,7 @@ html[data-mac] { --rail-btn-x: calc(var(--traffic-inset) + 54px + var(--s-3)); }
 html[data-mac][data-fs] { --rail-btn-x: var(--traffic-inset); } /* OS full screen: no lights, the leading controls slide to the inset */
 html[data-rail-hidden] { --rail-live-w: 0px !important; }
 /* The window row: one drag strip across the top of the window (sidebar and panel below it). The lights and the toggle sit at its left, then the top rail. */
-.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 calc(var(--s-2) + 1px) 0 calc(var(--rail-live-w) + var(--s-2) + 1px); display: flex; -webkit-app-region: drag; }
+.window-row { flex: none; position: relative; z-index: 6; height: 40px; box-sizing: border-box; padding: 0 var(--s-2) 0 calc(var(--rail-live-w) + var(--s-2)); /* the same inset as .main's margin: the Stage's tab column lines up with the Stage below it (1px off left a step at the divider) */ display: flex; -webkit-app-region: drag; }
 #top-rail-slot { flex: 1; min-width: 0; display: flex; }
 #top-rail-slot > .top-rail { flex: 1; min-width: 0; }
 .app-body { flex: 1; min-height: 0; display: flex; }
