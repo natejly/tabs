@@ -1,0 +1,56 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { Backend } from '@boathouse/protocol'
+import { encodeJoin, mintJoinBundle, parseJoin } from '../main/join'
+
+const be = (id: string, name: string, url: string, kind: 'local' | 'remote' = 'remote'): Backend => ({ id, name, url, token: kind === 'local' ? '' : `tok-${id}`, kind, pairedAt: 0, lastUsedAt: 0 })
+const nodes4 = [
+  { name: 'My Mac', url: 'http://100.99.2.10:4000', code: '12345678' },
+  { name: 'sliger-ubuntu', url: 'http://100.99.2.50:4000', code: '87654321' },
+  { name: 'studio.tail1234.ts.net', url: 'https://studio.tail1234.ts.net', code: '11223344' },
+  { name: 'laptop', url: 'http://100.101.1.7:4000', code: '44332211' },
+]
+
+test('join link round trips and 4 nodes stay small enough for a QR', () => {
+  const link = encodeJoin(nodes4)
+  assert.ok(link.startsWith('boathouse://join?v=1&n='))
+  assert.ok(link.length < 700, String(link.length)) // QR version <= 20 at level L holds ~858 bytes
+  assert.deepEqual(parseJoin(link), nodes4)
+})
+
+test('parseJoin refuses malformed, oversize, unknown-version and unpairable links', () => {
+  const ok = encodeJoin(nodes4)
+  const n = (v: unknown) => `boathouse://join?v=1&n=${Buffer.from(JSON.stringify(v)).toString('base64url')}`
+  for (const bad of ['', 'nope', 'boathouse://pair?v=1&n=x', ok.replace('v=1', 'v=2'), ok.replace('&n=', '&n=@@'), 'boathouse://join?v=1', n([]), n({}), n([{ name: 'a', url: 'http://evil.com', code: '12345678' }]), n([{ name: 'a', url: 'https://h.ts.net', code: 'abc' }]), n(Array(17).fill(nodes4[0])), `boathouse://join?v=1&n=${'A'.repeat(9000)}`]) {
+    assert.equal(parseJoin(bad), undefined, bad.slice(0, 60))
+  }
+})
+
+test('mintJoinBundle: tailnet bind and remotes included; loopback-only, offline and refused skipped with a reason', async () => {
+  const list = [be('local', 'My Mac', 'http://localhost:4000', 'local'), be('a', 'sliger-ubuntu', 'http://100.99.2.50:4000'), be('b', 'down', 'http://100.99.2.51:4000'), be('c', 'limited', 'http://100.99.2.52:4000'), be('d', 'here', 'http://localhost:4010')]
+  const seen: Array<{ url: string; auth: string; body?: any }> = []
+  const fake = (async (url: string, init?: RequestInit) => {
+    const h = (init?.headers ?? {}) as Record<string, string>
+    seen.push({ url, auth: h.authorization!, body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    if (url.includes('100.99.2.51')) throw new Error('ECONNREFUSED')
+    if (url.includes('100.99.2.52')) return new Response('{}', { status: 403 })
+    if (url.endsWith('/api/bind')) return Response.json({ hosts: ['127.0.0.1', '100.99.2.10'], tailnetIp: '100.99.2.10' })
+    return Response.json({ code: url.includes('localhost') ? '12345678' : '87654321', expiresAt: 5000 })
+  }) as unknown as typeof fetch
+  const r = await mintJoinBundle({ backends: list, localUrl: 'http://localhost:4000', localToken: () => 'owner-tok', fetch: fake })
+  assert.deepEqual(r.included, [{ name: 'My Mac', url: 'http://100.99.2.10:4000' }, { name: 'sliger-ubuntu', url: 'http://100.99.2.50:4000' }])
+  assert.deepEqual(r.skipped.map((s) => s.name).sort(), ['down', 'here', 'limited'])
+  assert.equal(r.skipped.find((s) => s.name === 'here')!.reason, 'Only reachable on this computer')
+  assert.equal(r.expiresAt, 5000)
+  assert.deepEqual(parseJoin(r.link)!.map((x) => x.name), ['My Mac', 'sliger-ubuntu'])
+  const starts = seen.filter((s) => s.url.endsWith('/pair/start'))
+  assert.ok(starts.every((s) => s.body.grant === 'owner' && s.body.secrets === false && s.body.label === 'Phone'))
+  assert.equal(starts.find((s) => s.url.startsWith('http://localhost:4000'))!.auth, 'Bearer owner-tok')
+  assert.equal(starts.find((s) => s.url.includes('100.99.2.50'))!.auth, 'Bearer tok-a')
+})
+
+test('mintJoinBundle: a local server with no tailnet bind is skipped, and an empty bundle has no link', async () => {
+  const fake = (async (url: string) => (url.endsWith('/api/bind') ? Response.json({ hosts: ['127.0.0.1'] }) : Response.json({}))) as unknown as typeof fetch
+  const r = await mintJoinBundle({ backends: [be('local', 'My Mac', 'http://localhost:4000', 'local')], localUrl: 'http://localhost:4000', localToken: () => 't', fetch: fake })
+  assert.equal(r.link, ''); assert.equal(r.skipped[0]!.reason, 'Only reachable on this computer')
+})

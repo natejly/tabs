@@ -1,0 +1,172 @@
+import { log } from '../../log.js';
+import { z } from 'zod'
+import type { Routine, Task } from '@boathouse/protocol'
+import type { Ctx } from '../../ctx.js'
+import { routineIntent } from '../../gateapi.js'
+import { promiseOf, followUp } from './decide.js'
+import type { PluginManifest, TurnDone } from '../types.js'
+import { errMsg } from '../../util.js'
+import { greet } from './greet.js'
+import { openBlock, settleTool } from './checkin.js'
+import { cardsToMessage, getConfig, HOURS, dropConflicts, dropRepeatOffers, recordOwnerMessage, runSweep, setConfig, sweepDue } from './sweep.js'
+
+export interface Watch {
+  id: string
+  agentId: string
+  subject: string
+  kind: 'job' | 'routine' | 'wait'
+  end: string
+  intervalMs: number
+  nextAt: number
+  last?: string
+  status: 'active' | 'paused'
+}
+
+const watches = (ctx: Ctx) => ctx.store<Watch>('watches')
+const JOB_END = 'finishes, fails, or the log stalls'
+
+export function onTask(ctx: Ctx, task: Task): void {
+  const id = `job:${task.id}`
+  const store = watches(ctx)
+  if (task.status !== 'running') {
+    if (store.get(id)) store.del(id)
+    return
+  }
+  const cur = store.get(id)
+  if (cur) {
+    if (task.stalledAt && cur.last !== 'stalled') store.put({ ...cur, last: 'stalled' })
+    return
+  }
+  const intervalMs = (ctx.settings.get().loop.jobStallMin || 10) * 60_000
+  store.put({ id, agentId: task.agentId, subject: task.id, kind: 'job', end: JOB_END, intervalMs, nextAt: Date.now() + intervalMs, status: 'active' })
+}
+
+export function onRoutine(ctx: Ctx, r: Routine): void {
+  const id = `routine:${r.id}`
+  const store = watches(ctx)
+  if (r.state === 'done') {
+    store.del(id)
+    return
+  }
+  const existing = store.get(id)
+  if (r.state === 'paused' || r.paused) {
+    if (existing && existing.status !== 'paused') store.put({ ...existing, status: 'paused' })
+    return
+  }
+  if (existing) {
+    if (existing.status === 'paused') store.put({ ...existing, status: 'active' })
+    return
+  }
+  const wait = !!r.until || r.name.startsWith('Follow up:')
+  const intervalMs = r.trigger.kind === 'once' ? Math.max(15 * 60_000, r.trigger.at - Date.now()) : 60 * 60_000
+  const end = r.until ? 'stops when the routine reports done' : wait ? 'the follow-up time' : 'pauses or is deleted when you stop it'
+  store.put({ id, agentId: r.agentId, subject: r.id, kind: wait ? 'wait' : 'routine', end, intervalMs, nextAt: Date.now() + intervalMs, status: 'active' })
+}
+
+/** Bump due watches. An unchanged job or routine stays quiet. A finished subject is deleted. */
+export function sweep(ctx: Ctx, now = Date.now()): void {
+  const store = watches(ctx)
+  for (const w of store.list()) {
+    if (w.status !== 'active' || now < w.nextAt) continue
+    if (w.kind === 'job') {
+      const t = ctx.tasks.get(w.subject)
+      if (!t || t.status !== 'running') { store.del(w.id); continue }
+      store.put({ ...w, last: t.stalledAt ? 'stalled' : 'running', nextAt: now + w.intervalMs })
+      continue
+    }
+    const r = ctx.scheduler.get(w.subject)
+    if (!r || r.state === 'done') { store.del(w.id); continue }
+    if (r.paused || r.state === 'paused') { store.put({ ...w, status: 'paused' }); continue }
+    store.put({ ...w, last: `${r.state}:${r.lastResult?.outcome ?? ''}`, nextAt: now + w.intervalMs })
+  }
+}
+
+function onTurn(ctx: Ctx, e: TurnDone): void {
+  if (e.source !== 'user') return
+  recordOwnerMessage(ctx)
+  if (e.sources?.length) return // a promise in a tainted turn must never become a standing routine
+  const agent = ctx.agents.get(e.agentId)
+  if (!agent) return
+  if (routineIntent(e.messageText, Date.now(), ctx.settings.timezone())?.action === 'create') return
+  const p = promiseOf(e.text)
+  if (p) {
+    const name = `Follow up: ${p.what}`.slice(0, 80)
+    if (!ctx.scheduler.list(e.agentId).some((r) => r.name === name && r.state === 'active')) {
+      try {
+        const r = ctx.scheduler.create(e.agentId, {
+          name,
+          prompt: `You promised to act once this lands: ${p.what}. Check it. Tell the owner only if it changed, you need a decision, or you are blocked. Otherwise reply NO_REPLY.`,
+          trigger: { kind: 'once', at: p.at },
+        })
+        onRoutine(ctx, r)
+        ctx.suggestions.addNotice(e.agentId, `Scheduled a follow-up for ${p.what}.`)
+      } catch (err) { log.error('proactive', `[proactive] promise: ${errMsg(err)}`) }
+    }
+    return
+  }
+  const offer = followUp(e.messageText, e.text, e.tools)
+  if (!offer) return
+  try {
+    ctx.suggestions.create(
+      { agent, tAgentId: agent.id, tSessionId: agent.currentSessionId, mSessionId: agent.currentSessionId },
+      { quiet: false, tainted: false, sources: new Set(), source: 'user' },
+      { kind: 'routine', name: offer.name, prompt: offer.prompt, cron: offer.cron },
+      offer.reason,
+    )
+  } catch { /* duplicate or at the open limit: do not stack another */ }
+}
+
+const cfgSchema = z.object({ enabled: z.boolean(), everyHours: z.number().refine((n) => HOURS.includes(n), 'Pick 1, 2, 3, 4, 6 or 12'), idleCheckin: z.boolean() })
+
+const proactive: PluginManifest = {
+  id: 'proactive',
+  halt: () => 0, // start() reacts to task/routine events and sweeps; sweep()/runSweep() already return early while settings.halted
+  name: 'Proactive',
+  icon: 'bell',
+  version: '1.0.0',
+  description: 'Watches jobs and routines, and messages you when something in your mail, calendar or tasks needs you',
+  tools: [settleTool],
+  hot: ['checkin_settle'], // shown only while a check-in is open (ToolDef.when)
+  outbound: [],
+  hidden: true,
+  alwaysOn: true, // the settle tool and the open-check-ins block reach the main Bot whatever its plugin list
+  ambient: true,
+  contextOrder: 100, // volatile: after the stable blocks
+  context: (ctx, agent) => openBlock(ctx, agent),
+  suggestable: false,
+  defaultEnabled: false,
+  collections: ['watches', 'nudges', 'proactive_config'],
+  // Check-ins are chat messages now: this closes any card left from before (the Inbox retracts what a plugin does not return).
+  inbox: { reconcile: () => [] },
+  routes: (app, ctx) => {
+    app.get('/api/proactive/config', (c) => c.json(getConfig(ctx)))
+    app.put('/api/proactive/config', async (c) => {
+      const b = cfgSchema.parse(await c.req.json().catch(() => ({})))
+      setConfig(ctx, b)
+      return c.json(b)
+    })
+    app.post('/api/proactive/sweep', async (c) => c.json({ published: await runSweep(ctx) }))
+  },
+  turnDone: onTurn,
+  // A new Bot says hi in its own chat; fire and forget (the hook is not awaited by the request).
+  onAgentCreate: (ctx, a) => greet(ctx, a),
+  onOnboardingComplete: (ctx) => { const main = ctx.agents.list().find((a) => a.isMain); return main ? greet(ctx, main, true) : undefined },
+  migrate: (ctx) => { dropRepeatOffers(ctx); cardsToMessage(ctx) },
+  start(ctx) {
+    dropConflicts(ctx)
+    for (const t of ctx.tasks.list()) if (t.status === 'running') onTask(ctx, t)
+    for (const r of ctx.scheduler.list()) if (r.state === 'active' && !r.internal) onRoutine(ctx, r)
+    const off = ctx.hub.subscribe((ch, p) => {
+      if (ch === 'task') onTask(ctx, p as Task)
+      else if (ch === 'routine') onRoutine(ctx, p as Routine)
+    })
+    if (process.env.NODE_TEST_CONTEXT || process.argv.some((a) => a.includes('--test'))) return off
+    const timer = setInterval(() => {
+      try { sweep(ctx) } catch (e) { log.error('proactive', `[proactive] ${errMsg(e)}`) }
+      if (sweepDue(ctx, Date.now())) runSweep(ctx).catch((e) => log.error('proactive', `[proactive] sweep: ${errMsg(e)}`))
+    }, 60_000)
+    timer.unref()
+    return () => { off(); clearInterval(timer) }
+  },
+}
+export default proactive
