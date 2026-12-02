@@ -183,6 +183,7 @@ function Appearance({ save }: { save: Save }) {
   const def = themeById(themeAttrs(settings.theme).id)
   const swatch = (a: SettingsT['accent']): string => a === 'default' ? def.t.accent : ACCENTS[a as keyof typeof ACCENTS][def.base === 'dark' ? 'd' : 'l'][0]
   return (
+    <>
     <Sec title="Look and feel">
       <SettingRow setting="appearance.theme" label="Theme">
         <Segmented<string> label="Theme" value={settings.theme} options={(['light', 'dark', 'midnight'] as const).map((id) => ({ value: id, label: themeById(id).label }))} onChange={(v) => void save({ theme: v as SettingsT['theme'] })} />
@@ -211,6 +212,12 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
+    <Sec title="Chat">
+      <SettingRow setting="appearance.tool-calls" label="Show tool calls" desc="Show the commands and tools a Bot or coding session runs. Off keeps just the messages, files and approvals.">
+        <Switch checked={settings.showToolCalls !== false} label="Show tool calls" onChange={(v) => void save({ showToolCalls: v })} />
+      </SettingRow>
+    </Sec>
+    </>
   )
 }
 

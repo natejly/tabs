@@ -76,6 +76,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('appearance.theme', 'Theme', 'general', { key: 'theme', kw: ['dark', 'light', 'colors'] }),
   e('general.search-engine', 'Search engine', 'general', { key: 'searchEngine', kw: ['instant commands', 'search destination', 'google', 'duckduckgo', 'bing', 'brave', 'browser', 'address bar', 'web'], was: ['Search destination'] }),
   e('appearance.panel-side', 'Panel side', 'general', { key: 'stageSide', kw: ['left', 'right', 'stage', 'tabs', 'panel', 'side'] }),
+  e('appearance.tool-calls', 'Show tool calls', 'general', { key: 'showToolCalls', kw: ['tools', 'hide', 'chat', 'commands', 'activity', 'transcript', 'compact'] }),
   e('appearance.accent', 'Accent', 'general', { key: 'accent', kw: ['color', 'highlight'] }),
   e('appearance.font', 'Font', 'general', { key: 'fontFamily', kw: ['typeface', 'serif', 'mono'] }),
   e('appearance.text-size', 'Text size', 'general', { key: 'density', kw: ['density', 'compact', 'comfortable'] }),

@@ -398,3 +398,11 @@ function liveTail(seg: Entry[]): { head: Entry[]; item: Item } | undefined {
   return { head: seg.slice(0, i), item: { kind: 'live', seq: works[0]!.seq, latest, works, ...(thought ? { thought } : {}) } }
 }
 
+
+/**
+ * "Show tool calls" off: drops the work (single calls, groups, subagent cards) and keeps everything else: messages, media, plans, approvals, turn ends.
+ * A "Worked for 22s" fold is opened so the narration text inside it reads as plain text. The live row stays: it is the one activity line while a turn runs.
+ */
+export function withoutWork(items: Item[]): Item[] {
+  return items.flatMap((it): Item[] => (it.kind === 'work' || it.kind === 'group' || it.kind === 'agents' ? [] : it.kind === 'fold' ? withoutWork(it.items) : [it]))
+}
