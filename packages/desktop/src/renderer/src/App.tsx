@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { ChatStage } from './components/Stage'
+import { PinnedWorkspaces } from './components/PinnedWorkspaces'
 import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
 import { NewTabHarness } from './components/NewTabHarness'
@@ -81,7 +82,7 @@ function Shell() {
     wasDown.current = down
   }, [offline, authExpired])
   return (
-    <div className="app" data-offline={offline || undefined} style={botVars}>
+    <div className="app" data-site={view === 'site' || undefined} data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
       <div id="a11y-live" className="sr-only" role="status" aria-live="polite" />
       <div className="window-row"><div id="top-rail-slot" /><RailReveal hidden={railOff} /></div> {/* the toggle follows the rail in the DOM: Chromium resolves overlapping app regions in tree order, and the rail (drag) spans under the toggle, so before it the toggle was a dead zone to a real mouse (CDP clicks ignore app regions) */}
@@ -108,6 +109,7 @@ function Shell() {
               />
             ))
           : v === 'settings' ? <Suspense fallback={<PageFallback />}><Settings /></Suspense> : null} />
+        <PinnedWorkspaces />{/* every opened pinned site, kept mounted: a site is its own full-window workspace (view 'site') */}
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>
       </div>

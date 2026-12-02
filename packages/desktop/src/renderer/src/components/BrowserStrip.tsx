@@ -20,7 +20,8 @@ import { withMotion } from '../lib/motion'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
-import { addPin, isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
+import { isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
+import { pinTab } from '../lib/pinnedActions'
 import { Avatar } from '../ui'
 import { api } from '../api'
 import { tabSite } from '../../../shared/siteName'
@@ -250,7 +251,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
           </>}
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
-        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!addPin({ id: tab.ref, url: webUrlOf(tab.ref), title: tab.title })) toast('Could not pin this page') } })}
+        {tab.kind === 'web' && !isFileRef(tab.ref) && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!pinTab(tab)) toast('Could not pin this page') } })}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>}
     </LayerPortal>
