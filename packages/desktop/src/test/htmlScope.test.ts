@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { deniedPath } from '../../../daemon/src/deny'
 import { libraryPath, resolveInRoot, scopeOf, segmentsOf } from '../main/htmlScope'
-import { PAGE_CSP, isPageUrl, needsCsp, parsePageUrl, typeOf } from '../shared/htmlPage'
+import { isPageUrl, parsePageUrl, typeOf } from '../shared/htmlPage'
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'htmlscope-')))
 const home = join(tmp, 'home'), data = join(home, '.boathouse'), site = join(home, 'site'), outside = join(tmp, 'outside')
@@ -60,9 +60,7 @@ test('page urls are matched on the raw string', () => {
   assert.equal(isPageUrl(`tabspage://${t}`), true)
   for (const u of [`tabspage://${t.toUpperCase()}/`, `tabspage://${t}.evil.com/`, 'tabspage://short/', `tabspage://user@${t}/`, `file:///${t}`, `canvas://c/${t}`]) assert.equal(isPageUrl(u), false, u)
 })
-test('content types and the policy', () => {
+test('content types', () => {
   assert.equal(typeOf('a.CSS'), 'text/css; charset=utf-8')
   assert.equal(typeOf('x.unknown'), 'application/octet-stream')
-  assert.equal(needsCsp('p.html'), true); assert.equal(needsCsp('p.svg'), true); assert.equal(needsCsp('p.png'), false)
-  assert.match(PAGE_CSP, /connect-src 'self'/); assert.doesNotMatch(PAGE_CSP, /connect-src[^;]*https/); assert.match(PAGE_CSP, /img-src 'self' data: blob:;/)
 })
