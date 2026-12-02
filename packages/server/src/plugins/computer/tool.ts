@@ -1,0 +1,275 @@
+import type { Thumb } from '@boathouse/protocol'
+import { cap } from '../../util.js'
+import { log } from '../../log.js'
+import { optNum, S, str, type ToolCtx, type ToolDef, type TurnState } from '../../tools/types.js'
+import { controlFor } from './control.js'
+import { SCREEN } from './docker-display.js'
+import { boxBrowserFor as browserFor } from './browser.js'
+import { elementCenter, pageMapText, rememberElements } from './pagemap.js'
+import { checkDone, elementLines, observe, sig, stepFeedback, type Observation } from './feedback.js'
+import { clickTarget, focusKind, gestureOf, passwordFocused, type Sensitive } from './password.js'
+import { sandboxFor, type DisplayAction, type Sandbox, type SandboxDisplay } from './sandbox.js'
+
+/** Acting actions per turn before the tool stops. */
+export const MAX_ACTIONS_PER_TURN = 60
+export const MAX_WAIT_S = 10
+const OWNER_HAS_IT = 'The owner is controlling the screen right now. Stop and wait; take a fresh screenshot before you act again.'
+const PASSWORD_FIELD = 'A password field is focused and the owner has the screen. Do not type; wait until they hand it back.'
+
+/** Swappable in tests. Defaults ask the browser: undefined off a web page, 'send' when a live browser can't answer. */
+export const probes = {
+  password: (ctx: ToolCtx['ctx'], id: string) => passwordFocused(ctx, id),
+  targetKind: (ctx: ToolCtx['ctx'], id: string, input: Record<string, unknown>): Promise<Sensitive | undefined> => clickTarget(ctx, id, input),
+  focusKind: (ctx: ToolCtx['ctx'], id: string, gesture: 'enter' | 'space'): Promise<Sensitive | undefined> => focusKind(ctx, id, gesture),
+}
+const THUMB_WIDTH = 320
+const THUMB_MAX_BYTES = 40_000
+
+export const ACTIONS = ['screenshot', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click', 'mouse_move', 'left_click_drag', 'type', 'key', 'scroll', 'wait', 'cursor_position', 'click_element', 'type_element', 'done'] as const
+type Action = (typeof ACTIONS)[number]
+const SILENT = new Set<string>(['screenshot', 'wait', 'cursor_position', 'mouse_move', 'done'])
+const DIRS = ['up', 'down', 'left', 'right'] as const
+
+/** Timing seams for tests. */
+export const timing = { settleMs: 400, sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }
+const counts = new WeakMap<TurnState, number>()
+
+const coord = (v: unknown, name: string): [number, number] => {
+  if (!Array.isArray(v) || v.length !== 2 || !v.every((n) => typeof n === 'number' && Number.isInteger(n))) throw new Error(`"${name}" must be [x, y] in screen pixels`)
+  return [v[0], v[1]]
+}
+const rawCoord = (i: Record<string, unknown>): [number, number] | undefined => (Array.isArray(i.coordinate) && i.coordinate.length === 2 ? (i.coordinate as [number, number]) : undefined)
+
+/** The model's action as the sandbox's DisplayAction (or undefined for the read-only ones). Coordinates are mapped back by `scale`. */
+export function toDisplayAction(i: Record<string, unknown>, scale = 1): DisplayAction | undefined {
+  const a = i.action as Action
+  const at = (name = 'coordinate'): { x: number; y: number } => {
+    const [x, y] = coord(i[name], name)
+    return { x: Math.round(x * scale), y: Math.round(y * scale) }
+  }
+  switch (a) {
+    case 'left_click': return { type: 'click', ...at() }
+    case 'right_click': return { type: 'click', ...at(), button: 'right' }
+    case 'middle_click': return { type: 'click', ...at(), button: 'middle' }
+    case 'double_click': return { type: 'click', ...at(), count: 2 }
+    case 'triple_click': return { type: 'click', ...at(), count: 3 }
+    case 'mouse_move': return { type: 'move', ...at() }
+    case 'left_click_drag': {
+      const from = at('start_coordinate'), to = at()
+      return { type: 'drag', ...from, toX: to.x, toY: to.y }
+    }
+    case 'type': return { type: 'type', text: str(i.text, 'text') }
+    case 'key': return { type: 'key', keys: str(i.text, 'text') }
+    case 'scroll': {
+      const dir = i.scroll_direction
+      if (!DIRS.includes(dir as never)) throw new Error('"scroll_direction" must be up, down, left or right')
+      return { type: 'scroll', ...at(), dir: dir as (typeof DIRS)[number], amount: optNum(i.scroll_amount) ?? 3 }
+    }
+    default: return undefined
+  }
+}
+
+const label = (i: Record<string, unknown>): string => {
+  const c = rawCoord(i)
+  const at = c ? ` (${c[0]}, ${c[1]})` : ''
+  switch (i.action) {
+    case 'left_click': return `Click${at}`
+    case 'right_click': return `Right-click${at}`
+    case 'middle_click': return `Middle-click${at}`
+    case 'double_click': return `Double-click${at}`
+    case 'triple_click': return `Triple-click${at}`
+    case 'left_click_drag': return `Drag ${Array.isArray(i.start_coordinate) ? `(${i.start_coordinate.join(', ')}) to` : 'to'}${at}`
+    case 'type': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}"` }
+    case 'click_element': return `Click element [${String(i.element)}]${at}`
+    case 'type_element': { const t = String(i.text ?? ''); return `Type "${t.length > 24 ? `${t.slice(0, 24)}…` : t}" into element [${String(i.element)}]${at}` }
+    case 'key': return `Press ${String(i.text ?? '')}`
+    case 'scroll': return `Scroll ${String(i.scroll_direction ?? '')}${at}`
+    default: return String(i.action)
+  }
+}
+
+/** A still taken while the owner held the screen is not attached, so it never lands in the transcript. */
+async function shot(c: ToolCtx, d: SandboxDisplay): Promise<{ width: number; height: number; kept: boolean; sig?: string }> {
+  const id = c.t.agent.id
+  const control = controlFor(c.ctx)
+  const epoch = control.epoch(id)
+  if (control.active(id) || control.blocksBot(id)) return { width: 0, height: 0, kept: false }
+  const full = await d.screenshot(id, { maxWidth: SCREEN.width })
+  if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
+  let thumb: Thumb | undefined
+  try {
+    const t = await d.screenshot(id, { maxWidth: THUMB_WIDTH })
+    if (control.epoch(id) !== epoch || control.active(id)) return { width: full.width, height: full.height, kept: false }
+    if (t.jpegBase64.length * 0.75 <= THUMB_MAX_BYTES) thumb = { dataBase64: t.jpegBase64, width: t.width, height: t.height }
+  } catch { /* the thumbnail is a nicety */ }
+  c.attach?.([{ mediaType: 'image/jpeg', dataBase64: full.jpegBase64 }], thumb)
+  return { width: full.width, height: full.height, kept: true, sig: sig(full.jpegBase64) }
+}
+
+/** Page map for the focused Chromium window ('' when it is not a browser or the map fails), and what the step feedback compares. */
+async function look(c: ToolCtx, sb: Sandbox, shotSig = ''): Promise<{ map: string; obs: Observation }> {
+  const id = c.t.agent.id
+  let info = ''
+  try { info = (await sb.exec(id, 'DISPLAY=:1 xdotool getactivewindow getwindowclassname getwindowname', { timeoutSec: 5 })).output } catch { /* not a browser window */ }
+  const title = (info.trim().split('\n').at(-1) ?? '').replace(/ - Chromium$/i, '').trim()
+  const obs: Observation = { title, url: '', focus: '', elements: [], shot: shotSig, dialog: '' }
+  const browser = /chromium/i.test(info)
+  let map = ''
+  try {
+    map = await pageMapText(id, info, browser ? await browserFor(c.ctx, c.t.agent).cdp(id) : null)
+  } catch (e) {
+    log.warn('computer', '[computer] page map failed:', { extra: e instanceof Error ? e.message : String(e) })
+    rememberElements(id, [])
+  }
+  obs.elements = elementLines(map)
+  if (browser) {
+    const cdp = await browserFor(c.ctx, c.t.agent).cdp(id).catch(() => null)
+    try {
+      const r = await cdp?.send('Target.getTargets') as { targetInfos?: { type: string; title?: string; url?: string }[] } | undefined
+      const pages = (r?.targetInfos ?? []).filter((t) => t.type === 'page')
+      obs.url = (pages.find((p) => p.title && title.includes(p.title)) ?? pages[0])?.url ?? ''
+    } catch { /* the URL is a nicety */ } finally { cdp?.close() }
+  }
+  return { map, obs }
+}
+
+const stepKey = (i: Record<string, unknown>): string => JSON.stringify([i.action, i.coordinate, i.element, i.text, i.scroll_direction])
+
+async function held(c: ToolCtx, action: string): Promise<string> {
+  const id = c.t.agent.id
+  const control = controlFor(c.ctx)
+  if (action === 'type' && control.active(id) && await probes.password(c.ctx, id)) return PASSWORD_FIELD
+  if (control.handoffPending(id) && !control.active(id)) return 'You asked the owner to take the screen. Stop and wait.'
+  return OWNER_HAS_IT
+}
+
+export const computerTool: ToolDef = {
+  name: 'computer',
+  description:
+    `See and operate your computer's screen (${SCREEN.width}x${SCREEN.height} pixels, origin top left). Start with action "screenshot". Every action that changes something returns a fresh screenshot. ` +
+    'Every acting action also returns what changed (URL, title, new or gone elements). Put the result you expect in "expect" and check it against the new screenshot; on a mismatch retry or try another way, and never repeat an action that changed nothing. Before you tell the owner a screen task is finished, call action "done" with "evidence": text visible on screen that proves the goal (a confirmation message, the target page title or URL); if it is refused, keep going or name the blocker. A browser (Chromium) opens on the screen with your first screenshot; use ctrl+l to type an address. GUI programs you start from box_shell with DISPLAY=:1 appear here too. Screenshots cost tokens: take one only when you need to see. Coordinates are [x, y] pixels. When a page map is attached, elements are numbered [n]: click_element and type_element use that number. The owner may be watching, and may take control: if you are told they did, stop and wait.',
+  properties: {
+    action: { type: 'string', enum: [...ACTIONS], description: 'What to do' },
+    coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] for clicks, mouse_move, scroll and the end of a drag' },
+    start_coordinate: { type: 'array', items: { type: 'integer' }, minItems: 2, maxItems: 2, description: '[x, y] where a left_click_drag starts' },
+    text: S('Text to type (action "type" or "type_element"), or key names such as "Return" or "ctrl+l" (action "key")'),
+    element: { type: 'integer', description: 'The [n] from the page map, for click_element and type_element' },
+    scroll_direction: { type: 'string', enum: [...DIRS], description: 'For action "scroll"' },
+    scroll_amount: { type: 'number', description: 'Wheel clicks for "scroll" (default 3)' },
+    duration: { type: 'number', description: `Seconds for "wait" (max ${MAX_WAIT_S})` },
+    expect: S('What you expect this action to change (checked against the next screenshot)'),
+    evidence: S('For action "done": text on screen that proves the goal was reached'),
+  },
+  required: ['action'],
+  // Looking is free; changing the screen goes through the `computer` approval surface.
+  surface: (i) => (typeof i.action === 'string' && SILENT.has(i.action) ? undefined : 'computer'),
+  // Login, payment and send clicks, and Enter/Space on a send-like control, still ask even when the surface is set to always-allow. Only for web pages in the browser; a native window is not seen.
+  prepare: async (input, c) => {
+    let next = input
+    if ((next.action === 'click_element' || next.action === 'type_element')) {
+      const n = optNum(next.element)
+      const at = n !== undefined && Number.isInteger(n) ? elementCenter(c.t.agent.id, n) : undefined
+      if (at) next = { ...next, coordinate: at }
+    }
+    const act = next.action
+    const id = c.t.agent.id
+    const click = act === 'type_element' || (typeof act === 'string' && act.includes('click'))
+    const gesture = act === 'type_element' ? undefined : gestureOf(act, next.text) // type_element's Enter is judged with its click
+    if (!click && !gesture) return next
+    const kinds = [click ? await probes.targetKind(c.ctx, id, next) : undefined, gesture ? await probes.focusKind(c.ctx, id, gesture) : undefined]
+    const kind = kinds.find((k) => k === 'login') ?? kinds.find((k) => k === 'payment') ?? kinds.find((k) => k === 'send')
+    return kind ? { ...next, _sensitive: kind } : next
+  },
+  destructive: (i) => i._sensitive === 'login' || i._sensitive === 'payment' || i._sensitive === 'send',
+  gateWhenTainted: true,
+  // Typed text and keys can be passwords: the audit log and approval rule keep the length only (`textChars`).
+  auditRedact: ['text'],
+  summary: (i) => label(i),
+  detail: (i) => label(i),
+  // The card the owner sees, in plain words. Typed text shows only as the (shortened) label, as in the summary.
+  present: async (_ctx, i) => ({ title: "Use the Bot's screen?", fields: [{ label: 'Action', value: label(i) }] }),
+  async run(input, c) {
+    let i = input
+    const action = i.action as Action
+    if (!ACTIONS.includes(action)) throw new Error(`Unknown action "${String(i.action)}"`)
+    const { ctx } = c
+    const id = c.t.agent.id
+    const sb = sandboxFor(ctx, c.t.agent)
+    const d = sb.display
+    if (!d) throw new Error('This computer has no screen.')
+    const control = controlFor(ctx)
+    if (control.blocksBot(id)) return held(c, action)
+    if ((await d.ensure(id)) === 'unavailable') throw new Error('This computer has no screen yet: the display image is not built. Ask the owner to run "pnpm box:build" and reset your computer in Settings.')
+    if (action === 'click_element' || action === 'type_element') {
+      const n = optNum(i.element)
+      if (n === undefined || !Number.isInteger(n)) throw new Error('"element" must be the [n] from the page map')
+      const at = rawCoord(i) ?? elementCenter(id, n)
+      if (!at) throw new Error(`No element [${n}]. Take a screenshot while the browser is focused.`)
+      i = { ...i, coordinate: at }
+    }
+
+    const acting = !SILENT.has(action)
+    if (acting) {
+      const n = (counts.get(c.turn) ?? 0) + 1
+      if (n > MAX_ACTIONS_PER_TURN) return 'Action limit reached for this turn; tell the owner what you did and what is left.'
+      counts.set(c.turn, n)
+    }
+    // The awaits above can outlast the owner reaching for the mouse: ask again right before acting.
+    if (control.blocksBot(id)) return held(c, action)
+    const raw = rawCoord(i)
+    ctx.audit.log('computer_action', id, { agentId: id, action, ...(raw ? { coordinate: raw } : {}), ...(typeof i.text === 'string' ? { textLen: i.text.length } : {}) })
+    control.botActed(id)
+
+    if (action === 'done') {
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const seen = await look(c, sb, s.sig)
+      return checkDone(c.turn, typeof i.evidence === 'string' ? i.evidence : '', seen.obs, seen.map).message
+    }
+    if (action === 'wait') {
+      const s = Math.min(Math.max(optNum(i.duration) ?? 1, 0), MAX_WAIT_S)
+      await timing.sleep(s * 1000)
+      return `Waited ${s}s.`
+    }
+    if (action === 'cursor_position') {
+      const r = await sb.exec(id, 'DISPLAY=:1 xdotool getmouselocation --shell', { timeoutSec: 10 })
+      const m = /X=(\d+)\s+Y=(\d+)/.exec(r.output)
+      if (!m) throw new Error('Could not read the cursor position')
+      return `Cursor at [${m[1]}, ${m[2]}]`
+    }
+    if (action === 'screenshot') {
+      // The browser belongs to its own user, so the Bot cannot start it from its shell: the first look starts it.
+      if (sb.isolated && sb.pipe) await browserFor(ctx, c.t.agent).ensure(id).catch(() => undefined)
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const { map, obs } = await look(c, sb, s.sig)
+      observe(c.turn, obs)
+      return `Screenshot attached (${s.width}x${s.height}).${map ? `\n${map}` : ''}`
+    }
+    if (action === 'click_element' || action === 'type_element') {
+      const [x, y] = raw!
+      if (action === 'type_element' && control.active(id)) return held(c, 'type')
+      await d.input(id, { type: 'click', x, y })
+      if (action === 'type_element') await d.input(id, { type: 'type', text: str(i.text, 'text') })
+      await timing.sleep(timing.settleMs)
+      const s = await shot(c, d)
+      if (!s.kept) return OWNER_HAS_IT
+      const { map, obs } = await look(c, sb, s.sig)
+      const fb = stepFeedback(c.turn, stepKey(i), obs, typeof i.expect === 'string' ? i.expect : undefined)
+      return cap(`Done: ${label(i)}. A fresh screenshot is attached.${fb ? `\n${fb}` : ''}${map ? `\n${map}` : ''}`)
+    }
+    const da = toDisplayAction(i)!
+    if (da.type === 'type' && control.active(id)) return held(c, action)
+    if (action === 'mouse_move') {
+      await d.input(id, da)
+      return `Moved the pointer to [${raw![0]}, ${raw![1]}].`
+    }
+    await d.input(id, da)
+    await timing.sleep(timing.settleMs)
+    const s = await shot(c, d)
+    if (!s.kept) return OWNER_HAS_IT
+    const { map, obs } = await look(c, sb, s.sig)
+    const fb = stepFeedback(c.turn, stepKey(i), obs, typeof i.expect === 'string' ? i.expect : undefined)
+    return cap(`Done: ${label(i)}. A fresh screenshot is attached.${fb ? `\n${fb}` : ''}${map ? `\n${map}` : ''}`)
+  },
+}
