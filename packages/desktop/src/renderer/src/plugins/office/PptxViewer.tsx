@@ -6,16 +6,15 @@ import { PptxDoc, type SlideInfo } from './pptxEdit'
 import { blockExternalRels, pptxPlainSlides, safeLink, sanitizeTree, type PlainSlide } from './officeSandbox'
 import type { OfficeProps } from './types'
 import { OfficeToolbar } from './OfficeToolbar'
+import { LibreOfficeHint } from './OfficeHint'
 import { PageCanvas, PdfThumb, PresentMode, useSlidePdf } from './SlidePdf'
 
 const W = 960 // the width slides are laid out at; the stage scales it to fit
 const THUMB_W = 148
 const MODE_KEY = 'boathouse.office.pptxView'
-const HINT_KEY = 'boathouse.office.libreOfficeHintDismissed'
 const BIG = 60 * 1024 * 1024
 type Mode = 'exact' | 'quick'
 const storedMode = (): Mode => { try { return localStorage.getItem(MODE_KEY) === 'quick' ? 'quick' : 'exact' } catch { return 'exact' } }
-const hintDismissed = (): boolean => { try { return localStorage.getItem(HINT_KEY) === '1' } catch { return false } }
 
 const PRIVATE_CSS = `
 :host { display: block; }
@@ -87,8 +86,6 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
   const [room, setRoom] = useState({ w: 0, h: 0 })
   const [painted, setPainted] = useState(false)
   const [present, setPresent] = useState(false)
-  const [hint, setHint] = useState(() => !hintDismissed())
-  const [howTo, setHowTo] = useState(false)
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode */ } }
 
   const wantExact = !!pdf && mode === 'exact'
@@ -231,14 +228,7 @@ export default function PptxViewer({ load, pdf, exact, fileId, editable, session
   return (
     <div className="office-pptx" ref={root} tabIndex={0} onKeyDown={onKey} data-office="pptx" data-slide-count={count || undefined} data-blocked-external={blocked} data-render={showExact ? 'exact' : 'approx'} data-state={state} aria-label="Presentation">
       <OfficeToolbar label="Slide tools" left={left} indicator={indicator} edit={editSlot} />
-      {noRenderer && hint && (
-        <div className="sheet-banner hint office-hint" role="note">
-          <span className="grow">Install LibreOffice for exact slides.{' '}
-            <Button type="button" size="sm" variant="ghost" aria-expanded={howTo} onClick={() => setHowTo(!howTo)}>{howTo ? 'Hide steps' : 'How'}</Button></span>
-          <Button type="button" size="sm" variant="ghost" aria-label="Dismiss" tip="Dismiss" icon="x" onClick={() => { setHint(false); try { localStorage.setItem(HINT_KEY, '1') } catch { /* private mode */ } }} />
-          {howTo && <span className="office-howto">macOS: <code>brew install --cask libreoffice</code> or download it from libreoffice.org. Linux: <code>sudo apt install libreoffice-impress</code>. Then reopen this file.</span>}
-        </div>
-      )}
+      {noRenderer && <LibreOfficeHint what="slides" pkg="libreoffice-impress" />}
       {notice.map((n) => <div key={n} className="sheet-banner hint" role="status">{n[0]!.toUpperCase() + n.slice(1)}</div>)}
       {edited && wantExact && <div className="sheet-banner hint" role="status">Showing a preview of your unsaved edits. Save to see the exact slides.</div>}
       {edit && <div className="sheet-banner hint" role="note">Text in the boxes below and slide order can be changed here; layout, images and charts are view-only here, use Open in default app for full editing. Every save is a new version.</div>}
