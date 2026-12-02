@@ -61,7 +61,7 @@ export function StagePanel({ tab }: { tab: StageItem }) {
   if (crew) body = name === 'Details' ? <CrewDetails crew={crew} onView={onView} fo={fo} /> : name === 'Library' ? <CrewLibrary crew={crew} onView={onView} /> : null
   else if (agent) {
     body = name === 'Details' ? <Details agent={agent} plan={info.plan} thread={info.thread} onTab={onTab} />
-      : name === 'Library' ? <Library agent={agent} onView={onView} fo={fo} />
+      : name === 'Library' ? <Library agent={agent} />
       : name === 'Meetings' ? <Meetings agent={agent} />
       : name === 'Computer' ? <ComputerTab agent={agent} />
       : name === 'Context' ? <ContextPanel agent={agent} onTab={onTab} />
@@ -199,7 +199,7 @@ function Meetings({ agent }: { agent: Agent }) {
   )
 }
 
-function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem): void; fo: FolderState }) {
+function Library({ agent }: { agent: Agent }) {
   const { setEditor, devMode } = useApp()
   return (
     <>
@@ -212,7 +212,7 @@ function Library({ agent, onView, fo }: { agent: Agent; onView(item: PanelItem):
           {agent.instructions.trim() ? <pre className="pane-instructions">{agent.instructions}</pre> : <EmptyState title="No instructions" />}
         </section>
       )}
-      <LibraryPane agent={agent} folders={<BotFiles agent={agent} viewOnly hideTrash onView={onView} {...fo} />} />
+      <LibraryPane agent={agent} />
     </>
   )
 }
