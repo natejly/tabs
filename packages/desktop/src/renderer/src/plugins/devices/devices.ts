@@ -71,3 +71,11 @@ export const runOnPatch = (v: RunOnValue): { agentBox: string | null; runOn: 'cl
   v.startsWith('machine:') ? { agentBox: v.slice(8), runOn: null } : v === 'cloud' || v === 'local' ? { agentBox: null, runOn: v } : { agentBox: null, runOn: null }
 export const runOnLabelOf = (v: string, devices: Pick<Device, 'id' | 'label'>[]): string =>
   v === 'cloud' ? 'Cloud' : v === 'local' ? 'Local' : v.startsWith('machine:') ? devices.find((d) => d.id === v.slice(8))?.label ?? 'Unknown computer' : 'Auto'
+
+/** The Remove button on a computer row: shown for computers (never home or phones), enabled only while it is offline (the server refuses an online one). */
+export function removeMachineState(d: Pick<Device, 'kind' | 'online' | 'label'>): { show: boolean; disabled: boolean; title: string } {
+  if (d.kind !== 'computer') return { show: false, disabled: true, title: '' }
+  return d.online
+    ? { show: true, disabled: true, title: `${d.label} is online. Remove it once it is offline.` }
+    : { show: true, disabled: false, title: `Forget ${d.label} from this list` }
+}

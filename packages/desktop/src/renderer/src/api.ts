@@ -534,6 +534,8 @@ export const api = {
   setDeviceCommands: (id: string, setting: CommandsSetting | null) => req<{ id: string; commands: DeviceCommands | null }>('PUT', `/api/devices/${id}/commands`, { setting }),
   setDeviceSecrets: (id: string, on: boolean) => req<{ id: string; label: string; secrets: boolean }>('PUT', `/api/devices/${id}/secrets`, { on }),
   revokeDevice: (id: string) => req<{ ok: boolean; phoneTopicReset?: boolean }>('DELETE', `/api/devices/${id}`),
+  /** Forget an offline computer's stale machine row; the server answers 409 while it is online or the home one. */
+  removeMachine: (id: string) => req<{ ok: boolean }>('DELETE', `/api/devices/${id}/machine`),
   // Browser & Mac capture (plugin capture)
   captureStatus: () => req<{ paired: boolean; createdAt: number | null; targetAgentId: string | null }>('GET', '/api/capture/status'),
   captureToken: () => req<{ token: string }>('POST', '/api/capture/token'),

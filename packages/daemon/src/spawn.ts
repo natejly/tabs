@@ -4,6 +4,7 @@ import { homedir } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { ptyModule, PtyChild, scriptArgv } from './pty.js'
+import type { SpawnGuard } from './spawnreg.js'
 import { SPAWN_WINDOW, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 
 type SpawnFrame = Extract<RequestFrame, { type: 'spawn' }>
@@ -40,9 +41,9 @@ export type SpawnMode = 'pipe' | 'pty' | 'script' | 'line'
 export interface Spawned { ctl(f: CtlFrame): void; cancel(): void; done: Promise<void>; mode: SpawnMode }
 
 /** Run one long-lived child for a `spawn` frame and stream it as response frames. Resolves after `exit` is sent. `command` must already be resolved. */
-export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void): Spawned {
+export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFrame) => void, guard?: SpawnGuard): Spawned {
   const id = f.requestId
-  const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env }
+  const env: Record<string, string> = { ...(f.pty ? { HOME: homedir(), TERM: 'xterm-256color' } : {}), ...f.env, BOATHOUSE_SPAWN_ID: id } // the marker is how a boot scan finds a child exec'd before its pid was recorded
   if (!env.PATH) env.PATH = process.env.PATH ?? '/usr/bin:/bin'
   const plain = (cmd: string, args: string[]): ChildProcess => spawn(cmd, args, { cwd: f.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] })
   let mode: SpawnMode = 'pipe'
@@ -58,7 +59,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       else { child = plain(command, f.args); mode = 'line'; note = 'No terminal is available on this computer (no node-pty, no script): line mode. Full-screen programs and colors will not work.' }
     }
   } else child = plain(command, f.args)
-  if (child.pid) live.add(child.pid)
+  if (child.pid) { live.add(child.pid); guard?.spawned(id, child.pid) }
   let unacked = 0
   let paused = false
   let exited = false
@@ -97,6 +98,7 @@ export function startSpawn(f: SpawnFrame, command: string, send: (r: ResponseFra
       finished = true
       exited = true
       clearInterval(tick); clearTimeout(killTimer); flush(); if (child.pid) live.delete(child.pid)
+      guard?.exited(id)
       send({ type: 'control', requestId: id, event: 'exit', exitCode, signal: sg })
       res()
     }
