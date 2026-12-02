@@ -119,15 +119,16 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const list = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
   useTabMeta()
-  const titleKey = tabs.map((t) => t.id + tabTitle(t)).join('\n')
-  useEffect(() => { // the fade-out mask only goes on a title that is actually cut (.over); short titles stay crisp
-    const el = root.current
+  // The scroller cuts a chip mid-word when it overflows: mark which edges are cut so the CSS fades them (a clipped chip then reads as "more this way", not as a broken one).
+  useEffect(() => {
+    const el = list.current
     if (!el) return
-    const mark = () => el.querySelectorAll<HTMLElement>('.bs-title, .bs-site').forEach((t) => t.classList.toggle('over', t.scrollWidth > t.clientWidth + 1))
+    const mark = () => { el.toggleAttribute('data-cut-l', el.scrollLeft > 1); el.toggleAttribute('data-cut-r', el.scrollLeft + el.clientWidth < el.scrollWidth - 1) }
     mark()
+    el.addEventListener('scroll', mark, { passive: true })
     const ro = new ResizeObserver(mark); ro.observe(el)
-    return () => ro.disconnect()
-  }, [titleKey])
+    return () => { el.removeEventListener('scroll', mark); ro.disconnect() }
+  }, [tabs.length])
   const { agents } = useApp()
   const [menu, setMenu] = useState<{ id: string; el: HTMLElement } | null>(null)
   useEffect(() => { const id = requestAnimationFrame(() => root.current?.querySelector('.bs-tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })); return () => cancelAnimationFrame(id) }, [active, tabs.length]) // after layout: the address field and the strip's width settle a frame late

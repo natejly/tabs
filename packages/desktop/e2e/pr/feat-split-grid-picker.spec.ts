@@ -12,7 +12,7 @@ test.beforeAll(async () => {
   srv = createServer((req, res) => {
     const p = (req.url ?? '/').split('?')[0]!
     res.setHeader('content-type', 'text/html')
-    res.end(`<!doctype html><title>Page ${p.slice(1)}</title><body style="margin:0;background:#cfe;border:6px solid #06c;box-sizing:border-box;min-height:100vh;font:20px sans-serif"><h1>${p}</h1>`)
+    res.end(`<!doctype html><title>Page ${p.slice(1)}</title><body style="margin:0;background:#cfe;min-height:100vh;font:20px sans-serif"><h1 style="margin:0;padding:16px">${p}</h1>`)
   })
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r))
   port = (srv.address() as AddressInfo).port
@@ -185,7 +185,7 @@ test('split grid: drag a tab onto itself for a picker, build a 2x2, resize, pers
   await settle(page, 'after the reload', 4)
 
   // (d) Close panes with the X: 4 -> 3 -> 2 -> 1; the layout collapses and the tab stays open.
-  const x = (n: number) => page.locator(`${PANES}[data-slot="${n}"] > .pane-x`)
+  const x = (n: number) => page.locator(`${PANES}[data-slot="${n}"] > .stage-item-head .pane-x`)
   for (const left of [3, 2]) {
     await page.locator(`${PANES}[data-slot="0"]`).hover()
     await x(0).click()
@@ -227,6 +227,79 @@ async function c4Disabled(page: Page): Promise<void> {
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)
 }
+
+/** Every pane has a slim header with Close pane; a page's content starts exactly at the pane's edge; the focus mark is a thin rule; chips ellipsize and keep their icon. */
+test('split grid polish: pane header + close, page fills the pane box, thin focus rule, tab chips', async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.reload(); await page.locator('.rail').waitFor()
+  await page.locator('.rail .rail-bot[aria-label="Bot 01"]').click()
+  const names = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight']
+  for (const n of names) await openWeb(page, n)
+  const chips = page.locator('.top-rail .bs-tab')
+  const check = async (count: number) => {
+    await expect(page.locator(PANES)).toHaveCount(count)
+    await page.mouse.move(5, 5); await page.waitForTimeout(600)
+    for (let n = 0; n < count; n++) {
+      const pane = page.locator(`${PANES}[data-slot="${n}"]`)
+      const head = pane.locator('> .stage-item-head'), x = head.locator('.pane-x')
+      await expect(head).toBeVisible()
+      await expect(x).toHaveAttribute('aria-label', 'Close pane')
+      const [pb, hb, xb] = [await pane.boundingBox(), await head.boundingBox(), await x.boundingBox()]
+      expect(xb!.x).toBeGreaterThanOrEqual(hb!.x); expect(xb!.x + xb!.width).toBeLessThanOrEqual(hb!.x + hb!.width + 0.5) // inside the header, never over the page
+      expect(xb!.y + xb!.height).toBeLessThanOrEqual(hb!.y + hb!.height + 0.5)
+      expect(Math.abs(hb!.y - pb!.y)).toBeLessThanOrEqual(1) // the header is the pane's top
+      expect(Number(await x.evaluate((e) => getComputedStyle(e).opacity))).toBeGreaterThan(0.3) // findable without hovering
+      // Focused: the rule is thin and no outline or shadow sits on the pane (a web page would paint over it).
+      if (await pane.evaluate((e) => e.classList.contains('focused'))) {
+        const rule = await head.evaluate((e) => parseFloat(getComputedStyle(e, '::before').height))
+        expect(rule).toBeGreaterThan(0); expect(rule).toBeLessThanOrEqual(2)
+        expect(await pane.evaluate((e) => [getComputedStyle(e).outlineStyle, getComputedStyle(e).boxShadow])).toEqual(['none', 'none'])
+        expect(Number(await x.evaluate((e) => getComputedStyle(e).opacity))).toBeGreaterThan(0.7)
+      }
+      // The page: its view reaches the pane's right and bottom edges, and its guest viewport is the view (nothing clipped or shifted).
+      const wv = pane.locator('webview')
+      if (await wv.count()) {
+        const vb = (await wv.boundingBox())!
+        expect(Math.abs(vb.x + vb.width - (pb!.x + pb!.width))).toBeLessThanOrEqual(1)
+        expect(Math.abs(vb.y + vb.height - (pb!.y + pb!.height))).toBeLessThanOrEqual(1)
+        expect(vb.x - pb!.x).toBeLessThanOrEqual(1) // at most the 1px divider rule
+        const inner = await wv.evaluate((e: any) => e.executeJavaScript('[innerWidth, innerHeight]'))
+        expect(Math.abs(inner[0] - vb.width)).toBeLessThanOrEqual(1); expect(Math.abs(inner[1] - vb.height)).toBeLessThanOrEqual(1)
+      }
+    }
+    // Hover shows Close at full strength; keyboard focus too.
+    const last = page.locator(`${PANES}[data-slot="${count - 1}"]`)
+    await last.locator('> .stage-item-head').hover()
+    await expect.poll(() => last.locator('.pane-x').evaluate((e) => Number(getComputedStyle(e).opacity))).toBeGreaterThan(0.95)
+    await last.locator('.pane-x').focus()
+    await expect(last.locator('.pane-x')).toBeFocused()
+    await page.mouse.move(5, 5)
+    // Chips: ellipsis, an icon inside the chip, and a cut chip only at an edge the strip fades.
+    const scroll = (await page.locator('.top-rail .bs-scroll').boundingBox())!
+    const cutL = await page.locator('.top-rail .bs-scroll[data-cut-l]').count(), cutR = await page.locator('.top-rail .bs-scroll[data-cut-r]').count()
+    for (const c of await chips.all()) {
+      const cb = await c.boundingBox()
+      if (!cb) continue
+      const t = c.locator('.bs-site, .bs-title').last()
+      if (await t.count()) expect(await t.evaluate((e) => getComputedStyle(e).textOverflow)).toBe('ellipsis')
+      const ib = await c.locator('.bs-ico').first().boundingBox()
+      expect(ib!.width).toBeGreaterThanOrEqual(14)
+      expect(ib!.x).toBeGreaterThanOrEqual(cb.x - 0.5); expect(ib!.x + ib!.width).toBeLessThanOrEqual(cb.x + cb.width + 0.5)
+      const cut = cb.x < scroll.x - 0.5 || cb.x + cb.width > scroll.x + scroll.width + 0.5
+      if (cut && cb.x < scroll.x - 0.5) expect(cutL).toBe(1)
+      if (cut && cb.x + cb.width > scroll.x + scroll.width + 0.5) expect(cutR).toBe(1)
+    }
+  }
+  await dragChip(page, chip(page, 'eight'), zonePoint(page, 0, 'right')); await page.mouse.up()
+  await pickerOf(page).getByTestId('pane-pick').filter({ hasText: 'Page one' }).click()
+  await check(2)
+  await menu(page, chip(page, 'one'), /^Split down/)
+  await pickerOf(page).getByTestId('pane-pick').filter({ hasText: 'Page two' }).click()
+  await check(3)
+  await menu(page, chip(page, 'eight'), /^Split down/)
+  await pickerOf(page).getByTestId('pane-pick').filter({ hasText: 'Page three' }).click()
+  await check(4)
+})
 
 // Screenshots for review (SPLIT_GRID_SHOTS=1): the picker beside a filled pane, and a 2x2 of four kinds of tab.
 test('split grid screenshots', async ({ page, theme }) => {
