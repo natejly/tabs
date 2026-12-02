@@ -53,3 +53,10 @@ test('scroll: positions are saved by tree path and put back, even when content a
   assert.equal(b.box.scrollTop, 420)
   stop()
 })
+
+test('a background tab opened from a page link is started at once, behind viewed pages and within the cap', () => {
+  const tabs = [{ id: 'w1', kind: 'web' }, { id: 'w2', kind: 'web' }, { id: 'b1', kind: 'web', opener: 'w1' }, { id: 'n1', kind: 'web' }]
+  assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru: ['w1', 'w2'] }), ['w2', 'b1'], 'b1 is warm, n1 (never viewed, no opener) is not')
+  assert.deepEqual(keptTabs({ tabs, shown: ['w1'], mru: ['w1', 'w2'], cap: 2 }), ['w2'], 'the cap still holds')
+  assert.deepEqual(keptTabs({ tabs, shown: ['b1'], mru: ['b1', 'w1'] }), ['w1'], 'once shown it is an ordinary tab')
+})

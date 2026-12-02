@@ -180,7 +180,10 @@ test('popups: window.open with features is a popup window, target=_blank and ⌘
   assert.deepEqual(popupDecision('https://a.com/', 'new-window', 'height=5000, Width = 50'), { kind: 'popup', width: 200, height: 1600 })
   assert.deepEqual(popupDecision('about:blank', 'new-window', ''), { kind: 'popup', width: 500, height: 650 })
   for (const u of ['file:///etc/hosts', 'javascript:1', 'chrome://gpu', 'data:text/html,x']) assert.deepEqual(popupDecision(u, 'new-window', ''), { kind: 'deny' }, u)
-  for (const d of ['foreground-tab', 'background-tab']) assert.deepEqual(popupDecision('https://a.com/x', d, ''), { kind: 'tab', url: 'https://a.com/x' }, d)
+  assert.deepEqual(popupDecision('https://a.com/x', 'foreground-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: false })
+  assert.deepEqual(popupDecision('https://a.com/x', 'background-tab', ''), { kind: 'tab', url: 'https://a.com/x', background: true }) // ⌘/Ctrl-click, middle-click
+  assert.deepEqual(popupDecision('https://a.com/x', 'new-window', ''), { kind: 'tab', url: 'https://a.com/x', background: false }) // shift-click: no second browser window, so a foreground tab
+  for (const d of ['background-tab', 'foreground-tab']) for (const u of ['file:///x', 'javascript:1', 'chrome://gpu', 'data:text/html,x', 'about:blank']) assert.deepEqual(popupDecision(u, d, ''), { kind: 'deny' }, `${d} ${u}`)
   for (const u of ['about:blank', 'file:///x', 'javascript:1']) assert.deepEqual(popupDecision(u, 'foreground-tab', ''), { kind: 'deny' }, u)
   assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')
 })
