@@ -1,4 +1,4 @@
-import { CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, CODE_CC_MODES, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@boathouse/protocol'
+import { CODE_BYPASS_HINT, CODE_BYPASS_LABEL, CODE_BYPASS_MODE, CODE_CC_MODE_HINTS, CODE_CC_MODE_LABELS, CODE_CC_MODES, type CodeCaps, type CodeCcOptions, type CodeControl, type CodeControlRes, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import type { MenuEntry } from '../../../ui'
 import { tabApi } from './api'
@@ -6,8 +6,10 @@ import { tabApi } from './api'
 /** Pure pieces of Claude Code's own surfaces in the tab (controls, chips, bash mode, caps): the components render these, the tests check them. */
 
 export const isClaude = (s: Pick<CodeSession, 'engine'>): boolean => (s.engine ?? 'claude-code') === 'claude-code'
-export const ccModeOf = (s: Pick<CodeSession, 'ccMode' | 'cc'>): string => s.ccMode ?? s.cc?.mode ?? 'default'
-export const ccModeLabel = (m: string): string => (CODE_CC_MODE_LABELS as Record<string, string>)[m] ?? m
+/** A session flagged for bypass shows it even before its next start applies it (the flag is the server's; it drops the flag when the owner's switch is off). */
+export const ccModeOf = (s: Pick<CodeSession, 'ccMode' | 'cc' | 'bypassPermissions'>): string => (s.bypassPermissions ? CODE_BYPASS_MODE : s.ccMode ?? s.cc?.mode ?? 'default')
+export const isBypass = (s: Pick<CodeSession, 'ccMode' | 'bypassPermissions'>): boolean => !!s.bypassPermissions || s.ccMode === CODE_BYPASS_MODE
+export const ccModeLabel = (m: string): string => (m === CODE_BYPASS_MODE ? CODE_BYPASS_LABEL : (CODE_CC_MODE_LABELS as Record<string, string>)[m] ?? m)
 const isRunning = (s: Pick<CodeSession, 'live' | 'state'>): boolean => s.live && (s.state === 'running' || s.state === 'waiting')
 
 /** Thinking choices: Default makes no call (there is no op that unsets it), 0 is adaptive, null turns it off. */
@@ -23,11 +25,11 @@ export function thinkingLabel(cc?: CodeCcOptions): string {
   return t.budgetTokens ? `${Math.round(t.budgetTokens / 1024)}k tokens` : 'On'
 }
 
-export interface CcMenuIn { s: Pick<CodeSession, 'ccMode' | 'cc' | 'live' | 'state'>; /** undefined while loading. */ caps?: CodeCaps | null; run(c: CodeControl): void; addDir(): void }
+export interface CcMenuIn { s: Pick<CodeSession, 'ccMode' | 'cc' | 'live' | 'state' | 'bypassPermissions'>; /** undefined while loading. */ caps?: CodeCaps | null; run(c: CodeControl): void; addDir(): void; /** The owner's "Allow bypass-permissions coding sessions" is on: the mode menu offers it. */ bypassOk?: boolean }
 const none = (label: string): MenuEntry => ({ label, disabled: true, onSelect: () => {} })
 
 /** The Claude Code controls menu: each pick is one control op. */
-export function ccMenu({ s, caps, run, addDir }: CcMenuIn): MenuEntry[] {
+export function ccMenu({ s, caps, run, addDir, bypassOk }: CcMenuIn): MenuEntry[] {
   const mode = ccModeOf(s)
   const think = thinkingLabel(s.cc)
   const style = s.cc?.outputStyle ?? caps?.outputStyle ?? 'default'
@@ -35,7 +37,7 @@ export function ccMenu({ s, caps, run, addDir }: CcMenuIn): MenuEntry[] {
   const autoOn = s.cc?.autocompact !== undefined
   const mcp = caps?.mcp ?? []
   return [
-    { label: `Mode · ${ccModeLabel(mode)}`, sub: CODE_CC_MODES.map((m) => ({ label: CODE_CC_MODE_LABELS[m], desc: CODE_CC_MODE_HINTS[m], checked: m === mode, onSelect: () => run({ op: 'mode', value: m }) })) },
+    { label: `Mode · ${ccModeLabel(mode)}`, sub: [...CODE_CC_MODES.map((m) => ({ label: CODE_CC_MODE_LABELS[m], desc: CODE_CC_MODE_HINTS[m], checked: m === mode, onSelect: () => run({ op: 'mode', value: m }) })), ...(bypassOk || mode === CODE_BYPASS_MODE ? [{ label: CODE_BYPASS_LABEL, desc: CODE_BYPASS_HINT, checked: mode === CODE_BYPASS_MODE, onSelect: () => run({ op: 'mode', value: CODE_BYPASS_MODE }) }] : [])] },
     { label: `Thinking · ${think}`, sub: THINKING.map((x) => ({ label: x.label, checked: x.label === think, ...(x.value === undefined ? { desc: "Claude Code's own setting" } : {}), onSelect: () => { if (x.value !== undefined) run({ op: 'thinking', value: x.value }) } })) },
     { label: `Output style · ${style}`, sub: styles.map((n) => ({ label: n, checked: n === style, onSelect: () => run({ op: 'outputStyle', value: n }) })) },
     { label: 'Fast mode', sub: [{ label: 'On', onSelect: () => run({ op: 'fast', value: true }) }, { label: 'Off', onSelect: () => run({ op: 'fast', value: false }) }] },
