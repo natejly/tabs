@@ -23,8 +23,8 @@ const asCookie = (c: ChromeCookie): Cookie => ({ name: c.name, value: c.value, d
 const asChrome = (c: Cookie): ChromeCookie => ({ host: c.domain, name: c.name, value: c.value, path: c.path, secure: !!c.secure, httpOnly: !!c.httpOnly, sameSite: c.sameSite === 'Strict' || c.sameSite === 'Lax' || c.sameSite === 'None' ? c.sameSite : 'unspecified', ...(typeof c.expires === 'number' && c.expires > 0 ? { expires: c.expires } : {}) })
 
 /** Keep the sealed copy of these cookies. Without a vault key nothing is written (the cookies then live in the browser only). Returns whether a copy was written. */
-export function sealWeb(ctx: Ctx, agentId: string, site: string, cookies: ChromeCookie[]): boolean {
-  if (!wrap.ok(ctx)) return false
+export function sealWeb(ctx: Ctx, agentId: string, site: string, cookies: ChromeCookie[], o: { fileKey?: boolean } = {}): boolean {
+  if (!wrap.ok(ctx) && !o.fileKey) return false // `fileKey`: a server with no Keychain (Linux) seals with the server's own secret key (secrets.ts), the same one every other server secret uses
   const { k, blob } = encrypt(ctx, cookies.map(asCookie))
   rows(ctx).put({ id: rowId(agentId, site), agentId, site, k, blob, at: Date.now() })
   return true

@@ -16,6 +16,9 @@ import { tabContext } from './tabcontext.js'
 import { useLogin, OFFER_ACTION } from './loginoffer.js'
 import { answer, ASK_PREFIX, shareable, shareSite } from './loginask.js'
 import { pruneUploads, sweepUploads } from './upload.js'
+import { CopyBody, copiedLogins, copyLogins, signOutEverywhere, signOutSite } from './copy.js'
+import { fillSignIn } from './autofill.js'
+import { dropAllPasswords, scrubPasswords } from './vault.js'
 import { backendOf, dropBotPrefs, globalBackend, isBackend, overrideOf, preferredDevice, setOverride, setPreferredDevice } from './prefs.js'
 
 const opt = (...v: string[]) => v.map((x) => ({ value: x, label: x }))
@@ -39,7 +42,9 @@ const boathouseBrowser: PluginManifest = {
     { key: 'maxBrowsers', kind: 'select', label: 'Browsers at once', desc: 'The least recently used one closes when this many are open.', options: opt('1', '2', '3', '4'), default: '2' },
   ] },
   // Once per Bot: the Chrome extension tool is gone, so a Bot that had it browses here instead. A later disable sticks (the old id is gone from its list).
-  collections: ['boathouse_browser_prefs'],
+  collections: ['boathouse_browser_prefs', 'boathouse_browser_vault'],
+  // Passwords the owner copied to a Bot are never in anything the model reads: this takes them out of every tool result (vault.ts).
+  scrubToolResult: (ctx, agent, _tool, text) => scrubPasswords(ctx, agent.id, text),
   migrate: (ctx) => {
     if (ctx.settings.pluginSetting(B.ID, 'backend') === 'headless') ctx.settings.put({ plugins: { [B.ID]: { backend: 'cloud' } } } as never, 'owner') // the old "Hidden Chromium only" is cloud mode
     for (const a of ctx.agents.list()) if (a.kind === 'bot' && a.plugins?.includes('chromectl')) ctx.agents.update(a.id, { plugins: [...new Set([...a.plugins.filter((i) => i !== 'chromectl'), B.ID])] })
@@ -52,6 +57,7 @@ const boathouseBrowser: PluginManifest = {
   start(ctx) {
     sweepUploads(ctx.cfg.dataRoot) // copies staged before a restart
     relayOf(ctx).preferred = () => preferredDevice(ctx)?.id
+    B.browsersOf(ctx).prepare = (s) => { if (!s.l.desktop) s.beforeRead = (targetId) => fillSignIn(ctx, s, targetId) } // the sign-in fill, for browsers this server runs
     relayOf(ctx).onOwnerInput = (agentId, targetId) => {
       ownerInput(ctx, agentId, targetId)
       const s = B.browsersOf(ctx).sessions.get(agentId)
@@ -74,7 +80,7 @@ const boathouseBrowser: PluginManifest = {
     if (relayOf(ctx).connected()) void relayOf(ctx).call(id, 'Boathouse.releaseAll').catch(() => {}) // Stop also ends any tab the owner handed over
     return B.browsersOf(ctx).sessions.get(id)?.l.desktop ? 0 : B.browsersOf(ctx).close(id) ? 1 : 0
   },
-  onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id); dropBotPrefs(ctx, id) },
+  onAgentDelete: (ctx, id) => { sweepUploads(ctx.cfg.dataRoot, id); releaseAll(ctx, id); disposeView(ctx, id); disposePeek(ctx, id); B.browsersOf(ctx).close(id); B.removeProfile(ctx, id); dropBotPrefs(ctx, id); dropAllPasswords(ctx, id) },
   inbox: {
     async act(ctx, item, action) {
       const id = item.agentId
@@ -149,6 +155,11 @@ const boathouseBrowser: PluginManifest = {
       ctx.audit.log('browser_relay_device', undefined, { device: known ? known.name : 'most recent' })
       return c.json({ ok: true })
     })
+    // Copy logins from the owner's Chrome import (the Tabs app on their computer sends them on their click) to Bots, and take them back. Owner only (the whole prefix); no Bot tool reaches any of this.
+    app.post('/api/boathouse-browser/logins/copy', async (c) => c.json(await copyLogins(ctx, CopyBody.parse(await c.req.json().catch(() => ({}))))))
+    app.get('/api/boathouse-browser/logins/copied', async (c) => c.json({ logins: await copiedLogins(ctx) }))
+    app.post('/api/boathouse-browser/logins/sign-out-all', async (c) => c.json(await signOutEverywhere(ctx)))
+    app.delete('/api/boathouse-browser/:id/copied/:site', async (c) => c.json({ status: await signOutSite(ctx, bot(c.req.param('id')).id, decodeURIComponent(c.req.param('site'))) }))
     app.post('/api/boathouse-browser/:id/show', async (c) => { const s = live(bot(c.req.param('id')).id); await B.bringToFront(s, (await B.tabOf(s)).targetId); return c.json({ ok: true }) })
     app.post('/api/boathouse-browser/:id/stop', (c) => c.json({ closed: B.browsersOf(ctx).close(bot(c.req.param('id')).id) }))
   },
