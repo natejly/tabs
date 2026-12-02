@@ -45,6 +45,10 @@ let remote: Promise<boolean> | undefined
 /** True when the app talks to a server on another computer (Settings > remote server); then no native dialog can see its disk. */
 export const isRemoteServer = (): Promise<boolean> => (remote ??= Promise.resolve(window.desktop.getRemoteServer()).then((r) => !!r, () => false))
 
+let self: Promise<string | undefined> | undefined
+/** This app's own computer id (its daemon pairs with it), so the picker can tell "this computer" from the server's. */
+export const hereMachineId = (): Promise<string | undefined> => (self ??= Promise.resolve(window.desktop.machineId?.()).then((id) => (typeof id === 'string' && id ? id : undefined), () => undefined))
+
 /** `pick()` resolves with a folder of `machine`: the native dialog when this app owns the server and the machine is it, else a browser dialog over the server. Render `dialog` somewhere. */
 export function useFolderPicker(machine: { id: string; label: string; server: boolean } | undefined): { pick(): Promise<string | null>; dialog: ReactNode } {
   const [open, setOpen] = useState(false)
@@ -52,7 +56,7 @@ export function useFolderPicker(machine: { id: string; label: string; server: bo
   const finish = (p: string | null) => { setOpen(false); done.current?.(p); done.current = null }
   const pick = async (): Promise<string | null> => {
     if (!machine) return null
-    if (nativePicker(await isRemoteServer(), machine)) return window.desktop.pickFolder().catch(() => null)
+    if (nativePicker(await isRemoteServer(), machine, await hereMachineId())) return window.desktop.pickFolder().catch(() => null)
     return new Promise((res) => { done.current = res; setOpen(true) })
   }
   return { pick, dialog: open && machine ? <FolderBrowser machineId={machine.id} machineName={machine.label} onPick={finish} onClose={() => finish(null)} /> : null }
