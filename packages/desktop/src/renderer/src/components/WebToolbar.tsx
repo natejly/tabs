@@ -7,6 +7,7 @@ import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
 import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
+import { useAddressSuggest } from './AddressSuggest'
 import './addressbar.css'
 
 /**
@@ -14,7 +15,7 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ slim, onFind, more, blocked, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ slim, onFind, more, blocked, file, botId, tabId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** A pinned site's workspace: only back, forward, reload, the address, Find and the ⋯ menu (no Bot chip, point-at or downloads). */
   slim?: boolean
   onFind?(): void
@@ -26,6 +27,8 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, url, load
   file?: { name: string; viewing: boolean; toggle(): void }
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
+  /** The Stage item this toolbar belongs to. */
+  tabId: string
   url: string
   loading: boolean
   nav: { back: boolean; fwd: boolean }
@@ -49,11 +52,9 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, url, load
   const [text, setText] = useState(url)
   useEffect(() => { if (document.activeElement !== input.current) setText(url) }, [url]) // a page that navigates on its own updates the field, never what is being typed
   useEffect(() => { if (focusToken) input.current?.focus() }, [focusToken])
-  const submit = () => {
-    const t = webTarget(text, settings.searchEngine)
-    if (!t) return
-    act.go(t.url); input.current?.blur()
-  }
+  // Typed text or a chosen row: webTarget says whether it is an address or a search.
+  const go = (v: string) => { const t = webTarget(v, settings.searchEngine); if (t) act.go(t.url) }
+  const sug = useAddressSuggest({ enabled: !driver, text, setText, url, tabId, ...(settings.searchEngine ? { engine: settings.searchEngine } : {}), input, go })
   const items: MenuEntry[] = bot ? [
     { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
     ...(file ? [] : [{ label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand } as MenuEntry]),
@@ -65,11 +66,7 @@ export function WebToolbar({ slim, onFind, more, blocked, file, botId, url, load
       <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
       {file
         ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
-        : <AddressBar value={text} onChange={setText} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
-          else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
-        }} />}
+        : <AddressBar value={sug.value} onChange={sug.onChange} onKeyDown={sug.onKeyDown} onFocus={sug.onFocus} onBlur={sug.onBlur} dropdown={sug.dropdown} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)} inputProps={sug.inputProps} />}
       {blocked && (
         <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
           { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },
