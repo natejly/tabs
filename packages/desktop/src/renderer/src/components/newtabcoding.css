@@ -47,4 +47,9 @@
 .env-picker { display: inline-flex; align-items: center; gap: var(--s-2); max-width: 100%; margin-inline-start: auto; }
 .env-picker .ui-select, .env-picker button[role="combobox"] { max-width: 320px; }
 .env-ro { font-size: var(--t-12); color: var(--text-2); }
-.env-ro svg { color: var(--text-3); }
+.env-ro svg { color: var(--text-3); flex: none; }
+.env-ro { flex: 0 1000 auto; min-width: 0; } /* in the session header the machine label gives up room long before the title does */
+.env-ro .env-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-ro .hint { flex: none; }
+@container (max-width: 560px) { .env-ro .hint { display: none; } } /* narrow header: drop "Mac", then the name; the icon stays (title/aria-label carry the name) */
+@container (max-width: 420px) { .env-ro .env-name { display: none; } }
