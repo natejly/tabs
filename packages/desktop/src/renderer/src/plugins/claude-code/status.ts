@@ -26,6 +26,3 @@ export function statusOf(s: StatusSrc): Status {
   const kind: StatusKind = phase === 'needs_you' ? 'needs-you' : phase === 'failed' ? 'failed' : phase === 'ready' ? 'ready' : phase === 'stopped' ? 'stopped' : 'done'
   return { kind, ...PHASE_VOCAB[phase], phase }
 }
-
-/** The header offers Review once the session has stopped working and left changes behind (finished, or live and idle between turns). */
-export const reviewable = (kind: string, files: number): boolean => files > 0 && (kind === 'ready' || kind === 'idle' || kind === 'done')
