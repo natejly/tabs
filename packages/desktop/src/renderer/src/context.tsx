@@ -3,7 +3,9 @@ import { DEFAULT_SETTINGS, EMPTY_LAYOUT, type Agent, type BotExchange, type Crew
 import { setDevModeLocal } from './lib/devMode'
 import { toggleRail } from './lib/railHidden'
 import { scoped } from './lib/workspace'
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { isAuthExpired, subscribeAuth } from './lib/authState'
+import { kickOutbox } from './lib/chatSend'
 import { api, errText, getConnection } from './api'
 import { setModelsHost } from './components/ModelSelect'
 import { emit, noteSelected, on } from './lib/bus'
@@ -82,6 +84,8 @@ interface AppState {
   resume(): Promise<void>
   /** False once the live stream has been down for 3 s after it first opened (server restart, network drop). */
   offline: boolean
+  /** The server rejected this computer's token and a refresh did not fix it: show "Sign-in expired" with Pair again. */
+  authExpired: boolean
   /** When this Bot last had any entry, delta or activity event on the live stream (client clock). Read it on a timer; it never re-renders. */
   eventAt(agentId: string): number | undefined
   unread: Set<string>
@@ -423,7 +427,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connected = useEvents({
     getSince: () => watcher.current.since(),
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
-    onOpen: () => { if (ready) void load().catch(() => {}) },
+    onOpen: () => { void load().catch(() => {}); kickOutbox() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
@@ -455,6 +459,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready, devMode])
   // Offline = the stream is down for 3 s (not at boot, where the splash covers it).
   const [offline, setOffline] = useState(false)
+  const authExpired = useSyncExternalStore(subscribeAuth, isAuthExpired)
   useEffect(() => {
     if (connected || !ready) { setOffline(false); return }
     const t = setTimeout(() => setOffline(true), 3000)
@@ -480,7 +485,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     focusEntry, setFocusEntry, openHref,
     halted: settings.halted === true,
     stopAll, resume,
-    offline, eventAt: (id) => seenAt.current[id],
+    offline, authExpired, eventAt: (id) => seenAt.current[id],
     unread, previews, failedChats, markRead, navigate,
     selectedId,
     selected: agents.find((a) => a.id === selectedId) ?? null,
@@ -501,7 +506,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshRoutines: async () => setRoutines(await api.routines()),
     removeAgent: (id) => setAgents((l) => l.filter((a) => a.id !== id)),
     agentName: (id) => nameForId(agents, crews.crews, id),
-  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
+  }), [agents, crews, crewFloors, focusEntry, openHref, exchanges, mutedPairs, loadExchanges, tasks, routines, machines, instance, settings, selectedId, view, editor, offline, authExpired, unread, previews, failedChats, activity, devMode, setDevMode, page, setPage, select, navigate, stopAll, resume, markRead, subscribeCanvas])
   besideRef.current = value.openBeside
   // #mock only: lets the screenshot hook open each viewer fixture in the side panel
   useEffect(() => { if (isMock()) (window as unknown as { __openMock?: AppState['openBeside'] }).__openMock = value.openBeside }, [value])

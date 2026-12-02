@@ -1,12 +1,21 @@
 import type { Entry, ImageInput, MentionChip } from '@boathouse/protocol'
 import { useSyncExternalStore } from 'react'
+import { createOutbox, type Outbox, type OutboxEntry } from './outbox'
+import { onWorkspaceChange, scoped } from './workspace'
 
 /**
  * Owner messages shown before the server has stored them (optimistic send). Keyed by message id, which the server also uses as the
  * entry id, so its copy replaces this one in place: never a duplicate. `queued` is the client's guess (the Bot was busy at send time)
  * until the server's own flags arrive; `failed` keeps the bubble with Retry and Edit instead of dropping it.
  */
-export interface PendingSend { id: string; agentId: string; text: string; images?: ImageInput[]; mentions?: MentionChip[]; replyTo?: string; queued: boolean; at: number; failed?: string }
+export interface PendingSend { id: string; agentId: string; text: string; images?: ImageInput[]; mentions?: MentionChip[]; replyTo?: string; queued: boolean; at: number; failed?: string; /** Came back from the outbox after a reload. */ restored?: boolean }
+
+/** The durable copy of every pending send (see outbox.ts). Null storage (tests, no localStorage) keeps it in memory only. */
+let box: Outbox = createOutbox(typeof localStorage !== 'undefined' ? localStorage : null)
+export const outbox = (): Outbox => box
+/** What the owner sees for a send that has no live request after a reload: Not sent, with Retry; replay starts on its own. */
+export const RESTORED_NOTE = 'the app closed before it was sent'
+const fromEntry = (e: OutboxEntry): PendingSend => ({ id: e.id, agentId: e.agentId, text: e.text, ...(e.images?.length ? { images: e.images } : {}), ...(e.mentions?.length ? { mentions: e.mentions } : {}), ...(e.replyTo ? { replyTo: e.replyTo } : {}), queued: false, at: e.at, failed: e.failed ?? RESTORED_NOTE, restored: true })
 
 let all: PendingSend[] = []
 const subs = new Set<() => void>()
@@ -16,7 +25,17 @@ const set = (next: PendingSend[]) => { all = next; emit() }
 export function addPending(p: Omit<PendingSend, 'at'>): void { set([...all.filter((x) => x.id !== p.id), { ...p, at: Date.now() }]) }
 export function failPending(id: string, message: string): void { if (all.some((x) => x.id === id)) set(all.map((x) => (x.id === id ? { ...x, failed: message } : x))) }
 export function retryPending(id: string, queued: boolean): void { if (all.some((x) => x.id === id)) set(all.map((x) => (x.id === id ? { ...x, failed: undefined, queued } : x))) }
-export function dropPending(id: string): void { if (all.some((x) => x.id === id)) set(all.filter((x) => x.id !== id)) }
+/** Load the outbox for the current server as visible Not sent bubbles. Call at boot and when the workspace changes; `storage` is for tests (a fresh module state over the same storage = a reload). */
+export function hydratePending(storage?: Parameters<typeof createOutbox>[0], now?: () => number): void {
+  if (storage !== undefined) box = createOutbox(storage, now)
+  const live = all.filter((p) => !p.restored)
+  const have = new Set(live.map((p) => p.id))
+  set([...box.list(scoped('')).filter((e) => !have.has(e.id)).map(fromEntry), ...live])
+}
+if (typeof window !== 'undefined') { hydratePending(); onWorkspaceChange(() => hydratePending()) }
+
+/** Explicit discard (and Edit, which moves the text back into the composer): forget the durable copy too. */
+export function dropPending(id: string): void { box.remove(id); if (all.some((x) => x.id === id)) set(all.filter((x) => x.id !== id)) }
 export const pendingOf = (id: string): PendingSend | undefined => all.find((x) => x.id === id)
 
 /** Retry and Edit for a failed bubble live with the composer that sent it (it holds the images and attachments). */
@@ -51,6 +70,7 @@ export function reconcilePending(entries: Entry[]): void {
   if (!all.length) return
   const have = new Set(entries.map((e) => e.entryId))
   const next = all.filter((p) => !have.has(p.id))
+  for (const p of all) if (have.has(p.id)) box.remove(p.id) // the server has it: the durable copy is done
   if (next.length !== all.length) set(next)
 }
 
