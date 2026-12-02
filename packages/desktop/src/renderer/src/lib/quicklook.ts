@@ -15,11 +15,13 @@ export const counter = (i: number, n: number): string => `${i + 1} of ${n}`
 
 const ext = (t: string) => /\.([a-z0-9]+)$/i.exec(t)?.[1]?.toLowerCase() ?? ''
 const TEXT = new Set('txt csv tsv json log yaml yml toml xml ini env py ts tsx js jsx mjs cjs sh bash zsh go rs java kt swift c h cpp rb php sql css'.split(' '))
-export type PreviewMode = 'image' | 'audio' | 'video' | 'md' | 'text' | 'thumb'
+export type PreviewMode = 'image' | 'audio' | 'video' | 'md' | 'text' | 'thumb' | 'office' | 'legacy'
 /** What the large preview is: the picture itself, a player, readable text, or the server's thumbnail (PDF and Office pages, canvases, anything else). */
 export function previewMode(i: Pick<LibraryItem, 'title' | 'open'>): PreviewMode {
   const e = ext(i.title)
   if (i.open?.type === 'canvas') return 'thumb'
+  if (i.open?.type === 'file' && /^(docx|xlsx|pptx)$/.test(e)) return 'office' // the real read-only viewer, in place
+  if (i.open?.type === 'file' && /^(doc|xls|ppt|rtf|odt|ods|odp)$/.test(e)) return 'legacy' // LibreOffice PDF when installed
   if (i.open?.type === 'doc') return 'md'
   if (i.open?.fileKind === 'image' || /^(png|jpe?g|gif|webp|svg|avif|bmp)$/.test(e)) return 'image'
   if (/^(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/.test(e)) return 'audio'

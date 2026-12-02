@@ -1,6 +1,6 @@
 import type { LibraryItem } from '@boathouse/protocol'
 import { MATE_COLORS, mateFor } from '@boathouse/protocol'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { badgeOf, baseName } from '../lib/library'
 import { counter, excerpt, mediaType, previewMode, qlKey, when } from '../lib/quicklook'
@@ -11,6 +11,9 @@ import { thumbUrl } from './FileThumb'
 import { Icon } from './icons'
 import './quicklook.css'
 
+const OfficeQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.OfficeQuick })))
+const LegacyQuick = lazy(() => import('../plugins/office/QuickPreview').then((m) => ({ default: m.LegacyQuick })))
+
 type Bot = Parameters<typeof Avatar>[0]['agent'] & { name?: string }
 type Shown = { url?: string; text?: string; cut?: boolean; failed?: boolean }
 
@@ -20,6 +23,7 @@ function Preview({ i }: { i: LibraryItem }) {
   const mode = previewMode(i)
   const [s, setS] = useState<Shown | null>(null)
   useEffect(() => {
+    if (mode === 'office' || mode === 'legacy') return
     let dead = false
     let obj: string | undefined
     const done = (v: Shown) => { if (!dead) setS(v) }
@@ -34,6 +38,7 @@ function Preview({ i }: { i: LibraryItem }) {
     } else thumb()
     return () => { dead = true; if (obj) URL.revokeObjectURL(obj) }
   }, [mode, o.type, o.id, o.version, i.title])
+  if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label="Loading preview" />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
   if (!s) return <span className="skeleton ql-wait" aria-label="Loading preview" />
   if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>No preview. Open it beside chat to read it.</span> }
   if (s.text !== undefined) return (
@@ -116,7 +121,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
           <button type="button" className="ql-nav next" aria-label="Next file" disabled={index >= list.length - 1} onClick={() => onStep(1)}><Icon name="chevron" size={16} /></button>
         </div>
         <footer className="ql-actions">
-          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />Open beside chat</Button>
+          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? 'Open to edit' : 'Open beside chat'}</Button>
           <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}
