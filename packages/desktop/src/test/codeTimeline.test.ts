@@ -301,3 +301,66 @@ test('background agents with no run_in_background in the input stay live between
   assert.deepEqual(runningAgents(fin, false, true).map((r) => r.id), ['b'])
   assert.equal(runningAgents([...fin, ev({ kind: 'task_end', toolUseId: 'b', status: 'failed', summary: 'boom' })], false, true).length, 0)
 })
+
+// Failure modes of the "N agents running" pill. Shapes are the real ones: Agent tool_use, "Async agent launched" result, task_end from task_notification, result per turn, status and brief notes.
+const launchText = 'Async agent launched successfully. (This tool result is internal metadata)\nagentId: a1\nThe agent is working in the background.'
+const bg = (id: string) => [use(id, 'Agent', { description: id, prompt: 'x' }), res(id, launchText)]
+const ids = (evs: CodeEvent[], live: boolean, open: boolean) => runningAgents(evs, live, open).map((r) => r.id)
+
+test('agents count: 2 launched, 1 ends -> 1; the other ends -> 0', () => {
+  n = 0
+  const evs = [...bg('a'), ...bg('b'), done()]
+  assert.deepEqual(ids(evs, false, true), ['a', 'b'])
+  const one = [...evs, ev({ kind: 'task_end', toolUseId: 'a', status: 'completed', summary: '' })]
+  assert.deepEqual(ids(one, false, true), ['b'])
+  assert.deepEqual(ids([...one, ev({ kind: 'task_end', toolUseId: 'b', status: 'stopped', summary: '' })], false, true), [])
+})
+
+test('agents count: a task_end that lands before the launch result still settles the agent', () => {
+  n = 0
+  const evs = [use('a', 'Agent', { description: 'a' }), ev({ kind: 'task_end', toolUseId: 'a', status: 'completed', summary: 'ok' }), res('a', launchText)]
+  assert.deepEqual(ids(evs, false, true), [])
+})
+
+test('agents count: a foreground agent cut off by Stop does not come back when the next turn starts', () => {
+  n = 0
+  const evs = [use('fg', 'Agent', { description: 'fg' }), ev({ kind: 'result', costUsd: 0, turns: 0, durationMs: 0, subtype: 'error_during_execution', stopped: true }), ev({ kind: 'status', state: 'running' }), use('x', 'Bash', { command: 'ls' })]
+  assert.deepEqual(ids(evs, true, true), [])
+  assert.deepEqual(ids([evs[0]!], true, true), ['fg'], 'still running within its own turn')
+})
+
+test('agents count: background agents of a dead process (stopped, failed, resumed with a brief, restart note) are not counted after a resume', () => {
+  for (const mk of [() => ev({ kind: 'status', state: 'stopped' }), () => ev({ kind: 'status', state: 'failed' }), () => ev({ kind: 'note', text: 'Owner: Continue.', from: 'owner', first: true }), () => ev({ kind: 'note', text: 'Server restarted; Resume continues it' })]) {
+    n = 0
+    const old = bg('old'), end = done(), mark = mk()
+    const evs = [...old, end, mark, ev({ kind: 'status', state: 'running' }), ...bg('new')]
+    assert.deepEqual(ids(evs, true, true), ['new'], JSON.stringify(mark))
+    const t = buildTimeline(evs, { live: true, open: true }).flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : []))
+    assert.deepEqual(t.filter((w) => w.status === 'running').map((w) => w.id), ['new'], 'the transcript cards agree with the pill')
+  }
+})
+
+test('agents count: replaying the same events (SSE resume) does not double count', () => {
+  n = 0
+  const evs = [...bg('a'), ...bg('b')]
+  assert.equal(runningAgents(evs, false, true).length, 2)
+  assert.equal(runningAgents([...evs], false, true).length, 2)
+})
+
+test('agents count: nested subagent calls and the parent\'s own tool calls are not agents', () => {
+  n = 0
+  const evs = [use('p', 'Agent', { description: 'p' }), use('c', 'Agent', { description: 'c' }, { agent: 'general-purpose', parent: 'p' }), use('b', 'Bash', { command: 'ls' }), use('r', 'Read', { file_path: '/x' })]
+  assert.deepEqual(ids(evs, true, true), ['p'])
+})
+
+test('agents count: a foreground agent whose report mentions "running in the background" is not a background launch', () => {
+  n = 0
+  const evs = [use('fg', 'Agent', { description: 'fg' }), res('fg', 'Started the dev server, it is running in the background on :5173.'), done()]
+  assert.deepEqual(ids(evs, false, true), [])
+})
+
+test('agents count: idle with no background tasks reads 0', () => {
+  n = 0
+  assert.deepEqual(ids([use('fg', 'Agent', { description: 'fg' }), res('fg', 'done'), done()], false, true), [])
+  assert.deepEqual(ids([use('fg', 'Agent', { description: 'fg' }), done()], false, true), [], 'no result, turn over, idle')
+})

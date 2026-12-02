@@ -59,7 +59,7 @@ import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { cancelElicits, elicitFor } from './elicit.js'
-import { otherMessage, taskOf, type Loose } from './sdkmsgs.js'
+import { otherMessage, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
@@ -996,6 +996,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   s.live = false
   delete s.pid
   s.endedAt = clock.now()
+  settleTasks(ctx, s, 'stopped') // background agents and commands die with their process
   l.unwatch?.()
   closeBrowserMcp(ctx, s.id)
   cancelElicits(s.id)
@@ -1162,6 +1163,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     // the owner typing into the pty counts as input for a Bot's stop card (the route is owner-only)
     ...(live.pty ? { write: (d: string) => { if (!isTermReply(d)) s.ownerInputAt = clock.now(); live.pty!.write(d) }, resize: (cols: number, rows: number) => live.pty!.resize(cols, rows) } : {}),
   })
+  settleTasks(ctx, s, 'stopped') // whatever the last process left running is dead; a resumed run starts with none
   s.live = true
   if (withContract) s.contractSent = true
   s.startedAt ??= clock.now()
@@ -1838,6 +1840,7 @@ export interface Recovery { rec: Rec; cut: boolean; old?: boolean }
 
 /** Boot, local and instant (no git, no network): live sessions become idle, and the sessions that still need facts are returned for `measureRecovered`. */
 export function recoverQuick(ctx: Ctx): Recovery[] {
+  for (const s of sessions(ctx).list()) if (settleTasks(ctx, s, 'stopped')) save(ctx, s, true) // the old process is gone, and its background agents with it
   for (const s of sessions(ctx).list()) { // nothing stays queued across a restart (only startSession's await sets it): a ghost would hold its worktree forever, so it settles like a cut-off session
     if (s.state === 'queued' && !s.live) { s.state = 'idle'; sayLog(ctx, s, 'Server restarted; Resume continues it'); save(ctx, s, true) }
     const from = s.continuedFrom && sessions(ctx).get(s.continuedFrom.sessionId) // continueOn writes continuedOn on the old record after the new one started: a crash between leaves it missing

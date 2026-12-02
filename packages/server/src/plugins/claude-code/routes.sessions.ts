@@ -89,7 +89,8 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/summary', (c) => {
     const all = sessions(ctx).list()
     const out: CodeSummary = {
-      active: all.filter((s) => s.live).length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
+      // "N running" counts turns in flight: a live session idle between turns is not running, and one waiting on the owner is counted as waiting
+      active: all.filter((s) => s.live && s.state === 'running').length, queued: all.filter((s) => s.state === 'queued').length, waiting: all.filter((s) => s.state === 'waiting').length,
       memoryPct: Math.round(mem.level()),
     }
     return c.json(out)

@@ -26,6 +26,7 @@ import { wakeText } from './botwake.js'
 import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
+import { runningTasks } from './sdkmsgs.js'
 
 interface H { ctx: Ctx; claude: FakeClaude; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; reports: ReturnType<typeof installFake>['reports']; h: { level: number; now: number }; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; kinds(id: string): string[] }
 
@@ -2024,6 +2025,30 @@ t('task_started then task_notification (with tool_use_id) logs a task_end for th
   await idle(x, id)
   const end = events(x.ctx, id).find((e) => e.kind === 'task_end') as { toolUseId: string; status: string; summary: string } | undefined
   assert.deepEqual(end && [end.toolUseId, end.status, end.summary], ['bg1', 'completed', 'all good'])
+})
+
+const ends = (x: H, id: string) => events(x.ctx, id).filter((e) => e.kind === 'task_end') as unknown as { toolUseId: string; status: string }[]
+t('background_tasks_changed is a replace list: a task missing from it is ended (task_end logged), one still listed is not', [[init('sdk-s'),
+  { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'bg1', description: 'a', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q1' } as never,
+  { type: 'system', subtype: 'task_started', task_id: 't2', tool_use_id: 'bg2', description: 'b', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q2' } as never,
+  { type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 't2', task_type: 'local_agent', description: 'b' }], session_id: 'sdk-s', uuid: 'q3' } as never,
+  done()]], async (x) => {
+  const id = await x.start()
+  await idle(x, id)
+  assert.deepEqual(ends(x, id).map((e) => [e.toolUseId, e.status]), [['bg1', 'stopped']])
+})
+
+t('a process that ends takes its background agents with it: task_end for each, and a resumed run starts with none', [[init('sdk-s'),
+  { type: 'system', subtype: 'task_started', task_id: 't1', tool_use_id: 'bg1', description: 'a', task_type: 'local_agent', session_id: 'sdk-s', uuid: 'q1' } as never,
+  { wait: new Gate().promise }], [init('sdk-s')]], async (x) => {
+  const id = await x.start()
+  await waitFor(() => (x.get(id).tasks ?? []).length === 1)
+  assert.equal(ends(x, id).length, 0)
+  await stop(x.ctx, id)
+  assert.deepEqual(ends(x, id).map((e) => [e.toolUseId, e.status]), [['bg1', 'stopped']])
+  assert.deepEqual(runningTasks(x.get(id)), [])
+  await resume(x.ctx, id)
+  assert.equal(ends(x, id).length, 1, 'no second end, no ghost')
 })
 
 t('rewind: the next resume carries resumeSessionAt, the init clears it, and the last assistant uuid is kept', [[init('sdk-r'), { type: 'assistant', uuid: 'a-uuid-1', parent_tool_use_id: null, session_id: 'sdk-r', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'hi' }] } } as never, done()], [init('sdk-r')]], async (x) => {
