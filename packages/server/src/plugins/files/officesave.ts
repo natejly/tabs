@@ -6,7 +6,7 @@ import { assertRoom, readBlob } from '../../uploads/blobs.js'
 import { checkZip } from '../../uploads/detect.js'
 import { HttpError } from '../../util.js'
 import { prepare, serial, sweep, attachments } from './attach.js'
-import { createPdfConverter, findSoffice, NoSoffice, TooBig } from './officepdf.js'
+import { createPdfConverter, findSoffice, NoSoffice, OFFICE_NAME, TooBig } from './officepdf.js'
 import { fileMeta, files, MAX_TEXT, noteOwnerEdit, versions, writeFile } from './tools.js'
 import path from 'node:path'
 
@@ -68,7 +68,7 @@ export function officeRoutes(app: Hono, ctx: Ctx): void {
 
   const err = (status: number, error: string) => Response.json({ error }, { status })
   const pdf = async (r: { blobId?: string; kind: string; name: string }) => {
-    if (!KINDS.has(r.kind)) throw new HttpError(400, 'Not an Office file')
+    if (!KINDS.has(r.kind) && !OFFICE_NAME.test(r.name)) throw new HttpError(400, 'Not an Office file')
     if (!findSoffice()) return err(501, 'LibreOffice is not installed on this machine')
     const bytes = r.blobId ? readBlob(ctx.cfg.dataRoot, r.blobId) : undefined
     if (!bytes) throw new HttpError(404, 'The original is gone')

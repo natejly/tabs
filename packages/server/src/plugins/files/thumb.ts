@@ -14,6 +14,7 @@ import { compiledFor } from '../canvas/compile.js'
 import { attachments } from './attach.js'
 import { files } from './tools.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { findSoffice, OFFICE_NAME, officePng } from './officepdf.js'
 
 const exec = promisify(execFile)
 /** Run a tool with a deadline. SIGKILL, not the default SIGTERM: qlmanage ignores SIGTERM and hung for days. */
@@ -104,6 +105,11 @@ export const renderThumb: Render = async (s) => {
   if (s.bytes && ext === 'svg') return { bytes: s.bytes, type: 'image/svg+xml' }
   if (s.bytes && TEXTY.has(ext) && !s.bytes.subarray(0, 4096).includes(0)) s = { name: s.name, text: s.bytes.subarray(0, 8192).toString('utf8') }
   if (!s.bytes && s.text !== undefined && !QL.has(ext)) return { bytes: Buffer.from(textSvg(s.name, s.text)), type: 'image/svg+xml' }
+  if (s.bytes && OFFICE_NAME.test(s.name) && process.platform !== 'darwin') { // no Quick Look: LibreOffice draws page one, slide one, or the top of the first sheet
+    const bin = findSoffice()
+    const png = bin ? await officePng(bin, s.name, s.bytes) : undefined
+    return png ? { bytes: png, type: 'image/png' } : undefined
+  }
   if (process.platform !== 'darwin' || !QL.has(ext)) return undefined
   try {
     return await withTmp(s, async (f, d) => {
