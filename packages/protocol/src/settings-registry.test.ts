@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { REMOVED_SETTINGS, SETTINGS_REGISTRY, searchRemoved, SETTINGS_SURFACES, SURFACES, entriesFor, searchSettings, settingsEntry } from './index.js'
+
+const PAGES = ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server']
+const BOT_TABS = ['bot/model', 'bot/permissions', 'bot/memory', 'bot/routines', 'bot/spending', 'bot/computer']
+
+test('registry ids are unique, dotted, and name a real Settings page', () => {
+  const ids = SETTINGS_REGISTRY.map((x) => x.id)
+  assert.equal(new Set(ids).size, ids.length)
+  for (const x of SETTINGS_REGISTRY) {
+    assert.match(x.id, /^[a-z]+\.[a-z0-9._-]+$/i, x.id)
+    assert.ok(PAGES.includes(x.section) || BOT_TABS.includes(x.section), `${x.id} -> ${x.section}`)
+    assert.equal(x.section, x.target)
+    assert.ok(x.platforms.includes('mac'), x.id)
+  }
+})
+
+test('dev pages hold only dev rows; the surface list matches the protocol', () => {
+  for (const s of PAGES.filter((p) => p.startsWith('advanced/') )) for (const x of entriesFor(s)) assert.equal(x.tier, 'dev', x.id)
+  assert.ok(entriesFor('advanced/tuning').length > 5)
+  assert.deepEqual(SETTINGS_SURFACES.map(([s]) => s), SURFACES)
+})
+
+test('search finds rows by label, keyword and retired name; unknown ids are undefined', () => {
+  assert.equal(settingsEntry('general.dev-mode')?.label, 'Dev mode')
+  assert.equal(settingsEntry('nope'), undefined)
+  assert.equal(searchSettings('tweaker')[0]?.id, 'general.dev-mode')
+  assert.equal(searchSettings('open voice shortcut')[0]?.id, 'shortcuts.quick')
+  assert.ok(searchSettings('providers').some((x) => x.id === 'models.providers'))
+  assert.deepEqual(searchSettings('   '), [])
+  assert.deepEqual(searchSettings('zzzzqq'), [])
+})
+
+test('everyday model rows are Default, the Bot\'s own model and Background; backup and spoken-reply models are gone', () => {
+  const tier = (id: string) => settingsEntry(id)?.tier
+  assert.deepEqual(['models.default', 'models.reviewer', 'models.per-bot'].map(tier), ['everyday', 'everyday', 'everyday'])
+  assert.equal(settingsEntry('models.per-bot')?.section, 'bot/model')
+  assert.deepEqual(['models.fallback', 'voice.model'].map(tier), [undefined, undefined]) // removed rows
+  assert.equal(settingsEntry('models.reviewer')?.key, 'reviewerModel') // saved values keep working
+})
+
+test('the five pages: moved rows point at the Bot, merged rows are found under the surviving row', () => {
+  for (const id of ['routines.list', 'insight.jobs', 'routines.recovery', 'routines.proactive']) assert.equal(settingsEntry(id)?.section, 'bot/routines', id)
+  for (const id of ['memory.search', 'memory.this-bot', 'memory.shared', 'memory.corrections']) assert.equal(settingsEntry(id)?.section, 'bot/memory', id)
+  for (const id of ['autonomy.standing', 'autonomy.skip-permissions', 'apps.used-by']) assert.equal(settingsEntry(id)?.section, 'bot/permissions', id)
+  // the merged rows are gone as rows but their names still find the row they went into
+  for (const [q, into] of [['logins', 'general.browser-shared'], ['phone notifications', 'general.notifications'], ['briefings', 'apps.view.meetings'], ['pair a phone', 'devices.paired'], ['spend by model', 'usage.details'], ['check every', 'routines.proactive'], ['search destination', 'general.search-engine']] as const) {
+    assert.equal(settingsEntry(q.replace(/ /g, '-')), undefined)
+    assert.ok(searchSettings(q).some((x) => x.id === into), `${q} -> ${into}`)
+  }
+  for (const id of ['general.logins', 'usage.range', 'apps.notify', 'voice.dictate-ax', 'activity.bot-messages', 'memory.bot']) assert.equal(settingsEntry(id), undefined, id)
+})
+
+test('removed settings are not rows, but search says where they went', () => {
+  for (const id of ['appearance.corner-radius', 'appearance.avatar', 'models.fallback', 'voice.model', 'autonomy.waiting', 'routines.proactive-schema', 'general.notch', 'limits.max-steps', 'limits.bot-hourly']) assert.equal(settingsEntry(id), undefined, id)
+  assert.equal(searchRemoved('radius')[0]?.where, 'Removed: one fixed look')
+  assert.ok(searchRemoved('backup model').length > 0)
+  assert.equal(searchRemoved('notch')[0]?.where.startsWith('Removed: the notch pill was cut'), true)
+  assert.deepEqual(searchRemoved('zzzzqq'), [])
+  assert.ok(REMOVED_SETTINGS.length >= 10)
+  // 145 rows survived the cuts (185 before, minus 20 removed and 21 merged); the OpenCode engine, model-page and per-provider rows since then make 150, and two more since: Get started (#961) and browser site permissions (#931)
+  assert.equal(SETTINGS_REGISTRY.length, 138) // 137 before the Bot tabs open on row; 136 before the Show Bot names row; 135 before the Show tool calls row; 142 before the seven limits.* rows left (agent-loop and crew number knobs); 140 before the Recommended group (apps.recommended); 141 before the custom provider row left (models.custom-providers); 147 before the OpenCode, Cursor and ACP rows left (-5); 161 before voice was archived (-16 voice.* rows, +2 shortcuts.*, voice.notch became general.notch); 162 before the unbuilt default-browser row left (general.browser-default);  159 before the per-engine account groups (models.accounts.*); 158 before the Cursor card (models.cursor); 157 before the Codex view (apps.view.codex-cli); 156 before the engine accounts card (models.engine-accounts); 155 before coding.notify; 154 before coding.global-setup; 153 before the Other agents card (models.acp-agents); was 150 before the three worktree rows (coding.*); was 149 before the Codex status card (models.codex); was 151 before Needs attention left General and the Chrome connection page row (apps.view.chromectl) went with the extension
+  assert.equal(SETTINGS_REGISTRY.filter((x) => x.tier !== 'dev' && !x.section.startsWith('bot/') && !x.section.startsWith('advanced/')).length, 84) // 83 before the Bot tabs open on row; 82 before the Show Bot names row; 81 before the Show tool calls row; 78 after where-it-runs and permission rows left Dev mode (#1290), +1 Recommended group, +1 Backends; 59 before the Recommended group; 66 before the notch row and the OpenCode, Cursor and ACP rows left; 67 before activity.feed became dev (it only renders with Dev mode on); 74 before voice was archived; 75 before general.browser-default left;  72 before them; 71 before the Cursor card; 70 before the Codex view; 69 before the engine accounts card; 68 before coding.notify; 67 before coding.global-setup; 66 before the Other agents card; was 63 before the three worktree rows; was 64 before Needs attention left General and the Chrome connection page; apps.search went when the Connections list took the Settings search box;  was 63 before Get started and browser site permissions; was 60: Main and Background model rows, per-provider defaults, the OpenCode engine
+})
