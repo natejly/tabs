@@ -12,7 +12,6 @@ import { isTypingTarget } from '../../../lib/keynav'
 import { openItem, shownIds, stageDispatch, stageGet, useStage } from '../../../lib/stage'
 import type { TabViewProps } from '../../../lib/tabKinds'
 import { Banner, Button, EmptyState, modalOpen, Skeleton } from '../../../ui'
-import { Chip } from '../../../widgets/kit'
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
@@ -257,7 +256,6 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const agentsUp = runningAgents(events, s.live && s.state === 'running', s.live).length
   const phase = phaseOf(s)
   const stat = statusOf(s)
-  const chip = stopping ? { ...stat, label: 'Stopping', tone: undefined } : stat // between the stop and the server's idle the stored step is already gone, which would read "Starting"
   const ctx = { session: s }
   const act = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr(null)
@@ -299,10 +297,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     <div className="ct" ref={root} data-testid="code-session" data-phase={phase} data-status={stat.kind}>
       <header className="ct-head">
         <div className="ct-row">
-          <SessionSwitcher tab={tab} />
-          <span className={`cs-dot ${s.state}`} aria-hidden="true" />
           <RenameTitle id={id} title={s.title} onSaved={(t) => { stageDispatch({ t: 'patch', id: tab.id, patch: { title: t } }); void run.reload(); emit('code:update', { sessionId: id }) }} />
-          {(stat.kind !== 'running' || stopping) && <Chip tone={chip.tone}>{chip.label}</Chip>}
+          <SessionSwitcher tab={tab} />
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
