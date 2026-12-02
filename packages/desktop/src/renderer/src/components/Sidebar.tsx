@@ -43,7 +43,7 @@ const FOOT: { view: View; label: string; icon: 'library' | 'gear' }[] = [
 ]
 
 type TileProps = {
-  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string
+  label: string; /** aria-description: label overrides the children's name, so state text goes here. */ description?: string; tip?: ReactNode; active?: boolean; className?: string; style?: CSSProperties; id?: string; list?: 'pins' | 'rail' | 'sites'; main?: boolean; shortcut?: string; /** Show Bot names: the name under the icon, inside the tile so the selected tint wraps both. */ caption?: string
   onClick(): void; onContextMenu?(e: React.MouseEvent): void; onHover?(on: boolean): void; children: ReactNode
   drag?: { start(): void; end(): void; over(e: DragEvent, el: HTMLElement): void; drop(e: DragEvent, el: HTMLElement): void; mark?: string }
 }
@@ -52,16 +52,17 @@ const startDrag = (e: DragEvent, id: string) => { e.dataTransfer.effectAllowed =
 /** The main Bot cannot be reordered: a drag source only (no reorder state, no drop target). */
 const MAIN_DRAG: NonNullable<TileProps['drag']> = { start() {}, end() {}, over() {}, drop() {} }
 /** Icon tile with a shared tooltip; optionally a drag source and drop target. */
-function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, onClick, onContextMenu, onHover, children, drag }: TileProps) {
+function Tile({ label, description, tip = label, active, className = '', style, id, list, main, shortcut, caption, onClick, onContextMenu, onHover, children, drag }: TileProps) {
   const btn = (
       <button
-        className={`rail-tile ${className}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
+        className={`rail-tile ${className}${caption ? ' captioned' : ''}${active ? ' active' : ''}`} aria-label={label} aria-description={description} aria-current={active ? 'page' : undefined} style={style}
         data-nav-item="" data-id={id} data-list={list} data-drop={drag?.mark} data-main={main ? '' : undefined} data-shortcut={shortcut}
         onClick={onClick} onContextMenu={onContextMenu} onMouseEnter={onHover && (() => onHover(true))} onMouseLeave={onHover && (() => onHover(false))}
         draggable={!!drag} onDragStart={drag && ((e) => { startDrag(e, id ?? ''); drag.start() })}
         onDragEnd={drag?.end} onDragOver={drag && ((e) => drag.over(e, e.currentTarget))} onDrop={drag && ((e) => drag.drop(e, e.currentTarget))}
       >
         {children}
+        {caption && <span className="rail-label truncate" aria-hidden="true">{caption}</span>}
       </button>
   )
   return <Tip label={tip} side="right">{btn}</Tip>
@@ -104,7 +105,8 @@ function NamePop({ anchor, label, initial, saveOnBlur, onSubmit, onDone }: {
 try { for (const k of ['boathouse.railWidth', 'rail-expanded', 'boathouse.railWide', 'rail-collapsed']) localStorage.removeItem(k) } catch { /* private mode */ }
 
 export function Sidebar() {
-  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats } = useApp()
+  const { agents, crews: st, setCrews, selectedId, select, view, setView, setEditor, unread, navigate, refreshAgents, refreshRoutines, devMode, failedChats, settings } = useApp()
+  const names = settings?.showBotNames === true // Show Bot names: a small name under each Bot and pinned-site icon
   const [menu, setMenu] = useState<Menu | null>(null)
   const say = (m: string) => showToast(m, { ms: 6000 })
   useEffect(() => on('new-crew', () => setNaming([])), [])
@@ -247,7 +249,7 @@ export function Sidebar() {
     const st = stateOf(a, active)
     const hex = MATE_COLORS[mateFor(a.id, a.avatar, a.isMain).color]
     return (
-      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
+      <Tile key={a.id} id={a.id} shortcut={slot(a.id)} list={list} main={a.isMain} label={a.name} description={rowWords(st, a.status)} tip={state(a, st)} active={active} caption={names ? a.name : undefined} style={{ '--tile-bot': hex } as CSSProperties} className={`rail-bot${a.hidden || a.archived ? ' hidden-bot' : ''}`} onClick={() => pick(a)} onContextMenu={ctx(a)} onHover={warm(a)} drag={a.isMain ? MAIN_DRAG : dragFor(a.id)}>
         <PluginPanels slot="rail-avatar" agentId={a.id} fallback={face(a)} />
         {bubble(railBubble(a, pending[a.id], (unread.has(a.id) || !!a.markedUnread) && !active), hex)}
       </Tile>
@@ -282,7 +284,7 @@ export function Sidebar() {
     const label = pinLabel(p)
     const note = count ? `${count} unread` : undefined
     return (
-      <Tile key={p.id} id={p.id} shortcut={slot(`site:${p.id}`)} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
+      <Tile key={p.id} id={p.id} shortcut={slot(`site:${p.id}`)} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} caption={names ? label : undefined} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
         <PinnedSiteIcon pin={p} />
         {bubble(count ? { n: count } : null, hue, 'unread')}
       </Tile>

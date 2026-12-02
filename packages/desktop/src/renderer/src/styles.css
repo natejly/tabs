@@ -2329,10 +2329,7 @@ button.reaction-pill { cursor: pointer; }
 .sender-run { display: flex; align-items: flex-start; gap: var(--s-2); }
 .sender-avatar { width: 28px; min-height: 28px; flex: none; }
 .sender-body { min-width: 0; }
-.sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); font-weight: 600; color: var(--bot-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Show Bot names, one-Bot chat: a quiet meta-size caption (not the crew's coloured name). It is a flex-column sibling of the message, so the negative bottom margin cancels the 12px row gap down to 4px, and the top margin adds group space. Text edge = the bubble's 12px padding; prose has no padding. */
-.chat .sender-name.solo { margin: var(--s-2) 0 calc(var(--s-1) - var(--chat-gap)) var(--s-3); font-size: var(--t-12); line-height: var(--lh-0); font-weight: 500; color: var(--text-2); max-width: min(100%, 32ch); }
-.chat .transcript:not(.bubbles) .sender-name.solo { margin-left: 0; }
+.sender-name { margin: var(--s-2) 0 2px var(--s-3); font-size: var(--fs-1); font-weight: 600; color: var(--bot-strong); }
 .tool-undo { padding: 0 var(--s-2); }
 .tool-undo:empty { display: none; }
 
