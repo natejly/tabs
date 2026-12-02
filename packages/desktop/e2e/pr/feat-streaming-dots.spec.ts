@@ -12,7 +12,7 @@ const call = async (env: Env, method: string, path: string, body?: unknown): Pro
   return r.json()
 }
 
-test('dots show for the whole turn (silent start, streaming text, hidden tool calls) and go when it ends or an approval waits', async ({ page, env }, info) => {
+test('dots show only while reply text streams (not the silent start or hidden tool calls) and go when it ends or an approval waits', async ({ page, env }, info) => {
   const e = env as unknown as Env
   const raw = readFileSync(e.fakeScript, 'utf8')
   writeFileSync(e.fakeScript, JSON.stringify({
@@ -21,7 +21,7 @@ test('dots show for the whole turn (silent start, streaming text, hidden tool ca
     'sd hold calendar': { match: 'sd hold calendar', steps: [{ tool: 'calendar_list', input: {} }, { tool: 'calendar_list', input: {}, holdMs: 60_000 }] },
     'sd-ask': { match: 'sd-ask', tool: 'box_write_file', input: { path: 'sd.txt', content: 'hello' } },
   }))
-  const dots = page.getByTestId('stream-dots')
+  const dots = page.getByTestId('stream-dots'), presence = page.locator('.presence')
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${info.project.name}-${n}.png` })
   try {
     await call(e, 'PUT', '/api/settings', { ...(await call(e, 'GET', '/api/settings')), showBotToolCalls: false })
@@ -34,7 +34,8 @@ test('dots show for the whole turn (silent start, streaming text, hidden tool ca
 
     // Before the first token.
     await send('sd-silent')
-    await expect(dots).toBeVisible({ timeout: 10_000 })
+    await expect(presence).toBeVisible({ timeout: 10_000 }) // no text yet: the character and status line, never the dots
+    await expect(dots).toHaveCount(0)
     await shot('1-before-first-token')
     await expect(page.getByText('Finally here.')).toBeVisible({ timeout: 30_000 })
     await expect(dots).toHaveCount(0, { timeout: 10_000 }) // turn over
@@ -49,12 +50,13 @@ test('dots show for the whole turn (silent start, streaming text, hidden tool ca
     await expect(dots).toHaveCount(0, { timeout: 10_000 })
     await shot('3-after-turn')
 
-    // A tool call with tool rows hidden: no tool row, dots still up during the silent stretch.
+    // A tool call with tool rows hidden: no tool row, the character up during the silent stretch.
     await send('sd hold calendar')
-    await expect(dots).toBeVisible({ timeout: 15_000 })
+    await expect(presence).toBeVisible({ timeout: 15_000 })
     await page.waitForTimeout(1500)
     await expect(page.locator('.tool-group-head, .tool-head')).toHaveCount(0)
-    await expect(dots).toBeVisible()
+    await expect(presence).toBeVisible() // a tool call is not text: the character, not the dots
+    await expect(dots).toHaveCount(0)
     await shot('4-hidden-tool-call')
     await page.keyboard.press('Escape') // the owner stops the turn: the dots go with it
     await page.getByRole('button', { name: /^Stop/ }).click().catch(() => {})
