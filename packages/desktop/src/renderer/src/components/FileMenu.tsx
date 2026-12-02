@@ -2,6 +2,7 @@ import type { BotFile } from '@boathouse/protocol'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
+import { retitleOpenItem } from '../lib/retitle'
 import { renameKeepingExt, stemOf } from '../lib/fileActions'
 import { trashCanvas, trashFile } from '../lib/trashActions'
 import { exportMarkdown } from '../lib/exportMd'
@@ -117,7 +118,7 @@ function RenameDialog({ f, onClose, onDone }: { f: FileRef; onClose(): void; onD
   const go = () => {
     const name = f.type === 'file' ? renameKeepingExt(f.name, v) : v.trim()
     if (!name) return setErr('Enter a name without slashes.')
-    void (f.type === 'file' ? api.renameFile(f.id, name) : api.renameCanvas(f.id, name)).then(() => onDone(name)).catch((e) => setErr(errText(e)))
+    void (f.type === 'file' ? api.renameFile(f.id, name) : api.renameCanvas(f.id, name)).then(() => { retitleOpenItem(f.id, name); onDone(name) }).catch((e) => setErr(errText(e)))
   }
   return (
     <Modal size="sm" title="Rename" onClose={onClose} footer={<><Button type="button" onClick={onClose}>Cancel</Button><Button type="button" onClick={go} variant="primary">Rename</Button></>}>
