@@ -14,7 +14,7 @@ export function itemOf(ctx: Ctx, s: Rec): InboxPublish | undefined {
   const r = s.result
   if (phase === 'ready' && !r) return undefined // not measured yet: 'ready' is a guess, and the same save that measures it posts the card (a no-change run would otherwise say Ready for review, then retract it)
   const where = `${repoLabel(ctx, s)}${s.branch && !s.scratch ? ` · ${s.branch}` : ''}`
-  const base = { id: `code:${s.id}`, row: (phase === 'failed' ? 'bad' : phase === 'ready' ? 'ok' : 'wait') as 'bad' | 'ok' | 'wait', pluginId: 'claude-code', agentId: s.agentId, actionable: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }
+  const base = { id: `code:${s.id}`, row: (phase === 'failed' ? 'bad' : phase === 'ready' ? 'ok' : 'wait') as 'bad' | 'ok' | 'wait', pluginId: 'claude-code', agentId: s.agentId, actionable: true, quiet: true, href: `chat/${s.agentId}${s.cardId ? `?entry=${s.cardId}` : ''}`, revision: phase }
   if (phase === 'needs_you') return { ...base, kind: 'question', title: `Needs you: ${s.title}`, summary: `${where}. ${s.waiting?.kind === 'resume' ? 'It was cut off by a restart: Resume continues it.' : s.waiting?.title ?? s.step ?? 'It is waiting for your answer.'}` }
   if (phase === 'failed') return { ...base, kind: 'result', title: `Failed: ${s.title}`, summary: `${where}. ${s.error ?? 'It failed.'}` }
   const review = r?.pr ? `PR ${r.pr.url} (${r.pr.state}${r.pr.draft ? ', draft' : ''})` : r?.reviewOn === 'branch' ? 'Pushed, no pull request' : 'Not pushed: the work is local only'

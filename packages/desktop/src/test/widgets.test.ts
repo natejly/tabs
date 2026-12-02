@@ -242,18 +242,21 @@ test('imessage threads: one row per thread with snippet and unread dot', () => {
 
 // Session status and settled questions are one muted line, not a card; the note is not drawn twice.
 const rowEntry = (type: string, data: unknown, state: 'active' | 'done', note?: string) => ({ entryId: 'e1', createdAt: Date.now(), body: { type, data, fallback: 'x', state, note } })
-test('a notice with a row tone is one details line (icon, title, summary), the rest behind a click', () => {
-  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Failed: hi', summary: 'boathouse. Stalled: No activity for 5 min', row: 'bad' }, 'active') as never)
+const GO = [{ id: 'go', label: 'Open', style: 'primary' }]
+test('a notice with a row tone and a button is one details line (icon, title, summary), the rest behind a click', () => {
+  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Failed: hi', summary: 'boathouse. Stalled: No activity for 5 min', row: 'bad', actions: GO }, 'active') as never)
   assert.match(out, /<details class="wg-srow bad"/)
   assert.match(out, /Failed: hi/)
   assert.match(out, /Stalled: No activity for 5 min/)
   assert.doesNotMatch(out, /wg-card/)
 })
-test('a notice without a row tone stays a card', () => {
-  assert.match(frame(rowEntry('core.notice', { id: 'x', title: 'Hello', summary: 's' }, 'active') as never), /wg-card/)
+test('a notice without buttons draws nothing (old status rows and item lists); with buttons it stays a card', () => {
+  assert.equal(frame(rowEntry('core.notice', { id: 'code:s1', title: 'Failed: hi', summary: 's', row: 'bad' }, 'active') as never), '')
+  assert.equal(frame(rowEntry('core.notice', { id: 'h', title: '2 things need a look', items: [{ text: 'Calendar is off' }] }, 'done') as never), '')
+  assert.match(frame(rowEntry('core.notice', { id: 'x', title: 'Hello', summary: 's', actions: GO }, 'active') as never), /wg-card/)
 })
 test('a settled row carries its note inline and the frame adds no second foot', () => {
-  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Ready for review: t', summary: 'a', row: 'ok' }, 'done', 'Resumed') as never)
+  const out = frame(rowEntry('core.notice', { id: 'code:s1', title: 'Ready for review: t', summary: 'a', row: 'ok', actions: GO }, 'done', 'Resumed') as never)
   assert.match(out, /a · Resumed/)
   assert.doesNotMatch(out, /wg-foot/)
 })
