@@ -1,0 +1,55 @@
+/* Needs-you card per decisions.md (Fix-NeedsYou): 720 wide, radius 12, a 3px amber bar, a title and one summary line, a 32px footer (Details and the chat-scope text button left, Not now and a neutral Approve right). Key hints show only while the card has focus. Resolved is one 13/20 line with Undo. Doubled selectors beat styles.css and openbot.css regardless of import order. */
+:root:root .approval.approval:not(.resolved) { position: relative; width: 100%; max-width: var(--col-w, 720px); box-sizing: border-box; padding: 12px 16px 12px 19px; gap: 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: linear-gradient(var(--needs, var(--warn)), var(--needs, var(--warn))) left / 3px 100% no-repeat, var(--surface); box-shadow: none; }
+/* The 3px bar is a solid fill (not a gradient look) on the card's own background, so the card's rounded corners clip it: a ::before bar with its own radius never matched the card's curve. */
+.approval-head { display: flex; align-items: center; justify-content: flex-start; gap: 12px; }
+.approval-head > .crewmate, .approval-head > :first-child:not(.approval-head-text) { flex: none; }
+.approval-head-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.approval-eyebrow { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-3); } /* sentence case, no tracking (fix/focus-copy) */
+.approval .approval-title { font-size: 17px; font-weight: 600; line-height: 24px; }
+.approval .approval-intent { font-size: 13px; line-height: 20px; font-weight: 400; color: var(--text-2); }
+.approval .approval-sub { font-size: 13px; line-height: 20px; color: var(--text-2); }
+.approval .approval-one { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* one summary line */
+.approval-details-toggle { cursor: pointer; border: 0; background: none; padding: 0; font: inherit; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-2); width: max-content; }
+.approval-details-toggle:hover { color: var(--text); }
+.approval-details-body { display: flex; flex-direction: column; gap: var(--s-2); padding-top: var(--s-2); }
+.approval-actions { gap: 8px; justify-content: flex-start; align-items: center; border-top: 0; padding-top: 0; margin-top: 4px; }
+.approval-actions .btn, .approval-actions .ui-btn { min-height: 32px; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; }
+/* Approve is neutral and the same on every Bot (inverted ink), never the Bot colour */
+.approval-actions .btn.primary, .approval-actions .ui-btn.primary { order: 3; background: var(--text); border-color: var(--text); color: var(--bg); }
+.approval-actions .btn.primary:hover:not(:disabled), .approval-actions .ui-btn.primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); filter: brightness(1.1); }
+.approval-actions .btn:not(.primary):not(.ghost), .approval-actions .ui-btn:not(.primary):not(.ghost) { order: 2; margin-left: auto; background: transparent; border: 1px solid var(--border-strong); color: var(--text); }
+.approval-actions .btn.ghost, .approval-actions .ui-btn.ghost { order: 0; padding: 0 8px; font-weight: 500; color: var(--text-2); }
+.approval-actions .approval-scope-hint { order: 1; flex: 0 1 auto; min-width: 0; font-size: 12px; line-height: 16px; color: var(--text-3); }
+.approval-more { order: 0; margin-left: 0; margin-right: 0; }
+/* key hints only while the card (which owns ⌘↵ and Esc) has focus */
+.approval-actions .kbd { display: none; opacity: 1; }
+.approval:focus-within .approval-actions .kbd { display: inline-flex; }
+.approval-actions .btn.primary .kbd, .approval-actions .ui-btn.primary .kbd { background: color-mix(in srgb, var(--bg) 18%, transparent); border-color: transparent; color: var(--bg); }
+/* resolved: one line, no card */
+.approval-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.approval.resolved.open > .approval-row { margin-left: 0; }
+.approval .approval-line { font-size: 13px; line-height: 20px; }
+.approval-undo { all: unset; box-sizing: border-box; flex: none; cursor: pointer; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.approval-undo:hover { color: var(--text-2); }
+.approval-undo:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: 4px; }
+/* inline preview of what will be sent, written or run: 4 lines, a fade and "Show all" when longer */
+.approval-preview { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.approval-preview-text { margin: 0; width: 100%; box-sizing: border-box; padding: 8px 12px; border-radius: 8px; background: var(--bg); color: var(--text); font: 13px/20px var(--font); white-space: pre-wrap; overflow-wrap: anywhere; }
+.approval-preview-text.mono { font-family: var(--mono); }
+.approval-preview-text.clamp { max-height: calc(4 * 20px + 16px); overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent); }
+.approval-preview-more { all: unset; box-sizing: border-box; cursor: pointer; font-size: 13px; line-height: 20px; font-weight: 500; color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
+.approval-preview-more:hover { color: var(--text); }
+.approval-preview-more:focus-visible { outline: 2px solid var(--text-2); outline-offset: 2px; border-radius: 4px; }
+/* the card takes the focus ring only from the keyboard, never because it just appeared */
+.approval:focus:not(:focus-visible) { outline: none; }
+.approval-cut { margin: 0; font-size: 13px; line-height: 20px; color: var(--warn); font-weight: 500; }
+.approval-tail { margin-top: var(--s-1); }
+
+/* Where the call comes from (generic card.context / card.open): one muted line with a link */
+.approval-context { display: flex; align-items: center; gap: var(--s-2); min-width: 0; font-size: var(--fs-1); color: var(--text-3); }
+.approval-context-text { min-width: 0; flex: 0 1 auto; }
+.approval-open.ui-btn, .approval-open { flex: none; border: 0; background: none; padding: 0; height: auto; font: inherit; color: var(--info); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.approval-open.ui-btn:hover:not(:disabled), .approval-open:hover { background: none; color: var(--text); }
+.approval .approval-more > summary { width: auto; min-width: 28px; padding: 0 var(--s-2); gap: 4px; } /* styles.css pins 28px and wins on order, so icon plus label overflowed to the left of the card's content edge */
+.approval-more-label { font-size: var(--fs-1); }
+.approval-elsewhere { margin: 0; padding: var(--s-2) var(--s-3); font-size: var(--fs-1); color: var(--text-3); }

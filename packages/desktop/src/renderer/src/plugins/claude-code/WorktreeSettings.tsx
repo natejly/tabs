@@ -1,0 +1,92 @@
+import type { CodeConfig } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { api, errText } from '../../api'
+import { schemaPatch } from '../SchemaSettings'
+import { SettingRow } from '../../pages/settingRow'
+import { Banner, Button, Select, Switch } from '../../ui'
+import { useCodeConfig } from '../coding/hooks'
+import { codeApi } from './api'
+import { useFolderPicker } from './FolderBrowser'
+import { useCodeMachines } from './useCodeMachines'
+
+const MODES = [
+  { value: 'repo', label: 'Inside the repo (.claude/worktrees)' },
+  { value: 'folder', label: 'One folder for every repo' },
+  { value: 'perRepo', label: 'A folder per repo' },
+]
+const WORKTREE_KEYS = ['branchPrefix', 'worktreeLocation', 'worktreeFolder', 'autoCleanup'] as const
+
+/** Carry the latest worktree settings into a whole-config save made from an older draft (ReposSettings), so it cannot undo them. */
+export function keepWorktree(draft: CodeConfig, cur: CodeConfig): CodeConfig {
+  const out = { ...draft }
+  for (const k of WORKTREE_KEYS) { if (cur[k] === undefined) delete out[k]; else (out as Record<string, unknown>)[k] = cur[k] }
+  out.repos = draft.repos.map((r) => { const w = cur.repos.find((x) => x.id === r.id)?.worktreeDir; const { worktreeDir: _d, ...rest } = r; return w ? { ...rest, worktreeDir: w } : rest })
+  return out
+}
+
+/** Where session branches and worktrees go, and whether finished ones are removed. Each change saves at once through the whole-config route, on top of the latest stored config. */
+export function WorktreeSettings() {
+  const { config, reload } = useCodeConfig()
+  const { machines } = useCodeMachines()
+  const folder = useFolderPicker(machines.find((m) => m.server)) // worktrees are made by the server, on its own computer
+  const [prefix, setPrefix] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { if (config) setPrefix(config.branchPrefix ?? '') }, [config?.branchPrefix]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!config) return null
+  const save = async (edit: (c: CodeConfig) => CodeConfig) => {
+    setErr(null)
+    try { await codeApi.putConfig(edit(await codeApi.config())) } catch (e) { setErr(errText(e)) }
+    await reload()
+  }
+  const pick = async (apply: (c: CodeConfig, p: string) => CodeConfig) => {
+    const p = await folder.pick()
+    if (p) await save((c) => apply(c, p))
+  }
+  const mode = config.worktreeLocation ?? 'repo'
+  const commit = () => { const v = prefix.trim(); if (v !== (config.branchPrefix ?? '')) void save((c) => { const { branchPrefix: _b, ...rest } = c; return v ? { ...rest, branchPrefix: v } : rest }) }
+  return (
+    <section className="stack gap-3" aria-label="Worktrees">
+      {folder.dialog}
+      <h3 className="code-group">Worktrees</h3>
+      <SettingRow setting="coding.branch-prefix" label="Branch prefix" desc="Added in front of the name of each session branch, like tabs/.">
+        {(id) => <input id={id} className="mono" value={prefix} placeholder="None" maxLength={40} onChange={(e) => setPrefix(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') commit() }} />}
+      </SettingRow>
+      <SettingRow setting="coding.worktree-location" label="Worktree location" desc="Where each session's working copy is created.">
+        <div className="stack gap-2">
+          <Select label="Worktree location" value={mode} options={MODES} onChange={(v) => void save((c) => ({ ...c, worktreeLocation: v as CodeConfig['worktreeLocation'] }))} />
+          {mode === 'folder' && (
+            <div className="row gap"><span className="mono grow" data-testid="worktree-folder">{config.worktreeFolder ?? 'No folder chosen: the repo is used'}</span><Button type="button" size="sm" onClick={() => void pick((c, p) => ({ ...c, worktreeFolder: p }))}>Choose folder</Button></div>
+          )}
+          {mode === 'perRepo' && config.repos.map((r) => (
+            <div key={r.id} className="row gap"><span className="grow"><b>{r.label}</b> <span className="mono">{r.worktreeDir ?? 'inside the repo'}</span></span><Button type="button" size="sm" onClick={() => void pick((c, p) => ({ ...c, repos: c.repos.map((x) => (x.id === r.id ? { ...x, worktreeDir: p } : x)) }))}>Choose folder</Button></div>
+          ))}
+          {mode === 'perRepo' && config.repos.length === 0 && <span className="hint">Add a repo first.</span>}
+        </div>
+      </SettingRow>
+      <SettingRow setting="coding.worktree-cleanup" label="Clean up finished worktrees" desc="Remove a session's worktree once its pull request is merged or closed. Uncommitted or unpushed work is never removed.">
+        <Switch checked={config.autoCleanup !== false} label="Clean up finished worktrees" onChange={(v) => void save((c) => ({ ...c, autoCleanup: v }))} />
+      </SettingRow>
+      <GlobalSetup />
+      {err && <Banner kind="error">{err}</Banner>}
+    </section>
+  )
+}
+
+/** Off by default: coding sessions use only the project's own Claude Code setup. Stored as the plugin's `globalSetup` setting. */
+function GlobalSetup() {
+  const [on, setOn] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  useEffect(() => { void api.settings().then((s) => setOn(s.plugins?.['claude-code']?.globalSetup === true)).catch(() => {}) }, [])
+  const set = async (v: boolean) => {
+    setErr(null)
+    try { const s = await api.patchSettings(schemaPatch('claude-code', 'globalSetup', v)); setOn(s.plugins?.['claude-code']?.globalSetup === true) } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <>
+      <SettingRow setting="coding.global-setup" label="Use my global Claude Code setup" desc="Off: coding sessions use only the project's own Claude Code setup (project MCP servers are not loaded either). On: they also load your user-level settings, MCP servers, plugins and CLAUDE.md, and re-apply your user-level permission rules and hooks. Your Claude login works either way.">
+        <Switch checked={on} label="Use my global Claude Code setup" onChange={(v) => void set(v)} />
+      </SettingRow>
+      {err && <Banner kind="error">{err}</Banner>}
+    </>
+  )
+}
