@@ -51,10 +51,18 @@ const SECRET_TEXT: [RegExp, string][] = [
   [/\b([\w-]*(?:password|passwd|token|secret|api[_-]?key|auth)\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s&"',;]+)/gi, '$1[hidden]'],
   [/(--(?:password|passwd|token|api-?key|secret)\s+)(?!-)("[^"]*"|'[^']*'|\S+)/gi, '$1[hidden]'], // flag form; the space form is never prose
 ]
-// Long opaque strings are hidden, but a path is not one: kept when every segment is short and it is rooted (after "/") or all lowercase.
-const opaque = (m: string, at: number, all: string): string =>
-  m.includes('/') && m.split('/').every((p) => p.length < 32) && (all[at - 1] === '/' || /^[a-z/_-]+$/.test(m)) ? m : '[hidden]'
-export const scrubSecrets = (s: string): string => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to as string), s).replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}/g, opaque)
+// Long opaque strings are hidden, but a path is not one: a rooted path ("/", "~/", "./", "../" after whitespace, a quote, "=" or a bracket) with a folder below its first segment, and a file name with an extension, are kept whole, however long a folder, UUID or file name in them is.
+// A lone "/token" (no second slash, no extension) stays subject to the check, so a base64 secret that happens to start with "/" is still hidden.
+const FILE_EXT = '(?:docx?|xlsx?|pptx?|pdf|csv|tsv|txt|md|json|ya?ml|html?|xml|png|jpe?g|gif|webp|svg|zip|tar|gz|tgz|mp[34]|wav|mov|py|js|ts|tsx|jsx|sh|rtf|odt|ods|odp|key|numbers|pages)'
+const OPAQUE = /\b[A-Za-z0-9+/_-]{32,}={0,2}/g
+const ROOTED = /^(?:~|\.{1,2})?\//
+const HAS_EXT = new RegExp(`\\.${FILE_EXT}$`, 'i')
+// path token | long file name with an extension | any other long token
+const KEEP = new RegExp(`(?<![\\w/.~:-])(?:~|\\.{1,2})?\\/[^\\s"'\`;&|)<>,]*|\\b[A-Za-z0-9_/-]{32,}(?:\\.[A-Za-z0-9_-]+)*\\.${FILE_EXT}\\b|\\b[A-Za-z0-9+/_-]{32,}={0,2}`, 'gi')
+// What stays of a long token that is not a path: lowercase words joined by "/" with every segment short.
+const opaque = (m: string): string => (m.includes('/') && /^[a-z/_-]+$/.test(m) && m.split('/').every((p) => p.length < 32) ? m : '[hidden]')
+const keepOrHide = (m: string): string => (ROOTED.test(m) ? (m.split('/').length > 2 || HAS_EXT.test(m) ? m : m.replace(OPAQUE, opaque)) : HAS_EXT.test(m) ? m : m.replace(OPAQUE, opaque))
+export const scrubSecrets = (s: string): string => SECRET_TEXT.reduce((t, [re, to]) => t.replace(re, to as string), s).replace(KEEP, keepOrHide)
 
 const host = (u: string): string | undefined => {
   try { const x = new URL(u); return /^https?:$/.test(x.protocol) && x.hostname ? x.hostname.replace(/^www\./, '') : undefined } catch { return undefined }

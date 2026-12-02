@@ -5,6 +5,8 @@ import { dataRoot } from './settings.js'
 
 export const DENIED_PATH = 'Tabs never touches that location'
 export const DENIED_COMMAND = 'That command is blocked on this computer'
+/** Said when a command names Tabs' own data folder: tells the Bot what to do instead of leaving it to retry. */
+export const DENIED_DATA_ROOT = "Tabs' data folder is off-limits to commands; use library_export to get a copy of a Library file."
 
 export interface DenyCtx { home?: string; dataRoot?: string }
 
@@ -35,7 +37,7 @@ function roots(ctx: DenyCtx) {
   const list = HOME_REL.map((e) => ({ rel: e.rel, prefix: !!e.prefix, abs: join(home, e.rel), tilde: true }))
   // data root under home also gets the ~/ and $HOME/ spellings (default ~/.boathouse)
   list.push({ rel: data.startsWith(home + sep) ? data.slice(home.length + 1) : '', prefix: false, abs: data, tilde: data.startsWith(home + sep) })
-  return { home, list }
+  return { home, list, dataRels: new Set(['.grokbot', '.grokbot-clone', '.boathouse', data.startsWith(home + sep) ? data.slice(home.length + 1) : '\0']), data }
 }
 
 /** `realPath` must already be symlink-resolved. Matches the lexical and the realpath'd form of each protected root. */
@@ -72,14 +74,21 @@ const CMD: RegExp[] = [
  * all bypass it. The real boundaries are the permission level, localRoot scoping for file ops, and env scrubbing.
  */
 export function deniedCommand(cmd: string, ctx: DenyCtx = {}): boolean {
-  if (CMD.some((re) => re.test(cmd))) return true
-  const { list } = roots(ctx)
+  return commandDenial(cmd, ctx) !== undefined
+}
+
+/** The refusal text for a denied command (the data folder gets its own, actionable one), or undefined when allowed. Same matching as `deniedCommand`. */
+export function commandDenial(cmd: string, ctx: DenyCtx = {}): string | undefined {
+  const { list, dataRels, data } = roots(ctx)
+  let other = CMD.some((re) => re.test(cmd))
   for (const r of list) {
     const forms = [r.abs, real(r.abs)]
     if (r.tilde) forms.push(`~/${r.rel}`, `$HOME/${r.rel}`, `\${HOME}/${r.rel}`)
     for (const f of forms) {
-      if (new RegExp(esc(f) + (r.prefix ? '' : '(?![\\w.-])')).test(cmd)) return true
+      if (!new RegExp(esc(f) + (r.prefix ? '' : '(?![\\w.-])')).test(cmd)) continue
+      if (r.abs === data || dataRels.has(r.rel)) return DENIED_DATA_ROOT // wins over the generic rules: `cat ~/.boathouse/.env` is a data-folder read first
+      other = true
     }
   }
-  return false
+  return other ? DENIED_COMMAND : undefined
 }
