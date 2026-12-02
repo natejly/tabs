@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { TermPage } from '../../coding/TermView'
+import { useViewActive } from '../../../components/KeepAlive'
 
 export interface Seg { t: string; dim: boolean }
 
@@ -40,6 +41,7 @@ export function SessionLog({ load }: { load: (after: number) => Promise<TermPage
   const box = useRef<HTMLPreElement>(null)
   const loadRef = useRef(load)
   loadRef.current = load
+  const viewActive = useViewActive()
   useEffect(() => {
     let dead = false
     let after = 0
@@ -56,9 +58,9 @@ export function SessionLog({ load }: { load: (after: number) => Promise<TermPage
       } catch { /* next tick */ } finally { busy = false }
     }
     void pull()
-    const timer = setInterval(() => void pull(), 400)
+    const timer = viewActive ? setInterval(() => void pull(), 400) : undefined
     return () => { dead = true; clearInterval(timer) }
-  }, [])
+  }, [viewActive])
   useEffect(() => { const el = box.current; if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight }, [text])
   return <pre ref={box} className="tv-log" data-testid="code-session-log">{parseLog(text).map((s, i) => (s.dim ? <span key={i} className="tv-dim">{s.t}</span> : s.t))}</pre>
 }

@@ -48,7 +48,9 @@ test('consecutive OpenAI requests share instructions, tools, cache key and an ex
       ['and another thing', [[peeked], [note('Owner has a cat')], [todo('two')], [peeked]]],
       ['one more', [[plan], [todo('three')], [peeked]]],
     ]
+    const starts = new Set<number>() // first request of each turn: the only place a memory write may change the instructions
     for (const [i, [text, rs]] of turns.entries()) {
+      starts.add(bodies.length)
       rounds.push(...rs, [])
       await ctx.loop.sendPrompt({ agentId: main.id, messageId: `t${i}`, text })
       await ctx.loop.idle(main.id)
@@ -57,10 +59,14 @@ test('consecutive OpenAI requests share instructions, tools, cache key and an ex
     assert.ok(bodies.length >= 15, `expected every scripted round to reach the wire, got ${bodies.length}`)
     for (let n = 1; n < bodies.length; n++) {
       const [a, b] = [bodies[n - 1]!, bodies[n]!]
-      assert.equal(b.instructions, a.instructions, `instructions drifted at request ${n}`)
+      // Within a turn the instructions never move. At a turn start they move only because the last turn wrote memory (a frozen wake was bug M1).
+      if (!starts.has(n)) assert.equal(b.instructions, a.instructions, `instructions drifted at request ${n}`)
       assert.equal(JSON.stringify(b.tools), JSON.stringify(a.tools), `tools drifted at request ${n}`)
       assert.equal(b.prompt_cache_key, a.prompt_cache_key, `prompt_cache_key drifted at request ${n}`)
       assert.deepEqual(b.input.slice(0, a.input.length), a.input, `input of request ${n - 1} is not a prefix of request ${n}`)
     }
+    const changed = [...starts].filter((n) => n > 0 && bodies[n]!.instructions !== bodies[n - 1]!.instructions)
+    assert.ok(changed.length <= 2, 'only the two turns after a memory_note rebuild the wake')
+    assert.match(bodies.at(-1)!.instructions, /Owner has a cat/, 'the last turn sees the note of the turn before')
   } finally { cleanup() }
 })

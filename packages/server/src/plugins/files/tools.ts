@@ -249,6 +249,12 @@ function peek(ctx: Ctx, agent: Agent, i: Record<string, unknown>, pathKey = 'pat
   } catch { return undefined }
 }
 const nameOf = (i: Record<string, unknown>) => String(i.path ?? i.name ?? i.id ?? '')
+/** The id (or path) names one of this Bot's canvases (models pass canvas ids to file tools): its id, else undefined. By collection name, so files does not import the canvas plugin. */
+function canvasOf(ctx: Ctx, agentId: string, i: Record<string, unknown>): string | undefined {
+  const id = typeof i.id === 'string' ? i.id : typeof i.path === 'string' ? i.path : undefined
+  if (!id) return undefined
+  try { return ctx.store<{ agentId: string }>('canvases').get(id)?.agentId === agentId ? id : undefined } catch { return undefined } // canvas plugin not loaded
+}
 
 export const fileTools: ToolDef[] = [
   {
@@ -352,15 +358,17 @@ export const fileTools: ToolDef[] = [
   },
   {
     name: 'file_delete',
-    description: 'Delete a file. It goes to the Trash, where the owner can restore it for 30 days.',
+    description: 'Delete a file. It goes to the Trash, where the owner can restore it for 30 days. For a canvas use canvas_delete.',
     properties: { path: S('File path'), id: S('File id (instead of path)') },
     required: [],
     summary: (i) => `Delete file ${i.path ?? i.id}`,
     async present(ctx, i, o) {
       const f = peek(ctx, o.agent, i)
-      return { title: `Delete ${f ? shown(f) : nameOf(i)}?`, summary: 'It goes to the Trash for 30 days.', ...(f ? { fields: [{ label: 'Size', value: size(bytes(f)) }] } : { warning: 'No file found with that name.' }) }
+      return { title: `Delete ${f ? shown(f) : nameOf(i)}?`, summary: 'It goes to the Trash for 30 days.', ...(f ? { fields: [{ label: 'Size', value: size(bytes(f)) }] } : { warning: canvasOf(ctx, o.agent.id, i) ? 'That is a canvas, not a file: the Bot should use canvas_delete.' : 'No file found with that name.' }) }
     },
     async run(i, c) {
+      const cv = canvasOf(c.ctx, c.t.agent.id, i)
+      if (cv && !files(c.ctx).get(cv)) throw new Error(`"${cv}" is a canvas, not a file. Delete it with canvas_delete {"id":"${cv}"}; it goes to the Trash for 30 days.`)
       const f = find(c, i)
       deleteFile(c.ctx, f.id)
       return `Deleted ${addressed(f)} (in the Trash for 30 days)`

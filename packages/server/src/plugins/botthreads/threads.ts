@@ -4,7 +4,8 @@ import { kvSet } from '../../db.js'
 import { clearCheckpoint, clearLedger } from '../../checkpoint.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
-import { HttpError } from '../../util.js'
+import { HttpError, errMsg } from '../../util.js'
+import { log } from '../../log.js'
 
 /**
  * One conversation a Bot has had. A Bot has exactly one live chat, its Main chat (`main`, always `Agent.currentSessionId`); the other rows are
@@ -139,11 +140,10 @@ export function startFresh(ctx: Ctx, agentId: string): Entry {
   const why = ctx.loop.cutBlocker(agent.id)
   if (why) throw new HttpError(409, why)
   ctx.msgs.cut(sid)
-  ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(sid) // ctxtree's compaction summaries: ranges into the history that was just cut
   // Sessions derived from this chat (an invited Bot's `<sid>:<guest>`) hold copies of the old history too.
   const kids = `${sid.replace(/[\\%_]/g, '\\$&')}:%`
   ctx.db.prepare("DELETE FROM messages WHERE session_id LIKE ? ESCAPE '\\'").run(kids)
-  ctx.db.prepare("DELETE FROM ctx_blocks WHERE session LIKE ? ESCAPE '\\'").run(kids)
+  for (const p of ctx.plugins.list()) { try { p.onChatCut?.(ctx, agent.id, sid) } catch (e) { log.error('plugin', `[plugin ${p.id}] onChatCut failed: ${errMsg(e)}`) } } // their per-chat state that pointed into the cut history
   ctx.db.prepare("DELETE FROM settings WHERE key LIKE ? ESCAPE '\\' OR key LIKE ? ESCAPE '\\'").run(`chattaint:${kids}`, `thread:${kids}`)
   kvSet(ctx.db, `notices:${agent.id}`, '[]') // pending "owner accepted..." notes written before the divider
   clearCheckpoint(ctx.db, agent.id)

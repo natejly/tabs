@@ -3,12 +3,14 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { errText } from '../../api'
 import { codeApi } from '../claude-code/api'
 import { codeStore, type CodeSnap } from '../claude-code/store'
+import { useViewActive } from '../../components/KeepAlive'
 
 export const useCode = (): CodeSnap => useSyncExternalStore(codeStore.subscribe, codeStore.getSnapshot)
 
 /** The store polls faster while a code panel is mounted. */
 export function usePanelOpen(): void {
-  useEffect(() => { codeStore.setPanelOpen(true); return () => codeStore.setPanelOpen(false) }, [])
+  const viewActive = useViewActive()
+  useEffect(() => { if (!viewActive) return; codeStore.setPanelOpen(true); return () => codeStore.setPanelOpen(false) }, [viewActive])
 }
 
 /** Load `fn` now and again every `ms` (null = once). `key` changes reset the data. */
@@ -23,11 +25,13 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number | null, key: unknown
     try { const d = await ref.current(); if (mine === seq.current) { setData(d); setErr(null) } } catch (e) { if (mine === seq.current) setErr(errText(e)) }
   }, [])
   useEffect(() => { seq.current++; setData(null); setErr(null); void reload() }, [key, reload])
+  const viewActive = useViewActive()
   useEffect(() => {
-    if (ms === null) return
+    if (ms === null || !viewActive) return
+    void reload() // catch up after being hidden
     const t = setInterval(() => void reload(), ms)
     return () => clearInterval(t)
-  }, [ms, reload])
+  }, [ms, reload, viewActive])
   return { data, err, reload }
 }
 

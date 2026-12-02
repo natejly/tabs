@@ -4,7 +4,7 @@ import { OUTBOUND_SURFACE, WRITES_SURFACE, outboundOf } from './plugins/types.js
 import { ownerCtx } from './plugins/scope.js'
 import { toolSurface, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { redactSecrets, redactValue } from './redact.js'
-import { eventLine, quoted } from './eventline.js'
+import { eventLine } from './eventline.js'
 import { HttpError, cap, errMsg, uid } from './util.js'
 import { dangerHit, skipFloor, type SkipFloor } from './feel.js'
 
@@ -60,13 +60,14 @@ export function auditView(redact: readonly string[] | undefined, input: Record<s
 }
 
 /** Close the card and write the audit row (the one place both the model loop and widget clicks finish a tool call). */
-export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb }): void {
+export function closeCall(ctx: Ctx, entryId: string, agentId: string, a: { tool: string; input: unknown; auditRedact?: ToolDef['auditRedact']; surface?: Surface; authorizedBy?: AuthorizedBy; source: Initiator; status: ToolStatus; output: string; thumb?: Thumb; /** The tool's own `eventLine` hook. */ eventLine?: ToolDef['eventLine'] }): void {
   ctx.tx.update(entryId, { status: a.status, output: cap(redactSecrets(a.output), ENTRY_OUTPUT_MAX), outputTail: undefined, endedAt: Date.now(), ...(a.thumb ? { thumb: a.thumb } : {}) })
   ctx.audit.log('tool_call', agentId, { tool: a.tool, input: redactValue(a.input && typeof a.input === 'object' ? auditView(a.auditRedact, a.input as Record<string, unknown>) : a.input), surface: a.surface, authorizedBy: a.authorizedBy, status: a.status, outputSize: a.output.length, source: a.source })
-  if (a.status !== 'done' || a.tool !== 'memory_note' || !a.output.startsWith('Saved')) return
-  const text = a.input && typeof a.input === 'object' ? (a.input as { text?: unknown }).text : undefined
-  const e = ctx.tx.get(entryId)
-  if (e && typeof text === 'string' && text.trim()) eventLine(ctx, e.agentId, e.sessionId, `Saved a memory ${quoted(text)}`, { kind: 'memory' })
+  if (a.status !== 'done' || !a.eventLine) return
+  let line: ReturnType<NonNullable<ToolDef['eventLine']>>
+  try { line = a.eventLine((a.input && typeof a.input === 'object' ? a.input : {}) as Record<string, unknown>, a.output) } catch { return } // a plugin's line never fails the call
+  const e = line && ctx.tx.get(entryId)
+  if (e && line) eventLine(ctx, e.agentId, e.sessionId, line.text, { kind: line.kind })
 }
 
 /** `ToolCtx.widget` for one tool call: declared type, parsed data, 16 KB, 5 per call, nothing on quiet turns. */
@@ -109,7 +110,7 @@ export async function runOwnerTool(ctx: Ctx, o: { t: Target; plugin: string; too
   const surface = surfaceOf(def, outboundOf(m).includes(o.tool), policy, o.input)
   const entryId = openCall(ctx, t, { toolUseId, name: o.tool, surface, input: o.input })
   const authorizedBy: AuthorizedBy = 'owner'
-  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output })
+  const fin = (status: ToolStatus, output: string) => closeCall(ctx, entryId, t.agent.id, { tool: o.tool, input: o.input, auditRedact: def.auditRedact, surface, authorizedBy, source, status, output, eventLine: def.eventLine })
   try {
     const turn: TurnState = { quiet: false, tainted: false, sources: new Set(), source }
     const out = await def.run(o.input, {

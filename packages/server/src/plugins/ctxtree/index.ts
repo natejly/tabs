@@ -83,9 +83,16 @@ const ctxtree: PluginManifest = {
     if (!enabled(ctx, agent)) return undefined
     return openTokens(ctx, sessionId) >= EMERGENCY_AT && o.setting
   },
+  // Every session the Bot ran (its chats, threads and invited copies), not only the current one.
   onAgentDelete(ctx, id) {
     const a = ctx.agents.get(id)
-    if (a) ctx.db.prepare('DELETE FROM ctx_blocks WHERE session=?').run(a.currentSessionId)
+    const sids = new Set((ctx.db.prepare('SELECT DISTINCT session_id s FROM entries WHERE agent_id=?').all(id) as { s: string }[]).map((r) => r.s))
+    if (a) sids.add(a.currentSessionId)
+    for (const s of sids) ctx.db.prepare("DELETE FROM ctx_blocks WHERE session=? OR session LIKE ? ESCAPE '\\'").run(s, `${s.replace(/[\\%_]/g, '\\$&')}:%`)
+  },
+  // Start fresh: the summaries' ranges pointed into the history that was cut (and into its invited copies `<sid>:<guest>`).
+  onChatCut(ctx, _agentId, sid) {
+    ctx.db.prepare("DELETE FROM ctx_blocks WHERE session=? OR session LIKE ? ESCAPE '\\'").run(sid, `${sid.replace(/[\\%_]/g, '\\$&')}:%`)
   },
 }
 export default ctxtree
