@@ -1,7 +1,8 @@
 import { PERMISSION_STEPS, SURFACES, autonomyPatch, chatStep, stepOfAutonomy, type Autonomy, type Mode, type Surface } from '@boathouse/protocol'
 
 export const VIEWS = ['chat', 'library', 'settings'] as const
-export type View = (typeof VIEWS)[number]
+/** 'site' is a pinned site's own workspace (not a navigate target: only a pinned tile opens it). */
+export type View = (typeof VIEWS)[number] | 'site'
 
 /** Five everyday pages and one Advanced page, then three Dev-only pages (design-review-1115/settings-simplify.md). */
 export const SETTINGS_PAGES = ['general', 'backends', 'models', 'safety', 'connections', 'shortcuts', 'advanced', 'advanced/tuning', 'advanced/engines', 'advanced/server'] as const
