@@ -10,6 +10,7 @@ import { sealer } from './seal'
 import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
 import { HANDED_NO_FILL, isGuestHanded, onGuestHanded } from './handedGuests'
+import { onPopupWindow } from './popups'
 import { attachAutofill, handedOver, type AutofillDeps } from './autofill'
 
 /**
@@ -78,8 +79,20 @@ const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never a
 export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
   const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
   // Autofill on the owner's own pages. A Bot's tab is another session and a handed tab is refused by guest(), so neither is ever filled or offered a picker.
-  const afDeps: AutofillDeps = { enabled: () => load().autofill !== false, logins: () => load().logins, guest: (id) => guest(id), fill: (wc, l) => fillInto(wc, l, true) as Promise<string>, run: runIn, ready: ensure }
+  // An owner's popup (OAuth-style sign-in window, main/popups.ts onPopupWindow) is filled by the same rules: exact origin, top frame, hidden fields skipped, sensitive sites never automatically. It has no picker (no app UI in that window), so only the one-account auto fill applies. Never a Bot's popup (owner: false), nor one opened from a handed tab.
+  const popupTab = new Map<number, number>() // owner popup id -> the tab that opened it
+  const popupGuest = (id: unknown) => {
+    const wc = typeof id === 'number' && popupTab.has(id) ? webContents.fromId(id) : undefined
+    return wc && !wc.isDestroyed() && wc.session === webSession() && !isGuestHanded(popupTab.get(wc.id)!) ? wc : null
+  }
+  const afDeps: AutofillDeps = { enabled: () => load().autofill !== false, logins: () => load().logins, guest: (id) => guest(id) ?? popupGuest(id), fill: (wc, l) => fillInto(wc, l, true) as Promise<string>, run: runIn, ready: ensure }
   app.on('web-contents-created', (_e, wc) => { if (wc.getType() === 'webview') attachAutofill(wc, afDeps) })
+  onPopupWindow((i) => {
+    if (!i.owner || !i.tab || isGuestHanded(i.tab.id)) return
+    popupTab.set(i.contents.id, i.tab.id)
+    i.contents.once('destroyed', () => popupTab.delete(i.contents.id))
+    attachAutofill(i.contents, afDeps)
+  })
   onGuestHanded((id, on) => { if (on) void handedOver(webContents.fromId(id), afDeps) })
   handle('chromeOwner:profiles', () => readProfiles(e2eRoot))
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
