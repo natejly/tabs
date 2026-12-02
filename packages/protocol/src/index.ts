@@ -948,6 +948,8 @@ export interface Machine {
   hostLabel?: string
   /** Its own settings.json ceiling; the level the owner picks here never goes above it. Absent = none (or an old daemon). */
   localToolPermissionCeiling?: PermissionLevel
+  /** The daemon process generation last announced in hello (see UcHelloRequest.bootId). */
+  bootId?: string
 }
 
 /** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
@@ -1669,6 +1671,10 @@ export interface UcHelloRequest {
   capabilities: UcCapabilities
   /** The daemon's `process.platform`; an old daemon without it is a Mac. */
   platform?: Platform
+  /** A fresh id per daemon process start. A change means every request the old process held (a running spawn, a half-run exec) is gone or must be reconciled. Absent on an older daemon. */
+  bootId?: string
+  /** requestIds of the `spawn` processes this daemon still has running: the server kills any it no longer wants and fails any it thought were live but are missing. Absent on an older daemon. */
+  liveSpawns?: string[]
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
@@ -1763,6 +1769,8 @@ export interface DaemonServer { url: string; credential: string }
 export interface CredentialIpcMessage { type: 'boathouse-local-exec-credential'; credential: string; machineId: string; servers?: DaemonServer[] }
 /** Desktop -> daemon later: the full list changed (a server added, removed, or a credential re-minted). */
 export interface DaemonServersIpcMessage { type: 'boathouse-daemon-servers'; servers: DaemonServer[] }
+/** Desktop -> daemon: the network may have changed (wake from sleep, Wi-Fi back); reconnect now instead of waiting out the backoff. */
+export interface DaemonNudgeMessage { type: 'boathouse-daemon-nudge' }
 /** Daemon -> desktop: this server rejected the credential (401); mint a fresh one and send the list again. */
 export interface DaemonNeedCredentialMessage { type: 'boathouse-daemon-need-credential'; url: string }
 
@@ -2474,6 +2482,8 @@ import type { CodeNote } from './codeNote.js'
 import type { CodeCaps, CodeCcMode, CodeCcOptions, CodeElicit, CodeTask } from './codeClaude.js'
 /** A browser page a live coding session opened (owner view only): the tab's id, whether it is a Preview or a web page, its title and its address without query or fragment. Page-controlled text. */
 export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; url: string }
+export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
+export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 export interface CodeSession {
   id: string
   agentId: string
@@ -2509,6 +2519,8 @@ export interface CodeSession {
   /** From the SDK init message (Codex: its thread id); what resume uses. */
   sdkSessionId?: string
   state: CodeSessionState
+  /** The one current problem (computer offline, restarting, crashed, failed), shown as the tab's status line instead of transcript rows. Cleared when it clears. */
+  notice?: CodeNotice
   /** A subprocess is attached (false after stop, idle close, crash or restart). */
   live: boolean
   step?: string

@@ -16,6 +16,7 @@ import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
 import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { saveWith } from './save.js'
+import { waitingWord } from './notice.js'
 import { repoOf, sessions, type Rec } from './store.js'
 
 /**
@@ -179,10 +180,10 @@ async function run(ctx: Ctx, parent: Rec, name: Name, args: Record<string, unkno
         if (live >= LIMIT.children) throw new Error(`Not resumed: ${live} helpers of this session are already live (at most ${LIMIT.children}). Wait for one to finish, or stop one with task_cancel.`)
         const m = await resume(ctx, c.id, text, undefined, undefined, by)
         if (m) throw new Error(`Not resumed: free memory is ${m.freeMemoryPct}%, below 20%. Try again in a few minutes.`)
-        return `Resumed "${c.title}" with the message. Its result comes back to you when it finishes.`
+        return waitingWord(ctx, c) ?? `Resumed "${c.title}" with the message. Its result comes back to you when it finishes.`
       }
       await steer(ctx, c.id, text, 'next', undefined, undefined, by)
-      return `Queued for "${c.title}": it goes out as its next turn.`
+      return waitingWord(ctx, c) ?? `Queued for "${c.title}": it goes out as its next turn.`
     }
     case 'task_cancel': {
       const c = v.pick(args.task)

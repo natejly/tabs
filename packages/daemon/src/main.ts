@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, unwatchFile, watchFile } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@boathouse/protocol'
@@ -13,6 +14,8 @@ import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
 import { dataRoot, loadSettings } from './settings.js'
 import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
 
+/** Fresh per process: the server fails what the previous process held when this changes. */
+const bootId = randomUUID()
 const log = (m: string) => console.log(`[daemon ${new Date().toISOString()}] ${m}`)
 const supervised = process.argv.includes('--supervised')
 const serverUrl = process.env.BOATHOUSE_SERVER_URL || 'http://localhost:4000'
@@ -93,7 +96,7 @@ async function main() {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s), // its own level, not what a server asked: other computers may match it
       ...(s.localToolPermissionCeiling ? { localToolPermissionCeiling: s.localToolPermissionCeiling } : {}),
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...(supervised && process.env.BOATHOUSE_HOST_APP ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
-      platform: process.platform as Platform,
+      platform: process.platform as Platform, bootId,
     }
   }
   const mesh = createMesh({
@@ -109,6 +112,9 @@ async function main() {
     const d = m as DaemonServersIpcMessage
     if (d?.type === 'boathouse-daemon-servers' && Array.isArray(d.servers)) { ipcSpecs = specsFrom(d.servers); mesh.sync(withExtras(ipcSpecs)) }
   })
+  // The network may have changed (the app saw wake/online, or an operator sent SIGUSR2): reconnect now.
+  onDesktopMessage((m) => { if ((m as { type?: string } | null)?.type === 'boathouse-daemon-nudge') mesh.nudge() })
+  if (process.platform !== 'win32') process.on('SIGUSR2', () => mesh.nudge())
   // A server joined with `pnpm daemon-join` or handed over by the desktop (file changed) or SIGHUP picks up without a restart.
   const reload = () => { try { mesh.sync(standalone ? standaloneSpecs(id) : withExtras(ipcSpecs)) } catch (e) { log(`reload failed: ${(e as Error).message}`) } }
   const watching = standalone || (supervised && !envCredential)

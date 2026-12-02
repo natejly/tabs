@@ -21,9 +21,13 @@ export interface MeshOpts {
   /** Extra transport options (tests: fast backoff). */
   transport?: Partial<TransportOpts>
   executor?: Partial<Parameters<typeof createExecutor>[0]>
+  /** Spawns are killed after this long with no successful exchange with their server (it forgot them or is gone). Default 10 min. */
+  leaseMs?: number
+  /** How often the lease is checked (tests). */
+  leaseCheckMs?: number
 }
 
-interface Conn { spec: ServerSpec; ac: AbortController; executor?: ReturnType<typeof createExecutor>; waiting?: (c: string) => void; done: Promise<void> }
+interface Conn { spec: ServerSpec; ac: AbortController; executor?: ReturnType<typeof createExecutor>; nudge?: () => void; lastContact: number; waiting?: (c: string) => void; done: Promise<void> }
 
 const jitter = (ms: number) => Math.round(ms * (0.8 + 0.4 * Math.random()))
 const sleep = (ms: number, s: AbortSignal) => new Promise<void>((r) => {
@@ -40,6 +44,17 @@ const NEED_TIMEOUT_MS = 60_000
  */
 export function createMesh(o: MeshOpts) {
   const conns = new Map<string, Conn>()
+  const leaseMs = o.leaseMs ?? 10 * 60_000
+  const lease = setInterval(() => {
+    for (const c of conns.values()) {
+      if (Date.now() - c.lastContact > leaseMs && c.executor?.liveSpawns().length) {
+        o.log(`[${c.spec.url}] no contact for ${Math.round(leaseMs / 1000)} s; killing its spawned processes`)
+        c.executor.cancelSpawns()
+        c.lastContact = Date.now()
+      }
+    }
+  }, o.leaseCheckMs ?? Math.min(30_000, Math.max(50, leaseMs / 4)))
+  lease.unref()
 
   async function serve(c: Conn): Promise<void> {
     const { spec } = c, sig = c.ac.signal
@@ -75,16 +90,19 @@ export function createMesh(o: MeshOpts) {
       })
     }
     const t = createTransport({
-      serverUrl: spec.url, credential, machineId: o.machineId, hello: o.hello, signal: sig, onConfig, onUnauthorized,
+      serverUrl: spec.url, credential, machineId: o.machineId, signal: sig, onConfig, onUnauthorized,
+      hello: () => ({ ...o.hello(), liveSpawns: c.executor?.liveSpawns() ?? [] }), // per server: its own spawns, so it can reconcile
+      onContact: () => { c.lastContact = Date.now() },
       log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,
     })
     c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor })
+    c.nudge = t.nudge
     await t.run((f: RequestFrame) => c.executor!.handle(f))
   }
 
   function stop(c: Conn) { c.executor?.cancelAll(); c.ac.abort() }
   function start(spec: ServerSpec): Conn {
-    const c: Conn = { spec, ac: new AbortController(), done: Promise.resolve() }
+    const c: Conn = { spec, ac: new AbortController(), done: Promise.resolve(), lastContact: Date.now() }
     c.done = serve(c).catch((e) => o.log(`[${spec.url}] stopped: ${(e as Error).message}`))
     return c
   }
@@ -105,9 +123,11 @@ export function createMesh(o: MeshOpts) {
     },
     get inflight(): number { let n = 0; for (const c of conns.values()) n += c.executor?.inflight ?? 0; return n },
     urls: (): string[] => [...conns.values()].map((c) => c.spec.url),
+    /** The network may have changed: every server reconnects now instead of waiting out its backoff. */
+    nudge(): void { for (const c of conns.values()) c.nudge?.() },
     cancelAll(): void { for (const c of conns.values()) c.executor?.cancelAll() },
     /** Abort everything and wait for the transports to finish. */
-    async close(): Promise<void> { const all = [...conns.values()]; conns.clear(); for (const c of all) stop(c); await Promise.all(all.map((c) => c.done)) },
+    async close(): Promise<void> { clearInterval(lease); const all = [...conns.values()]; conns.clear(); for (const c of all) stop(c); await Promise.all(all.map((c) => c.done)) },
   }
 }
 
