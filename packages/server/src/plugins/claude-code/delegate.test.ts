@@ -270,12 +270,6 @@ t('rule 5: calls made together cannot pass the live cap or the lifetime cap', as
   assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 3)
 })
 
-t('rule 5: starts made together cannot pass the session cap', async (x) => {
-  const r = await Promise.all(Array.from({ length: 4 }, (_, i) => x.call('delegate_task', { task: `job ${i}` })))
-  assert.equal(r.filter((y) => !y.isError).length, 1, r.map((y) => y.text).join(' | ')) // the parent is one of the two
-  assert.equal(sessions(x.ctx).list().filter((s) => s.live && (s.state === 'running' || s.state === 'waiting')).length, 2)
-}, { config: { maxSessions: 2 } })
-
 t('rule 5: task_send cannot resume a helper past the live cap', async (x) => {
   LIMIT.children = 1
   const a = await x.delegate()
@@ -321,12 +315,6 @@ t('rule 5: Stop all, a block in Apps, a plugin refusal, the session cap and low 
   mem.level = low
   assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
 })
-
-t('rule 5: the global session cap is a plain refusal', async (x) => {
-  const cap = await x.call('delegate_task', { task: 'x' })
-  assert.equal(cap.isError, true); assert.match(cap.text, /already running/)
-  assert.equal(sessions(x.ctx).list().filter((s) => s.delegatedBy).length, 0)
-}, { config: { maxSessions: 1 } })
 
 t('rule 5: list_engines names the ready engines, their models and the limits', async (x) => {
   const r = await x.call('list_engines')

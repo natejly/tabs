@@ -7,6 +7,7 @@ import { emit, requestPane } from '../../lib/bus'
 import { grantScreen, requestTakeover } from './screen'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
 import { Checkbox } from '../../ui'
+import { useViewActive } from '../../components/KeepAlive'
 
 const HANDOFF: Record<string, string> = { login: 'Sign-in', '2fa': 'Verification code', captcha: 'Captcha', payment: 'Payment', help: 'Help' }
 
@@ -45,6 +46,7 @@ const SHOT_MS = 3000
 
 /** The bot's screen while the handoff is pending: refreshes every few seconds, keeps the last image on any error (a 429 included). */
 function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
+  const viewActive = useViewActive()
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
     let off = false
@@ -59,9 +61,9 @@ function HandoffShot({ id, onOpen }: { id: string; onOpen: () => void }) {
       } catch { /* keep the last image */ }
     }
     void tick()
-    const t = setInterval(() => void tick(), SHOT_MS)
+    const t = viewActive ? setInterval(() => void tick(), SHOT_MS) : undefined
     return () => { off = true; clearInterval(t); if (cur) URL.revokeObjectURL(cur) }
-  }, [id])
+  }, [id, viewActive])
   if (!url) return null
   return <button type="button" className="wg-shot" onClick={onOpen} aria-label="Take control of the screen"><img src={url} alt="The bot's screen" /></button>
 }

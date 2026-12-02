@@ -5,6 +5,7 @@ import { useApp } from '../../context'
 import { openItem } from '../../lib/stage'
 import { ErrorBanner, Sec } from '../../pages/common'
 import { SchemaSettings } from '../SchemaSettings'
+import { useViewActive } from '../../components/KeepAlive'
 
 interface Running { agentId: string; name: string; held: boolean; url: string }
 
@@ -16,7 +17,9 @@ export function BrowserView(_: { plugin: AppRow; onChanged(): void }) {
   const [saveErr, setSaveErr] = useState<unknown>(null)
   const save = (patch: Parameters<typeof patchSettings>[0]) => { setSaveErr(null); return patchSettings(patch).catch(setSaveErr) } // context reverts the control; this says why
   const load = useCallback(() => { req<{ browsers: Running[] }>('GET', '/api/boathouse-browser/status').then((r) => setList(r.browsers)).catch(setErr) }, [])
-  useEffect(() => { load(); const t = setInterval(load, 3000); return () => clearInterval(t) }, [load])
+  const viewActive = useViewActive()
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(load, 3000); return () => clearInterval(t) }, [load, viewActive])
   const post = (id: string, path: string, body?: unknown) => { setErr(null); req('POST', `/api/boathouse-browser/${id}/${path}`, body).then(load).catch(setErr) }
   return (
     <>
