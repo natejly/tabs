@@ -9,7 +9,7 @@ import { MAX_RESTARTS, RESTART_WINDOW_MS, allowRestart, errorExcerpt } from './r
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { interrupt, liveRec, resume, resumeNow, startSession, steer, stop, timing } from './runner.js'
 import { env as runnerEnv } from './runner.js'
-import { config, env as clock, events, saveConfig, sessions, type Rec } from './store.js'
+import { env as clock, events, sessions, type Rec } from './store.js'
 
 const NOW = 1_790_000_000_000
 interface H { ctx: Ctx; root: string; agentId: string; fakes: ReturnType<typeof installFake>['fakes']; start(over?: Partial<Rec>): Promise<string>; get(id: string): Rec; notes(id: string): string[]; audit(kind: string): number }
@@ -246,8 +246,7 @@ t('a failure shows the scrubbed excerpt, not the raw stderr dump', [[init(), { s
 
 // ---- #9: a crash restart goes through the same checks as a resume, and the budget is the chain's ----
 t('#9: a crash restart carries the spent cost: the next process gets the cap minus what the chain spent, and none once it is spent', [[init(), done({ cost: 4 }), say('more'), { end: true }], [init(), done({ cost: 7 }), say('more'), { end: true }], [init(), say('never')]], async (x) => {
-  saveConfig(x.ctx, { ...config(x.ctx), maxBudgetUsd: 10 }) // an owner-set cap
-  const id = await x.start()
+  const id = await x.start({ cc: { maxBudgetUsd: 10 } }) // a session's own cap
   await waitFor(() => x.fakes.length >= 3 || x.get(id).state === 'failed')
   assert.equal((x.fakes[0]!.options as { maxBudgetUsd?: number }).maxBudgetUsd, 10)
   assert.equal((x.fakes[1]!.options as { maxBudgetUsd?: number }).maxBudgetUsd, 6)
@@ -257,21 +256,10 @@ t('#9: a crash restart carries the spent cost: the next process gets the cap min
 })
 
 t('no budget set (the default): a crash restart is not capped and no process gets maxBudgetUsd', [[init(), done({ cost: 40 }), say('more'), { end: true }], [init(), done({ cost: 70 }), say('more'), { end: true }], [init(), say('third')]], async (x) => {
-  assert.equal(config(x.ctx).maxBudgetUsd, undefined)
   const id = await x.start()
   await waitFor(() => x.fakes.length >= 3 || x.get(id).state === 'failed')
   assert.equal(x.fakes.length, 3, x.get(id).error)
   for (const f of x.fakes) assert.ok(!('maxBudgetUsd' in (f.options as object)))
-})
-
-t('#9: a crash restart does not bypass the session cap (admit)', [[init(), { wait: new Gate().promise }], [init(), say('x'), { end: true }], [init(), say('never')]], async (x) => {
-  const a = await x.start() // fills a slot
-  assert.ok(a)
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 2 })
-  const b = await x.start()
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 1 }) // the cap drops while b runs: its restart must not take a second slot
-  await waitFor(() => x.get(b).state === 'failed')
-  assert.equal(x.fakes.length, 2)
 })
 
 t('#9: the limit-wait timer does nothing once Tabs is stopped', [[init(), failedResult(limitMsg), { wait: new Gate().promise }]], async (x) => {

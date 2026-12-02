@@ -4,6 +4,7 @@ import { useAppOptional } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { presenceLine } from '../lib/visibility'
 import { CLOCK_TICK_MS, statusClock, type ClockOut } from '../lib/statusClock'
+import { useViewActive } from './KeepAlive'
 
 /** Three dots while a Bot is actively streaming output tokens. `showAvatar` in crew chats. */
 export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; showAvatar?: boolean; /** Left of the text in a plain row (the chat-status slot), so it stays put between tool calls and streaming. Crew rows put it left of the name label. */ lead?: ReactNode }) {
@@ -25,12 +26,14 @@ export function useStatusClock(agentId: string, turnStart?: number, entryAt?: nu
   const read = (): ClockOut => { const live = eventAt?.(agentId); return statusClock({ now: Date.now(), turnStart, lastActivity: live === undefined ? entryAt : Math.max(live, entryAt ?? 0), shownAt: shownAt.current, offline }) }
   const shownAt = useRef(Date.now()) // first mount: the floor for "No update"
   const [out, setOut] = useState(read)
+  const viewActive = useViewActive()
   useEffect(() => {
+    if (!viewActive) return
     const tick = () => setOut((cur) => { const n = read(); return n.suffix === cur.suffix && n.spoken === cur.spoken && n.replace === cur.replace ? cur : n })
     tick()
     const t = setInterval(tick, CLOCK_TICK_MS)
     return () => clearInterval(t)
-  }, [agentId, turnStart, entryAt, offline]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [agentId, turnStart, entryAt, offline, viewActive]) // eslint-disable-line react-hooks/exhaustive-deps
   return out
 }
 

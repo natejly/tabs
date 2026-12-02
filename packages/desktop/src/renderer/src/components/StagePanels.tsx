@@ -37,6 +37,7 @@ import { AddRoutine } from './AddRoutine'
 import { PluginPanels } from './PluginSurfaces'
 import { emptyCopy } from '../plugins/waiting/waiting'
 import './stagepanels.css'
+import { useViewActive } from './KeepAlive'
 
 const BotEditor = lazy(() => import('./BotEditor').then((m) => ({ default: m.BotEditor })))
 
@@ -259,7 +260,9 @@ function Computer({ agent }: { agent: Agent }) {
   const [, bump] = useState(0)
   useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
-  useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
+  const viewActive = useViewActive()
+  useEffect(() => { setBox(null); void loadBox() }, [loadBox])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox, viewActive]) // the Screen below can wake it
   const reset = async () => {
     const snapAt = await api.computerBoxes().then((bs) => bs.find((b) => b.agentId === agent.id)?.snapshotAt).catch(() => undefined)
     const c = resetCopy(snapAt)

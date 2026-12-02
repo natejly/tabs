@@ -12,6 +12,7 @@ import { pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from
 import { stageDispatch } from '../../lib/stage'
 import { Avatar, Button } from '../../ui'
 import './pagecard.css'
+import { useViewActive } from '../../components/KeepAlive'
 
 const frames = new Map<string, string>() // the last still per page, so a card that remounts (switching chats) or folds keeps its picture
 const THUMB_PX = 640 // bitmap width: the card shows it at most 320 CSS px wide, so 2x
@@ -31,6 +32,7 @@ async function shrink(dataUrl: string): Promise<string> {
 /** The page's own webview (the Bot's session, `persist:bot-<id>`) captured at most once a second while `on`. Nothing leaves the renderer. */
 function useThumb(key: string, on: boolean): string | undefined {
   const [src, setSrc] = useState(frames.get(key))
+  const viewActive = useViewActive()
   useEffect(() => {
     if (!on) return
     let dead = false, busy = false
@@ -44,9 +46,9 @@ function useThumb(key: string, on: boolean): string | undefined {
       } catch { /* the webview is not attached yet, or the page is closing: next tick */ } finally { busy = false }
     }
     void tick()
-    const t = setInterval(() => void tick(), CARD_FRAME_MS)
+    const t = viewActive ? setInterval(() => void tick(), CARD_FRAME_MS) : undefined
     return () => { dead = true; clearInterval(t) }
-  }, [key, on])
+  }, [key, on, viewActive])
   return src
 }
 

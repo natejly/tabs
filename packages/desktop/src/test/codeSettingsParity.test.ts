@@ -16,7 +16,7 @@ const html = (el: ReactElement, app: Record<string, unknown> = {}) =>
   renderToStaticMarkup(createElement(StaticAppProvider, { value: { agents: [], machines: [], devMode: false, ...app }, children: el })).replace(/<!-- -->/g, '')
 const noop = () => {}
 const no = async () => false
-const CONFIG: CodeConfig = { repos: [], idleCloseMin: 30, auth: 'cli', interactive: false, denyRules: ['Bash(rm -rf *)', 'Read(./.env)'] }
+const CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: false, denyRules: ['Bash(rm -rf *)', 'Read(./.env)'] }
 const SUMMARY = { active: 2, queued: 1, waiting: 1 } as CodeSummary
 
 test('the page shows the settings and Claude Code setup outside Dev mode; Dev mode changes only the status line', () => {
@@ -33,7 +33,7 @@ test('the page shows the settings and Claude Code setup outside Dev mode; Dev mo
 
 test('the settings form outside Dev mode: Session terminal, budget, CLI path and the deny rules all show', () => {
   const out = html(createElement(ReposSettingsForm, { config: CONFIG, reload: async () => {} }))
-  for (const label of ['Session terminal', 'Budget per session (USD)', 'Claude CLI path', 'Max concurrent sessions', 'Sign in with', 'Codex tools', 'Default Bot for sessions started here', 'Extra deny rules', 'When a session wants to act']) assert.ok(out.includes(`>${label}</label>`), label)
+  for (const label of ['Session terminal', 'Claude CLI path', 'Sign in with', 'Codex tools', 'Default Bot for sessions started here', 'Extra deny rules', 'When a session wants to act']) assert.ok(out.includes(`>${label}</label>`), label)
   assert.match(out, /<option value="headless" selected="">Structured<\/option><option value="live">Live CLI<\/option>/)
   assert.doesNotMatch(out, /\(Dev mode\)/)
   assert.match(out, /<textarea[^>]*>Bash\(rm -rf \*\)\nRead\(\.\/\.env\)<\/textarea>/)
