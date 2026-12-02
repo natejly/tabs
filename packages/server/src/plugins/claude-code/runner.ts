@@ -58,6 +58,7 @@ import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOpti
 import { cancelElicits, elicitFor } from './elicit.js'
 import { otherMessage, runningTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
+import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
 
 /** Test seam: the SDK (a stub under BOATHOUSE_FAKE_PROVIDER, like the model providers). */
@@ -118,6 +119,8 @@ interface Live {
   /** Cost of the earlier processes of this crash-restart chain, and of this one: a restart's budget is the cap minus what the chain already spent. */
   carried?: number
   procCost?: number
+  /** Started with allowDangerouslySkipPermissions (a bypass session): only such a process can be switched into bypass live. */
+  bypassOk?: true
   /** The engine's `system/init` arrived: before it a steer at `now` has no turn to interrupt, so it is queued instead. */
   ready?: boolean
   /** Provider-error tries in a row (reset when a turn ends cleanly) and the timers that hold the session meanwhile (backoff, usage-limit wait). */
@@ -274,10 +277,11 @@ const inCheckout = (s: Rec): boolean => !s.scratch && !s.engine && s.madeWt === 
 /** A session on another computer: that computer's own Claude Code setup applies (it never sees this server's config, MCP servers or settings paths). */
 const remoteClaude = (ctx: Ctx, s: Rec): Pick<Options, 'systemPrompt'> & ReturnType<typeof isolation> => ({ ...(originOf(s) === 'user' ? { systemPrompt: { type: 'preset' as const, preset: 'claude_code' as const } } : {}), ...isolation(useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted)) })
 export const plainClaude = (s: Rec): Pick<Options, 'systemPrompt' | 'mcpServers'> & ReturnType<typeof isolation> => (originOf(s) === 'user' ? { systemPrompt: { type: 'preset', preset: 'claude_code', ...(inCheckout(s) ? { append: WORKTREE_HINT } : {}) }, ...(s.tainted ? isolation(false) : { settingSources: ['user', 'project', 'local'] as const, strictMcpConfig: true, mcpServers: userMcpServers() }) } : isolation(false))
-/** Anti-goals, enforced in code: the runner never auto-approves anything. */
-export function assertSafe(o: Options): void {
-  if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
-  if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
+/** Anti-goals, enforced in code: the runner never auto-approves anything, except bypassPermissions on a session the owner's switch allowed (`bypass`, decided by spawn from bypass.ts). */
+export function assertSafe(o: Options, bypass = false): void {
+  if (bypass) { if (o.permissionMode !== BYPASS || o.allowDangerouslySkipPermissions !== true) throw new Error('bypass needs permissionMode bypassPermissions with allowDangerouslySkipPermissions') }
+  else if (o.permissionMode === 'bypassPermissions') throw new Error('bypassPermissions is not allowed')
+  else if ('allowDangerouslySkipPermissions' in o) throw new Error('allowDangerouslySkipPermissions is not allowed')
   if ('allowedTools' in o) throw new Error('allowedTools is not allowed (it skips canUseTool)')
   for (const k of Object.keys(o.extraArgs ?? {})) if (!EXTRA_ARGS_OK.has(k)) throw new Error(`CLI flag --${k} is not one Tabs passes`)
   if (o.settings && typeof o.settings === 'object' && settingsGrantBypass(o.settings)) throw new Error('settings may not turn on bypassPermissions or auto mode')
@@ -1021,6 +1025,10 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (remote && !s.startedAt) note(ctx, s, `Running on ${machineLabel(ctx, s.machineId)}, in that folder directly: no worktree, diff or branch tracking here yet.`)
   if (!eng && !remote && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
   if (!eng && originOf(s) === 'user' && s.tainted) note(ctx, s, TAINTED_ISOLATED)
+  if (s.bypassPermissions) { // the owner's switch, the engine and the taint are checked at every start: a resume after the switch went off runs Normal, and says so
+    const why = bypassProblem(ctx, s)
+    if (why) { delete s.bypassPermissions; note(ctx, s, `Running in Normal mode, not bypass-permissions: ${why}`); auditMode(ctx, s, 'default', 'system', why) }
+  }
   const model = s.model ?? (eng ? undefined : c.model) // an engine session's model is the engine's to resolve (Bot model, else its own default)
   const interactive = !eng && !extra && c.interactive === true && c.auth === 'cli' && !remote && !ccForcesSdk(s.cc) ? spawnInteractive(ctx, s, text, sdkEnv, cli, model, addDirs) : undefined // apiKey would put the key in the process list
   let l = interactive
@@ -1040,10 +1048,11 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
-    assertSafe(options)
+    if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
+    assertSafe(options, !!s.bypassPermissions)
     let q: Query
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
   if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) note(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
@@ -1225,11 +1234,11 @@ function spawnInteractive(ctx: Ctx, s: Rec, text: string, e: Record<string, stri
     fs.chmodSync(settings, 0o600)
     fs.chmodSync(hooksFile, 0o600) // mode only applies on create
   } catch (err) { log.error('claude-code', '[claude-code] hooks setup failed:', { extra: errMsg(err) }) }
-  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.cc?.mode, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
+  const args = claudeArgs({ prompt: text, mode: config(ctx).permissions.mode, model, cont: continuesFolder(s), resume: s.sdkSessionId, fork: !!s.forkOnResume, settings, addDirs, effort: s.effort, global: useGlobalSetup(ctx) || (originOf(s) === 'user' && !s.tainted), plain: originOf(s) === 'user', mcpConfig: writeMcpConfig(ctx, s.id), ccMode: s.bypassPermissions ? BYPASS : s.cc?.mode, bypass: !!s.bypassPermissions, noHint: !!s.cc?.systemPrompt, extra: ccArgs(s.cc, { debugFile: path.join(jobs, `claude-${s.id}.debug.log`), plain: originOf(s) === 'user', cardHint: CARD_HINT }) })
   const pairs = Object.entries(ttyEnv(e)).flatMap(([k, v]) => (v === undefined ? [] : [`${k}=${v}`]))
   const proc = env.spawnPty('env', ['-i', ...pairs, cli ?? 'claude', ...args], s.cwd)
   if (!proc) return undefined
-  s.ccMode = s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
+  s.ccMode = s.bypassPermissions ? BYPASS : s.cc?.mode ?? CLI_MODE[config(ctx).permissions.mode] ?? 'default' // the mode it starts in (--permission-mode): a Shift+Tab switch counts from here until a hook says otherwise
   s.pid = proc.pid
   termSource(ctx, s.id, 'pty')
   let ready = false
@@ -1351,7 +1360,7 @@ export function defaultWorkspace(ctx: Ctx, engine: CodeEngineId): 'new' | 'curre
   return c.interactive === true && c.auth === 'cli' ? 'new' : 'current'
 }
 /** Create the record (resolving repo, worktree and Bot), then start it. Shared by the routes and the Bot tool. */
-export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions }): Promise<Rec | CodeNeedsConfirm> {
+export async function create(ctx: Ctx, o: { agentId: string; /** The computer to run on (a CodeMachine id); missing = the repo's computer, else the last one used, else the server's own. */ machineId?: string; engine?: CodeEngineId; source: Initiator; origin?: 'user' | 'agent'; repoId: string; worktree?: string; branch?: string; prompt: string; title?: string; model?: string; effort?: Rec['effort']; resume?: string; confirm?: boolean; tainted?: boolean; taintSources?: string[]; parent?: Rec['parent']; /** The owner approved the start card that said the task may push its branch and open a PR. */ authorised?: boolean; /** A scratch session (scratch.ts): no repo, a fresh git folder of its own. */ scratch?: boolean; /** Participant Bots (control.ts): omit = just `agentId`; `[]` = an owner-started session no Bot has joined (the New tab). `agentId` stays the home chat and the approval modes that govern it. */ bots?: string[]; /** The engine account (profile id) to run under; omitted or `default` = the CLI's own sign-in. */ profile?: string ; /** The mode the owner picked on the New tab (ownerstart.ts). */ startMode?: CodeMode; /** The session whose agent started this one (delegate.ts), and the commit its worktree branches from instead of the fetched base. */ delegatedBy?: string; startRef?: string; /** Files the start page attached (ownerstart.ts): ride the first message. */ extra?: Extra; /** Claude Code's own options for this session (ccopts.ts; already validated for who asked). */ cc?: CodeCcOptions; /** Run in bypassPermissions: refused unless the owner's switch allows it (bypass.ts). */ bypass?: boolean }): Promise<Rec | CodeNeedsConfirm> {
   assertRunning(ctx)
   const cmd = o.origin === 'user' ? undefined : commandRefusal(o.prompt) // every Bot- or routine-made session, however it starts
   if (cmd) throw new HttpError(400, `Not started: ${cmd}`)
@@ -1376,6 +1385,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   if (repo && o.machineId && !(isServerMachine(ctx, o.machineId) && isServerMachine(ctx, repo.machineId)) && o.machineId !== repo.machineId) throw new HttpError(400, `"${repo.label}" is on ${machineLabel(ctx, repo.machineId)}, not ${machineLabel(ctx, o.machineId)}. Pick that computer, or add the folder there.`)
   const machine = resolveMachine(ctx, want)
   const remote = !machine.server
+  if (o.bypass) { const why = bypassProblem(ctx, { engine, remote, tainted: o.tainted }); if (why) throw new HttpError(403, `Not started: ${why}`) }
   if (remote && o.scratch) throw new HttpError(400, `A scratch folder lives on the server, so it cannot run on ${machine.label}. Pick a project there, or run on the server.`)
   if (remote && engine !== 'claude-code') throw new HttpError(400, `Only Claude Code can run on ${machine.label} for now. Pick ${CODE_ENGINE_LABELS['claude-code']}, or run on the server.`)
   if (remote && !plain && (o.worktree === 'new')) throw new HttpError(400, `A task worktree is made on the server, so a session on ${machine.label} works in the folder itself. Choose "Current folder".`)
@@ -1417,7 +1427,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
     throw e instanceof HttpError ? e : new HttpError(400, errMsg(e))
   }
   const rec: Rec = {
-    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
+    id, agentId: o.agentId, ...(o.bots ? { bots: [...new Set(o.bots)] } : {}), ...(o.startMode ? { startMode: o.startMode } : {}), ...(o.delegatedBy ? { delegatedBy: o.delegatedBy } : {}), repoId: repo?.id ?? SCRATCH_REPO, ...(plain ? { vcs: 'none' as const } : {}), ...(o.scratch ? { scratch: true as const } : {}), cwd, launchCwd: cwd, machineId: machine.id, machineLabel: machine.label, ...(remote ? { remote: true as const } : {}), ...(branch ? { branch } : {}), madeWt: madeWt ?? '', title, prompt: o.prompt.trim() || (idle ? '' : 'Continue.'), ...(o.model ? { model: o.model } : {}), ...(o.effort && engine === 'claude-code' ? { effort: o.effort } : {}), ...(o.cc && engine === 'claude-code' ? { cc: o.cc } : {}), ...(o.bypass ? { bypassPermissions: true as const } : {}), source: o.source, origin: o.origin === 'user' ? 'user' : 'agent', ...(engine !== 'claude-code' ? { engine } : {}), ...(prof ? { profile: { id: prof.id, name: prof.name } } : {}),
     ...(o.resume ? { sdkSessionId: o.resume } : {}), state: 'queued', live: false, parent: o.parent ?? { agentId: o.origin === 'user' ? 'owner' : o.agentId }, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: clock.now(), ...(o.tainted ? { tainted: true, ...(o.taintSources?.length ? { taintSources: o.taintSources } : {}) } : {}), ship, phase: 'running', ...(repo?.permissionMode === 'edits' && wt === 'new' ? { editsAuto: true as const } : {}),
   }
   // A start refused after its worktree was made (over budget, a clash) leaves no record, so nothing would ever list that worktree: take it back. Unforced: git keeps anything it could lose.
@@ -1647,7 +1657,7 @@ export function haltSessions(ctx: Ctx): number {
 export const livePid = (ctx: Ctx, id: string): number | undefined => livesOf(ctx).get(id)?.pty?.pid
 
 /** The running session's query, for a mid-session model switch (modelswitch.ts). */
-export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec } } // rec: the live record, the one the runner keeps writing
+export const liveQuery = (ctx: Ctx, id: string): { query: Query; pty: boolean; rec: Rec; bypassOk: boolean } | undefined => { const l = livesOf(ctx).get(id); return l && { query: l.query, pty: !!l.pty, rec: l.rec, bypassOk: !!l.bypassOk } } // rec: the live record, the one the runner keeps writing
 
 /** The live terminal of a session, for controls typed as keys (sessionctl.ts). */
 export const livePty = (ctx: Ctx, id: string): PtyProc | undefined => livesOf(ctx).get(id)?.pty
