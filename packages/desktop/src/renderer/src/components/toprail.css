@@ -3,7 +3,7 @@
 /* The row is above the panel now, not over the chat: the transcript starts with a normal top pad. */
 .cs-chat .transcript.transcript { padding-top: var(--s-4); scroll-padding-top: var(--s-4); }
 /* The first column clears the lights + toggle (--lead-end) when the sidebar is too narrow to; the main panel's inner left edge is --rail-live-w + 9px (8px margin, 1px border). */
-.top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); }
+.top-rail > :first-child { padding-left: max(var(--s-2), calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); }
 .top-rail button, .top-rail input, .top-rail [role='tab'], .top-rail .bs-tab, .top-rail .bs-list { -webkit-app-region: no-drag; } /* a tab drags as a tab (reorder, hand off), never as the window */
 .tr-chat { max-width: clamp(136px, 16vw, 276px); /* a very long Bot name truncates (full name in the tooltip) instead of widening the pill's column and squeezing the tabs; a % max-width on the pill would not count in the auto column's size */ min-width: 0; display: flex; justify-content: center; align-items: center; padding: 0 var(--s-2); }
 .native-fs .top-rail:not([data-layout='full']) .tr-chat .chat-id { display: none; } /* macOS full screen: no traffic lights, no pill (Details stays on ⌘⇧I and the Layout menu); in Full the pill is the way to the chat, so it stays */
@@ -15,7 +15,7 @@
 .tr-chat .chat-id, .tr-bot .chat-id { position: static; transform: none; max-width: min(100%, 260px); /* long names ellipsize in every layout, Hidden included (its column is uncapped) */ height: 28px; border: 0; background: var(--bg); border-radius: var(--radius-md); pointer-events: auto; padding: 0 var(--s-2) 0 var(--s-1); cursor: pointer; -webkit-app-region: no-drag; }
 /* ---- The tab strip, Chrome style ----
    The strip sits on the rail's foot (rail 40px, panel from y=40). A tab is 34px tall; the active one is the Stage's own surface, drawn 1px past the rail so it covers the panel's top border: no gap or line between it and the page. Its top corners are round (--bs-r) and its foot flares outward into the panel edge (the ::before / ::after quarter-discs below: a radial-gradient painting the surface colour outside a circle, crisp in light and dark). The rest have no fill; hover is a rounded pill. */
-.top-rail { --bs-r: 10px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2) - 1px)); /* room the lights + sidebar toggle need, from the rail's left edge */ }
+.top-rail { --bs-r: 10px; --bs-bg: var(--stage-bg, var(--bg)); --tr-clear: max(0px, calc(var(--lead-end) - var(--rail-live-w) - var(--s-2))); /* room the lights + sidebar toggle need, from the rail's left edge */ }
 /* Flush with the panel below: the stage column's own left edge (Split), or the rail's (Full), plus whatever the lights and toggle need there. */
 .tr-stage { min-width: 0; height: 100%; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) 0 0; box-sizing: border-box; }
 .top-rail[data-side='left']:not([data-layout='hidden']):not([data-layout='full']) .tr-stage { padding-left: var(--tr-clear); }

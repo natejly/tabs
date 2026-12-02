@@ -165,7 +165,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
     if (att.ids.length) { if (await onSend(t, steer, extras)) { setText(''); setRefs([]); setPicked([]); att.clear(); att.setNotice(null) }; return }
     const [r0, p0] = [refs, picked]
     setText(''); setRefs([]); setPicked([]); att.setNotice(null)
-    if (!(await onSend(t, steer, extras))) { setText((cur) => cur || t); setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) }
+    if (!(await onSend(t, steer, extras))) { setRefs((cur) => (cur.length ? cur : r0)); setPicked((cur) => (cur.length ? cur : p0)) } // the words stay in the transcript as a failed send with Retry
   }
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }

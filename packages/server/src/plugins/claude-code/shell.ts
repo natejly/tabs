@@ -59,6 +59,8 @@ export interface OwnerShell {
   subs: Set<(chunk: string) => void>
   /** Bots the owner handed this terminal to (termhand.ts): they may read its output and type while `claude` runs in it. Owner-only until then. */
   bots?: string[]
+  /** Of those, Bots handed it as a plain shell (no claude running then): they may type commands into the shell itself. */
+  shellBots?: string[]
 }
 const maps = new CtxWeakMap<Map<string, OwnerShell>>()
 const all = (ctx: Ctx): Map<string, OwnerShell> => maps.get(ctx) ?? (maps.set(ctx, new Map()), maps.get(ctx)!)

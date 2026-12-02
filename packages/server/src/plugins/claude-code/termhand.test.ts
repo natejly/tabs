@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { procEnv } from './procs.js'
 import { shellById, shellsAll, type OwnerShell } from './shell.js'
-import { handTerminal, takeBackTerminal, terminalLines, typeInto } from './termhand.js'
+import { handTerminal, readTerminal, takeBackTerminal, terminalLines, typeInto } from './termhand.js'
 
 procEnv.table = () => []
 const written: string[] = []
@@ -40,7 +40,7 @@ test('typing stops when claude is no longer running in the terminal (the keys wo
     const sh = put(ctx, { bots: ['botA'] }); procEnv.table = () => [{ pid: 500, ppid: 1, pgid: 500, tpgid: 500, command: '-zsh' }]; written.length = 0
     assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'rm -rf x'), /not in front/)
     assert.deepEqual(written, [])
-    assert.equal(terminalLines(ctx, 'botA', [sh]).length, 0)
+    assert.match(terminalLines(ctx, 'botA', [sh]).join('\n'), /a shell/) // still listed and readable: only typing stops
     assert.equal(shellById(ctx, 'nope'), undefined); assert.deepEqual(shellsAll(ctx), [])
   } finally { cleanup() }
 })
@@ -56,5 +56,32 @@ test('claude & with the shell in front is refused (running, but not the foregrou
     withClaude()
     typeInto(ctx, 'botA', [sh], 'sh1', 'ok')
     assert.deepEqual(written, ['ok\r'])
+  } finally { procEnv.table = () => []; cleanup() }
+})
+
+test('a plain shell handed as a shell takes commands and keys; reads page by cursor and wait for new output', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  try {
+    const sh = put(ctx); procEnv.table = () => [{ pid: 500, ppid: 1, pgid: 500, tpgid: 500, command: '-zsh' }]; written.length = 0
+    assert.match(terminalLines(ctx, 'botA', [sh]).join('\n'), /Shell 1.*a shell.*owner/s)
+    await assert.rejects(readTerminal('botA', [sh], 'sh1'), /owner has not handed/)
+    handTerminal(sh, 'botA', true)
+    typeInto(ctx, 'botA', [sh], 'sh1', 'npm test')
+    typeInto(ctx, 'botA', [sh], 'sh1', '', { key: 'Ctrl-C' })
+    typeInto(ctx, 'botA', [sh], 'sh1', 'y', { enter: false })
+    assert.deepEqual(written, ['npm test\r', '\x03', 'y'])
+    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', '', { key: 'F13' }), /Unknown key/)
+    const first = await readTerminal('botA', [sh], 'sh1')
+    assert.match(first.text, /build ok/); assert.doesNotMatch(first.text, /\x1b/)
+    const later = readTerminal('botA', [sh], 'sh1', { after: first.next, waitSec: 5, until: 'passed' })
+    sh.text += 'running\n'; for (const f of sh.subs) f('running\n')
+    sh.text += '3 passed\n'; for (const f of sh.subs) f('3 passed\n')
+    const r = await later
+    assert.equal(r.matched, true); assert.match(r.text, /running\n3 passed/); assert.doesNotMatch(r.text, /build ok/)
+    assert.equal(sh.subs.size, 0)
+    takeBackTerminal(sh, 'botA')
+    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'ls'), /owner has not handed/)
+    handTerminal(sh, 'botA') // handed for Claude Code only: the shell itself is off limits again
+    assert.throws(() => typeInto(ctx, 'botA', [sh], 'sh1', 'ls'), /not in front/)
   } finally { procEnv.table = () => []; cleanup() }
 })
