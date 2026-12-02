@@ -1,4 +1,4 @@
-import { type CodeAttachmentRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
+import { type CodeAttachmentRef, type CodeMediaRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
 import { isStatusNote, visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
@@ -54,6 +54,8 @@ export type Row =
   | { kind: 'imported'; seq: number; text: string }
   | { kind: 'bot'; seq: number; text: string; botId?: string; attachments?: CodeAttachmentRef[]; /** An outside agent's own name (it is not a Bot here). */ name?: string }
   | { kind: 'note'; seq: number; text: string }
+  /** Files the agent deliberately sent the owner (its send_to_owner tool). */
+  | { kind: 'media'; seq: number; items: CodeMediaRef[]; caption?: string }
   /** A background task or subagent: one short line while it runs (`running`), one line when it ends, the long detail behind an expander. */
   | { kind: 'task'; seq: number; text: string; key: string; running?: true; detail?: string }
   | { kind: 'turn'; seq: number; text: string; failed?: boolean }
@@ -155,6 +157,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         else rows.push({ kind: 'note', seq: e.seq, text: e.text })
         break
       }
+      case 'media': rows.push({ kind: 'media', seq: e.seq, items: e.items, ...(e.caption ? { caption: e.caption } : {}) }); break
       case 'result': {
         shown = false
         const row: Extract<Row, { kind: 'turn' }> = { kind: 'turn', seq: e.seq, text: e.failed ? 'Failed' : e.stopped ? 'Stopped' : '', ...(e.failed ? { failed: true } : {}) }
