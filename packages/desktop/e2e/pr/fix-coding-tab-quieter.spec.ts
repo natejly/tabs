@@ -80,8 +80,7 @@ test('running session with subagents: no green dot, no Running badge, no system/
   test.setTimeout(90_000)
   const tab = await boot(page, env, { events: [...quiet], state: 'running' })
   await expect(tab.getByTestId('tl-agentgroup')).toContainText('2 subagents', { timeout: 15_000 })
-  await expect(tab.locator('.ct-head .cs-dot.running')).toHaveCount(1) // still in the DOM as a state class, but not drawn
-  await expect(tab.locator('.ct-head .cs-dot')).toBeHidden()
+  await expect(tab.locator('.ct-head .cs-dot')).toHaveCount(0) // the header carries no status dot
   await expect(tab.locator('.ct-head').getByText('Running', { exact: true })).toHaveCount(0)
   await expect(tab.locator('.tl-dot')).toHaveCount(0) // subagent avatars carry no status dot unless one failed
   await expect(tab).toContainText('Conversation compacted') // a real notice stays

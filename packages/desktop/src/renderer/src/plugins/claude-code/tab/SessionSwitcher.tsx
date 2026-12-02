@@ -8,7 +8,7 @@ import { at, stateLabel } from '../sessions/model'
 
 const LABEL = 'Sessions'
 
-/** The header's Sessions button: a press (or ArrowDown) opens the Bot's recent sessions (newest first) under it; picking one swaps the thread shown in this tab, New session goes back to the start composer in the same tab. */
+/** The header's chevron beside the name: a press (or ArrowDown) opens the Bot's recent sessions (newest first) under it; picking one swaps the thread shown in this tab, New session goes back to the start composer in the same tab. */
 export function SessionSwitcher({ tab }: { tab: StageItem }) {
   const [list, setList] = useState<CodeSession[]>([])
   useEffect(() => {
@@ -28,7 +28,7 @@ export function SessionSwitcher({ tab }: { tab: StageItem }) {
   ]
   return (
     <MenuTrigger label={LABEL} items={items} side="bottom" align="start">
-      {(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" tip="Switch session">Sessions</Button>}
+      {(p) => <Button {...p} size="sm" variant="ghost" icon="chevronDown" className="ct-switch" data-testid="ct-switcher" aria-label="Switch session" tip="Switch session" />}
     </MenuTrigger>
   )
 }
