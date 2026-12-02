@@ -447,8 +447,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
-          {presence && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {streamDots && <StreamDots label={`${name} is working`} bots={dotBots} />}
+          {presence && !streamDots && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
+          {streamDots && (!crew && presence ? <Presence row agent={presence} turnStart={turnStart} entryAt={entryAt} /> : <StreamDots label={`${name} is working`} bots={dotBots} />)}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
