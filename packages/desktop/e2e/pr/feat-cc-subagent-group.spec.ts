@@ -72,7 +72,7 @@ test('settled: three parallel subagents are one collapsed card, then a row each,
   await scroll.locator('.tl-foldbtn').click()
   const group = scroll.getByTestId('tl-agentgroup')
   await expect(group).toContainText('3 subagents', { timeout: 15_000 })
-  await expect(group).toContainText('3 done')
+  await expect(group).toContainText('all done')
   await expect(group.locator('.tl-avatars .tl-avatar')).toHaveCount(3)
   await expect(group.locator('.tl-agent-time')).toHaveText(/^\d+s$/) // events are stubbed 2s apart: only the shape matters
   await expect(group.locator('.tl-agent-list')).toHaveCount(0) // collapsed
