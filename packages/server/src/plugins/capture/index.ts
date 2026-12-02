@@ -117,7 +117,7 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
         file = createFile(ctx, agent.id, freePath(ctx, agent.id, `${FOLDER}/${slug}-${day}.md`), md, 'owner', source)
       }
     } catch (e) { throw e instanceof HttpError ? e : new HttpError(400, (e as Error).message) }
-    ctx.inbox.publish({ id: `capture:${file.id}`, pluginId: 'capture', agentId: agent.id, kind: 'info', title: `Captured: ${title}`, summary: `Saved to ${file.path} (${b.source})`, actionable: false, href: `chat/${agent.id}` })
+    ctx.inbox.publish({ id: `capture:${file.id}`, pluginId: 'capture', agentId: agent.id, kind: 'info', title: `Captured: ${title}`, summary: `Saved to ${file.path} (${b.source})`, actionable: false, quiet: true, href: `chat/${agent.id}` })
     return c.json({ ok: true, fileId: file.id, path: file.path }, 201)
   })
 }

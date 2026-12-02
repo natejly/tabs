@@ -34,14 +34,13 @@ const api = (env: { url: string; token: string }) => async (method: string, path
 }
 const focusIn = (page: Page, sel: string) => page.evaluate((s) => !!document.activeElement?.closest(s), sel)
 
-test('the morning card is a checklist with buttons, in plain words', async ({ page, env }) => {
+test('the morning check no longer posts a checklist card: the Bot says it in words', async ({ page, env }) => {
   test.slow()
   // Setup-type findings wait on a fresh install until someone has written to a Bot (health forOwner): write to one before the daily check, 15 s after the server starts.
   await api(env)('POST', '/api/sendPrompt', { agentId: env.throwaway, messageId: crypto.randomUUID(), text: 'hello' })
-  const card = page.locator('.wg-items').first()
-  await expect(card).toBeVisible({ timeout: 60_000 }) // the daily check runs 15 s after the server starts
+  await page.waitForTimeout(25_000) // the daily check runs 15 s after the server starts
+  await expect(page.locator('.wg-items')).toHaveCount(0) // findings have no buttons: no card, the Bot is woken with them
   await expect(page.getByText('Mac daemon')).toHaveCount(0)
-  expect(await card.locator('.wg-item').count()).toBeGreaterThan(0)
 })
 
 test('waiting: no toast, the list is wide, and answering keeps it open with focus on the next row', async ({ page, env }) => {

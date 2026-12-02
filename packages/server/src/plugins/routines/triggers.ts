@@ -397,7 +397,7 @@ export class Triggers {
         const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
         const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: line, ...extras })
         entryId = entry.entryId
-        ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: line.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
+        ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: line.slice(0, 200), actionable: false, quiet: true, href: `chat/${agent.id}?entry=${entry.entryId}` })
         if (!timedOut && (result.outcome === 'quiet' || halted)) result = { at: result.at, outcome: 'reported', text: scrub(line) }
       }
       if (halted) failed = false
@@ -470,7 +470,7 @@ export class Triggers {
     const agent = c.t.agent
     const extras = proactiveExtras(ctx, agent, 'routine', `Routine "${r.name}" reported`)
     const entry = ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'routine_report', routineId: r.id, name: r.name, text: i.message, ...(i.done ? { done: true } : {}), ...extras })
-    const item = ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: i.message.slice(0, 200), actionable: false, href: `chat/${agent.id}?entry=${entry.entryId}` })
+    const item = ctx.inbox.publish({ id: `result:${entry.entryId}`, pluginId: 'routines', agentId: agent.id, kind: 'result', title: r.name, summary: i.message.slice(0, 200), actionable: false, quiet: true, href: `chat/${agent.id}?entry=${entry.entryId}` })
     const prev = this.reports.get(rt.runId)
     const rep: Report = { message: i.message, done: i.done || !!prev?.done, entryId: entry.entryId }
     let tail = ''

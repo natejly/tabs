@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { InboxPublish } from '@boathouse/protocol'
 import { runWidgetAction } from './plugins/core/widgets.js'
 import type { PluginManifest } from './plugins/types.js'
-import { FakeClaude, makeCtx } from './testutil.js'
+import { FakeClaude, makeCtx, waitFor } from './testutil.js'
 
 /** Tests of the Inbox shim: `ctx.inbox.publish/retract` post and close `core.notice` cards in the Bot's chat. */
 const acted: string[] = []
@@ -112,5 +112,69 @@ test('carded: a publisher that already posted its own card adds no notice card; 
     assert.doesNotThrow(() => s.ctx.inbox.retract('probe:own-card'))
     s.ctx.inbox.publish(s.item({ id: 'probe:plain' }))
     assert.equal(s.cards().length, 1) // without the flag an id outside HAS_CARD still posts
+  } finally { s.cleanup() }
+})
+
+// ---- items with nothing to click: the Bot says them in words ----
+const plain = (s: ReturnType<typeof mk>, o: Partial<InboxPublish> = {}) => s.item({ id: 'probe:plain', kind: 'info', title: 'Calendar is off', summary: 'Reconnect it', actionable: false, actions: undefined, ...o })
+
+test('an item without buttons posts no card and wakes the Bot once; get and list still see it', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(plain(s))
+    assert.equal(s.cards().length, 0)
+    assert.equal(s.ctx.inbox.get('probe:plain')?.title, 'Calendar is off')
+    assert.equal(s.ctx.inbox.list().length, 1)
+    assert.equal(s.wakes.length, 1)
+    assert.equal(s.wakes[0]!.botId, s.main.id)
+    assert.match(s.wakes[0]!.text, /Calendar is off: Reconnect it/)
+    assert.match(s.wakes[0]!.text, /stay quiet/)
+    s.ctx.inbox.publish(plain(s)) // same words again
+    assert.equal(s.wakes.length, 1)
+    s.ctx.inbox.retract('probe:plain') // resolving never wakes
+    assert.equal(s.wakes.length, 1)
+    assert.equal(s.ctx.inbox.get('probe:plain'), undefined)
+  } finally { s.cleanup() }
+})
+
+test('changed text wakes again; a burst inside the window is coalesced into one later wake', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.wakeGapMs = 60
+    s.ctx.inbox.publish(plain(s))
+    s.ctx.inbox.publish(plain(s, { summary: 'Reconnect it now' })) // inside the window: held back
+    s.ctx.inbox.publish(plain(s, { id: 'probe:two', title: 'Disk is full' }))
+    assert.equal(s.wakes.length, 1)
+    await waitFor(() => s.wakes.length === 2)
+    assert.match(s.wakes[1]!.text, /Reconnect it now/)
+    assert.match(s.wakes[1]!.text, /Disk is full/)
+    assert.equal(s.cards().length, 0)
+  } finally { s.cleanup() }
+})
+
+test('quiet items keep state but post no card and wake nobody; items with buttons stay cards and do not wake', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ id: 'probe:q', quiet: true }))
+    assert.equal(s.cards().length, 0)
+    assert.equal(s.ctx.inbox.get('probe:q')?.title, 'Needs you')
+    s.ctx.inbox.publish(s.item())
+    assert.equal(s.cards().length, 1)
+    assert.equal(s.wakes.length, 0)
+  } finally { s.cleanup() }
+})
+
+test('a failing wake is only logged: it publishes no item that could wake again; boot reconcile never wakes', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.sendWake = async () => { throw new Error('boom') }
+    s.ctx.inbox.publish(plain(s))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['probe:plain'])
+    s.ctx.inbox.sendWake = async (b, t) => void s.wakes.push({ botId: b, text: t })
+    want = [plain(s, { id: 'probe:boot', pluginId: 'probe' })]
+    s.ctx.inbox.reconcile()
+    assert.equal(s.wakes.length, 0)
+    assert.ok(s.ctx.inbox.get('probe:boot'))
   } finally { s.cleanup() }
 })
