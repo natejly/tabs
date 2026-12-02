@@ -56,6 +56,26 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
     return c.json(fileMeta(next))
   })
+  /** Rename a folder in place (the same parent): every file inside moves with its history. Owner-only. */
+  app.post('/api/files/folder/rename', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const b = owner.extend({ from: z.string(), name: z.string() }).parse(await c.req.json())
+    const r = ref(b)
+    const from = guard(() => cleanRel(b.from))
+    const n = b.name.trim()
+    if (!n || /[\\/]/.test(n) || n.startsWith('.')) throw new HttpError(400, 'Give a plain folder name')
+    const parent = from.split('/').slice(0, -1).join('/')
+    const to = guard(() => cleanRel(parent ? `${parent}/${n}` : n))
+    if (to.toLowerCase() !== from.toLowerCase() && store.folders(r).some((f) => f.toLowerCase() === to.toLowerCase())) throw new HttpError(400, 'A folder with that name is already here')
+    guard(() => store.makeFolder(r, to))
+    const inside = store.meta(r.id).filter((f) => !!f.ownerKind === r.shared && (f.path ?? f.name).toLowerCase().startsWith(`${from.toLowerCase()}/`))
+    for (const f of inside) {
+      const next = guard(() => store.move(f.id, `${to}/${(f.path ?? f.name).slice(from.length + 1)}`))
+      ctx.hub.publish('canvas', { type: 'updated', id: next.id, version: next.version })
+    }
+    if (to.toLowerCase() !== from.toLowerCase()) guard(() => store.pruneFolder(r, from))
+    return c.json({ path: to })
+  })
   /** Rename keeps the folder. A name with a slash, a leading dot or nothing is refused. */
   app.post('/api/files/:id/rename', async (c) => {
     const { name } = z.object({ name: z.string() }).parse(await c.req.json())

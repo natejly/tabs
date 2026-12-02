@@ -31,4 +31,3 @@
 /* The Library tab's grid pane: the quick-look scrim is absolute inside it. */
 .lib-pane { position: relative; }
 .lib-pane-bar { align-items: center; flex-wrap: wrap; }
-.lib-folders-tree { margin-top: var(--s-4); }
