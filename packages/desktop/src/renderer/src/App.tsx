@@ -9,6 +9,8 @@ import { ReconnectBanner, WorkspaceBanner } from './components/WorkspaceBanner'
 import { RecoveryBanner } from './components/Recovery'
 import { KeyNav } from './components/KeyNav'
 import { emit } from './lib/bus'
+import { connectionStep } from './lib/chatToasts'
+import { dismissToast, showToast } from './lib/toast'
 import { ShortcutHints } from './components/ShortcutHints'
 import { Sidebar } from './components/Sidebar'
 import { Omnibox } from './components/Omnibox'
@@ -69,6 +71,15 @@ function Shell() {
     window.addEventListener('blur', set); window.addEventListener('focus', set)
     return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
   }, [])
+  // The dropped connection is one live toast, not a banner: it stays while the stream is down, goes when it is back, and "Reconnected" shows once.
+  const wasDown = useRef(false)
+  useEffect(() => {
+    const down = offline && !authExpired // an expired sign-in has its own banner
+    const step = connectionStep(wasDown.current, down)
+    if (step === 'down') showToast('Reconnecting…', { id: 'connection', ms: 2_147_000_000 })
+    else if (step === 'up') { dismissToast('connection'); showToast('Reconnected', { id: 'connection-ok', ms: 2500 }) }
+    wasDown.current = down
+  }, [offline, authExpired])
   return (
     <div className="app" data-offline={offline || undefined} style={botVars}>
       <a className="skip-link" href="#main" onClick={(e) => { e.preventDefault(); emit('focus-composer') }}>Skip to chat</a>
@@ -78,9 +89,7 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <div className="main-drag" />
-        {authExpired
-          ? <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>
-          : offline && <Banner kind="warn">Reconnecting…</Banner>}
+        {authExpired && <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>}
         <WorkspaceBanner />
         <ReconnectBanner />
         <HaltedBanner />

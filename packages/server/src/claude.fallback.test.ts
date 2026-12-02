@@ -1,3 +1,4 @@
+import { collectNotices } from './notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { guardTiming, withGuards, type ClaudeClient, type TurnRequest } from './claude.js'
@@ -129,11 +130,12 @@ test('fallback through a real ctx: the chat gets one notice per turn, naming bot
   try {
     ctx.settings.put({ fallbackModel: 'openai:gpt-6-luna' }, 'owner') // priced like Haiku 5.5 was ($0.10 / $0.50 per 1M): a plan fallback has no price to bill
     const main = ctx.agents.ensureMain()
+    const notices = collectNotices(ctx.hub) // a status line for a toast, never a chat row
     ctx.agents.update(main.id, { model: 'openai:gpt-6.1-sol' })
     await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'm1', text: 'hello' })
     await ctx.loop.idle(main.id)
     const page = ctx.tx.page(main.id)
-    const notices = page.flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
+    assert.ok(!page.some((e) => e.body.kind === 'notice' && /unavailable/.test(e.body.text)))
     assert.deepEqual(notices.filter((t) => /unavailable/.test(t)), ['GPT-6.1 Sol was unavailable, so this reply used GPT-6 Luna.'])
     assert.ok(page.some((e) => e.body.kind === 'assistant_text' && e.body.text.includes('answer from fallback')))
     const rows = ctx.db.prepare("SELECT model FROM usage WHERE source='user'").all() as { model: string }[]

@@ -1,4 +1,4 @@
-import { noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
+import { classifyNotice, noReplyHoldback, scrubSecrets, stepPhrase, stripInjected, stripNoReply, toolLabel, type Entry, type EntryBody, type TurnStats } from '@boathouse/protocol'
 import { botToolKind } from './exchanges'
 import { formatTokens, formatUsd } from './format'
 import { pluginDecisionWidgets } from '../plugins/registry'
@@ -26,6 +26,7 @@ export const replyText = (b: { text: string; streaming?: boolean }): string => s
 /** `showTools` false (Settings > Appearance > Show tool calls) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
 export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean {
   const b = e.body
+  if (!dev && b.kind === 'notice' && classifyNotice(b.text) === 'status') return false // passing status (a fallback model, a retry, a restart) is a toast now; rows older servers stored stay out of the chat
   if (b.kind === 'notice' && b.fresh) return false // /clear's cut marker: the Show earlier messages button is the only trace, no sentence
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
