@@ -149,3 +149,14 @@ t('a background task in the level still holds the session open next to a finishe
   await waitFor(() => !x.get(id).live)
   assert.equal(x.reports.length, 1)
 })
+
+const gi = new Gate()
+t('a background subagent speaking between turns does not flip the idle session to running', [launch(gi, [{ ...say('sub talking'), parent_tool_use_id: 'a1' } as never])], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await idleWithTask(x, id)
+  gi.open()
+  await waitFor(() => x.get(id).lastText === 'launched it' && x.fakes[0]!.pushed.length > 0)
+  await sleep(150)
+  assert.equal(x.get(id).state, 'idle')
+  assert.equal(x.get(id).live, true)
+})
