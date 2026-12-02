@@ -39,8 +39,8 @@ export function editedFile(name: string, input: unknown): string | undefined {
   return str(i.file_path) ?? str(i.path) ?? str(i.filePath) ?? str(i.notebook_path)
 }
 
-export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
-export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string }
+export type ToolRow = { kind: 'tool'; seq: number; id: string; name: string; command?: string; file?: string; summary: string; status: 'running' | 'ok' | 'error'; tail?: string; /** The subagent that made the call. */ agent?: string; /** The raw call input, and the Task/Agent call it ran inside (the timeline reads both). */ input?: unknown; parent?: string; /** The subagent's own model, as its messages reported it. */ model?: string; /** A background agent whose launch result came back: still running until its task ends. */ launched?: true; /** seq of the result event that settled it. */ endSeq?: number; /** Approval notes folded into this call (timeline.ts foldNotes): one quiet line each. */ notes?: string[]; /** Auto-approval audit lines (Skip permissions): shown as the row's tooltip, never as rows of their own. */ audit?: string[]; /** The server kept only the end of the output (see CodeEvent tool_result.cut). */ cut?: number; partial?: boolean; /** Pictures the tool returned (tool_result.images). */ images?: CodeAttachmentRef[] }
+export type ThoughtRow = { kind: 'thought'; seq: number; text: string; agent?: string; parent?: string; model?: string }
 /** A proposed plan. `proposed` = an engine that does not wait on it (Codex) is waiting for a message; `shown` = a progress plan (ACP), nothing to answer. */
 export type PlanStatus = 'pending' | 'unanswered' | 'proposed' | 'accepted' | 'rejected' | 'answered' | 'shown'
 export type PlanRow = { kind: 'plan'; seq: number; id: string; text: string; status: PlanStatus }
@@ -96,6 +96,12 @@ export const runningAgents = (events: CodeEvent[], live: boolean, open: boolean)
   const { turnEnd, dead } = boundaries(events)
   return buildRows(events, {}).filter((r): r is ToolRow => r.kind === 'tool' && (r.name === 'Agent' || r.name === 'Task') && !r.parent && r.status === 'running' && (r.launched ? open && r.seq > dead : live && r.seq > turnEnd))
 }
+/** The model each subagent's own messages reported, by its Agent call's id (the first one that said). */
+export const reportedModels = (events: CodeEvent[]): Map<string, string> => {
+  const m = new Map<string, string>()
+  for (const e of events) if ((e.kind === 'tool_use' || e.kind === 'text' || e.kind === 'thinking') && e.parent && e.model && !m.has(e.parent)) m.set(e.parent, e.model)
+  return m
+}
 /** Foreground subagents a queued message waits behind (0 when nothing is queued): background ones do not hold delivery. */
 export const foregroundWait = (events: CodeEvent[], o: { queued: boolean; live: boolean; open: boolean }): number => (o.queued ? runningAgents(events, o.live, o.open).filter((r) => !r.launched).length : 0)
 export const agentCount = (n: number): string => `${n} ${n === 1 ? 'agent' : 'agents'}`
@@ -118,11 +124,11 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   for (const e of events) {
     switch (e.kind) {
       case 'text': {
-        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break } // a subagent's words belong in its card
+        if (e.agent || e.parent) { rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break } // a subagent's words belong in its card
         rows.push({ kind: 'text', seq: e.seq, text: e.text }) // one event is one message: gluing two replies together ran their words into each other
         break
       }
-      case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }); break
+      case 'thinking': rows.push({ kind: 'thought', seq: e.seq, text: e.text, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }); break
       case 'tool_use': {
         if (e.name === 'ExitPlanMode') {
           const row: PlanRow = { kind: 'plan', seq: e.seq, id: e.id, text: str(obj(e.input).plan) ?? '', status: 'pending' }
@@ -138,7 +144,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const file = editedFile(e.name, e.input)
         const t = target(obj(input))
         const sub = e.name === 'Task' || e.name === 'Agent' ? str(obj(input).subagent_type) : undefined
-        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}) }
+        const row: ToolRow = { kind: 'tool', seq: e.seq, id: e.id, name: e.name, ...(command ? { command } : {}), ...(file ? { file } : {}), summary: short(command ?? (file ? `Edited ${file}` : sub ? `Subagent ${sub}${t ? `: ${t}` : ''}` : `${e.name}${t ? ` ${t}` : ''}`)), status: 'running', input, ...(e.agent ? { agent: e.agent } : {}), ...(e.parent ? { parent: e.parent } : {}), ...(e.model ? { model: e.model } : {}) }
         byId.set(e.id, row)
         rows.push(row)
         break

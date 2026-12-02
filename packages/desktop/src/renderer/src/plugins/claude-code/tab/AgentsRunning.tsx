@@ -2,7 +2,7 @@ import { Icon } from '../../../components/icons'
 import { Button } from '../../../ui'
 
 /** "2 agents running" above the composer while subagents (background ones included) are going; a click scrolls to the first and opens it. */
-export function AgentsRunning({ n }: { n: number }) {
+export function AgentsRunning({ n, models }: { n: number; /** One line per running agent: its name and the model it runs on, the pill's hover. */ models?: string[] }) {
   if (!n) return null
   const go = (e: React.MouseEvent<HTMLElement>) => {
     const col = e.currentTarget.closest('.ct-agents')?.parentElement // the tab column: the transcript is a sibling of this pill
@@ -15,7 +15,7 @@ export function AgentsRunning({ n }: { n: number }) {
   }
   return (
     <div className="ct-todos ct-agents" data-testid="ct-agents">
-      <Button variant="ghost" size="sm" className="ct-todos-head" onClick={go}>
+      <Button variant="ghost" size="sm" className="ct-todos-head" onClick={go} {...(models?.length ? { title: models.join('\n') } : {})}>
         <span className="tnum">{n} {n === 1 ? 'agent' : 'agents'} running</span>
         <Icon name="chevron" size={12} />
       </Button>

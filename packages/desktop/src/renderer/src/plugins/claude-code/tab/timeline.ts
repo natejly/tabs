@@ -39,6 +39,8 @@ export interface Work {
   /** Subagent card: what it was asked to do, and the calls made inside it. */
   detail?: string
   children?: Work[]
+  /** Subagent card: the model its own messages reported (the first that said). */
+  model?: string
   /** A background agent still running after its launch result: it lives until its task ends. */
   bg?: true
   /** A call made by a subagent that did not nest (no card found). */
@@ -321,12 +323,12 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
       if (w.status === 'running' && !bg && (!(o.live || o.approval) || idx < settledBefore)) w.status = 'stopped' // no result and nothing running: it was cut off
       if (w.tone === 'agent') { w.children = []; cards.set(w.id, w) }
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
-      if (host) host.children!.push(w)
+      if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)
     } else if (r.kind === 'thought') {
       const w: Work = { seq: r.seq, id: `th${r.seq}`, tone: 'thought', label: one(r.text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/[*_`#>~]+/g, ''), 160), status: 'ok', at: at.get(r.seq) ?? 0, text: r.text, ...(r.agent ? { agent: r.agent } : {}) }
       const host = r.agent || r.parent ? cardFor(cards, r.parent, r.agent) : undefined
-      if (host) host.children!.push(w)
+      if (host) { host.children!.push(w); if (r.model && !host.model) host.model = r.model }
       else entries.push(w)
     } else entries.push(r)
   })
