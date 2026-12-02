@@ -17,6 +17,7 @@ import { checkUrl } from './net.js'
 import { mcpHostPorts } from '../claude-plan/mcphost.js'
 import { dataTitle } from '../versioned.js'
 import { isRelayLost, relayOf } from './relay.js'
+import { backendOf } from './prefs.js'
 import { ownerTabs } from './owner.js'
 import { fileOf, stage } from './upload.js'
 import { cardOf, offerFor, takeShared, track, untrack } from './loginoffer.js'
@@ -207,7 +208,7 @@ const paused = (ctx: Ctx, id: string, act: string, input: Record<string, unknown
 async function handoff(ctx: Ctx, s: B.Session, id: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {
   const ctl = controlFor(ctx)
   if (handoffPending(ctx, id, s.current)) return 'The owner has already been asked. Wait for them.'
-  if (!s.l.desktop && !B.limits(ctx).visible && !viewing(ctx, id)) return `The browser window is hidden (${SETTINGS_PATHS.browser}) and no Browser tab is open, so the owner cannot take over. Report that this step needs them.`
+  if (!s.l.desktop && !B.limits(ctx).visible && backendOf(ctx, id) !== 'cloud' && !viewing(ctx, id)) return `The browser window is hidden (${SETTINGS_PATHS.browser}) and no Browser tab is open, so the owner cannot take over. Report that this step needs them.`
   const reason = REASONS.includes(args.reason as string) ? (args.reason as string) : 'other'
   const what = reason === 'captcha' ? 'A bot check' : reason === '2fa' ? 'A verification code' : reason === 'login' ? 'A sign-in' : 'Your help'
   const t = await B.tabOf(s)
@@ -340,6 +341,7 @@ export async function withRelayRecovery(ctx: Ctx, id: string, once: () => Promis
   } catch (e) {
     if (!isRelayLost(e)) throw e
   }
+  if (backendOf(ctx, id) === 'app') { b.close(id); throw new Error('Your desktop disconnected, and this Bot is set to browse in the app only, so nothing was continued elsewhere. Reconnect the app, or change its browser to The server (cloud) or Automatic.') }
   b.close(id)
   b.headless.add(id)
   try { return `${LOST}\n${await once()}` } catch (e) { throw new Error(`${LOST} ${(e as Error).message}`) }

@@ -67,8 +67,8 @@ export const NAVIGATING_METHODS: ReadonlySet<string> = new Set(['Target.createTa
 export interface RelayRequest { id: number; op: 'cdp'; agentId: string; method: string; params?: Record<string, unknown>; sessionId?: string }
 /** How long after the owner's last click, key or scroll in a tab the Bot stays paused on it (the server's soft hold; the app's "You're driving" mark uses the same span). */
 export const OWNER_HOLD_MS = 4000
-/** Desktop -> server. `owner-input`: real input from the owner in a Bot's tab (never the Bot's own dispatches). `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). */
-export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string } | { ev: 'owner-input'; agentId: string; targetId: string }
+/** Desktop -> server. `owner-input`: real input from the owner in a Bot's tab (never the Bot's own dispatches). `gone`: a Bot's last tab was closed by the owner, so its session is over. `revoked`: a tab handed to a Bot is no longer driven by it (taken back, closed, left the site, run ended). `hello`: this computer's name, sent once when the socket opens. `active`: the owner just used this computer (window focus or input), so new Bot tabs prefer it. */
+export type RelayReply = { id: number; ok: true; result?: unknown } | { id: number; ok: false; error: string } | { ev: 'gone'; agentId: string } | { ev: 'revoked'; agentId: string; targetId: string; reason: string } | { ev: 'owner-input'; agentId: string; targetId: string } | { ev: 'hello'; name: string } | { ev: 'active' }
 
 // ---- Preview addresses (shared by the server tool and desktop main) ----
 export const PREVIEW_REFUSAL = 'Preview only opens servers on this Mac (localhost, 127.0.0.1 or [::1]). Open other sites in your browser.'

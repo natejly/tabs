@@ -186,6 +186,8 @@ function sendingOne<T>(id: string, f: (id: string) => Promise<T>): Promise<T> {
   return f(id).finally(() => sending.delete(id))
 }
 
+export type BrowserBackend = 'auto' | 'app' | 'cloud'
+export interface BotBackendInfo { backend: BrowserBackend | null; effective: BrowserBackend; global: BrowserBackend; running: 'app' | 'cloud' | null; appConnected: boolean }
 export const api = {
   // agents
   agents: async () => list<Agent>(await req('GET', '/api/agents'), 'agents'),
@@ -572,6 +574,11 @@ export const api = {
   botLoginSites: (id: string) => req<{ sites: { site: string; from: 'tab' | 'chrome'; cookies: number }[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/login-sites`),
   botLoginShare: (id: string, site: string) => req<{ ok: true }>('POST', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`, { site }),
   botLoginRevoke: (id: string, site: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/boathouse-browser/${encodeURIComponent(id)}/logins/${encodeURIComponent(site)}`),
+  // Where a Bot's browser runs, and which computer's app Bot tabs open on (plugin boathouse-browser)
+  botBackend: (id: string) => req<BotBackendInfo>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/backend`),
+  setBotBackend: (id: string, backend: BrowserBackend | null) => req<{ backend: BrowserBackend | null; effective: BrowserBackend; restarted: boolean }>('PUT', `/api/boathouse-browser/${encodeURIComponent(id)}/backend`, { backend }),
+  browserDevices: () => req<{ devices: { id: string; name: string; activeAt: number }[]; preferred: { id: string; name: string; connected: boolean } | null }>('GET', '/api/boathouse-browser/devices'),
+  setBrowserDevice: (device: string | null) => req<{ ok: true }>('PUT', '/api/boathouse-browser/relay-device', { device }),
   chromeForget: (agentId: string) => req<{ status: 'removed' | 'pending'; count: number }>('POST', '/api/chromeimport/forget', { agentId }),
   // live view (the `computer` plugin)
   display: (agentId: string) => req<DisplayResponse>('GET', `/api/agents/${agentId}/display`),
