@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { CodeEvent } from '@boathouse/protocol'
-import { runningAgents } from '../renderer/src/plugins/claude-code/tab/model'
+import { agentCount, foregroundWait, runningAgents } from '../renderer/src/plugins/claude-code/tab/model'
 import { agentsLast, buildTimeline, foldNotes, mid, commandText, duration, stripAnsi, summarizeAgents, summarizeWorks, type Item, type Work } from '../renderer/src/plugins/claude-code/tab/timeline'
 
 let n = 0
@@ -363,4 +363,19 @@ test('agents count: idle with no background tasks reads 0', () => {
   n = 0
   assert.deepEqual(ids([use('fg', 'Agent', { description: 'fg' }), res('fg', 'done'), done()], false, true), [])
   assert.deepEqual(ids([use('fg', 'Agent', { description: 'fg' }), done()], false, true), [], 'no result, turn over, idle')
+})
+
+test('foregroundWait: a queued message waits only on foreground agents still running', () => {
+  n = 0
+  const fg = (id: string) => use(id, 'Agent', { description: id, prompt: 'x' }) // no launch result: it runs until its own result
+  const bg = (id: string) => [use(id, 'Agent', { description: id, prompt: 'x' }), res(id, 'Async agent launched successfully.\nThe agent is working in the background.')]
+  const three = [fg('a'), fg('b'), fg('c')]
+  const on = { queued: true, live: true, open: true }
+  assert.equal(foregroundWait(three, on), 3)
+  assert.equal(foregroundWait(three, { ...on, queued: false }), 0) // nothing queued: no hint
+  assert.equal(foregroundWait([...bg('x'), ...bg('y')], on), 0) // background ones do not hold delivery
+  assert.equal(foregroundWait([...three, res('a'), res('b'), res('c')], on), 0) // all returned
+  assert.equal(foregroundWait([...three, res('a')], on), 2)
+  assert.equal(foregroundWait([...three, done()], on), 0) // the turn ended: they died with it
+  assert.equal(agentCount(1), '1 agent'); assert.equal(agentCount(3), '3 agents')
 })

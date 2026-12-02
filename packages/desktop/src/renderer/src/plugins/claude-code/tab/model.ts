@@ -96,6 +96,9 @@ export const runningAgents = (events: CodeEvent[], live: boolean, open: boolean)
   const { turnEnd, dead } = boundaries(events)
   return buildRows(events, {}).filter((r): r is ToolRow => r.kind === 'tool' && (r.name === 'Agent' || r.name === 'Task') && !r.parent && r.status === 'running' && (r.launched ? open && r.seq > dead : live && r.seq > turnEnd))
 }
+/** Foreground subagents a queued message waits behind (0 when nothing is queued): background ones do not hold delivery. */
+export const foregroundWait = (events: CodeEvent[], o: { queued: boolean; live: boolean; open: boolean }): number => (o.queued ? runningAgents(events, o.live, o.open).filter((r) => !r.launched).length : 0)
+export const agentCount = (n: number): string => `${n} ${n === 1 ? 'agent' : 'agents'}`
 const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && (/async agent launched/i.test(tail) || (obj(r.input).run_in_background === true && /running in the background/i.test(tail))) // run_in_background is the default now, so the input rarely says it: the launch text does; a foreground agent's own report saying "in the background" is not a launch
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */

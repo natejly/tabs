@@ -43,6 +43,7 @@
 .ct-imported .ct-bubble { opacity: .8; }
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
 .ct-queued-actions { display: inline-flex; gap: var(--s-2); }
+.ct-queued-why { color: var(--text-2); }
 .ct-queued-act { background: none; border: 0; padding: 0; font: inherit; color: var(--text-2); cursor: pointer; text-decoration: underline; }
 .ct-queued-act:hover, .ct-queued-act:focus-visible { color: var(--text-1); }
 
