@@ -1,0 +1,263 @@
+import { app, BrowserWindow, session, webContents, type Session, type WebContents } from 'electron'
+import { existsSync } from 'node:fs'
+import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { join } from 'node:path'
+import { isAppRequest } from './previewGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
+import { permissionCheck, permissionRequest } from './sitePermsMain'
+import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { isPreviewOrigin } from '../shared/previewUrl'
+import { botRequestBlocked, lookupAll } from '../shared/netGuard'
+import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
+import { boundHover, boundPick, pickJs, type PickBox, type PickedElement } from '../shared/pickElement'
+import { remoteServer, serverToken, serverUrl } from './server'
+import { shareRefusal } from './remote'
+import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
+import { importedIcon, visited, visitTitle } from './chromeOwner'
+import { installWebMenu } from './webMenu'
+import { isReserved, trackDownload } from './downloads'
+
+/**
+ * Hardening for the Browser tab <webview> (renderer/components/WebTab.tsx). The page is untrusted internet content: no app preload or node (only the sandboxed Google sign-in stub, which exposes nothing), sandboxed,
+ * its own persistent partition, every permission refused, popups become new Browser tabs (never Electron windows), non-web addresses refused,
+ * downloads go to ~/Downloads and are never opened, certificate errors never proceed, and it cannot call the Boathouse server.
+ */
+const webSession = (): Session => session.fromPartition(WEB_PARTITION)
+/** Bot tab sessions seen at attach time (`persist:bot-<id>`). The session object does not carry its partition name. */
+const botSessions = new WeakSet<Session>()
+export const isBotSession = (s: Session): boolean => botSessions.has(s)
+/** Sessions of the previews a Bot opened (`agentpreview:<id>`), added by main/preview.ts when it locks one. */
+export const agentPreviewSessions = new WeakSet<Session>()
+export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
+
+/** popup child window -> the owner's tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
+const popupTab = new WeakMap<WebContents, WebContents>()
+
+export function installWebGuard(appUrls: () => string[]): void {
+  const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
+  const lock = (ses: Session, bot: boolean) => {
+    if (locked.has(ses)) return
+    locked.add(ses)
+    if (bot) botSessions.add(ses)
+    ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
+    ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
+    ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
+    ses.setPermissionCheckHandler(permissionCheck(bot))
+    // A Bot's session also gets the server's SSRF guard on every request (redirects, subresources, other frames): a Bot tab can never reach a private or metadata address.
+    ses.webRequest.onBeforeRequest((d, cb) => {
+      if (isAppRequest(d.url, appUrls())) return cb({ cancel: true })
+      if (!bot) return cb({ cancel: false })
+      void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
+    })
+    ses.on('will-download', (_e, item, wc) => {
+      const host = wc?.hostWebContents
+      if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
+      if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
+      const dir = app.getPath('downloads')
+      const name = downloadName(item.getFilename(), (n) => existsSync(join(dir, n)) || isReserved(join(dir, n)))
+      item.setSavePath(join(dir, name))
+      trackDownload(item, join(dir, name))
+      item.once('done', (_ev, state) => { if (host && !host.isDestroyed()) host.send('web:download', { name, ok: state === 'completed' }) }) // never opened
+    })
+  }
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('will-attach-webview', (e, prefs, params) => {
+      if (!isWebPartition(params.partition)) return // the Preview guard handles its own
+      if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
+      lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
+    })
+    const guest = wc.getType() === 'webview' && isWebSession(wc.session)
+    const popup = wc.getType() === 'window' && wc.session === webSession() // an owner tab's OAuth-style popup is guarded like the tab that opened it (a Bot's tab never opens one)
+    if (!guest && !popup) return
+    wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
+    const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the owner's tab behind a guest, or behind a popup (and its nested popups)
+    wc.setWindowOpenHandler(({ url, disposition, features }) => {
+      if (isBotSession(wc.session)) return { action: 'deny' }
+      const tab = tabOf(wc), tabHost = tab?.hostWebContents && !tab.hostWebContents.isDestroyed() ? tab.hostWebContents : null
+      const d = popupDecision(url, disposition, features)
+      if (d.kind === 'popup') {
+        const host = tabHost ? BrowserWindow.fromWebContents(tabHost) : BrowserWindow.fromWebContents(wc)
+        return { action: 'allow', overrideBrowserWindowOptions: {
+          width: d.width, height: d.height, parent: host ?? undefined, autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup',
+          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false },
+        } }
+      }
+      if (d.kind === 'tab' && tab && tabHost) tabHost.send('web:open', { guestId: tab.id, url: d.url }) // from a popup too: a new Browser tab in the opener's window
+      return { action: 'deny' }
+    })
+    wc.on('did-create-window', (win) => {
+      const tab = tabOf(wc)
+      if (tab) popupTab.set(win.webContents, tab)
+      win.setMenuBarVisibility(false)
+      const retitle = () => { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.setTitle(popupTitle(win.webContents.getURL(), win.webContents.getTitle())) }
+      win.webContents.on('page-title-updated', (e) => { e.preventDefault(); retitle() }) // the page cannot set a title that hides where it is
+      win.webContents.on('did-navigate', retitle)
+      wc.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
+    })
+    const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
+    wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
+    wc.on('will-navigate', nav)
+    wc.on('will-redirect', nav)
+    wc.on('certificate-error', (e, _url, _err, _cert, cb) => { e.preventDefault(); cb(false) })
+    installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
+    if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
+    // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
+    if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
+      wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
+      wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
+      wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
+      wc.on('page-favicon-updated', (_e, icons) => { void faviconUpdated(wc, icons) })
+    }
+    wc.on('before-input-event', (e, input) => {
+      if (input.type === 'keyDown' && (process.platform === 'darwin' ? input.meta : input.control) && !input.alt) {
+        const z = zoomedLevel(input.key, wc.getZoomLevel()) // ⌘= ⌘+ ⌘- ⌘0 zoom the page, not the app
+        if (z !== null) { e.preventDefault(); wc.setZoomLevel(z); return }
+      }
+      if (!forwardsKey(input, process.platform === 'darwin', !isBotSession(wc.session))) return
+      const host: WebContents | null = wc.hostWebContents
+      if (!host || host.isDestroyed()) return
+      e.preventDefault()
+      host.send('web:key', { key: input.key, code: input.code, shift: input.shift, meta: input.meta, control: input.control, alt: input.alt })
+    })
+  })
+}
+
+// ---- "Hand to <Bot>" with the login, and "Take back" ----
+const post = async (path: string, body: unknown): Promise<{ ok: boolean; json: any }> => {
+  const r = await fetch(`${serverUrl()}${path}`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(30_000) })
+  return { ok: r.ok, json: await r.json().catch(() => null) }
+}
+
+/** This page's site cookies (the site and its subdomains, nothing else from the jar) go to the server, which keeps them sealed and loads them into the Bot's browser. The renderer never sees a value. */
+export async function webShare(agentId: string, url: string): Promise<{ ok: true; site: string; shared: number } | { ok: false; error: string }> {
+  const site = siteOfUrl(url)
+  if (!site) return { ok: false, error: 'This page has no site to share a login for.' }
+  const refused = shareRefusal(remoteServer()?.url)
+  if (refused) return { ok: false, error: refused }
+  const jar = cookiesForSite(await webSession().cookies.get({}), site)
+  try {
+    const r = await post('/api/chromeimport/web-share', { agentId, site, cookies: jar })
+    return r.ok ? { ok: true, site, shared: Number(r.json?.shared) || 0 } : { ok: false, error: String(r.json?.error ?? 'The login was not shared.') }
+  } catch { return { ok: false, error: 'The login was not shared.' } } finally { for (const c of jar) c.value = '' }
+}
+
+/** How many cookies the owner's Browser tab session holds for this site. A count only: values stay in main. */
+export async function ownerLoginCount(site: string): Promise<number> {
+  const jar = cookiesForSite(await webSession().cookies.get({}), site)
+  const n = jar.length
+  for (const c of jar) c.value = ''
+  return n
+}
+
+/** The sites the owner's Browser tab session holds cookies for (registrable domain and a count, nothing else): Details > Logins' "Share a login" list. Values never leave this function. */
+export async function ownerLoginSites(): Promise<{ site: string; cookies: number }[]> {
+  const n = new Map<string, number>()
+  for (const c of await webSession().cookies.get({})) {
+    const host = String(c.domain ?? '').replace(/^\./, '').toLowerCase()
+    if (host) n.set(registrableDomain(host), (n.get(registrableDomain(host)) ?? 0) + 1)
+  }
+  return [...n].slice(0, 500).map(([site, cookies]) => ({ site, cookies }))
+}
+
+/** Whether the owner's Browser session (never a Bot's) is signed in to Google. */
+export const ownerGoogleSignedIn = async (): Promise<boolean> => googleSignedIn(await webSession().cookies.get({}))
+
+/** The Bot browser's current cookies for the shared site come back into the tab session: that site only, never anything else. */
+export async function webTake(agentId: string, url: string): Promise<number> {
+  const site = siteOfUrl(url)
+  if (!site) return 0
+  const r = await post('/api/chromeimport/web-take', { agentId, site }).catch(() => null)
+  const got: ChromeCookie[] = r?.ok && Array.isArray(r.json?.cookies) ? r.json.cookies : []
+  let n = 0
+  for (const c of got) {
+    const d = jarDetails(c, site)
+    if (d) { try { await webSession().cookies.set(d); n++ } catch { /* a cookie the jar refuses is skipped */ } }
+    c.value = ''
+  }
+  return n
+}
+
+/**
+ * The readable text of a Browser tab as the owner sees it (logged-in content included), for "Include page text". Read here, in main, from the tab's own
+ * webContents in an isolated world: no cookie, storage value or form value is read, and the renderer only receives capped text. The page is untrusted, so the
+ * text travels as an attachment marked as web content (see shared/pageText.ts); the Bot reading it taints its turn like any page it reads.
+ */
+export async function webPageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }> {
+  const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !isWebSession(wc.session)) return { ok: false, error: 'That page is not open.' }
+  const url = wc.getURL()
+  if (!isWebUrl(url)) return { ok: false, error: 'There is no page to read yet.' }
+  try {
+    const r = (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: PAGE_TEXT_JS }])) as { text?: unknown; selection?: unknown } | undefined
+    const cut = capPageText(typeof r?.text === 'string' ? r.text : '')
+    return { ok: true, title: wc.getTitle(), url, selection: typeof r?.selection === 'string' ? r.selection.trim().slice(0, 2000) : '', ...cut }
+  } catch { return { ok: false, error: 'The page text could not be read.' } }
+}
+const ISOLATED_WORLD = 1011 // any id other than 0 (the page's own world) and Electron's own
+
+/**
+ * "Point at": the owner's pointer is caught by an overlay in the APP window (WebTab), never by the page, so no page script sees or can swallow the click and nothing is added to the page.
+ * The overlay sends a point here; the element under it is read in the isolated world and bounded (shared/pickElement.ts). Owner Browser tabs, Bot web tabs and Bot Previews (the owner looking at them), and only an app-window sender gets here (ipc.ts):
+ * a Bot's relay input goes straight to the page and never passes the overlay, so it cannot complete a pick.
+ */
+const pickGuest = (guestId: number, x: number, y: number): WebContents | null => {
+  const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
+  const ok = [x, y].every((n) => Number.isFinite(n) && n >= 0 && n <= 20000)
+  if (!wc || !ok || wc.isDestroyed() || wc.getType() !== 'webview') return null
+  // Three kinds of page, each judged by its own session and address rule: the owner's Browser tab, a Bot's web tab (its own session), a Bot's Preview (loopback only). Nothing here sends to the page or the Bot, it only reads for the owner.
+  const url = wc.getURL()
+  return ((wc.session === webSession() || isBotSession(wc.session)) && isWebUrl(url)) || (agentPreviewSessions.has(wc.session) && isPreviewOrigin(url)) ? wc : null
+}
+export async function webPick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: PickBox }; element?: PickedElement } | { ok: false }> {
+  const wc = pickGuest(guestId, x, y)
+  if (!wc) return { ok: false }
+  const zoom = Math.min(5, Math.max(0.25, wc.getZoomFactor() || 1))
+  try {
+    // A page in a busy loop never answers: give up after 2 s (the overlay then asks again on the next move).
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const raw = await Promise.race([wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: pickJs(x / zoom, y / zoom, commit) }]), new Promise<null>((r) => { timer = setTimeout(() => r(null), 2000) })]).finally(() => clearTimeout(timer))
+    if (commit) { const element = boundPick(raw, { url: wc.getURL(), title: wc.getTitle() }); return element ? { ok: true, zoom, element } : { ok: false } }
+    const hover = boundHover(raw)
+    return hover ? { ok: true, zoom, hover } : { ok: false }
+  } catch { return { ok: false } }
+}
+/** The wheel over the overlay scrolls the page under it (the overlay would otherwise swallow it). */
+export function webPickWheel(guestId: number, x: number, y: number, dx: number, dy: number): void {
+  const wc = pickGuest(guestId, x, y)
+  if (wc && [dx, dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 5000)) wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: -dx, deltaY: -dy })
+}
+
+// ---- favicons: fetched here (the renderer's CSP blocks remote images), sent as data: URLs, cached per origin in memory and in a small file ----
+const FAV_MAX = 150
+let favs: Map<string, string> | null = null
+const favFile = () => join(app.getPath('userData'), 'favicons.json')
+const favCache = (): Map<string, string> => favs ??= new Map(Object.entries(readJsonObject<Record<string, string>>(favFile())).flatMap(([k, v]): [string, string][] => (typeof v === 'string' && v.startsWith('data:image/') && faviconOrigin(k) ? [[k, v]] : [])))
+let favSave: ReturnType<typeof setTimeout> | undefined
+function favRemember(origin: string, dataUrl: string): void {
+  const m = favCache()
+  m.delete(origin); m.set(origin, dataUrl); capCache(m, FAV_MAX)
+  clearTimeout(favSave)
+  favSave = setTimeout(() => { try { writeFileAtomic(favFile(), JSON.stringify(Object.fromEntries(m))) } catch { /* a cache that cannot be written is only slower next launch */ } }, 2000)
+}
+const favFetch = (u: string, init: Parameters<Session['fetch']>[1]) => webSession().fetch(u, init) as ReturnType<Parameters<typeof fetchFavicon>[0]>
+async function faviconUpdated(wc: WebContents, icons: unknown): Promise<void> {
+  const origin = faviconOrigin(wc.getURL()), src = firstFavicon(icons)
+  if (!origin || !src) return
+  const data = await fetchFavicon(favFetch, src)
+  if (data) favRemember(origin, data)
+  const dataUrl = data ?? favCache().get(origin)
+  const host = wc.isDestroyed() ? null : wc.hostWebContents
+  if (dataUrl && host && !host.isDestroyed()) host.send('web:favicon', { origin, dataUrl })
+}
+const favMiss = new Map<string, number>() // origin -> when a probe last found nothing
+/** The cached icon for a page's site. `probe` (a Bot's browser page that no tab here is showing) also tries /favicon.ico once per ten minutes. */
+export async function webFavicon(pageUrl: string, probe: boolean): Promise<string | null> {
+  const origin = faviconOrigin(pageUrl)
+  if (!origin) return null
+  const hit = favCache().get(origin) ?? importedIcon(origin) // an icon seen in a tab, else the one Chrome had for this site at import
+  if (hit || !probe || Date.now() - (favMiss.get(origin) ?? 0) < 600_000) return hit ?? null
+  const data = await fetchFavicon(favFetch, `${origin}/favicon.ico`)
+  if (data) favRemember(origin, data); else favMiss.set(origin, Date.now())
+  return data
+}
