@@ -13,14 +13,14 @@ import { addMac, FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './
 import type { Target } from './tools/types.js'
 
 type Ctx = ReturnType<typeof makeCtx>['ctx']
-const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { initiator?: 'routine' | 'task' | 'user'; queue?: boolean } = {}) =>
+const send = (ctx: Ctx, agentId: string, id: string, msg: string, extra: { initiator?: 'routine' | 'task' | 'user'; queue?: boolean; now?: boolean; parallel?: boolean } = {}) =>
   ctx.loop.sendPrompt({ agentId, messageId: id, text: msg, ...extra })
 const bodies = (ctx: Ctx, id: string): EntryBody[] => ctx.tx.page(id).map((e: Entry) => e.body)
 const pendingApprovals = (ctx: Ctx, id: string) => bodies(ctx, id).filter((b) => b.kind === 'approval' && b.status === 'pending')
 const CLOCK = /^\[\w{3} \w{3} \d+ \d{4} \d+:\d{2} [AP]M \w+\]$/
 const lastUserRaw = (req: { messages: Msg[] }) => req.messages.at(-1)!.content as Block[]
 // steered messages carry a clock block; tests below compare the rest
-const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text))))
+const lastUser = (req: { messages: Msg[] }) => lastUserRaw(req).filter((b) => !(b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^The user sent a new message while you were working|^Address the message above as you continue/.test((b as { text: string }).text))))
 const NOTE = (m: string) => `The owner didn't approve this. Instead they said: ${m}\n\nIf it asks a question, answer it directly in your next message before continuing.`
 
 /** A claude whose first `n` calls wait on the returned release. */
@@ -183,7 +183,7 @@ test('steer: a busy turn takes the message after the running tool finishes, neve
     assert.equal(blocks[0].type, 'tool_result')
     assert.ok(!blocks[0].is_error && /ran: ls/.test(blocks[0].content!)) // the tool completed normally
     assert.deepEqual(blocks[1], { type: 'text', text: 'use /tmp instead' })
-    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^\(The message\(s\) above arrived/.test((b as { text: string }).text)))) // the steer is stamped
+    assert.ok(lastUserRaw(claude.calls[1]).some((b) => b.type === 'text' && (CLOCK.test((b as { text: string }).text) || /^The user sent a new message while you were working|^Address the message above as you continue/.test((b as { text: string }).text)))) // the steer is stamped
     const after = ctx.tx.get('s1')!.body
     assert.ok(after.kind === 'user_message' && !after.steering)
   } finally {
@@ -191,7 +191,7 @@ test('steer: a busy turn takes the message after the running tool finishes, neve
   }
 })
 
-test('steer: a message during a model step skips that step\'s tools (they have not run) and is delivered', async () => {
+test('steer: a plain message during a model step does not skip that step\'s tools: they run, and it is delivered with their results', async () => {
   const box = new FakeBox()
   const { claude, release } = slowClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('ok')]])
   const { ctx, cleanup } = makeCtx(claude, box)
@@ -201,6 +201,27 @@ test('steer: a message during a model step skips that step\'s tools (they have n
     await send(ctx, main.id, 'a', 'list')
     await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
     assert.equal((await send(ctx, main.id, 's1', 'wait, no')).mode, 'steered')
+    release()
+    await ctx.loop.idle(main.id)
+    assert.deepEqual(box.commands, ['ls']) // Claude Code does the same: the call already decided runs
+    const blocks = lastUser(claude.calls[1]) as unknown as { type: string; content?: string; text?: string; is_error?: boolean }[]
+    assert.ok(blocks[0].type === 'tool_result' && !blocks[0].is_error)
+    assert.deepEqual(blocks[1], { type: 'text', text: 'wait, no' })
+  } finally {
+    cleanup()
+  }
+})
+
+test('steer: send now (⌘Enter) during a model step skips that step\'s tools (they have not run) and delivers the message', async () => {
+  const box = new FakeBox()
+  const { claude, release } = slowClaude([[toolUse('t1', 'box_shell', { command: 'ls' })], [text('ok')]])
+  const { ctx, cleanup } = makeCtx(claude, box)
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { approvalModes: { box_shell: 'always-allow' } })
+    await send(ctx, main.id, 'a', 'list')
+    await waitFor(() => ctx.agents.get(main.id)!.status === 'thinking')
+    assert.equal((await send(ctx, main.id, 's1', 'wait, no', { now: true })).mode, 'steered')
     release()
     await ctx.loop.idle(main.id)
     assert.deepEqual(box.commands, [])
@@ -258,14 +279,14 @@ test('steer: messages during a pending card are all delivered; later ones after 
     await send(ctx, main.id, 'a', 'go')
     await waitFor(() => pendingApprovals(ctx, main.id).length === 1)
     await send(ctx, main.id, 's1', 'first')
-    await send(ctx, main.id, 's2', 'second') // triage handles a burst in arrival order; the model step after the card is held until both are in
+    await send(ctx, main.id, 's2', 'second') // both go in at the boundary after the card, in arrival order
     await new Promise((r) => setTimeout(r, 50))
     release()
     await ctx.loop.idle(main.id)
     const blocks = lastUser(claude.calls[1]) as unknown as { type: string; content?: string; text?: string }[]
     assert.equal(blocks[0].content, NOTE('first'))
-    assert.deepEqual(blocks.slice(1), []) // 'first' was already in the note
-    assert.deepEqual(lastUser(claude.calls[2]), [{ type: 'text', text: 'second' }]) // 'second' rode in at the end of the reply, same turn
+    assert.deepEqual(blocks.slice(1), [{ type: 'text', text: 'second' }]) // 'first' was already in the note; 'second' rides in at the same boundary
+    assert.equal(claude.calls.length, 2) // one turn, no extra step
   } finally {
     cleanup()
   }
@@ -360,7 +381,7 @@ test('steer: a task wake preempted by an owner message runs again after it (L7)'
   }
 })
 
-test('steer: Stop while a mid-turn message is being triaged leaves no ghost in the persisted queue (L6)', async () => {
+test('steer: Stop right after a mid-turn message leaves no ghost in the persisted queue (L6)', async () => {
   let release!: () => void
   const gate = new Promise<void>((r) => (release = r))
   const claude = new FakeClaude([[text('first')], [text('second')], [text('third')]])
@@ -373,20 +394,11 @@ test('steer: Stop while a mid-turn message is being triaged leaves no ghost in t
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    ctx.loop.batchMs = 20
-    let inTriage!: () => void
-    const tri = new Promise<void>((r) => (inTriage = r))
-    let relTri!: () => void
-    const triGate = new Promise<void>((r) => (relTri = r))
-    ctx.loop.triage = async (i) => { inTriage(); await triGate; return { verdict: 'steer', target: i.live.at(-1)!.messageId } }
     await send(ctx, main.id, 'a', 'do A')
     await waitFor(() => started)
-    const p = send(ctx, main.id, 'b', 'also B')
-    await tri
-    ctx.loop.interrupt(main.id) // Stop pressed while triage is running
-    relTri()
+    assert.equal((await send(ctx, main.id, 'b', 'also B')).mode, 'steered')
+    ctx.loop.interrupt(main.id) // Stop pressed with the steer not yet read
     release()
-    assert.deepEqual(await p, { dispatched: true, mode: 'queued' })
     await ctx.loop.idle(main.id)
     assert.equal(kvGet(ctx.db, `queue:${main.id}`) || '[]', '[]') // nothing replays at the next boot
     assert.equal(claude.calls.length, 1) // the message stays in the transcript; no turn starts after Stop
@@ -447,7 +459,7 @@ test('steer: a message wakes a tool that only waits (steerSignal) without cancel
   }
 })
 
-test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watching, and a message skips triage and ends the wait', async () => {
+test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watching, and a message ends the wait', async () => {
   let ran = 0
   const plugin = {
     id: 'acme', name: 'Acme', icon: 'x', version: '1', description: 'acme', hot: ['acme_watch'], outbound: [], defaultEnabled: false,
@@ -461,8 +473,6 @@ test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watc
   try {
     const main = ctx.agents.ensureMain()
     ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
-    let triaged = 0
-    ctx.loop.triage = async () => { triaged++; return { verdict: 'parallel' } } // would start a side turn and leave the wait running
     const t0 = Date.now()
     await send(ctx, main.id, 'a', 'watch the build')
     await waitFor(() => ran === 1)
@@ -470,7 +480,6 @@ test('steer: while the turn only watches (ToolDef.watches) the Bot reads as watc
     assert.equal(ctx.agents.get(main.id)!.status, 'working')
     assert.equal((await send(ctx, main.id, 's1', 'meanwhile, do X')).mode, 'steered')
     await ctx.loop.idle(main.id)
-    assert.equal(triaged, 0)
     assert.ok(Date.now() - t0 < 3000)
     assert.equal(claude.calls.length, 2) // one turn: the message went into it
     const results = lastUser(claude.calls[1]) as unknown as { type: string; content?: string }[]
@@ -884,49 +893,43 @@ test('a Stop naming a send that arrives after the TTL is forgotten: the late mes
   }
 })
 
-test('routed send: its bubble is marked waiting (steering) the moment it is stored, and triage clears it unless it steers', async () => {
-  const { claude, release } = slowClaude([[text('first')], [text('side')], [text('third')]])
+test('routed send: its bubble is marked waiting (steering) the moment it is stored, and cleared with a delivery point once the model reads it', async () => {
+  const { claude, release } = slowClaude([[text('first')], [text('second')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    ctx.loop.batchMs = 50
-    let verdict!: (v: { verdict: 'parallel' }) => void
-    ctx.loop.triage = () => new Promise((r) => (verdict = r))
     void send(ctx, main.id, 'a', 'long job')
     await waitFor(() => (ctx.loop as unknown as { liveTurns(id: string): unknown[] }).liveTurns(main.id).length === 1) // the first turn is running, held at its model call
-    const flag = (id: string) => { const b = ctx.tx.get(id)?.body; return b?.kind === 'user_message' ? b.steering : 'missing' }
+    const flag = (id: string) => { const b = ctx.tx.get(id)?.body; return b?.kind === 'user_message' ? b : undefined }
     const p = send(ctx, main.id, 'm2', 'and another thing')
-    assert.equal(flag('m2'), true) // stored and marked before any batch wait or triage call
-    await waitFor(() => !!verdict)
-    assert.equal(flag('m2'), true) // still waiting while triage decides
-    verdict({ verdict: 'parallel' })
-    await p
-    assert.equal(flag('m2'), false) // a side turn took it up: a normal bubble
+    assert.equal(flag('m2')?.steering, true) // stored and marked at once: no batch wait, no triage call
+    assert.equal(flag('m2')?.deliveredSeq, undefined)
+    assert.equal((await p).mode, 'steered')
     release()
     await ctx.loop.idle(main.id)
+    assert.equal(flag('m2')?.steering, false) // the model read it
+    assert.ok(typeof flag('m2')?.deliveredSeq === 'number') // and it sits where the model met it
   } finally {
     cleanup()
   }
 })
 
-test('routed send: a turn that ends inside the batch window leaves an ordinary message, not one marked waiting', async () => {
+test('routed send: a turn that ends before any tool boundary reads the message right after, never marked waiting afterwards', async () => {
   const { claude, release } = slowClaude([[text('first')], [text('second')]])
   const { ctx, cleanup } = makeCtx(claude)
   try {
     const main = ctx.agents.ensureMain()
-    ctx.loop.batchMs = 300
-    ctx.loop.triage = async () => { throw new Error('not reached') }
     void send(ctx, main.id, 'a', 'long job')
     await waitFor(() => (ctx.loop as unknown as { liveTurns(id: string): unknown[] }).liveTurns(main.id).length === 1)
     const p = send(ctx, main.id, 'm2', 'next')
     const b0 = ctx.tx.get('m2')!.body
     assert.ok(b0.kind === 'user_message' && b0.steering === true)
-    release() // the first turn ends before the window closes
+    release() // the first turn ends with no tools
     await p
     await ctx.loop.idle(main.id)
     const b = ctx.tx.get('m2')!.body
     assert.ok(b.kind === 'user_message' && !b.steering && !b.queued)
-    assert.equal(claude.calls.length, 2) // it ran as its own turn
+    assert.equal(claude.calls.length, 2) // answered straight away
   } finally {
     cleanup()
   }
