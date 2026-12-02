@@ -5,6 +5,7 @@ import { useApp } from '../../context'
 import { formatRelative } from '../../lib/format'
 import { Button } from '../../ui'
 import { Combobox, type SelectOption } from '../../ui/index'
+import { BotBackendPick } from '../boathouse-browser/BotBackendPick'
 import './chromeimport.css'
 
 type Site = { site: string; from: 'tab' | 'chrome'; cookies: number }
@@ -37,6 +38,7 @@ export function BotLogins({ agentId }: { agentId?: string }) {
   const options: SelectOption[] = (sites ?? []).map((s) => ({ value: s.site, label: s.site, group: s.from === 'tab' ? 'Tabs browser' : 'Chrome' }))
   return (
     <section className="pane-section" aria-label="Logins" data-testid="bot-logins">
+      <BotBackendPick agentId={agentId} />
       <div className="row gap"><h3 className="pane-title grow">Logins</h3>{!picking && <Button size="sm" variant="secondary" onClick={() => void open()}>Share a login…</Button>}</div>
       {rows.length === 0 && !picking && <p className="hint">None yet. The Bot asks before it uses one of your logins, or you can share one here.</p>}
       {rows.map((l) => (

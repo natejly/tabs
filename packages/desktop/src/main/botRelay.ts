@@ -1,7 +1,8 @@
 import { scopeOwnerTabs } from './ownerScope'
 import { setGuestHanded } from './handedGuests'
-import { randomBytes } from 'node:crypto'
-import { session, webContents, type BrowserWindow } from 'electron'
+import { createHash, randomBytes } from 'node:crypto'
+import { hostname } from 'node:os'
+import { app, session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
 import { BOT_SAFE_ID, botPartition, previewKey, type RelayReply, type RelayRequest } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
@@ -17,6 +18,10 @@ import { lifecycle } from './state'
 import { ownerLoginCount, ownerLoginSites, webShare } from './web'
 
 const OPEN_MS = 15_000
+/** This computer's id on the relay: stable across launches, different per computer and per app data folder (dev and installed runs are two). Not secret. */
+const computerId = (): string => createHash('sha256').update(`${hostname()}\0${app.getPath('userData')}`).digest('hex').slice(0, 24)
+const computerName = (): string => hostname().replace(/\.(local|lan|home)$/i, '').slice(0, 60) || 'Computer'
+const ACTIVE_MS = 5000
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** An address without its query or fragment: tokens ride there, and the log goes back to a model. */
 const bare = (u: unknown): string => { try { const x = new URL(String(u)); return x.origin + x.pathname } catch { return '' } }
@@ -185,9 +190,23 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     for (let attempt = 0; !lifecycle.isQuitting; attempt++) {
       const closed = await new Promise<{ up: boolean; code: number }>((done) => {
         let up = false
-        const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${serverToken()}`], { maxPayload: 1 << 20 })
+        const ws = new WebSocket(`${serverUrl().replace(/^http/, 'ws')}/api/boathouse-browser/relay`, [`bearer.${serverToken()}`, `device.${computerId()}`], { maxPayload: 1 << 20 })
         const send = (m: RelayReply) => { try { ws.send(JSON.stringify(m)) } catch { /* closing */ } }
-        ws.on('open', () => { up = true; sendEv = send })
+        let unwatch = () => {}
+        ws.on('open', () => {
+          up = true; sendEv = send
+          send({ ev: 'hello', name: computerName() })
+          // The owner using this computer (the window gaining focus, a click or a key in it) is what makes new Bot tabs open here. Throttled; carries no content.
+          const w = deps.getWindow()
+          if (w && !w.isDestroyed()) {
+            let last = 0
+            const ping = () => { const now = Date.now(); if (now - last < ACTIVE_MS) return; last = now; send({ ev: 'active' }) }
+            ping()
+            w.on('focus', ping)
+            w.webContents.on('before-input-event', ping)
+            unwatch = () => { try { w.removeListener('focus', ping); w.webContents.removeListener('before-input-event', ping) } catch { /* destroyed */ } }
+          }
+        })
         ws.on('message', (raw) => {
           let r: RelayRequest
           try { r = JSON.parse(String(raw)) as RelayRequest } catch { return }
@@ -196,7 +215,7 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
         })
         ws.on('error', () => {})
         ws.on('unexpected-response', () => done({ up: false, code: 0 }))
-        ws.on('close', (code) => { if (sendEv === send) sendEv = null; shim.revokeAllGrants('relay-closed'); if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done({ up, code }) }) // presence in the renderer ends with the socket
+        ws.on('close', (code) => { unwatch(); if (sendEv === send) sendEv = null; shim.revokeAllGrants('relay-closed'); if (up) { try { deps.getWindow()?.webContents.send('botweb:relay-closed') } catch { /* the window is closing */ } } done({ up, code }) }) // presence in the renderer ends with the socket
       })
       const wait = relayRetryMs(closed.code, closed.up, attempt)
       if (wait === null) { console.warn('[botRelay] another desktop took over this server; not reconnecting until the app restarts'); return }
