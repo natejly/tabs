@@ -242,3 +242,10 @@ test('a later summary or approval line is not cleared by an earlier tool ending'
   assert.ok(!lines.includes(null))
   n.stop()
 })
+
+test('scrubInput: a long Library path reaches the summarizer whole; a key under a sensitive name is still hidden', () => {
+  const p = '/Users/x/.boathouse/library/3f9a8c1e-4b2d-4c7a-9e51-0a1b2c3d4e5c/Econ Memo Final Draft.docx'
+  assert.ok(scrubInput({ command: `soffice --convert-to pdf "${p}"` }).includes(p))
+  assert.ok(scrubInput({ path: p }).includes(p))
+  assert.equal(scrubInput({ apiKey: 'sk-abcdefghijklmnopqrstuvwxyz0123' }), '{"apiKey":"[hidden]"}')
+})

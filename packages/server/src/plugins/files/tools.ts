@@ -205,7 +205,7 @@ export function filesContext(ctx: Ctx, agent: Agent, crewIds: string[] = []): st
 }
 
 /** Files this turn may touch: the Bot's own plus those of every crew it is in. `active` is the crew new crew files go to (the thread's, else the Bot's home). */
-const scopeIds = (c: ToolCtx): { own: string; crews: string[]; active?: string } => ({ own: c.t.agent.id, crews: crewsOf(c.ctx, c.t.agent.id).map((x) => x.id), active: activeCrew(c.ctx, c.t.agent, c.t.tAgentId)?.id })
+export const scopeIds = (c: ToolCtx): { own: string; crews: string[]; active?: string } => ({ own: c.t.agent.id, crews: crewsOf(c.ctx, c.t.agent.id).map((x) => x.id), active: activeCrew(c.ctx, c.t.agent, c.t.tAgentId)?.id })
 /** `agentId` holds a Bot id for Bot files and a crew id for crew files ('section' is the old spelling): match each only against its own kind of id. */
 export const canTouch = (f: BotFile, s: { own: string; crews: string[] }) => (f.ownerKind ? s.crews.includes(f.agentId) : f.agentId === s.own)
 
