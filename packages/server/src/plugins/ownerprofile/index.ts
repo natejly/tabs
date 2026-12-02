@@ -1,6 +1,7 @@
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
-import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import { ownerBlockReason, ownerWriteBlock } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { FIELDS, profileBlock, readProfile, replaceInProfile, saveProfile } from './profile.js'
 
@@ -8,8 +9,6 @@ const GUIDE = `- profile_replace {field, old, new}: the Owner profile (name, loc
 const REFUSAL = 'The owner profile can only be edited from a normal chat with the owner, before reading untrusted content.'
 const FIELD = { type: 'string', enum: [...FIELDS], description: 'name, location, people, or preferences' }
 
-/** Same bar as a shared memory write: a clean turn the owner started, in a chat that has read nothing untrusted. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 
 const replace: ToolDef = {
   name: 'profile_replace',
@@ -19,8 +18,9 @@ const replace: ToolDef = {
   parentOnly: true,
   summary: (i) => `Profile ${i.field}`,
   async run(i, c) {
-    if (!cleanOwnerTurn(c)) return REFUSAL
-    // ponytail: read-modify-write on one row; last save wins if two Bots edit at once
+    const block = ownerWriteBlock(c) // same bar as a shared memory write
+    if (block) return `${REFUSAL} (Why: ${ownerBlockReason(block, c)}.)`
+    // read-modify-write is synchronous (better-sqlite3): two Bots' edits cannot interleave
     const field = str(i.field, 'field')
     const next = replaceInProfile(readProfile(c.ctx.db), field, str(i.old, 'old'), str(i.new, 'new'))
     saveProfile(c.ctx.db, next)

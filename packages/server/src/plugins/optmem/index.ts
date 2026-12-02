@@ -1,8 +1,11 @@
 import type { MemoryScope } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
+import { CtxWeakMap } from '../../rawctx.js'
+import { labelledSource } from '../memory/facts.js'
 import type { MemoryStore } from '../../slots.js'
-import { S, str, type ToolCtx, type ToolDef } from '../../tools/types.js'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import { ownerBlockReason, ownerWriteBlock } from '../memory/gate.js'
 import type { PluginManifest } from '../types.js'
 import { ENTRY_BYTES, fitLine, legacy, mem, migrateMemory, OWNER, oneLine, parseBlock, scheduleCompress, scopeKey, type Scope } from './optmem.js'
 
@@ -20,22 +23,23 @@ function readPin(ctx: Ctx, agentId: string): Pin | undefined {
     if (typeof v.session === 'string' && Array.isArray(v.blocks) && v.blocks.every((b) => typeof b === 'string')) return v
   } catch { /* absent or stale */ }
 }
+/** The blocks each Bot's wake was last built from, and the memory version read BEFORE building them. Only these may be pinned, and only under that version. */
+const built = new CtxWeakMap<Map<string, { v: string; blocks: string[] }>>()
+const builtOf = (ctx: Ctx) => built.get(ctx) ?? (built.set(ctx, new Map()), built.get(ctx)!)
+const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 function kept(blocks: string[], shared: number, own: number): string[] {
   return blocks.filter((b) => (b.startsWith('What you know about the owner') ? shared > 0 : own > 0))
 }
 
-const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) alongside your first real action, not as a step of its own. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves, memory_forget drops a bad summary. Shared owner summaries use the same tools with scope: "owner".`
+const GUIDE = `- memory_nap / memory_zoom / memory_forget (OptMem): if memory_note or your memory asks for a compression, do what it says with memory_nap (already loaded) before your next real action. Old memories are one-line summaries "#a-b": memory_zoom opens one into its halves (lines noted after reading outside content come back labelled, and reading them counts as reading that content), memory_forget drops a bad summary. The shared owner memory is compressed in the background; you are not asked to.`
 
 const range = (i: Record<string, unknown>) => parseBlock(str(i.range, 'range'))
 const RANGE = S('Block id like 16-31')
 const SCOPE = { type: 'string', enum: ['bot', 'owner'], description: 'owner = shared owner memory; default bot' }
 const idOf = (lo: number, hi: number) => `${lo}-${hi - 1}`
 
-/** Editing the shared summaries is trusted only in a clean turn the owner started. */
-const cleanOwnerTurn = (c: ToolCtx) => !c.turn.tainted && !c.turn.chat?.size && c.turn.sources.size === 0 && c.source === 'user' && !c.isChild
 // `shared: true` is the pre-slots spelling (it is still in old nap prompts a model may have seen).
 const scopeOf = (i: Record<string, unknown>): Scope => (i.scope === 'owner' || i.shared === true ? 'owner' : 'bot')
-const refusal = (c: ToolCtx) => (c.turn.tainted || c.turn.chat?.size || c.turn.sources.size ? 'untrusted content was read this turn' : 'this turn was not started by the owner')
 
 const tools: ToolDef[] = [
   {
@@ -45,9 +49,11 @@ const tools: ToolDef[] = [
     required: ['range', 'text'],
     parentOnly: true,
     summary: (i) => `Compress #${i.range}`,
+    idempotent: true, // a repeat answers 'already settled'
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
-      if (scope === 'owner' && !cleanOwnerTurn(c)) return `Skipped: the shared memory is only compressed in a chat with the owner (${refusal(c)}). Carry on.`
+      const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
+      if (block) return `Skipped: the shared memory is only compressed in a chat with the owner (${ownerBlockReason(block, c)}). It is compressed in the background instead; carry on.`
       const [lo, hi] = range(i)
       const first = m.pending(a)[0]
       if (!first) return 'Nothing left to compress.'
@@ -69,6 +75,7 @@ const tools: ToolDef[] = [
     required: ['range'],
     parentOnly: true,
     summary: (i) => `Zoom #${i.range}`,
+    idempotent: true,
     async run(i, c) {
       return mem(c.ctx).zoom(scopeKey(scopeOf(i), c.t.agent.id), ...range(i))
     },
@@ -82,7 +89,8 @@ const tools: ToolDef[] = [
     summary: (i) => `Forget summary #${i.range}`,
     async run(i, c) {
       const m = mem(c.ctx), scope = scopeOf(i), a = scopeKey(scope, c.t.agent.id)
-      if (scope === 'owner' && !cleanOwnerTurn(c)) return `Skipped: the shared memory is only edited in a chat with the owner (${refusal(c)}).`
+      const block = scope === 'owner' ? ownerWriteBlock(c) : undefined
+      if (block) return `Skipped: the shared memory is only edited in a chat with the owner (${ownerBlockReason(block, c)}).`
       const [lo, hi] = range(i)
       if (m.node(a, lo, hi) === undefined) throw new Error(`No summary at ${idOf(lo, hi)}.`)
       const n = m.forget(a, lo, hi)
@@ -101,9 +109,10 @@ function store(ctx: Ctx): MemoryStore {
       const key = keyOf(o.scope, agentId), owner = o.scope === 'owner'
       const n = m.append(key, text, o.source, o.at, owner ? agentId : undefined, !o.keepPin)
       if (!o.keepPin) m.touch(key)
-      if (o.at !== undefined) scheduleCompress(ctx, [key]) // an import: summarise the backlog on the low model
       const old = o.supersedes ? m.supersede(key, o.supersedes, n) : undefined
-      const nap = m.nextNap(key)
+      // The shared memory is compressed by the low model in the background: a Bot is never handed an owner nap it may not be allowed to do (latched chat, routine).
+      if (owner || o.at !== undefined) scheduleCompress(ctx, [key])
+      const nap = owner ? undefined : m.nextNap(key)
       return `${owner ? 'Saved to shared owner memory as' : 'Saved as'} #${n}.${old !== undefined ? ` Supersedes #${old}.` : ''}${nap ? `\n\n${nap}` : ''}`
     },
     check: (text) => { oneLine(text) },
@@ -119,20 +128,24 @@ function store(ctx: Ctx): MemoryStore {
       const agent = o.agent ?? ctx.agents.get(agentId)
       const c = ctx.settings.contextFor(agent)
       const session = agent?.currentSessionId
-      if (session && !(agent && contextPreview in agent)) {
+      const preview = !!agent && contextPreview in agent
+      const v = m.version(agentId) // read before building: a write during the build leaves the pin stale, never wrong
+      if (session && !preview) {
         const pin = readPin(ctx, agentId)
-        if (pin?.session === session && pin.v === m.version(agentId)) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
+        if (pin?.session === session && pin.v === v) return kept(pin.blocks, c.sharedWakeLines, c.ownWakeLines)
       }
-      // 0 lines (only a chat's scope can set it) leaves that block out.
-      return [c.sharedWakeLines > 0 && m.wake(OWNER, has('memory_nap'), c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
+      // 0 lines (only a chat's scope can set it) leaves that block out. The owner block never carries a nap (compressed in the background).
+      const blocks = [c.sharedWakeLines > 0 && m.wake(OWNER, false, c.sharedWakeLines), c.ownWakeLines > 0 && m.wake(agentId, has('memory_nap'), c.ownWakeLines)].filter(Boolean) as string[]
+      if (session && !preview) builtOf(ctx).set(agentId, { v, blocks })
+      return blocks
     },
     async list(o = {}) {
       if (o.scope === 'owner') return m.list(OWNER)
       const all = m.list(o.agentId)
       return o.scope === 'bot' ? all.filter((l) => l.scope === 'bot') : all
     },
-    async remove(id) { return m.remove(id) },
-    async edit(id, text) { return m.edit(id, text) },
+    async remove(id) { const ok = m.remove(id); if (ok && id.startsWith(`${OWNER}:`)) scheduleCompress(ctx, [OWNER]); return ok },
+    async edit(id, text) { const ok = m.edit(id, text); if (ok && id.startsWith(`${OWNER}:`)) scheduleCompress(ctx, [OWNER]); return ok },
     async purgeSource(src) {
       let n = 0
       for (const l of legacy(ctx).list()) if (l.source === src) n += legacy(ctx).del(l.id) ? 1 : 0
@@ -154,7 +167,9 @@ const optmem: PluginManifest = {
   version: '1.0.0',
   description: 'Local memory: append-only log with a summary tree',
   tools,
-  hot: ['memory_nap'], // always listed: memory_note asks for a nap mid-turn, after the tool list is fixed, and a list that changed with the nap would restart a claude-cli process twice a cycle
+  hot: ['memory_nap'],
+  // memory_zoom opens raw lines, labelled when they came from outside content: reading one taints the turn like memory_recall.
+  risk: { untrustedFrom: { memory_zoom: labelledSource } }, // always listed: memory_note asks for a nap mid-turn, after the tool list is fixed, and a list that changed with the nap would restart a claude-cli process twice a cycle
   outbound: [],
   hidden: true,
   suggestable: false,
@@ -170,20 +185,26 @@ const optmem: PluginManifest = {
   performSuggestion: (ctx, { payload: p, bot }) => {
     if (p.kind !== 'profile') return undefined // retired kind: an old open card lands in the shared owner memory
     mem(ctx).append(OWNER, p.text.trim(), 'owner', undefined, bot.id)
+    scheduleCompress(ctx, [OWNER])
     return { result: {}, detail: 'Added to what every Bot knows about the owner.' }
   },
   // Its own data goes even while another provider is chosen (idempotent with the consumer's call).
   onAgentDelete: (ctx, id) => store(ctx).onAgentDelete(id),
   purgeSource: (ctx, src) => store(ctx).purgeSource(src),
+  // Start fresh: the next turn builds a fresh wake rather than reusing this chat's pin.
+  onChatCut(ctx, agentId) { kvSet(ctx.db, pinKey(agentId), '') },
   onRequest(ctx, info) {
     if (info.request.source !== 'user' || info.request.child) return
     const agent = info.agentId ? ctx.agents.get(info.agentId) : undefined
     if (!agent || info.sessionId !== agent.currentSessionId || ctx.slots.chosen('memory', agent) !== 'optmem') return
     const blocks = info.request.system.map((b) => b.text).filter(isWake)
     if (!blocks.length) return
-    const v = mem(ctx).version(agent.id), pin = readPin(ctx, agent.id)
-    if (pin?.session === info.sessionId && pin.v === v) return
-    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v, blocks } satisfies Pin))
+    // Called on every model request of a turn, but the system prompt was built at turn start. Pin only the blocks wake() built, under the version
+    // they were built at; a write since then (this turn's memory_note or nap, an owner delete) makes that version stale, so the next turn rebuilds.
+    const b = builtOf(ctx).get(agent.id), pin = readPin(ctx, agent.id)
+    if (!b || !same(b.blocks, blocks)) return
+    if (pin?.session === info.sessionId && pin.v === b.v) return
+    kvSet(ctx.db, pinKey(agent.id), JSON.stringify({ session: info.sessionId, v: b.v, blocks } satisfies Pin))
   },
 }
 export default optmem

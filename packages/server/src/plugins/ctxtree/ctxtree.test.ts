@@ -115,7 +115,9 @@ test('a turn folds at the head and leaves the cached system and tools alone', as
     assert.equal(b.compaction, false)
     assert.equal(cachePrefix(a.system, a.tools), cachePrefix(b.system, b.tools))
     assert.match(flat(a.messages), /<m id="m00000"\/>/)
-    assert.match(flat([b.messages[0]!]), /Trip goes north/)
+    assert.doesNotMatch(flat([b.messages[0]!]), /Trip goes north/) // L2: the user turn is only the server's marker
+    assert.equal(b.messages[1]!.role, 'assistant')
+    assert.match(flat([b.messages[1]!]), /Trip goes north/)
     assert.doesNotMatch(flat(b.messages), /plan the trip/)
     assert.match(JSON.stringify(ctx.msgs.load(sid)), /plan the trip/)
     assert.equal(JSON.stringify(ctx.msgs.load(sid)).includes('<m id='), false)

@@ -16,6 +16,8 @@ export interface CallExtra { signal: AbortSignal; sendNotification(n: any): Prom
 export interface McpHost { port: number; token: string; /** Stops new connections now; open ones get a moment to deliver their last results, then are cut. */ close(): void }
 
 const PROGRESS_MS = 25_000
+/** Idle keep-alive for the CLI's socket: longer than any think time between two tool calls. */
+export const KEEPALIVE_MS = 10 * 60_000
 const livePorts = new Set<number>()
 /** The ports these hosts listen on right now (any plugin's session host): a preview must never be pointed at one. */
 export const mcpHostPorts = (): number[] => [...livePorts]
@@ -57,6 +59,12 @@ export async function startMcpHost(o: { list(): McpTool[]; call(p: CallParams, e
     } else if (cur) cur.transport.handleRequest(req, res).catch(fail)
     else res.writeHead(404).end()
   })
+  // The CLI (Bun fetch) reuses a kept-alive socket for its next tool call, often after the model has thought for a while (a nap summary
+  // takes seconds). Node's default 5 s idle close races that reuse into "ECONNRESET: The socket connection was closed unexpectedly".
+  // Loopback, one client, our own token: keep idle sockets for as long as a turn can think. close() still cuts them.
+  web.keepAliveTimeout = KEEPALIVE_MS
+  web.headersTimeout = KEEPALIVE_MS + 5_000 // must exceed keepAliveTimeout
+  web.requestTimeout = KEEPALIVE_MS + 10_000 // and stay below this
   await new Promise<void>((r) => web.listen(0, '127.0.0.1', r))
   port = (web.address() as AddressInfo).port
   livePorts.add(port)
