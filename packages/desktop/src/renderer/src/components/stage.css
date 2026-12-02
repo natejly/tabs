@@ -234,19 +234,22 @@ html.dnd .stage webview, html.dnd .stage iframe, html.dnd .stage embed, html.dnd
 .code-tab-note { flex: none; margin: 0; padding: 0 var(--s-3) var(--s-2); }
 .web-esc-hint { position: absolute; top: 56px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 6px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 13px; pointer-events: none; }
 
-/* Split panes (a split or a 2x2 grid; data-l / data-t mark a pane that has a neighbour on its left / above, which draws the 1px rule): a title-only header for items with no toolbar of their own (files, docs); web pages have none. The focused pane is the tinted header, or a 2px top rule when headerless (also the empty pane's picker); no glow, no focus rectangle. */
+/* Split panes (a split or a 2x2 grid; data-l / data-t mark a pane that has a neighbour on its left / above, which draws the 1px rule). Every pane has the same slim header (icon, title, Close pane), above a page's own toolbar too, so close is always in the same place; the picker pane has its own header. The focused pane is the tinted header with a 2px --info rule on top: chrome only, because a web page paints over any ring drawn on the pane itself and its content must start at the pane's edge. */
 .stage-item { outline: none; }
 .stage-item.split { --head: 28px; }
 .stage-item.split[data-l] { border-left: 1px solid var(--border); }
 .stage-item.split[data-t] { border-top: 1px solid var(--border); }
-.stage-item.split > :not(.stage-item-head):not(.pane-x) { flex: 1 1 0; min-height: 0; height: auto; }
-.stage-item-head { flex: none; height: var(--head); box-sizing: border-box; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); color: var(--text-3); font-size: var(--t-12); font-weight: 500; }
+.stage-item.split > :not(.stage-item-head) { flex: 1 1 0; min-height: 0; height: auto; }
+.stage-item-head { position: relative; flex: none; height: var(--head); box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1) 0 var(--s-3); border-bottom: 1px solid var(--border); color: var(--text-3); font-size: var(--t-12); font-weight: 500; }
 .stage-item-head[data-focused] { background: var(--glass-fill-hover); color: var(--text); }
-.sih-title { flex: 1; min-width: 0; padding-right: var(--s-8); }
-.stage-item.split.focused:not(:has(> .stage-item-head))::before { content: ''; position: absolute; z-index: 4; top: 0; left: 0; right: 0; height: 2px; background: var(--text-3); pointer-events: none; }
-/* Close pane: top-right of every pane in a grid, on hover or focus (the picker has its own cancel). It sits over the page's corner only while shown. */
-.pane-x.ui-btn { position: absolute; z-index: 6; top: var(--s-1); right: var(--s-1); opacity: 0; background: var(--overlay-bg); border: 1px solid var(--border); transition: opacity var(--dur-hover) var(--ease); }
-.stage-item:is(:hover, :focus-within) > .pane-x.ui-btn, .pane-x.ui-btn:focus-visible { opacity: 1; }
+.sih-ico { flex: none; width: 14px; height: 14px; display: grid; place-items: center; }
+.sih-ico > :is(img, svg, .bs-ft) { max-width: 14px; max-height: 14px; border-radius: 3px; }
+.sih-title { flex: 1; min-width: 0; }
+.stage-item.split.focused > .stage-item-head::before, .stage-item.split.focused.pane-empty::before { content: ''; position: absolute; z-index: 4; top: 0; left: 0; right: 0; height: 2px; background: var(--info); pointer-events: none; }
+/* Close pane: the header's right end. Faint on every pane so it can be found, stronger on the focused pane, full on hover or keyboard focus. */
+.pane-x.ui-btn { flex: none; width: 22px; height: 22px; min-height: 0; padding: 0; opacity: .45; transition: opacity var(--dur-hover) var(--ease); }
+.stage-item.focused .pane-x.ui-btn { opacity: .75; }
+.stage-item-head:hover .pane-x.ui-btn, .stage-item:hover .pane-x.ui-btn, .pane-x.ui-btn:focus-visible { opacity: 1; }
 .stage-divider.stage-half:not(.row) { z-index: 6; } /* where a column divider crosses a row divider, the column one is grabbed */
 .stage-divider.row { position: absolute; bottom: auto; right: auto; width: auto; height: var(--s-2); margin: -4px 0 0; cursor: row-resize; }
 .stage-divider.row::after { left: 0; right: 0; top: 3px; bottom: auto; width: auto; height: 2px; }

@@ -54,9 +54,9 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   await expect(page.locator('.stage-item.split[data-slot="0"]')).toHaveAttribute('data-kind', 'file') // the current tab stays on the left
   await expect(page.locator('.stage-item.split[data-slot="1"]')).toHaveAttribute('data-kind', 'web')
   await shot('split')
-  // Panes have no Unsplit or Close buttons (the chips, ⌘W, ⌘⇧\\ and the chip menu do that); a web page has no title header at all, a file keeps a title-only one.
-  await expect(page.locator('.stage-item.split .stage-item-head button')).toHaveCount(0)
-  await expect(page.locator('.stage-item.split[data-kind="web"] .stage-item-head')).toHaveCount(0)
+  // Every pane (a web page too) has one slim header with its title and a single Close pane button; there is no Unsplit button (the chips, ⌘W, ⌘⇧\\ and the chip menu do that).
+  await expect(page.locator('.stage-item.split .stage-item-head button')).toHaveCount(2)
+  await expect(page.locator('.stage-item.split[data-kind="web"] .stage-item-head')).toHaveCount(1)
   await expect(page.locator('.stage-item.split[data-kind="file"] .stage-item-head')).toHaveCount(1)
 
   // 2. The divider: drag, then double-click resets to 50/50. Panes keep their minimum.
@@ -86,7 +86,7 @@ test('split tabs: menu, drag, divider, focus, ⌘W, unsplit, persist, stack, pag
   }
   await fits()
 
-  // 4. Focus: the focused pane is marked (file: tinted header; web page: a top rule), the other is not.
+  // 4. Focus: the focused pane is marked (a tinted header with a 2px rule on top), the other is not.
   const head = (n: number) => page.locator(`.stage-item.split[data-slot="${n}"] .stage-item-head`)
   const slot = (n: number) => page.locator(`.stage-item.split[data-slot="${n}"]`)
   await expect(slot(1)).toHaveClass(/focused/)
