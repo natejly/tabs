@@ -20,6 +20,7 @@ import { mem } from './memory.js'
 import { claudeConfigDirs } from './profiles.js'
 import { dropFromIndex } from './search.js'
 import { isServerMachine, machineView, resolveMachine } from './machines.js'
+import { gitOf, onOtherComputer } from './remotefiles.js'
 import { addRepo, dirOn, isRepo, isRepoOn, secretReason } from './repos.js'
 import { discard, refresh } from './finish.js'
 import { buildReport } from './report.js'
@@ -252,11 +253,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.get('/api/claude-code/sessions/:id/diff', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = get(c.req.param('id'))
-    if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
+    const other = onOtherComputer(ctx, s) // the folder is on a paired computer: read it there, never on this disk
+    if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone, so there is no diff to show.')
     if (s.vcs === 'none') throw new HttpError(409, 'Not a git folder: there is no diff to show. What changed each turn is listed in the session.')
     const base = s.result?.baseSha ?? s.ship?.baseSha ?? s.result?.base ?? s.ship?.base ?? repoOf(ctx, s.repoId)?.base
     if (!base) throw new HttpError(409, 'This task has no recorded base to compare against.')
-    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
+    try { return c.json({ base: s.result?.base ?? s.ship?.base ?? base, files: await diffFiles(other ? gitOf(ctx, s) : s.cwd, base) }) } catch (e) { throw new HttpError(409, `The diff could not be read: ${errMsg(e).slice(0, 200)}`) }
   })
   // Read-only: what is on disk for every stored session, with plain advice. Removes nothing.
   app.get('/api/claude-code/worktrees/report', async (c) => {

@@ -7,6 +7,7 @@ import { itemFor, openItem } from '../../../lib/stage'
 import { Button, MenuTrigger, Select, type MenuEntry } from '../../../ui'
 import { useApp } from '../../../context'
 import { codeApi } from '../api'
+import { useFilesHere } from '../useCodeMachines'
 import { tabApi } from './api'
 import { handChoices, splitLineage } from './orchestration'
 import { previewLabel } from '../../../../../shared/previewUrl'
@@ -77,6 +78,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
   const stopHelper = async (hid: string) => { setBusy(`stop-${hid}`); setNote(null); try { await codeApi.stop(hid) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { setBusy(null); void lineage.reload() } }
   const stopTask = async (tid: string) => { setNote(null); try { await tabApi.control(id, { op: 'stopTask', value: tid }) } catch (e) { setNote({ ok: false, text: errText(e) }) } finally { emit('code:update', { sessionId: id }) } }
   const desk = typeof window !== 'undefined' ? window.desktop : undefined
+  const filesHere = useFilesHere(s.machineId)
 
   const act = async (what: string, fn: () => Promise<string>) => {
     setBusy(what); setNote(null)
@@ -123,7 +125,7 @@ export function DetailsPanel({ s, devMode, onView }: { s: CodeSession; devMode: 
         {hasWorkspace && (
           <Section label="workspace">
             <div className="dp-row static" data-testid="dp-machine"><Icon name="laptop" /><span className="dp-label truncate">{d.machine}</span>
-              {typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
+              {filesHere && typeof desk?.revealPath === 'function' && <Button variant="ghost" className="dp-icon-btn" aria-label="Show the folder in Finder" title={d.cwd} onClick={() => void desk.revealPath(d.cwd).catch(() => {})}><Icon name="folder" /></Button>}
             </div>
             {s.vcs !== 'none' && <Button variant="ghost" className="dp-row" data-testid="dp-fork" disabled={forkBusy} aria-busy={forkBusy || undefined} title="A new worktree from where this session is now. This one keeps running." onClick={() => void forkIt()}><Icon name="branch" /><span className="dp-label truncate">Fork session</span></Button>}
             {forkErr && <p className="dp-note bad" role="status" data-testid="dp-fork-err">{forkErr}</p>}
