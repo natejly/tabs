@@ -69,6 +69,10 @@ button.tl-row:hover { background: var(--surface-hover); color: var(--text-2); }
 .tl-dot.running { background: var(--info); } .tl-dot.ok { background: var(--ok); } .tl-dot.error { background: var(--bad); } .tl-dot.stopped { background: var(--text-3); opacity: .6; }
 .tl-agent-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .tl-agent-title { font-size: var(--t-12); font-weight: 500; }
+.tl-agent-line { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; }
+.tl-agent-model { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 45%; font-size: var(--t-11); color: var(--text-3); }
+.tl-agent-model.src-inherited, .tl-agent-model.src-input { opacity: .8; }
+.tl-agent-body > .tl-agent-model { align-self: flex-start; padding: 2px 0; }
 .tl-agent-sub { font-size: var(--t-11); color: var(--text-3); line-height: var(--lh-2); }
 .tl-agent-sub.bad { color: var(--bad); }
 .tl-agent-time { flex: none; font-size: var(--t-12); color: var(--text-3); }
