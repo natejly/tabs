@@ -3,7 +3,7 @@ import { isWidgetUrl } from '@boathouse/protocol'
 import { useRef, useState } from 'react'
 import { api, ApiError, errText } from '../../api'
 import { heldView, sentView } from '../../lib/composer'
-import { outboxLabel } from '../../lib/apps'
+import { outboxLabel, sentRecord } from '../../lib/apps'
 import { colorVar } from '../../plugins/google/accountsLib'
 import { useNow, Button } from '../../ui'
 import { Icon } from '../icons'
@@ -38,6 +38,8 @@ export function OutboxCard({ o }: { o: Outbox }) {
     setPulled(true)
     if (!r.entryId) throw new Error('Pulled back, but the draft could not be opened. Ask the Bot to draft it again.')
   })
+
+  if (o.status === 'sent' && !late) return <div className="meta-row hint sent-record" role="status" data-testid="sent-record">{sentRecord(o)}</div>
 
   if (!o.to?.length) {
     return (
