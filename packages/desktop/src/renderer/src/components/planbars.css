@@ -1,0 +1,11 @@
+/* Plan usage bars (PlanBars.tsx): thin tracks, fill tinted by status tokens. */
+.plan-bars { display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-2); }
+.plan-bars-head { font-size: var(--fs-0); font-weight: 500; color: var(--text-3); }
+.plan-bar { display: grid; grid-template-columns: 56px minmax(0, 1fr) 34px; align-items: center; gap: var(--s-2); font-size: var(--fs-0); color: var(--text-2); }
+.plan-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-bar-track { display: block; height: 4px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
+.plan-bar-fill { display: block; height: 100%; border-radius: inherit; background: var(--ok); }
+.plan-bar[data-tone='warn'] .plan-bar-fill { background: var(--warn); }
+.plan-bar[data-tone='bad'] .plan-bar-fill { background: var(--bad); }
+.plan-bar-pct { text-align: right; font-variant-numeric: tabular-nums; }
+.mp-main .plan-bars { flex: none; margin: 0 calc(-1 * var(--s-3)); padding: var(--s-2) var(--s-3); border-top: 1px solid var(--border); }
