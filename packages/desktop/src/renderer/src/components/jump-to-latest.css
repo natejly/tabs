@@ -1,0 +1,2 @@
+.jump-latest { position: absolute; left: 50%; translate: -50% 0; bottom: var(--s-3); z-index: 3; }
+.chat .jump-latest { bottom: 168px; } /* above the floating composer (transcript bottom padding) */

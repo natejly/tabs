@@ -1,0 +1,72 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
+import { z } from 'zod'
+import type { SseChannelMap } from '@boathouse/protocol'
+import { S, str, type ToolDef } from '../../tools/types.js'
+import { denyNonOwner } from '../../auth.js'
+import { HttpError } from '../../util.js'
+import type { PluginManifest } from '../types.js'
+import { clear, config, configs, DEFAULT_SERVER, mask, push, saveConfig } from './push.js'
+import { open } from '../../secrets.js'
+
+const GUIDE = `Phone notifications: notify {title?, message, urgent?} sends a push to the owner's phone. Send a headline only ("Mom emailed"), never private details: the topic is not end-to-end encrypted. Use it sparingly; routine_report {notify: true} is the usual way for a routine to buzz the phone.`
+
+const notifyTool: ToolDef = {
+  name: 'notify',
+  description: "Push a short notification to the owner's phone. Send a headline, not private details (\"Mom emailed\", not the email text). Interrupting the owner has a cost: not for routine progress or an answer they are waiting on in chat; send when they have likely walked away and something needs them, or when they asked to be told.",
+  properties: { title: S('Short title (80 chars max)'), message: S('The headline (500 chars max)'), urgent: { type: 'boolean', description: 'High priority' } },
+  required: ['message'],
+  gateWhenTainted: true, // an injected page must not buzz the phone; not a send (it is his own phone)
+  summary: (i) => `Notify phone: ${String(i.message ?? '').slice(0, 80)}`,
+  async run(i, c) {
+    const title = typeof i.title === 'string' ? i.title.slice(0, 80) : undefined
+    const res = await push(c.ctx, c.t.agent.id, { title, message: str(i.message, 'message').slice(0, 500), urgent: i.urgent === true })
+    if (res === 'sent') return 'Sent'
+    throw new Error(res === 'limited' ? 'Notification limit reached for this hour' : res === 'off' ? `Notifications are switched off in ${SETTINGS_PATHS.phoneAlerts}` : res === 'unconfigured' ? 'Phone notifications are not set up' : 'The phone push failed')
+  },
+}
+
+const view = (ctx: Parameters<NonNullable<PluginManifest['routes']>>[1]) => {
+  const c = config(ctx)
+  return c ? { configured: true, provider: c.provider, server: c.server, topic: mask(open(ctx.cfg.dataRoot, c.topicSealed)) } : { configured: false, provider: 'ntfy', server: DEFAULT_SERVER }
+}
+
+const notify: PluginManifest = {
+  id: 'notify',
+  name: 'Phone notifications',
+  icon: 'bell',
+  version: '1.0.0',
+  description: 'Push alerts to your phone with ntfy',
+  tools: [notifyTool],
+  hot: [],
+  outbound: [], // a push to the owner's own phone is not sending as him
+  defaultEnabled: true,
+  collections: ['notify_config'],
+  guide: GUIDE,
+  status: (ctx) => (config(ctx) ? { state: 'ready' } : { state: 'needs_connection', hint: 'Pair your phone with ntfy on this app\'s page.' }),
+  halt: () => 0, // start() only clears already-sent pushes; nothing in flight acts for the owner
+  // Generic signal: once a notice is retracted or an approval decided anywhere (expiry, routine done), its phone push goes too.
+  start: (ctx) => ctx.hub.subscribe((ch, p) => {
+    if (ch !== 'inbox') return
+    const e = p as SseChannelMap['inbox']
+    void clear(ctx, e.id)
+  }),
+  purge: (ctx) => void configs(ctx).del('main'),
+  routes: (app, ctx) => {
+    app.get('/api/apps/notify', (c) => c.json(view(ctx)))
+    app.put('/api/apps/notify', async (c) => {
+      const no = denyNonOwner(c); if (no) return no // the ntfy topic is the push credential: a paired device must not swap it
+      const b = z.object({ topic: z.string().optional(), server: z.string().optional() }).parse(await c.req.json().catch(() => ({})))
+      const fresh = !config(ctx) && b.topic === undefined
+      const saved = saveConfig(ctx, b)
+      // The plain topic is returned once, when it was just generated, so it can be typed into the phone app.
+      return c.json({ ...view(ctx), ...(fresh ? { generatedTopic: saved.topic, link: `ntfy://${new URL(saved.server).host}/${saved.topic}` } : {}) })
+    })
+    app.delete('/api/apps/notify', (c) => denyNonOwner(c) ?? (configs(ctx).del('main'), ctx.audit.log('notify_removed', undefined, {}), c.json({ ok: true })))
+    app.post('/api/apps/notify/test', async (c) => {
+      if (!config(ctx)) throw new HttpError(400, 'Set up the phone first')
+      const res = await push(ctx, 'owner', { title: 'Tabs', message: 'Test notification. It works!' })
+      return c.json({ ok: res === 'sent', result: res })
+    })
+  },
+}
+export default notify
