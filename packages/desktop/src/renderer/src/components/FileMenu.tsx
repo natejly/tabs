@@ -41,8 +41,8 @@ export function TrashDialog({ f, onClose, done }: { f: Pick<FileRef, 'type' | 'i
 }
 
 /** The one file actions menu: a ⋯ button plus right-click anywhere inside `children`. `hide` drops items; `onChanged` fires after any change so the caller can reload. */
-export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, button = true, trigger = 'more', children }: {
-  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. 'viewer': the Stage-tab header's single "More" ⋯. */ trigger?: 'more' | 'share' | 'viewer'; children?: ReactNode
+export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted, onTrashing, button = true, trigger = 'more', children }: {
+  f: FileRef; hide?: FileAction[]; /** Items from the open viewer, first; a label the menu already has is dropped from the file actions. */ extra?: () => MenuItem[]; onChanged?(): void; onRenamed?(name: string): void; onDeleted?(): void; /** Hands the caller the Move to Trash request the moment it starts, so it can hide the item at once and put it back (with the error) if it rejects; the menu then keeps quiet about the failure. */ onTrashing?(p: Promise<void>): void; button?: boolean; /** 'share': the viewer header's labelled Share button instead of the ⋯. 'viewer': the Stage-tab header's single "More" ⋯. */ trigger?: 'more' | 'share' | 'viewer'; children?: ReactNode
 }) {
   const { openBeside } = useApp()
   const pop = usePopOut({ type: f.type, id: f.id, title: f.name, version: f.version, kind: f.kind })
@@ -53,6 +53,10 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
   const isFile = f.type === 'file'
   const fail = (e: unknown) => setMsg(errText(e))
   const run = (p: Promise<unknown>, done?: () => void) => void p.then(() => { done?.(); onChanged?.() }).catch(fail)
+  const trash = () => {
+    const p = (isFile ? trashFile(f, onChanged) : trashCanvas(f, onChanged)) as Promise<void>
+    if (onTrashing) { onTrashing(p); void p.then(() => { onDeleted?.(); onChanged?.() }, () => {}) } else run(p, onDeleted)
+  }
   const download = () => saveFile(f)
   const exportAs = async (format: ExportFormat) => {
     const d = f.type === 'doc' ? await (f.id === 'guide' ? api.guide() : api.document(f.id)) : null
@@ -75,7 +79,7 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
       ['copy', isFile && { label: 'Copy path', icon: 'copy', onSelect: () => void place().then((p) => navigator.clipboard.writeText(p)).then(() => setMsg('Path copied')).catch(fail) }],
       ['reveal', isFile && canReveal() && { label: 'Reveal in Finder', icon: 'folder', onSelect: () => void place().then((p) => window.desktop.revealPath(p)).catch(fail) }],
       ['history', f.type !== 'doc' && { label: 'Version history', icon: 'activity', onSelect: () => setDlg('history') }],
-      ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile ? run(trashFile(f), onDeleted) : f.type === 'canvas' ? run(trashCanvas(f), onDeleted) : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
+      ['delete', { label: 'Move to Trash', icon: 'trash', danger: true, onSelect: () => (isFile || f.type === 'canvas' ? trash() : setDlg('delete')) }], // a file or canvas needs no confirm: the toast has Undo
     ]
     const shown = all.filter(([a, m]) => m && !hide.includes(a)).map(([, m]) => m as MenuItem)
     const top = extra?.() ?? []
@@ -87,7 +91,11 @@ export function FileMenu({ f, hide = [], extra, onChanged, onRenamed, onDeleted,
     return i > 0 ? [...shown.slice(0, i), 'sep', ...shown.slice(i)] : shown
   }
   return (
-    <span style={{ display: 'contents' }} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setAt({ x: e.clientX, y: e.clientY }) }}>
+    <span style={{ display: 'contents' }} onContextMenu={(e) => { // the context-menu key and Shift+F10 fire this with no pointer position: open at the focused item
+      e.preventDefault(); e.stopPropagation()
+      const r = e.clientX === 0 && e.clientY === 0 && e.target instanceof Element ? e.target.getBoundingClientRect() : null
+      setAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY })
+    }}>
       {children}
       {button && trigger === 'share' && <Tip label="Share and export"><Button type="button" aria-label={`Share ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: Math.max(8, r.right - 200), y: r.bottom + 4 }) }} variant="ghost" size="sm" className="vh-share"><Icon name="share" size={14} /><span className="vh-share-label">Share</span></Button></Tip>}
       {button && trigger !== 'share' && <Tip label="More"><Button type="button" aria-label={trigger === 'viewer' ? 'More' : `More for ${f.name}`} aria-haspopup="menu" aria-expanded={!!at} onClick={(e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); setAt(at ? null : { x: trigger === 'viewer' ? Math.max(8, r.right - 200) : r.left, y: r.bottom + 4 }) }} variant="ghost" size="sm" className="icon"><Icon name="moreH" size={14} /></Button></Tip>}
