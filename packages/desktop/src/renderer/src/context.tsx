@@ -26,6 +26,7 @@ import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
 import { setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
+import { htmlPageItem } from './lib/htmlPage'
 import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
 import { parseCodeTarget, viewingCodeIds } from './lib/codeNote'
 import { failedAfter, type FailedChat } from './lib/failedChats'
@@ -524,7 +525,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     openTab: (item, agentId, opts) => {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
-      openItem(itemFor(item, id), opts)
+      openItem(htmlPageItem(item, id) ?? itemFor(item, id), opts) // an HTML file opens as a web page (lib/htmlPage.ts)
       if (opts?.focus !== false) select(id)
     },
     openBeside: (item, agentId) => value.openTab(item, agentId),
