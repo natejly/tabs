@@ -17,8 +17,6 @@ export function ApprovalCard({ approval, agentId, fullPreview }: { approval: Ext
   const [on, setOn] = useState(widgetsReady())
   useEffect(() => { let dead = false; void loadWidgets().then(() => { if (!dead) setOn(true) }); return () => { dead = true } }, [])
   const inline = useInlineAsks()
-  // A card the owner answered is done: it leaves the chat (Dev mode keeps the one-line record). Auto decisions, expiries and skips still show their line.
-  if (!fullPreview && !devMode && approval.decidedBy === 'user' && (approval.status === 'approved' || approval.status === 'denied')) return null
   // A tab in front already shows this ask with its buttons: the chat keeps one quiet line, not a second copy (the first answer wins either way).
   if (!fullPreview && approval.status === 'pending' && inline.has(approval.approvalId)) return <p className="approval-elsewhere" role="status" data-testid="approval-elsewhere">Waiting for your answer in the open session tab: {(approval.title || '').split('\n')[0]}</p>
   if (!on) return <ApprovalPlaceholder resolved={approval.status !== 'pending'} />
