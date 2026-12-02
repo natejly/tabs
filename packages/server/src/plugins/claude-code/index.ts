@@ -29,6 +29,7 @@ import { termUpgrades } from './termroutes.js'
 import { shellUpgrades } from './viewroutes.js'
 import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
+import { watchStartEngines } from './startengines.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -130,8 +131,9 @@ const plugin: PluginManifest = {
     const off = ctx.hub.subscribe((ch, p) => { if (ch === 'agent' && (p as { skipPermissions?: boolean }).skipPermissions) approveSkipped(ctx, (p as { id: string }).id) })
     const offCk = startCheckpoints(ctx)
     const offRw = startRewind(ctx)
+    const offEng = watchStartEngines(ctx) // the New tab's engine list: warm now, kept fresh
     const offCap = startScratchCap(ctx)
-    return () => (clearInterval(t), off(), offCk(), offRw(), offCap())
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {

@@ -25,6 +25,8 @@ export interface CodeEngine {
   enforcesAsk: boolean
   /** Installed, turned on and signed in ("onboarded"), and the models it can run: what the Continue on menu lists. Read-only: never starts a session or a model call. Missing = judged by `admit` alone, with no model list. */
   status?(ctx: Ctx): Promise<EngineStatus>
+  /** Cheap and sync (stat only): which binary would run and when it changed. When it differs from the last look the start box's cached engine list is refreshed (an engine installed, removed or updated). */
+  fingerprint?(ctx: Ctx): string
   /** Throws an HttpError when the engine cannot take a session right now (plugin off, CLI missing). Sync and cheap. */
   admit(ctx: Ctx): void
   /** `options.canUseTool` is the approval gate and must be asked before any tool runs. */
@@ -68,4 +70,5 @@ export function pickEngine(ctx: Ctx, agentId: string): CodeEngineId {
 
 /** Readiness as the New tab and the Continue menu need it: installed, turned on and signed in, with the engine's own models and, when not ready, a plain sentence for the owner. */
 export interface EngineStatus { ready: boolean; hint?: string; models: { id: string; label: string; isDefault?: boolean }[] }
+export const registeredEngines = (): CodeEngine[] => [...engines.values()]
 export const registeredEngine = (id: CodeEngineId): CodeEngine | undefined => engines.get(id)
