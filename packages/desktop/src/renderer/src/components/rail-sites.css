@@ -13,3 +13,7 @@
 .rail-site:active .rail-site-ico { transform: translateY(1px) scale(1.04, .94); }
 .rail-site-drv { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 10px; display: grid; place-items: center; background: var(--rail-ground, var(--surface)); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .rail-site-ico { transition: none; } .rail-site:is(:hover, :focus-visible, :active) .rail-site-ico { transform: none; } }
+/* The pinned sites sit in a fixed dock above the footer buttons (not inside the scrolling Bot list): opening one never scrolls the Bots and their top tiles stay in view. Many pins scroll inside the dock. */
+.rail-sites-dock { flex: none; width: 100%; max-height: 40%; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; scrollbar-width: none; }
+.rail-sites-dock::-webkit-scrollbar { display: none; }
+.rail-sites-dock:empty { display: none; }
