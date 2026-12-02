@@ -52,7 +52,7 @@ test('svg escapes text and caps the lines', () => {
   const s = textSvg('<b>&"t"', '<script>alert(1)</script>\n' + 'l\n'.repeat(40))
   assert.ok(!s.includes('<script>') && !s.includes('<b>'))
   assert.match(s, /&lt;script&gt;/)
-  assert.equal((s.match(/<text /g) ?? []).length, 14)
+  assert.equal((s.match(/<text /g) ?? []).length, 11)
 })
 
 test('a throwing render never crashes and a new version is retried', async () => {
@@ -115,11 +115,20 @@ test('markdown thumbnails show plain text: no table rules, fence languages, task
   assert.deepEqual(mdPlainLines('# T\n\n\n').map((l) => [l.text, l.heading]), [['T', true]])
 })
 
-test('a short file makes a short tile with no fade; a long one is taller and faded', () => {
-  const h = (x: string) => Number(/viewBox="0 0 256 (\d+)"/.exec(x)![1])
+test('every text tile is 4:3 with no border or rule; only a clipped one fades', () => {
   const one = textSvg('a.md', 'one line'), many = textSvg('a.md', 'l\n'.repeat(40))
-  assert.ok(h(one) < h(many) && h(one) <= 80)
+  for (const x of [one, many]) assert.match(x, /viewBox="0 0 256 192"/)
+  for (const x of [one, many]) assert.ok(!/<line |stroke=/.test(x))
   assert.ok(!one.includes('linearGradient') && !one.includes('a.md') && many.includes('linearGradient'))
+})
+
+test('a spreadsheet thumbnail is a grid with column letters and the cells\' own text', async () => {
+  const { xlsx } = await import('../../uploads/fixtures/make-fixtures.js')
+  const out = await renderThumb({ name: 'b.xlsx', bytes: xlsx(6) })
+  assert.equal(out?.type, 'image/svg+xml')
+  const svg = out!.bytes.toString()
+  assert.match(svg, /viewBox="0 0 256 192"/)
+  assert.match(svg, />A</); assert.match(svg, /<line /); assert.match(svg, />row1</)
 })
 
 test('text kinds from stored bytes: markdown, csv table, code, each a faded paper svg', async () => {
@@ -129,7 +138,7 @@ test('text kinds from stored bytes: markdown, csv table, code, each a faded pape
   for (const o of [md, csv, code]) assert.equal(o.type, 'image/svg+xml')
   assert.match(md.bytes.toString(), /font-weight="700"[^>]*>Title</) // heading
   assert.match(md.bytes.toString(), />• one</) // bullet, bold markers stripped
-  assert.equal((csv.bytes.toString().match(/<rect x="16"/g) ?? []).length, 3) // one row rect per line
+  assert.equal((csv.bytes.toString().match(/<rect x="12"/g) ?? []).length, 3) // one row rect per line
   assert.match(code.bytes.toString(), /return 1/)
 })
 

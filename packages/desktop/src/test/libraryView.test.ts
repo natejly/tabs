@@ -33,7 +33,8 @@ test('crop: finds the ink and frames the top of it', () => {
   assert.deepEqual(inkBox(d, w, h), { x0: 30, y0: 20, x1: 60, y1: 30 })
   assert.equal(inkBox(new Uint8ClampedArray(16).fill(255), 2, 2), null)
   const r = cropRect({ x0: 30, y0: 20, x1: 60, y1: 30 }, w, h, 4 / 3)
-  assert.equal(r.sw, 55) // never narrower than 55% of the page
+  assert.equal(r.sw, 50) // half the page width
+  assert.equal(r.sx, 28) // from the ink's left edge
   assert.equal(r.sy, 18)
   assert.ok(r.sx >= 0 && r.sx + r.sw <= w && r.sy + r.sh <= h)
 })
