@@ -109,21 +109,22 @@ public final class BoathouseAPI: @unchecked Sendable {
         }
     }
 
-    func call<T: Decodable>(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil, as: T.Type = T.self) async throws -> T {
-        let data = try await perform(request(method, path, query: query, body: body.map { try encoder.encode(AnyEncodable($0)) }))
+    func call<T: Decodable>(_ method: String, _ path: String, query: [String: String?] = [:], body: (any Encodable)? = nil, timeout: TimeInterval = 30, as: T.Type = T.self) async throws -> T {
+        let data = try await perform(request(method, path, query: query, body: body.map { try encoder.encode(AnyEncodable($0)) }, timeout: timeout))
         if T.self == Empty.self { return Empty() as! T }
         do { return try decoder.decode(T.self, from: data) } catch { throw APIError.decoding("\(error)") }
     }
 
     // MARK: pairing and health (no auth needed; the bearer is harmless there)
 
-    /// POST /pair/complete {code, label, platform:"ios"} -> {deviceId, deviceToken}. Unauthenticated.
+    /// POST /pair/complete {code, label, platform:"ios"} -> {deviceId, deviceToken}. Unauthenticated. The server answers a repeat of
+    /// the same redeem (same code, label and platform) with the same token for a couple of minutes, so a lost answer is retried
+    /// here instead of burning the one-time code.
     public static func pairComplete(baseURL: URL, code: String, label: String, session: URLSession = .shared) async throws -> PairCompleteResponse {
         let api = BoathouseAPI(baseURL: baseURL, token: "", session: session)
         var r = try api.request("POST", "/pair/complete", body: try JSONEncoder().encode(PairCompleteRequest(code: code, label: label, platform: "ios")))
         r.setValue(nil, forHTTPHeaderField: "Authorization")
-        let data: Data
-        do { data = try await api.perform(r) }
+        let data = try await Retry.run(attempts: 3) { _ in try await api.perform(r) }
         do { return try JSONDecoder().decode(PairCompleteResponse.self, from: data) } catch { throw APIError.decoding("\(error)") }
     }
 
@@ -139,7 +140,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         let _: Empty = try await call("DELETE", "/api/devices/\(e)")
     }
     /// GET /api/devices/me -> {deviceId, label}; validates the token at launch.
-    public func me() async throws -> DeviceMe { try await call("GET", "/api/devices/me") }
+    public func me(timeout: TimeInterval = 10) async throws -> DeviceMe { try await call("GET", "/api/devices/me", timeout: timeout) }
 
     /// POST /api/devices/me/refresh rotates the token. nil = older server (404): keep the current token. 401 throws `.unauthorized`.
     public func refreshDevice() async throws -> DeviceRefreshResponse? {
@@ -241,7 +242,7 @@ public final class BoathouseAPI: @unchecked Sendable {
         do { try AttachmentUpload.writeBody(to: tmp, boundary: boundary, agentId: agentId, fileURL: fileURL, name: name, mime: mime) }
         catch let e as APIError { throw e }
         catch { throw APIError.transport("Could not read \(name): \(error.localizedDescription)") }
-        var r = try request("POST", AttachmentUpload.path, timeout: 300)
+        var r = try request("POST", AttachmentUpload.path, timeout: 90) // idle timeout (no bytes moving), not a total
         r.setValue(AttachmentUpload.contentType(boundary: boundary), forHTTPHeaderField: "Content-Type")
         let data: Data, resp: URLResponse
         do { (data, resp) = try await session.upload(for: r, fromFile: tmp) }
@@ -377,7 +378,8 @@ struct AnyEncodable: Encodable {
 
 // MARK: - Event stream with reconnect
 
-/// One long-lived SSE connection: reconnects with 1 s doubling to 15 s (like `sseBackoffMs`), resumes from `since()`.
+/// One long-lived SSE connection: reconnects with 1 s doubling to 15 s (like `sseBackoffMs`), resumes from `since()`. The counter
+/// restarts only after a connection held for `ReconnectPolicy.stableAfter`, so a server that answers 200 and hangs up is not retried every second.
 public final class EventStream: @unchecked Sendable {
     public enum State: Equatable, Sendable { case connecting, connected, disconnected, unauthorized }
 
@@ -392,7 +394,7 @@ public final class EventStream: @unchecked Sendable {
     private var task: Task<Void, Never>?
     private let lock = NSLock()
 
-    public init(api: BoathouseAPI, activity: Bool = true, stallSeconds: TimeInterval = 45,
+    public init(api: BoathouseAPI, activity: Bool = true, stallSeconds: TimeInterval = 35,
                 since: @escaping @Sendable () -> Int,
                 onEvent: @escaping @Sendable (SSEEvent) -> Void,
                 onState: @escaping @Sendable (State) -> Void) {
@@ -413,12 +415,14 @@ public final class EventStream: @unchecked Sendable {
     private func run() async {
         var attempt = 0
         while !Task.isCancelled {
+            var connectedFor: TimeInterval = 0
             onState(.connecting)
             do {
                 let bytes = try await api.openEvents(since: since(), activity: activity)
                 onState(.connected)
-                attempt = 0
-                try await pump(bytes)
+                let t0 = Date()
+                do { try await pump(bytes) } catch { connectedFor = Date().timeIntervalSince(t0); throw error }
+                connectedFor = Date().timeIntervalSince(t0)
                 onState(.disconnected)
             } catch APIError.unauthorized {
                 onState(.unauthorized)
@@ -430,7 +434,7 @@ public final class EventStream: @unchecked Sendable {
                 onState(.disconnected)
             }
             try? await Task.sleep(nanoseconds: UInt64(Backoff.delay(attempt: attempt, base: 1, cap: 15) * 1_000_000_000)) // Self.backoff plus up to 30% jitter
-            attempt += 1
+            attempt = ReconnectPolicy.nextAttempt(after: attempt, connectedFor: connectedFor)
         }
     }
 

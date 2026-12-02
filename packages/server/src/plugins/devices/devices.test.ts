@@ -75,7 +75,12 @@ test('devices: pairing, device-token scope, revoke, no secrets in audit', async 
     assert.equal(ok.status, 200)
     const { deviceId, deviceToken } = (await ok.json()) as { deviceId: string; deviceToken: string }
     assert.equal(deviceId, 'm-work')
-    assert.equal((await complete({ 'tailscale-user-login': 'me@x.com' })).status, 400) // code is single use
+    assert.equal((await complete({ 'x-forwarded-for': '8.8.8.8', 'tailscale-user-login': 'me@x.com' })).status, 400) // the burned code from another address replays nothing
+    const replay = await complete({ 'x-forwarded-for': '9.9.9.9', 'tailscale-user-login': 'me@x.com' }) // identical retry within 2 minutes: same answer, no second device
+    assert.equal(replay.status, 200)
+    assert.equal(((await replay.json()) as { deviceToken: string }).deviceToken, deviceToken)
+    const other = await fetch(base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json', 'tailscale-user-login': 'me@x.com' }, body: j({ code, label: 'Other', platform: 'darwin', machineId: 'm-other' }) })
+    assert.equal(other.status, 400) // code is still single use for anyone else
 
     // device token: reads fine, cannot manage devices or mint someone else's credential
     const dev = { authorization: `Bearer ${deviceToken}`, 'content-type': 'application/json' }
@@ -489,7 +494,7 @@ async function liveServer() {
   const port = (server.address() as AddressInfo).port
   const base = `http://127.0.0.1:${port}`
   const owner = { authorization: `Bearer ${token}`, 'content-type': 'application/json' }
-  const rows = ctx.store<{ id: string; expiresAt?: number; lastSeenAt: number; prevValidUntil?: number }>('devices')
+  const rows = ctx.store<{ id: string; platform?: string; expiresAt?: number; lastSeenAt: number; prevValidUntil?: number }>('devices')
   const close = () => { server.close(); (server as unknown as Server).closeAllConnections(); cleanup() }
   return { ctx, root, base, port, owner, rows, close, dev: (t: string) => ({ authorization: `Bearer ${t}`, 'content-type': 'application/json' }) }
 }
@@ -525,31 +530,106 @@ test('devices: idle expiry (explicit and legacy rows), audited once, pair respon
   } finally { s.close() }
 })
 
-test('devices: refresh rotates the token; the old one lives for the grace window; owner gets 400', async () => {
+type Fresh = { deviceId: string; deviceToken: string; expiresAt: number }
+const refreshWith = (s: Awaited<ReturnType<typeof liveServer>>, t: string) => fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.dev(t) })
+const statusWith = (s: Awaited<ReturnType<typeof liveServer>>, t: string) => fetch(s.base + '/api/agents', { headers: s.dev(t) }).then((x) => x.status)
+
+test('devices: refresh rotates the token; owner gets 400; old token works until the new one is used', async () => {
   const s = await liveServer()
   try {
     const { deviceToken: old } = mintTestDevice(s.ctx, 'd-ref', 'Phone', 'ios')!
     assert.equal((await fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.owner })).status, 400)
-    const r = await fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.dev(old) })
+    const r = await refreshWith(s, old)
     assert.equal(r.status, 200)
-    const fresh = (await r.json()) as { deviceId: string; deviceToken: string; expiresAt: number }
+    const fresh = (await r.json()) as Fresh
     assert.equal(fresh.deviceId, 'd-ref')
     assert.notEqual(fresh.deviceToken, old)
     assert.ok(fresh.expiresAt > Date.now() + TOKEN_TTL_MS - 60_000)
-    const ok = (t: string) => fetch(s.base + '/api/agents', { headers: s.dev(t) }).then((x) => x.status)
-    assert.equal(await ok(fresh.deviceToken), 200)
-    assert.equal(await ok(old), 200) // in-flight requests and open streams survive the swap
-    assert.equal((await fetch(s.base + '/api/devices/me/refresh', { method: 'POST', headers: s.dev(old) })).status, 401) // ...but a grace token cannot mint a successor
-    const row = s.rows.get('d-ref')!
-    assert.ok(row.prevValidUntil! <= Date.now() + REFRESH_GRACE_MS)
-    s.rows.put({ ...row, prevValidUntil: Date.now() - 1 }) // grace over, without sleeping
-    assert.equal(await ok(old), 401)
-    assert.equal(await ok(fresh.deviceToken), 200)
+    assert.equal(await statusWith(s, old), 200) // (c) valid before the ack
+    assert.equal(await statusWith(s, old), 200)
+    assert.equal(await statusWith(s, fresh.deviceToken), 200) // ack
+    assert.equal(await statusWith(s, old), 401) // (b) dropped at once
+    assert.equal((await refreshWith(s, old)).status, 401)
+    const row = s.rows.get('d-ref') as Record<string, unknown>
+    assert.equal(row.prevTokenHash, undefined)
+    assert.equal(row.pendingTokenSealed, undefined)
     assert.ok(s.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_token_refreshed'").get())
     assert.ok(!JSON.stringify(s.ctx.db.prepare('SELECT data FROM audit').all()).includes(fresh.deviceToken))
-    // a device still cannot reach the owner-only device routes
     assert.equal((await fetch(s.base + '/api/devices/phone', { headers: s.dev(fresh.deviceToken) })).status, 403)
   } finally { s.close() }
+})
+
+test('devices: refresh is retry-safe (lost response returns the same successor)', async () => {
+  const s = await liveServer()
+  try {
+    const { deviceToken: old } = mintTestDevice(s.ctx, 'd-lost', 'Phone', 'ios')!
+    const a = (await (await refreshWith(s, old)).json()) as Fresh
+    const b = await refreshWith(s, old) // client never saw the first response
+    assert.equal(b.status, 200)
+    assert.deepEqual(await b.json(), a)
+    assert.ok(s.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_token_refresh_replayed'").get())
+    // (e) sealed at rest, never audited
+    const rowJson = JSON.stringify(s.rows.get('d-lost'))
+    assert.ok(!rowJson.includes(a.deviceToken))
+    assert.ok(rowJson.includes('pendingTokenSealed'))
+    assert.ok(!JSON.stringify(s.ctx.db.prepare('SELECT data FROM audit').all()).includes(a.deviceToken))
+    // refreshing with the current token while unacked supersedes the pending one
+    const c = (await (await refreshWith(s, a.deviceToken)).json()) as Fresh
+    assert.notEqual(c.deviceToken, a.deviceToken)
+    assert.equal(await statusWith(s, a.deviceToken), 200)
+  } finally { s.close() }
+})
+
+test('devices: refresh grace is long, and expiry kills the old token and the replay', async () => {
+  assert.ok(REFRESH_GRACE_MS >= 10 * 60_000) // (f)
+  const s = await liveServer()
+  try {
+    const { deviceToken: old } = mintTestDevice(s.ctx, 'd-grace', 'Phone', 'ios')!
+    const fresh = (await (await refreshWith(s, old)).json()) as Fresh
+    const row = s.rows.get('d-grace')!
+    assert.ok(row.prevValidUntil! <= Date.now() + REFRESH_GRACE_MS)
+    s.rows.put({ ...row, prevValidUntil: Date.now() - 1 }) // (d)
+    assert.equal(await statusWith(s, old), 401)
+    assert.equal((await refreshWith(s, old)).status, 401)
+    assert.equal(await statusWith(s, fresh.deviceToken), 200)
+  } finally { s.close() }
+})
+
+test('devices: pair/complete replays the same result for a retry within the window', async () => {
+  const s = await liveServer()
+  try {
+    const start = async () => ((await (await fetch(s.base + '/api/devices/pair/start', { method: 'POST', headers: s.owner, body: JSON.stringify({ url: 'http://home.ts.net' }) })).json()) as { code: string }).code
+    const complete = (code: string, over: object = {}) => fetch(s.base + '/pair/complete', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, label: 'My iPhone', platform: 'ios', ...over }) })
+    const code = await start()
+    const first = await complete(code)
+    assert.equal(first.status, 200)
+    const body = await first.json()
+    const again = await complete(code)
+    assert.equal(again.status, 200)
+    assert.deepEqual(await again.json(), body)
+    assert.equal(s.rows.list().filter((d) => d.platform === 'ios').length, 1)
+    assert.ok(s.ctx.db.prepare("SELECT 1 FROM audit WHERE kind='device_pair_replayed'").get())
+    assert.ok(!JSON.stringify(s.ctx.db.prepare('SELECT data FROM audit').all()).includes((body as { deviceToken: string }).deviceToken))
+    // a different body does not replay
+    const other = await complete(code, { label: 'Other' })
+    assert.equal(other.status, 400)
+    assert.equal(((await other.json()) as { reason: string }).reason, 'wrong')
+    assert.equal((await complete(code, { platform: 'darwin' })).status, 400)
+    assert.equal(s.rows.list().length, 1)
+  } finally { s.close() }
+})
+
+test('pairing: remembered redemption replays only for the same body and only within 2 minutes', () => {
+  let t = 1000
+  const p = new Pairing(() => t)
+  const body = { label: 'Phone', platform: 'ios', machineId: undefined }
+  p.remember('123456', body, { deviceToken: 'x' })
+  assert.deepEqual(p.replayOf('123456', body), { deviceToken: 'x' })
+  assert.equal(p.replayOf('123456', { ...body, label: 'Other' }), undefined)
+  assert.equal(p.replayOf('123456', { ...body, machineId: 'm1' }), undefined)
+  assert.equal(p.replayOf('654321', body), undefined)
+  t += 2 * 60_000 + 1
+  assert.equal(p.replayOf('123456', body), undefined)
 })
 
 test('devices: revoke ends live sessions now (SSE, websocket, /uc/watch), not at the next heartbeat', async () => {
