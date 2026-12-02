@@ -1,4 +1,4 @@
-import type { AppRow } from '@boathouse/protocol'
+import { SETTINGS_PATHS, type AppRow } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { errText, req } from '../../api'
 import { formatRelative } from '../../lib/format'
@@ -82,8 +82,8 @@ function RestorePanel({ bots, enabled }: { bots: State['bots']; enabled: boolean
   )
 }
 
-/** Settings > Apps > Library backup: the owner's switch, account, Bots and schedule; Back up now; status; restore. */
-export function LibraryBackupView({ setting }: { plugin: AppRow; onChanged(): void; setting?: string }) {
+/** Settings > Connections > Library backup (also the plugin's app page in Dev mode): the owner's switch, account, Bots and schedule; Back up now; status; restore. */
+export function LibraryBackupView({ setting }: { plugin?: AppRow; onChanged?(): void; setting?: string }) {
   const [st, setSt] = useState<State | null>(null)
   const [cfg, setCfg] = useState<Config | null>(null)
   const [err, setErr] = useState<string | null>(null)
@@ -108,13 +108,13 @@ export function LibraryBackupView({ setting }: { plugin: AppRow; onChanged(): vo
     <Sec title="Library backup" setting={setting}>
       <p className="hint desc">Copies each Bot's Library (files, canvases and crew files) into a "Tabs Backup" folder in your Google Drive, so it survives a lost computer. Only what changed is uploaded. Off by default.</p>
       {err && <Banner kind="error" onDismiss={() => setErr(null)}>{err}</Banner>}
-      {!usable.length && <Banner kind="info">Connect a Google account in Settings › Apps › Google first.</Banner>}
+      {!usable.length && <Banner kind="info">Connect a Google account in {SETTINGS_PATHS.google} first.</Banner>}
       <div className="stack gap-3">
         <SettingRow label="Back up Library to Google Drive"><Switch label="Back up Library to Google Drive" checked={cfg.enabled} onChange={(v) => set({ enabled: v })} /></SettingRow>
         <Field label="Google account">
           {(id) => <Select id={id} label="Google account" value={cfg.accountId ?? ''} placeholder="Choose an account" options={st.accounts.map((a) => ({ value: a.id, label: a.label ? `${a.email} (${a.label})` : a.email, disabled: a.invalid }))} onChange={(v) => set({ accountId: v || null })} />}
         </Field>
-        {acct && !acct.canWrite && <Banner kind="warn">{acct.email} can't write to Drive yet. In Settings › Apps › Google, set Drive to Full for it and grant access.</Banner>}
+        {acct && !acct.canWrite && <Banner kind="warn">{acct.email} can't write to Drive yet. In {SETTINGS_PATHS.google}, set Drive to Full for it and grant access.</Banner>}
         <div className="stack">
           <Checkbox label="All Bots" checked={cfg.bots === null} onChange={(v) => set({ bots: v ? null : st.bots.map((b) => b.id) })} />
           {cfg.bots !== null && st.bots.map((b) => <Checkbox key={b.id} label={b.name} checked={picked.has(b.id)} onChange={(v) => toggleBot(b.id, v)} />)}

@@ -187,7 +187,7 @@ function routes(app: Hono, ctx: Ctx): void {
 
 const manifest: PluginManifest = {
   id: 'librarybackup', name: 'Library backup', icon: 'archive', version: '1.0.0',
-  description: "Back up each Bot's Library (files, canvases, crew files) to your Google Drive and restore it",
+  description: "Back up each Bot's Library to your Google Drive and restore it",
   tools: [], hot: [], outbound: [], defaultEnabled: false,
   collections: [COLL],
   status: (ctx) => (config(ctx).enabled ? { state: 'ready' } : { state: 'needs_connection', hint: 'Turn on Library backup on this app\'s page.' }),
