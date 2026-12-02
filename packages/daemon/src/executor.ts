@@ -5,7 +5,7 @@ import { createReadStream } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
 import { MAX_FILE_BYTES, SPAWN_UNKNOWN, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
-import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
+import { DENIED_PATH, commandDenial, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
 import { sharedCua, type Cua } from './cua.js'
 import { plan as desktopPlan, READ_OPS, runFrame } from './desktop.js'
@@ -180,7 +180,8 @@ export function createExecutor(o: ExecutorOpts) {
       if (f.shell === 'zsh' && !(o.hasZsh ?? (() => existsSync('/bin/zsh')))()) return refuse(id, 'This computer has no zsh')
       if (f.shell && f.shell !== 'zsh' && f.shell !== 'sh') return refuse(id, `This computer has no ${f.shell}`)
       const shell = o.shell ?? (f.shell === 'sh' ? '/bin/sh' : f.shell === 'zsh' ? '/bin/zsh' : undefined)
-      if (deniedCommand(f.command, o.deny)) return refuse(id, DENIED_COMMAND)
+      const denial = commandDenial(f.command, o.deny)
+      if (denial) return refuse(id, denial)
       let cwd = settings.localRoot
       let note = ''
       if (f.cwd) {

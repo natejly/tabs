@@ -16,11 +16,13 @@ export function limitLines(text: string, cap: number, line = LINE_CAP): string {
   }
   return out.slice(0, -1)
 }
+/** A filesystem path, not a secret: rooted ("/", "~/") with a folder below its first segment. An AWS secret that merely contains "/" does not start with one. */
+const isPathy = (t: string): boolean => /^(?:~|\.{1,2})?\/[^/]+\/./.test(t)
 // Every quantifier is bounded, so a hostile line costs a few passes, never a quadratic one (and callers also cap the line length with limitLines).
 export function scrubExtra(text: string): string {
   return text
     .replace(URL_CREDS, `$1${HIDDEN}@`) // postgres://user:pass@host, amqp://, redis://
-    .replace(/(["'`])(?=[A-Za-z0-9+/=_-]{32,128}\1)(?=[^'"`]{0,127}\d)(?=[^'"`]{0,127}[a-z])(?=[^'"`]{0,127}[A-Z])[A-Za-z0-9+/=_-]{32,128}\1/g, `$1${HIDDEN}$1`) // a long mixed-case quoted token: an API key or AWS secret under a neutral name
-    .replace(/(?<![A-Za-z0-9/+=_-])(?=[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]))(?=[A-Za-z0-9/+=]{0,39}\d)(?=[A-Za-z0-9/+=]{0,39}[a-z])(?=[A-Za-z0-9/+=]{0,39}[A-Z])[A-Za-z0-9/+=]{40}/g, HIDDEN) // an AWS secret access key (exactly 40 base64 characters), quoted or not
+    .replace(/(["'`])(?=[A-Za-z0-9+/=_-]{32,128}\1)(?=[^'"`]{0,127}\d)(?=[^'"`]{0,127}[a-z])(?=[^'"`]{0,127}[A-Z])([A-Za-z0-9+/=_-]{32,128})\1/g, (m, q: string, tok: string) => (isPathy(tok) ? m : `${q}${HIDDEN}${q}`)) // a long mixed-case quoted token: an API key or AWS secret under a neutral name (a quoted path is not one)
+    .replace(/(?<![A-Za-z0-9/+=_-])(?=[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=_-]))(?=[A-Za-z0-9/+=]{0,39}\d)(?=[A-Za-z0-9/+=]{0,39}[a-z])(?=[A-Za-z0-9/+=]{0,39}[A-Z])[A-Za-z0-9/+=]{40}/g, (m) => (isPathy(m) ? m : HIDDEN)) // an AWS secret access key (exactly 40 base64 characters), quoted or not
     .replace(/\b((?:pass(?:word|wd)|secret|token|api[ _-]?key)\s{1,5}(?:is|was)\s{0,5}:?\s{0,5})[^\s"'`]{6,200}/gi, `$1${HIDDEN}`) // "the prod password is hunter2"
 }
