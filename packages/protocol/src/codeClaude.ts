@@ -29,6 +29,11 @@ export const CODE_CC_MODE_HINTS: Record<CodeCcMode, string> = {
   dontAsk: 'Anything not already allowed is denied without asking',
 }
 
+/** Claude Code's bypassPermissions (the CLI's --dangerously-skip-permissions): run only while the owner's `allowBypass` setting is on. Kept out of CODE_CC_MODES so no start option or settings file can reach it. auto stays refused. */
+export const CODE_BYPASS_MODE = 'bypassPermissions' as const
+export const CODE_BYPASS_LABEL = 'Bypass permissions'
+export const CODE_BYPASS_HINT = 'Claude Code runs commands and edits without asking; Tabs\'s deny list still applies'
+
 export const CODE_SETTING_SOURCES = ['user', 'project', 'local'] as const
 export type CodeSettingSource = (typeof CODE_SETTING_SOURCES)[number]
 
@@ -85,7 +90,7 @@ export interface CodeCcOptions {
 
 /** Mid-session controls: one shape for the route, the Bot's code tool and the tab. */
 export type CodeControl =
-  | { op: 'mode'; value: CodeCcMode }
+  | { op: 'mode'; value: CodeCcMode | typeof CODE_BYPASS_MODE }
   | { op: 'thinking'; value: number | null }
   | { op: 'outputStyle'; value: string }
   | { op: 'fast'; value: boolean }
