@@ -4,6 +4,7 @@ import { useApp } from '../context'
 import { botStyleOf } from '../lib/botColor'
 import { webTarget } from '../../../shared/webUrl'
 import { Avatar, Button, MenuTrigger, type MenuEntry } from '../ui'
+import { Icon } from './icons'
 import { DownloadsButton } from './DownloadsButton'
 import { AddressBar, addressPlaceholder } from './AddressBar'
 import './addressbar.css'
@@ -13,9 +14,11 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ more, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ more, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
   more: MenuEntry[]
+  /** An HTML file shown as a page: a read-only "file" chip with its name stands where the address is, and View source swaps the page for the text. */
+  file?: { name: string; viewing: boolean; toggle(): void }
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
   botId: string
   url: string
@@ -48,19 +51,22 @@ export function WebToolbar({ more, botId, url, loading, nav, focusToken, bots, b
   }
   const items: MenuEntry[] = bot ? [
     { label: `Ask ${bot.name} about this page`, icon: 'chat', disabled: !url, onSelect: onAsk },
-    { label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand },
+    ...(file ? [] : [{ label: `Hand this tab to ${bot.name}`, icon: 'share', disabled: !url, onSelect: onHand } as MenuEntry]),
   ] : []
   return (
     <div className="wtb" role="toolbar" aria-label="Browser">
       <Button variant="ghost" icon="chevron" className="wtb-back" aria-label="Back" tip="Back" disabled={!nav.back} onClick={act.back} />
       <Button variant="ghost" icon="chevron" className="wtb-fwd" aria-label="Forward" tip="Forward" disabled={!nav.fwd} onClick={act.forward} />
       <Button variant="ghost" icon={loading ? 'x' : 'routines'} aria-label={loading ? 'Stop loading' : 'Reload'} tip={loading ? 'Stop loading' : 'Reload'} disabled={!url} onClick={loading ? act.stop : act.reload} />
-      <AddressBar value={text} onChange={setText} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)}
+      {file
+        ? <div className="wtb-file" role="group" aria-label="File page" title={url}><span className="wtb-file-chip"><Icon name="file" size={12} />File</span><span className="wtb-file-name truncate">{file.name}</span></div>
+        : <AddressBar value={text} onChange={setText} page={url || undefined} inputRef={input} placeholder={addressPlaceholder(settings.searchEngine)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
           else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
-        }} />
-      <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url} onClick={onPick} />
+        }} />}
+      {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
+      <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />
       <DownloadsButton botId={botId} />
       <MenuTrigger label="More" items={more} side="bottom" align="end">{(p) => <Button {...p} variant="ghost" icon="moreH" aria-label="More" tip="More" />}</MenuTrigger>
       {driver

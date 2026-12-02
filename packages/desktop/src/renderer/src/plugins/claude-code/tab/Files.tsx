@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { errText } from '../../../api'
+import { useApp } from '../../../context'
+import { isHtmlFileName } from '../../../../../shared/htmlPage'
+import { newFileTab } from '../../../lib/htmlPage'
+import { openItem } from '../../../lib/stage'
 import { Icon } from '../../../components/icons'
 import { loadHighlight } from '../../../components/Markdown'
 import { langOf } from '../../../lib/fileReview'
@@ -54,6 +58,8 @@ function PreviewPane({ session, path, onBack, onDirty }: { session: TabCtx['sess
   const name = path.split('/').pop() ?? path
   const filesHere = useFilesHere(session.machineId)
   const editor = filesHere && typeof window.desktop?.openInEditor === 'function'
+  const { select } = useApp()
+  const asPage = filesHere && isHtmlFileName(name) && typeof window.desktop?.htmlPage?.open === 'function' // an HTML file of a session on this computer opens as a web page; a pick on it goes to this session
   const working = session.live && session.state === 'running'
   const ta = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (draft !== null && p && draft === p.text) ta.current?.focus() }, [draft === null]) // eslint-disable-line react-hooks/exhaustive-deps -- focus once when editing starts
@@ -69,6 +75,7 @@ function PreviewPane({ session, path, onBack, onDirty }: { session: TabCtx['sess
           <Button size="sm" variant="ghost" data-testid="files-cancel" disabled={saving} onClick={() => { if (!dirty) { setDraft(null); setSaveErr(null); return } void askConfirm({ title: 'Discard your changes?', body: `${name} has unsaved edits.`, confirmLabel: 'Discard', danger: true }).then((ok) => { if (ok) { setDraft(null); setSaveErr(null) } }) }}>Cancel</Button>
           <Button size="sm" variant="primary" data-testid="files-save" disabled={!dirty || saving} aria-busy={saving || undefined} onClick={() => void save()}>Save</Button>
         </>}
+        {asPage && draft === null && <Button size="sm" variant="ghost" icon="globe" data-testid="files-as-page" onClick={() => { openItem(newFileTab(session.agentId, { kind: 'path', path: `${session.cwd.replace(/\/$/, '')}/${path}`, sessionId: session.id })); select(session.agentId) }}>Open as page</Button>}
         {editor && draft === null && <Button size="sm" variant="ghost" icon="code" onClick={() => void window.desktop.openInEditor(`${session.cwd.replace(/\/$/, '')}/${path}`).catch(() => {})}>Open in editor</Button>}
       </div>
       {saveErr && <div className="fv-note" data-testid="files-save-err"><Banner kind="error">{saveErr.text}</Banner>{saveErr.stale && <Button size="sm" variant="ghost" data-testid="files-reload" onClick={() => { load() }}>Load the file as it is now (drops your edit)</Button>}</div>}

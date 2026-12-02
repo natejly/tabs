@@ -6,6 +6,8 @@ import { isWebPartition } from './webGuard'
 import { agentPreviewSessions, isWebSession } from './web'
 import { isDlSession } from './downloads'
 import { DL_PARTITION } from '../shared/downloads'
+import { HTML_PARTITION } from '../shared/htmlPage'
+import { isHtmlSession } from './htmlPages'
 
 /**
  * Hardening for the Preview <webview> (renderer/components/Preview.tsx). The page is untrusted dev-server content:
@@ -33,11 +35,11 @@ export function installPreviewGuard(appUrls: () => string[]): void {
   }
   app.on('web-contents-created', (_e, wc) => {
     wc.on('will-attach-webview', (e, prefs, params) => {
-      if (isWebPartition(params.partition) || params.partition === DL_PARTITION) return // the Browser tab has its own guard (main/web.ts), the download viewer too (main/downloads.ts)
+      if (isWebPartition(params.partition) || params.partition === DL_PARTITION || params.partition === HTML_PARTITION) return // the Browser tab has its own guard (main/web.ts), the download viewer (main/downloads.ts) and file pages (main/htmlPages.ts) too
       if (!guardAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
       lock(session.fromPartition(params.partition!), params.partition!)
     })
-    if (wc.getType() !== 'webview' || isWebSession(wc.session) || isDlSession(wc.session)) return
+    if (wc.getType() !== 'webview' || isWebSession(wc.session) || isDlSession(wc.session) || isHtmlSession(wc.session)) return
     wc.setWebRTCIPHandlingPolicy('disable_non_proxied_udp')
     const botNow = () => botOf.get(wc.session) // read when the event fires, not once here: an agent tab never gets the owner rule because of event order
     wc.setWindowOpenHandler(({ url }) => { if (!botNow()) openExternalSafe(url); return { action: 'deny' } }) // a Bot's page never opens the owner's default browser

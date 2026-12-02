@@ -75,6 +75,7 @@ export function CodeComposer({ editLast, s, onSend, onGoal, onStop, onEnd, stopp
   // An edited waiting message comes back here (the server has withdrawn it); saving sends it again at the end of the queue, Esc sends the original back.
   const [editing, setEditing] = useState<string | null>(null)
   useEffect(() => on('code-edit-queued', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setEditing(r.text); setText(r.text); area.current?.focus() }), [s.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => on('code-insert', (d) => { const r = d as { sessionId: string; text: string }; if (r.sessionId !== s.id) return; setText((t) => (t ? `${t}\n\n${r.text}` : r.text)); area.current?.focus() }), [s.id]) // a pick on a file page of this session: its file, selector and element (WebTab)
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
   const mac = /Mac/.test(navigator.platform)
