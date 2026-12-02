@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useSyncExternalStore, type CSSProperties } from 'react'
 import { useApp } from '../../context'
 import { fmtSize, displayName } from '../../lib/uploads'
 import { clearDone, dismissJob, retryJob, subscribeUploads, uploadJobs } from '../../lib/libraryUpload'
@@ -29,7 +29,7 @@ export function UploadTray() {
                 {j.status === 'err' && j.file && <Button type="button" onClick={() => retryJob(j.id)} size="sm">Retry</Button>}
                 {j.status !== 'up' && <Button type="button" aria-label={`Dismiss ${displayName(j.name)}`} onClick={() => dismissJob(j.id)} variant="ghost" size="sm" className="icon"><Icon name="x" size={12} /></Button>}
               </div>
-              {j.status === 'up' && <div className="progress" role="progressbar" aria-label={`Uploading ${displayName(j.name)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(j.progress * 100)}><div className="progress-bar" style={{ width: `${Math.round(j.progress * 100)}%` }} /></div>}
+              {j.status === 'up' && <div className="progress" role="progressbar" aria-label={`Uploading ${displayName(j.name)}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(j.progress * 100)}><div className="progress-bar" style={{ '--p': j.progress } as CSSProperties} /></div>}
               {j.status === 'err' && <span className="upload-err" role="alert">{j.error}</span>}
               {bot && j.status !== 'err' && <span className="hint">to {bot}'s library</span>}
             </li>
