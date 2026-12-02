@@ -40,11 +40,11 @@ function Preview({ i }: { i: LibraryItem }) {
   }, [mode, o.type, o.id, o.version, i.title])
   if (mode === 'office' || mode === 'legacy') { const V = mode === 'office' ? OfficeQuick : LegacyQuick; return <Suspense fallback={<span className="skeleton ql-wait" aria-label="Loading preview" />}><V id={o.id} name={baseName(i.title)} /></Suspense> }
   if (!s) return <span className="skeleton ql-wait" aria-label="Loading preview" />
-  if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>No preview. Open it beside chat to read it.</span> }
+  if (s.failed) { const b = badgeOf(i); return <span className="ql-none"><span className={`lib-badge t-${b.tint}`}>{b.label}</span>No preview. Open it in a new tab to read it.</span> }
   if (s.text !== undefined) return (
     <div className="ql-paper" tabIndex={0} aria-label={`Preview of ${baseName(i.title)}`}>
       {mode === 'md' ? <Markdown text={s.text} /> : <pre className="ql-code">{s.text}</pre>}
-      {s.cut && <p className="ql-cut">Showing the start. Open beside chat for the whole file.</p>}
+      {s.cut && <p className="ql-cut">Showing the start. Open it in a new tab for the whole file.</p>}
     </div>
   )
   if (mode === 'audio') return <audio className="ql-audio" src={s.url} controls autoPlay={false} />
@@ -54,7 +54,7 @@ function Preview({ i }: { i: LibraryItem }) {
 
 const FOCUSABLE = 'button:not(:disabled),input:not(:disabled),[tabindex]:not([tabindex="-1"]),audio[controls],video[controls]'
 
-/** Library Quick Look: a blocking dialog over the grid. ←/→ move through `list` (the filtered grid), Esc and Space close, double-click opens beside chat. `at` is where a pointer opened it (the tile's centre: the panel grows from there); null = keyboard, no motion. */
+/** Library Quick Look: a blocking dialog over the grid. ←/→ move through `list` (the filtered grid), Esc and Space close, double-click opens it in a new tab. `at` is where a pointer opened it (the tile's centre: the panel grows from there); null = keyboard, no motion. */
 export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, onAsk, onChanged }: {
   list: LibraryItem[]; index: number; bots: Bot[]; at: { x: number; y: number } | null
   onStep(d: 1 | -1): void; onClose(): void; onBeside(i: LibraryItem): void; onAsk(i: LibraryItem): void; onChanged(): void
@@ -101,7 +101,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
   const ref = { type: o.type, id: o.id, name: i.title }
   return (
     <div className="ql" onClickCapture={(e) => {
-      if (e.detail >= 2 && at && performance.now() - born.current < 600) { e.stopPropagation(); onBeside(i) } // the second click of a double-click landed on the overlay or a button in the panel (a short preview puts Download under the pointer): it opens beside chat, nothing else fires
+      if (e.detail >= 2 && at && performance.now() - born.current < 600) { e.stopPropagation(); onBeside(i) } // the second click of a double-click landed on the overlay or a button in the panel (a short preview puts Download under the pointer): it opens in a new tab, nothing else fires
     }} onClick={(e) => {
       if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains('ql-scrim')) onClose()
     }}>
@@ -121,7 +121,7 @@ export function QuickLook({ list, index, bots, at, onStep, onClose, onBeside, on
           <button type="button" className="ql-nav next" aria-label="Next file" disabled={index >= list.length - 1} onClick={() => onStep(1)}><Icon name="chevron" size={16} /></button>
         </div>
         <footer className="ql-actions">
-          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? 'Open to edit' : 'Open beside chat'}</Button>
+          <Button type="button" onClick={() => onBeside(i)}><Icon name="panel" size={14} />{previewMode(i) === 'office' ? 'Open to edit' : 'Open in new tab'}</Button>
           <Button type="button" style={color ? { '--ask': color } as React.CSSProperties : undefined} disabled={!bot || !isFile} tip={!isFile ? 'Only files can be attached' : undefined} onClick={() => onAsk(i)} className="ql-ask"><Icon name="chat" size={14} />{bot ? `Ask ${bot.name} about this` : 'Ask about this'}</Button>
           <span className="grow" />
           {err && <span className="error-text ql-err" role="alert">{err}</span>}

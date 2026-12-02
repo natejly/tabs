@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { backgroundClick } from '../../lib/openClick'
 import { canvasUrl } from '../../lib/canvasUrl'
 import { parseCanvasMsg, useCanvasHost } from '../../lib/canvasState'
 import { AUTO_MIN_H, autoCanvasHeight } from '../../lib/embedSize'
@@ -27,8 +28,8 @@ function CanvasBody({ id, title, version }: { id: string; title: string; version
   return <ResizableEmbed id={id} autoHeight={autoCanvasHeight(h, typeof window === 'undefined' ? undefined : window.innerHeight)}><CanvasFrame id={id} title={title} version={version} onHeight={setH} /></ResizableEmbed>
 }
 
-/** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it beside the chat. */
-export function CanvasCard({ id, title, version, onOpen, history }: { id: string; title: string; version?: number; onOpen(): void; history?: ReactNode }) {
+/** Chat card for a canvas artifact: the canvas inline (sandboxed, lazy-loaded, resizable) under a slim header whose button opens it in a new tab. */
+export function CanvasCard({ id, title, version, onOpen, history }: { id: string; title: string; version?: number; onOpen(background?: boolean): void; history?: ReactNode }) {
   return (
     <div className="canvas-card">
       <div className="canvas-card-head">
@@ -36,7 +37,7 @@ export function CanvasCard({ id, title, version, onOpen, history }: { id: string
         {version && <span className="tnum">v{version}</span>}
         {history}
         <PopOutButton item={{ type: 'canvas', id, title, version }} />
-        <Button aria-label="Open in panel" tip="Open in panel" onClick={onOpen} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
+        <Button aria-label="Open in new tab" tip="Open in new tab" onClick={(e) => onOpen(backgroundClick(e))} variant="ghost" size="sm" className="icon"><Icon name="panel" size={13} /></Button>
       </div>
       {version && <CanvasBody id={id} title={title} version={version} />}
     </div>

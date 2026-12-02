@@ -15,7 +15,7 @@ test('version history rows keep their full "who · when" text in a narrow pane',
   await box.fill('make the canvas tools page'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 02 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible({ timeout: 20_000 }) // the canvas viewer loads slowly on a busy machine
   // the narrow 340px Bot-panel width this once forced no longer exists: the viewer tab fills its tile
