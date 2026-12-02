@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api, errText, type McpStdioInfo } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 import { Button } from '../../ui'
+import { useViewActive } from '../KeepAlive'
 
 const STATE: Record<McpStdioInfo['status']['state'], string> = { running: 'Running', stopped: 'Stopped', starting: 'Starting', backoff: 'Restarting', idle: 'Not started (starts when a Bot uses it)' }
 
@@ -10,7 +11,8 @@ export function LocalServer({ id, info: first, onChanged }: { id: string; info: 
   const [info, setInfo] = useState(first)
   const refresh = () => api.mcpServer(id).then((r) => r.stdio && setInfo(r.stdio)).catch(() => {})
   useEffect(() => { setInfo(first) }, [first])
-  useEffect(() => { const t = setInterval(() => void refresh(), 3000); return () => clearInterval(t) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const viewActive = useViewActive()
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void refresh(), 3000); return () => clearInterval(t) }, [id, viewActive]) // eslint-disable-line react-hooks/exhaustive-deps
   const [log, setLog] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)

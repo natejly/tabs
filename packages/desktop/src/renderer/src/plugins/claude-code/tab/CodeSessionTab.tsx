@@ -41,6 +41,7 @@ import { isSleepNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
 import './tab.css'
+import { useViewActive } from '../../../components/KeepAlive'
 
 /** Frame width (px) under which Details does not sit beside the transcript (transcript 420 + panel 292, less a little). */
 const DETAILS_MIN = 712
@@ -223,7 +224,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       }
     })().catch((e) => { if (status(e) === 404) noEvents.current = true }).finally(() => { pulling.current = false })
   }, [id, tick, up, s?.turns, s?.step, lastState, s?.costUsd, live]) // eslint-disable-line react-hooks/exhaustive-deps -- the poll's changes are the trigger
-  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), up ? 30_000 : 4000); return () => clearInterval(t) }, [up]) // fallback pull; with the stream up it is only a slow safety net
+  const viewActive = useViewActive()
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => setTick((n) => n + 1), up ? 30_000 : 4000); return () => clearInterval(t) }, [up, viewActive]) // fallback pull; with the stream up it is only a slow safety net
   const [visible, setVisible] = useState(() => document.visibilityState === 'visible')
   useEffect(() => { const f = () => setVisible(document.visibilityState === 'visible'); document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [])
   const hasS = !!s

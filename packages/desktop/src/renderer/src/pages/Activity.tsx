@@ -11,6 +11,7 @@ import { Avatar, EmptyState, SkeletonList, Switch, useNow, Button, Select, Tip }
 import { BotMessages } from '../components/BotMessages'
 import { ErrorBanner, Sec } from './common'
 import { takeAutomated } from '../lib/tour'
+import { useViewActive } from '../components/KeepAlive'
 
 const PAGE = 200
 const AUTO_MS = 10_000
@@ -56,11 +57,12 @@ export function Activity() {
   }, [agentId, agents])
 
   useEffect(() => { setLoading(true); setEvents([]); setOpen(null); void load(false) }, [load])
+  const viewActive = useViewActive()
   useEffect(() => {
-    if (!auto) return
+    if (!auto || !viewActive) return
     const t = setInterval(() => { void load(true) }, AUTO_MS)
     return () => clearInterval(t)
-  }, [auto, load])
+  }, [auto, load, viewActive])
 
   const loadMore = async () => {
     const last = events[events.length - 1]

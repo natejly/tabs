@@ -4,6 +4,7 @@ import { api, errText } from '../api'
 import { useApp } from '../context'
 import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
+import { useViewActive } from './KeepAlive'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
 export function SetupChecklist({ compact, setting }: { compact?: boolean; setting?: string }) {
@@ -16,7 +17,9 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const polled = useRef(false) // only a failed poll's own error is cleared by the next good poll
   const load = useCallback(() => { api.boxSetup().then((v) => { setS(v); if (polled.current) setErr(null); polled.current = false }).catch((e) => { polled.current = true; setErr(errText(e)) }) }, [])
   const busy = !!s && (s.starting || s.image.state === 'building')
-  useEffect(() => { load(); const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy])
+  const viewActive = useViewActive()
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy, viewActive])
   const loadTs = useCallback(() => { setTsErr(false); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
   useEffect(loadTs, [loadTs])
   if (!s) return err ? <Banner kind="error" onRetry={load} onDismiss={() => setErr(null)}>{err}</Banner> : null
