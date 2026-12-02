@@ -1,15 +1,16 @@
-import { app, session, webContents, type BrowserWindow } from 'electron'
+import { app, session, webContents, type BrowserWindow, type WebContents } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
-import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
+import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerLogin, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
 import { openSealedJson } from './sealLogic'
 import type { IpcHandle } from './ipc'
-import { HANDED_NO_FILL, isGuestHanded } from './handedGuests'
+import { HANDED_NO_FILL, isGuestHanded, onGuestHanded } from './handedGuests'
+import { attachAutofill, handedOver, type AutofillDeps } from './autofill'
 
 /**
  * The owner's own "Import from Chrome" for the Browser tab. Passwords, bookmarks and history are decrypted and kept here in main only, sealed with
@@ -62,6 +63,10 @@ const guest = (id: unknown) => {
   return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() && !isGuestHanded(wc.id) ? wc : null // a tab a Bot drives gets no saved login, no sign-in offer, no import
 }
 
+/** The one place a saved password leaves this module: into the page's isolated world (a click, or autofill when `auto`). */
+const fillInto = (wc: WebContents, l: OwnerLogin, auto: boolean) => wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: fillScript(l.username, l.password, auto) }])
+const runIn = (wc: WebContents, code: string) => wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code }])
+
 async function removeCookies(s: OwnerStore): Promise<void> {
   for (const c of s.cookies) await webSession().cookies.remove(c.url, c.name).catch(() => {})
   s.cookies = []
@@ -72,6 +77,10 @@ const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never a
 
 export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
   const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
+  // Autofill on the owner's own pages. A Bot's tab is another session and a handed tab is refused by guest(), so neither is ever filled or offered a picker.
+  const afDeps: AutofillDeps = { enabled: () => load().autofill !== false, logins: () => load().logins, guest: (id) => guest(id), fill: (wc, l) => fillInto(wc, l, true) as Promise<string>, run: runIn, ready: ensure }
+  app.on('web-contents-created', (_e, wc) => { if (wc.getType() === 'webview') attachAutofill(wc, afDeps) })
+  onGuestHanded((id, on) => { if (on) void handedOver(webContents.fromId(id), afDeps) })
   handle('chromeOwner:profiles', () => readProfiles(e2eRoot))
   handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
   handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>) => {
@@ -102,12 +111,15 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
       return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.failed.length ? { failed: read.failed } : {}) }
     } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
   })
-  handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
+  handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), autofill: s.autofill, history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
   handle('chromeOwner:clearHistory', async () => { const s = load(); s.history = []; await save(s) })
   handle('chromeOwner:suggest', (t: unknown) => suggest(load(), String(t ?? '').slice(0, 300), Date.now()))
   handle('chromeOwner:pwList', () => load().logins.map(loginInfo))
   handle('chromeOwner:pwRemove', async (id: unknown) => { const s = load(); s.logins = s.logins.filter((l) => l.id !== id); await save(s) })
   handle('chromeOwner:pwRemoveAll', async () => { const s = load(); s.logins = []; await save(s) })
+  handle('chromeOwner:afEnabled', () => load().autofill !== false)
+  handle('chromeOwner:afSetEnabled', async (on: unknown) => { const s = load(); s.autofill = on !== false; await save(s) })
+  if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eSeed', (l: unknown) => { ready = Promise.resolve(); sealOk = true; load().logins = (Array.isArray(l) ? l : []).map((x, i) => ({ id: `e2e-${i}`, origin: String(x.origin), username: String(x.username), password: String(x.secret) })) }) // test seam (BOATHOUSE_E2E only): fixture logins held in memory, so a test never touches Chrome, the Keychain or a sealed file
   handle('chromeOwner:afList', (g: unknown) => { const wc = guest(g); return wc ? load().logins.filter((l) => loginMatches(l, wc.getURL())).map(loginInfo) : [] })
   handle('chromeOwner:afFill', async (g: unknown, id: unknown) => {
     if (isGuestHanded(g)) return { ok: false, error: HANDED_NO_FILL }
@@ -115,7 +127,7 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
     const l = load().logins.find((x) => x.id === id)
     if (!wc || !l || !loginMatches(l, wc.getURL())) return { ok: false, error: 'This page does not match that login.' }
     try {
-      const r = await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: fillScript(l.username, l.password) }])
+      const r = await fillInto(wc, l, false)
       return r === 'none' ? { ok: false, error: 'No sign-in fields found on this page.' } : { ok: true }
     } catch { return { ok: false, error: 'The page could not be filled.' } }
   })
