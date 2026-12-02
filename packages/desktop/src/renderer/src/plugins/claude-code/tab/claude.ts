@@ -84,10 +84,6 @@ export function compact(x: number): string {
 }
 /** "19% \u00b7 191k / 1M" */
 export const ctxLine = (c: NonNullable<CodeSession['context']>): string => `${Math.round(c.pct)}% \u00b7 ${compact(c.tokens)} / ${compact(c.max)}`
-/** "2.5k in \u00b7 323k out \u00b7 70.9M cache read \u00b7 2.4M cache write" */
-export const tokensLine = (t: NonNullable<CodeSession['tokens']>): string => `${compact(t.input)} in \u00b7 ${compact(t.output)} out \u00b7 ${compact(t.cacheRead)} cache read \u00b7 ${compact(t.cacheWrite)} cache write`
-
-export const costTip = (t: CodeSession['tokens'] | undefined): string => (t ? `Cost so far. Tokens: ${n(t.input)} input, ${n(t.output)} output, ${n(t.cacheRead)} cache read, ${n(t.cacheWrite)} cache write` : 'Cost so far')
 
 const LIMIT_KIND: Record<string, string> = { five_hour: '5-hour limit', seven_day: 'Weekly limit', seven_day_opus: 'Weekly Opus limit', seven_day_sonnet: 'Weekly Sonnet limit', overage: 'Extra usage limit' }
 export function rateChip(r: CodeSession['rateLimit'], fmt: (ms: number) => string = (ms) => new Date(ms).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })): { text: string; tip: string } | null {

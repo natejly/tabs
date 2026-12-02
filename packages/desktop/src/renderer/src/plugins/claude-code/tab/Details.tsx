@@ -22,6 +22,7 @@ import { CcDetails, CcUsage } from './CcDetails'
 import { isClaude, taskLive } from './claude'
 import { Tasks } from './Tasks'
 import './details.css'
+import '../../../components/planbars.css'
 
 /*
  * The session tab's Details panel (notices: THIRD_PARTY_NOTICES.md):
