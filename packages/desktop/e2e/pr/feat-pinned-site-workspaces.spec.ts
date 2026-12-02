@@ -17,6 +17,8 @@ test.beforeAll(async () => {
     res.setHeader('content-type', 'text/html')
     if (p === '/favicon.ico') { res.statusCode = 404; return void res.end() }
     if (p === '/mail') return void res.end(`<title>Inbox (2)</title><body style="font:20px sans-serif;margin:0"><h1>Mail</h1><input id="note" aria-label="Note"><a id="out" href="http://localhost:${port}/other">elsewhere</a><div style="height:4000px">tall</div>`)
+    if (p === '/app') return void res.end(`<title>App</title><body style="margin:0"><script>document.cookie='sess=pinned-login; path=/'; window.__msgs=[]; addEventListener('message',e=>window.__msgs.push(e.data))</script><button id="auth" onclick="window.open('/oauth','auth','width=480,height=520')" style="position:fixed;left:10px;top:10px;width:300px;height:40px">Sign in with Provider</button>`)
+    if (p === '/oauth') return void res.end(`<title>Provider</title>consent<script>opener&&opener.postMessage({token:'tok-9',cookie:document.cookie,hasOpener:!!opener},'*'); setTimeout(()=>window.close(),150)</script>`)
     if (p === '/mail/next') return void res.end('<title>Mail next</title><body><h1>Next</h1>')
     res.end(`<title>Other ${p}</title><body>other`)
   })
@@ -122,4 +124,31 @@ test('a pinned site is its own full-window workspace: lazy, persistent behind a 
   await expect(sites(page)).toHaveCount(0)
   await expect.poll(() => guestOf(env, '/mail/next')).toBeNull()
   expect(await page.evaluate(() => localStorage.getItem('boathouse.pinnedSites'))).toBe('[]')
+})
+
+test('an OAuth-style window.open popup from a pinned site works (gesture gate, shared session, posts back, closes) and opens no tab', async ({ page, env }) => {
+  test.setTimeout(180_000)
+  const api = mkApi(env)
+  const bot = ((await api('GET', '/api/agents')) as { id: string; name: string }[]).find((b) => b.name === 'Bot 05')!
+  await page.locator(`.rail .rail-bot[data-id="${bot.id}"]`).click(); await showChat(page)
+  await openNewTab(page)
+  await gotoUrl(page, `http://127.0.0.1:${port}/app`)
+  await expect.poll(() => guestOf(env, '/app'), { timeout: 20_000 }).not.toBeNull()
+  await page.locator('.bs-tab', { hasText: /App/ }).click({ button: 'right' })
+  await page.locator('.bs-menu-item', { hasText: 'Pin to sidebar' }).click()
+  await sites(page).last().click()
+  await expect(page.locator('.pws-item.on')).toBeVisible()
+  await expect.poll(() => guestOf(env, '/app'), { timeout: 20_000 }).not.toBeNull()
+  const g = (await guestOf(env, '/app'))!
+  await expect.poll(() => js(env, g, 'document.cookie')).toContain('sess=pinned-login')
+  const tabs = await page.locator('.bs-tab').count()
+  await env.app.evaluate(({ webContents }, id) => { // a real click: the gesture gate only lets a trusted press through
+    const w = webContents.fromId(id)!
+    for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) w.sendInputEvent({ type, x: 40, y: 30, button: 'left', clickCount: 1 } as never)
+  }, g)
+  await expect.poll(() => js(env, g, 'window.__msgs.length'), { timeout: 15_000 }).toBeGreaterThan(0)
+  expect(await js(env, g, 'window.__msgs[0]')).toEqual({ token: 'tok-9', cookie: 'sess=pinned-login', hasOpener: true })
+  await expect.poll(() => env.app.evaluate(({ webContents }) => webContents.getAllWebContents().filter((x) => x.getType() !== 'webview' && !x.isDestroyed() && x.getURL().includes('/oauth')).length), { timeout: 10_000 }).toBe(0)
+  await expect(page.locator('.pws-item.on')).toBeVisible() // still in the site's workspace
+  expect(await page.locator('.bs-tab').count()).toBe(tabs)
 })
