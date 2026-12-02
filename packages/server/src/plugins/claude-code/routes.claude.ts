@@ -19,6 +19,7 @@ import { readMemory, setupOf, writeMemory } from './setup.js'
 import { addEvent, repoOf, sessions, type Rec } from './store.js'
 import { childEnv } from './term.js'
 import { readImage } from './toolimages.js'
+import { readMedia } from './sendmedia.js'
 
 /**
  * Claude Code's own session surfaces (codeClaude.ts): mid-session controls, discovery, MCP elicitation answers, the setup view (memory, hooks, rules, agents),
@@ -103,6 +104,23 @@ export function claudeRoutes(app: Hono, ctx: Ctx): void {
     const img = readImage(ctx, get(c.req.param('id')).id, c.req.param('name'))
     if (!img) throw new HttpError(404, 'No such picture')
     return new Response(new Uint8Array(img.bytes), { headers: { 'content-type': img.mime, 'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } })
+  })
+  // What the agent sent the owner (sendmedia.ts). The type is fixed by the stored extension; only images, video, audio and PDF may be shown inline, everything else is always a download.
+  // SVG gets a sandboxing CSP so it can never run script if opened on its own; nothing is ever served as HTML.
+  app.get('/api/claude-code/sessions/:id/media/:name', (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const m = readMedia(ctx, get(c.req.param('id')).id, c.req.param('name'))
+    if (!m) throw new HttpError(404, 'No such file')
+    const inline = c.req.query('download') !== '1' && ['image', 'video', 'audio', 'pdf'].includes(m.kind)
+    const nm = (c.req.query('name') ?? 'file').replace(/[\u0000-\u001f\u007f"\\/]/g, '_').slice(0, 120) || 'file'
+    const ext = c.req.param('name').split('.').pop()!
+    const filename = ext === 'bin' || /\.[A-Za-z0-9]{1,6}$/.test(nm) ? nm : `${nm}.${ext}`
+    const body = fs.readFileSync(m.path)
+    return new Response(new Uint8Array(body), { headers: {
+      'content-type': m.mime, 'content-length': String(body.length), 'x-content-type-options': 'nosniff', 'cache-control': 'private, max-age=3600',
+      'content-disposition': `${inline ? 'inline' : 'attachment'}; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src 'self'; sandbox", 'cross-origin-resource-policy': 'same-origin',
+    } })
   })
   app.post('/api/claude-code/sessions/:id/bash', async (c) => {
     const no = denyNonOwner(c); if (no) return no

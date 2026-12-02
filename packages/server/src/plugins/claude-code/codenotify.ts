@@ -12,7 +12,7 @@ import { originOf, sessions, type Rec } from './store.js'
 export const notifyMode = (ctx: Ctx) => codeNotifyMode(ctx.settings.pluginSetting('claude-code', 'notify'))
 
 /** Test seam: how long a state must hold before it is announced. A flicker (running -> ready -> running) inside it says nothing. */
-export const tune = { ms: 1500, /** Notes of one kind for one session are at least this far apart: a worker that asks over and over, or flaps between states, cannot flood the owner's banners and phone (20 pushes an hour is all the budget there is). */ gapMs: 10_000 }
+export const tune = { ms: 1500, /** Notes of one kind for one session are at least this far apart: a worker that asks over and over, or flaps between states, cannot flood the owner's banners and phone (20 pushes an hour is all the budget there is). */ gapMs: 10_000, /** Files sent within this window are one note. */ mediaMs: 1500 }
 
 interface State { key: string; kind: CodeNoteKind; ask?: CodeNoteAsk; approvalId?: string }
 /** The state worth a note, or undefined (running, stopped, done without a merge). `key` changes exactly when there is something new to say. */
@@ -86,7 +86,7 @@ export const noteFor = (s: Rec, want: Pick<State, 'kind' | 'ask' | 'approvalId'>
   return { sessionId: s.id, agentId: s.agentId, kind: want.kind, ...(want.ask ? { ask: want.ask } : {}), ...(want.approvalId ? { approvalId: want.approvalId } : {}), title, text: codeNoteText(want.kind, want.ask, title) }
 }
 
-const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you', finished: 'A coding session finished', failed: 'A coding session failed', merged: 'A pull request was merged', offline: 'A coding session is waiting for its computer', restarting: 'A coding session is restarting' }
+const PHONE: Record<CodeNoteKind, string> = { needs: 'A coding session needs you', finished: 'A coding session finished', failed: 'A coding session failed', merged: 'A pull request was merged', offline: 'A coding session is waiting for its computer', restarting: 'A coding session is restarting', media: 'A coding session sent you something' }
 
 function announce(ctx: Ctx, s: Rec, want: State): void {
   if (!codeNoteAllowed(notifyMode(ctx), want.kind)) return
@@ -101,4 +101,27 @@ function announce(ctx: Ctx, s: Rec, want: State): void {
 /** The one announcement of a problem (offline wait, restart): the caller (notice.ts) decides it is new; the desktop keeps one banner per session and replaces it. Same mode gate and the same fixed words as every note. */
 export function announceProblem(ctx: Ctx, s: Rec, kind: 'offline' | 'restarting'): void {
   try { announce(ctx, s, { key: `${kind}:${s.id}`, kind }) } catch { /* a notification must never break a session */ }
+}
+
+const mediaPending = new CtxWeakMap<Map<string, { h: NodeJS.Timeout; parts: string[] }>>()
+/** The agent sent the owner files (sendmedia.ts): one note per burst ("<session> sent 2 images"), in the same banner and mode gate as every note. `what` is the server's own words, never the file names. */
+export function announceMedia(ctx: Ctx, s: Rec, what: string): void {
+  try {
+    const m = mediaPending.get(ctx) ?? (mediaPending.set(ctx, new Map()), mediaPending.get(ctx)!)
+    const cur = m.get(s.id)
+    if (cur) { cur.parts.push(what); return }
+    const slot = { parts: [what], h: setTimeout(() => {
+      m.delete(s.id)
+      try {
+        const fresh = sessions(ctx).get(s.id) ?? s
+        if (!codeNoteAllowed(notifyMode(ctx), 'media')) return
+        const title = clean(redactSecrets(fresh.title ?? ''), CODE_NOTE_TITLE_MAX)
+        const note: CodeNote = { sessionId: fresh.id, agentId: fresh.agentId, kind: 'media', title, text: `${title || 'A coding session'} sent ${slot.parts.join(' and ')}` }
+        ctx.hub.publish('codenote', note)
+        void Promise.resolve(ntfyNotifier.push(ctx, fresh.agentId, { message: PHONE.media, click: `boathouse://chat/${fresh.agentId}` })).catch(() => {})
+      } catch { /* a notification must never break a session */ }
+    }, tune.mediaMs) }
+    slot.h.unref()
+    m.set(s.id, slot)
+  } catch { /* same */ }
 }
