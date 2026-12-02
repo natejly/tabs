@@ -15,7 +15,7 @@ import { Banner, Button, EmptyState, modalOpen, Skeleton, Spinner } from '../../
 import { usePanelOpen, usePoll } from '../../coding/hooks'
 import { codeApi } from '../api'
 import { codeError } from '../errors'
-import { limitUntil, reviewable, statusOf } from '../status'
+import { limitUntil, statusOf } from '../status'
 import { tabApi } from './api'
 import { ingest, runEventStream } from './liveEvents'
 import { keepEvents, keptEvents } from './viewKeep'
@@ -70,12 +70,6 @@ export const openView = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>, view:
   // An owner-started session is hosted by the main Bot (its approvals land there) but its tab can sit on another Bot's stage; the view opens beside the tab, on that same stage.
   const tab = stageGet().items.find((i) => i.kind === 'code' && i.ref === s.id)
   openItem({ kind: 'codeview', ref: `${view}:${s.id}`, botId: tab?.botId ?? s.agentId, title: `${label} · ${s.title}` }, { beside: true })
-}
-
-/** "Review" on a finished session: the Diff in a full-height pane beside the transcript. When the Stage is too narrow for two panes (they would stack under the chat), it goes full layout first. */
-export const openReview = (s: Pick<CodeSession, 'id' | 'agentId' | 'title'>): void => {
-  openView(s, 'diff', 'Diff')
-  requestAnimationFrame(() => requestAnimationFrame(() => { if (document.querySelector('.stage-body[data-stacked]')) stageDispatch({ t: 'full', on: true }) }))
 }
 
 /** The coding session tab: header, transcript with inline approvals, composer. Closing it never stops the session. */
@@ -315,7 +309,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
-          <span className="ct-actions">{views.map((v) => v.id === 'diff' && reviewable(stat.kind, s.files?.length ?? 0) ? <Button key={v.id} size="sm" variant="primary" data-testid="ct-review" onClick={() => openReview(s)}>Review</Button> : <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
+          <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}
         {(s.continuedOn || s.continuedFrom || s.forkedFrom || s.delegatedBy) && <div className="ct-row ct-links" data-testid="ct-links"><HandoffLinks s={s} /></div>}
