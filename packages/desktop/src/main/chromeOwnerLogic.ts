@@ -269,6 +269,24 @@ export function suggest(store: Pick<OwnerStore, 'bookmarks' | 'history'>, text: 
   return { rows, ...(inline ? { inline } : {}) }
 }
 
+/** Chrome's "most visited": the pages visited most (recency breaks ties), one per site, never sign-in or redirect pages or pages with no title. */
+export function topSites(store: Pick<OwnerStore, 'history'>, limit = 6): OwnerSite[] {
+  const sites = new Set<string>()
+  return [...store.history].filter((s) => isWebUrl(s.url) && !isAuthPage(s.url) && !!s.title.trim() && !looksLikeUrl(s.title))
+    .sort((a, b) => (b.visits ?? 1) - (a.visits ?? 1) || b.at - a.at)
+    .filter((s) => { const k = siteOf(hostOf(s.url)); return !sites.has(k) && !!sites.add(k) })
+    .slice(0, limit).map((s) => ({ kind: s.kind, title: s.title, url: s.url, at: s.at, ...(s.visits ? { visits: s.visits } : {}) }))
+}
+
+/** Shift+Delete on a suggestion: the visited page goes from history (both a recorded and an imported row, any fragment). Bookmarks stay. True when a row was removed. */
+export function forgetVisit(history: HistoryRow[], url: string): boolean {
+  const key = urlKey(url)
+  const keep = history.filter((h) => urlKey(h.url) !== key)
+  const gone = keep.length !== history.length
+  if (gone) history.splice(0, history.length, ...keep)
+  return gone
+}
+
 const AUTH_HOST = /^(accounts\.google\.com|login\.microsoftonline\.com|login\.live\.com|login\.microsoft\.com|appleid\.apple\.com|idmsa\.apple\.com|signin\.aws\.amazon\.com|id\.atlassian\.com|[^.]+\.okta(preview)?\.com|[^.]+\.auth0\.com|[^.]+\.onelogin\.com)$/i
 const AUTH_PATH = /\/(signin|sign-in|sign_in|login|log-in|logout|logoff|signout|sign-out|oauth2?|sso|saml|callback|consent|authorize)(\/|$)|accountchooser/i
 const AUTH_PARAM = /[?&](continue|redirect_uri|return_to|returnto|next|redirect_url)=/i

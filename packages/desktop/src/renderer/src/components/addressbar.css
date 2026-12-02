@@ -1,5 +1,5 @@
 /* The address and search pill (AddressBar.tsx): Chrome's omnibox look, 36px, fully round, a subtle border. */
-.ab { flex: 1; min-width: 200px; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text-3); box-sizing: border-box; }
+.ab { position: relative; flex: 1; min-width: 200px; height: 36px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4) 0 var(--s-3); border: 1px solid var(--border-strong); border-radius: var(--radius-full); background: var(--surface); color: var(--text-3); box-sizing: border-box; }
 .ab:hover { background: var(--surface-hover); }
 .ab.focus { background: var(--surface); color: var(--text); outline: 2px solid var(--info); outline-offset: -1px; }
 .ab-ico { flex: none; display: inline-flex; }
@@ -14,8 +14,16 @@
 .ab-shown > strong { flex: 0 1 auto; }
 .ab-shown > span { flex: 0 100 auto; }
 
+/* The address drop-down (AddressSuggest.tsx): under the pill, above the page's webview (the toolbar row stacks over the stage). */
+.ab-drop { position: absolute; top: calc(100% + var(--s-1)); left: 0; right: 0; min-width: 320px; z-index: 30; max-height: min(60vh, 440px); overflow-y: auto; padding: var(--s-2); border: 1px solid var(--overlay-border); border-radius: var(--radius-lg); background: var(--overlay-bg); box-shadow: var(--overlay-shadow); color: var(--text); -webkit-app-region: no-drag; }
+.ab-row { display: flex; align-items: center; gap: var(--s-3); height: 36px; padding: 0 var(--s-3); border-radius: var(--radius-sm); font-size: 14px; cursor: pointer; }
+.ab-row:hover, .ab-row.sel { background: var(--glass-fill-hover); }
+.ab-row-ico { flex: none; width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-3); }
+.ab-row-t { flex: 0 1 auto; min-width: 0; color: var(--text); }
+.ab-row-sub { flex: 1 1 0; min-width: 0; font-size: 13px; color: var(--text-3); }
+.ab-row-hint { flex: none; margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
 /* The web tab's toolbar row. Buttons collapse (labels first, then the driving text) before the pill shrinks below 200px. */
-.wtb { flex: none; height: 48px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
+.wtb { position: relative; z-index: 20; flex: none; height: 48px; display: flex; align-items: center; gap: var(--s-1); padding: 0 var(--s-3); border-bottom: 1px solid var(--border); box-sizing: border-box; background: var(--bg); container-type: inline-size; }
 .wtb .ui-btn.icon { width: 32px; flex: none; }
 .wtb-back svg { transform: rotate(180deg); }
 .wtb-back:disabled, .wtb-fwd:disabled { opacity: .35; }
