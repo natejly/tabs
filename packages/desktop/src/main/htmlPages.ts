@@ -3,11 +3,10 @@ import { randomBytes } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import { basename, isAbsolute, posix } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { withRtcStub } from './canvas'
 import { libraryPath, resolveInRoot, scopeOf } from './htmlScope'
 import { isAppLoopbackPort, isAppRequest } from './previewGuard'
 import { serverToken, serverUrl } from './server'
-import { HTML_PARTITION, HTML_SCHEME, PAGE_CSP, isHtmlFileName, needsCsp, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
+import { HTML_PARTITION, HTML_SCHEME, isHtmlFileName, parsePageUrl, typeOf, type HtmlSource } from '../shared/htmlPage'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 
 /**
@@ -15,7 +14,7 @@ import { botRequestBlocked, lookupAll } from '../shared/netGuard'
  * every permission refused, every download cancelled). The token is random per source and registered here by the app window only (`htmlpage:open`); one token is one origin and one root:
  *   path     the file's own folder on this computer (main/htmlScope.ts: no `..`, no symlink out, never the deny list, never the data folder)
  *   library  a Library file and the Library files beside it, fetched from the server by path (never the data folder on disk)
- * Every html response carries PAGE_CSP (shared/htmlPage.ts) and the WebRTC stub. The tab itself is hardened further by web.ts (navigation, popups, keys), which treats this session as a web guest.
+ * A page has the internet like a web tab (fetch, images, fonts, scripts, frames, sockets to any public http(s) origin) but never the app server, loopback, a private/LAN address or file: (the request filter below). The tab itself is hardened further by web.ts (navigation, popups, keys), which treats this session as a web guest.
  */
 interface DirReg { kind: 'dir'; root: string; entry: string; served: Map<string, number> }
 interface LibReg { kind: 'lib'; att: boolean; id: string; entryPath: string; agentId: string; ownerKind: boolean; served: Set<string> }
@@ -59,10 +58,9 @@ async function register(src: HtmlSource): Promise<OpenResult> {
 const text = (status: number, body: string): Response => new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' } })
 function headers(name: string, extra?: Record<string, string>): Headers {
   const h = new Headers({ 'content-type': typeOf(name), 'x-content-type-options': 'nosniff', 'cache-control': 'no-store', 'cross-origin-resource-policy': 'same-origin', ...extra })
-  if (needsCsp(name)) h.set('content-security-policy', PAGE_CSP)
   return h
 }
-const body = (name: string, bytes: Buffer): Response => needsCsp(name) && /\.html?$/i.test(name) ? new Response(withRtcStub(bytes.toString('utf8')), { headers: headers(name) }) : new Response(new Uint8Array(bytes), { headers: headers(name) })
+const body = (name: string, bytes: Buffer): Response => new Response(new Uint8Array(bytes), { headers: headers(name) })
 
 async function serveDir(reg: DirReg, urlPath: string, range: string | null): Promise<Response> {
   const real = resolveInRoot(reg.root, urlPath === '/' ? reg.entry.slice(reg.root.length) : urlPath)
@@ -134,7 +132,7 @@ function lock(ses: Session, appUrls: () => string[]): void {
     if (u.protocol === `${HTML_SCHEME}:`) return cb({ cancel: !parsePageUrl(d.url) || !regs.has(parsePageUrl(d.url)!.token) })
     if (u.protocol === 'data:' || u.protocol === 'blob:') return cb({ cancel: false })
     if (!/^(https?|wss?):$/.test(u.protocol) || isAppRequest(d.url, appUrls()) || isAppLoopbackPort(d.url, appUrls())) return cb({ cancel: true }) // file:, ftp:, the app's own server
-    void botRequestBlocked(d.url.replace(/^ws/, 'http'), lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true })) // never a private or metadata address (the PAGE_CSP already allows only a few CDNs)
+    void botRequestBlocked(d.url.replace(/^ws/, 'http'), lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true })) // the internet, but never a private, loopback or metadata address
   })
   ses.protocol.handle(HTML_SCHEME, serve)
 }
