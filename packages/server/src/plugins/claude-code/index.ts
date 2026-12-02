@@ -30,6 +30,7 @@ import { shellUpgrades } from './viewroutes.js'
 import { needsHuman } from './afterthefact.js'
 import { afterTheFact } from './engines.js'
 import { watchStartEngines } from './startengines.js'
+import { watchPeers } from './peers.js'
 
 afterTheFact.needsHuman = needsHuman // engines whose agent decides what it asks check unasked calls against this policy
 
@@ -79,11 +80,13 @@ const plugin: PluginManifest = {
   untrusted: ['code_status'], // worker text: taints before the call, so a sibling outbound call in the same round is gated too
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
+  /** A scoped pairing code (`pnpm pair --owner --code-only`) lets another Tabs server drive coding sessions here and nothing else. */
+  principalScopes: { code: ['/api/claude-code/sessions', '/api/claude-code/summary', '/api/claude-code/machines', '/api/claude-code/machine', '/api/claude-code/browse', '/api/claude-code/repos/candidates', '/api/claude-code/start-engines', '/api/claude-code/engines', '/api/claude-code/start-attachments', '/api/claude-code/commands', '/api/approvals/'] },
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
   hot: [],
   outbound: [],
   defaultEnabled: true,
-  collections: ['claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
+  collections: ['claude_code_peers', 'claude_code_sessions', 'claude_code_merges' /* the merge pipeline is gone; the table stays declared so existing data is neither dropped nor migrated */, 'claude_code_config', 'claude_code_profiles', 'claude_code_outside'],
   schema: ['CREATE TABLE IF NOT EXISTS claude_code_events(session_id TEXT NOT NULL, seq INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, seq))'],
   guide: GUIDE,
   context: (ctx, a, has) => { const c = has('code') ? codeContext(ctx, a.id) : undefined; return c ? `${c} ${ORCHESTRATE}` : undefined }, // the guidance rides only with a repo or a running session, so a Bot with no coding setup carries no extra line
@@ -133,7 +136,8 @@ const plugin: PluginManifest = {
     const offRw = startRewind(ctx)
     const offEng = watchStartEngines(ctx) // the New tab's engine list: warm now, kept fresh
     const offCap = startScratchCap(ctx)
-    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng())
+    const offPeers = watchPeers(ctx) // linked servers' online state and sessions, for the machine picker and the list
+    return () => (clearInterval(t), off(), offCk(), offRw(), offCap(), offEng(), offPeers())
   },
   onAgentDelete: async (ctx, agentId) => {
     for (const s of sessions(ctx).list(agentId)) {
