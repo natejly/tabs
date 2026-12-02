@@ -33,7 +33,7 @@ const read = (b: Uint8Array) => XLSX.read(b, { type: 'array', cellFormula: true,
 test('style parsing: bold italic colour fill align wrap, and the frozen pane', () => {
   const l = parseStyles(STYLES)
   assert.deepEqual(l[0], {})
-  assert.deepEqual(l[1], { bold: true, italic: true, color: '#FF0000', fill: '#FFFF00', align: 'center', wrap: true })
+  assert.deepEqual(l[1], { bold: true, italic: true, color: '#ff0000', fill: '#ffff00', align: 'center', wrap: true })
   const x = parseSheetExtras('<worksheet><sheetViews><sheetView><pane xSplit="1" ySplit="2" state="frozen"/></sheetView></sheetViews><sheetData><row r="1"><c r="A1" s="1" t="s"><v>0</v></c><c r="B1"/></row></sheetData></worksheet>')
   assert.equal(x.styleOf.get('A1'), 1)
   assert.deepEqual(x.frozen, { rows: 2, cols: 1 })
