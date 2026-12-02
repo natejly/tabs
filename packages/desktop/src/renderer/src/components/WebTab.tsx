@@ -20,7 +20,7 @@ import { forgetOrigin, rememberOrigin, setDriven } from '../lib/drivenTabs'
 import { useHandedTabs } from '../lib/handedTabs'
 import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
-import { Button, Tip } from '../ui'
+import { Button, ContextMenu, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
 import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
 import { fileSourceOf, fileTitle } from '../lib/htmlPage'
@@ -192,6 +192,22 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     try { void window.desktop.chromeOwner.autofill.list(wv.current.getWebContentsId()).then((l) => { if (!dead) setSaved(l) }).catch(() => { if (!dead) setSaved([]) }) } catch { setSaved([]) }
     return () => { dead = true }
   }, [url, loading, driverId])
+  // Autofill's account picker: main reports the focused sign-in field and the accounts for this exact origin (site and username only).
+  const [pick, setPick] = useState<{ field: { x: number; y: number; w: number; h: number }; accounts: OwnerLoginInfo[] } | null>(null)
+  const pickDone = useRef('')
+  useEffect(() => {
+    const af = window.desktop.chromeOwner?.autofill
+    if (!af || fsrc) return
+    return af.onFocus((e) => {
+      if (e.guestId !== wv.current?.getWebContentsId()) return
+      const key = e.field ? `${e.field.x},${e.field.y},${e.field.w}` : ''
+      if (!e.field) { pickDone.current = ''; setPick(null); return }
+      if (pickDone.current === key) return // already chosen or dismissed for this field
+      setPick({ field: e.field, accounts: e.accounts })
+    })
+  }, [fsrc])
+  useEffect(() => { if (driverId) setPick(null) }, [driverId])
+  const closePick2 = useCallback((done = true) => { setPick((p) => { if (p && done) pickDone.current = `${p.field.x},${p.field.y},${p.field.w}`; return null }) }, [])
   const fillLogin = async (l: OwnerLoginInfo) => {
     setKeyOpen(false)
     const r = await window.desktop.chromeOwner!.autofill.fill(wv.current!.getWebContentsId(), l.id).catch(() => ({ ok: false, error: 'The page could not be filled.' }))
@@ -453,6 +469,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
         {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
         {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
+        {pick && !driverId && wv.current && (() => { const b = wv.current!.getBoundingClientRect(); return <ContextMenu x={b.left + pick.field.x} y={b.top + pick.field.y + 4} onClose={() => closePick2()} items={pick.accounts.map((a) => ({ label: a.username ? `${a.username} \u00b7 ${a.host}` : a.host, icon: 'key' as const, onSelect: () => void fillLogin(a) }))} /> })()}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>
       {sheet && sheetBot && url && <HandOffSheet page={{ url, title: title || webLabel(url) }} bots={bots} botId={sheetBot.id} onBot={pickBot} onClose={closeSheet} move={moveToBot} unmove={() => { const g = guestId(); if (g !== null) void window.desktop.botweb?.takeBackTab(g) }} toast={toast} onDone={(_r, id) => { rememberWebBot(id); select(id); emit('focus-composer', { at: Date.now() }) }} />}

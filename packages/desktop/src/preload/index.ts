@@ -111,7 +111,7 @@ const api: DesktopApi = {
     status: () => ipcRenderer.invoke('chromeOwner:status'),
     removeAll: () => ipcRenderer.invoke('chromeOwner:removeAll'),
     passwords: { list: () => ipcRenderer.invoke('chromeOwner:pwList'), remove: (id) => ipcRenderer.invoke('chromeOwner:pwRemove', id), removeAll: () => ipcRenderer.invoke('chromeOwner:pwRemoveAll') },
-    autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id) },
+    autofill: { list: (g) => ipcRenderer.invoke('chromeOwner:afList', g), fill: (g, id) => ipcRenderer.invoke('chromeOwner:afFill', g, id), enabled: () => ipcRenderer.invoke('chromeOwner:afEnabled'), setEnabled: (on) => ipcRenderer.invoke('chromeOwner:afSetEnabled', on), onFocus: (cb) => sub('chromeOwner:afFocus', cb), e2eSeed: (l) => ipcRenderer.invoke('chromeOwner:e2eSeed', l) },
     loginForm: (g) => ipcRenderer.invoke('chromeOwner:loginForm', g),
     runSite: (g, profile) => ipcRenderer.invoke('chromeOwner:runSite', g, profile),
     sites: (q) => ipcRenderer.invoke('chromeOwner:sites', q),
