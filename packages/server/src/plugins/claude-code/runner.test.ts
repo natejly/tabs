@@ -23,7 +23,7 @@ import { mem } from './memory.js'
 import { hookDecision, hookRoutes } from './policy.js'
 import { termEntry } from './term.js'
 import { wakeText } from './botwake.js'
-import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch } from './runner.js'
+import { measure, noticeText, closeIdle, isIdleLive, ownerSend, slug, evidenceOf, haltSessions, assertSafe, DENY_RULES, REPO_RULES_WARNING, repoShipsRules, env as runnerEnv, buildEnv, create, interrupt, PushQueue, recoverSessions, recoverAll, timing, deliver, resume, startSession, steer, stepOf, commandLabel, stop, termSize, tick, watch, suspendIfStale, liveOf } from './runner.js'
 import { env as watchEnv } from './watch.js'
 import { config, env as clock, events, originOf, pub, saveConfig, sessions, type Rec } from './store.js'
 import { runningTasks } from './sdkmsgs.js'
@@ -2128,4 +2128,102 @@ test('commandLabel drops cd hops, shortens home, and never leaves a [hidden] stu
   const l2 = commandLabel('cat /Users/me/Desktop/personal-agent/app/.claude/worktrees/composer-running-status/a.ts', '/Users/me')
   assert.ok(!l2.includes('hidden') && l2.endsWith('…/a.ts'), l2)
   assert.ok(!/\[[a-z ]*$/.test(commandLabel('x '.repeat(29) + 'token=abcdef', '/h')))
+})
+
+// ---- keep running: only Stop/End/Delete or staleness ends a session's process ----
+const HOUR = 3600_000
+t('stale: an idle session past the limit is suspended (process closed, record kept, Sleeping); a message wakes it with one process', [[init(), done()], [init(), done()]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  const l = () => liveOf(x.ctx, id)
+  x.ctx.settings.put({ plugins: { 'claude-code': { staleAfter: '1h' } } } as never, 'owner')
+  const now = clock.now()
+  assert.equal(suspendIfStale(x.ctx, l()!, now + HOUR - 60_000), false, 'not idle long enough')
+  assert.equal(x.get(id).live, true)
+  assert.equal(suspendIfStale(x.ctx, l()!, now + HOUR + 60_000), true, 'idle past the limit')
+  const s = x.get(id)
+  assert.equal(s.live, false); assert.equal(s.state, 'idle', 'suspended, not stopped or deleted'); assert.ok(s.sleepingAt); assert.match(s.notice?.text ?? '', /^Sleeping/)
+  assert.equal(x.fakes.length, 1, 'one process so far')
+  await ownerSend(x.ctx, id, 'wake up', false)
+  await waitFor(() => x.fakes.length === 2)
+  await waitFor(() => x.get(id).live)
+  assert.equal(x.get(id).sleepingAt, undefined); assert.equal(x.get(id).notice, undefined)
+  assert.equal(x.fakes.length, 2, 'exactly one new process, resumed by id')
+})
+
+t('stale: never while a turn runs, an approval or question waits, a message is queued, or the setting is never', [[init(), say('working')]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await waitFor(() => x.get(id).state === 'running')
+  x.ctx.settings.put({ plugins: { 'claude-code': { staleAfter: '1h' } } } as never, 'owner')
+  const l = liveOf(x.ctx, id)!
+  assert.equal(suspendIfStale(x.ctx, l, clock.now() + 100 * HOUR), false, 'a running turn is never stale, however long it runs')
+  l.rec.state = 'idle'; l.rec.waiting = { kind: 'approval', approvalId: 'a1', title: 't', toolName: 'Bash', key: 'k', detail: '', command: '' } as never
+  assert.equal(suspendIfStale(x.ctx, l, clock.now() + 100 * HOUR), false, 'a pending approval is never stale')
+  delete l.rec.waiting
+  x.ctx.settings.put({ plugins: { 'claude-code': { staleAfter: 'never' } } } as never, 'owner')
+  assert.equal(suspendIfStale(x.ctx, l, clock.now() + 100 * HOUR), false, 'never means never')
+})
+
+// ---- move: ownership follows the computer a session runs on; exactly one process throughout ----
+import { moveSession, acceptSession } from './move.js'
+import { seal } from '../../secrets.js'
+const withPeer = (x: H) => x.ctx.store<Record<string, unknown>>('claude_code_peers').put({ id: 'p1', name: 'host', url: 'http://127.0.0.1:1', tokenSealed: seal(x.ctx.cfg.dataRoot, 'tok'), pairedAt: 1, machine: { id: 'm1', label: 'host', platform: 'linux' } } as never)
+const fakeFetch = (log: string[], over: (u: string) => Response | undefined = () => undefined) => {
+  const real = globalThis.fetch
+  globalThis.fetch = (async (u: string, init?: RequestInit) => { log.push(`${init?.method ?? 'GET'} ${new URL(u).pathname}${init?.body ? ' ' + String(init.body).slice(0, 4000) : ''}`); return over(u) ?? new Response(JSON.stringify({ ok: true, id: 'x' })) }) as typeof fetch
+  return () => { globalThis.fetch = real }
+}
+
+t('move: a running session on another computer is stopped and confirmed gone BEFORE the other server takes it; it is deleted here BEFORE the other server resumes it', [[init('sdk-m', 'm'), say('hi')]], async (x) => {
+  withPeer(x)
+  const id = await x.start({ origin: 'user', machineId: 'm1', remote: true } as never)
+  await waitFor(() => x.get(id).state === 'running' || x.get(id).state === 'idle')
+  const proc = Object.assign(new EventEmitter(), { exitCode: null as number | null, signalCode: null })
+  liveOf(x.ctx, id)!.remoteOf = () => proc as never // the daemon's process: it exits only when we say so
+  const calls: string[] = []
+  const restore = fakeFetch(calls)
+  try {
+    const moving = moveSession(x.ctx, id, 'test')
+    await new Promise((r) => setTimeout(r, 300))
+    assert.deepEqual(calls, [], 'nothing is sent to the other server while the process may still be running')
+    assert.ok(sessions(x.ctx).get(id), 'the record is still here')
+    proc.exitCode = 0; proc.emit('exit', 0, null) // the daemon confirms the process is gone
+    const r = await moving
+    assert.equal(r.peer, 'p1')
+    assert.match(calls[0]!, /^POST \/api\/claude-code\/accept-session /, 'handed over first (idle there)')
+    assert.match(calls[1]!, /^POST \/api\/claude-code\/sessions\/.+\/resume /, 'resumed there only after this side let go')
+    assert.equal(calls.length, 2)
+    assert.equal(sessions(x.ctx).get(id), undefined, 'the record left this server before the other resumed: it can never start it again')
+    assert.deepEqual(events(x.ctx, id, 0, 10), [], 'its transcript moved with it')
+    const sent = JSON.parse(String(calls[0]).slice(String(calls[0]).indexOf('{'))) as { events?: unknown[]; sdkSessionId?: string }
+    assert.equal(sent.sdkSessionId, 'sdk-m')
+  } finally { restore() }
+})
+
+t('move: no confirmation, no move; an idle session moves without a resume; a failure on the other side keeps the session here with its history', [[init('sdk-n', 'm'), done()]], async (x) => {
+  withPeer(x)
+  const id = await x.start({ origin: 'user', machineId: 'm1', remote: true } as never)
+  await idle(x, id)
+  const before = events(x.ctx, id, 0, 1000).length
+  const calls: string[] = []
+  let restore = fakeFetch(calls, () => new Response(JSON.stringify({ message: 'folder missing' }), { status: 400 }))
+  try {
+    await assert.rejects(moveSession(x.ctx, id, 'test'), /stays here, stopped; nothing was lost/)
+    assert.ok(sessions(x.ctx).get(id), 'still owned here'); assert.ok(events(x.ctx, id, 0, 1000).length >= before, 'history intact')
+    assert.ok(!calls.some((c) => /resume/.test(c)), 'never resumed anywhere')
+  } finally { restore() }
+  calls.length = 0
+  restore = fakeFetch(calls)
+  try {
+    await moveSession(x.ctx, id, 'test')
+    assert.equal(calls.length, 1, 'idle session: handed over, not resumed')
+    assert.equal(sessions(x.ctx).get(id), undefined)
+  } finally { restore() }
+})
+
+t('move: a session that runs on this computer is not movable; accept refuses an id this server already has', [[init(), done()]], async (x) => {
+  const id = await x.start({ origin: 'user' })
+  await idle(x, id)
+  await assert.rejects(moveSession(x.ctx, id, 'test'), /this computer owns it/)
+  await assert.rejects(acceptSession(x.ctx, { id, path: x.root, sdkSessionId: 's', rec: {}, events: [], wasRunning: false }), /already has that session/)
 })

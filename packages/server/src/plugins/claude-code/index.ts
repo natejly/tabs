@@ -81,7 +81,7 @@ const plugin: PluginManifest = {
   halt: haltSessions,
   client: { ios: 'bespoke' }, // iOS draws claude-code.session / allow_repo via WidgetCards.custom: no `cards` here
   /** A scoped pairing code (`pnpm pair --owner --code-only`) lets another Tabs server drive coding sessions here and nothing else. */
-  principalScopes: { code: ['/api/claude-code/sessions', '/api/claude-code/summary', '/api/claude-code/machines', '/api/claude-code/machine', '/api/claude-code/browse', '/api/claude-code/repos/candidates', '/api/claude-code/start-engines', '/api/claude-code/engines', '/api/claude-code/start-attachments', '/api/claude-code/commands', '/api/approvals/'] },
+  principalScopes: { code: ['/api/claude-code/sessions', '/api/claude-code/accept-session', '/api/claude-code/summary', '/api/claude-code/machines', '/api/claude-code/machine', '/api/claude-code/browse', '/api/claude-code/repos/candidates', '/api/claude-code/start-engines', '/api/claude-code/engines', '/api/claude-code/start-attachments', '/api/claude-code/commands', '/api/approvals/'] },
   settings: CODE_SETTINGS, // the collection claude_code_config mirrors it for rollback builds
   hot: [],
   outbound: [],

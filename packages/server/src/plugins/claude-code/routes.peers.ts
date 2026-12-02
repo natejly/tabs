@@ -5,6 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { listPeerRows, pairPeer, peerById, peerForMachine, peerOwning, peerView, relay, unlinkPeer } from './peers.js'
 import type { Principal } from '@boathouse/protocol'
+import { acceptSession, moveSession, type Handover } from './move.js'
 
 const who = (c: { get(k: string): unknown }): string => { const p = c.get('principal') as Principal | undefined; return p?.kind === 'owner' ? p.via ?? 'owner' : 'device' }
 /** What a linked server may be asked for through `relay`: coding routes and approval answers, nothing else. */
@@ -38,6 +39,16 @@ export function peerRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     await unlinkPeer(ctx, c.req.param('id'), who(c))
     return c.json({ ok: true })
+  })
+  // Hand a session this server drives on another computer to the Tabs server on that computer (it keeps going when this one closes). Exactly one process throughout: see move.ts.
+  app.post('/api/claude-code/sessions/:id/move', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await moveSession(ctx, c.req.param('id'), who(c)))
+  })
+  // The receiving end of that hand-over (also reached through a code-scoped link).
+  app.post('/api/claude-code/accept-session', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await acceptSession(ctx, (await c.req.json().catch(() => null)) as Handover))
   })
   // Any coding/approval route of a linked server, by path: how the app answers an approval card from a session another server owns.
   app.all('/api/claude-code/peers/:id/relay/*', async (c) => {

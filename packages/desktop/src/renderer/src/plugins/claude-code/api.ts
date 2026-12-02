@@ -73,6 +73,8 @@ export const codeApi = {
   /** Stops the current turn and keeps the session; queued messages go out next. Answers after the process confirms, or after 10 s (then the step says it is not responding). */
   interrupt: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/interrupt`),
   /** Ends a usage-limit wait now. */
+  /** Hand a session this computer drives on another computer to the Tabs server on that computer (one process throughout, history kept). */
+  move: (id: string) => req<{ peer: string; machine: string }>('POST', `${B}/sessions/${id}/move`),
   resumeNow: (id: string) => req<{ ok: true }>('POST', `${B}/sessions/${id}/resume-now`),
   /** Wakes a closed or failed session. Under low memory the server answers 200 `needsConfirmation`: that is thrown as the "resume anyway" prompt (the New tab's start does the same), and `confirm` sends the owner's yes. */
   resume: async (id: string, confirm = false) => {
