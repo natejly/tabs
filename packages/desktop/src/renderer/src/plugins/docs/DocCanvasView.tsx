@@ -33,7 +33,8 @@ import { ReviewChanges, useFileReview } from './ReviewChanges'
 type Versions = (Pick<CanvasVersion, 'version' | 'createdAt' | 'author'> & { label?: string; by?: string })[]
 
 const VIEW_KEY = 'boathouse.docView'
-const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY); if (v === 'live' || v === 'split') return v; if (v === 'source') localStorage.setItem(VIEW_KEY, 'live') } catch { /* storage blocked */ } return 'live' }
+// Stored per user. 'live' (the old default, written by every earlier build) now means "never chose", so it reads as Edit in place; the classic block view is stored as 'classic'.
+const readView = (): DocView => { try { const v = localStorage.getItem(VIEW_KEY); if (v === 'inplace' || v === 'split' || v === 'source') return v; if (v === 'classic') return 'live' } catch { /* storage blocked */ } return 'inplace' }
 
 /** Canvas frame, doc or text file under the shell header: versions, View | Edit, share. Markdown view and edit are the same white page. */
 export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps) {
@@ -129,9 +130,10 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   const htmlFile = isFile && !!file && isHtmlName(file.name)
   const canEditFile = isFile && !!file && !isBinaryFile(file.kind ?? '')
   const mdFile = isFile && !!file && canEditFile && !htmlFile && markdownNotes(file.kind, file.name)
-  const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v) } catch { /* storage blocked */ } }
-  // A huge file falls back to Source when edited: live preview renders every block.
-  const effView: DocView = docView === 'live' && file && isBigFile(file.text) ? 'source' : docView
+  const chooseView = (v: DocView) => { setDocView(v); try { localStorage.setItem(VIEW_KEY, v === 'live' ? 'classic' : v) } catch { /* storage blocked */ } }
+  // A huge file falls back to Source when edited: the rendered editors build every block. A just-created note opens in place unless Source or Side by side was chosen.
+  const richView: DocView = item.edit && docView === 'live' ? 'inplace' : docView
+  const effView: DocView = (richView === 'live' || richView === 'inplace') && file && isBigFile(file.text) ? 'source' : richView
   const kind: ViewerKind = isCanvas ? 'canvas' : isFile ? (file ? fileViewerKind(file, viewerFor(file.kind), mdFile, htmlFile) : markdownNotes(item.kind, item.title) ? 'md' : isHtmlName(item.title) ? 'html' : 'code') : 'doc'
   const editable = mode === 'view' && canEditFile
   const autoEdited = useRef('')
@@ -142,7 +144,10 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   // A canvas keeps Reload / View source / Save on its surface (CanvasSurface) and versions in the header chip, so its Share menu has none of them.
   // In a Stage tab the header has no slot buttons, so a canvas's Reload and Keep-updated live in its More menu (Pin comes from the file actions).
   const menuItems: MenuItem[] = isCanvas ? (host.inTab ? [{ label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } }, { label: 'Keep this updated', icon: 'calendar', sub: keep.items }] : []) : isFile
-    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [{ label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('live'); else { chooseView('split'); setEditing(true) } } } as MenuItem] : [])]
+    ? [...(htmlFile ? [{ label: 'Preview', onSelect: () => openInLibrary({ type: 'preview', id: item.id, kind: 'file', title }, file?.agentId ?? selectedId ?? undefined) } as MenuItem] : []), ...(mdFile ? [
+        { label: 'Side by side', checked: editing && docView === 'split', onSelect: () => { if (editing && docView === 'split') chooseView('inplace'); else { chooseView('split'); setEditing(true) } } } as MenuItem,
+        { label: 'Block editing (classic)', checked: editing && docView === 'live', onSelect: () => { if (editing && docView === 'live') chooseView('inplace'); else { chooseView('live'); setEditing(true) } } } as MenuItem,
+      ] : [])]
     : [
       { label: 'Reload', icon: 'routines', onSelect: () => { setNonce((n) => n + 1); void load() } },
       ...(text !== undefined ? [{ label: 'View source', checked: mode === 'source', onSelect: () => toggle('source') } as MenuItem] : []),
@@ -190,7 +195,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
             )
             : editing && editable && file ? (
               mdFile
-                ? <FileEditor key={file.id} autoStart={item.edit} file={file} title={title} view={effView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
+                ? <FileEditor key={file.id} autoStart={item.edit} file={file} title={title} view={effView} onView={chooseView} onSaved={setFile} bar={slot} onExit={() => { setEditing(false); onSeen(undefined) }} onSeen={onSeen} agentId={owner} />
                 : <CodeEditor key={file.id} file={file} agentId={askAgent ?? owner} onSaved={setFile} />
             )
             : isCanvas && canvas && (mode === 'view' || mode === 'source') ? (

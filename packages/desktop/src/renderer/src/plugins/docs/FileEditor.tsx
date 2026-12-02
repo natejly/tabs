@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { markdown } from '@codemirror/lang-markdown'
 import { EditorState, type Extension } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { api, ApiError, fileErrText } from '../../api'
 import { decideRemote, editSession, lineDiff, resolveConflict } from '../../lib/editing'
@@ -17,15 +17,19 @@ import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
 import { docDir } from '../../lib/embeds'
 import { LiveDoc, type LiveApi } from './LiveDoc'
-import { Button } from '../../ui'
+import { Button, Segmented, Skeleton } from '../../ui'
 
-export type DocView = 'live' | 'split' | 'source'
+// The rich editor (Tiptap, ProseMirror, lowlight) is its own chunk: it loads only when a note opens in place.
+const InPlaceDoc = lazy(() => import('./inplace/InPlaceDoc'))
+
+/** inplace = rich page you type in; live = click a block to edit its markdown (classic); split / source = the markdown itself. */
+export type DocView = 'inplace' | 'live' | 'split' | 'source'
 
 /**
  * Hand-editing a Bot file in one of three views over the same text: live preview (click a block to edit it), side by side (source + scroll-synced preview)
  * or source only. Typing is saved as drafts and one editing session becomes one version (see editSession); a guard keeps the Bot's newer write from being clobbered.
  */
-export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, autoStart }: {
+export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, onSeen, onView, autoStart }: {
   /** A just-created empty note: the caret starts in it. */
   autoStart?: boolean
   /** The Bot "Ask about this" goes to. */
@@ -36,6 +40,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   file: BotFile
   title: string
   view: DocView
+  /** Switch between Edit in place and Source (the mode control in the header). */
+  onView?(v: DocView): void
   onSaved(f: BotFile): void
   /** Done (side by side and source). */
   onExit(): void
@@ -186,7 +192,7 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   const onBlur = () => setTimeout(() => { if (!rootEl.current?.contains(document.activeElement) || !document.hasFocus()) void session.end() }, 200)
 
   useEffect(() => {
-    if (view === 'live') return
+    if (view === 'live' || view === 'inplace') return
     const ext: Extension[] = [
       history(), theme, highlight, EditorView.lineWrapping, findExt,
       ...(isMd ? [markdown(), mdKeys()] : []),
@@ -233,7 +239,8 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   }
 
   // Find and replace. Source and side by side search the markdown; live preview searches what is rendered (LiveDoc) and replaces in the matching block's markdown.
-  const live = view === 'live'
+  const inplace = view === 'inplace'
+  const live = view === 'live' || inplace // both render the page, so find searches what is rendered
   const srcMatches = useMemo(() => (live || !find ? [] : findMatches(text, find.q)), [live, find, text])
   const count = live ? (find?.q ? liveCount : 0) : srcMatches.length
   const idx = count && find ? Math.min(find.idx, count - 1) : 0
@@ -262,13 +269,14 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   }
 
   const bits = <>
+    {isMd && onView && <Segmented label="Editor mode" value={inplace ? 'inplace' : view === 'source' ? 'source' : ''} options={[{ value: 'inplace', label: 'Edit in place' }, { value: 'source', label: 'Source' }]} onChange={(v) => onView(v as DocView)} />}
     <span className={`hint tnum vh-status${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite" title={status.k === 'error' ? status.msg : undefined}>
       {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
     </span>
   </>
   const diff = useMemo(() => (theirs ? lineDiff(theirs.text, text) : []), [theirs, text])
   // The selection toolbar formats through whichever editor holds the selection: the live page's blocks, or the source editor.
-  const format = isMd ? (n: Shortcut) => { if (live) liveApi.current?.format(n); else if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
+  const format = isMd && !inplace ? (n: Shortcut) => { if (live) liveApi.current?.format(n); else if (cm.current) runSel(cm.current, (s) => apply(n, s)) } : undefined
   return (
     <div className="file-editor" ref={rootEl} tabIndex={-1} onKeyDown={onKeyDown} onBlur={onBlur}>
       {bar ? createPortal(bits, bar) : <div className="editor-bar row gap"><span className="grow" />{bits}</div>}
@@ -289,8 +297,14 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
           <span className="hint">- is the Bot's version, + is yours.</span>
         </div>
       )}
-      <SelectionBar root={rootEl} agentId={agentId} format={format} />
-      {live ? (
+      {!inplace && <SelectionBar root={rootEl} agentId={agentId} format={format} />}
+      {inplace ? (
+        <div className="lp-scroll">
+          <Suspense fallback={<div className="ip-loading viewer-doc" aria-busy="true"><Skeleton lines={5} /></div>}>
+            <InPlaceDoc autoStart={autoStart} agentId={agentId} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
+          </Suspense>
+        </div>
+      ) : live ? (
         <div className="lp-scroll">
           <LiveDoc autoStart={autoStart} embeds={{ agentId: file.agentId, ownerKind: file.ownerKind === 'crew' ? 'crew' : undefined, dir: docDir(file) }} text={text} onText={userText} find={find ? { q: find.q, idx, nav: find.nav } : undefined} api={liveApi} onCount={setLiveCount} onEsc={() => void session.end()} />
         </div>
