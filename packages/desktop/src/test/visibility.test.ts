@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Entry, EntryBody, TurnStats } from '@boathouse/protocol'
-import { decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle } from '../renderer/src/lib/visibility'
+import { isSettledCard, decisionWidget, dedupeEventLines, errorView, PLAIN_ERROR, isReadTool, isStockAck, presenceLine, recentTurns, routineChrome, routineMeta, shownError, statusLine, visibleEntry, sessionNoticeRuns, sessionNoticeTitle } from '../renderer/src/lib/visibility'
 import { errText } from '../renderer/src/api'
 
 const e = (body: EntryBody, n = 1): Entry => ({ seq: n, updatedSeq: n, entryId: `e${n}`, agentId: 'a', sessionId: 's', body, createdAt: n })
@@ -223,4 +223,26 @@ test('session-start notices: 3+ consecutive collapse (old and new wording), fewe
   assert.equal(sessionNoticeRuns(three.slice(0, 2)).size, 0)
   const msg = { entry: e({ kind: 'assistant_text', text: 'hi', streaming: false }, 9) }
   assert.equal(sessionNoticeRuns([three[0]!, three[1]!, msg, three[2]!]).size, 0)
+})
+
+test('isSettledCard: answered or acknowledged cards go, waiting ones stay, Dev mode keeps all', () => {
+  const ap = (status: string, decidedBy?: string) => ({ kind: 'approval', status, decidedBy } as never)
+  const wg = (type: string, state: string, data: unknown = {}) => ({ kind: 'widget', type, state, data } as never)
+  assert.equal(isSettledCard(ap('approved', 'user'), false), true)
+  assert.equal(isSettledCard(ap('denied', 'user'), false), true)
+  assert.equal(isSettledCard(ap('expired'), false), true)
+  assert.equal(isSettledCard(ap('pending'), false), false)
+  assert.equal(isSettledCard(ap('auto_blocked', 'auto-mode'), false), false)
+  assert.equal(isSettledCard(ap('approved', 'user'), true), false)
+  assert.equal(isSettledCard(wg('core.questions', 'done'), false), true)
+  assert.equal(isSettledCard(wg('core.questions', 'active'), false), false)
+  assert.equal(isSettledCard(wg('core.questions', 'failed'), false), false)
+  assert.equal(isSettledCard(wg('files.delivered', 'done'), false), false)
+  assert.equal(isSettledCard(wg('core.notice', 'done', { actions: [{ id: 'ok' }] }), false), true)
+  assert.equal(isSettledCard(wg('core.notice', 'done', { row: true }), false), false)
+  assert.equal(isSettledCard({ kind: 'suggestion', status: 'dismissed' } as never, false), true)
+  assert.equal(isSettledCard({ kind: 'suggestion', status: 'accepted', note: 'needs connection' } as never, false), false)
+  assert.equal(isSettledCard({ kind: 'suggestion', status: 'open' } as never, false), false)
+  assert.equal(isSettledCard({ kind: 'outbox', status: 'sent' } as never, false), true)
+  assert.equal(isSettledCard({ kind: 'outbox', status: 'held' } as never, false), false)
 })

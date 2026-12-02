@@ -49,7 +49,8 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
 /** Items to markup: messages as before, work as lines, groups, the live row, folds and subagent cards. */
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
-  const showTools = useApp().settings.showToolCalls !== false
+  const { settings, devMode } = useApp()
+  const showTools = settings.showToolCalls !== false
   return <>{p.items.map((it) => {
     switch (it.kind) {
       case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
@@ -65,7 +66,7 @@ function Rows(p: RowsProps) {
           : b.kind === 'typed' ? <p key={b.seq} className="ct-typed"><span className="ct-typed-meta">Typed in terminal</span> <Clipped text={b.text} /></p>
           : b.kind === 'imported' ? <div key={b.seq} className="ct-owner ct-imported"><div className="ct-bubble"><Clipped text={b.text} /></div><span className="ct-owner-meta">You, in {engineLabel(session)}, earlier</span></div>
           : b.kind === 'bot' ? <div key={b.seq} className="ct-botsent"><p><strong>{b.name ?? (b.botId && botName ? botName(b.botId) : 'A Bot')} sent</strong> <Clipped text={b.text} /></p>{sessionId && b.attachments?.length ? <div className="ct-sent">{b.attachments.map((a) => <SentFile key={a.id} sessionId={sessionId} a={a} />)}</div> : null}</div>
-          : b.kind === 'plan' ? <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />
+          : b.kind === 'plan' ? (!devMode && (b.status === 'accepted' || b.status === 'rejected' || b.status === 'answered') ? null /* answered: the card leaves, like a chat card (lib/visibility isSettledCard) */ : <PlanCard key={b.seq} s={session} row={b} text={b.text} onDone={onPlanDone} />)
           : b.kind === 'turn' ? <TurnEnd key={b.seq} row={b} rw={p.rw} />
           : b.kind === 'task' ? (b.detail ? <details key={b.seq} className="ct-line task"><summary>{visible(b.text)}</summary><pre className="ct-task-detail">{visible(capped(b.detail, 4000))}</pre></details> : <p key={b.seq} className="ct-line task">{visible(b.text)}</p>)
           : b.kind === 'media' ? (sessionId ? <MediaRow key={b.seq} sessionId={sessionId} items={b.items} caption={b.caption} /> : null)
