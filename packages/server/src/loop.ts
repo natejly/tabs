@@ -34,7 +34,7 @@ import { autoVets, describeEdits, EXPIRED_REASON } from './approvals.js'
 import { PLAN_RETRY_MS, clearCheckpoint, effectKey, failDownstream, irreversible, loadCheckpoint, nextStep, openSteps, planOpen, rememberEffect, resumeNote, saveCheckpoint, setStopped, toPlanItems } from './checkpoint.js'
 import { auditView, closeCall, sandboxAutoAllow, gateDecision, isOutbound, recheckFor, ENTRY_OUTPUT_MAX, isMacHostTool, onMacSurface, openCall, pluginFloor, recordUndo, surfaceOf, taskGrantLimits, widgetPoster } from './toolpipeline.js'
 import type { RunEvent } from './plugins/types.js'
-import { TOOL_DEADLINE_MS, type Target, type ToolDef, type TurnState } from './tools/types.js'
+import { TOOL_DEADLINE_MS, type Target, type ToolCtx, type ToolDef, type TurnState } from './tools/types.js'
 import { validateInput } from './tools/validate.js'
 import { INVALID_ARGS } from './providers/wire.js'
 import { BLOCKED, NOTES, StuckTracker, type StuckKind } from './stuck.js'
@@ -1823,9 +1823,10 @@ export class Loop {
       // A tool that calls other tools (callsTools) may read untrusted data while its siblings run, so it counts like an untrusted sibling.
       const risky = (x: ToolUse) => snap.untrusted.has(x.name) || !!snap.defs.find((d) => d.name === x.name)?.callsTools
       const soft = new Map(uses.map((u) => [u, prior || uses.some((x) => x !== u && risky(x))]))
+      const atCall = { tainted: turn.tainted, sources: [...turn.sources], chat: [...(turn.chat ?? [])] } // what the model had read when it wrote this batch
       for (const u of uses) this.taint(snap, turn, u.name)
       if (uses.length > 1) for (const u of uses) if (risky(u) && !snap.untrusted.has(u.name)) { turn.tainted = true; turn.sources.add(snap.owner.get(u.name) ?? u.name) }
-      const results = await Promise.all(uses.map((u, i) => (replayed && !replay!.ids.has(u.id) ? this.settledCall(u) : stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!))))
+      const results = await Promise.all(uses.map((u, i) => (replayed && !replay!.ids.has(u.id) ? this.settledCall(u) : stuck.calls[i]!.block ? this.blockedCall(o, t, u, source) : this.runTool(o, snap, turn, u, status, guard, soft.get(u)!, false, atCall))))
       uses.forEach((u, i) => {
         const p = stuck.calls[i]!
         if (p.block) return stuckEvent('repeat', 'block', u.name)
@@ -1915,7 +1916,7 @@ export class Loop {
     return { type: 'tool_result', tool_use_id: u.id, content: k ? k.content || '(empty)' : 'Interrupted by restart', ...(k && !k.isError ? {} : { is_error: true }) }
   }
 
-  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false): Promise<ToolResult> {
+  private async runTool(o: ConversationOpts, snap: Snapshot, turn: TurnState, u: ToolUse, status: (s: AgentStatus) => void, guard: Guard, softTaint = false, bridged = false, atCall?: ToolCtx['atCall']): Promise<ToolResult> {
     const started = Date.now()
     const { ctx } = this
     const { t, signal } = o
@@ -1963,7 +1964,7 @@ export class Loop {
       if (s === 'done') {
         if (u.name === 'todo_write') this.planned.add(t.mSessionId)
       }
-      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb })
+      closeCall(ctx, entryId, t.agent.id, { tool: u.name, input, auditRedact: def?.auditRedact, surface, authorizedBy, status: s, output, source, thumb, eventLine: def?.eventLine })
       ctx.trace.event({ type: 'tool', turnId: guard.turnId, name: u.name, status: s, agentId: t.agent.id, child: !!o.child, durationMs: Date.now() - started, ...(s === 'error' ? { error: redactSecrets(scrub(output.split('\n')[0] ?? '')).slice(0, 200) } : {}) }) // reason only (never input), so failures can be diagnosed from the trace
       if (turn.tainted) ctx.tx.update(entryId, { tainted: true }) // lets past-conversation summaries skip this session
       const text = forModel ?? (output || '(empty)')
@@ -2159,6 +2160,7 @@ export class Loop {
         return raceRun(def.run(sealed?.input ?? input, {
         ctx: ownerCtx(ctx, snap.owner.get(u.name)), t, signal: AbortSignal.any([signal, cac.signal]), steerSignal: sac.signal, authorizedBy: auth, trusted: edited.length ? { edited } : undefined, toolUseId: u.id, toolEntryId: entryId, isChild: !!o.child, grant: o.tools, source, turn, routine: o.routine, vaultAllows: sealed?.allows,
         readBefore: softTaint,
+        ...(atCall ? { atCall } : {}),
         widget: widgetPoster(ctx, snap.owner.get(u.name), t, turn, u.id),
         turnId: guard.turnId,
         attach(imgs, th) {
@@ -2182,6 +2184,11 @@ export class Loop {
       try {
         out = scrub(await this.locked(lock, call, signal))
       } catch (e) {
+        if (def.idempotent && !signal.aborted && transientErr(e) && !TIMEOUT.test(errMsg(e))) { // a socket reset is not the tool's answer: one more run, then the error stands
+          await new Promise((r) => setTimeout(r, 250))
+          if (signal.aborted) throw e
+          out = scrub(await this.locked(lock, call, signal))
+        } else {
         // L12: one retry, never of an irreversible call (the approval covered one run) or after a timeout (the first may still be running).
         if (signal.aborted || !(planned || turn.planEntryId || planOpen(ctx.db, t.agent.id, t.mSessionId, true)) || hard || TIMEOUT.test(errMsg(e))) throw e
         if (!transientErr(e)) {
@@ -2197,6 +2204,7 @@ export class Loop {
           const why = scrub(errMsg(e2)) // the stored plan note and the thrown text both reach the model
           const blocked = this.failStep(t, turn, why)
           throw new Error(`${why}\nRetried once. This is a tool error, not a permission denial. Steps that depend on this one were marked failed: ${blocked || 'none'}. If the error does not affect them (e.g. an optional check failed), find another route or skip this step, re-plan with todo_write, and continue the owner's request.`)
+        }
         }
       }
       this.taint(snap, turn, u.name)
