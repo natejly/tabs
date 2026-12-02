@@ -1,3 +1,4 @@
+import { engineChanged } from './clistate.js'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import os from 'node:os'
 import type { Ctx } from '../../ctx.js'
@@ -84,7 +85,7 @@ export function startLogin(ctx: Ctx, p: EngineProfile): ProfileLogin {
   if (old?.state.phase === 'waiting') return { ...old.state }
   const r: Run = { state: { phase: 'waiting' } }
   runs.set(k, r)
-  const end = (next: ProfileLogin): void => { if (runs.get(k) !== r || r.state.phase !== 'waiting') return; clearTimeout(r.timer); r.state = next; r.code = undefined; const s = r.stop; r.stop = undefined; s?.() }
+  const end = (next: ProfileLogin): void => { if (runs.get(k) !== r || r.state.phase !== 'waiting') return; clearTimeout(r.timer); r.state = next; r.code = undefined; const s = r.stop; r.stop = undefined; s?.(); engineChanged() }
   const fail = (m: string): ProfileLogin => (end({ phase: 'failed', error: m }), r.state)
   let dir: string
   try { dir = folder(ctx, p)! } catch (e) { return fail(e instanceof Error ? e.message.slice(0, 200) : 'The account folder is not usable') }

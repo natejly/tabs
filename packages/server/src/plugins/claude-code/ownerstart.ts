@@ -6,7 +6,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { adopt, resolve, STAGE } from './attach.js'
 import { assemble } from './attachmap.js'
-import { claudeCli } from './clistate.js'
+import { claudeCli, engineChanged } from './clistate.js'
 import { addBot } from './control.js'
 import { registeredEngine, type EngineStatus } from './engines.js'
 import { SCRATCH_REPO } from '@boathouse/protocol'
@@ -27,27 +27,31 @@ export const ownerEnv = { fake: process.env.BOATHOUSE_FAKE_PROVIDER === '1' }
 export type EngineView = CodeEngineView
 
 const CLAUDE_MODELS = [{ id: 'default', label: 'Default', isDefault: true }, { id: 'opus', label: 'Opus' }, { id: 'fable', label: 'Fable' }, { id: 'sonnet', label: 'Sonnet' }, { id: 'haiku', label: 'Haiku' }]
+/** Each engine probe (a CLI status, the model list) is cut off after this: a hung CLI cannot stall a refresh. */
+export const probeLimit = { ms: 8000 } // a field so a test can shorten it
 const SIGN_IN = 'Sign in to Claude Code in Settings → Models.'
 export { setClaudeCliState } from './clistate.js'
 /** Claude Code is the built-in path: no registered engine. Ready with an Anthropic key, or with its own login (`cliState`, filled by the claude-plan plugin that reads `claude auth status`). */
 async function claudeStatus(ctx: Ctx, discover = false): Promise<EngineStatus> {
   if (ownerEnv.fake) return { ready: true, models: CLAUDE_MODELS }
-  const ok = await (claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false)
+  const ok = await Promise.race([(claudeCli.state?.(ctx) ?? Promise.resolve(false)).catch(() => false), new Promise<false>((r) => setTimeout(() => r(false), probeLimit.ms).unref())]) // a hung `claude auth status` is not signed in, never a stalled list
   return ok ? { ready: true, models: discover ? await discoveredModels(ctx) : known() } : { ready: false, hint: SIGN_IN, models: [] }
 }
 const asModels = (ms: { id: string; label: string }[]): EngineStatus['models'] => { const rest = ms.filter((m) => m.id !== 'default'); return rest.length ? [CLAUDE_MODELS[0]!, ...rest.map((m) => ({ id: m.id, label: m.label }))] : CLAUDE_MODELS }
 /** What the start box was shown: the cached probe's models, else the short list. A start never spawns a probe. */
+export const isShortList = (ms: unknown): boolean => ms === CLAUDE_MODELS
 const known = (): EngineStatus['models'] => { const c = peekProbe(); return c?.models?.length ? [...new Map([...asModels(c.models), ...CLAUDE_MODELS].map((m) => [m.id, m])).values()] : CLAUDE_MODELS }
 /** The models Claude Code itself offers (supportedModels via the idle probe, caps.ts), Default first. The short list is only what is left when the CLI cannot be asked. */
 async function discoveredModels(ctx: Ctx): Promise<EngineStatus['models']> {
   try {
-    const caps = await Promise.race([folderCaps(ctx), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), 8000).unref())])
+    const caps = await Promise.race([folderCaps(ctx), new Promise<never>((_, no) => setTimeout(() => no(new Error('slow')), probeLimit.ms).unref())])
     return asModels(caps.models ?? [])
   } catch { return CLAUDE_MODELS }
 }
 
 /** An engine whose own check hangs is not ready (never guessed ready). */
-const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: 'The check took too long. Try again.', models: [] }), ms).unref())])
+export const TOO_SLOW = 'The check took too long. Try again.'
+const within = <T extends EngineStatus>(p: Promise<T>, ms: number): Promise<EngineStatus> => Promise.race([p, new Promise<EngineStatus>((r) => setTimeout(() => r({ ready: false, hint: TOO_SLOW, models: [] }), ms).unref())])
 
 /** `remote`: the session runs on another computer, whose own Claude login is not checked from here (a failed sign-in shows up in the session's output). Only Claude Code runs there. */
 export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, discover = false): Promise<EngineView> {
@@ -60,7 +64,7 @@ export async function engineView(ctx: Ctx, id: CodeEngineId, remote = false, dis
         if (!e) return { ...base, ready: false, hint: `${CODE_ENGINE_LABELS[id]} is not available.`, models: [] }
         e.admit(ctx) // plugin off, CLI missing or no agent set up: its own sentence
       }
-      const s = await (id === 'claude-code' ? claudeStatus(ctx, discover) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), 8000))
+      const s = await (id === 'claude-code' ? claudeStatus(ctx, discover) : within(e!.status?.(ctx) ?? Promise.resolve<EngineStatus>({ ready: true, models: [] }), probeLimit.ms))
       return { ...base, ready: s.ready, ...(s.hint ? { hint: redactSecrets(s.hint) } : {}), models: s.ready ? s.models : [] }
     } catch (e) {
       return { ...base, ready: false, hint: redactSecrets(e instanceof Error ? e.message : 'Not available'), models: [] }
@@ -83,11 +87,6 @@ const Start = z.object({
  * The record is hosted by the main Bot (approval cards land in its chat, usage counts there) but is `origin: 'user'` with parent `owner`; no Bot is a participant unless the owner picked "With" (`bots: []` at create, then addBot).
  */
 export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
-  app.get('/api/claude-code/start-engines', async (c) => {
-    const no = denyNonOwner(c); if (no) return no
-    const m = c.req.query('machineId')
-    return c.json({ engines: m && !isServerMachine(ctx, m) ? await Promise.all(CODE_ENGINES.map((id) => engineView(ctx, id, true))) : await engineViews(ctx, true) }) // the start box: models as Claude Code itself lists them
-  })
   app.post('/api/claude-code/sessions', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Start.safeParse(await c.req.json().catch(() => null))
@@ -98,7 +97,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
     const mach = resolveMachine(ctx, b.machineId ?? (repo ? repoMachine(repo) : undefined))
     const eng = await engineView(ctx, b.engine, !mach.server) // only the chosen engine is probed
-    if (!eng.ready) throw new HttpError(409, eng.hint ?? `${eng.label} is not ready.`)
+    if (!eng.ready) { engineChanged(); throw new HttpError(409, `${eng.label} is not ready any more, so nothing was started. ${eng.hint ?? 'Set it up in Settings → Models.'}`.trim()) } // the New tab's list showed it ready: refresh that list too
     // The start box listed Claude Code's own models, but that list is cached 10 minutes and a remote computer only has the short list: any alias or claude-* id is still one Claude Code takes.
     if (b.model && !eng.models.some((m) => m.id === b.model) && !(b.engine === 'claude-code' && isClaudeModel(b.model))) throw new HttpError(400, `${eng.label} has no model "${b.model.slice(0, 60)}".`)
     const model = b.model && b.model !== 'default' ? b.model : undefined

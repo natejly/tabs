@@ -12,6 +12,7 @@ import { registerEngine, type EngineStatus } from './engines.js'
 import { FakeQuery, Gate, init, installFake } from './fakesdk.js'
 import { mem } from './memory.js'
 import { engineViews, ownerStartRoutes, setClaudeCliState } from './ownerstart.js'
+import { startEngines, startEnginesRoutes, watchStartEngines } from './startengines.js'
 import { modeLevel, ownerWords } from './startmode.js'
 import { ask } from './prompts.js'
 import { newRec } from './fakesdk.js'
@@ -48,6 +49,7 @@ async function world(fn: (w: { ctx: Ctx; repo: string; fakes: ReturnType<typeof 
       app.onError((e, c) => c.json({ error: e.message }, ((e as HttpError).status ?? 500) as 400))
       app.use('*', async (c, next) => { if (kind) (c as unknown as { set(k: string, v: unknown): void }).set('principal', { kind }); await next() })
       ownerStartRoutes(app, ctx)
+      startEnginesRoutes(app, ctx)
       return app
     }
     const post = (app: Hono, body: unknown) => app.request('/api/claude-code/sessions', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -332,3 +334,18 @@ test('the owner picking any folder starts there and approves it: a plain folder,
     assert.equal((await w.post(app, { engine: 'claude-code', prompt: 'x' })).status, 400) // neither an id nor a path
   } finally { fs.rmSync(dir, { recursive: true, force: true }) }
 }))
+
+test('an engine the cached list still shows as ready is refused clearly at start, and the list refreshes', opts, () => world(async (w) => {
+  const cc = async () => (await startEngines(w.ctx)).engines.find((e) => e.id === 'claude-code')!
+  const stopWatch = watchStartEngines(w.ctx) // what the plugin's start hook does
+  assert.equal((await cc()).ready, true) // cached as ready
+  setClaudeCliState(async () => false) // signed out since
+  assert.equal((await cc()).ready, true) // the cache has not noticed yet: that is the stale window
+  const r = await w.post(w.as('owner'), body())
+  assert.equal(r.status, 409)
+  assert.match(((await r.json()) as { error: string }).error, /not ready any more, so nothing was started/)
+  assert.equal(sessions(w.ctx).list().length, 0)
+  await new Promise((r) => setTimeout(r, 30))
+  assert.equal((await cc()).ready, false) // the refusal refreshed it
+  stopWatch()
+}, 'cli'))
