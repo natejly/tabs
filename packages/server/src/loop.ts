@@ -587,8 +587,9 @@ export class Loop {
       ...(req.why ? { why: req.why } : {}), ...(req.wrapAs ? { wrapAs: req.wrapAs } : {}), ...(initiator === 'user' && req.viewing ? { viewing: req.viewing } : {}),
       ...(req.from ? { from: req.from } : {}), ...(initiator === 'user' && req.replyTo ? { replyTo: req.replyTo } : {}), ...(req.mentions?.length ? { mentions: req.mentions } : {}), ...(initiator === 'user' || req.sessionId ? { sid: here } : {}),       ...(req.inheritSources?.length ? { inheritSources: req.inheritSources } : {}), ...(req.plain ? { plain: true } : {}), ...(req.keepPlan ? { keepPlan: true } : {}),
     }
+    // A message that goes to triage is waiting on the running turn from the start (`steering`), so its bubble shows waiting at once, not seconds later; triageBurst clears it for every outcome that is not a steer.
     if (initiator !== 'heartbeat' && !req.hidden)
-      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
+      ctx.tx.add(agent.id, here, { kind: 'user_message', text: q.text, ...(routed ? { steering: true } : {}), ...(q.images ? { images: q.images } : {}), ...(chips ? { attachments: chips } : {}), initiator, ...(req.scripted ? { scripted: true } : {}), ...(q.mentions ? { mentions: q.mentions } : {}), ...(q.from ? { from: q.from } : {}), ...(q.replyTo ? { replyTo: q.replyTo } : {}) }, undefined, q.messageId)
     if (stoppedEarly) { this.unsent(q); return { dispatched: true, mode: 'queued' } } // Stop arrived before this send: the message stays, no turn starts
     // A just-interrupted run is still unwinding its tool results; let it finish before reusing the session. The message is stored first, and a tool that ignores the abort cannot hold the Bot (L10).
     if (this.runs.get(here)?.abort.signal.aborted) await this.unwind(here) // (no await otherwise: a send stays synchronous up to the run's start)
@@ -711,7 +712,7 @@ export class Loop {
     const mine = (this.triageTail.get(key) ?? Promise.resolve()).then(async (): Promise<SendPromptResponse> => {
       while (Date.now() - b.last < this.batchMs && Date.now() - b.first < BATCH_CAP_MS) await new Promise((r) => setTimeout(r, Math.max(1, this.batchMs - (Date.now() - b.last))))
       if (this.bursts.get(key) === b) this.bursts.delete(key)
-      if (b.stopped) { b.qs.forEach((x) => this.unsent(x)); for (const n of stopNotices(b.qs.map(() => ({ sid: key })))) this.ctx.tx.add(agent.id, n.sid, { kind: 'notice', text: n.text }); return { dispatched: true, mode: 'queued' } } // Stop landed inside the window: the messages stay in the transcript, no turn starts
+      if (b.stopped) { b.qs.forEach((x) => { this.ctx.tx.update(x.messageId, { steering: false }); this.unsent(x) }); for (const n of stopNotices(b.qs.map(() => ({ sid: key })))) this.ctx.tx.add(agent.id, n.sid, { kind: 'notice', text: n.text }); return { dispatched: true, mode: 'queued' } } // Stop landed inside the window: the messages stay in the transcript, no turn starts
       return this.triageBurst({ ...agent, currentSessionId: key }, b.qs) // the thread the burst was sent in, even if the owner has moved on
     })
     b.done = mine
@@ -726,7 +727,9 @@ export class Loop {
    */
   private async triageBurst(agent: Agent, qs: Queued[]): Promise<SendPromptResponse> {
     const { ctx } = this
-    const placeAll = async (): Promise<SendPromptResponse> => { let r!: SendPromptResponse; for (const x of qs) r = await this.place(agent, x, []); return r }
+    /** Not steered after all: drop the waiting mark routing set (a queued one gets `queued` from place(), a new or side turn takes it up now). */
+    const settle = () => { for (const x of qs) if (!x.steer) ctx.tx.update(x.messageId, { steering: false }) }
+    const placeAll = async (): Promise<SendPromptResponse> => { settle(); let r!: SendPromptResponse; for (const x of qs) r = await this.place(agent, x, []); return r }
     const text = qs.map((x) => x.text).join('\n\n')
     const replyTo = qs.find((x) => x.replyTo)?.replyTo
     let live = this.liveTurns(agent.id, replyTo, agent.currentSessionId)
@@ -753,6 +756,7 @@ export class Loop {
       if (side) { this.onSteer(agent, side.startedAt, qs.at(-1)); res = { dispatched: true, mode: 'steered' } } // the newest message stands for the burst
     }
     if (v.verdict !== 'steer' && spare) {
+      settle()
       const images = qs.flatMap((x) => x.images ?? [])
       const attachments = qs.flatMap((x) => x.attachments ?? [])
       this.startSide(agent, { ...qs[0], text, steer: false, images: images.length ? images : undefined, attachments: attachments.length ? attachments : undefined }, live, v.verdict === 'both' ? target.text : undefined, v.long, qs.length > 1)
