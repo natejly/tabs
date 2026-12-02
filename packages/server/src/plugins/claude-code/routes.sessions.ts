@@ -224,10 +224,10 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     resumeNow(ctx, get(c.req.param('id')).id)
     return c.json({ ok: true })
   })
-  // "Send now" on the queued chip: the owner's held messages go in as a steer instead of waiting for the next step.
-  app.post('/api/claude-code/sessions/:id/send-held', (c) => {
+  // "Send now" on the queued chip: held messages, and ones already in the CLI's queue, go in now (the step in flight is cut).
+  app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    return c.json({ ok: true, ...sendHeldNow(ctx, get(c.req.param('id')).id) })
+    return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
   })
   // Owner-only: the phone's Stop button goes through the widget action route, not this one.
   app.post('/api/claude-code/sessions/:id/stop', async (c) => {

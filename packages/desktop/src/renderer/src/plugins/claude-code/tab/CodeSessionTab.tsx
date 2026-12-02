@@ -279,7 +279,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     })
   }
   const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras) }
-  const sendNow = () => act(() => tabApi.sendHeld(id)) // the chip's "Send now": held messages go in as a steer
+  const sendNow = () => act(() => tabApi.sendHeld(id)) // "Send now" (the chip, or ⌘Enter on an empty box): queued messages go in now, cutting the step in flight
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
   const unresponsive = s.live && /^Not responding/.test(s.step ?? '')
@@ -344,7 +344,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
       <Todos todos={todos} />
       {limitUntil(s) && <p className="ct-status" role="status" data-testid="ct-limit"><span className="truncate">Usage limit reached. It resumes at {stat.until}.</span><Button size="sm" variant="ghost" disabled={busy} onClick={resumeNow}>Resume now</Button></p>}
       {s.continuedOn ? <p className="ct-continued hint" data-testid="ct-continued">This session was continued on {CODE_ENGINE_LABELS[s.continuedOn.engine ?? 'claude-code']}; it can't take messages. Use the link above to open the one that carries on.</p>
-        : <CodeComposer s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
+        : <CodeComposer s={s} busy={busy} stopping={stopping} onSend={send} onGoal={setGoal} onStop={stopTurn} onEnd={end} queued={queued} onSendQueued={() => void sendNow()} onView={(v) => { const x = secondaryViews.find((y) => y.id === v); if (x) openView(s, x.id, x.label) }} />}
       <DockTerm sessionId={id} open={dock} height={clampDock(dockH, root.current?.clientHeight ?? 800)} onHeight={setDockH} onCommit={writeDockH} />
     </div>
     {details && narrow && <div className="dp-scrim" data-esc-owner aria-hidden="true" onClick={() => setDetails(false)} />}
