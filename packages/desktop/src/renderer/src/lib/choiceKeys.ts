@@ -1,0 +1,11 @@
+/** Number keys answer the newest open choice card (1 picks the first option). Not while typing, not with a modifier, not past the list. */
+export function choiceIndex(e: { key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; isComposing?: boolean }, count: number, typing: boolean): number | null {
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return null
+  if (!/^[1-9]$/.test(e.key)) return null
+  const i = Number(e.key) - 1
+  return i < count ? i : null
+}
+
+/** Focus is in a field (input, textarea, select or contenteditable): its keys are text, not shortcuts. */
+export const isTyping = (el: Element | null): boolean =>
+  !!el && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el as HTMLElement).isContentEditable)

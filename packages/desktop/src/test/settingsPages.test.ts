@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import path from 'node:path'
+import { test } from 'node:test'
+import { SETTINGS_PAGES } from '../renderer/src/lib/nav'
+
+const R = path.join(import.meta.dirname, '../renderer/src')
+const read = (p: string) => fs.readFileSync(path.join(R, p), 'utf8')
+/** plugin id -> the pages its `settingsPages` blocks join. */
+const pluginBlocks = (): Record<string, string[]> => {
+  const out: Record<string, string[]> = {}
+  for (const d of fs.readdirSync(path.join(R, 'plugins'), { withFileTypes: true })) {
+    const f = path.join('plugins', d.name, 'settings.tsx')
+    if (!d.isDirectory() || !fs.existsSync(path.join(R, f))) continue
+    out[d.name] = [...read(f).matchAll(/page: '([\w/]+)'/g)].map((m) => m[1]!)
+  }
+  return out
+}
+
+test('core owns every Settings page label; plugins only join pages that exist', () => {
+  const core = read('pages/Settings.tsx').match(/const ICONS[^{]*\{([\s\S]*?)\n\}/)![1]! // ids and icons; the labels come from the protocol's SETTINGS_PAGE_LABELS
+  const coreIds = [...core.matchAll(/'?([a-z]+(?:\/[a-z]+)?)'?: '/g)].map((m) => m[1]!)
+  assert.deepEqual(coreIds, [...SETTINGS_PAGES])
+  const plug = pluginBlocks()
+  for (const [plugin, pages] of Object.entries(plug)) for (const p of pages) assert.ok((SETTINGS_PAGES as readonly string[]).includes(p), `${plugin} -> ${p}`)
+  assert.deepEqual({ memory: plug.memory, computer: plug.computer, devices: plug.devices, routines: plug.routines }, {
+    memory: ['advanced'], computer: ['advanced/engines'], devices: ['connections', 'advanced', 'advanced/server'], routines: [],
+  })
+})
+
+test('old shim paths are gone and Settings has no hardcoded plugin pages', () => {
+  for (const f of ['pages/SettingsMemory', 'pages/SettingsComputer', 'pages/SettingsDevices', 'components/meetings/MeetingsSettings', 'components/code/ReposSettings', 'components/ChromeLogins', 'plugins/SchemaFields', 'pages/Routines', 'components/RoutineCard', 'lib/routineSplit', 'plugins/voice/VoicePage', 'plugins/voice/settings']) {
+    assert.ok(!fs.existsSync(path.join(R, `${f}.tsx`)) && !fs.existsSync(path.join(R, `${f}.ts`)), f)
+  }
+  const s = read('pages/Settings.tsx')
+  for (const n of ['ComputerSettings', 'DevicesPage', 'PhoneAccess', 'Routines', 'ProactiveSec']) assert.equal(s.includes(n), false, n)
+  assert.match(s, /import\.meta\.glob[^)]*plugins\/\*\/settings\.tsx/)
+})
