@@ -458,6 +458,13 @@ export function Sidebar() {
           </Tile>
         )}
         {hiddenOpen && unlisted.map((a) => item(a.id, 'rail'))}
+        {devMode && benchAgents.length > 0 && (
+          <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
+            <span className="bench-n tnum">{benchAgents.length}</span>
+          </Tile>
+        )}
+      </div>
+      <div className="rail-sites-dock" onKeyDown={arrows}>{/* a fixed section: opening a site never scrolls the Bots */}
         {(pins.length > 0 || tabDrag) && (
           <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label="Pinned sites"
             onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setPinOver({ id: 'drop', zone: 'after' }) } }}
@@ -465,11 +472,6 @@ export function Sidebar() {
             onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || isFileRef(it.ref) || !webUrlOf(it.ref)) return; e.preventDefault(); pinTab(it) }}>
             {pins.length === 0 ? <span className="rail-pin-hint" aria-hidden="true"><Icon name="pin" size={14} /></span> : pins.map(siteTile)}
           </div>
-        )}
-        {devMode && benchAgents.length > 0 && (
-          <Tile id="bench" label={`Bench, ${benchAgents.length}`} tip={`Bench · ${benchAgents.length} unused or archived`} active={benchOpen} className="rail-bench" onClick={() => setBenchOpen((o) => !o)}>
-            <span className="bench-n tnum">{benchAgents.length}</span>
-          </Tile>
         )}
       </div>
       <div className="rail-nav">
