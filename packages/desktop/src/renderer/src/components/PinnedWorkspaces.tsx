@@ -7,7 +7,7 @@ import { pinItemId, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
 import { DIRTY_FORM_JS, discardable, idleSince, noteBot, touchSite, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
 import type { StageItem } from '../lib/stage'
 
-const PEEK_MS = 1800 // the toolbar shows this long when a workspace comes to the front, so it is known to be there
+const PEEK_MS = 3000 // the toolbar shows this long when a workspace comes to the front, so it is known to be there
 const HIDE_MS = 700
 const IDLE_MS = 2500 // no pointer movement on the bar this long: it goes
 const SWEEP_MS = 60_000
