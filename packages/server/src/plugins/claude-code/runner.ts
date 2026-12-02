@@ -387,8 +387,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void discoverLive(ctx, s, l.query)
   } else if (m.type === 'assistant') {
     delete s.error // the turn is progressing again
-    if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    if (s.state === 'idle' && !parent) (delete l.idleAt, setState(ctx, s, 'running')) // a background subagent talking between turns is not a turn: only the main thread's message (the CLI's follow-up) is
     if (!parent && m.uuid) s.lastAsst = m.uuid // rewind.ts: where "rewind to this turn" resumes
     if (!parent) {
       if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) } // the finished message replaces the streamed text
