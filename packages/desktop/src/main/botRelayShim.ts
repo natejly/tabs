@@ -93,7 +93,12 @@ export const MAX_LOG_CHARS = 400
 const oneLine = (v: unknown, n: number): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n)
 
 interface Target { agentId: string; wc: BotWc; rect?: Rect; /** A tab of the owner's own session, driven under a grant. */ owner?: true; /** A Preview tab (partition agentpreview:<agentId>, loopback only) the Bot opened. */ preview?: true }
-/** One owner tab handed to one Bot. The site is the registrable domain the tab was on at hand-over; every command and every navigation is held to it. */
+/**
+ * Where a handed tab may navigate. By the owner's choice it is any website (the tab runs in the owner's own session), except banks and money sites, which keep their restriction
+ * (such a tab is never handed over, and a handed tab never goes there). Anything that is not a website (javascript:, file:, data:) is refused too; about:blank is fine.
+ */
+export const navAllowed = (url: string): boolean => !url || url === 'about:blank' || (!!hostOf(url) && !isSensitiveSite(hostOf(url)))
+/** One owner tab handed to one Bot. `site` is the registrable domain the tab was on at hand-over (informational: the Bot may navigate on). */
 interface Grant { agentId: string; targetId: string; wc: BotWc; site: string; unlock(): void }
 const hostOf = (url: string): string => { try { const u = new URL(url); return u.protocol === 'http:' || u.protocol === 'https:' ? u.hostname.toLowerCase().replace(/\.$/, '') : '' } catch { return '' } }
 /** The registrable domain of an address ('' for anything that is not a website). */
@@ -204,7 +209,7 @@ export class BotShim {
   private grantOk(agentId: string, t: Target, targetId: string): Grant | null {
     const g = this.grants.get(targetId)
     if (!g || g.agentId !== agentId || g.wc !== t.wc || t.wc.isDestroyed() || !this.host.ownerSession || t.wc.session !== this.host.ownerSession()) return null
-    if (lockOf(t.wc.getURL()) !== g.site && t.wc.getURL() !== 'about:blank') { this.revoke(targetId, 'left-site'); return null } // the page moved off the site by a route the navigation guard missed
+    if (isSensitiveSite(hostOf(t.wc.getURL()))) { this.revoke(targetId, 'sensitive-site'); return null } // the page reached a bank or money site by a route the navigation guard missed
     return g
   }
 
@@ -228,7 +233,7 @@ export class BotShim {
     const had = this.grants.get(targetId)
     if (had && had.agentId !== agentId) throw new Error('Another Bot is driving that tab')
     if (!had) {
-      const unlock = this.host.lockNav?.(wc, (u) => !u || u === 'about:blank' || lockOf(u) === site) ?? (() => {})
+      const unlock = this.host.lockNav?.(wc, navAllowed) ?? (() => {})
       this.grants.set(targetId, { agentId, targetId, wc, site, unlock })
       this.targets.set(targetId, { agentId, wc, owner: true })
       this.watch(agentId, wc)
@@ -419,11 +424,8 @@ export class BotShim {
     if (t.owner) {
       const why = ownerTabDenied(method, p)
       if (why) throw new Error(why)
-      // The Bot stays on the site the tab was handed over on: another site opens in the Bot's own tab, never in the owner's session.
-      if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && p.url !== 'about:blank') {
-        const g = this.grants.get(this.sids.get(req.sessionId as string)!.targetId)!
-        if (lockOf(p.url) !== g.site) throw new Error(`This tab is handed to you for ${g.site}. Open other sites in your own tab (tab_new).`)
-      }
+      // Cross-site navigation is allowed (owner's choice), but never to a bank or money site, and only to websites.
+      if (NAVIGATING_METHODS.has(method) && typeof p.url === 'string' && !navAllowed(p.url)) throw new Error(`This tab cannot go to ${hostOf(p.url) || 'that address'}: banks and money sites are never opened in a tab handed to you, and only websites can be. Use your own tab (tab_new) if it is allowed there.`)
     }
     if (method === 'Page.bringToFront') return {}
     let args = p

@@ -32,7 +32,7 @@
 .top-rail .bs-scroll { flex: 0 1 auto; min-width: 0; display: flex; align-items: flex-end; gap: 0; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding-inline: var(--bs-r); }
 .top-rail .bs-scroll::-webkit-scrollbar, .top-rail .bs-bot-list::-webkit-scrollbar { display: none; }
 .top-rail .bs-list { display: contents; }
-.top-rail .bs-bot { align-items: flex-end; min-width: min(min-content, 45%); margin-bottom: 0; }
+.top-rail .bs-bot { align-items: flex-end; min-width: 140px; margin-bottom: 0; } /* the Bot's tabs give way first (flex-shrink 8 against the owner's 1) but one stays reachable */
 .top-rail .bs-bot-list { overflow-x: auto; scrollbar-width: none; padding: 0 var(--bs-r) 2px 0; margin-bottom: -2px; scroll-padding-inline: var(--bs-r); }
 
 /* A tab: no fill; hover is a rounded pill. 200px wide down to 128px, then the strip scrolls. */
@@ -84,8 +84,7 @@
 .top-rail .bs-group:not([data-on]) .bs-tab + .bs-tab::before { content: ''; position: absolute; left: -1px; top: 6px; bottom: 6px; width: 1px; background: var(--border-strong, var(--border)); }
 .top-rail .bs-group[data-on] .bs-tab.on .bs-dot { border-color: transparent; }
 
-/* The Bot's own browser label, and the dividers between groups. */
-.top-rail .bs-glabel { align-self: center; margin-bottom: 3px; }
+/* The dividers between your tabs and a Bot's, and between Bots: a thin plain line (the Bot is named on each tab and in the divider's aria-label). */
 .top-rail .bs-sep { align-self: center; margin-bottom: 3px; }
 
 /* Without backdrop-filter, or with reduced transparency: solid surfaces. */

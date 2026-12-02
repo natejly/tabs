@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ownerTabDenied } from '@boathouse/protocol'
-import { BotShim, type BotWc, type ShimHost } from './botRelayShim'
+import { BotShim, navAllowed, type BotWc, type ShimHost } from './botRelayShim'
+import { HANDED_NO_FILL, isGuestHanded, setGuestHanded } from './handedGuests'
 
 // A Bot may drive a tab of the owner's own session only under a grant: per tab and Bot, held to one site, never a bank, no cookie or storage reach.
 const OWNER = { name: 'owner' }
@@ -69,19 +70,22 @@ test('banks and money sites are never handed over, in any spelling', async () =>
   assert.deepEqual(t.handed, [])
 })
 
-test('site lock: navigation inside the site is fine; another site is refused for the Bot, and a passive navigation off-site is cancelled and ends the hand-over', async () => {
+test('navigation: any website is allowed in a handed tab (owner\'s choice); banks, money sites and non-websites are not, and ending up on one ends the hand-over', async () => {
   const t = mk(); const w = owner('https://app.example.com/inbox'); t.tabs.push(w)
   const { targetId } = await take(t, w); const sid = await attach(t, targetId)
   assert.ok(w.locked)
-  assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Page.navigate', sessionId: sid, params: { url: 'https://www.example.com/settings' } }), { ran: 'Page.navigate' }, 'same registrable domain')
-  await assert.rejects(t.shim.handle({ agentId: A, method: 'Page.navigate', sessionId: sid, params: { url: 'https://evil.test/' } }), /handed to you for example\.com/)
-  await assert.rejects(t.shim.handle({ agentId: A, method: 'Page.navigate', sessionId: sid, params: { url: 'https://example.com.evil.test/' } }), /handed to you for example\.com/, 'a look-alike host is another site')
+  for (const url of ['https://www.example.com/settings', 'https://other.test/', 'https://example.com.evil.test/'])
+    assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Page.navigate', sessionId: sid, params: { url } }), { ran: 'Page.navigate' }, url)
+  for (const url of ['https://www.chase.com/accounts', 'https://accounts.paypal.com/x', 'javascript:alert(1)', 'file:///etc/passwd'])
+    await assert.rejects(t.shim.handle({ agentId: A, method: 'Page.navigate', sessionId: sid, params: { url } }), /cannot go to|Blocked|not allowed|private/i, url)
+  assert.equal(w.locked!('https://other.test/'), true)
   assert.equal(w.locked!('https://login.example.com/'), true)
-  assert.equal(w.locked!('https://evil.test/'), false)
-  // a page that slipped off-site (history, a missed redirect) ends the grant on the next command, before anything is read
-  w.url = 'https://evil.test/'
+  assert.equal(w.locked!('https://www.chase.com/'), false)
+  assert.equal(navAllowed('about:blank'), true)
+  // a page that slipped onto a bank (history, a missed redirect) ends the grant on the next command, before anything is read
+  w.url = 'https://www.chase.com/'
   await assert.rejects(t.shim.handle({ agentId: A, method: 'Runtime.evaluate', sessionId: sid, params: { expression: 'document.title' } }), /not handed to you|No such/)
-  assert.deepEqual(t.revoked.at(-1), [A, targetId, 'left-site'])
+  assert.deepEqual(t.revoked.at(-1), [A, targetId, 'sensitive-site'])
 })
 
 test('no cookie or storage reach on an owner tab, and no opening or closing tabs', async () => {
@@ -156,4 +160,18 @@ test('key commands: paste, copy and cut are refused on an owner tab too (a Bot w
   for (const commands of [['paste'], ['copy'], ['cut']]) await assert.rejects(t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'v', modifiers: 4, commands } }), /never pastes, copies or cuts/)
   assert.equal(w.sent.length, n)
   assert.deepEqual(await t.shim.handle({ agentId: A, method: 'Input.dispatchKeyEvent', sessionId: sid, params: { type: 'rawKeyDown', key: 'a', modifiers: 4, commands: ['selectAll'] } }), { ran: 'Input.dispatchKeyEvent' })
+})
+
+test('saved-password fill is unavailable while handed: the host callback marks the guest, and Take back / revoke clears it', async () => {
+  // main/botRelay.ts wires `handed` to setGuestHanded; chromeOwner refuses fill, list, sign-in offer and import for a marked guest.
+  const t = mk(); const w = owner('https://example.com/'); t.tabs.push(w)
+  const hostHanded = (wc: BotWc, a: string | null) => setGuestHanded(wc.id, a !== null)
+  const t2 = new BotShim({ ownerSession: () => OWNER, ownerTabs: () => t.tabs, lockNav: () => () => {}, handed: hostHanded, sessionOf: () => ({}), async openTab() { throw new Error('unused') }, closeTab() {}, reveal() {}, async checkUrl() {}, cookies: { all: async () => [], set: async () => {} } } as unknown as ShimHost)
+  assert.equal(isGuestHanded(w.id), false)
+  await t2.handle({ agentId: A, method: 'Boathouse.takeTab', params: { ownerTab: `o${w.id}` } })
+  assert.equal(isGuestHanded(w.id), true, 'the agent drives it: no saved password may be filled')
+  assert.match(HANDED_NO_FILL, /Take it back/)
+  t2.revokeGuest(w.id, 'taken-back')
+  assert.equal(isGuestHanded(w.id), false, 'the owner has it again: their own click fills as before')
+  assert.equal(isGuestHanded('x'), false)
 })
