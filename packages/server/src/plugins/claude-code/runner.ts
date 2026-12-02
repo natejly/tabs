@@ -392,6 +392,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   } else if (m.type === 'assistant') {
     delete s.error // the turn is progressing again
     const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    const subModel = parent && !s.engine ? (m.message as { model?: string }).model : undefined // what a subagent really runs on; another engine's messages carry the session's model, not the sub-agent's
+    const onModel = subModel && !subModel.startsWith('<') ? { model: subModel } : {}
     if (s.state === 'idle' && !parent) (delete l.idleAt, setState(ctx, s, 'running')) // a background subagent talking between turns is not a turn: only the main thread's message (the CLI's follow-up) is
     if (!parent && m.uuid) s.lastAsst = m.uuid // rewind.ts: where "rewind to this turn" resumes
     if (!parent) {
@@ -403,19 +405,19 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'thinking' && b.thinking?.trim()) {
         const sub = trackSub(s, parent, b)
-        addEvent(ctx, s.id, { kind: 'thinking', text: redactSecrets(b.thinking.slice(0, 8192)), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+        addEvent(ctx, s.id, { kind: 'thinking', text: redactSecrets(b.thinking.slice(0, 8192)), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
       } else if (b.type === 'text' && b.text?.trim()) {
         const sub = trackSub(s, parent, {})
         if (!parent) (s.lastText = redactSecrets(b.text.slice(0, LAST)), lastFull.set(s.id, b.text)) // a subagent's words are never the session's reply
-        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+        addEvent(ctx, s.id, { kind: 'text', text: b.text.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
       } else if (b.type === 'tool_use' && b.id && b.name === 'SendUserMessage') { // --brief: Claude's message to the owner is a message, not a tool row
         const t = String((b.input ?? {}).message ?? (b.input ?? {}).content ?? '')
-        if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
+        if (t.trim()) { const sub = trackSub(s, parent, {}); addEvent(ctx, s.id, { kind: 'text', text: t.slice(0, 20_000), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) }); if (!parent) (s.lastText = redactSecrets(t.slice(0, LAST)), lastFull.set(s.id, t)) }
       } else if (b.type === 'tool_use' && b.id && b.name) {
         const input = b.input ?? {}
         if (!parent) { (l.mainTools ??= new Set()).add(b.id); l.toolSince ??= clock.now() } // a call is in flight: a quiet build or test run is not a stall (Codex sends nothing while a command runs); a turn cap, if the owner set one, still ends a hung one
         const sub = trackSub(s, parent, b)
-        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent } : {}) })
+        addEvent(ctx, s.id, { kind: 'tool_use', id: b.id, name: b.name, input: capEventInput(b.name, input), ...(sub ? { agent: sub.name ?? 'subagent' } : {}), ...(parent ? { parent, ...onModel } : {}) })
         l.base = s.step = stepOf(s.cwd, b.name, input)
         const p = EDIT.has(b.name) ? pathOf(input) : undefined
         if (p) addFile(s, p)

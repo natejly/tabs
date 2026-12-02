@@ -1,6 +1,8 @@
 // Row anatomy (icon cell, one muted line, hover-only time, expandable body), the live row and the subagent card follow
 // T3 Code's work log (MIT, Copyright (c) 2026 T3 Tools Inc.), drawn here with Boathouse's tokens and icons.
 import { pendingSummary } from './labels'
+import { subagentModel } from './subagentModel'
+import { ProviderLogo } from '../../../components/ProviderLogo'
 import { useContext, useState, type ReactNode } from 'react'
 import { Icon, type IconName } from '../../../components/icons'
 import { Button, useNow } from '../../../ui'
@@ -157,8 +159,21 @@ export function FoldRow({ label, children }: { label: string; children: ReactNod
 
 const STATUS: Record<Work['status'], string> = { running: 'Running', ok: 'Completed', error: 'Failed', stopped: 'Stopped' }
 
+/** The model a subagent runs on, as a small muted label with its maker's logo (the composer chip's idiom). A guess is marked: the Agent call's own `model` until the first message, the main session's when nothing says. */
+export function SubagentModel({ w, inherited, engine }: { w: Work; inherited?: string; engine?: string }) {
+  const m = subagentModel({ reported: w.model, input: w.input?.model, inherited })
+  if (!m) return null
+  const note = m.source === 'inherited' ? ' (inherited)' : ''
+  return (
+    <span className={`tl-agent-model src-${m.source}`} data-testid="tl-agent-model" data-source={m.source} title={`Runs on ${m.label}${m.source === 'inherited' ? ', the main session\u2019s model' : m.source === 'input' ? ' (set on the call)' : ''}`}>
+      <ProviderLogo model={m.id} engine={engine ?? 'claude-code'} size={11} />
+      <span className="truncate">{m.label}{note}</span>
+    </span>
+  )
+}
+
 /** A subagent as a compact card; what it did opens inline beneath it (there is no child-thread pane here). */
-export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
+export function AgentCard({ w, children, live, inGroup, engine, inherited }: { /** The main session's model: what a subagent that names none runs on. */ inherited?: string; w: Work; children?: (items: Item[]) => ReactNode; live: boolean; /** Codex's subagents wear the terminal glyph, not Claude's spark. */ engine?: string; /** A row of a subagent group: the status is spelled out on the right (nothing for a finished one). */ inGroup?: boolean }) {
   const [open, setOpen] = useState(false)
   const running = w.status === 'running' // a launched background agent runs on after the turn: timeline already marks the cut-off ones stopped
   const now = useNow(1000, running)
@@ -169,18 +184,18 @@ export function AgentCard({ w, children, live, inGroup, engine }: { w: Work; chi
     <div className="tl-agent" data-testid="tl-agent" {...(w.status === 'running' ? { 'data-agent-running': '' } : {})}>
       <Button variant="ghost" className="tl-agent-head" aria-expanded={open} onClick={() => setOpen((v) => !v)} disabled={!kids.length && !w.detail}>
         <span className="tl-avatar"><Icon name={engine === 'codex' ? 'terminal' : 'asterisk'} size={14} />{w.status === 'error' && <span className="tl-dot error" title={STATUS.error} />}</span>
-        <span className="tl-agent-main"><span className="tl-agent-title truncate">{visible(w.label)}</span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
+        <span className="tl-agent-main"><span className="tl-agent-line"><span className="tl-agent-title truncate">{visible(w.label)}</span><SubagentModel w={w} inherited={inherited} engine={engine} /></span><span className={`tl-agent-sub truncate${w.status === 'error' ? ' bad' : ''}`}>{visible(sub)}{kids.length ? ` · ${kids.length} ${kids.length === 1 ? 'step' : 'steps'}` : ''}</span></span>
         {inGroup && w.status !== 'ok' && w.status !== 'running' ? <span className={`tl-agent-status ${w.status}`}>{STATUS[w.status]}</span> : null}
         {end !== undefined && w.at ? <span className="tl-agent-time tnum">{duration(end - w.at)}</span> : null}
         <Chev open={open} />
       </Button>
-      {open && <div className="tl-agent-body">{children?.(buildGroups(kids))}</div>}
+      {open && <div className="tl-agent-body"><SubagentModel w={w} inherited={inherited} engine={engine} />{children?.(buildGroups(kids))}</div>}
     </div>
   )
 }
 
 /** Subagents launched side by side as one card (T3's V2SubagentGroup): stacked avatars, "N subagents", the counts, a live clock and a chevron; a row per child inside. */
-export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
+export function AgentGroup({ g, children, live, engine, inherited }: { inherited?: string; g: Extract<Item, { kind: 'agents' }>; children?: (items: Item[]) => ReactNode; live: boolean; engine?: string }) {
   const [open, setOpen] = useState(false)
   const running = g.active
   const now = useNow(1000, running)
@@ -198,7 +213,7 @@ export function AgentGroup({ g, children, live, engine }: { g: Extract<Item, { k
         {end !== undefined ? <span className="tl-agent-time tnum">{duration(end - g.at)}</span> : null}
         <span className={`tl-chev down${open ? ' open' : ''}`}><Icon name="chevronDown" size={14} /></span>
       </Button>
-      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} children={children} />)}</div>}
+      {open && <div className="tl-agent-list">{g.agents.map((a) => <AgentCard key={a.seq} w={a} live={live} inGroup engine={engine} inherited={inherited} children={children} />)}</div>}
     </div>
   )
 }
