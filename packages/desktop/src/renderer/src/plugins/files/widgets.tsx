@@ -1,4 +1,5 @@
 import type { FC } from 'react'
+import { backgroundClick } from '../../lib/openClick'
 import { useState } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
@@ -14,7 +15,7 @@ const SHOWN = 5
 
 /** Files a Bot delivered or a tool wrote: one row per file (click opens it in the side pane), Save as and Reveal on hover or focus. Names are text nodes only. */
 function Delivered({ data }: WidgetProps) {
-  const { openBeside } = useApp()
+  const { openTab } = useApp()
   const [err, setErr] = useState<string | null>(null)
   const [all, setAll] = useState(false)
   const files: DFile[] = Array.isArray(data?.files) ? data.files : []
@@ -26,7 +27,7 @@ function Delivered({ data }: WidgetProps) {
       {data?.note ? <Row><Meta>{String(data.note)}</Meta></Row> : null}
       {shown.map((f) => (
         <div key={f.id} className="wg-file wg-df">
-          <Tip label={displayName(f.name, 200)}><button type="button" className="wg-line wg-df-open" onClick={() => openBeside({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind })}>
+          <Tip label={displayName(f.name, 200)}><button type="button" className="wg-line wg-df-open" onClick={(e) => openTab({ type: 'file', id: f.id, title: f.name, version: f.version, kind: f.kind }, undefined, backgroundClick(e) ? { focus: false } : undefined)}>
             <Icon name={KIND_ICON[f.kind] ?? 'file'} size={14} />
             <span className="truncate grow wg-name">{displayName(f.name, 60)}</span>
             {f.version> 1 && <span className="wg-chip">v{f.version}</span>}

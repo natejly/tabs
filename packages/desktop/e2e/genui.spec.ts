@@ -87,7 +87,7 @@ for (const c of GOLDEN) {
 
     if (SHOWCASE.includes(c.id)) {
       if (testInfo.project.name.startsWith('large')) {
-        await card.getByRole('button', { name: 'Open in panel' }).click()
+        await card.getByRole('button', { name: 'Open in new tab' }).click()
         const panel = page.locator('aside.stage')
         await expect(panel.locator('.genui')).toBeVisible()
         await expect(panel.locator('.gu-heavy')).toHaveCount(0)

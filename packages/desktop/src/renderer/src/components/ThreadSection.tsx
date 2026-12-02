@@ -1,6 +1,7 @@
 import type { Agent } from '@boathouse/protocol'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../api'
+import { backgroundClick } from '../lib/openClick'
 import { notifyError, useApp } from '../context'
 import { bandStatus, elapsedText, extOf, firstNew, revertTarget, STATE_LABEL, tokenLine, type FileOutput, type ThreadUsage } from '../lib/workitem'
 import { useThreads } from '../lib/threads'
@@ -15,7 +16,7 @@ import './workitem.css'
  * in it as chips with a review state. `tick` changes whenever the transcript does, so the numbers follow the work.
  */
 export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Agent; sessionId: string; turnStart?: number; tick: number }) {
-  const { openBeside } = useApp()
+  const { openTab } = useApp()
   const threads = useThreads(agent.id, sessionId)
   const thread = threads?.find((t) => t.id === sessionId)
   const status = bandStatus(thread, agent.status)
@@ -43,7 +44,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
   const model = label(usage?.models[0]?.model ?? agent.model)
 
   // ---- outputs ----
-  const open = (o: FileOutput) => openBeside({ type: 'file', id: o.id, title: o.name, version: o.version, kind: /\.md$/i.test(o.name) ? 'md' : o.kind }, agent.id)
+  const open = (o: FileOutput, background?: boolean) => openTab({ type: 'file', id: o.id, title: o.name, version: o.version, kind: /\.md$/i.test(o.name) ? 'md' : o.kind }, agent.id, background ? { focus: false } : undefined)
   const run = (p: Promise<unknown>) => p.then(load).catch(notifyError)
   const review = (o: FileOutput) => run(api.markFileReviewed(o.id, o.botVersion))
   const revert = (o: FileOutput) => { const t = revertTarget(o); if (t) void run(api.restoreFile(o.id, t.version)) }
@@ -83,7 +84,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
               const rt = revertTarget(o)
               return (
                 <div key={o.id} className={`wi-chip ${o.state}`} data-state={o.state}>
-                  <button className="wi-chip-main" aria-label={`Open ${o.name}, ${STATE_LABEL[o.state]}`} onClick={() => open(o)}>
+                  <button className="wi-chip-main" aria-label={`Open ${o.name}, ${STATE_LABEL[o.state]}`} onClick={(e) => open(o, backgroundClick(e))} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); open(o, true) } }}>
                     <span className="wi-ext">{extOf(o.name)}</span>
                     <span className="wi-chip-text"><span className="wi-chip-name">{o.name}</span><span className="wi-chip-sub">{o.created ? 'Created' : 'Edited'} · v{o.botVersion}</span></span>
                     <span className={`wi-st ${o.state}`}>{STATE_LABEL[o.state]}</span>
@@ -91,7 +92,7 @@ export function ThreadSection({ agent, sessionId, turnStart, tick }: { agent: Ag
                   <span className="wi-qa">
                     <Tip label={o.state === 'reviewed' ? 'Reviewed' : 'Mark reviewed'} side="top"><button className="wi-qb" aria-label={`Mark ${o.name} reviewed`} disabled={o.state === 'reviewed'} onClick={() => review(o)}><Icon name="check" size={13} /></button></Tip>
                     {rt && <Tip label={rt.label === 'Revert' ? `Revert to before ${agent.name} changed it` : `Put ${agent.name}'s version back`} side="top"><button className="wi-qb" aria-label={`${rt.label} ${o.name}`} onClick={() => revert(o)}><Icon name="reply" size={13} /></button></Tip>}
-                    <Tip label="Open" side="top"><button className="wi-qb" aria-label={`Open ${o.name} beside the chat`} onClick={() => open(o)}><Icon name="expand" size={13} /></button></Tip>
+                    <Tip label="Open in new tab" side="top"><button className="wi-qb" aria-label={`Open ${o.name} in a new tab`} onClick={(e) => open(o, backgroundClick(e))}><Icon name="expand" size={13} /></button></Tip>
                   </span>
                 </div>
               )

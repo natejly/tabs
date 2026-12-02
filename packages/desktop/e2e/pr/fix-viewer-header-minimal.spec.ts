@@ -25,7 +25,7 @@ test('viewer in a Stage tab: one More button, one time, one full-screen toggle, 
   await box.fill('make the sunset canvas'); await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 02 canvas"]')
   await expect(pane.locator('iframe.viewer-frame')).toBeVisible()
   const head = pane.locator('.viewer-head')
