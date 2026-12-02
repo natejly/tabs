@@ -369,16 +369,17 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
       const g = goalOf(m) // marked by the owner's goal route, never read from the words
       if (g) { await goal(g.text).catch((e) => options.stderr?.(`Codex: the goal was not set: ${errMsg(e)}\n`)); continue } // `/goal` is native here: the thread goal, not a prompt
       const body = toCodexInput(m.message.content)
-      // A steer ('now') cuts the running turn, as the Claude CLI does, and its words start the next one: the runner labels the cut turn and waits for that answer. Codex's own `turn/steer` only folds the words
-      // into the turn and lets it run on, so the runner would wait out its grace for an abort that never comes. If the interrupt is not confirmed in 5 s, fall back to folding in.
+      // Plain Enter (priority 'next') while a turn runs folds the words into it with Codex's `turn/steer`: no interrupt, delivered at once (the runner does not hold them). A steer ('now') cuts the running turn,
+      // as the Claude CLI does, and its words start the next one: the runner labels the cut turn and waits for that answer. If the interrupt is not confirmed in 5 s, fall back to folding in.
       if (turnId && m.priority === 'now') {
         const cut = turnId
         await interrupt()
         for (let n = 0; turnId === cut && n < 50; n++) await new Promise((r) => setTimeout(r, 100))
       }
-      // A message while a turn runs steers it; otherwise it starts the next turn.
-      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body)))
-      else open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id)
+      // A message while a turn runs steers it (rejected: it starts the next turn instead); otherwise it starts the next turn. A uuid marks a message the runner tracks as queued: echo it once Codex has it, so the bubble clears.
+      const sent = (): void => { if (m.uuid) msg({ type: 'user', isReplay: true, uuid: m.uuid, parent_tool_use_id: null, message: { role: 'user', content: typeof m.message.content === 'string' ? m.message.content : '' } }) }
+      if (turnId) await rpc.request('turn/steer', { threadId: tid, input: body, expectedTurnId: turnId }).catch(() => rpc!.request('turn/start', turnParams(body))).then(sent)
+      else { open((await rpc.request<{ turn: { id: string } }>('turn/start', turnParams(body))).turn.id); sent() }
     }
   }
 
