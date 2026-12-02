@@ -22,7 +22,7 @@ test('point mode labels a table header by what it is, not their tag', async ({ p
   await expect(cards).toHaveCount(had + 1, { timeout: 30_000 })
   const card = cards.last()
   await expect(card).toBeVisible()
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const pane = page.locator('[aria-label="Bot 21 canvas"]') // the viewer is a workbench tab pane now (the Bot panel hosts no viewers)
   const frame = pane.frameLocator('iframe.viewer-frame')
   await expect(frame.locator('th').first()).toBeVisible({ timeout: 60_000 }) // the canvas frame loads slowly on a busy machine

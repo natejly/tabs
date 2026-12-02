@@ -32,7 +32,7 @@ test('canvas viewer: edge to edge, no inner header, zoom, presence chip, expande
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.locator('.canvas-card-head')).toBeVisible() // the inline card keeps its compact header
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
 
   // Pane: the surface fills the viewer body, and the body holds no header of its own.
   const pane = page.locator('[aria-label="Kite canvas"]') // the viewer is a workbench tab pane now, not the Bot panel aside

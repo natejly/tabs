@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { backgroundClick } from '../lib/openClick'
 import { SiteIcon, noteVisit } from './LinkIcon'
 import { api } from '../api'
 import { useApp } from '../context'
@@ -72,7 +73,7 @@ export const srcDocOf = (html: string, withHeight = true): string => `<!doctype 
 
 type Src = { src: string } | { srcDoc: string }
 function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src; item?: EmbedRef; agentId?: string }) {
-  const { openBeside } = useApp()
+  const { openTab } = useApp()
   const el = useRef<HTMLIFrameElement>(null)
   const [h, setH] = useState(320)
   const canvasId = item?.type === 'canvas' ? item.id : ''
@@ -91,7 +92,7 @@ function EmbedFrame({ title, frame, item, agentId }: { title: string; frame: Src
       <ResizableEmbed id={item?.id} autoHeight={h}>
         <iframe ref={el} title={title} sandbox={'src' in frame ? 'allow-scripts allow-downloads' : 'allow-scripts'} {...frame} />
       </ResizableEmbed>
-      {item && <Button type="button" onClick={(e) => { e.stopPropagation(); openBeside({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId) }} variant="ghost" size="sm" className="md-embed-open">Open</Button>}
+      {item && <Button type="button" onClick={(e) => { e.stopPropagation(); openTab({ type: item.type, id: item.id, title: item.name, version: item.version }, item.agentId ?? agentId, backgroundClick(e) ? { focus: false } : undefined) }} variant="ghost" size="sm" className="md-embed-open">Open</Button>}
     </span>
   )
 }

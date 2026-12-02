@@ -8,7 +8,7 @@ test('Pop out opens a window rendering the file', async ({ page, env }) => {
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   await page.getByRole('button', { name: 'notes.md', exact: true }).first().click()
   const full = page.getByRole('group', { name: /^Bot 01 (file|tile)$/ }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last() // the file opens as a workbench tab pane (the Bot panel is gone)
-  await page.getByRole('button', { name: 'Open beside chat' }).click()
+  await page.getByRole('button', { name: 'Open in new tab' }).click()
   await full.waitFor()
   const opened = env.app.waitForEvent('window', { timeout: 10_000 })
   await full.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('menuitem', { name: /^Pop out/ }).click() // a tab's viewer keeps Pop out in its More menu

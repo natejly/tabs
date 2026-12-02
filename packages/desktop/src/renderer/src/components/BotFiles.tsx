@@ -1,4 +1,5 @@
 import type { Agent, BotFile, Crew, TrashItem } from '@boathouse/protocol'
+import { backgroundClick } from '../lib/openClick'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -30,7 +31,7 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
   const owner = (section ?? agent)!
   const ownerKind = section ? ('crew' as const) : undefined
   const forWhom = section ? `every Bot in ${section.name}` : owner.name
-  const { openBeside, subscribeCanvas } = useApp()
+  const { openTab, subscribeCanvas } = useApp()
   const tkey = treeKey(owner.id, ownerKind)
   const seed = useRef(getTree(tkey)).current // stale-while-revalidate: a cached tree draws on the first frame, load() refreshes it
   const [files, setFiles] = useState<FileRow[] | null>(seed?.files ?? null)
@@ -131,10 +132,10 @@ export function BotFiles({ agent, section, onOpen, viewOnly, onView, initialOpen
           <FileMenu f={{ type: 'file', id: f.id, name: f.name, version: f.version, agentId: owner.id, ownerKind: f.ownerKind, kind: f.kind }} onChanged={load} hide={viewOnly ? ['open'] : []}>
           <button type="button" className="ftree-main" style={{ ['--depth' as string]: depth }}
             onKeyDown={(e) => onDel(e, () => void trashFile({ id: f.id, agentId: owner.id, ownerKind }).then(load).catch(fail))}
-            onClick={() => {
+            onClick={(e) => {
               const item: PanelItem = { type: 'file', id: f.id, title: f.name, version: f.version, kind: /\.md$/i.test(f.name) ? 'md' : f.kind }
               if (viewOnly) { if (onView) onView(item); else setViewing(item) }
-              else { onOpen?.(); openBeside(item, agent?.id) }
+              else { onOpen?.(); openTab(item, agent?.id, backgroundClick(e) ? { focus: false } : undefined) }
             }}>
             {viewOnly ? <FileThumb preview={f.preview} title={n.name} kind={f.kind} id={f.id} version={f.version} /> : <Icon name={kindIcon(f.kind)} size={13} />}
             <span className="truncate item-title grow">{displayName(n.name)}</span>

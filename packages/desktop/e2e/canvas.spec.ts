@@ -77,7 +77,7 @@ test('canvas: a tsx canvas renders, persists state, and opens in the panel', asy
   await expect(again.getByRole('checkbox')).toBeChecked()
   await expect(again.getByRole('button', { name: 'Count: 2' })).toBeVisible()
 
-  await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in panel' }).click()
+  await page.locator('.transcript .canvas-card:has(iframe)').first().getByRole('button', { name: 'Open in new tab' }).click()
   const pf = content(`[aria-label="${name} canvas"] iframe.viewer-frame`) // the viewer is a Stage item
   await renders(pf)
   await expect(pf.getByRole('button', { name: 'Count: 2' })).toBeVisible()
