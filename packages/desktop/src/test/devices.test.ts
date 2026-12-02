@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { parseChatLink, parsePairLink } from '../main/remote'
 import { parseStatus } from '../main/tailscale'
-import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf } from '../renderer/src/plugins/devices/devices'
+import { agentBoxLabel, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState } from '../renderer/src/plugins/devices/devices'
 
 const st = { BackendState: 'Running', Self: { DNSName: 'home.tail1.ts.net.' } }
 const serve = { TCP: { 443: { HTTPS: true } }, Web: { 'home.tail1.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4000' } } } } }
@@ -94,4 +94,14 @@ test('after pairing, the result says what this computer was granted; Settings sh
   assert.equal(pairedText('h', undefined, undefined), 'Paired. Limited access to h. Restart Tabs to switch to it.') // an older server says nothing: never claim more
   assert.equal(hostOf('http://100.64.1.2:4000'), '100.64.1.2:4000')
   assert.deepEqual([grantLabel('owner'), grantLabel('device'), grantLabel(undefined)], ['Full control', 'Limited', undefined])
+})
+
+test('Remove shows for computers only and is enabled only while offline', () => {
+  assert.equal(removeMachineState({ kind: 'home', online: false, label: 'Mac' }).show, false)
+  assert.equal(removeMachineState({ kind: 'phone', online: false, label: 'iPhone' }).show, false)
+  const on = removeMachineState({ kind: 'computer', online: true, label: 'box' })
+  assert.deepEqual([on.show, on.disabled], [true, true])
+  assert.match(on.title, /online/)
+  const off = removeMachineState({ kind: 'computer', online: false, label: 'box' })
+  assert.deepEqual([off.show, off.disabled], [true, false])
 })

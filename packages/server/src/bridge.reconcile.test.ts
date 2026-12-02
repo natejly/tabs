@@ -9,7 +9,7 @@ import { Hono } from 'hono'
 import type { UcHelloRequest } from '@boathouse/protocol'
 import { createExecutor } from '../../daemon/src/executor.js'
 import { createTransport } from '../../daemon/src/transport.js'
-import { Bridge, HELPER_RESTARTED, MachineOfflineError, bridgeRoutes } from './bridge.js'
+import { Bridge, HELPER_RESTARTED, MachineOfflineError, SPAWN_REAPED, bridgeRoutes } from './bridge.js'
 import { spawnRemote } from './bridge-spawn.js'
 import { FakeClaude, makeCtx } from './testutil.js'
 
@@ -192,5 +192,28 @@ test('hello reconcile: unwanted live spawns get a kill; a started spawn missing 
     await until(() => settled.e, 1000, 'e1 failed by the new boot')
     await assert.doesNotReject(e) // refused is a normal terminal frame
     assert.equal(((await e) as { reason: string }).reason, HELPER_RESTARTED)
+  } finally { stop.abort(); cleanup() }
+})
+
+test('hello reapedSpawns: the waiter of a spawn the daemon killed at boot fails at once with a clear reason, and the session can spawn again', async () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const b = new Bridge(ctx.db, ctx.hub, { reconcileGraceMs: 60_000, onlineMs: 60_000 }) // the grace must not be what ends it
+  const stop = new AbortController()
+  try {
+    b.hello('m', helloOf({ bootId: 'a', liveSpawns: [] }))
+    const frames: { type: string; [k: string]: unknown }[] = []
+    const p = b.request({ type: 'spawn', requestId: 's1', command: '/x', args: [], cwd: '/', authorizedBy: 'approval' }, { timeoutMs: 60_000, machineId: 'm', signal: stop.signal, onFrame: (f) => frames.push(f) })
+    const got = b.poll('m', [], 10)
+    b.poll('m', got.map((g) => g.id), 10)
+    b.submit('m', [{ type: 'control', requestId: 's1', event: 'started', pid: 1 }])
+    // the daemon was SIGKILLed, restarted, and stopped the orphan before saying hello
+    b.hello('m', helloOf({ bootId: 'b', liveSpawns: [], reapedSpawns: ['s1', 'unknown'] }))
+    const end = (await p) as { type: string; reason?: string }
+    assert.equal(end.type, 'refused'); assert.equal(end.reason, SPAWN_REAPED)
+    assert.equal(frames.at(-1)?.type, 'refused')
+    // the runner's resume path asks for a fresh spawn: it is delivered to the new daemon
+    const p2 = b.request({ type: 'spawn', requestId: 's2', command: '/x', args: [], cwd: '/', authorizedBy: 'approval' }, { timeoutMs: 60_000, machineId: 'm', signal: stop.signal })
+    p2.catch(() => {})
+    assert.deepEqual(b.poll('m', [], 10).map((g) => g.id && (g.frame as { requestId: string }).requestId), ['s2'])
   } finally { stop.abort(); cleanup() }
 })

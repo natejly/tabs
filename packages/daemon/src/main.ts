@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import type { CredentialIpcMessage, DaemonNeedCredentialMessage, DaemonServersIpcMessage, Platform, UcHelloRequest } from '@boathouse/protocol'
+import { CHUNKED_TRANSFER } from '@boathouse/protocol'
 import { leaveAppBundle } from '@boathouse/protocol/dataroot'
 import { resolveLoginPath } from '@boathouse/protocol/loginpath'
 import { createAudit } from './audit.js'
@@ -12,6 +13,8 @@ import { createMesh, specsFrom, type ServerSpec } from './mesh.js'
 import { effectivePermission } from './permission.js'
 import { loadServers, mintCredential, serversFile, urlKey } from './servers.js'
 import { dataRoot, loadSettings } from './settings.js'
+import { createGuard, createSpawnRegistry, reapOrphans } from './spawnreg.js'
+import { startWatchdog } from './watchdog.js'
 import { STATE_CHECK_MS, claimDaemonState, exitReason, readDaemonState, readSupervisor, standaloneOwner } from './state.js'
 
 /** Fresh per process: the server fails what the previous process held when this changes. */
@@ -89,6 +92,12 @@ async function main() {
   const specs = standalone ? first : withExtras(first)
   log(`serving ${specs.map((x) => x.url).join(', ')} as ${id} (pid ${me.pid}, generation ${me.generation}${supervised ? ', supervised' : ''})`)
 
+  // Children a SIGKILLed predecessor left behind (and its watchdog could not stop) are stopped before any server can see this daemon.
+  const reg = createSpawnRegistry(root, { bootId })
+  let reapedSpawns: string[] = []
+  try { reapedSpawns = await reapOrphans(reg, bootId, { log }); if (reapedSpawns.length) log(`stopped ${reapedSpawns.length} spawned process(es) left by a previous daemon`) } catch (e) { log(`orphan reconcile failed: ${(e as Error).message}`) }
+  const spawnGuard = createGuard(reg, startWatchdog({ log }))
+
   const audit = createAudit(root)
   const hello = (): UcHelloRequest => {
     const s = loadSettings(root)
@@ -96,11 +105,12 @@ async function main() {
       label: hostname(), localRoot: s.localRoot, supervised, localToolPermission: effectivePermission(s), // its own level, not what a server asked: other computers may match it
       ...(s.localToolPermissionCeiling ? { localToolPermissionCeiling: s.localToolPermissionCeiling } : {}),
       capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true, ...(supervised && process.env.BOATHOUSE_HOST_APP ? { app: true as const } : {}), ...(process.platform === 'darwin' ? { chrome: true as const, imsg: true as const, desktop: true as const } : {}) },
-      platform: process.platform as Platform, bootId,
+      platform: process.platform as Platform, bootId, caps: [CHUNKED_TRANSFER],
+      ...(reapedSpawns.length ? { reapedSpawns } : {}),
     }
   }
   const mesh = createMesh({
-    machineId: id, hello, getSettings: () => loadSettings(root), audit, log,
+    machineId: id, hello, getSettings: () => loadSettings(root), audit, log, executor: { spawnGuard },
     debug: (m) => { if (process.env.BOATHOUSE_LOG_LEVEL?.toLowerCase() === 'debug') log(m) },
     ...(standalone ? {} : { needCredential: (url: string) => tellDesktop({ type: 'boathouse-daemon-need-credential', url }) }),
     onFatal: () => { process.exit(3) }, // env credential: nobody here can mint another
