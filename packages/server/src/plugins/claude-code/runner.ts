@@ -702,7 +702,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
  * Owner words typed at priority `next` while a Claude Code turn runs go straight into the CLI's own command queue (`steer`), as Claude Code does for a message typed mid-turn: the CLI attaches the text to the next
  * tool result of the SAME turn as its own block under "The user sent a new message while you were working" (no abort, no new turn), or runs it as the next turn when the turn ends with no tool result to carry it
  * (live, 2.1.334: sonnet and haiku both acted on it within the turn). It used to be held here because text filed inside a tool_result was once skipped as an injection; the CLI's framing now says it is the user's.
- * What stays held here is what the CLI cannot take yet: a session still starting or in a restart backoff, a goal change, another engine's session, and a Bot's or outside agent's text (it never rides a running turn).
+ * What stays held here is what the CLI cannot take yet: a session still starting or in a restart backoff, a goal change, an engine without a native queue, and a Bot's or outside agent's text (it never rides a running turn). Codex steers natively too (`turn/steer`, query.ts), so its owner `next` words skip this hold.
  * Held text is saved with the record and goes out as a plain user message at the first of: the next step boundary (`deliverOwnerNow`), "Send now", or the turn's end (here).
  * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
  */
@@ -819,7 +819,7 @@ export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running. Held messages go in when it resumes.')
-  const withCli = (!!l.inCli?.length || !!s.held?.some((m) => m.cmd && m.from === 'owner')) && (s.state === 'running' || s.state === 'waiting') // a held command goes the same way: the step is cut and the CLI runs it as the next turn
+  const withCli = ((!!l.inCli?.length && !s.engine) || !!s.held?.some((m) => m.cmd && m.from === 'owner')) && (s.state === 'running' || s.state === 'waiting') // a held command goes the same way: the step is cut and the CLI runs it as the next turn
   if (!withCli && !s.held?.some((m) => m.from === 'owner')) return { sent: false }
   s.ownerInputAt = clock.now()
   if (withCli) { await sendNowQueued(ctx, l); return { sent: true } }
@@ -1721,8 +1721,9 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, { ...by, cmd: true })
   }
   if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
-  const direct = !wake && by.from === 'owner' && !s.engine && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
-  if (priority === 'now' && direct && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
+  const codex = s.engine === 'codex' // its app-server folds the words in with `turn/steer` (query.ts) and echoes the uuid like the CLI; priority 'now' keeps the interrupt path there, so it never goes through sendNowQueued
+  const direct = !wake && by.from === 'owner' && (!s.engine || codex) && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
+  if (priority === 'now' && direct && !codex && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
     const bash = s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : ''

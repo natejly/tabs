@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // A scripted stand-in for `codex` (test helper, not the real CLI): `--version` and `app-server` over stdio JSON-RPC, speaking the shapes of Codex 0.164's app-server protocol.
 // It makes no network call and reads no Codex config. FAKE_CODEX_AUTH = chatgpt (default) | apiKey | none. FAKE_CODEX_LOG = a file that gets one JSON line per thread/start, turn/start and approval answer.
-// A turn's prompt is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` asks to run it (and really runs it, in its own process group, once approved), `ESCALATE: <cmd>` is the same but the model's own call (streamed as a raw item, like the real thing) names `sandbox_permissions: require_escalated` and the request carries no reason, `REASON: <text>` puts a reason on the request, `PATCH: <file>=<text>` asks to write a file, anything else is echoed.
+// A turn's prompt is the script (the first line carrying the keyword; the runner puts a hint before it): `SHELL: <cmd>` asks to run it (and really runs it, in its own process group, once approved), `ESCALATE: <cmd>` is the same but the model's own call (streamed as a raw item, like the real thing) names `sandbox_permissions: require_escalated` and the request carries no reason, `REASON: <text>` puts a reason on the request, `PATCH: <file>=<text>` asks to write a file, anything else is echoed. `HOLD` stays open until a `turn/steer` folds words in (or an interrupt); with `NOSTEER` too, `turn/steer` is rejected, and with `OPEN` the turn stays open after a steer (an interrupt ends it).
 // Raw model items (`rawResponseItem/completed`) stream only for a thread/start that asked for `experimentalRawEvents` (never thread/resume, as in Codex 0.164); FAKE_CODEX_RAW=0 turns them off.
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -150,8 +150,10 @@ async function runTurn(text) {
     msg('m1', r.decision === 'accept' ? 'Patched.' : 'The patch was declined.'); usage(); return done('completed')
   }
   if (/\bHOLD\b/.test(text)) { // a turn that stays open until Codex's own `turn/steer` folds words into it, or an interrupt ends it
+    t.nosteer = /\bNOSTEER\b/.test(text)
     const said = await new Promise((r) => { t.release = r })
     if (t.interrupted) return
+    if (/\bOPEN\b/.test(text)) { msg('m0', `got: ${said}`); await new Promise(() => {}) } // stays running after the steer: only an interrupt ends it
     msg('m1', `folded: ${said}`); usage(); return done('completed')
   }
   if (/\bLIMIT\b/.test(text)) { process.env.FAKE_CODEX_USED = '100'; usage(); return done('failed', { message: 'You hit your usage limit', codexErrorInfo: 'usageLimitExceeded', additionalDetails: null, misalignment: null }) }
@@ -215,6 +217,11 @@ async function handle(m) {
     case 'turn/steer': {
       const said = (p.input ?? []).map((x) => x.text ?? '').join('')
       if (!turn || p.expectedTurnId !== turn.id) return send({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } })
+      if (turn.nosteer) { // the turn ended just before the steer landed: it completes, then the steer is refused
+        const t = turn; t.interrupted = true; turn = null
+        note('turn/completed', { threadId: thread, turn: { id: t.id, status: 'completed', items: [], error: null } })
+        return send({ id: m.id, error: { code: -32600, message: 'no active turn to steer' } })
+      }
       log({ steer: said }); reply({ turnId: turn.id }); turn.release?.(said)
       return
     }
