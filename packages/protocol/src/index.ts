@@ -2414,6 +2414,8 @@ export interface CodeConfig {
   codexGlobalSetup?: boolean
   /** Global cap on live Claude Code sessions. Default 3. */
   maxSessions?: number
+  /** Owner only (the config route, never a Bot tool): Claude Code sessions may run in bypassPermissions mode when asked. Off by default. */
+  allowBypass?: boolean
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
   branchPrefix?: string
   /** 'repo' (default): `<repo>/.claude/worktrees`. 'folder': one `worktreeFolder` for every repo. 'perRepo': each repo's `worktreeDir`. */
@@ -2558,6 +2560,8 @@ export interface CodeSession {
   cc?: CodeCcOptions
   /** Claude Code's own permission mode now (from init, status messages and hook payloads). */
   ccMode?: CodeCcMode | string
+  /** Runs in Claude Code's bypassPermissions mode (no approval cards). Only while the owner's `allowBypass` setting is on; the runner re-checks it at every start. */
+  bypassPermissions?: true
   /** Context window use: getContextUsage() on the SDK path, the transcript's last usage in the terminal. */
   context?: { pct: number; tokens: number; max: number; /** Claude Code's own `/context` categories that hold tokens (real counts, not estimates); absent until it has reported once. */ breakdown?: { label: string; tokens: number }[] }
   /** Claude plan usage from the last rate_limit_event. */
