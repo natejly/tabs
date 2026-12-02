@@ -950,6 +950,8 @@ export interface Machine {
   localToolPermissionCeiling?: PermissionLevel
   /** The daemon process generation last announced in hello (see UcHelloRequest.bootId). */
   bootId?: string
+  /** `caps` from its last hello (see UcHelloRequest.caps). */
+  caps?: string[]
 }
 
 /** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
@@ -1584,6 +1586,19 @@ export type RequestFrame =
   | { type: 'read'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'ls'; requestId: string; path: string; authorizedBy: AuthorizedBy }
   | { type: 'upload'; requestId: string; path: string; contentBase64: string; authorizedBy: AuthorizedBy }
+  /**
+   * Chunked transfer (capability `CHUNKED_TRANSFER`). Shape: every chunk is an ordinary request that gets one terminal response, so it fits the
+   * ack-on-next-poll / answer-through-/uc/submit model unchanged; the sender keeps one chunk in flight and the DAEMON is the source of truth for
+   * how much it holds (`chunk_ack.nextOffset`), so a lost ack or a dropped link resumes from there, never from 0.
+   * Each chunk carries <= `TRANSFER_CHUNK_BYTES` (1 MiB) of RAW bytes = <= 1,398,104 base64 chars, so every JSON frame stays under ~1.4 MB.
+   * `upload_chunk`: bytes at `offset` of a `total`-byte file, appended to `<path>.partial-<transferId>`. `sha256` (of the WHOLE file) is required on the
+   * last chunk; the daemon verifies size and hash, then renames into place and answers with the usual `file` result. Other chunks answer `chunk_ack`.
+   */
+  | { type: 'upload_chunk'; requestId: string; transferId: string; path: string; offset: number; total: number; contentBase64: string; sha256?: string; authorizedBy: AuthorizedBy }
+  /** Ask how much of a chunked upload the daemon holds (`chunk_ack`; a finished transfer answers its stored `file` result). `abort` deletes the partial file. */
+  | { type: 'transfer_status'; requestId: string; transferId: string; path: string; abort?: boolean; authorizedBy: AuthorizedBy }
+  /** Read up to `length` (<= `TRANSFER_CHUNK_BYTES`) bytes at `offset`; answered with `file_chunk` carrying the file's total size and, at eof, the whole file's sha256. */
+  | { type: 'read_chunk'; requestId: string; path: string; offset: number; length: number; authorizedBy: AuthorizedBy }
   /** Put back what an `upload` replaced (its `undoId`). Same permission as the write itself. */
   | { type: 'restore'; requestId: string; undoId: string; authorizedBy: AuthorizedBy }
   | { type: 'imsg'; requestId: string; op: ImsgOp; args: Record<string, unknown>; authorizedBy: AuthorizedBy }
@@ -1600,6 +1615,10 @@ export type RequestFrame =
 
 /** Unacknowledged child output the daemon holds before it pauses the process (bytes). */
 export const SPAWN_WINDOW = 1024 * 1024
+/** Raw bytes per chunked-transfer frame (base64 makes that <= 1,398,104 chars, so a JSON frame stays under ~1.4 MB). */
+export const TRANSFER_CHUNK_BYTES = 1024 * 1024
+/** hello `caps` entry: the daemon understands upload_chunk / transfer_status / read_chunk. */
+export const CHUNKED_TRANSFER = 'chunked-transfer-v1'
 
 export interface DirEntry { name: string; type: string; size: number }
 
@@ -1610,6 +1629,10 @@ export type ResponseFrame =
   /** `undoId`: the prior state of an overwritten file was saved (restore frame). `note`: a plain line for the owner ("no undo: file too large"). */
   | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[]; undoId?: string; note?: string }
   | { type: 'file_error'; requestId: string; message: string }
+  /** `upload_chunk`/`transfer_status` answer: the daemon holds the file's first `nextOffset` bytes. A value other than offset+length means "continue from here". */
+  | { type: 'chunk_ack'; requestId: string; transferId: string; nextOffset: number }
+  /** `read_chunk` answer: `contentBase64` is bytes [offset, offset+n) of a `total`-byte file; `eof` and the whole-file `sha256` come with the last one. */
+  | { type: 'file_chunk'; requestId: string; path: string; offset: number; total: number; eof: boolean; contentBase64: string; sha256?: string }
   | { type: 'refused'; requestId: string; reason: string }
   | { type: 'imsg'; requestId: string; ok: true; data: unknown }
   | { type: 'imsg'; requestId: string; ok: false; code: ImsgError; message: string }
@@ -1675,6 +1698,10 @@ export interface UcHelloRequest {
   bootId?: string
   /** requestIds of the `spawn` processes this daemon still has running: the server kills any it no longer wants and fails any it thought were live but are missing. Absent on an older daemon. */
   liveSpawns?: string[]
+  /** requestIds of `spawn` processes this daemon stopped at boot because a previous daemon process left them running (it died without cleanup). The server fails their waiters at once. Absent on an older daemon. */
+  reapedSpawns?: string[]
+  /** Protocol features this daemon speaks beyond `capabilities` (e.g. `CHUNKED_TRANSFER`). Absent on an older daemon. */
+  caps?: string[]
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
