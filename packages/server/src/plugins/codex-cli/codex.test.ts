@@ -1140,6 +1140,54 @@ t('a Codex binary that cannot run (bad interpreter) fails that one session with 
   } finally { process.env[TEST_BIN] = saved }
 })
 
+const sentCount = (x: H, id: string): number => events(x.ctx, id, 0, 300).filter((e) => e.kind === 'queue' && e.state === 'sent').length
+const running = (x: H, id: string, key: string): Promise<void> => waitFor(() => lines().some((l) => l.turn?.includes(key)) && x.get(id).state === 'running', 20_000)
+
+t('plain Enter while a Codex turn runs folds into it with turn/steer at once: no interrupt, not held, the queued bubble clears', async (x) => {
+  const id = await x.start({ prompt: 'HOLD OPEN this one' })
+  await running(x, id, 'HOLD')
+  const t0 = Date.now()
+  await steer(x.ctx, id, 'also do X', 'next')
+  assert.equal(x.get(id).held?.length ?? 0, 0)
+  await waitFor(() => lines().some((l) => l.steer === 'also do X') && sentCount(x, id) === 1, 5000)
+  assert.ok(Date.now() - t0 < 3000)
+  assert.equal(x.get(id).state, 'running') // the turn stays open: the bubble cleared without waiting for its end
+  assert.ok(!lines().some((l) => l.interrupt))
+  assert.equal(lines().filter((l) => l.turn?.includes('also do X')).length, 0)
+  await steer(x.ctx, id, 'stop', 'now')
+  await idle(x, id)
+})
+
+t('a plain Enter steer folds in and the turn finishes with those words', async (x) => {
+  const id = await x.start({ prompt: 'HOLD this one' })
+  await running(x, id, 'HOLD')
+  await steer(x.ctx, id, 'also do X', 'next')
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).lastText === 'folded: also do X', 10_000)
+  assert.equal(sentCount(x, id), 1)
+  assert.ok(!lines().some((l) => l.interrupt || l.turn?.includes('also do X')))
+})
+
+t('a steer Codex rejects falls back to a new turn with the words; the bubble still clears', async (x) => {
+  const id = await x.start({ prompt: 'HOLD NOSTEER this one' })
+  await running(x, id, 'HOLD')
+  await steer(x.ctx, id, 'also do Y', 'next')
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).lastText === 'echo: also do Y', 10_000).catch((e) => { throw new Error(`${e.message}: ${x.get(id).state} ${x.get(id).lastText}`) })
+  await waitFor(() => sentCount(x, id) === 1, 3000)
+  assert.ok(!lines().some((l) => l.steer !== undefined))
+})
+
+t('a Bot message and a goal while a Codex turn runs are still held; they go out after the turn', async (x) => {
+  const id = await x.start({ prompt: 'HOLD this one' })
+  await running(x, id, 'HOLD')
+  await steer(x.ctx, id, 'from the bot', 'next', undefined, undefined, { from: 'bot', botId: 'b1' })
+  assert.equal(x.get(id).held?.length, 1)
+  await steer(x.ctx, id, '/goal ship', 'next', undefined, undefined, undefined, { blocks: [], tail: '', refs: [], goal: { text: 'ship' } })
+  assert.ok(!lines().some((l) => l.steer !== undefined || l['thread/goal/set']))
+  await steer(x.ctx, id, 'stop', 'now')
+  await waitFor(() => lines().some((l) => l.turn?.includes('from the bot')), 20_000)
+  await idle(x, id)
+})
+
 t('steering a running Codex turn interrupts it (turn/interrupt), then runs the words as the next turn; the turn is not folded in and the session does not wait out the steer grace', async (x) => {
   const id = await x.start({ prompt: 'HOLD this one' })
   await waitFor(() => lines().some((l) => l.turn?.includes('HOLD')) && x.get(id).state === 'running', 20_000)
