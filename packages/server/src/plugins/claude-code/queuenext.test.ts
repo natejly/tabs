@@ -174,7 +174,8 @@ t('words typed before the CLI is up are held with the record (saved across a res
   assert.equal(saved.held?.[0]?.text, 'kept across the restart', 'it is in the stored record, not only in memory')
   const first = x.fakes[0]!
   recoverSessions(x.ctx) // boot: the live flag is still set on the stored record
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message is kept and goes in when the session resumes/.test(e.text)))
+  assert.ok(!events(x.ctx, id).some((e) => e.kind === 'note' && /queued message is kept/.test(e.text)), 'a restart is not chat')
+  assert.ok(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 50 }).some((a) => /1 queued message is kept and goes in when the session resumes/.test(JSON.stringify(a))))
   assert.equal(x.get(id).held?.length, 1)
   first.close()
   await stop(x.ctx, id) // the old in-memory session is gone (the test's stand-in for the dead process)

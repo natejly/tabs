@@ -64,7 +64,7 @@ const settings: DaemonSettings = { localToolPermission: 'always', localRoot: hom
 function setup() {
   const frames: ResponseFrame[] = []
   const auditRoot = mkdtempSync(join(tmpdir(), 'hard-audit-'))
-  const ex = createExecutor({ getSettings: () => settings, send: (f) => frames.push(f), audit: createAudit(auditRoot), deny: ctx })
+  const ex = createExecutor({ journal: null, getSettings: () => settings, send: (f) => frames.push(f), audit: createAudit(auditRoot), deny: ctx })
   return { frames, ex, auditFile: join(auditRoot, 'local-exec-audit.jsonl') }
 }
 const exec = (id: string, command: string): RequestFrame => ({ type: 'exec', requestId: id, kind: 'shell', command, timeoutSec: 30, authorizedBy: 'approval' })
@@ -177,7 +177,7 @@ test('exec: sh runs on a machine without zsh, zsh there is refused by name, no s
   settings.halted = false
   const mk = () => {
     const frames: ResponseFrame[] = []
-    return { frames, ex: createExecutor({ getSettings: () => settings, send: (f) => frames.push(f), deny: ctx, hasZsh: () => false }) }
+    return { frames, ex: createExecutor({ journal: null, getSettings: () => settings, send: (f) => frames.push(f), deny: ctx, hasZsh: () => false }) }
   }
   const a = mk()
   await a.ex.handle({ ...exec('s', 'echo sh-ok'), shell: 'sh' } as RequestFrame)

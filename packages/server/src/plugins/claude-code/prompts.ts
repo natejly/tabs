@@ -331,8 +331,8 @@ const live = (ctx: Ctx, id: string): Rec => {
 async function relay(ctx: Ctx, rec: Rec, entryId: string, toolName: string, decision: 'allow' | 'deny', prompt: string, why = 'answered after a restart'): Promise<void> {
   if (rec.waiting?.entryId === entryId) { delete rec.waiting; save(ctx, rec, true) }
   audit(ctx, rec, toolName, decision, 'owner', why, why === 'answered after a restart' ? { restart: true } : {})
-  if (liveRec(ctx, rec.id)) return steer(ctx, rec.id, prompt, 'now', undefined, undefined, { from: 'system' })
-  const r = await resume(ctx, rec.id, prompt, undefined, undefined, { from: 'system' })
+  if (liveRec(ctx, rec.id)) return steer(ctx, rec.id, prompt, 'now', undefined, undefined, { from: 'system', quiet: true })
+  const r = await resume(ctx, rec.id, prompt, undefined, undefined, { from: 'system', quiet: true })
   if (r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Answer again once memory is free.`)
 }
 

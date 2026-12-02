@@ -12,7 +12,15 @@ import { uid } from './util.js'
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const ONLINE_WINDOW_MS = 30_000 // H8: online = watch stream open or polled within this window
 const PICKUP_MS = 30_000 // H8: a request the daemon has not picked up by then fails
-const CRED_TTL_MS = 12 * 3600_000 // H11
+const CRED_TTL_MS = 12 * 3600_000 // H11: sliding, renewed by each authenticated hello/poll
+const CRED_MAX_MS = 30 * 24 * 3600_000 // absolute cap since mint: a stolen credential cannot be kept alive forever by polling
+const WATCH_LIVENESS_MS = 35_000 // an open watch stream only counts while the daemon also polls (its safety poll is 15 s): a write to a dead socket is not liveness
+const CTL_TTL_MS = 2 * 60_000 // stdin/ack/resize/eof frames older than this are stale; kill and cancel never expire
+const MAX_QUEUE = 2000
+const POLL_BYTES = 4 * 1024 * 1024 // one poll response stays under this (always at least one frame)
+const RECONCILE_GRACE_MS = 10_000
+export const HELPER_RESTARTED = "The computer's Tabs helper restarted"
+
 const REDELIVER_MS = 30_000
 export const OFFLINE_MESSAGE = 'Your computer is offline or not responding'
 /** The daemon took the request but did not answer in time (same message as offline, so callers that show it are unchanged). */
@@ -36,6 +44,11 @@ export interface BridgeOpts {
   onlineMs?: number
   /** How often watchOffline re-checks a machine (ms). */
   offlineCheckMs?: number
+  ctlTtlMs?: number
+  maxQueue?: number
+  pollBytes?: number
+  /** How long a started spawn may be missing from a hello's liveSpawns before it is failed (its exit frame may be in flight). */
+  reconcileGraceMs?: number
 }
 
 /** A daemon that did not advertise `spawn` (an old one) cannot run a coding session. */
@@ -47,7 +60,10 @@ interface Pending {
   frame: RequestFrame
   enqueuedAtMs: number
   deliveredAt?: number
+  bytes: number
 }
+/** A request someone is waiting on. */
+interface Req { machineId: string; type: string; frame: RequestFrame; started: boolean; missing?: ReturnType<typeof setTimeout> }
 const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))
 
 /**
@@ -59,6 +75,8 @@ export class Bridge {
   readonly machines: Coll<Machine>
   private queues = new Map<string, Pending[]>()
   private waiting = new Map<string, (f: ResponseFrame) => void>() // requestId -> handler
+  private reqs = new Map<string, Req>() // requestId -> what is asked of which machine
+  private liveSeen = new Map<string, Set<string>>() // machineId -> spawns its daemon last reported running
   private watchers = new Map<string, Set<(e: UcWatchEvent) => void>>()
   private streams = new Map<string, Set<() => void>>() // open /uc/watch streams, ended on revoke
 
@@ -76,6 +94,7 @@ export class Bridge {
          ON CONFLICT(machine_id) DO UPDATE SET hash=excluded.hash, label=excluded.label, created_at=excluded.created_at`,
       )
       .run(machineId, sha(credential), label, Date.now())
+    kvSet(this.db, `bridge_cred_born:${machineId}`, String(Date.now()))
     if (home) kvSet(this.db, `bridge_home:${machineId}`, '1')
     else {
       this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_home:${machineId}`)
@@ -88,8 +107,18 @@ export class Bridge {
   verify(credential: string, machineId: string): boolean {
     const r = this.db.prepare('SELECT hash, created_at FROM credentials WHERE machine_id=?').get(machineId) as { hash: string; created_at: number } | undefined
     if (!r || Date.now() - r.created_at > CRED_TTL_MS) return false
+    const born = Number(kvGet(this.db, `bridge_cred_born:${machineId}`)) || r.created_at
+    if (Date.now() - born > CRED_MAX_MS) return false
     const a = Buffer.from(r.hash), b = Buffer.from(sha(credential))
     return a.length === b.length && crypto.timingSafeEqual(a, b)
+  }
+
+  /** An authenticated hello/poll: push the credential's expiry out (at most once a minute: no write per poll). */
+  slideCredential(machineId: string): void {
+    const r = this.db.prepare('SELECT created_at FROM credentials WHERE machine_id=?').get(machineId) as { created_at: number } | undefined
+    if (!r || Date.now() - r.created_at < 60_000) return
+    if (kvGet(this.db, `bridge_cred_born:${machineId}`) === undefined) kvSet(this.db, `bridge_cred_born:${machineId}`, String(r.created_at)) // a pre-sliding credential: its mint time is the cap's start
+    this.db.prepare('UPDATE credentials SET created_at=? WHERE machine_id=?').run(Date.now(), machineId)
   }
 
   /** A machine this server already knows by id: it said hello or holds a credential. */
@@ -109,7 +138,22 @@ export class Bridge {
     this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_commands:${machineId}`) // and back on the default level
     const m = this.machines.get(machineId)
     if (m?.secrets) this.machines.put({ ...m, secrets: undefined })
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_cred_born:${machineId}`)
     for (const close of [...(this.streams.get(machineId) ?? [])]) close()
+  }
+  /** Forget a computer that is offline (a reinstall made a new id; the old row would stay forever): credential, row, name, queues. False when it is online or the home computer. */
+  removeMachine(machineId: string): boolean {
+    const m = this.machines.get(machineId)
+    if (m?.home || this.isHome(machineId) || (m && this.isConnected(m))) return false
+    this.revokeCredential(machineId)
+    this.db.prepare('DELETE FROM settings WHERE key=?').run(`bridge_name:${machineId}`)
+    this.machines.del(machineId)
+    this.queues.delete(machineId)
+    this.liveSeen.delete(machineId)
+    this.submitted.delete(machineId)
+    for (const [rid, r] of [...this.reqs]) if (r.machineId === machineId) this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: 'That computer was removed' })
+    this.opts.audit?.('machine_removed', undefined, { machineId })
+    return true
   }
   /** Run `close` when this machine's credential is revoked; returns the unregister fn. */
   onRevoke(machineId: string, close: () => void): () => void {
@@ -120,20 +164,63 @@ export class Bridge {
 
   // ---- machines ----
   hello(machineId: string, h: UcHelloRequest, home = kvGet(this.db, `bridge_home:${machineId}`) === '1'): Machine {
+    const prev = this.machines.get(machineId)
     const hostLabel = h.label || (this.db.prepare('SELECT label FROM credentials WHERE machine_id=?').get(machineId) as { label: string } | undefined)?.label || machineId
     const m: Machine = {
       machineId, label: this.nameOf(machineId) ?? hostLabel, hostLabel, localRoot: h.localRoot, supervised: !!h.supervised,
       lastSeen: Date.now(), localToolPermission: h.localToolPermission, platform: h.platform ?? 'darwin', // an old daemon without it is a Mac
       ...(home ? { home: true } : {}),
+      ...(h.bootId ? { bootId: h.bootId } : {}),
       ...(h.capabilities ? { capabilities: { ...h.capabilities } } : {}),
       ...(h.localToolPermissionCeiling ? { localToolPermissionCeiling: h.localToolPermissionCeiling } : {}),
       ...(kvGet(this.db, `bridge_secrets:${machineId}`) === '1' ? { secrets: true } : {}),
     }
     this.machines.put(m)
+    this.reconcile(machineId, prev?.bootId, h)
     const out = { ...m, online: true }
     this.hub.publish('machine', out)
     this.pushConfigs() // a machine that matches this one may now follow a different level
     return out
+  }
+  /**
+   * Make the server's idea of what runs on a machine agree with the daemon's. A new bootId means the old daemon process is gone:
+   * every request it had acked (a spawn, a half-run exec) is dead, so its waiter gets a refusal instead of hanging. liveSpawns
+   * lets both sides settle: processes nobody waits for any more are killed, and a started spawn the daemon no longer has is failed.
+   */
+  private reconcile(machineId: string, prevBoot: string | undefined, h: UcHelloRequest): void {
+    const live = h.liveSpawns ? new Set(h.liveSpawns) : undefined
+    if (live) this.liveSeen.set(machineId, live); else this.liveSeen.delete(machineId)
+    const restarted = !!h.bootId && !!prevBoot && prevBoot !== h.bootId
+    for (const [rid, r] of [...this.reqs]) {
+      if (r.machineId !== machineId) continue
+      if (restarted && this.acked(r) && !live?.has(rid)) { this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: HELPER_RESTARTED }); continue }
+      if (live && r.type === 'spawn' && r.started && !live.has(rid) && !r.missing) {
+        // its exit frame may still be on the way: judge by the daemon's latest report after a grace period
+        r.missing = setTimeout(() => {
+          r.missing = undefined
+          if (this.reqs.get(rid) === r && !this.liveSeen.get(machineId)?.has(rid)) this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: HELPER_RESTARTED })
+        }, this.opts.reconcileGraceMs ?? RECONCILE_GRACE_MS)
+        r.missing.unref?.()
+      }
+    }
+    if (live) {
+      const wanted = this.wantedSpawns(machineId)
+      for (const id of live) if (!wanted.has(id)) this.killSpawn(machineId, id)
+    }
+  }
+  private acked(r: Req): boolean {
+    return !(this.queues.get(r.machineId) ?? []).some((p) => p.frame === r.frame)
+  }
+  /** Spawn requests someone is still waiting on for this machine. */
+  wantedSpawns(machineId: string): Set<string> {
+    const out = new Set<string>()
+    for (const [rid, r] of this.reqs) if (r.machineId === machineId && r.type === 'spawn') out.add(rid)
+    return out
+  }
+  /** Tell a daemon to kill a spawn nobody wants; delivered whenever it is next connected (kill frames never expire). */
+  private killSpawn(machineId: string, spawnId: string): void {
+    if ((this.queues.get(machineId) ?? []).some((p) => p.frame.type === 'spawn_ctl' && p.frame.op === 'kill' && p.frame.spawnId === spawnId)) return
+    this.enqueue(machineId, { type: 'spawn_ctl', requestId: uid(), spawnId, op: 'kill', signal: 'SIGKILL' })
   }
   /** The owner's name for a machine, if any. Survives hello, revoke and re-pairing (a name is not a grant). */
   nameOf(machineId: string): string | undefined {
@@ -208,7 +295,9 @@ export class Bridge {
     if (m) this.machines.put({ ...m, lastSeen: Date.now() })
   }
   private isConnected(m: Machine): boolean {
-    return (this.watchers.get(m.machineId)?.size ?? 0) > 0 || Date.now() - m.lastSeen < (this.opts.onlineMs ?? ONLINE_WINDOW_MS)
+    // an open stream is not enough (it can be half-open): the daemon's polls (every 15 s) must keep lastSeen fresh
+    const watched = (this.watchers.get(m.machineId)?.size ?? 0) > 0
+    return Date.now() - m.lastSeen < (this.opts.onlineMs ?? (watched ? WATCH_LIVENESS_MS : ONLINE_WINDOW_MS))
   }
   /** Machines with `online` computed (H8). */
   listMachines(): Machine[] {
@@ -308,11 +397,24 @@ export class Bridge {
   poll(machineId: string, ackIds: string[], limit: number): { id: string; frame: RequestFrame; enqueuedAtMs: number }[] {
     this.touch(machineId)
     const now = Date.now()
-    const q = (this.queues.get(machineId) ?? []).filter((p) => !ackIds.includes(p.id))
+    const ttl = this.opts.ctlTtlMs ?? CTL_TTL_MS
+    const q = (this.queues.get(machineId) ?? []).filter((p) => !ackIds.includes(p.id) && !this.stale(p, now, ttl))
     this.queues.set(machineId, q)
-    const out = q.filter((p) => !p.deliveredAt || now - p.deliveredAt > REDELIVER_MS).slice(0, Math.max(1, limit))
+    const out: Pending[] = []
+    let bytes = 0
+    for (const p of q) {
+      if (p.deliveredAt && now - p.deliveredAt <= REDELIVER_MS) continue
+      if (out.length >= Math.max(1, limit) || (out.length && bytes + p.bytes > (this.opts.pollBytes ?? POLL_BYTES))) break
+      out.push(p); bytes += p.bytes
+    }
     for (const p of out) p.deliveredAt = now
     return out.map(({ id, frame, enqueuedAtMs }) => ({ id, frame, enqueuedAtMs }))
+  }
+  /** A control frame nobody needs: too old, or for a spawn that is over (kill and cancel always stay). */
+  private stale(p: Pending, now: number, ttl: number): boolean {
+    const f = p.frame
+    if (f.type !== 'spawn_ctl' || f.op === 'kill') return false
+    return now - p.enqueuedAtMs > ttl || !this.reqs.has(f.spawnId)
   }
   submit(machineId: string, frames: ResponseFrame[], from?: { stream: string; seq: number }): void {
     this.touch(machineId)
@@ -349,6 +451,10 @@ export class Bridge {
         clearTimeout(timer)
         clearTimeout(pickupTimer)
         this.waiting.delete(rid)
+        const r = this.reqs.get(rid)
+        if (r) { clearTimeout(r.missing); this.reqs.delete(rid) }
+        const q = this.queues.get(machine.machineId)
+        if (q) this.queues.set(machine.machineId, q.filter((p) => p.frame !== frame || p.deliveredAt !== undefined)) // never picked up: it must not run later
         o.signal?.removeEventListener('abort', onAbort)
         fn()
       }
@@ -371,7 +477,10 @@ export class Bridge {
         audit('bridge_expired', { reason: 'not picked up' })
         done(() => reject(new Error(OFFLINE_MESSAGE)))
       }, this.opts.pickupMs ?? PICKUP_MS)
+      const req: Req = { machineId: machine.machineId, type: frame.type, frame, started: false }
+      this.reqs.set(rid, req)
       this.waiting.set(rid, (f) => {
+        if (f.type === 'control' && f.event === 'started') req.started = true
         o.onFrame?.(f)
         if (isTerminal(f)) done(() => resolve(f))
       })
@@ -398,10 +507,23 @@ export class Bridge {
     return off
   }
 
+  /** Over the cap (a machine offline for hours): drop the oldest stdin/ack frames first, then the oldest request (refused). kill/cancel stay. */
+  private trim(machineId: string, q: Pending[]): void {
+    const max = this.opts.maxQueue ?? MAX_QUEUE
+    while (q.length > max) {
+      let i = q.findIndex((p) => p.frame.type === 'spawn_ctl' && p.frame.op !== 'kill')
+      if (i < 0) i = q.findIndex((p) => p.frame.type !== 'cancel' && !(p.frame.type === 'spawn_ctl'))
+      if (i < 0) return
+      const [p] = q.splice(i, 1)
+      const rid = 'requestId' in p!.frame ? p!.frame.requestId : ''
+      if (p!.frame.type !== 'spawn_ctl' && this.reqs.get(rid)?.frame === p!.frame) this.waiting.get(rid)?.({ type: 'refused', requestId: rid, reason: 'The queue for this computer is full' })
+    }
+  }
   private enqueue(machineId: string, frame: RequestFrame): void {
     const q = this.queues.get(machineId) ?? []
-    q.push({ id: uid(), frame, enqueuedAtMs: Date.now() })
+    q.push({ id: uid(), frame, enqueuedAtMs: Date.now(), bytes: 256 + ('contentBase64' in frame ? frame.contentBase64.length : 'data' in frame ? (frame.data?.length ?? 0) : 0) })
     this.queues.set(machineId, q)
+    this.trim(machineId, q)
     const n = this.pending(machineId)
     for (const w of this.watchers.get(machineId) ?? []) w({ type: 'notify', pendingCount: n })
   }
@@ -422,7 +544,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
     await next()
   })
 
-  app.post('/hello', async (c) => c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>())))
+  app.post('/hello', async (c) => { bridge.slideCredential(c.get('machineId')); return c.json(bridge.hello(c.get('machineId'), await c.req.json<UcHelloRequest>())) })
 
   app.get('/watch', (c) => {
     const machineId = c.get('machineId')
@@ -445,6 +567,7 @@ export function bridgeRoutes(bridge: Bridge, audit?: (kind: string, data: Record
 
   app.post('/poll', async (c) => {
     const body = await c.req.json<{ ackIds?: string[]; limit?: number }>().catch(() => ({}) as { ackIds?: string[]; limit?: number })
+    bridge.slideCredential(c.get('machineId'))
     return c.json({ requests: bridge.poll(c.get('machineId'), body.ackIds ?? [], body.limit ?? 10) })
   })
 

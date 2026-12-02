@@ -777,11 +777,11 @@ p('S14', 'context %: getContextUsage after a result, and the transcript\'s last 
   assert.deepEqual(x.get(t).context, { pct: 20, tokens: 40000, max: 200000 })
 })
 
-p('S15', 'a rejected rate_limit_event sets the session\'s rate limit and adds a note', () => [[init(), msg('rate_limit_event', { rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1900000000 } }), hold()]], async (x) => {
+p('S15', 'a rejected rate_limit_event sets the session\'s rate limit', () => [[init(), msg('rate_limit_event', { rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1900000000 } }), hold()]], async (x) => {
   const id = await x.start()
   await waitFor(() => !!x.get(id).rateLimit)
   assert.deepEqual(x.get(id).rateLimit, { status: 'rejected', kind: 'five_hour', resetsAt: 1900000000000 })
-  assert.ok(x.notes(id).some((t) => t.startsWith('Claude usage limit reached (five hour); resets 2030-')), x.notes(id).join('\n'))
+  assert.equal(x.notes(id).some((t) => /usage limit/i.test(t)), false, 'the tab reads rateLimit, not a row')
 })
 
 p('S16', 'the owner\'s own statusLine command runs after a result and its output becomes s.statusLine', () => [[init(), done(), hold()]], async (x) => {
@@ -809,7 +809,7 @@ p('S18', 'a result error subtype fails the turn: the error is kept, noted, and t
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'idle' && !!x.get(id).error)
   assert.equal(x.get(id).error, 'Reached the maximum number of turns')
-  assert.ok(x.notes(id).includes('Turn ended: Reached the maximum number of turns'))
+  assert.equal(x.notes(id).some((t) => t.startsWith('Turn ended')), false, 'the error bar shows it, not a row')
   assert.equal((x.evs(id).find((e) => e.kind === 'result') as { failed?: boolean }).failed, true)
 })
 
@@ -921,7 +921,8 @@ p('S32', 'an MCP form elicitation shows on the session, and POST /elicit accept 
 
 p('S33', 'an auth_status error is noted', () => [[init(), msg('auth_status', { isAuthenticating: false, output: [], error: 'OAuth token expired' }), hold()]], async (x) => {
   const id = await x.start()
-  await waitFor(() => x.notes(id).includes('Claude Code sign-in: OAuth token expired'))
+  await waitFor(() => x.get(id).notice?.text === 'Claude Code sign-in: OAuth token expired')
+  assert.equal(x.notes(id).includes('Claude Code sign-in: OAuth token expired'), false)
 })
 
 p('S34', 'the live terminal\'s folder-trust prompt is detected before SessionStart: the session waits and says so', none, async (x) => {
