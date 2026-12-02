@@ -1,4 +1,4 @@
-import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN } from '@boathouse/protocol'
+import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN, type CodeTask } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -166,6 +166,10 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
+  mainDone?: Set<string>
+  /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
+  bgLevel?: Set<string>
   /** Owner `next` messages already handed to the CLI (its own command queue) and not yet consumed: the uuid each carries, in order sent. The CLI echoes one back (replay-user-messages) when it takes it into a turn; that echo clears the tab's queued bubble. */
   inCli?: { uuid: string; text: string; seq?: number }[]
   /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
@@ -423,6 +427,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
       if (b.type === 'tool_result' && b.tool_use_id) {
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
+        if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
         if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) { between = true; delete l.toolSince }
       }
     }
@@ -441,6 +446,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
   else if (!s.engine && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
   beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
 }
@@ -852,7 +858,8 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
   delete l.bgWait; clearTimeout(l.bgTimer); l.bgTimer = undefined
-  const bg = runningTasks(s).length
+  settleForeground(ctx, l)
+  const bg = heldTasks(l).length
   if (bg) { // closing now would kill them and lose the CLI's follow-up turn on each notification; the session stays idle and live, and that turn's result ends it
     l.bgWait = true
     note(ctx, s, `Waiting on ${bg} background task${bg === 1 ? '' : 's'}`)
@@ -865,13 +872,21 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
 }
 
+/** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
+const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
+/** A running task outside the level whose launching main-thread call already got its result is a foreground call that is over. */
+function settleForeground(ctx: Ctx, l: Live): void {
+  if (!l.bgLevel) return
+  if (settleTasks(ctx, l.rec, 'stopped', (t) => !l.bgLevel!.has(t.id) && !!t.toolUseId && !!l.mainDone?.has(t.toolUseId))) save(ctx, l.rec)
+}
+
 /** The last background task ended while a finish waits on it. The CLI normally starts a follow-up turn at once (its assistant message ends the wait); if none comes, finish as a turn end would have. */
 function bgDrained(ctx: Ctx, l: Live): void {
   const s = l.rec
-  if (runningTasks(s).length || l.bgTimer || l.done) return
+  if (heldTasks(l).length || l.bgTimer || l.done) return
   l.bgTimer = setTimeout(() => {
     l.bgTimer = undefined
-    if (l.done || !l.bgWait || s.state !== 'idle' || runningTasks(s).length) return
+    if (l.done || !l.bgWait || s.state !== 'idle' || heldTasks(l).length) return
     turnEnded(ctx, l)
   }, timing.bgGraceMs)
   l.bgTimer.unref?.()
@@ -1803,7 +1818,7 @@ export const isIdleLive = (s: Pick<Rec, 'live' | 'state' | 'waiting'>): boolean 
 /** Closes an idle live session's process without ending its story (state stays idle; the next message resumes it, which is where a rewind's `resumeSessionAt` takes effect). False when it is not idle or holds queued messages. */
 export function closeIdle(ctx: Ctx, id: string): boolean {
   const l = livesOf(ctx).get(id)
-  if (!l || !isIdleLive(l.rec) || l.rec.held?.length || startBuf.has(id) || runningTasks(l.rec).length) return false // background tasks die with the process
+  if (!l || !isIdleLive(l.rec) || l.rec.held?.length || startBuf.has(id) || heldTasks(l).length) return false // background tasks die with the process
   finish(ctx, l, 'idle')
   shut(l)
   return true

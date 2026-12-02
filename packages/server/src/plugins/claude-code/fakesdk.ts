@@ -99,6 +99,10 @@ const sysMsg = (subtype: string, o: Record<string, unknown>): SDKMessage => ({ .
 export const taskStarted = (taskId: string, toolUseId: string, description = 'helper agent'): Step[] => [sysMsg('task_started', { task_id: taskId, tool_use_id: toolUseId, description, task_type: 'local_agent' }), sysMsg('background_tasks_changed', { tasks: [{ task_id: taskId, description, task_type: 'local_agent', status: 'running' }] })]
 export const taskDone = (taskId: string, toolUseId: string, left: string[] = []): Step[] => [sysMsg('task_notification', { task_id: taskId, tool_use_id: toolUseId, status: 'completed', summary: 'helper agent done' }), sysMsg('background_tasks_changed', { tasks: left.map((id) => ({ task_id: id, description: 'helper agent', task_type: 'local_agent', status: 'running' })) })]
 
+/** The CLI's list of what it holds in the background (a foreground subagent's task_started is never in it). */
+export const bgLevel = (ids: string[]): Step => sysMsg('background_tasks_changed', { tasks: ids.map((id) => ({ task_id: id, description: 'helper agent', task_type: 'local_agent', status: 'running' })) })
+export const fgStarted = (taskId: string, toolUseId: string): Step => sysMsg('task_started', { task_id: taskId, tool_use_id: toolUseId, description: 'foreground agent', task_type: 'local_agent' })
+
 /** A repo-less setup: config with one repo (cwd must exist, so tests pass a temp dir) and an Anthropic key. */
 export function setup(ctx: Ctx, cwd: string, over: Partial<typeof DEFAULT_CONFIG> = {}, key = true): void {
   saveConfig(ctx, { ...DEFAULT_CONFIG, repos: [{ id: 'r1', label: 'Repo', path: cwd, base: 'origin/main', forge: 'github' }], ...over })
