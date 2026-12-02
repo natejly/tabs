@@ -1850,6 +1850,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .ip-pm ul[data-type='taskList'] > li > label { flex: none; display: flex; align-items: center; height: 1.6em; user-select: none; }
 .ip-pm ul[data-type='taskList'] > li > label input { margin: 0; accent-color: var(--accent); cursor: pointer; }
 .ip-pm ul[data-type='taskList'] > li > div { flex: 1; min-width: 0; }
+.ip-pm ul[data-type='taskList'] > li > div > p { margin: 0; }
 .ip-pm ul[data-type='taskList'] > li[data-checked='true'] > div { color: var(--text-3); }
 .ip-pm .tableWrapper { overflow-x: auto; margin: 0 0 var(--s-3); }
 .ip-pm td, .ip-pm th { position: relative; vertical-align: top; }

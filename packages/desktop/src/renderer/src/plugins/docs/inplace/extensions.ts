@@ -38,7 +38,9 @@ export function buildExtensions(hooks: () => Hooks): AnyExtension[] {
     TaskList,
     TaskItem.configure({ nested: true }),
     Table.configure({ resizable: false }),
-    TableRow, TableHeader, TableCell,
+    TableRow,
+    TableHeader.extend({ content: 'paragraph' }), // a markdown cell is one line of inline text: no lists or blocks inside
+    TableCell.extend({ content: 'paragraph' }),
     InplaceImage.extend({ addNodeView() { return ReactNodeViewRenderer(ImageView) } }),
     RawBlockBase.extend({ addNodeView() { return ReactNodeViewRenderer(RawBlockView) } }),
     Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'paragraph' ? "Type '/' for commands" : ''), showOnlyCurrent: true }),

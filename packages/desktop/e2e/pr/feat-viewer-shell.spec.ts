@@ -122,6 +122,7 @@ test.describe('viewer shell', () => {
   })
 
   test('markdown view and edit are the same page; Edit shows the selection toolbar and the Ask chip', async ({ page, theme }) => {
+    await page.evaluate(() => localStorage.setItem('boathouse.docView', 'classic')) // drives the classic click-a-block editor; Edit in place is the default
     const full = await openLib(page, 'offsite-plan.md')
     await expect(full.locator('.lp')).toHaveCount(0)
     await expect(full.locator('.viewer-doc .md')).toBeVisible()
