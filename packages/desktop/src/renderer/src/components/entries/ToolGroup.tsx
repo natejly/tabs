@@ -1,5 +1,5 @@
 import type { Entry } from '@boathouse/protocol'
-import { useId, useState } from 'react'
+import { useId, useLayoutEffect, useState } from 'react'
 import { Icon } from '../icons'
 import { Markdown } from '../Markdown'
 import { Collapse } from './Collapse'
@@ -26,6 +26,7 @@ const Trail = ({ open }: { open: boolean }) => <span className={`chev${open ? ' 
 /** Consecutive tool calls: one entry = a single row; several = a collapsed "Ran 4 commands" group. */
 export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: string }) {
   const [open, setOpen] = useState(false) // closed until the owner opens it, running or not (the summary line carries the spinner); their toggle holds for the session
+  const opening = useOpening(open)
   const bodyId = useId() // before the early return: the entry list grows, hook order must not change
   const tools = entries.flatMap((e) => (e.body.kind === 'tool_call' ? [{ id: e.entryId, body: e.body }] : []))
   if (tools.length === 1 && entries.length === 1) return <ToolCard tool={tools[0].body} entryId={entries[0].entryId} agentId={entries[0].agentId} />
@@ -47,16 +48,24 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
         {failed > 0 && <span className="badge bad tool-group-failed" title={failedText}>{failedText}</span>}
         {state && <Trail open={open} />}
       </button>
-      <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} retried={recovered.has(e.entryId)} />
+      <Collapse open={open} lazy id={bodyId} className={opening}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} retried={recovered.has(e.entryId)} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
         : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} ms={e.body.ms} /> : null)}</div></Collapse>
     </div>
   )
 }
 
+/** True for a moment after `open` turns on: the rows stagger in then, not when one streams into an open group. */
+function useOpening(open: boolean) {
+  const [opening, setOpening] = useState(false)
+  useLayoutEffect(() => { if (!open) return; setOpening(true); const t = setTimeout(() => setOpening(false), 400); return () => clearTimeout(t) }, [open])
+  return open && opening ? 'opening' : undefined
+}
+
 /** Dev-only: the child transcript, collapsed under the turn that spawned it. */
 export function SubagentFold({ title, entries }: { title: string; entries: Entry[] }) {
   const [open, setOpen] = useState(false)
+  const opening = useOpening(open)
   const bodyId = useId()
   return (
     <div className="tool-group subagent-fold">
@@ -64,7 +73,7 @@ export function SubagentFold({ title, entries }: { title: string; entries: Entry
         <Lead open={open} />
         <span className="tool-group-label">Subagent · {title}</span>
       </button>
-      <Collapse open={open} lazy id={bodyId}>
+      <Collapse open={open} lazy id={bodyId} className={opening}>
         <div className="tool-group-body">
           {entries.length === 0
             ? <span className="hint">No output yet</span>
