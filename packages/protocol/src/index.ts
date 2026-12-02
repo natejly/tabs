@@ -2019,6 +2019,14 @@ export interface DesktopApi {
   canvasPage(js: string): Promise<string | null>
   /** Show a delivered file in Finder: the copy saved earlier, else (when `data` is given) a copy written under the app's own folder. false = needs `data`. */
   revealDelivered(key: string, name: string, data?: ArrayBuffer): Promise<boolean>
+  /** Open a private copy of a Word/Excel/PowerPoint file in the OS default app and watch it for saves. Main issues the id. Desktop only. */
+  openOfficeCopy(name: string, data: Uint8Array): Promise<{ id: string } | { error: string }>
+  /** The copy's current bytes (undefined once closed). */
+  readOfficeCopy(id: string): Promise<Uint8Array | undefined>
+  /** Stop watching and delete the copy. */
+  closeOfficeCopy(id: string): Promise<void>
+  /** The default app saved a different file: fires after the write settles. */
+  onOfficeChanged(cb: (e: { id: string; size: number }) => void): () => void
   /** Show a file (or folder) of the Bot's files folder in Finder. Desktop only. */
   revealPath(file: string): Promise<boolean>
   /** Open a file of the Bot's files folder in VS Code (vscode://file), else in the OS default app. false = no such file. Desktop only. */
