@@ -442,7 +442,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .table td.num, .table th.num { text-align: right; }
 
 .progress { height: 6px; border-radius: var(--radius-full); background: var(--surface-hover); overflow: hidden; }
-.progress-bar { height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-2) var(--ease); }
+.progress-bar { height: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-2) var(--ease); } /* scaleX, not width: no layout per tick */
 .progress-bar.ok { background: var(--ok); } .progress-bar.warn { background: var(--warn); } .progress-bar.bad { background: var(--bad); }
 
 /* ---------- feedback ---------- */
@@ -736,7 +736,8 @@ button.sysline:hover { color: var(--text-2); }
 .tool-group-body { margin: var(--s-1) 0 0 14px; padding-left: var(--s-3); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; } /* rail under the leading icon's centre (8px pad + 7) */
 @keyframes row-in { from { opacity: 0; translate: 0 4px; } }
 .collapse.open .tool-group-body > * { animation: row-in var(--dur-snap) var(--ease-out) both; }
-.collapse.open .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.open .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.open .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.open .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.open .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows */
+.collapse.opening .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.opening .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.opening .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.opening .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.opening .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows, only while opening: a row that streams in later shows at once */
+html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
 .collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
