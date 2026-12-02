@@ -791,6 +791,7 @@ html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
 .bubble.user.queued { opacity: .55; filter: grayscale(1); }
+.bubble.user.sending { opacity: .55; }
 /* Taken up (a turn or Send now): the waiting bubble brightens into place instead of snapping. */
 .bubble.user { transition: opacity var(--dur-reveal) var(--ease-out), filter var(--dur-reveal) var(--ease-out); }
 /* A send that never reached the server: kept in place, outlined, with Retry and Edit under it. */

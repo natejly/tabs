@@ -29,6 +29,26 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
   const [view, setView] = useState<NativeTranscript | 'loading' | 'failed' | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   useEffect(() => { void codeApi.config().then((c) => { const r = c.repos.map((x) => ({ value: x.id, label: x.label })); setRepos(r); setRepo((cur) => cur || r[0]?.value || '') }).catch(() => setRepos([])) }, [])
+  const [all, setAll] = useState<(TerminalRow & { adopted?: string; messages: number })[] | null>(null)
+  const [q, setQ] = useState('')
+  useEffect(() => { void codeApi.allSessions().then(setAll).catch(() => setAll([])) }, [])
+  // Any Claude Code session on this computer, any folder: an unapproved folder is approved by this click (asked first), then it opens to resume as a copy.
+  const resumeAny = async (r: TerminalRow & { adopted?: string }) => {
+    if (r.adopted) { codeApi.session(r.adopted).then(onOpen).catch(notifyError); return }
+    setBusy(`a:${r.id}`)
+    try {
+      let repoId = r.repo?.id
+      if (!repoId) {
+        if (!(await askConfirm({ title: 'Approve this folder?', body: `${r.cwd} is not an approved project yet. Approving lets Bots start coding sessions there.`, confirmLabel: 'Approve and resume' }))) return
+        repoId = (await codeApi.addRepo(r.cwd)).repoId
+      }
+      const a = await codeApi.adopt(r.engine, r.id, repoId, agent.id)
+      if (a.warning) toast(a.warning, { ms: 12_000 })
+      onOpen(a.session)
+    } catch (e) { notifyError(e) } finally { setBusy(null) }
+  }
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const allShown = (all ?? []).filter((r) => words.every((w) => `${r.title} ${r.cwd} ${r.branch ?? ''}`.toLowerCase().includes(w))).slice(0, 60)
   const [terms, setTerms] = useState<TerminalRow[]>([])
   useEffect(() => { void codeApi.terminalSessions().then(setTerms).catch(() => setTerms([])) }, [])
   // A terminal run in a folder not yet approved: the owner's click here is the approval (the same one-time Allow a Bot's start asks for), then it is handed over like any other.
@@ -135,6 +155,23 @@ export function ImportPane({ agent, onBack, onOpen }: { agent: Agent; onBack(): 
                 )}
               </div>
             )}
+          </li>
+        ))}
+      </ul>
+      <h4 className="pane-title" id="import-all-h">All Claude sessions on this computer</h4>
+      <input className="input" type="search" placeholder="Search by title or folder" aria-label="Search all Claude sessions" value={q} onChange={(e) => setQ(e.target.value)} />
+      {!all && <Skeleton lines={3} />}
+      {all && !allShown.length && <p className="hint">{all.length ? 'No session matches.' : 'No Claude Code sessions found on this computer.'}</p>}
+      <ul className="list compact" data-testid="import-all" aria-labelledby="import-all-h">
+        {allShown.map((r) => (
+          <li key={`${r.engine}:${r.id}`} className="item-col pane-tile ss-imp" data-any={r.id}>
+            <div className="ss-imp-head">
+              <span className="ss-main">
+                <span className="truncate item-title" title={r.title}>{r.title}</span>
+                <span className="hint truncate" title={r.cwd}>{[r.repo?.label ?? r.cwd, r.branch, `${r.messages} ${r.messages === 1 ? 'message' : 'messages'}`, formatRelative(r.updatedAt, now)].filter(Boolean).join(' · ')}</span>
+              </span>
+              <Button size="sm" variant={r.adopted ? 'secondary' : 'primary'} data-testid="import-any" loading={busy === `a:${r.id}`} tip={r.adopted ? undefined : 'Continue it here as a copy; the original is never changed'} onClick={() => void resumeAny(r)}>{r.adopted ? 'Open' : 'Resume'}</Button>
+            </div>
           </li>
         ))}
       </ul>
