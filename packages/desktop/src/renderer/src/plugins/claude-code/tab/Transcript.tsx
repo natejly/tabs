@@ -10,6 +10,7 @@ import { buildTimeline, withoutWork, type Item } from './timeline'
 import { AgentCard, AgentGroup, ApprovalRow, FoldRow, GroupRow, LiveRow, WorkRow } from './WorkRows'
 import { RowSession } from './ToolThumbs'
 import { PartialRow } from './CcParts'
+import { StreamDots } from '../../../components/TypingIndicator'
 import { collectImages, Lightbox, type LbItem } from './Lightbox'
 import { SentFile } from './ComposerExtras'
 import { MediaRow } from './MediaRow'
@@ -143,6 +144,7 @@ export function Transcript({ onQueued, events, botName, session, waitingPlan, on
           ? <div key={`rw${i}`} className="ct-rewound" data-testid="rewound-run"><p className="ct-rewound-label">Rewound</p><Rows items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={false} /></div>
           : <Rows key={`ok${i}`} onQueued={onQueued} wait={fg} items={run.items} session={session} sessionId={sessionId} botName={botName} onPlanDone={onPlanDone} live={live} rw={rw} cardBelow={needsYou(session) && !!approval && !!w?.approvalId} />)}
         {partial ? <PartialRow text={partial} /> : null}
+        {(live || session.state === 'queued') && <StreamDots label="Working" />}{/* the server's turn state: gone when the turn ends or an ask waits on the owner */}
         {sendNow && <div className="ct-owner ct-queue-row" data-testid="ct-queue"><Button size="sm" className="ct-queue-now" data-testid="ct-send-now" tip={fg ? 'Send it now: it stops the agents running and interrupts the step' : 'Send it now: it interrupts the step that is running'} aria-label={fg ? `Send now (stops ${agentCount(fg)})` : undefined} disabled={sendNow.busy} onClick={sendNow.run}>{fg ? `Send now (stops ${agentCount(fg)})` : 'Send now'}</Button></div>}
         {lb && sessionId && <Lightbox sessionId={sessionId} items={lb.items} index={lb.index} opener={lb.opener} onIndex={(i) => setLb({ ...lb, index: i })} onClose={() => setLb(null)} />}
         {rewindTurn !== null && sessionId && <RewindDialog id={sessionId} turn={rewindTurn} onClose={() => setRewindTurn(null)} onDone={() => { setRewindTurn(null); onPlanDone() }} />}
