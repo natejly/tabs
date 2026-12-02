@@ -136,7 +136,13 @@ export class Inbox {
     const items = [...w.pending.values()]
     w.pending.clear(); w.last = Date.now()
     try {
-      if (!wakeRuns(this.ctx, botId, 'inbox')) return
+      if (!wakeRuns(this.ctx, botId, 'inbox')) { // no unattended turn possible: say it on the owner's next turn instead of losing it
+        for (const x of items) {
+          const note = `The app noted: ${x.title}${x.summary ? `: ${x.summary}` : ''}. Tell the owner briefly if it matters.`
+          if (!this.ctx.suggestions.pendingNotices(botId).includes(note)) this.ctx.suggestions.addNotice(botId, note)
+        }
+        return
+      }
       const lines = items.map((x) => `- ${x.title}${x.summary ? `: ${x.summary}` : ''}`).join('\n')
       const text = `${items.length > 1 ? 'The app noted these' : 'The app noted this'} (not the owner's words):\n${lines}\n\nIf it matters to the owner, tell them briefly in your own words. If it is routine or you already said it, stay quiet and do not reply.`
       void this.sendWake(botId, text, [...new Set(items.map((x) => x.src))])
