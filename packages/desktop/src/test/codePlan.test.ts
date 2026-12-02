@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { CodeEvent } from '@boathouse/protocol'
+import { cardModel } from '../renderer/src/plugins/claude-code/cardModel'
+import { buildRows, drawable, lastPlanText, planTextFor, planAskId, todoSummary, todosFrom, todosOf, type PlanRow } from '../renderer/src/plugins/claude-code/tab/model'
+import { visible } from '../renderer/src/plugins/claude-code/tab/clean'
+
+const ev = (...e: object[]): CodeEvent[] => e.map((x, i) => ({ seq: i + 1, at: 1, ...x })) as CodeEvent[]
+const plans = (e: CodeEvent[], engine?: string): PlanRow[] => buildRows(e, { engine }).filter((r): r is PlanRow => r.kind === 'plan')
+
+test('plan rows: a Claude ExitPlanMode is pending until its result; an error is a rejection, an ok result an acceptance', () => {
+  const call = { kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: '1. a\n2. b' } }
+  assert.deepEqual(plans(ev(call)).map((p) => [p.text, p.status]), [['1. a\n2. b', 'pending']])
+  assert.equal(plans(ev(call, { kind: 'tool_result', toolUseId: 'p', tail: 'ok', isError: false }))[0]!.status, 'accepted')
+  assert.equal(plans(ev(call, { kind: 'tool_result', toolUseId: 'p', tail: 'rejected', isError: true }))[0]!.status, 'rejected')
+  assert.equal(buildRows(ev(call)).some((r) => r.kind === 'tool'), false) // no generic tool row for it
+})
+test('plan rows: a Codex plan is proposed until the owner or a Bot writes after it', () => {
+  const e = [{ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'x' } }, { kind: 'tool_result', toolUseId: 'p', tail: 'Plan proposed. Waiting for the owner.', isError: false }]
+  assert.equal(plans(ev(...e))[0]!.status, 'proposed')
+  assert.equal(plans(ev(...e, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
+})
+test('todos: the latest list of the session itself, normalised; a subagent list is its own; summary names the item in progress', () => {
+  const e = ev(
+    { kind: 'tool_use', id: 'a', name: 'TodoWrite', input: { todos: [{ content: 'old', status: 'pending' }] } },
+    { kind: 'tool_use', id: 'b', name: 'TodoWrite', input: { todos: [{ content: 'read', status: 'completed' }, { content: 'write', status: 'in_progress', activeForm: 'Writing' }, { content: 'test', status: 'weird' }, { content: '' }] } },
+    { kind: 'tool_use', id: 'c', name: 'TodoWrite', agent: 'tester', input: { todos: [{ content: 'sub', status: 'pending' }] } },
+  )
+  const t = todosOf(e)
+  assert.deepEqual(t.map((x) => [x.content, x.status]), [['read', 'completed'], ['write', 'in_progress'], ['test', 'pending']])
+  assert.deepEqual(todoSummary(t), { done: 1, total: 3, current: 'Writing' })
+  assert.deepEqual(todosOf([]), [])
+  assert.deepEqual(todosFrom('cut string'), []) // a capped input is a string
+})
+test('subagent calls carry their label on the row, and a Task call names the subagent type', () => {
+  const rows = buildRows(ev({ kind: 'tool_use', id: 't', name: 'Task', input: { subagent_type: 'reviewer', description: 'check it' } }, { kind: 'tool_use', id: 'b', name: 'Bash', agent: 'reviewer', input: { command: 'ls' } })) as { summary: string; agent?: string }[]
+  assert.equal(rows[0]!.summary, 'Subagent reviewer: check it')
+  assert.equal(rows[1]!.agent, 'reviewer')
+})
+test('plan helpers: the waiting ask id only for ExitPlanMode; the last plan text; hidden characters are marked', () => {
+  assert.equal(planAskId({ waiting: { kind: 'approval', approvalId: 'a', title: 't', toolName: 'ExitPlanMode' } }), 'a')
+  assert.equal(planAskId({ waiting: { kind: 'approval', approvalId: 'a', title: 't', toolName: 'Bash' } }), undefined)
+  assert.equal(lastPlanText(ev({ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'one' } }, { kind: 'tool_use', id: 'q', name: 'ExitPlanMode', input: { plan: 'two' } })), 'two')
+  assert.equal(visible('run rm‮ -rf'), 'run rm‹U+202E› -rf')
+})
+test('chat card: a plan ask is a compact Accept / Reject card; a long plan is read in the tab first', () => {
+  const card = (w: object) => cardModel({ sessionId: 's', title: 't', repo: 'r', state: 'waiting', live: true, phase: 'needs_you', files: [], filesCount: 0, costUsd: 0, turns: 1, startedAt: 1, waiting: w } as never)
+  const short = card({ kind: 'approval', approvalId: 'a', title: 'Claude Code: approve plan', toolName: 'ExitPlanMode', command: '1. add\n2. test' })
+  assert.deepEqual(short.actions.map((a) => a.label), ['Accept', 'Reject', 'Open plan'])
+  const long = card({ kind: 'approval', approvalId: 'a', title: 'Claude Code: approve plan', toolName: 'ExitPlanMode', command: 'x'.repeat(400) })
+  assert.deepEqual(long.actions.map((a) => a.label), ['Read plan', 'Reject'])
+  assert.match(long.wait!.note!, /plan is long/)
+})
+
+test('P6: a plan nobody waits on (stopped, restarted) stays in the transcript; only the plan being waited on is the ask at the foot', () => {
+  const e = ev({ kind: 'tool_use', id: 'p1', name: 'ExitPlanMode', input: { plan: 'one' } }, { kind: 'tool_use', id: 'p2', name: 'ExitPlanMode', input: { plan: 'two' } })
+  const rows = buildRows(e)
+  const ids = (w: string | undefined) => drawable(rows, w).filter((r) => r.kind === 'plan').map((r) => (r as PlanRow).id)
+  assert.deepEqual(ids(undefined), ['p1', 'p2']) // nothing waits: both shown (as not answered)
+  assert.deepEqual(ids('p2'), ['p1']) // waiting on p2: only p2 is the ask
+  assert.deepEqual(ids('*'), ['p1']) // id unknown: the latest
+})
+test('M4: the plan shown for an ask is the event of the call it waits on, never the newest', () => {
+  const e = ev({ kind: 'tool_use', id: 'p1', name: 'ExitPlanMode', input: { plan: 'the asked plan' } }, { kind: 'tool_use', id: 'p2', name: 'ExitPlanMode', input: { plan: 'a newer, different plan' } })
+  assert.equal(planTextFor(e, 'p1'), 'the asked plan')
+  assert.equal(planTextFor(e, undefined), undefined)
+  assert.equal(planTextFor(e, 'gone'), undefined)
+})
+test('a Codex plan is answered only by the owner: a Bot\'s message after it does not count', () => {
+  const plan = [{ kind: 'tool_use', id: 'p', name: 'ExitPlanMode', input: { plan: 'x' } }, { kind: 'tool_result', toolUseId: 'p', tail: 'Plan proposed. Waiting for the owner.', isError: false }]
+  assert.equal(plans(ev(...plan, { kind: 'note', text: 'Bot: go ahead', from: 'bot', botId: 'b1' }))[0]!.status, 'proposed')
+  assert.equal(plans(ev(...plan, { kind: 'note', text: 'Owner: go', from: 'owner' }))[0]!.status, 'answered')
+})
