@@ -99,9 +99,14 @@ test('library toggles between Canvas and List, and List walks folders and opens 
 
   // Naming in place: New note takes a typed name (the extension stays), Esc takes a new note back, a taken name becomes "(2)".
   await lib.getByRole('radio', { name: 'List' }).click()
+  const backToLibrary = async () => { // the Library tab is still there beside the note's tab
+    await page.getByRole('tab', { name: 'Library', exact: true }).click()
+    const r = page.getByRole('region', { name: 'Library files' })
+    await expect(r.getByRole('radio', { name: 'List' })).toBeChecked()
+    return r
+  }
   const newNote = async (typed: string | null) => {
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()) // the new note's editor owns Ctrl+K while it has focus
-    const l = await openLibraryTab(page, 'View Bot')
+    const l = await backToLibrary()
     await l.getByRole('button', { name: 'New note' }).click()
     const box = l.getByRole('textbox', { name: /^Rename Untitled note/ })
     await expect(box).toBeFocused()
@@ -117,8 +122,7 @@ test('library toggles between Canvas and List, and List walks folders and opens 
   await expect(page.getByRole('tab', { name: /Project plan \(2\)\.md/ })).toBeVisible()
 
   // F2 renames the selected row; the open tab's title follows.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  const l2 = await openLibraryTab(page, 'View Bot')
+  const l2 = await backToLibrary()
   await l2.locator('.lib-lmain', { hasText: 'Project plan.md' }).focus()
   await page.keyboard.press('F2')
   await page.keyboard.type('Roadmap')
