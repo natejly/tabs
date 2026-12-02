@@ -10,7 +10,7 @@ export async function openLibraryTab(page: Page, bot: string): Promise<Locator> 
   const row = page.locator('.palette').getByRole('option').filter({ hasText: new RegExp(`^[\\sz]*${esc}(?![0-9])`) }).filter({ hasNotText: /Main chat|^Ask / }).first()
   if (await row.waitFor({ timeout: 15_000 }).then(() => true, () => false)) await row.click()
   else await page.keyboard.press('Enter')
-  await expect(page.locator('.composer textarea')).toBeAttached() // a small window shows the Stage over the chat
+  await expect(page.locator('.composer:visible textarea')).toBeAttached() // a small window shows the Stage over the chat
   await page.getByRole('button', { name: 'Library', exact: true }).click()
   const pane = page.getByRole('region', { name: 'Library files' })
   await expect(pane).toBeVisible()
