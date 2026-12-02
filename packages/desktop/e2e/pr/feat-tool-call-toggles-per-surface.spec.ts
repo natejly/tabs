@@ -1,22 +1,26 @@
 import { expect, openBotChat, test } from '../fixtures'
 import type { Page } from '@playwright/test'
 import { readFileSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { join } from 'node:path'
 import { openSettingsPage } from '../settingsNav'
 import { openSessions } from '../stage'
 
-// Settings > General > Chat > "Show tool calls": off hides tool rows in a Bot chat and a coding session's transcript; replies, owner messages, approvals and the working line stay.
+// Settings > General > Appearance > "Bot chats" and "Coding sessions" each have a Show tool calls switch: off hides tool rows on that surface only; replies, owner messages, approvals and the working line stay.
 // Bot chat: the scripted fake model runs real tools. Coding session: stubbed session routes (the fake Claude engine never calls a tool), as feat-cc-rewind does.
 test.beforeEach(({}, info) => { info.annotations.push({ type: 'allow-console-error', description: 'status of 404' }) })
 
-const SWITCH = 'Show tool calls'
-const toggle = async (page: Page, on: boolean) => {
+const BOT = 'Show tool calls in Bot chats', CODE = 'Show tool calls in coding sessions'
+const toggle = async (page: Page, on: boolean, name = BOT) => {
   await openSettingsPage(page, 'General')
-  const sw = page.getByRole('switch', { name: SWITCH })
+  const sw = page.getByRole('switch', { name })
   await expect(sw).toBeVisible()
   if ((await sw.getAttribute('aria-checked')) !== String(on)) await sw.click()
   await expect(sw).toHaveAttribute('aria-checked', String(on))
 }
-const setViaApi = (env: { url: string; token: string }, on: boolean) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ showToolCalls: on }) })
+const put = (env: { url: string; token: string }, body: Record<string, boolean>) => fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+const setViaApi = (env: { url: string; token: string }, on: boolean) => put(env, { showCodeToolCalls: on })
+const resetAll = (env: { url: string; token: string }) => put(env, { showBotToolCalls: true, showCodeToolCalls: true })
 
 let before = ''
 test.beforeEach(({ env }) => {
@@ -28,7 +32,7 @@ test.beforeEach(({ env }) => {
     'hide-hold': { match: 'hidetools hold', tool: '', input: {}, steps: [{ tool: 'calendar_list', input: {}, holdMs: 5000 }, { tool: 'calendar_list', input: {}, holdMs: 5000 }], final: 'Hold finished.' },
   }, null, 2))
 })
-test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before); await setViaApi(env, true) })
+test.afterEach(async ({ env }) => { writeFileSync(env.fakeScript, before); await resetAll(env) })
 
 test('Bot chat: tool rows hide and return live, text and approval stay, the working line stays, and it persists', async ({ page, env }) => {
   test.setTimeout(150_000)
@@ -38,7 +42,8 @@ test('Bot chat: tool rows hide and return live, text and approval stay, the work
 
   await test.step('default: on, and the tool rows show', async () => {
     await openSettingsPage(page, 'General')
-    await expect(page.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('switch', { name: BOT })).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByRole('switch', { name: CODE })).toHaveAttribute('aria-checked', 'true')
     await openBotChat(page, name)
     await say('hidetools quick')
     await expect(page.getByText('Hide tools quick finished.')).toBeVisible({ timeout: 30_000 })
@@ -64,12 +69,12 @@ test('Bot chat: tool rows hide and return live, text and approval stay, the work
     await page.evaluate(() => { // every text the status line shows during the turn
       const w = window as unknown as { __seen: string[] }
       w.__seen = []
-      new MutationObserver(() => { const t = document.querySelector('.presence .activity-line')?.textContent; if (t && !w.__seen.includes(t)) w.__seen.push(t) }).observe(document.body, { subtree: true, childList: true, characterData: true })
+      new MutationObserver(() => { const t = document.querySelector('.stream-dots .activity-line')?.textContent; if (t && !w.__seen.includes(t)) w.__seen.push(t) }).observe(document.body, { subtree: true, childList: true, characterData: true })
     })
     await say('hidetools hold')
-    const sign = page.locator('.presence svg.crewmate')
+    const sign = page.getByTestId('stream-dots')
     await expect(sign).toBeVisible({ timeout: 20_000 })
-    await expect(sign).toHaveAttribute('aria-label', /thinking|working/)
+    await expect(sign).toHaveAttribute('aria-label', /is working/)
     await expect(tools).toHaveCount(0)
     await expect(page.getByText('Hold finished.')).toBeVisible({ timeout: 40_000 })
     await expect(tools).toHaveCount(0)
@@ -191,4 +196,57 @@ test('Coding session: a pending approval stays when tool rows are hidden', async
   const card = tab.locator('.ct-ask .approval')
   await expect(card).toBeVisible()
   await expect(card.getByRole('button', { name: /^Approve|^Allow/ }).first()).toBeEnabled()
+})
+
+test('Settings: the two switches are independent and an old showToolCalls value seeds both', async ({ page, env }) => {
+  test.setTimeout(120_000)
+  const get = async () => (await (await fetch(`${env.url}/api/settings`, { headers: { authorization: `Bearer ${env.token}` } })).json()) as Record<string, unknown>
+  const state = async (name: string) => page.getByRole('switch', { name }).getAttribute('aria-checked')
+  await test.step('Bot off leaves coding on, and the reverse', async () => {
+    await toggle(page, false, BOT)
+    expect(await state(CODE)).toBe('true')
+    await expect.poll(async () => (await get()).showBotToolCalls).toBe(false)
+    expect((await get()).showCodeToolCalls).toBe(true)
+    await toggle(page, true, BOT)
+    await toggle(page, false, CODE)
+    expect(await state(BOT)).toBe('true')
+    await expect.poll(async () => (await get()).showCodeToolCalls).toBe(false)
+    expect((await get()).showBotToolCalls).toBe(true)
+    await toggle(page, true, CODE)
+  })
+  await test.step('migration: a stored old showToolCalls:false (no new keys) turns both off', async () => {
+    const Database = createRequire(join(process.cwd(), '..', 'server', 'package.json'))('better-sqlite3')
+    const db = new Database(join(env.root, 'data', 'server.db'))
+    const row = db.prepare("SELECT value FROM settings WHERE key='settings'").get() as { value: string }
+    const { showBotToolCalls: _b, showCodeToolCalls: _c, ...rest } = JSON.parse(row.value)
+    db.prepare("UPDATE settings SET value=? WHERE key='settings'").run(JSON.stringify({ ...rest, showToolCalls: false }))
+    db.close()
+    const s = await get()
+    expect(s.showBotToolCalls).toBe(false)
+    expect(s.showCodeToolCalls).toBe(false)
+    await page.reload()
+    await page.locator('.rail').waitFor()
+    await openSettingsPage(page, 'General')
+    await expect(page.getByRole('heading', { name: 'Bot chats' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Coding sessions' })).toBeVisible()
+    expect(await state(BOT)).toBe('false')
+    expect(await state(CODE)).toBe('false')
+  })
+})
+
+test('Bot switch off does not hide coding-session rows; coding off does not hide Bot rows', async ({ page, env }) => {
+  test.setTimeout(150_000)
+  const say = async (text: string) => { const box = page.getByRole('textbox', { name: 'Message' }); await box.fill(text); await box.press('Enter') }
+  await put(env, { showBotToolCalls: true, showCodeToolCalls: false })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBotChat(page, 'Bot 12')
+  await say('hidetools quick')
+  await expect(page.getByText('Hide tools quick finished.')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('.bot-fold').first()).toBeVisible() // Bot rows stay with coding off
+  await put(env, { showBotToolCalls: false, showCodeToolCalls: true })
+  await expect(page.locator('.bot-fold')).toHaveCount(0, { timeout: 15_000 })
+  const tab = await boot(page, env, { events: settled, state: 'running' })
+  await expect(tab.locator('.ct-lane')).toContainText('Bravo narration stays.', { timeout: 20_000 })
+  await expect(tab.locator('.ct-lane .tl-row, .ct-lane .tl-group, .ct-lane .tl-foldbtn').first()).toBeVisible() // coding rows stay with Bot off
 })
