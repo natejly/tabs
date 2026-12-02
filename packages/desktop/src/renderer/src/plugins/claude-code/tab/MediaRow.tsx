@@ -1,0 +1,90 @@
+import type { CodeMediaRef } from '@boathouse/protocol'
+import { useEffect, useState } from 'react'
+import { errText } from '../../../api'
+import { Icon } from '../../../components/icons'
+import { Button } from '../../../ui'
+import { tabApi } from './api'
+import { lbAttrs, useImage } from './ToolThumbs'
+
+const AUTO_BYTES = 25 * 1024 * 1024
+const size = (n: number): string => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
+
+/** A fetched file as an object URL (the session's sign-in is a header, so a plain src cannot load it). Only while `on`. */
+function useBlobUrl(sessionId: string, id: string, on: boolean): { url?: string; err?: string } {
+  const [st, setSt] = useState<{ url?: string; err?: string }>({})
+  useEffect(() => {
+    if (!on) return
+    let url: string | undefined, dead = false
+    void tabApi.media(sessionId, id).then((b) => { if (dead) return; url = URL.createObjectURL(b); setSt({ url }) }).catch((e) => { if (!dead) setSt({ err: errText(e) }) })
+    return () => { dead = true; if (url) URL.revokeObjectURL(url); setSt({}) }
+  }, [sessionId, id, on])
+  return st
+}
+
+const save = async (sessionId: string, m: CodeMediaRef, then: (e?: string) => void): Promise<void> => {
+  try {
+    const url = URL.createObjectURL(await tabApi.media(sessionId, m.id, { name: m.name }))
+    const a = document.createElement('a')
+    a.href = url; a.download = m.name; document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    then()
+  } catch (e) { then(errText(e)) }
+}
+
+function Download({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
+  const [err, setErr] = useState<string>()
+  return <><Button size="sm" variant="ghost" icon="download" aria-label={`Download ${m.name}`} onClick={() => void save(sessionId, m, setErr)}>Download</Button>{err && <span className="hint" role="alert">{err}</span>}</>
+}
+
+function Image({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
+  const src = useImage(sessionId, m.id, 'media')
+  return (
+    <button type="button" className="tl-imgbtn" aria-label={`Open ${m.name}`} {...lbAttrs('media', m)}>
+      {src ? <img className="tl-img cm-img" src={src} alt={m.name} loading="lazy" data-testid="cm-image" /> : <span className="tl-img wait" role="img" aria-label={`Loading ${m.name}`} />}
+    </button>
+  )
+}
+
+/** Video and audio load at once when small; a big one waits for a click so a 200 MB recording is not pulled just because the chat scrolled past it. */
+function Player({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
+  const [go, setGo] = useState(m.size <= AUTO_BYTES)
+  const { url, err } = useBlobUrl(sessionId, m.id, go)
+  return (
+    <div className="cm-player" data-testid={`cm-${m.kind}`}>
+      {url ? (m.kind === 'video' ? <video className="cm-video" src={url} controls preload="metadata" aria-label={m.name} /> : <audio className="cm-audio" src={url} controls preload="metadata" aria-label={m.name} />)
+        : <Button size="sm" variant="ghost" icon="play" loading={go && !err} disabled={go && !err} onClick={() => setGo(true)}>{`Load ${m.kind} (${size(m.size)})`}</Button>}
+      {err && <span className="hint" role="alert">{err}</span>}
+      <span className="cm-meta"><span className="truncate" title={m.name}>{m.name}</span> <Download sessionId={sessionId} m={m} /></span>
+    </div>
+  )
+}
+
+/** A PDF, text or any other file: a named card. Nothing opens inline except as a download, so what the agent sent can never run in the app. */
+function FileCard({ sessionId, m }: { sessionId: string; m: CodeMediaRef }) {
+  const [err, setErr] = useState<string>()
+  const open = async () => {
+    try { const url = URL.createObjectURL(await tabApi.media(sessionId, m.id)); window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60_000) } catch (e) { setErr(errText(e)) }
+  }
+  return (
+    <div className="ct-att-chip cm-file" data-testid="cm-file" data-kind={m.kind}>
+      <span className="ct-att-ico"><Icon name="file" size={14} /></span>
+      <span className="ct-att-name truncate" title={m.name}>{m.name}</span>
+      <span className="hint">{size(m.size)}</span>
+      {m.kind === 'pdf' && <Button size="sm" variant="ghost" onClick={() => void open()}>Open</Button>}
+      <Download sessionId={sessionId} m={m} />
+      {err && <span className="hint" role="alert">{err}</span>}
+    </div>
+  )
+}
+
+/** What the agent sent the owner on purpose (its send_to_owner tool), drawn as the agent's own message. */
+export function MediaRow({ sessionId, items, caption }: { sessionId: string; items: CodeMediaRef[]; caption?: string }) {
+  return (
+    <div className="cm-row" data-testid="cm-row" role="group" aria-label="Files the agent sent you">
+      {caption && <p className="ct-text cm-caption">{caption}</p>}
+      <div className="cm-items">
+        {items.map((m) => m.kind === 'image' ? <Image key={m.id} sessionId={sessionId} m={m} /> : m.kind === 'video' || m.kind === 'audio' ? <Player key={m.id} sessionId={sessionId} m={m} /> : <FileCard key={m.id} sessionId={sessionId} m={m} />)}
+      </div>
+    </div>
+  )
+}

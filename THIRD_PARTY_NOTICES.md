@@ -1,0 +1,62 @@
+# Third-party notices
+
+## Astryx (Meta Platforms, Inc.)
+
+Parts of `packages/desktop/src/renderer/src/ui/` port behaviour and accessibility logic from
+[Astryx](https://github.com/meta/astryx) (`@astryxdesign/core`), taken at commit
+`484f7afb` (shallow clone, 2026-11-17). Each ported file names its source paths in a header comment.
+No StyleX, no Astryx package dependency: the logic is rewritten for React 18 and styled with
+Boathouse's own CSS and tokens.
+
+```
+MIT License
+
+Copyright (c) 2026 Meta Platforms, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## sileo
+
+Toasts (`packages/desktop/src/renderer/src/lib/toast.tsx`) use the [sileo](https://github.com/hiaaryan/sileo)
+npm package, MIT licensed (`sileo@0.1.6`; the package ships no separate LICENSE file). It depends on `motion`
+(Framer Motion, MIT).
+
+## Office viewers and editor
+
+The Office file viewer (`packages/desktop/src/renderer/src/plugins/office/`) renders and edits docx, xlsx and pptx fully offline:
+
+- `xlsx` (SheetJS Community Edition 0.20.3, from the SheetJS CDN tarball vendored in `packages/server/vendor`), Apache-2.0.
+- `docx-preview` 0.4.1, Apache-2.0.
+- `pptx-preview` 1.0.7, ISC (pulls `echarts` Apache-2.0, `lodash` MIT, `uuid` MIT).
+- `fast-formula-parser` 1.0.19, MIT (spreadsheet recalculation).
+- `jszip` 3.10.2, used under its MIT option (dual MIT or GPL-3.0-or-later).
+- `@xmldom/xmldom`, MIT.
+
+LibreOffice, when installed on the machine, is only run as an external program to convert files to PDF; nothing of it is bundled.
+
+## Edit in place (markdown editor)
+
+The "Edit in place" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/inplace/` and `lib/mdInplace/`) is built on these MIT-licensed packages:
+
+- Tiptap 3 (`@tiptap/core`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/suggestion` and the `@tiptap/extension-*` packages for tasks, tables, images, code blocks, placeholder and drag handle), MIT, Copyright (c) 2025 Tiptap GmbH.
+- ProseMirror (`prosemirror-*`, shipped through `@tiptap/pm`), MIT, Copyright (C) 2015-2017 by Marijn Haverbeke and others.
+- `@floating-ui/dom` (pulled in by Tiptap's menus and drag handle), MIT.
+- `lowlight` 3.3.0 and `highlight.js` 11.11.2 (code block highlighting; per-language imports), MIT and BSD-3-Clause respectively.
+- `remark-stringify` and `mdast-util-to-markdown` (markdown output), MIT, Copyright (c) Titus Wormer.

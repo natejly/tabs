@@ -1,0 +1,132 @@
+import { useEffect, useRef, useState } from 'react'
+import { useApp } from '../../context'
+import { botStyleOf } from '../../lib/botColor'
+import { botWebCtl, useBotWeb, type BotWebEntry } from '../../lib/botWeb'
+import { pendingFor, useBrowserStates } from '../../lib/browserStates'
+import { usePendingApprovals } from '../../lib/botApprovals'
+import { feedSend, useBrowserFeed } from '../../lib/browserFeed'
+import { CARD_FRAME_MS } from '../../lib/browserPeek'
+import { addrParts } from '../../lib/browserTab'
+import { presentTense } from '../../lib/browserTabs'
+import { pageActed, pageExpanded, pageItemId, pageState, PAGE_STATE_LABEL } from '../../lib/pageCard'
+import { stageDispatch } from '../../lib/stage'
+import { Avatar, Button } from '../../ui'
+import './pagecard.css'
+import { useViewActive } from '../../components/KeepAlive'
+
+const frames = new Map<string, string>() // the last still per page, so a card that remounts (switching chats) or folds keeps its picture
+const THUMB_PX = 640 // bitmap width: the card shows it at most 320 CSS px wide, so 2x
+
+/** A page still, shrunk to a small JPEG. */
+async function shrink(dataUrl: string): Promise<string> {
+  const img = new Image()
+  img.src = dataUrl
+  await img.decode()
+  const w = Math.min(THUMB_PX, img.naturalWidth), h = Math.round((img.naturalHeight * w) / img.naturalWidth)
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  c.getContext('2d')!.drawImage(img, 0, 0, w, h)
+  return c.toDataURL('image/jpeg', 0.6)
+}
+
+/** The page's own webview (the Bot's session, `persist:bot-<id>`) captured at most once a second while `on`. Nothing leaves the renderer. */
+function useThumb(key: string, on: boolean): string | undefined {
+  const [src, setSrc] = useState(frames.get(key))
+  const viewActive = useViewActive()
+  useEffect(() => {
+    if (!on) return
+    let dead = false, busy = false
+    const tick = async () => {
+      if (busy || document.hidden) return
+      busy = true
+      try {
+        const raw = await botWebCtl(key)?.capture()
+        const s = raw ? await shrink(raw) : undefined
+        if (s && !dead) { frames.set(key, s); setSrc(s) }
+      } catch { /* the webview is not attached yet, or the page is closing: next tick */ } finally { busy = false }
+    }
+    void tick()
+    const t = viewActive ? setInterval(() => void tick(), CARD_FRAME_MS) : undefined
+    return () => { dead = true; clearInterval(t) }
+  }, [key, on, viewActive])
+  return src
+}
+
+/** True while the element is on screen (a scrolled-away card takes no captures). */
+function useOnScreen(): [React.RefObject<HTMLElement>, boolean] {
+  const ref = useRef<HTMLElement>(null)
+  const [on, setOn] = useState(true)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver(([e]) => setOn(!!e?.isIntersecting))
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+  return [ref, on]
+}
+
+/** Shows the page in the panel, this page in front (its tab). Focusing shows the panel (split) if it was hidden. */
+function openPage(_ownerId: string, e: BotWebEntry): void {
+  stageDispatch({ t: 'focus', id: pageItemId(e) })
+}
+
+/**
+ * One live card per Bot page, in the chat: the page's still, its title and site, the Bot's face and a state line (Driving, Your turn, Needs you, Done), with Open and Take over.
+ * It follows the page in place as the Bot navigates (the title and thumbnail change, no new card), and folds to one line when Done. Page text is page data: text only.
+ */
+function PageCard({ e, ownerId }: { e: BotWebEntry; ownerId: string }) {
+  const { agents } = useApp()
+  const bot = agents.find((a) => a.id === e.agentId)
+  const name = bot?.name ?? 'The Bot'
+  const { pages } = useBotWeb()
+  const { done } = useBrowserStates()
+  const { state, live } = useBrowserFeed(e.agentId, true)
+  const needs = !!pendingFor(usePendingApprovals(), e.agentId)
+  const acted = pageActed(e, state?.tabId)
+  const tab = e.wc !== undefined ? `t${e.wc}` : undefined // control is per tab
+  const st = pageState({ held: tab ? !!state?.heldTabs?.includes(tab) || (!!state?.held && state.tabId === tab) : !!state?.held, needs, working: bot?.status === 'working' || bot?.status === 'thinking', done: !!done[pageItemId(e)], acted })
+  const open = pageExpanded(st)
+  const [ref, visible] = useOnScreen()
+  const thumb = useThumb(e.key, open && visible)
+  const url = pages[e.key]?.url || e.url
+  const host = addrParts(url).host
+  const title = pages[e.key]?.title || host || 'New page'
+  const step = acted ? state?.steps.find((s) => s.state === 'current') : undefined
+  const line = st === 'driving' ? (step ? presentTense(step.text) : `${name} is working on this page`) : st === 'yours' ? `You have control. ${name} waits until you give it back.` : st === 'needs' ? `${name} is waiting for you to approve a step.` : ''
+  const front = () => openPage(ownerId, e)
+  const take = () => { front(); feedSend(e.agentId, { t: 'control', on: true, ...(tab ? { tab } : {}) }) }
+  const give = () => feedSend(e.agentId, { t: 'control', on: false, ...(tab ? { tab } : {}) })
+  const face = bot ? <Avatar agent={bot} size={20} /> : null
+  return (
+    <section ref={ref} className="pc bot-scope" style={botStyleOf(bot)} data-testid="page-card" data-state={st} data-page={e.key} aria-label={`${name}’s page`}>
+      <header className="pc-head">
+        {face}
+        <span className="pc-title truncate">{title}</span>
+        {host && <span className="pc-site truncate">{host}</span>}
+        <span className="pc-state" role="status"><i className="pc-dot" aria-hidden="true" />{PAGE_STATE_LABEL[st]}</span>
+        {!open && <Button size="sm" onClick={front}>Open</Button>}
+      </header>
+      {open && (
+        <div className="pc-body">
+          <div className="pc-thumb" aria-hidden={!thumb}>{thumb ? <img alt={`${title}, live`} src={thumb} draggable={false} /> : <span>Loading</span>}</div>
+          <div className="pc-side">
+            <div className="pc-line">{line}</div>
+            <div className="pc-actions">
+              <Button variant="primary" onClick={front}>Open</Button>
+              {st === 'yours' ? <Button onClick={give}>Give back</Button> : <Button disabled={!state?.running || !live} onClick={take}>Take over</Button>}
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** The cards for these Bots' pages (a Bot's chat: itself; a crew's: its members). `ownerId` is the chat's own id, where the panel opens. */
+export function BotPageCards({ botIds, ownerId }: { botIds: readonly string[]; ownerId: string }) {
+  const { entries } = useBotWeb()
+  const mine = entries.filter((e) => botIds.includes(e.agentId))
+  if (!mine.length) return null
+  return <div className="pc-list bot-item">{mine.map((e) => <PageCard key={e.key} e={e} ownerId={ownerId} />)}</div>
+}
