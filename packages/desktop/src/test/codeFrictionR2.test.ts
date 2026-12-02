@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { Entry, EntryBody } from '@boathouse/protocol'
+import { visibleEntry } from '../renderer/src/lib/visibility'
+import { final } from '../renderer/src/plugins/claude-code/tab/CommitSheet'
+
+const entry = (body: unknown): Entry => ({ seq: 1, updatedSeq: 1, entryId: 'e1', agentId: 'a', sessionId: 's', body: body as EntryBody, createdAt: 1 })
+const approval = (status: string, open?: { label: string; kind: string; ref: string }) =>
+  entry({ kind: 'approval', approvalId: 'a', toolUseId: 't', surface: 'host_shell', title: 'Claude Code: Write', summary: 'Write', detail: '', status, ...(open ? { open } : {}) })
+const code = { label: 'Open session', kind: 'code', ref: 's1' }
+
+test('a coding session settled approval is not a chat line; pending, denied and other approvals stay; Dev mode shows all', () => {
+  assert.equal(visibleEntry(approval('approved', code), false), false)
+  assert.equal(visibleEntry(approval('auto_approved', code), false), false)
+  assert.equal(visibleEntry(approval('approved', code), true), true)
+  assert.equal(visibleEntry(approval('pending', code), false), true)
+  assert.equal(visibleEntry(approval('denied', code), false), true)
+  assert.equal(visibleEntry(approval('approved'), false), true)
+})
+
+test('commit sheet: before the commit, "nothing to push yet" is not a final no; a missing remote is', () => {
+  assert.equal(final('Nothing to push: no commits on this branch yet.'), undefined)
+  assert.equal(final('Commit and push first.'), undefined)
+  assert.equal(final('Push the branch first.'), undefined)
+  assert.equal(final('There is no origin remote.'), 'There is no origin remote.')
+  assert.equal(final(undefined), undefined)
+})
