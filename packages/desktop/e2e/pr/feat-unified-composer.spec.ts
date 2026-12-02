@@ -155,7 +155,9 @@ test('both composers: no border at rest, accent border on file drag, same row or
   // The coding session has usage: the same dial as the Bot's, left of the model, with the percent and tokens on hover.
   const dial = code.locator('.ctx-btn')
   await expect(dial).toHaveCount(1)
-  await expect(dial).toHaveAttribute('title', '42% of context \u00b7 84,000 / 200,000 tokens')
+  await dial.hover()
+  await expect(code.getByRole('dialog', { name: 'Context breakdown' })).toContainText('84,000 / 200,000 tokens') // the same hover breakdown as the Bot's
+  await code.getByRole('textbox').hover()
   await expect(dial.locator('.ctx-ring')).toHaveCSS('--pct', '42%')
   const cd = await dial.boundingBox()
   expect([cd!.width, cd!.height], 'coding dial is the Bot ring size').toEqual([botDial.btn.width, botDial.btn.height])
