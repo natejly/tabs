@@ -237,6 +237,8 @@ export interface PluginManifest extends Omit<PluginManifestDto, 'tools' | 'provi
   taskEvent?(ctx: Ctx, e: { event: 'started' | 'finished' | 'failed' | 'cancelled' | 'stalled'; task: Task }): string | void
   onInterrupt?(ctx: Ctx, t: { agentId: string; sessionId: string }): void
   onAgentDelete?(ctx: Ctx, agentId: string): void | Promise<void>
+  /** Start fresh cut this chat's history (session `sessionId`, and its derived sessions `<sessionId>:<guest>`): drop state that pointed into it. */
+  onChatCut?(ctx: Ctx, agentId: string, sessionId: string): void
   /** A routine was deleted (any path). Sync; errors are logged, never fatal. */
   onRoutineRemove?(ctx: Ctx, routineId: string): void
   /** The owner finished first-run setup (once per data root, not for installs that were already onboarded). Not awaited; errors are logged, never fatal. */
