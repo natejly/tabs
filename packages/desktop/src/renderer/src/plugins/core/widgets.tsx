@@ -1,12 +1,13 @@
 import { NEEDS_UNATTENDED_MODEL } from '@boathouse/protocol'
-import { useState, type FC } from 'react'
+import { useEffect, useRef, useState, type FC } from 'react'
 import { api } from '../../api'
 import { Icon } from '../../components/icons'
 import { BackgroundModelFix } from '../../components/BackgroundModelFix'
 import { emit } from '../../lib/bus'
 import { useAppOptional } from '../../context'
 import { ActionButton, Actions, Card, Meta, Row, type WidgetProps } from '../../widgets/kit'
-import { Button, Checkbox } from '../../ui'
+import { Button, Checkbox, Kbd } from '../../ui'
+import { choiceIndex, isTyping } from '../../lib/choiceKeys'
 
 const Head = ({ d: raw }: { d?: { title?: string; body?: string } | null }) => {
   const d = raw ?? {}
@@ -30,7 +31,23 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
   const [other, setOther] = useState('')
   const sendOther = () => { if (other.trim()) void act('answer', multi ? { options: picked.join('\n'), other: other.trim() } : { other: other.trim() }) }
   const sendMulti = () => { if (picked.length || other.trim()) void act('answer', { options: picked.join('\n'), ...(other.trim() ? { other: other.trim() } : {}) }) }
+  const root = useRef<HTMLDivElement>(null)
+  const numbered = !multi && options.length > 1 && options.length <= 9
+  // 1-9 answer the newest open choice card at once (AffectUI's Decision Card); a field with focus keeps its digits.
+  useEffect(() => {
+    if (state !== 'active' || !numbered) return
+    const onKey = (e: KeyboardEvent) => {
+      const all = document.querySelectorAll('.wg-choice[data-active]')
+      if (all[all.length - 1] !== root.current) return
+      const i = choiceIndex(e, options.length, isTyping(document.activeElement))
+      if (i === null) return
+      e.preventDefault(); void act('answer', { option: options[i]!.id })
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [state, numbered, options, act])
   return (
+    <div ref={root} className="wg-choice" {...(state === 'active' ? { 'data-active': '' } : {})}>
     <Card>
       <Head d={data} />
       {state === 'active' && (
@@ -42,9 +59,19 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
               ))}
             </Actions>
           ) : (
-            <Actions>
-              {options.map((o) => <ActionButton key={o.id} label={String(o.label)} onClick={() => void act('answer', { option: o.id })} />)}
-            </Actions>
+            numbered ? (
+              <div className="wg-options" role="group" aria-label="Options">
+                {options.map((o, i) => (
+                  <Button key={o.id} variant="secondary" size="sm" className="wg-option" aria-keyshortcuts={String(i + 1)} onClick={() => void act('answer', { option: o.id })}>
+                    <Kbd>{i + 1}</Kbd><span className="wg-option-label">{String(o.label)}</span>
+                  </Button>
+                ))}
+              </div>
+            ) : (
+              <Actions>
+                {options.map((o) => <ActionButton key={o.id} label={String(o.label)} onClick={() => void act('answer', { option: o.id })} />)}
+              </Actions>
+            )
           )}
           {data?.other !== false && (
             <Actions>
@@ -63,6 +90,7 @@ const Choice: FC<WidgetProps> = ({ data, state, act }) => {
         </>
       )}
     </Card>
+    </div>
   )
 }
 

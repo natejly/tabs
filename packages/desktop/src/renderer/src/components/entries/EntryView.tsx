@@ -83,15 +83,15 @@ function RetryTask({ id }: { id: string }) {
   return <Button type="button" onClick={() => { api.retryTask(id).catch(notifyError) }} size="sm">Retry</Button>
 }
 
-export function Thinking({ summary, streaming }: { summary: string; streaming: boolean }) {
+export function Thinking({ summary, streaming, ms }: { summary: string; streaming: boolean; ms?: number }) {
   const [open, setOpen] = useState(false)
   const bodyId = useId()
-  const v = thinkingView(summary, streaming)
+  const v = thinkingView(summary, streaming, ms)
   return (
     <div className="thinking-row">
       <button type="button" className="thinking-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((x) => !x)} disabled={!v.expandable}>
         <span className={`chev${open ? ' open' : ''}`}><Icon name="chevron" size={11} /></span>
-        <span className="thinking-label">{v.label}</span>
+        <span key={v.label} className={`thinking-label${streaming ? ' shimmer' : ' status-flip'}`}>{v.label}</span>
         {!open && v.preview && <span className="thinking-preview truncate">{v.preview}</span>}
       </button>
       <Collapse open={open && v.expandable} lazy id={bodyId}><div className="thinking-body pre-wrap">{summary}</div></Collapse>
@@ -248,6 +248,19 @@ function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolea
   return <div className={`bubble user${q ? ' queued' : ''}`} {...(q ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}>{children}</div>
 }
 
+/** A message waiting behind the running turn: send it into that turn now, or don't send it (AffectUI's steering "Now" and ×). No label: the muted bubble already says it waits. */
+function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
+  const [busy, setBusy] = useState(false)
+  if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && entry.body.queued })) return null
+  const go = (action: 'now' | 'cancel') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  return (
+    <div className="queued-actions" role="group" aria-label="Waiting to send">
+      <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>Send now</Button>
+      <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>Don't send</Button>
+    </div>
+  )
+}
+
 /** "Steered" / "Not sent" under a message sent while the Bot was working. */
 function SendChip({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const t = sendChipText(useSendInfo(entry, unsent))
@@ -308,6 +321,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {b.text && <UserText text={answerText(b.text)} />}
             <SendChip entry={entry} unsent={b.unsent} />
           </UserBubble>
+          <QueuedActions entry={entry} unsent={b.unsent} />
           <ReactionPills entry={entry} reactions={b.reactions} />
           <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
           </div>
@@ -339,7 +353,7 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
       )
     }
     case 'thinking':
-      return <Thinking summary={b.summary} streaming={b.streaming} />
+      return <Thinking summary={b.summary} streaming={b.streaming} ms={b.ms} />
     case 'tool_call':
       return botToolKind(b.name, b.input) ? <BotToolCard entry={entry as WithNested} /> : <>{byline}<ToolCard tool={b} entryId={entry.entryId} agentId={entry.agentId} /></>
     case 'approval':

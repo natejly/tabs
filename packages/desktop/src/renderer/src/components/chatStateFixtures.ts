@@ -44,7 +44,7 @@ export const messages = {
 
 export const thinking = {
   streaming: entry({ kind: 'thinking', summary: 'The owner wants a backup first. I should check whether one already exists before writing another.', streaming: true }),
-  done: entry({ kind: 'thinking', summary: 'The owner wants a backup first. I should check whether one already exists before writing another. None found, so I will create one and then migrate.', streaming: false }),
+  done: entry({ kind: 'thinking', summary: 'The owner wants a backup first. I should check whether one already exists before writing another. None found, so I will create one and then migrate.', streaming: false, ms: 12_000 }),
 }
 
 const LONG_CMD = 'find . -name "*.ts" -not -path "./node_modules/*" -not -path "./dist/*" -print0 | xargs -0 grep -n "resolveApproval" | sort | uniq -c | sort -rn | head -50 && echo done'

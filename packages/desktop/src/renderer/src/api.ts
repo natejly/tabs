@@ -206,6 +206,8 @@ export const api = {
       agentId, messageId: id, text, ...(images?.length ? { images } : {}), ...(attachments?.length ? { attachments } : {}), ...(viewing ? { viewing } : {}), ...(mentions?.length ? { mentions } : {}), ...(queue ? { queue } : {}), ...(replyTo ? { replyTo } : {}),
     })),
   /** `sessionId`: stop only that thread's run (Stop in a thread); omitted stops every thread of the Bot. */
+  /** A message waiting behind the running turn: send it into that turn now, or keep it as Not sent. */
+  queuedAction: (agentId: string, messageId: string, action: 'now' | 'cancel') => req<{ ok: true }>('POST', `/api/queued/${encodeURIComponent(messageId)}`, { agentId, action }),
   interrupt: (agentId: string, messageId?: string, sessionId?: string) => req<InterruptResponse>('POST', '/api/interrupt', { agentId, ...(messageId ? { messageId } : {}), ...(sessionId ? { sessionId } : {}), ...(sending.size ? { pending: [...sending] } : {}) }),
   undo: (entryId: string) => req<{ ok: true; result: string }>('POST', `/api/undo/${encodeURIComponent(entryId)}`),
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
