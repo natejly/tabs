@@ -1,0 +1,45 @@
+/** A coding session changed to a state the owner may want to hear about (SSE channel `codenote`). One per state change, already coalesced and gated by Settings → Coding on the server. */
+export const CODE_NOTE_KINDS = ['needs', 'finished', 'failed', 'merged'] as const
+export type CodeNoteKind = (typeof CODE_NOTE_KINDS)[number]
+/** What a `needs` note is waiting for. */
+export type CodeNoteAsk = 'approval' | 'question' | 'plan'
+export interface CodeNote {
+  sessionId: string
+  agentId: string
+  kind: CodeNoteKind
+  ask?: CodeNoteAsk
+  /** The approval an `approval` ask is waiting on: the desktop swaps that approval's own banner for this one (which opens the tab) and closes it when the approval is answered anywhere. */
+  approvalId?: string
+  /** The session's title, cleaned: one line, no control, hidden or bidi characters, at most CODE_NOTE_TITLE_MAX. Never worker output beyond this. */
+  title: string
+  /** Headline the banner and phone push show: fixed words plus the title. */
+  text: string
+}
+export const CODE_NOTE_TITLE_MAX = 80
+
+/** Settings → Coding → Notifications. */
+export const CODE_NOTIFY_MODES = ['all', 'needs', 'off'] as const
+export type CodeNotifyMode = (typeof CODE_NOTIFY_MODES)[number]
+export const DEFAULT_CODE_NOTIFY: CodeNotifyMode = 'all'
+export const CODE_NOTIFY_LABELS: Record<CodeNotifyMode, string> = { all: 'Everything', needs: 'Only when it needs me', off: 'Off' }
+/** A stored value that is not one of the modes (hand-edited, from a newer build) reads as the default. */
+export const codeNotifyMode = (v: unknown): CodeNotifyMode => ((CODE_NOTIFY_MODES as readonly unknown[]).includes(v) ? (v as CodeNotifyMode) : DEFAULT_CODE_NOTIFY)
+/** Does this setting let a note of `kind` through? */
+export const codeNoteAllowed = (mode: CodeNotifyMode, kind: CodeNoteKind): boolean => mode === 'all' || (mode === 'needs' && kind === 'needs')
+
+/** The words of a note. Fixed per state; only the cleaned title varies. */
+export function codeNoteText(kind: CodeNoteKind, ask: CodeNoteAsk | undefined, title: string): string {
+  const head = kind === 'needs'
+    ? ask === 'approval' ? 'Needs your approval' : ask === 'plan' ? 'Needs you to review a plan' : ask === 'question' ? 'Has a question for you' : 'Needs you'
+    : kind === 'finished' ? 'Finished' : kind === 'failed' ? 'Failed' : 'Pull request merged'
+  return title ? `${head}: ${title}` : head
+}
+
+export type CodeDelivery = 'native' | 'none'
+/**
+ * Where a note goes on the desktop. The owner looking at that session's tab (window focused and shown, the tab on screen) hears nothing.
+ * Anywhere else, in the app or away, it is the system banner: there is no in-app toast to fall back on.
+ */
+export function codeDelivery(o: { focused: boolean; visible: boolean; viewing: boolean }): CodeDelivery {
+  return o.focused && o.visible && o.viewing ? 'none' : 'native'
+}
