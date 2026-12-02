@@ -50,7 +50,7 @@ function SendAgain({ sessionId, text }: { sessionId: string; text: string }) {
 function Rows(p: RowsProps) {
   const { session, sessionId, botName, onPlanDone, onQueued } = p
   const { settings, devMode } = useApp()
-  const showTools = settings.showToolCalls !== false
+  const showTools = settings.showCodeToolCalls !== false
   return <>{p.items.map((it) => {
     switch (it.kind) {
       case 'work': return it.w.tone === 'agent' ? <AgentCard key={it.seq} w={it.w} live={p.live} engine={session.engine} children={(kids) => <Rows {...p} items={kids} />} /> : <WorkRow key={it.seq} w={it.w} />
@@ -80,7 +80,7 @@ function Rows(p: RowsProps) {
 /** The session's transcript in a centred lane: assistant text on the page, owner messages as right-aligned bubbles, flat tool rows, a quiet note after a stopped or failed turn. Only the latest rows are drawn; "Show earlier" adds more. */
 export function Transcript({ onQueued, events, botName, session, waitingPlan, onPlanDone, onFork, sessionId, partial, sendNow }: { /** Edit or Remove under a waiting message (by its log position). */ onQueued?(seq: number, action: 'edit' | 'remove'): void; /** Held messages while a turn runs: a Send now button under them delivers them as a steer. */ sendNow?: { busy: boolean; run(): void }; events: CodeEvent[]; botName?(id: string): string; session: CodeSession; /** The ExitPlanMode call the session waits on ('*' when its id is unknown: the latest plan row). */ waitingPlan?: string; onPlanDone(): void; /** "Fork from here" on a finished turn; absent = no button. */ onFork?(turn: number): void; /** For the thumbnails of files sent with a message. */ sessionId?: string; /** The turn's text streaming in. */ partial?: string | null }) {
   const { devMode, settings } = useApp()
-  const showTools = settings.showToolCalls !== false
+  const showTools = settings.showCodeToolCalls !== false
   const shown = useMemo(() => (devMode ? events : events.filter((e) => !isEngineNote(e))), [events, devMode]) // engine plumbing notes are Dev mode only
   const rows = useMemo(() => buildRows(shown, { engine: session.engine }), [shown, session.engine])
   const [limit, setLimit] = useState(WINDOW)
