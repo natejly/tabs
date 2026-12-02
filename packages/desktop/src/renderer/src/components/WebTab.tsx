@@ -26,6 +26,8 @@ import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
 import { Favicon } from './Favicon'
+import { patchPin, usePinnedSites } from '../lib/pinnedSites'
+import { originOf } from '../lib/favicon'
 import { noteVisit } from './LinkIcon'
 import { SignInOffer } from './SignInOffer'
 import { googleSignIn, isGooglePage } from '../../../shared/googleSignin'
@@ -287,6 +289,20 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     loadShared()
     setPop(false)
   }
+  // A pinned site (sidebar): main keeps its links to other sites out of it (they open as tabs); the record follows the page's address, title and best icon (apple-touch-icon or manifest, then the favicon).
+  const pin = usePinnedSites().find((p) => p.id === tab.ref)
+  const pinHome = pin?.home
+  useEffect(() => { if (gid === null) return; void window.desktop.web?.pinned(gid, pinHome ?? null).catch(() => {}); return () => { void window.desktop.web?.pinned(gid, null).catch(() => {}) } }, [gid, pinHome])
+  useEffect(() => { if (pin && url && url !== pin.url) patchPin(tab.ref, { url }) }, [pin?.id, url]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (pin && title && title !== pin.title) patchPin(tab.ref, { title }) }, [pin?.id, title]) // eslint-disable-line react-hooks/exhaustive-deps
+  const iconFor = pin ? originOf(url) : ''
+  const iconDone = pin?.iconOf
+  useEffect(() => {
+    if (!pin || !iconFor || loading || iconDone === iconFor || gid === null) return
+    let dead = false
+    void window.desktop.web?.pageIcon(gid).then((d) => { if (!dead && d) patchPin(tab.ref, { icon: d, iconOf: iconFor }); else if (!dead) patchPin(tab.ref, { iconOf: iconFor }) }).catch(() => {})
+    return () => { dead = true }
+  }, [pin?.id, iconFor, iconDone, loading, gid]) // eslint-disable-line react-hooks/exhaustive-deps
   // The page last in focus (lib/currentPage.ts) stays current while the owner types in the chat beside it, and goes when the tab closes.
   useEffect(() => { if (focused && url) setCurrentPage({ url, title: title || webLabel(url) }, tab.id) }, [focused, url, title, tab.id])
   useEffect(() => () => setCurrentPage(null, tab.id), [tab.id])
