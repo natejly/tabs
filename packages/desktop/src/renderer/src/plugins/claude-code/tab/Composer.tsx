@@ -57,11 +57,15 @@ function PermissionChip({ s, open, setOpen }: { s: CodeSession; open: boolean; s
   )
 }
 
-/** Send or steer, any time: the starting Bot may be sending too. Enter sends (held until the current step ends while a turn runs), ⌘Enter steers now. */
-export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onView, busy }: {
+/**
+ * Send or steer, any time: the starting Bot may be sending too. While a turn runs, Enter hands the message to Claude Code's own queue (it reads it at the next tool result of the same turn, or right after the turn;
+ * the bubble stays muted until it does). ⌘Enter sends now: it cuts the step in flight and everything queued goes in order. ⌘Enter on an empty box does that for what is already queued (nothing, while idle). Esc interrupts a running turn
+ * (the @ and / lists take Esc first).
+ */
+export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onView, busy, queued, onSendQueued }: {
   s: CodeSession
   onSend(text: string, steer: boolean, extras?: CodeSendExtras): Promise<boolean>; /** `/goal …` typed as a message. */ onGoal?(text: string | null): Promise<boolean>; busy: boolean
-  /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
+  /** `/stop` and the Stop button: stop the current turn, keep the session. `/end` and Force stop: end the session's process. `/diff`, `/files`: open that view beside the tab. */ onStop?(): void; onEnd?(): void; /** Messages queued behind the running turn, and "Send now" for them (⌘Enter on an empty box). */ queued?: number; onSendQueued?(): void; /** An interrupt was sent and is not confirmed yet. */ stopping?: boolean; onView?(v: 'diff' | 'files'): void
 }) {
   const [dragging, setDragging] = useState(false)
   const draftKey = sessionDraftKey(s.id)
@@ -69,6 +73,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
   useEffect(() => { setDraft(draftKey, text) }, [draftKey, text])
   const running = s.live && (s.state === 'running' || s.state === 'waiting')
   const limit = !!limitUntil(s)
+  const mac = /Mac/.test(navigator.platform)
   const unresponsive = running && /^Not responding/.test(s.step ?? '')
   const [caret, setCaret] = useState(0)
   const [refs, setRefs] = useState<string[]>([])
@@ -195,7 +200,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
     >
       <textarea
         ref={area} aria-label="Message to the session" rows={1} value={text} maxLength={50_000}
-        placeholder={limit ? 'Queue a message for when the limit lifts' : `Message ${engineLabel(s)}`}
+        placeholder={limit ? 'Queue a message for when the limit lifts' : running ? `Message ${engineLabel(s)}: Enter queues, ${mac ? '⌘' : 'Ctrl+'}Enter sends now, Esc interrupts` : `Message ${engineLabel(s)}`}
         onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setHush(false) }}
         onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
         onPaste={(e) => { const f = Array.from(e.clipboardData.files); if (f.length) { e.preventDefault(); take(f) } }}
@@ -205,7 +210,13 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
             if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { e.preventDefault(); choose(pick); return }
           }
           if (open && e.key === 'Escape') { e.preventDefault(); setHush(true); return }
-          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void go(e.metaKey || e.ctrlKey) } }}
+          if (e.key === 'Escape' && running && !e.nativeEvent.isComposing && !stopping) { e.preventDefault(); onStop?.(); return } // Claude Code's Esc: interrupt the turn (the text stays)
+          if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            const now = e.metaKey || e.ctrlKey
+            if (now && !text.trim() && !att.ids.length) { if (running && (queued ?? 0) > 0) onSendQueued?.(); return } // Claude Code's chat:sendNow with nothing typed: flush what is queued; nothing to do while idle
+            void go(now)
+          } }}
       />
       {scratchDlg?.kind === 'project' && <TurnIntoProjectDialog s={s} name={scratchDlg.name} onClose={() => setScratchDlg(null)} onDone={(line) => { setGit({ text: line }); emit('code:update', { sessionId: s.id }) }} />}
       {scratchDlg?.kind === 'discard' && <DeleteScratchDialog s={s} onClose={() => setScratchDlg(null)} onDone={() => emit('code:update', { sessionId: s.id })} />}

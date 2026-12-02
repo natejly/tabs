@@ -385,40 +385,42 @@ t('owner input during a running turn is delivered on the same process', [[init()
 })
 
 const gateQ = new Gate()
-t('a queued (next) steer is not sent into the running turn: it goes out as a plain user message once the turn has ended', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateQ.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+t("a queued (next) owner steer goes straight into the CLI's queue (priority next): nothing is held, no new turn, and the CLI's echo of it clears the queue", [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateQ.promise }, done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   const before = x.fakes[0]!.pushed.length
-  await steer(x.ctx, id, 'also add a comment line', 'next')
-  await new Promise((r) => setTimeout(r, 150))
-  assert.equal(x.fakes[0]!.pushed.length, before, 'nothing reached the CLI while the tool ran')
-  assert.equal(x.get(id).state, 'running')
   const turn1 = x.get(id).turnId
-  gateQ.open() // the turn ends
+  await steer(x.ctx, id, 'also add a comment line', 'next')
   await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
   const m = x.fakes[0]!.pushed[before]!
-  assert.match(String(m.message.content), /also add a comment line$/)
-  assert.equal(m.priority, undefined, 'a proper user message, not a queued command')
+  assert.equal(m.message.content, 'also add a comment line')
+  assert.equal(m.priority, 'next', 'the CLI queues it and attaches it to the running turn')
   assert.equal(m.parent_tool_use_id, null)
+  assert.equal(x.get(id).state, 'running')
+  assert.equal(x.get(id).held, undefined)
+  assert.equal(x.get(id).turnId, turn1, 'the same turn: no new one began')
+  gateQ.open() // the turn ends with the message still in the CLI's queue (no tool result carried it): the CLI starts the next turn itself
+  await waitFor(() => events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'sent'))
+  assert.equal(x.fakes[0]!.pushed.length, before + 1, 'nothing is pushed again')
   assert.equal(x.get(id).state, 'running', 'the session goes straight into the next turn')
-  assert.notEqual(x.get(id).turnId, turn1)
   assert.equal(x.get(id).live, true, 'an agent-opened session is not closed under a queued message')
   assert.deepEqual(x.reports, [], 'no finished report while a queued message is about to run')
 })
 
 const gateBoth = new Gate()
-t('co-input: messages queued by the owner and the Bot while a turn runs go out in the order sent, as one plain message after the turn, each logged with who sent it', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateBoth.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+t("co-input: the owner's queued messages go straight to the CLI; a Bot's waits for the turn's end and goes out then, labelled with who sent it", [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateBoth.promise }, done(), say('answered the owner'), done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   const before = x.fakes[0]!.pushed.length
   await steer(x.ctx, id, 'owner one', 'next')
   await steer(x.ctx, id, 'bot one', 'next', undefined, undefined, { from: 'bot', botId: x.agentId })
   await steer(x.ctx, id, 'owner two', 'next')
-  await new Promise((r) => setTimeout(r, 100))
-  assert.equal(x.fakes[0]!.pushed.length, before, 'held by Tabs while the tool ran')
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 2)
+  assert.deepEqual(x.fakes[0]!.pushed.slice(before).map((m) => [m.priority, m.message.content]), [['next', 'owner one'], ['next', 'owner two']], 'the Bot piece did not ride along')
+  assert.equal(x.get(id).held?.length, 1)
   gateBoth.open()
-  await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
-  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\] owner one\n\n\[Bot [^\]]*\] bot one\n\n\[Owner\] owner two$/) // mixed senders: each piece says who sent it
+  await waitFor(() => x.fakes[0]!.pushed.length === before + 3)
+  assert.match(String(x.fakes[0]!.pushed[before + 2]!.message.content), /\[Bot [^\]]*\] bot one$/)
   const notes = events(x.ctx, id).filter((e) => e.kind === 'note' && /\(queued\)/.test(e.text)) as { text: string; from?: string; botId?: string }[]
   assert.deepEqual(notes.map((n) => [n.text, n.from, n.botId]), [['Owner (queued): owner one', 'owner', undefined], ['Bot (queued): bot one', 'bot', x.agentId], ['Owner (queued): owner two', 'owner', undefined]])
 })
@@ -451,23 +453,26 @@ t('a queued (next) message to an IDLE session starts a turn at once; nothing is 
 })
 
 const gateI = new Gate()
-t('an owner interrupt hands queued messages on as the next turn, but never after Stop all', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateI.promise }, { wait: new Gate().promise }]], async (x) => {
+t("an owner interrupt leaves queued messages with the CLI, which runs them as the next turn; their bubbles are not marked dropped", [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateI.promise }, done({ subtype: 'error_during_execution', turns: 0 }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   const before = x.fakes[0]!.pushed.length
   await steer(x.ctx, id, 'after you stop', 'next')
-  assert.equal(x.fakes[0]!.pushed.length, before, 'held while the turn runs')
-  await interrupt(x.ctx, id)
   await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
   assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /after you stop$/)
+  await interrupt(x.ctx, id)
+  assert.equal(x.fakes[0]!.interrupts, 1)
+  gateI.open()
+  await waitFor(() => events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'sent'))
+  assert.equal(events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'dropped'), false)
 })
 
-t('a session that ends with messages still queued says so (they are not silently lost)', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
+t('a session that ends with messages still in the CLI queue says so (they are not silently lost)', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'user' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   await steer(x.ctx, id, 'never delivered', 'next')
   await stop(x.ctx, id)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message not delivered/.test(e.text)))
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'queue' && e.state === 'dropped' && e.count === 1))
 })
 
 const gateO = new Gate()
@@ -505,13 +510,14 @@ t('steer pushes a user message with priority; steering an idle session runs it a
   await steer(x.ctx, id, 'go left')
   await steer(x.ctx, id, 'then later', 'next')
   const p = x.fakes[0]!.pushed
-  await waitFor(() => p.length === 2)
+  await waitFor(() => p.length === 3)
   assert.equal(p[0]!.message.content, 'do it')
   assert.equal(p[1]!.message.content, 'go left')
   assert.equal(p[1]!.priority, 'now')
   assert.equal(p[1]!.parent_tool_use_id, null)
-  await new Promise((r) => setTimeout(r, 100))
-  assert.equal(p.length, 2, 'a queued (next) message is held by Tabs, not pushed into the running turn')
+  await waitFor(() => p.length === 3)
+  assert.equal(p[2]!.message.content, 'then later')
+  assert.equal(p[2]!.priority, 'next', "a queued (next) message goes to the CLI's own queue, not held by Tabs")
   assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Owner (queued): then later'))
   assert.equal(x.get(id).state, 'running')
   assert.equal(x.get(id).step, 'Thinking')
@@ -1710,15 +1716,16 @@ t('steer now then a real error_during_execution and nothing after: the failure i
 })
 
 const gateOnly = new Gate()
-t('co-input: queued messages from ONE side stay plain, unlabelled', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateOnly.promise }, done(), { wait: new Gate().promise }]], async (x) => {
+t('co-input: a Bot\'s queued messages from ONE side go out together after the turn, each with its sender line; the owner\'s are separate CLI messages', [[init(), toolUse('t1', 'Bash', { command: 'sleep 9' }), { wait: gateOnly.promise }, done(), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start({ origin: 'agent' })
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   const before = x.fakes[0]!.pushed.length
-  await steer(x.ctx, id, 'one', 'next'); await steer(x.ctx, id, 'two', 'next')
+  const bot = { from: 'bot' as const, botId: x.agentId }
+  await steer(x.ctx, id, 'one', 'next', undefined, undefined, bot); await steer(x.ctx, id, 'two', 'next', undefined, undefined, bot)
+  assert.equal(x.fakes[0]!.pushed.length, before, 'a Bot never rides a running turn')
   gateOnly.open()
   await waitFor(() => x.fakes[0]!.pushed.length === before + 1)
-  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /one\n\ntwo$/)
-  assert.doesNotMatch(String(x.fakes[0]!.pushed[before]!.message.content), /\[Owner\]/)
+  assert.match(String(x.fakes[0]!.pushed[before]!.message.content), /\[Bot [^\]]*\] one\n\n\[Bot [^\]]*\] two$/)
 })
 
 ti('co-input (pty): a Bot message is held while a turn runs and typed only at idle; never into a line the owner is typing', async (x, pty) => {
