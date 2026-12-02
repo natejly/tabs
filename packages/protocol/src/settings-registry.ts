@@ -195,15 +195,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('context.overrides', 'Per-Bot overrides', 'advanced/tuning', { scope: 'bot', kw: ['reset'] }),
 
   // Limits (the "Agent loop" page)
-  e('limits.max-steps', 'Max steps per turn', 'advanced/tuning', { key: 'loop.maxRounds', kw: ['rounds'], was: ['Limits'] }),
   e('limits.persistence', 'Persistence', 'advanced/tuning', { key: 'loop.persistence', kw: ['retry'] }),
-  e('limits.subagent-steps', 'Max steps per subagent', 'advanced/tuning', { key: 'loop.subagentMaxRounds' }),
-  e('limits.subagent-parallel', 'Parallel subagents', 'advanced/tuning', { key: 'loop.subagentMaxConcurrent' }),
-  e('limits.job-stall', 'Job stall', 'advanced/tuning', { key: 'loop.jobStallMin', kw: ['background job'] }),
-  e('limits.crew-cost-cap', 'Cost cap per owner message', 'advanced/tuning', { key: 'crew.costCapUsd', kw: ['crew'] }),
   e('limits.concierge', 'Concierge routing', 'advanced/tuning', { key: 'crew.concierge', kw: ['crew', 'router'] }),
-  e('limits.bot-hourly', 'Bot-started chats, per crew, per hour', 'advanced/tuning', { key: 'crew.botHourlyUsd' }),
-  e('limits.bot-global-hourly', 'Bot-to-Bot chats, all crews, per hour', 'advanced/tuning', { key: 'crew.botGlobalHourlyUsd' }),
 
   // Loop log
   e('loop.log', 'Loop log', 'advanced/server', { kw: ['agent loop', 'debug'] }),
@@ -227,6 +220,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
 /** Settings that were removed: not rows, but search still answers for them and says where the choice went. Stored values keep working. */
 export interface RemovedSetting { label: string; was: string[]; where: string }
 export const REMOVED_SETTINGS: readonly RemovedSetting[] = [
+  { label: 'Agent loop and crew limits, coding session limits', was: ['max steps', 'rounds', 'subagent', 'parallel subagents', 'job stall', 'cost cap', 'bot-started chats', 'bot-to-bot', 'per hour', 'budget per session', 'idle sessions', 'silent session', 'minutes per turn', 'concurrent sessions'], where: 'Removed: these limits are fixed in code' },
   { label: 'Corner radius, chat width, message bubbles', was: ['corner radius', 'radius', 'round', 'sharp', 'chat width', 'narrow', 'wide', 'message bubbles', 'bubbles'], where: 'Removed: one fixed look' },
   { label: 'Show Bot edits in documents', was: ['doc diffs', 'document diffs', 'bot edits', 'changes'], where: 'Removed: always on, every edit has Undo' },
   { label: 'Describe your style', was: ['style prompt', 'custom style', 'dashboard style prompt'], where: 'Removed: tell the Bot in chat' },

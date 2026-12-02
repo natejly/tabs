@@ -6,6 +6,7 @@ import { BOX_BADGE, clickConfirm, fmtBytes, fmtMem, fmtPct, MEMORY_CHOICES, rese
 import { Banner, EmptyState, Switch, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { SettingRow } from '../../pages/settingRow'
+import { useViewActive } from '../../components/KeepAlive'
 
 const MISSING = "The container CLI isn't installed, so Apple containers stay off."
 
@@ -65,6 +66,7 @@ export function ComputerSettings() {
 function Preview({ agentId }: { agentId: string }) {
   const [src, setSrc] = useState<string>()
   const last = useRef<string>()
+  const viewActive = useViewActive()
   useEffect(() => {
     let dead = false
     const tick = () => api.displayShot(agentId).then((u) => {
@@ -73,9 +75,9 @@ function Preview({ agentId }: { agentId: string }) {
       last.current = u; setSrc(u)
     }).catch(() => {})
     void tick()
-    const t = setInterval(tick, 5000)
+    const t = viewActive ? setInterval(tick, 5000) : undefined
     return () => { dead = true; clearInterval(t); if (last.current) URL.revokeObjectURL(last.current) }
-  }, [agentId])
+  }, [agentId, viewActive])
   return src ? <img src={src} alt="" className="box-thumb" /> : null
 }
 
@@ -91,7 +93,9 @@ function Boxes({ agentId, orphans: onlyOrphans }: { agentId?: string; orphans?: 
   const [busy, setBusy] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const load = useCallback((keepErr?: boolean) => api.computerBoxes().then((r) => { setRows(r); if (keepErr !== true) setErr(null) }).catch((e) => setErr(errText(e))), [])
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [load])
+  const viewActive = useViewActive()
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [load, viewActive])
   useEffect(() => () => clearTimeout(timer.current), [])
   const arm = (id: string, kind: Danger, go: () => Promise<void>) => {
     const r = clickConfirm(armed?.id === id ? armed.kind : null, kind)
