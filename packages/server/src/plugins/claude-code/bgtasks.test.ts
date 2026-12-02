@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Ctx } from '../../ctx.js'
 import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
-import { Gate, done, init, installFake, newRec, say, setup, taskDone, taskStarted, toolResult, toolUse, type Step } from './fakesdk.js'
+import { bgLevel, fgStarted, Gate, done, init, installFake, newRec, say, setup, taskDone, taskStarted, toolResult, toolUse, type Step } from './fakesdk.js'
 import { mem } from './memory.js'
 import { buildEnv, closeIdle, ownerSend, startSession, stop, tick, timing } from './runner.js'
 import { runningTasks } from './sdkmsgs.js'
@@ -128,4 +128,24 @@ t('no session env carries CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, even when the se
     for (const f of x.fakes) assert.equal((f.options.env as Record<string, string | undefined>).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
     assert.equal(buildEnv(x.ctx).CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, undefined)
   } finally { if (saved === undefined) delete process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS; else process.env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = saved }
+})
+
+t('a foreground subagent task that never gets its notification does not hold a Bot session open; the session finishes and the task is settled', [[init(), toolUse('f1', 'Agent', { subagent_type: 'x', description: 'd', prompt: 'p' }), bgLevel([]), fgStarted('tf', 'f1'), toolResult('f1', 'report'), say('done'), done({ turns: 1 }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => !x.get(id).live)
+  assert.equal(runningTasks(x.get(id)).length, 0)
+  assert.deepEqual(x.reports.map((r) => r.what), ['finished and was closed; code message continues it'])
+})
+
+const gh = new Gate()
+t('a background task in the level still holds the session open next to a finished foreground one', [[init(), toolUse('f1', 'Agent', { subagent_type: 'x', description: 'd', prompt: 'p' }), fgStarted('tf', 'f1'), toolResult('f1', 'report'), toolUse('a1', 'Agent', { run_in_background: true }), toolResult('a1', 'launched'), ...taskStarted('t1', 'a1'), say('launched'), done({ turns: 1 }), { wait: gh.promise }, ...taskDone('t1', 'a1'), say('back'), done({ turns: 2 }), { wait: new Gate().promise }]], async (x) => {
+  const id = await x.start({ origin: 'agent' })
+  await waitFor(() => x.get(id).state === 'idle' && x.get(id).turns === 1)
+  await sleep(150)
+  assert.equal(x.get(id).live, true)
+  assert.equal(x.reports.length, 0)
+  assert.deepEqual(runningTasks(x.get(id)).map((t) => t.id), ['t1'], 'the foreground task is settled, the background one runs')
+  gh.open()
+  await waitFor(() => !x.get(id).live)
+  assert.equal(x.reports.length, 1)
 })
