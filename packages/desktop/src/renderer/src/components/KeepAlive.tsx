@@ -8,6 +8,11 @@ export const ViewActive = createContext(true)
 /** False while this view is mounted but hidden. Gate window listeners, focus grabs and polling on it. */
 export const useViewActive = (): boolean => useContext(ViewActive)
 
+/** False for a shown pane that has no live stream slot (the Stage hands them out: each stream counts against the browser's 6 connections per origin). */
+export const StreamSlot = createContext(true)
+/** Gate a view's event stream on this, not on ViewActive alone: shown, and holding a slot. */
+export const useStreamActive = (): boolean => useViewActive() && useContext(StreamSlot)
+
 /** Keeps visited views mounted (hidden) so switching back is instant and keeps scroll, drafts and live state. With `alive` (the caller's open keys, e.g. open tabs) there is no LRU: a key unmounts only when it leaves that list. */
 export function KeepAlive({ active, render, max = KEEP_ALIVE_MAX, alive }: { active: string | null; render(key: string): ReactNode; max?: number; alive?: readonly string[] }) {
   const parent = useViewActive() // nested: hidden if any ancestor is

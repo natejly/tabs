@@ -23,7 +23,7 @@ test('no two chords are the same, and every cheat-sheet chord says what the regi
   const seen = new Map<string, string>()
   for (const [id, c] of Object.entries(APP_CHORDS)) { assert.equal(seen.get(c), undefined, `${id} and ${seen.get(c)} share ${c}`); seen.set(c, id) }
   const sheet = CHEAT_SHEET.flatMap((g) => g.rows.map(([k]) => k)).join(' | ')
-  for (const k of ['Mod Opt 1', 'Mod Opt 2', 'Mod Opt 3', 'Mod [ / Mod ]', 'Mod Shift B', 'Mod Shift T', 'Mod Shift I', 'Mod Shift C', 'Mod Shift E', 'Mod Opt Shift D', 'Ctrl Tab / Ctrl Shift Tab', 'Mod Shift ] / Mod Shift [', 'Mod J', 'Mod B / Mod \\']) assert.ok(sheet.includes(k), k)
+  for (const k of ['Mod Opt 1', 'Mod Opt 2', 'Mod Opt 3', 'Mod [ / Mod ]', 'Mod Shift B', 'Mod Shift T', 'Mod Shift I', 'Mod Shift C', 'Mod Shift E', 'Mod Opt Shift D', 'Ctrl Tab / Ctrl Shift Tab', 'Mod Shift ] / Mod Shift [', 'Mod J', 'Mod B / Mod \\', 'Mod Opt \\', 'Mod Opt Shift \\', 'Mod Opt [ / Mod Opt ]']) assert.ok(sheet.includes(k), k)
   for (const gone of ['Mod Opt B', 'Mod F / Mod K', 'Recent Bots']) assert.ok(!sheet.includes(gone) && !CHEAT_SHEET.some((g) => g.rows.some(([, d]) => d.includes(gone))), gone)
 })
 
@@ -39,4 +39,11 @@ test('every app chord has a description in the one registry the sheet, Settings,
   }
   assert.ok(keys.has('Mod 1-9') && keys.has('Ctrl 1-3'))
   for (const g of CHEAT_SHEET) for (const [k, d] of g.rows) assert.ok(k && d.trim().length >= 4, `${g.group} / ${k} needs a description`)
+})
+
+test('chordText spells an Alt chord for each platform', async () => {
+  const { chordText } = await import('../renderer/src/lib/shortcuts')
+  assert.equal(chordText('splitright', true), '⌘⌥\\')
+  assert.equal(chordText('splitdown', false), 'Ctrl+Alt+Shift+\\')
+  assert.equal(chordText('nope', true), null)
 })

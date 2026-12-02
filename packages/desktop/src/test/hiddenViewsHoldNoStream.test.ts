@@ -27,3 +27,13 @@ test('every useEvents call site in a view that can stay mounted hidden is gated 
 test('the open chat gates its stream on being shown', () => {
   assert.match(readFileSync(join(SRC, 'components/Chat.tsx'), 'utf8'), /useEvents\(\s*\{\s*enabled: vis,/)
 })
+
+// A 2x2 grid shows up to four tabs at once: with the global stream and the open chat that is 2 + 4 = 6, the whole per-origin budget, so the Stage hands out only two pane stream slots
+// (lib/splitGrid streamPanes). Every stream a Stage item can hold (subagent thread, Bot-browser approval bar, coding session) must be gated on that slot.
+test('stream holders inside Stage panes are gated on the pane stream slot', () => {
+  for (const f of ['components/SubagentThread.tsx', 'plugins/boathouse-browser/BrowserTab.tsx']) assert.match(readFileSync(join(SRC, f), 'utf8'), /enabled: useStreamActive\(\)/, f)
+  const code = readFileSync(join(SRC, 'plugins/claude-code/tab/CodeSessionTab.tsx'), 'utf8')
+  assert.match(code, /const streamOk = useStreamActive\(\)/)
+  assert.match(code, /!front \|\| !visible \|\| !streamOk/)
+  assert.match(readFileSync(join(SRC, 'components/Stage.tsx'), 'utf8'), /<StreamSlot\.Provider value=\{stream\}>/)
+})
