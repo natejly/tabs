@@ -33,6 +33,7 @@
     "better-sqlite3": "13.2.0",
     "croner": "9.1.0",
     "hono": "4.13.13",
+    "jszip": "3.10.2",
     "mammoth": "1.13.0",
     "node-pty": "1.1.0",
     "pdfjs-dist": "4.10.38",

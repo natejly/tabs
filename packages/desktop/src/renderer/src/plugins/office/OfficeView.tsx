@@ -38,7 +38,7 @@ export interface OfficeViewProps {
 /** Wraps an Office viewer with the shared edit chrome: dirty dot, Save (Cmd/Ctrl+S), the "changed elsewhere" notice and "Save a copy to Library" for attachments. */
 export function OfficeView(p: OfficeViewProps) {
   const [copy, setCopy] = useState<{ id: string; version: number } | null>(null)
-  const [pdfOk, setPdfOk] = useState(false)
+  const [pdfOk, setPdfOk] = useState<boolean | null>(null)
   const [shown, setShown] = useState(p.version) // the version on screen; moves only while there are no unsaved edits
   const [elsewhere, setElsewhere] = useState(false)
   const [copyErr, setCopyErr] = useState<string | null>(null)
@@ -155,7 +155,7 @@ export function OfficeView(p: OfficeViewProps) {
       )}
       {copyErr && <div className="viewer-err error-text" role="alert">{copyErr}</div>}
       <Suspense fallback={<Skeleton lines={6} />}>
-        <Viewer key={`${shown}:${reloads}:${fileId ?? ''}`} name={p.name} kind={p.kind} load={p.load} editable={editable} session={s.session} pdf={pdfOk ? p.pdf : undefined} version={shown} />
+        <Viewer key={`${shown}:${reloads}:${fileId ?? ''}`} name={p.name} kind={p.kind} load={p.load} editable={editable} session={s.session} pdf={pdfOk ? p.pdf : undefined} exact={pdfOk === null ? 'checking' : pdfOk && p.pdf ? 'ready' : 'none'} fileId={fileId} version={shown} />
       </Suspense>
     </div>
   )
