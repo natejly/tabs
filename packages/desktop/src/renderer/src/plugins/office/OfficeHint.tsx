@@ -1,0 +1,23 @@
+import { useState } from 'react'
+import { Button } from '../../ui'
+
+const HINT_KEY = 'boathouse.office.libreOfficeHintDismissed'
+const hintDismissed = (): boolean => { try { return localStorage.getItem(HINT_KEY) === '1' } catch { return false } }
+
+/**
+ * The one-line "Install LibreOffice for exact ..." banner the Office viewers show when no server renderer exists. Dismissing it is remembered
+ * (one key for every Office viewer). `what` finishes the sentence ("slides", "pages"); `pkg` is the Linux package that carries that component.
+ */
+export function LibreOfficeHint({ what, pkg }: { what: string; pkg: string }) {
+  const [shown, setShown] = useState(() => !hintDismissed())
+  const [howTo, setHowTo] = useState(false)
+  if (!shown) return null
+  return (
+    <div className="sheet-banner hint office-hint" role="note">
+      <span className="grow">Install LibreOffice for exact {what}.{' '}
+        <Button type="button" size="sm" variant="ghost" aria-expanded={howTo} onClick={() => setHowTo(!howTo)}>{howTo ? 'Hide steps' : 'How'}</Button></span>
+      <Button type="button" size="sm" variant="ghost" aria-label="Dismiss" tip="Dismiss" icon="x" onClick={() => { setShown(false); try { localStorage.setItem(HINT_KEY, '1') } catch { /* private mode */ } }} />
+      {howTo && <span className="office-howto">macOS: <code>brew install --cask libreoffice</code> or download it from libreoffice.org. Linux: <code>sudo apt install {pkg}</code>. Then reopen this file.</span>}
+    </div>
+  )
+}
