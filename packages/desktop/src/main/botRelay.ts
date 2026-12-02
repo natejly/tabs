@@ -1,4 +1,5 @@
 import { scopeOwnerTabs } from './ownerScope'
+import { setGuestHanded } from './handedGuests'
 import { randomBytes } from 'node:crypto'
 import { session, webContents, type BrowserWindow } from 'electron'
 import WebSocket from 'ws'
@@ -68,13 +69,13 @@ export function startBotRelay(deps: { handle: IpcHandle; getWindow(): BrowserWin
     ownerTabs: ownerGuests,
     lockNav(wc, allow) {
       const e = wc as unknown as Electron.WebContents
-      const block = (ev: Electron.Event, url: string) => { if (!allow(url)) { ev.preventDefault(); shim.revokeWc(wc, 'left-site') } } // off-site: the navigation is cancelled and the hand-over ends; the owner's session never follows
+      const block = (ev: Electron.Event, url: string) => { if (!allow(url)) { ev.preventDefault(); shim.revokeWc(wc, 'blocked-site') } } // a bank or money site (or a non-website): the navigation is cancelled and the hand-over ends
       const nav = (ev: Electron.Event, url: string) => block(ev, url)
       e.on('will-navigate', nav); e.on('will-redirect', nav)
       return () => { try { e.removeListener('will-navigate', nav); e.removeListener('will-redirect', nav) } catch { /* destroyed */ } }
     },
     openOwner: (agentId, url) => { try { win().webContents.send('botweb:open-owner', { agentId, url }) } catch { /* the window is closing */ } },
-    handed: (wc, agentId) => { try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
+    handed: (wc, agentId) => { setGuestHanded(wc.id, agentId !== null); try { const e = wc as unknown as Electron.WebContents; const h = e.hostWebContents; if (h && !h.isDestroyed()) h.send('botweb:handed', { guestId: wc.id, agentId }) } catch { /* gone */ } },
     watchInput(wc, cb) {
       const e = wc as unknown as Electron.WebContents
       const h = (_ev: Electron.Event, i: Electron.InputEvent) => { const m = i as { x?: number; y?: number; key?: string }; const z = e.getZoomFactor() || 1; cb({ type: i.type, x: m.x === undefined ? undefined : m.x / z, y: m.y === undefined ? undefined : m.y / z, key: m.key }) } // the event is in widget px (CSS px x zoom, measured at 125% and 80%), the Bot's dispatch in CSS px; `key` is on the event at runtime though the typings omit it

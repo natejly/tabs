@@ -1,9 +1,11 @@
 import { expect, test } from '../fixtures'
 import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 // Whose tab is it: yours first (web pages, panels), then a labelled group for the Bot's own browser. Every tab, yours or the Bot's, belongs to the Bot whose workspace it was opened in; switching Bots swaps the strip.
 // Chat only: the pages chip counts every open tab. Seeded Stage state, loopback addresses only (nothing is fetched from the internet).
-const SHOTS = '/private/tmp/claude-501/-Users-natejly-Desktop-personal-agent-app/67520788-5d3d-433c-9154-4751f76db0ac/scratchpad/tabstrip-after'
+const SHOTS = join(tmpdir(), 'tabstrip-after')
 
 test('owner tabs first, labelled Bot group, hover says whose, each Bot has its own tabs, Chat only counts tabs', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
@@ -25,10 +27,11 @@ test('owner tabs first, labelled Bot group, hover says whose, each Bot has its o
 
   await rail(A.id)
   await expect.poll(kinds).toEqual(['web', 'web', 'pane', 'browser']) // yours (pages, then panels), then the Bot's browser
-  const label = page.getByTestId('bot-tabs-label')
-  await expect(label).toContainText("Bot 01's browser")
+  const label = page.getByTestId('bot-tabs-sep') // a plain divider now: it names the Bot only to assistive tech
+  await expect(label).toHaveAttribute('aria-label', "Bot 01's browser")
+  await expect(label).toHaveText('')
   const box = (await page.getByTestId('bot-tabs').boundingBox())!
-  expect(box.x + box.width).toBeLessThanOrEqual(vp.width) // the Bot's group stays on screen; yours compress (and scroll) first
+  expect(box.x + box.width).toBeLessThanOrEqual(vp.width) // the Bot's group stays on screen
   if (vp.width > 1000) expect(box.x).toBeGreaterThan((await page.locator('.top-rail .bs-tab[data-kind="pane"]').boundingBox())!.x)
   await expect(page.locator('.top-rail .bs-tab[data-kind="web"] .bs-body').first()).toHaveAttribute('title', /In your browser/)
   await expect(page.locator('.top-rail .bs-tab[data-kind="browser"] .bs-body')).toHaveAttribute('title', /In Bot 01's browser/)
@@ -36,7 +39,7 @@ test('owner tabs first, labelled Bot group, hover says whose, each Bot has its o
 
   const own = await ids('web'), botA = await ids('browser')
   await rail(B.id)
-  await expect(label).toContainText("Bot 02's browser")
+  await expect(label).toHaveAttribute('aria-label', "Bot 02's browser")
   expect(await ids('web')).toHaveLength(1) // B has only the page opened in it
   expect(await ids('web')).not.toContain(own[0]) // none of A's
   expect(await ids('browser')).not.toEqual(botA) // the Bot's own tabs swap
