@@ -106,7 +106,7 @@ test('subagent group: parallel launches in one turn are one card; a lone subagen
   const t = buildTimeline([task('A', 'Research A'), task('B', 'Research B'), res('A', 'done a'), res('B', 'done b'), text('both done'), done()])
   const g = t.find((x) => x.kind === 'fold') as Extract<Item, { kind: 'fold' }>
   const grp = g.items[0] as AgentsItem
-  assert.equal(grp.kind, 'agents'); assert.equal(grp.label, '2 subagents'); assert.equal(grp.agents.length, 2); assert.equal(grp.status, '2 done'); assert.equal(grp.active, false)
+  assert.equal(grp.kind, 'agents'); assert.equal(grp.label, '2 subagents'); assert.equal(grp.agents.length, 2); assert.equal(grp.status, 'all done'); assert.equal(grp.active, false)
   assert.equal(grp.end, grp.agents[1]!.end)
   n = 0
   const one = buildTimeline([task('A', 'Research A'), res('A', 'ok')])
@@ -119,12 +119,12 @@ test('subagent group: status counts, and a running child keeps the group live an
   n = 0
   const mix = buildTimeline([task('A', 'a'), task('B', 'b'), task('C', 'c'), task('D', 'd'), res('A', 'ok'), res('B', 'boom', true)], { live: true })
   const g = mix[0] as AgentsItem
-  assert.equal(g.agents.length, 4); assert.equal(g.label, '4 subagents'); assert.equal(g.status, '2 working · 1 done · 1 failed'); assert.equal(g.active, true); assert.equal(g.failed, false); assert.equal(g.end, undefined)
+  assert.equal(g.agents.length, 4); assert.equal(g.label, '4 subagents'); assert.equal(g.status, '1 done, 2 working, 1 failed'); assert.equal(g.active, true); assert.equal(g.failed, false); assert.equal(g.end, undefined)
   assert.deepEqual(kinds(mix), ['agents']) // no live row steals the cards, no fold
-  assert.equal(summarizeAgents([{ status: 'stopped' }, { status: 'error' }] as Work[]), '1 failed · 1 stopped')
+  assert.equal(summarizeAgents([{ status: 'stopped' }, { status: 'error' }] as Work[]), '1 failed, 1 stopped')
   n = 0 // all settled, one failed: red, with an end time
   const bad = buildTimeline([task('A', 'a'), task('B', 'b'), res('A'), res('B', 'x', true)])[0] as AgentsItem
-  assert.equal(bad.active, false); assert.equal(bad.failed, true); assert.equal(bad.status, '1 done · 1 failed'); assert.notEqual(bad.end, undefined)
+  assert.equal(bad.active, false); assert.equal(bad.failed, true); assert.equal(bad.status, '1 done, 1 failed'); assert.notEqual(bad.end, undefined)
   n = 0 // a finished turn whose subagent never reported does not fold over it
   const open = buildTimeline([task('A', 'a'), task('B', 'b'), res('A'), text('waiting on B'), done()], { live: true })
   assert.ok(!kinds(open).includes('fold') || (open.find((x) => x.kind === 'fold') as Extract<Item, { kind: 'fold' }>).items.some((x) => x.kind === 'agents'))
