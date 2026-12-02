@@ -22,12 +22,14 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
   let close = (): void => {}
   const stopped = new Promise<void>((r) => (close = r))
   void (async () => {
-    let first = true
+    let first = true, fgOpen = false // fgOpen: foreground agents are running, so the CLI takes no new message until a steer cuts in
     for await (const m of prompt) {
       if (first) { first = false; continue } // the brief
       const c = (m.message as { content?: unknown }).content
       const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? '').join('') : ''
-      if (m.priority === 'now') push(done())
+      if (fgOpen && m.priority !== 'now') continue // held behind the foreground agents, as the CLI does: no echo, no answer
+      if (m.priority === 'now') fgOpen = false
+      if (m.priority === 'now' && !/^fgagents \d+$/i.test(t.trim())) push(done()) // the foreground-agents script keeps the turn it starts open
       if (m.uuid) push({ ...base, type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true, uuid: m.uuid } as unknown as SDKMessage) // --replay-user-messages: the CLI echoes each message it takes into a turn (the tab's queued bubble clears on it) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
       const sent = Array.isArray(c) ? c.map((b) => (b as { type?: string }).type).filter((k) => k && k !== 'text') : [] // pictures and PDFs that came with the words (attachmap.ts)
       const cmd = m.priority !== 'now' && !sent.length ? /^\/(compact|context|cost)(\s|$)/.exec(t) : null // a slash command that is the whole message runs as a command (never answered as chat); text merely starting with a slash is chat
@@ -82,9 +84,12 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
         push({ ...base, type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `fa-${k}`, content: 'Async agent launched successfully.\nagentId: x\nThe agent is working in the background.' }] } } as unknown as SDKMessage)
         push({ ...base, type: 'system', subtype: 'task_started', task_id: `ft-${k}`, tool_use_id: `fa-${k}`, description: `Fake agent ${k}`, task_type: 'local_agent' } as unknown as SDKMessage)
       }
+      const fg = /^fgagents (\d+)$/i.exec(t.trim()) // e2e: "fgagents N" starts N FOREGROUND subagents (Agent calls with no result) and leaves the turn open, so a later message is held behind them
+      if (fg) fgOpen = true
+      if (fg) for (let k = 1; k <= +fg[1]!; k++) push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `fg${k}`, type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: `ff-${k}`, name: 'Agent', input: { description: `Foreground agent ${k}`, prompt: 'x' } }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
       const fin = /^finish agent (\d+)$/i.exec(t.trim()) // e2e: its task_notification
       if (fin) push({ ...base, type: 'system', subtype: 'task_notification', task_id: `ft-${fin[1]}`, tool_use_id: `fa-${fin[1]}`, status: 'completed', summary: 'Fake agent finished', output_file: '/x' } as unknown as SDKMessage)
-      if (!/needs approval/i.test(t)) push(done())
+      if (!/needs approval/i.test(t) && !fg) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
         push(say(r?.behavior === 'allow' ? 'Fake tool allowed' : 'Fake tool denied'))
