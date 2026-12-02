@@ -2762,3 +2762,8 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .docx-pin, .pptx-field textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--s-1) var(--s-2); }
 .docx-prow.heading .docx-pin { font-weight: 600; }
 .pptx-field { display: flex; flex-direction: column; gap: var(--s-1); }
+
+/* A card just answered or acknowledged leaves the chat: collapse the row, fade the card (lib/leavingCards.ts). Grid rows is the one height animation the motion rules allow. */
+.entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) forwards; pointer-events: none; }
+.entry-leave-in { min-height: 0; overflow: hidden; }
+@keyframes entry-leave { to { grid-template-rows: 0fr; opacity: 0; } }
