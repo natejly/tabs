@@ -11,8 +11,7 @@ import { primeStartBox } from '../../../components/NewTabCoding'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
-import { ContextRing } from '../../../components/ContextRing'
-import { codeDial } from '../../../lib/contextRing'
+import { ContextDial } from './ContextDial'
 import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
 import { showSuggestion, SuggestionChip } from './CcParts'
@@ -179,7 +178,6 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
   const take = (list: FileList | File[] | null | undefined) => { const f = Array.from(list ?? []); if (f.length) void att.add(f) }
   const ctx = { session: s }
   const showStop = running && (unresponsive || (!text.trim() && !att.ids.length)) // Codex-style: Stop takes the send button's place until something is typed (Enter still sends)
-  const dial = codeDial(s.context)
   const extra = composerActions.filter((a) => a.show?.(ctx) ?? true).sort((a, b) => (a.order ?? 50) - (b.order ?? 50))
   return (
     <ComposerShell
@@ -198,7 +196,7 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
         {isClaude(s) && <CcChip s={s} onLine={(t, error) => setGit({ text: t, ...(error ? { error } : {}) })} />}
         {s.scratch && <span className="ct-chip" title="A fresh folder with no remote. Turn it into a project to keep it or push it.">Scratch folder</span>}
       </>}
-      right={<>{dial && <ContextRing pct={dial.pct} title={dial.title} />}<ModelChip s={s} /></>}
+      right={<><ContextDial context={s.context} /><ModelChip s={s} /></>}
       send={<>
         {showStop ? <Button size="sm" variant={unresponsive ? 'danger' : 'secondary'} icon="stop" className="ct-stop cshell-send" data-testid="ct-stop" aria-label={unresponsive ? 'Force stop' : stopping ? 'Stopping' : 'Stop'} tip={unresponsive ? 'Force stop: end the session\u2019s process' : stopping ? 'Stopping\u2026' : 'Stop the current turn'} loading={stopping && !unresponsive} onClick={unresponsive ? onEnd : onStop} /> :         <Button size="sm" variant="primary" icon="send" className="ct-send cshell-send" aria-label={running ? (limit ? 'Queue' : 'Send after the current step (\u2318Enter to send now)') : 'Send'} tip={running ? (limit ? 'Queue until the limit lifts' : 'Waits for the current step. \u2318Enter sends it now.') : undefined} disabled={(!text.trim() && !att.ids.length) || att.busy} onClick={() => void go(false)} />}
       </>}
