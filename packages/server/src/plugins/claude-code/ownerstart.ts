@@ -14,6 +14,7 @@ import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
 import { isServerMachine, resolveMachine } from './machines.js'
+import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
 import { folderCaps, peekProbe } from './caps.js'
@@ -92,6 +93,9 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     const p = Start.safeParse(await c.req.json().catch(() => null))
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
+    // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
+    const peer = peerForMachine(ctx, b.machineId)
+    if (peer) { const r = await startOnPeer(ctx, peer, b as Record<string, unknown>, (c.get('principal' as never) as { via?: string } | undefined)?.via ?? 'owner'); return c.json(r.body as object, r.status as 200) }
     // A folder the owner picked or typed is approved by that choice (git or not; the secret-folder rule still applies inside addRepo). An id names one already approved.
     const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
     if (!repo && !b.scratch) throw new HttpError(400, b.repoId ? 'That folder is not an approved repo. Add it first.' : 'Pick a folder to work in.')
@@ -114,6 +118,7 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if ('needsConfirmation' in r) throw new HttpError(409, `Only ${r.freeMemoryPct}% of memory is free. Close other apps or sessions, or start anyway.`)
     const rec = liveRec(ctx, r.id) ?? sessions(ctx).get(r.id) ?? r
     if (staged.length) adopt(ctx, b.stage!, rec.id, staged) // the first message already names these ids: the files follow the session
+    { const via = (c.get('principal' as never) as { via?: string } | undefined)?.via; if (via) ctx.audit.log('code_session_started_by_device', rec.id, { deviceId: via }) } // another server driving this one: named in the audit trail, never the prompt
     if (b.botId) addBot(ctx, rec, b.botId, 'owner') // "With: <Bot>": the owner adding a Bot needs no card; the Bot gets the hand-over brief
     return c.json({ id: rec.id, agentId: rec.agentId, title: rec.title } satisfies CodeStartRes)
   })
