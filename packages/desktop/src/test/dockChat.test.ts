@@ -61,3 +61,17 @@ test('window: 560 tall at the bottom gap, shrinks with the Stage', () => {
   assert.deepEqual(windowRect(500), { top: WIN.gap, height: 500 - 2 * WIN.gap })
   assert.equal(windowRect(10).height, 0)
 })
+
+import { clampPos, parsePos } from '../renderer/src/lib/dockChat'
+test('clampPos keeps a dragged window fully inside the area', () => {
+  const size = { w: 380, h: 500 }, area = { w: 1000, h: 700 }
+  assert.deepEqual(clampPos({ x: 100, y: 50 }, size, area), { x: 100, y: 50 })
+  assert.deepEqual(clampPos({ x: -40, y: -9 }, size, area), { x: 0, y: 0 })
+  assert.deepEqual(clampPos({ x: 900, y: 900 }, size, area), { x: 620, y: 200 })
+  assert.deepEqual(clampPos({ x: 50, y: 50 }, { w: 2000, h: 2000 }, area), { x: 0, y: 0 }) // a window larger than the area pins top-left
+})
+test('parsePos reads a stored position and rejects junk', () => {
+  assert.deepEqual(parsePos('{"x":12,"y":30}'), { x: 12, y: 30 })
+  assert.equal(parsePos('nope'), null)
+  assert.equal(parsePos(null), null)
+})
