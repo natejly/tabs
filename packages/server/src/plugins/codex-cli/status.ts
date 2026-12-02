@@ -1,16 +1,17 @@
 import os from 'node:os'
 import type { CodexStatus, PlanWindow } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
-import { codexVersion, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer, type Server } from './cli.js'
+import { codexVersion, forgetCodexLookup, NOT_INSTALLED, resolveCodex, SIGNED_OUT, startServer, type Server } from './cli.js'
 import type { Listed } from './models.js'
 import { handshake, Rpc } from './rpc.js'
 import { parseRateLimits } from './usage.js'
+import { engineChanged } from '../claude-code/clistate.js'
 
 interface Raw { at: number; installed: boolean; version?: string; path?: string; signedIn?: boolean; auth?: 'chatgpt' | 'apiKey'; plan?: string; windows?: PlanWindow[]; models?: Listed[]; error?: string }
 const TTL = 60_000
 let raw: Raw | undefined
 let refreshing: Promise<void> | undefined
-export const resetStatus = (): void => { raw = undefined; refreshing = undefined }
+export const resetStatus = (): void => { raw = undefined; refreshing = undefined; forgetCodexLookup(); engineChanged() }
 
 /** One short-lived `codex app-server` (read-only calls: who is signed in, which models). Never reads the credentials: only the account type and plan. No model call is made. */
 async function probe(): Promise<Raw> {
