@@ -21,7 +21,7 @@ import { ErrorBoundary } from '../lib/reportError'
 import { EXPAND_KEY, parseExpanded } from '../lib/dockChat'
 import { Chat } from './Chat'
 import { useViewActive, ViewActive, KeepAlive, StreamSlot } from './KeepAlive'
-import { BS_MIME, useStripTabs } from './BrowserStrip'
+import { BS_MIME, TabGlyph, useStripTabs } from './BrowserStrip'
 import { GridDividers, SplitDrop } from './StageGrid'
 import { PanePicker } from './PanePicker'
 import { TopRail } from './TopRail'
@@ -371,11 +371,6 @@ export function ChatStage() {
   )
 }
 
-/** Pages whose own toolbar already shows where they are: a split gives them no title header (the chips, ⌘W and the chip menu close and unsplit). */
-const SELF_TITLED = new Set(['web', 'botweb', 'browser', 'newtab'])
-/** A tab that draws its own title in its header (the coding session) gets no second title bar in a split. */
-const titled = (i: { kind: string; ref: string }): boolean => SELF_TITLED.has(i.kind) || (i.kind === 'code' && !i.ref.startsWith('term:'))
-
 /** Focus a real element inside pane `slot` (the picker's search box, a page, a field), so typing goes where the pane focus went. */
 function focusPaneEl(slot: number): void {
   requestAnimationFrame(() => {
@@ -426,8 +421,11 @@ const Item = memo(function Item({ item, slot, count, rect, focused, stream }: { 
     <div ref={root} className={`stage-item bot-scope${hidden ? ' kept' : ''}${count > 1 && !hidden ? ' split' : ''}${focused && count > 1 ? ' focused' : ''}`} data-tab={item.id} data-slot={count > 1 && !hidden ? slot : undefined} data-l={b?.['data-l']} data-t={b?.['data-t']} data-bot={item.botId} data-kind={item.kind}
       role="group" aria-label={`${bot?.name ?? 'Bot'} ${item.kind}`} tabIndex={-1} {...(hidden ? { inert: '' } : {})} style={{ ...botStyleOf(bot), ...b?.style }}
       onPointerDownCapture={press} onFocusCapture={press}>
-      {count > 1 && !hidden && !titled(item) && <div className="stage-item-head" data-focused={focused || undefined}><span className="sih-title truncate">{tabTitle(item)}</span></div>}
-      {count > 1 && !hidden && <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label="Close pane" tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />}
+      {count > 1 && !hidden && <div className="stage-item-head" data-focused={focused || undefined}>
+        <span className="sih-ico" aria-hidden="true"><TabGlyph item={item} bot={item.kind === 'browser' || item.kind === 'botweb' ? bot : undefined} size={14} /></span>
+        <span className="sih-title truncate">{tabTitle(item)}</span>
+        <Button variant="ghost" size="sm" icon="x" className="pane-x" data-testid="pane-close" aria-label="Close pane" tip="Close pane" onClick={() => withMotion(() => stageDispatch({ t: 'closePane', index: slot }))} />
+      </div>}
       {View ? <ErrorBoundary fallback={() => <div className="wb-empty" role="status"><p>This could not be shown.</p></div>}><ViewActive.Provider value={parentLive && !hidden}><StreamSlot.Provider value={stream}><View {...props} /></StreamSlot.Provider></ViewActive.Provider></ErrorBoundary> : <div className="wb-empty" role="status"><p>This kind of item is not available.</p></div>}
     </div>
   )
