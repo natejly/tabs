@@ -40,7 +40,7 @@ test('a bypass session shows the red Bypass badge, and with the switch on the mo
     const json = (data: unknown) => new Response(JSON.stringify(data), { status: 200, headers: { 'content-type': 'application/json' } })
     const now = Date.now()
     const session = {
-      id: 's-bp', agentId, repoId: 'r1', cwd: '/repo', title: 'bypass check', prompt: 'p', source: 'user', origin: 'agent', bots: [agentId], sdkSessionId: 'sdk-1', state: 'running', live: true, step: 'Thinking', phase: 'running',
+      id: 's-bp', agentId, repoId: 'r1', cwd: '/repo', title: 'bypass check', prompt: 'p', source: 'user', origin: 'user', bots: [], // owner-origin like close-all's stub: a running Bot session also lists on the New tab and re-renders it under the helper's click sdkSessionId: 'sdk-1', state: 'running', live: true, step: 'Thinking', phase: 'running',
       files: [], costUsd: 0.01, turns: 1, tokens: { input: 10, output: 2, cacheRead: 0, cacheWrite: 0 }, createdAt: now, startedAt: now,
       ccMode: 'default', bypassPermissions: true,
     }
@@ -58,6 +58,7 @@ test('a bypass session shows the red Bypass badge, and with the switch on the mo
       if (path === '/api/claude-code/sessions/s-bp/caps') return json({ models: [], outputStyles: ['default'], mcp: [], commands: [], agents: [], from: 'session', at: now })
       if (path === '/api/claude-code/sessions/s-bp/events/stream') return new Response(new ReadableStream({ start() {} }), { status: 200, headers: { 'content-type': 'text/event-stream' } })
       if (path === '/api/claude-code/sessions/s-bp/events') return json([])
+      if (path === '/api/claude-code/sessions/s-bp/rewind-points') return json({ points: [] }) // an owner session's transcript loads these
       if (path.startsWith('/api/claude-code/sessions/s-bp/')) return json(null)
       return orig(input, init)
     }
