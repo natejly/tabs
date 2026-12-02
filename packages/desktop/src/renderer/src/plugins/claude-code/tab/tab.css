@@ -38,6 +38,7 @@
 .ct-owner { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
 .ct-bubble { max-width: 80%; min-width: 0; padding: var(--s-2) var(--s-3); border-radius: var(--radius-bubble); background: var(--surface-2); color: var(--text); font-size: var(--fs-3); line-height: var(--lh-3); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ct-bubble.queued { opacity: .55; }
+.ct-owner-meta.failed { color: var(--bad); }
 .ct-imported .ct-bubble { opacity: .8; }
 .ct-owner-meta { font-size: var(--t-11); color: var(--text-3); padding-right: var(--s-1); }
 
@@ -198,3 +199,4 @@
 .ct-elicit-label { font-size: var(--t-13); color: var(--text-2); }
 .ct-elicit-req { font-size: var(--t-12); color: var(--text-3); }
 .ct-elicit-desc { margin: 0; font-size: var(--t-12); color: var(--text-3); }
+.ct-outbox { padding: 0 var(--s-4) var(--s-2); }

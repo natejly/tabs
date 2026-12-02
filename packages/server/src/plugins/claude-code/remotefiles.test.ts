@@ -10,6 +10,9 @@ import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import { codeRoutes } from './routes.js'
 import { config, saveConfig, sessions, type Rec } from './store.js'
+import { done as fin, init, installFake, newRec, say } from './fakesdk.js'
+import { mem } from './memory.js'
+import { startSession, stop } from './runner.js'
 
 const caps = { shell: true, read: true, ls: true, upload: true, download: true, spawn: true } as const
 
@@ -43,7 +46,7 @@ function rig() {
   app.onError((e, c) => c.json({ error: e.message }, ((e as { status?: number }).status ?? 500) as 404))
   codeRoutes(app, ctx)
   const get = async (p: string) => { const r = await app.request(`/api/claude-code${p}`); return { status: r.status, j: (await r.json()) as any } }
-  return { get, frames, base, dir, done: () => { m.cleanup(); fs.rmSync(dir, { recursive: true, force: true }) } }
+  return { ctx, app, get, frames, base, dir, done: () => { m.cleanup(); fs.rmSync(dir, { recursive: true, force: true }) } }
 }
 const allExec = (frames: RequestFrame[]) => frames.length > 0 && frames.every((f) => f.type === 'exec')
 
@@ -117,4 +120,40 @@ test('branch list and details of a remote session come from that computer', asyn
     assert.deepEqual([d.j.remote, d.j.branch, d.j.editors], [true, 'main', []])
     assert.ok(allExec(r.frames))
   } finally { r.done() }
+})
+
+test('media and @files reach a session on another computer: the picture rides the message itself, the @file is read on that computer', async () => {
+  const r = rig()
+  const fake = installFake([[init(), say('hi'), fin()]])
+  const orig = mem.level
+  mem.level = () => 50
+  try {
+    const agentId = r.ctx.agents.ensureMain().id
+    const s = newRec(agentId, r.dir, { id: 's2', origin: 'user', bots: [agentId], machineId: 'box', remote: true, branch: 'main' })
+    await startSession(r.ctx, s)
+    await new Promise((ok) => setTimeout(ok, 50))
+    assert.ok(fake.fakes[0]?.options.spawnClaudeCodeProcess, 'its claude runs on the box')
+    fs.writeFileSync(path.join(r.dir, 'only-here.txt'), 'x') // ignored there: never read
+    fs.appendFileSync(path.join(r.dir, '.git', 'info', 'exclude'), 'only-here.txt\n')
+    const list = await r.get('/sessions/s2/mentions?q=txt')
+    assert.deepEqual(list.j.files.sort(), ['a.txt', 'new.txt'], 'the @ list is the box\'s')
+    const PNG = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('0000000d49484452000000010000000108060000001f15c489', 'hex'), Buffer.from('0000000049454e44ae426082', 'hex')])
+    const up = await r.app.request('/api/claude-code/sessions/s2/attachments?name=shot.png', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: new Uint8Array(PNG) })
+    const a = await up.json() as { id: string }
+    r.frames.length = 0
+    const send = await r.app.request('/api/claude-code/sessions/s2/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'look', attachments: [a.id], files: ['a.txt'] }) })
+    assert.equal(send.status, 200, await send.clone().text())
+    const content = fake.fakes[0]!.pushed.at(-1)!.message.content as { type: string; text?: string; source?: { media_type: string; data: string } }[]
+    assert.match(content[0]!.text!, /<file path="a.txt">\none\ntwo\n\n<\/file>/)
+    assert.equal(content[1]!.type, 'image'); assert.equal(content[1]!.source!.media_type, 'image/png'); assert.equal(content[1]!.source!.data, PNG.toString('base64')) // the bytes, never a path on this server
+    assert.ok(!JSON.stringify(content).includes('code-attachments'))
+    assert.ok(allExec(r.frames) && r.frames.length > 0, 'the @file came over exec')
+    for (const bad of ['.env', 'only-here.txt', '../x', '/etc/passwd']) {
+      const res = await r.app.request('/api/claude-code/sessions/s2/send', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'x', files: [bad] }) })
+      assert.ok([400, 403].includes(res.status), `${bad} -> ${res.status}`)
+    }
+  } finally {
+    await stop(r.ctx, 's2').catch(() => {})
+    fake.restore(); mem.level = orig; r.done()
+  }
 })

@@ -8,7 +8,7 @@ import { FakeClaude, makeCtx, waitFor } from '../../testutil.js'
 import { registerEngine } from './engines.js'
 import { done, init, installFake, newRec, say, setup } from './fakesdk.js'
 import { setFlag } from './flags.js'
-import { adopt, listFor, terminalNote, terminalSessions } from './import.js'
+import { adopt, allSessions, listFor, terminalNote, terminalSessions } from './import.js'
 import { procEnv } from './procs.js'
 procEnv.table = () => [] // never read this computer's real processes
 import { importWidget, offerImport, type ImportData } from './importcard.js'
@@ -352,4 +352,20 @@ test('adopt of a running terminal session warns that the Bot continues a copy th
     const r = await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })
     assert.match(r.warning ?? '', /terminal will not see/)
   } finally { procEnv.table = was.table; procEnv.cwd = was.cwd; cleanup() }
+})
+
+test('allSessions: every Claude Code session on this computer, in any folder, approved or not, marked once adopted', async () => {
+  const { ctx, cleanup, agentId } = mk()
+  try {
+    const other = path.join(home, 'elsewhere', 'proj'); fs.mkdirSync(other, { recursive: true })
+    claude(ID1, repo, turn(repo, 'In the repo', 'ok'))
+    claude(ID2, other, turn(other, 'Somewhere unapproved', 'ok'))
+    const rows = await allSessions(ctx)
+    const by = (id: string) => rows.find((r) => r.id === id)!
+    assert.equal(rows.length, 2)
+    assert.equal(by(ID1).repo?.id, 'r1'); assert.equal(by(ID2).repo, undefined); assert.equal(by(ID2).cwd, other)
+    assert.equal(by(ID2).title, 'Somewhere unapproved')
+    const { session } = await adopt(ctx, { engine: 'claude-code', id: ID1, repo: 'r1', agentId })
+    assert.equal((await allSessions(ctx)).find((r) => r.id === ID1)!.adopted, session.id)
+  } finally { cleanup() }
 })

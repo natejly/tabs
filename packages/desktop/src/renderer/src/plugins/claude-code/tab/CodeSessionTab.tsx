@@ -36,7 +36,7 @@ import { forkAndOpen, HandoffLinks } from './Handoff'
 import { RenameTitle } from './RenameTitle'
 import { SessionSwitcher } from './SessionSwitcher'
 import { DetailsPanel, detailsOpen, setDetailsOpen } from './Details'
-import { Transcript } from './Transcript'
+import { Clipped, Transcript } from './Transcript'
 import { isSleepNote } from './clean'
 import { DockTerm } from './DockTerm'
 import { clampDock, dockWasOpen, readDockH, setDockOpen, writeDockH } from './dock'
@@ -150,6 +150,9 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const after = useRef(keptEvents(id)?.after ?? 0)
   const read = useRef(events) // what `events` will be once the queued update lands: kept on the way out, with the cursor that matches it
   const [queued, setQueued] = useState(0)
+  // Sends in flight or refused: shown at once under the transcript, grey; a failed one says why and offers Retry. Gone once the server has it.
+  const [outbox, setOutbox] = useState<{ key: number; text: string; steer: boolean; extras?: CodeSendExtras; failed?: string }[]>([])
+  const outKey = useRef(0)
   const [err, setErr] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const inOrder = useRef(ordered()).current // hook: must sit above the early returns
@@ -264,10 +267,18 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     try { await fn(); return true } catch (e) { setErr(errText(e)); return false } finally { setBusy(false); void run.reload(); emit('code:update', { sessionId: id }) } // the server is the truth, also after a refusal; the views beside the tab re-read too
   }
   // Sends never hold the shared `busy` flag (it disabled the composer between rapid messages) and go out one at a time in the order typed.
-  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => inOrder(async () => {
-    setErr(null)
-    try { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1); return true } catch (e) { setErr(errText(e)); return false } finally { void run.reload(); emit('code:update', { sessionId: id }) }
-  })
+  const send = (text: string, steer: boolean, extras?: CodeSendExtras) => {
+    const key = ++outKey.current
+    const files = !!extras?.attachments?.length // attachments stay in the composer until accepted, so a refusal shows there, not here
+    setOutbox((o) => [...o, { key, text, steer, extras }])
+    return inOrder(async () => {
+      setErr(null)
+      try { const r = await tabApi.send(id, text, steer, extras); if (r.queued) setQueued((q) => q + 1); setOutbox((o) => o.filter((x) => x.key !== key)); return true }
+      catch (e) { if (files) { setOutbox((o) => o.filter((x) => x.key !== key)); setErr(errText(e)) } else setOutbox((o) => o.map((x) => (x.key === key ? { ...x, failed: errText(e) } : x))); return false }
+      finally { void run.reload(); emit('code:update', { sessionId: id }) }
+    })
+  }
+  const resend = (key: number) => { const m = outbox.find((x) => x.key === key); if (!m) return; setOutbox((o) => o.filter((x) => x.key !== key)); void send(m.text, m.steer, m.extras) }
   const sendNow = () => act(() => tabApi.sendHeld(id)) // the chip's "Send now": held messages go in as a steer
   const setGoal = (text: string | null) => act(() => tabApi.goal(id, text))
   const end = () => void act(() => codeApi.stop(id)) // kills the session's process (Force stop, /end)
@@ -318,6 +329,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
         </div>
       )}
       <Transcript sendNow={queued > 0 && s.live && (s.state === 'running' || s.state === 'waiting') && !limitUntil(s) ? { busy, run: () => void sendNow() } : undefined} onFork={(turn) => void act(() => forkAndOpen(s, turn))} events={events} partial={partial} botName={botName} session={s} sessionId={id} waitingPlan={planAsk ? w?.toolUseId ?? '*' : undefined} onPlanDone={() => { void run.reload(); emit('code:update', { sessionId: id }) }} />
+      {outbox.map((m) => <div key={m.key} className="ct-owner ct-outbox" data-testid="ct-outbox"><div className="ct-bubble queued"><Clipped text={m.text} /></div><span className={`ct-owner-meta${m.failed ? ' failed' : ''}`} role={m.failed ? 'alert' : undefined}>{m.failed ? <>Not sent: {m.failed} · <Button size="sm" variant="ghost" className="ct-resend" onClick={() => resend(m.key)}>Retry</Button></> : 'Sending\u2026'}</span></div>)}
       {s.error && <div className="ct-errbar"><Banner kind="error" onRetry={s.state === 'running' || s.state === 'waiting' || s.state === 'queued' ? undefined : () => retry()} retryLabel={s.live ? 'Retry' : 'Resume'} busy={busy}><span data-testid="ct-error" title={devMode ? undefined : 'Turn on Dev mode in Settings for the raw error'}>{codeError(s.error, devMode)}</span></Banner></div>}
       {needsYou(s) && w && (
         <div className="ct-ask">

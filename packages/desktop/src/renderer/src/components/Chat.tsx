@@ -218,7 +218,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     // The scroller too: a height-only window shrink never resizes the content column.
     const ro = new ResizeObserver((es) => {
       const el = scroller.current
-      if (!el) return
+      if (!el || !visRef.current) return // hidden (another Bot in front): nothing has a size; the return below places it
       seenHeight.current = el.clientHeight
       if (!atBottom.current) landing.current = null
       // Only a column resize can be late growth; a shrink resizes just the scroller, and a short reply must not read as "taller than the room" then.
@@ -232,6 +232,22 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     ro.observe(sc)
     return () => ro.disconnect()
   }, [])
+  // Back to this Bot: where it was if you had scrolled up; at the bottom if you were there, opening the first reply that came in meanwhile at its first line when it is taller than the room.
+  const leftAt = useRef<{ newest: string | undefined; bottom: boolean; top: number } | null>(null)
+  useLayoutEffect(() => {
+    if (!vis) { leftAt.current = { newest: prevNewest.current?.id, bottom: atBottom.current, top: lastTop.current }; return } // lastTop: by now the hidden scroller reads 0
+    const was = leftAt.current, el = scroller.current
+    leftAt.current = null
+    if (!was || !el) return
+    if (!was.bottom) { el.scrollTop = was.top; lastTop.current = was.top; return } // hidden, the scroller lost its offset
+    atBottom.current = true; setShowJump(false)
+    el.scrollTop = el.scrollHeight
+    const ids = feed.map((e) => e.entryId), i = was.newest ? ids.indexOf(was.newest) : -1
+    const first = feed.slice(i + 1).find((e) => e.body.kind === 'assistant_text')
+    const row = first ? rowOf(first.entryId) : null
+    if (row && openAtTop(row)) park()
+    seenHeight.current = el.clientHeight; seenScrollH.current = el.scrollHeight
+  }, [vis]) // eslint-disable-line react-hooks/exhaustive-deps
   const prevNewest = useRef<Newest | null>(null)
   const prevGen = useRef('')
   useLayoutEffect(() => {
@@ -243,7 +259,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
     prevNewest.current = next; prevGen.current = gen
     if (landing.current && landing.current !== next?.id) landing.current = null
     const el = scroller.current
-    if (!el) return
+    if (!el || !visRef.current) return // hidden: measuring here read every row as 0 px tall; the return below places it
     if (restoreTop.current !== null) { el.scrollTop = restoreTop.current; restoreTop.current = null }
     else if (anchor.current) { el.scrollTop = anchor.current.top + el.scrollHeight - anchor.current.h; anchor.current = null }
     else if (atBottom.current && landed && !entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')) { // a long reply opens at its first line; revealCard owns waiting cards
@@ -334,7 +350,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   if (!agent && !crew) return null
   const busy = crew ? !!floor?.running : working
   const drafting = !devMode && entries.some((e) => e.sessionId === sessionId && e.body.kind === 'assistant_text' && e.body.streaming)
-  const presence = agent && (pending || drafting) && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent
+  const presence = drafting ? agent && { ...agent, status: 'idle' as const } : agent && pending && agent.status === 'idle' ? { ...agent, status: 'thinking' as const } : agent // the reply typing in is the sign of life: the character and status line fade out under it
   const waiting = entries.some((e) => e.body.kind === 'approval' && e.body.status === 'pending')
   const name = (crew ?? agent)!.name
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.

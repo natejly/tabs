@@ -4,7 +4,7 @@ import { errText } from '../../../api'
 import { emit } from '../../../lib/bus'
 import { Button, Dialog, Menu } from '../../../ui'
 import { tabApi } from './api'
-import { CODE_BYPASS_HINT } from '@boathouse/protocol'
+import { CODE_BYPASS_HINT, CODE_BYPASS_MODE } from '@boathouse/protocol'
 import { useCodeConfig } from '../../coding/hooks'
 import { ccMenu, ccModeLabel, ccModeOf, ccNote, isBypass, useCaps } from './claude'
 
@@ -17,21 +17,31 @@ export function CcChip({ s, onLine }: { s: CodeSession; /** The composer's statu
   const btn = useRef<HTMLButtonElement>(null)
   const caps = useCaps(s, open)
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 2000); return () => clearTimeout(t) }, [note])
+  const [pendingMode, setPendingMode] = useState<string | null>(null) // a mode pick shows at once; a slow (remote) session confirms it later, a refusal rolls it back
   /** null when it took, else the error sentence. */
   const run = async (c: CodeControl): Promise<string | null> => {
     setNote(''); setErr('')
-    try { setNote(ccNote(await tabApi.control(s.id, c), c.op)); emit('code:update', { sessionId: s.id }); return null } catch (e) {
+    if (c.op === 'mode') setPendingMode(c.value)
+    try {
+      setNote(ccNote(await tabApi.control(s.id, c), c.op)); emit('code:update', { sessionId: s.id })
+      if (c.op === 'mode') setTimeout(() => setPendingMode((p) => (p === c.value ? null : p)), 5000) // the record is the truth once it has had time to catch up
+      return null
+    } catch (e) {
       const t = errText(e)
+      if (c.op === 'mode') setPendingMode(null)
       setNote('Failed')
       if (c.op !== 'addDir') { if (onLine) onLine(t, true); else setErr(t) }
       return t
     }
   }
-  const mode = ccModeOf(s)
+  const real = ccModeOf(s)
+  useEffect(() => { if (pendingMode !== null && real === pendingMode) setPendingMode(null) }, [real, pendingMode])
+  const mode = pendingMode ?? real
+  const shown: CodeSession = pendingMode === null ? s : { ...s, ccMode: pendingMode as CodeSession['ccMode'], bypassPermissions: pendingMode === CODE_BYPASS_MODE ? true : undefined } // the menu's checks follow the pick too
   const named = mode !== 'default' ? ccModeLabel(mode) : ''
   const { config } = useCodeConfig()
-  const items = ccMenu({ s, caps, run: (c) => void run(c), addDir: () => setDir(true), bypassOk: config?.allowBypass === true })
-  const bypass = isBypass(s)
+  const items = ccMenu({ s: shown, caps, run: (c) => void run(c), addDir: () => setDir(true), bypassOk: config?.allowBypass === true })
+  const bypass = isBypass(shown)
   const label = note || named
   return (
     <span className="ct-ccbox">

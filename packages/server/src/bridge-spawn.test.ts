@@ -60,6 +60,34 @@ test('stdin -> stdout round trip, multibyte split, stderr to onStderr, exit code
   } finally { r.done() }
 })
 
+test('a picture-sized stdin write is pipelined: many frames per poll, not one round trip per 16 K chars, and arrives whole', async () => {
+  const r = rig()
+  try {
+    const p = node(r, 'let n=0;process.stdin.on("data",(d)=>{n+=d.length});process.stdin.on("end",()=>process.stdout.write(String(n)))')
+    await p.ready
+    const out = read(p)
+    const exit = exited(p)
+    const line = JSON.stringify({ type: 'user', message: { content: [{ type: 'image', source: { type: 'base64', data: 'A'.repeat(2_000_000) } }] } }) + '\n' // a ~1.5 MB picture as the SDK sends it
+    r.stop() // the daemon is slow: nothing is picked up yet
+    const before = r.sent.filter((f) => f.type === 'spawn_ctl' && f.op === 'stdin').length
+    let wrote = false
+    p.stdin.write(line, () => { wrote = true })
+    const queued = r.sent.filter((f) => f.type === 'spawn_ctl' && f.op === 'stdin').length - before
+    assert.ok(queued > 10, `${queued} stdin frames queued before any drain`) // one at a time was 1
+    assert.ok(queued <= 48, 'bounded: other frames for the machine still get through')
+    const acks: string[] = []
+    let polls = 0
+    const pump = setInterval(() => { const got = r.b.poll('m1', acks, 20); if (got.length) polls++; for (const q of got) { acks.push(q.id); void r.ex.handle(q.frame) } }, 5) // 20 frames per poll, as the daemon asks
+    try {
+      await until(() => wrote, 10_000)
+      p.stdin.end()
+      assert.equal(await out, String(Buffer.byteLength(line)))
+      await exit
+      assert.ok(polls < 40, `${polls} polls with frames for ${Math.ceil(line.length / 16_384)} parts`) // one at a time needed a poll per part
+    } finally { clearInterval(pump) }
+  } finally { r.done() }
+})
+
 test('refused start: error, stdout ended, ready rejects, exit emitted', async () => {
   const r = rig({ perm: 'never' })
   try {
