@@ -79,7 +79,10 @@ test.describe('office viewer and editor', () => {
     const [a, b] = await Promise.all([JSZip.loadAsync(before), JSZip.loadAsync(after)])
     expect(await b.file('xl/styles.xml')!.async('string')).toBe(await a.file('xl/styles.xml')!.async('string'))
     await closeTab(page)
-    const again = await openLibraryFileFull(page, BOT, 'sales.xlsx')
+    // back to the Library tab (still open in the rail), then open the card again
+    await page.locator('.top-rail .bs-tab', { hasText: 'Library' }).click()
+    await page.getByRole('region', { name: 'Library files' }).locator('.lib-card', { has: page.locator('.lib-card-name', { hasText: /^sales\.xlsx$/ }) }).getByRole('button').first().dblclick()
+    const again = page.getByRole('group', { name: new RegExp(`^${BOT} (file|tile)$`) }).and(page.locator('.stage-item:not(.kept)')).filter({ has: page.locator('.viewer-head') }).last()
     await expect(again.getByRole('gridcell', { name: '20', exact: true })).toBeVisible()
     // history: restoring v1 brings the original bytes back (as a new version)
     const first = versions[versions.length - 1]!.version
