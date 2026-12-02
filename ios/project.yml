@@ -1,0 +1,55 @@
+name: Boathouse
+options:
+  bundleIdPrefix: com.natejly
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    # Nate changes this (or install.sh passes BOATHOUSE_BUNDLE_ID=...): the bundle id must be unique per free Apple ID.
+    BOATHOUSE_BUNDLE_ID: com.natejly.boathouse
+    PRODUCT_BUNDLE_IDENTIFIER: com.natejly.boathouse
+    CODE_SIGN_STYLE: Automatic
+    # Left empty on purpose. Set your Personal Team id here, in Xcode (Signing & Capabilities), or pass DEVELOPMENT_TEAM=<id> (install.sh does).
+    DEVELOPMENT_TEAM: ""
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+packages:
+  BoathouseKit:
+    path: BoathouseKit
+targets:
+  Boathouse:
+    type: application
+    platform: iOS
+    sources:
+      - path: Boathouse
+        excludes:
+          - Resources/Info.plist
+    dependencies:
+      - package: BoathouseKit
+    info:
+      path: Boathouse/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Boathouse
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.natejly.boathouse
+            CFBundleURLSchemes: [boathouse]
+        NSCameraUsageDescription: Boathouse uses the camera to scan the pairing QR code and to attach photos to a message.
+        NSFaceIDUsageDescription: Boathouse uses Face ID to keep your chats private when you open the app.
+        NSPhotoLibraryUsageDescription: Boathouse reads the photos you choose to attach to a message.
+        # ATS: plain http must work to a Tailscale address such as http://100.99.2.50:4000. Measured on the simulator: the default policy
+        # fails with "App Transport Security policy requires a secure connection" (-1022), and NSAllowsLocalNetworking does not cover
+        # 100.64.0.0/10. ATS cannot except an IP range, so the only thing that works is NSAllowsArbitraryLoads. The app enforces the real
+        # rule itself (PairingInput.isAllowed: https, or http only to loopback, 100.64.0.0/10 or *.ts.net) before every request.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        PRODUCT_BUNDLE_IDENTIFIER: $(BOATHOUSE_BUNDLE_ID)
