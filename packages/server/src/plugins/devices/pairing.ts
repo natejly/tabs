@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 
 const TTL_MS = 5 * 60_000
 const MAX_WRONG = 3
+const REPLAY_MS = 2 * 60_000
 const LIMIT = 10 // attempts per IP per minute
 
 export type Grant = 'device' | 'owner'
@@ -11,6 +12,7 @@ interface Minted { grant: Grant; secrets: boolean; label?: string; /** The owner
 /** In-memory pairing codes (one live code at a time, single use) and a per-IP attempt limiter. Lost on restart, which is fine: codes live 5 minutes. */
 export class Pairing {
   private cur?: Pending & { wrong: number; label?: string; by?: string }
+  private done = new Map<string, { key: string; result: unknown; until: number }>() // in memory only: the result holds a token
   private hits = new Map<string, number[]>()
   constructor(private now: () => number = () => Date.now()) {} // late-bound so tests can move the clock
 
@@ -43,6 +45,27 @@ export class Pairing {
     if (a.length === b.length && crypto.timingSafeEqual(a, b)) return 'ok'
     if (++c.wrong >= MAX_WRONG) this.cur = undefined
     return 'wrong'
+  }
+
+  private static digest = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
+  private static keyOf = (b: { label: string; platform: string; machineId?: string; ip?: string }) => JSON.stringify([b.label, b.platform, b.machineId ?? null, b.ip ?? null]) // the caller's address is part of it: a guessed burned code from elsewhere gets nothing
+
+  /** Remembers a successful redemption for 2 minutes so a retry after a lost response gets the same answer. */
+  remember<T>(code: string, body: { label: string; platform: string; machineId?: string; ip?: string }, result: T): void {
+    this.purge()
+    this.done.set(Pairing.digest(code), { key: Pairing.keyOf(body), result, until: this.now() + REPLAY_MS })
+  }
+
+  /** The remembered result for this exact code and request body, if still in the window. */
+  replayOf<T = any>(code: string, body: { label: string; platform: string; machineId?: string; ip?: string }): T | undefined { // eslint-disable-line @typescript-eslint/no-explicit-any
+    this.purge()
+    const e = this.done.get(Pairing.digest(code))
+    return e && e.key === Pairing.keyOf(body) ? (e.result as T) : undefined
+  }
+
+  private purge(): void {
+    const t = this.now()
+    for (const [k, e] of this.done) if (e.until <= t) this.done.delete(k)
   }
 
   /** Sliding window; false = over the limit. */
