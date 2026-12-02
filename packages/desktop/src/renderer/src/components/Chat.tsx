@@ -5,15 +5,13 @@ import { notifyError, useApp } from '../context'
 import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
-import { lastEditable } from '../lib/queuedEdit'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
 import { reconcilePending, usePendingSends, withPending } from '../lib/pendingSends'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
 import { moment } from '../lib/moments'
-import { bubblesOn, bubbleRuns, senderRuns, nameHeads, BOT_NAME_GAP_MS } from '../lib/bubbles'
-import { BotNameLabel } from './BotNameLabel'
+import { bubblesOn, bubbleRuns, senderRuns } from '../lib/bubbles'
 import './chat-fidelity.css'
 import { groupEntries } from '../lib/groupEntries'
 import { botUsingScreen } from '../plugins/computer/screen'
@@ -32,6 +30,7 @@ import { useViewActive } from './KeepAlive'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
+import { botStyleOf } from '../lib/botColor'
 
 import { EntryView } from './entries/EntryView'
 import { ErrorBoundary } from '../lib/reportError'
@@ -319,9 +318,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const noticeRuns = useMemo(() => sessionNoticeRuns(items), [items])
   const cardsAt = useMemo(() => pageCardSlot(items), [items])
   const pageCards = readOnly ? null : <BotPageCards botIds={crew ? crew.memberIds : [agentId]} ownerId={(crew ?? agent)?.id ?? agentId} />
-  const soloNames = !crew && settings.showBotNames === true // a one-Bot chat: a quiet name above each run (crew chats always label speakers)
-  const nameAt = useMemo(() => (soloNames ? nameHeads(items, BOT_NAME_GAP_MS) : null), [items, soloNames])
-  const senders = useMemo(() => (crew ? senderRuns(items) : soloNames ? senderRuns(items, BOT_NAME_GAP_MS) : null), [items, crew, soloNames])
+  const senders = useMemo(() => (crew ? senderRuns(items) : null), [items, crew])
 
   const shared = useMemo(() => ({ entries }), [entries])
   const totals = useMemo(() => (devMode ? conversationTotals(entries) : null), [entries, devMode])
@@ -414,22 +411,19 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
             const sr = senders?.[i]
             const who = sr?.sender ? agents.find((a) => a.id === sr.sender) : undefined
             if (!sr?.sender) return out
-            if (soloNames) return <Fragment key={`g-${it.entry.entryId}`}>{out}</Fragment>
             // Group chats: the sender's name, in its color, above the first bubble of a run.
             return (
               <div key={`g-${it.entry.entryId}`} className={`sender-run${sr.first ? ' first' : ''}${sr.last ? ' last' : ''}`} data-sender={sr.sender}>
                 <span className="sender-avatar" aria-hidden={!sr.first}>{sr.first && who && <Avatar agent={who} size="sm" />}</span>
                 <div className="sender-body">
-                  {sr.first && <BotNameLabel agent={who} />}
+                  {sr.first && <div className="sender-name bot-scope" style={botStyleOf(who)}>{who?.name ?? 'A Bot'}</div>}
                   {out}
                 </div>
               </div>
             )
             })()
             const eid = 'entry' in it ? it.entry.entryId : undefined
-            const nameId = nameAt?.get(i)
-            const label = n && nameId ? <BotNameLabel key={`bn-${eid ?? i}`} agent={agents.find((a) => a.id === nameId) ?? agent ?? undefined} solo /> : null // heads the turn, above any tool rows
-            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{label}{pageCards}{n}</Fragment> : label ? <Fragment key={`nl-${eid ?? i}`}>{label}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
+            return i === cardsAt && n ? <Fragment key={`pc-${eid}`}>{pageCards}{n}</Fragment> : n // the pages the work opened come before the answer that closes it
   })
   const docFlags = items.map((it) => 'entry' in it && isDocCard(it.entry))
   const docRow = (key: string, kids: React.ReactNode[]) => <div key={key} className="doc-cards bot-item">{kids}</div>
@@ -469,7 +463,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
         </div>
       )}
       {!readOnly && (
-        <Composer queuedTail={lastEditable(shownEntries)} agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
+        <Composer agentId={agentId} crewId={crew?.id} isCrew={!!crew} ctxTick={ctxTick} agentName={name} busy={busy || pending} waiting={waiting} halted={halted} onPending={setPending}
           above={<>{agent && !crew && <PluginPanels slot="chat-dock" agentId={agent.id} thread={{ entries: shownEntries, sessionId, busy }} />}<ChatRulesChips agentId={agentId} approved={entries.filter((e) => e.body.kind === 'approval' && e.body.status === 'approved').length} /></>}
           onNewChat={startFresh}
           onPane={(tab) => openPanel(agentId, tab)} />

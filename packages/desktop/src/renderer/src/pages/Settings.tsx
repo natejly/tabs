@@ -191,6 +191,9 @@ function Appearance({ save }: { save: Save }) {
       <SettingRow setting="appearance.panel-side" label="Panel side" desc="Where the ⌘I tabs sit: on the left of the chat, or on the right.">
         <Segmented label="Panel side" value={settings.stageSide ?? 'right'} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} onChange={(v) => void save({ stageSide: v })} />
       </SettingRow>
+      <SettingRow setting="appearance.bot-names" label="Show Bot names" desc="Show each Bot's name under its icon in the sidebar (⌘B shows or hides it). Pinned sites show their names too.">
+        <Switch checked={settings.showBotNames === true} label="Show Bot names" onChange={(v) => void save({ showBotNames: v })} />
+      </SettingRow>
       <SettingRow setting="appearance.accent" label="Accent" block>
         <div className="swatches" role="radiogroup" aria-label="Accent">
           {(['default', ...Object.keys(ACCENTS)] as SettingsT['accent'][]).map((a) => (
@@ -215,9 +218,6 @@ function Appearance({ save }: { save: Save }) {
     <Sec title="Chat">
       <SettingRow setting="appearance.tool-calls" label="Show tool calls" desc="Show the commands and tools a Bot or coding session runs. Off keeps just the messages, files and approvals.">
         <Switch checked={settings.showToolCalls !== false} label="Show tool calls" onChange={(v) => void save({ showToolCalls: v })} />
-      </SettingRow>
-      <SettingRow setting="appearance.bot-names" label="Show Bot names" desc="Put the Bot's name above its messages in a chat, once per run of replies. Crew chats always show who is speaking.">
-        <Switch checked={settings.showBotNames === true} label="Show Bot names" onChange={(v) => void save({ showBotNames: v })} />
       </SettingRow>
     </Sec>
     </>
