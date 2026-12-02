@@ -2325,8 +2325,8 @@ button.reaction-pill { cursor: pointer; }
 @keyframes typing-dot { 0%, 60%, 100% { opacity: .35; transform: translateY(0); } 30% { opacity: 1; transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) { .typing-bubble i { animation: none; opacity: .6; } }
 /* Foot-of-turn dots while a turn runs: a fixed-height row (the bubble never changes its size) that fades in, so nothing shifts. Reduced motion: slow fade of the dots in place, no movement. */
-.stream-dots { height: 28px; display: flex; align-items: center; gap: var(--s-1); animation: stream-dots-in var(--dur-reveal) var(--ease-out) both; }
-.stream-dots-avatar { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; }
+.stream-dots { min-height: 32px; display: flex; align-items: center; gap: var(--s-2); animation: stream-dots-in var(--dur-reveal) var(--ease-out) both; }
+.stream-dots-avatar { flex: none; width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; }
 .stream-dots .typing-bubble { padding: var(--s-1) var(--s-2); }
 .stream-dots .typing-bubble i { width: 5px; height: 5px; }
 @keyframes stream-dots-in { from { opacity: 0; } }
