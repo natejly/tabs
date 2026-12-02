@@ -61,6 +61,7 @@ test('live preview typing makes one version per session; agent edit refreshes op
   await call('POST', '/api/files', { agentId: await bot01(call), name: 'v.md', text: '# V\n\nbase\n' })
   const find = async () => ((await call('GET', `/api/files?agentId=${await bot01(call)}`)) as any[]).find((f) => f.name === 'v.md')
   const v0 = (await find()).version
+  await page.evaluate(() => localStorage.setItem('boathouse.docView', 'classic')) // these steps drive the classic click-a-block editor; Edit in place is the default
   const full = await openFull(page, 'v.md')
   await full.getByRole('radio', { name: 'Edit' }).click() // View and Edit are one page; Edit makes the blocks editable in place
   await page.evaluate(() => getSelection()?.removeAllRanges()) // the card double-click left a selection over the page; a block ignores a click while text is selected

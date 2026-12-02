@@ -50,3 +50,13 @@ The Office file viewer (`packages/desktop/src/renderer/src/plugins/office/`) ren
 - `@xmldom/xmldom`, MIT.
 
 LibreOffice, when installed on the machine, is only run as an external program to convert files to PDF; nothing of it is bundled.
+
+## Edit in place (markdown editor)
+
+The "Edit in place" markdown editor (`packages/desktop/src/renderer/src/plugins/docs/inplace/` and `lib/mdInplace/`) is built on these MIT-licensed packages:
+
+- Tiptap 3 (`@tiptap/core`, `@tiptap/react`, `@tiptap/starter-kit`, `@tiptap/suggestion` and the `@tiptap/extension-*` packages for tasks, tables, images, code blocks, placeholder and drag handle), MIT, Copyright (c) 2025 Tiptap GmbH.
+- ProseMirror (`prosemirror-*`, shipped through `@tiptap/pm`), MIT, Copyright (C) 2015-2017 by Marijn Haverbeke and others.
+- `@floating-ui/dom` (pulled in by Tiptap's menus and drag handle), MIT.
+- `lowlight` 3.3.0 and `highlight.js` 11.11.2 (code block highlighting; per-language imports), MIT and BSD-3-Clause respectively.
+- `remark-stringify` and `mdast-util-to-markdown` (markdown output), MIT, Copyright (c) Titus Wormer.
