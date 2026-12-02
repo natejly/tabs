@@ -330,7 +330,7 @@ const relTo = (cwd: string, p: string): string => {
   const r = path.isAbsolute(p) ? path.relative(cwd, p) : p
   return r.startsWith('..') ? p : r || p
 }
-/** The status line's label for a shell command: leading `cd <dir> &&` hops dropped, home as ~, long paths elided to their tail (the secret scrubber reads a 32+ char path as a token and leaves a stray "[hidden]"). */
+/** The status line's label for a shell command: leading `cd <dir> &&` hops dropped, home as ~, long paths elided to their tail (brevity; the scrubber keeps paths whole, but a status line has 60 characters). */
 export function commandLabel(cmd: string, home: string = os.homedir()): string {
   let c = cmd.trim()
   for (let m: RegExpExecArray | null; (m = /^cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|]+)\s*(?:&&|;)\s*/.exec(c)); ) c = c.slice(m[0].length)

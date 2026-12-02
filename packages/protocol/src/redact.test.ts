@@ -42,3 +42,12 @@ test('redact also hides remembered secrets; redactDeep maps nested strings and E
   assert.equal(out.e.message, '[request id hidden]')
   assert.equal(redactDeep('/home/z/q', (t) => t.toUpperCase()), '/HOME/Z/Q')
 })
+
+test('redactSecrets leaves filesystem paths intact and still hides real secrets', () => {
+  const uuid = '3f9a8c1e-4b2d-4c7a-9e51-0a1b2c3d4e5c'
+  const p = `soffice --convert-to pdf "/Users/x/.boathouse/library/${uuid}/Econ Memo Final Draft.docx"`
+  assert.equal(redactSecrets(p), p)
+  assert.equal(redactSecrets(`cp /tmp/${'a'.repeat(60)}/x.csv .`), `cp /tmp/${'a'.repeat(60)}/x.csv .`)
+  assert.equal(redactSecrets('Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345'), `Authorization: Bearer ${H}`)
+  assert.equal(redactSecrets('sk-abcdefghijklmnopqrstuvwxyz0123'), H)
+})
