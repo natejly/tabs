@@ -1911,6 +1911,14 @@ export interface DesktopApi {
   openExternal(url: string): Promise<void>
   /** Owner tabs only: opens the page in Chrome (the default browser when Chrome is missing). */
   openInChrome?(url: string): Promise<'chrome' | 'default' | 'bad-url'>
+  /** HTML files as web pages (main/htmlPages.ts): `open` registers a file or Library file and answers the address its webview loads; `served` lists the Library file ids a page has read (for live reload); `source` is a folder page's own html text (View source). */
+  htmlPage?: {
+    open(src: { kind: 'path'; path: string; sessionId?: string } | { kind: 'library' | 'attachment'; id: string; name: string }): Promise<{ ok: true; url: string; name: string } | { ok: false; error: string }>
+    served(token: string): Promise<string[]>
+    source(token: string): Promise<string | null>
+    /** A folder page's file (or one it loaded) changed on disk. */
+    onChanged(cb: (e: { token: string }) => void): () => void
+  }
   /** Browser tabs (main/web.ts). Popups and swallowed shortcuts arrive as events; logins move main <-> server only, so no cookie value reaches the page code. */
   web?: {
     onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean }) => void): () => void
