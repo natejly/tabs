@@ -1,6 +1,7 @@
 import type { CodexStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { PlanBars } from '../../components/PlanBars'
+import '../../components/planbars.css'
 import { codexApi } from './api'
 
 /** ChatGPT plan usage bars (from the Codex CLI's account limits) for the model picker's ChatGPT route. Fails soft: no status, no bars. */

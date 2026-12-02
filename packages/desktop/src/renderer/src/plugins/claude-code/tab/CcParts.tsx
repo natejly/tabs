@@ -4,7 +4,7 @@ import { Button, Tip } from '../../../ui'
 import { usd } from '../text'
 import { capped, visible } from './clean'
 import { PlainMarkdown } from './PlainMarkdown'
-import { contextChip, costTip, rateChip } from './claude'
+import { contextChip, rateChip } from './claude'
 
 /** Quiet facts on the composer bar and the header that Claude Code reports: context use, plan limits, cost with tokens, its suggestion and the owner's status line. */
 
@@ -13,7 +13,7 @@ export function UsageChip({ s }: { s: Pick<CodeSession, 'costUsd' | 'tokens' | '
   const ctx = contextChip(s.context), rate = rateChip(s.rateLimit), cost = s.costUsd > 0
   if (!ctx && !rate && !cost) return null
   const text = [cost && usd(s.costUsd), ctx && `${Math.round(s.context!.pct)}%`].filter(Boolean).join(' \u00b7 ')
-  const tip = [ctx && `Context window: ${ctx.tip}`, cost && costTip(s.tokens), rate && `Plan usage: ${rate.text}. ${rate.tip}`].filter(Boolean).join('\n')
+  const tip = [ctx && `Context window: ${ctx.tip}`, cost && 'Cost so far'].filter(Boolean).join('\n')
   return <Tip label={tip}><span className={`ct-chip ct-usage tnum${ctx?.warn || rate ? ' warn' : ''}`} data-testid="ct-usage" data-status={s.rateLimit?.status} tabIndex={0}>{rate && <Icon name="warn" size={12} />}{text && <span className="truncate">{text}</span>}</span></Tip>
 }
 

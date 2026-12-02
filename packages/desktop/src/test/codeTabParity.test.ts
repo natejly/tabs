@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { CodeCaps, CodeControl, CodeEvent, CodeSession, CodeSetup } from '@boathouse/protocol'
 import type { MenuEntry } from '../renderer/src/ui'
-import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, compact, contextChip, ctxLine, tokensLine, costTip, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
+import { bashCommand, bashLine, ccMenu, ccModeOf, ccNote, ccWords, compact, contextChip, ctxLine, effortChoices, modelChoices, rateChip, taskLive, terminalAllowed, thinkingLabel, viewAllowed } from '../renderer/src/plugins/claude-code/tab/claude'
 import { PartialRow, showSuggestion, StatusLine, SuggestionChip, UsageChip } from '../renderer/src/plugins/claude-code/tab/CcParts'
 import { ElicitCard, elicitContent, elicitLink, elicitStart } from '../renderer/src/plugins/claude-code/tab/ElicitCard'
 import { Tasks } from '../renderer/src/plugins/claude-code/tab/Tasks'
@@ -86,7 +86,6 @@ test('composer bar: context, plan limit and cost chips', () => {
   assert.equal(rateChip({ status: 'allowed' }), null)
   assert.deepEqual(rateChip({ status: 'allowed_warning', kind: 'five_hour', resetsAt: 5 }, (ms) => `at ${ms}`), { text: 'Near limit', tip: '5-hour limit, resets at 5' })
   assert.equal(rateChip({ status: 'rejected', kind: 'seven_day' }, () => '')!.text, 'Limit reached')
-  assert.equal(costTip({ input: 1200, output: 30, cacheRead: 5000, cacheWrite: 7 }), 'Cost so far. Tokens: 1,200 input, 30 output, 5,000 cache read, 7 cache write')
   assert.equal(html(createElement(UsageChip, { s: { costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, context: undefined, rateLimit: undefined } })), '')
 })
 
@@ -219,12 +218,12 @@ test('details: the Claude Code section shows the mode, options, caps, tokens, co
   for (const w of ['Setup', 'project · CLAUDE.md', 'none yet', 'Hooks', 'Permission rules', 'Agents']) assert.ok(v.includes(w), w)
 })
 
-test('details: Usage shows context bar, real breakdown, cost, tokens and the plan limit', () => {
+test('details: Usage shows context bar, real breakdown, cost and the plan usage bar, no token line', () => {
   assert.deepEqual([2500, 322_623, 70_852_751, 2_358_417, 191_125, 1_000_000, 999_999, 0].map(compact), ['2.5k', '323k', '70.9M', '2.4M', '191k', '1M', '1M', '0'])
   assert.equal(ctxLine({ pct: 19.1, tokens: 191_125, max: 1_000_000 }), '19% \u00b7 191k / 1M')
-  assert.equal(tokensLine({ input: 2500, output: 322_623, cacheRead: 70_852_751, cacheWrite: 2_358_417 }), '2.5k in \u00b7 323k out \u00b7 70.9M cache read \u00b7 2.4M cache write')
   const u = html(createElement(CcUsage, { s: { costUsd: 11.74, tokens: { input: 2500, output: 322_623, cacheRead: 70_852_751, cacheWrite: 2_358_417 }, context: { pct: 19, tokens: 191_125, max: 1_000_000, breakdown: [{ label: 'Messages', tokens: 150_000 }, { label: 'System prompt', tokens: 8000 }] }, rateLimit: { status: 'allowed_warning', kind: 'five_hour' } } }))
-  for (const w of ['19% \u00b7 191k / 1M', 'Messages', '150k', '$11.74', '70.9M cache read', 'Near limit']) assert.ok(u.includes(w), w)
+  for (const w of ['19% \u00b7 191k / 1M', 'Messages', '150k', '$11.74', 'Current session', 'Near limit']) assert.ok(u.includes(w), w)
+  assert.ok(!u.includes('cache read') && !u.includes('Plan usage:'), 'no token line, no plan sentence')
   assert.ok(!html(createElement(CcUsage, { s: { costUsd: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } })).includes('Usage'), 'nothing to show, no block')
   assert.ok(!html(createElement(CcUsage, { s: { costUsd: 0, tokens: undefined as never, context: { pct: 5, tokens: 10_000, max: 200_000 } } })).includes('ctx-list'), 'no breakdown list without Claude Code\'s categories')
 })

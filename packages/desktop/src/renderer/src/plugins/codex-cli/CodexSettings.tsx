@@ -2,6 +2,7 @@ import { SETTINGS_PATHS, type CodexStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { ApiError, errText } from '../../api'
 import { PlanBars } from '../../components/PlanBars'
+import '../../components/planbars.css'
 import { Button, Skeleton } from '../../ui'
 import { codexApi } from './api'
 
