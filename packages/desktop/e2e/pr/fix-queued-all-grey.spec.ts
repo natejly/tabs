@@ -125,7 +125,7 @@ test.describe('Bot chat', () => {
     const check = async () => {
       await expect(page.locator('.bubble.user.queued')).toHaveCount(1)
       for (const t of ['qag plain one', 'qag plain two', 'qag slow calendar']) await expect(user(t)).not.toHaveClass(/queued/)
-      expect(await page.locator('.bubble').evaluateAll((els) => els.filter((e) => !e.classList.contains('queued')).map((e) => getComputedStyle(e).opacity).filter((o) => o !== '1'))).toEqual([])
+      await expect.poll(() => page.locator('.bubble').evaluateAll((els) => els.filter((e) => !e.classList.contains('queued') && getComputedStyle(e).opacity !== '1').map((e) => getComputedStyle(e).opacity + ' ' + e.className + ' ' + (e.textContent ?? '').slice(0, 30)))).toEqual([])
       expect(await faded(page.locator('.chat-stage').first()), 'no reply, container or composer is faded').toEqual([])
     }
     await check()

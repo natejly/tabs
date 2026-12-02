@@ -73,6 +73,16 @@ test.describe('Claude Code tab', () => {
     expect((await order(tab)).slice(-4)).toEqual(['Fresh output B', 'Q1', 'Reply after Q1', 'Q2'])
     await expect(tab.locator('.ct-bubble.queued')).toHaveCount(1)
   })
+
+  test('a message the server could not deliver stays last with its Retry while output arrives', async ({ page, env }) => {
+    const tab = await openRun(page, env)
+    const now = Date.now()
+    await push(page, { seq: 9, at: now, kind: 'note', text: 'Owner (queued): Q1', from: 'owner' })
+    await push(page, { seq: 10, at: now, kind: 'queue', count: 1, state: 'dropped' })
+    await push(page, { seq: 11, at: now, kind: 'text', text: 'Output after the drop' })
+    await expect(tab.getByText('Output after the drop')).toBeVisible()
+    expect((await order(tab)).slice(-2)).toEqual(['Output after the drop', 'Q1'])
+  })
 })
 
 test.describe('Bot chat', () => {
