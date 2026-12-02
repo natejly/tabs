@@ -2830,3 +2830,12 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .lib-inline-name { width: 100%; min-width: 0; height: 26px; padding: 0 var(--s-2); font-size: var(--fs-3); }
 .lib-lmain.editing { cursor: default; }
 .lib-card-cap .lib-inline-name { font-size: 12px; }
+
+/* Library toolbar: two rows, never three. The second row stays on one line; the chips scroll before anything wraps, and the labelled buttons fall back to icons when the pane is narrow. */
+.lib-bars { container-type: inline-size; display: flex; flex-direction: column; gap: var(--s-3); }
+.lib-pane-bar.lib-pane-actions { flex-wrap: nowrap; }
+.lib-pane-actions .lib-chips { min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-top: 0; padding-bottom: 0; }
+.lib-pane-actions .lib-chip { flex: none; white-space: nowrap; }
+.lib-pane-actions > .btn, .lib-pane-actions > .ui-btn { flex: none; }
+.lib-btn-label { margin-left: var(--s-1); }
+@container (max-width: 760px) { .lib-btn-label { display: none; } }

@@ -15,6 +15,7 @@ import { attachments } from './attach.js'
 import { files } from './tools.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { findSoffice, OFFICE_NAME, officePng } from './officepdf.js'
+import { SHEETS, sheetSvg } from './thumbsheet.js'
 
 const exec = promisify(execFile)
 /** Run a tool with a deadline. SIGKILL, not the default SIGTERM: qlmanage ignores SIGTERM and hung for days. */
@@ -55,24 +56,25 @@ export function mdPlainLines(text: string): { text: string; heading: boolean }[]
   return out
 }
 
-/** A mini first page on a paper card sized to its content (3 to 14 lines), faded only when clipped: a small table for CSV, light markdown for .md, monospace for everything else. The name is the tile caption's job. */
+/** A mini first page on a paper card, always 4:3 like the Library cards (so nothing is left empty or split by a rule): a table for CSV, light markdown for .md, monospace for everything else. Faded only when clipped. The name is the tile caption's job. */
 export function textSvg(title: string, text: string, ext = extOf(title)): string {
+  const W = 256, H = 192
   const csv = ext === 'csv' || ext === 'tsv'
-  const max = csv ? 12 : 14, lh = csv ? 20 : 16
   const md = ext === 'md' || ext === 'markdown' ? mdPlainLines(text) : undefined
   const all = md ? md.map((l) => l.text) : text.replace(/\t/g, '  ').replace(/\s+$/, '').split(/\r?\n/)
+  const lh = csv ? 22 : md ? 16 : 14
+  const max = csv ? 8 : Math.floor((H - 26) / lh)
   const rows = all.slice(0, max), clipped = all.length > max
-  const h = 24 + Math.max(3, rows.length) * lh
   let body = ''
   if (csv) {
     const cells = rows.map((r) => r.split(ext === 'tsv' ? '  ' : ',').slice(0, 4))
-    const w = 224 / Math.max(1, ...cells.map((c) => c.length))
-    body = cells.map((r, y) => `<rect x="16" y="${12 + y * 20}" width="224" height="20" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${20 + x * w}" y="${26 + y * 20}" font-size="9" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(c.trim().slice(0, Math.floor(w / 5.5)))}</text>`).join('')).join('')
+    const w = (W - 24) / Math.max(1, ...cells.map((c) => c.length))
+    body = cells.map((r, y) => `<rect x="12" y="${12 + y * lh}" width="${W - 24}" height="${lh}" fill="${y === 0 ? '#efebe0' : 'none'}" stroke="#e2ded4"/>` + r.map((c, x) => `<text x="${17 + x * w}" y="${27 + y * lh}" font-size="10.5" fill="#444"${y === 0 ? ' font-weight="700"' : ''} xml:space="preserve">${esc(c.trim().slice(0, Math.floor(w / 6)))}</text>`).join('')).join('')
   } else if (md) {
-    body = md.slice(0, max).map((l, i) => `<text x="16" y="${28 + i * lh}" font-family="-apple-system,Helvetica,sans-serif" font-size="${l.heading ? 11 : 9.5}" fill="${l.heading ? '#222' : '#555'}"${l.heading ? ' font-weight="700"' : ''} xml:space="preserve">${esc(l.text.slice(0, 40))}</text>`).join('')
-  } else body = rows.map((l, i) => `<text x="16" y="${28 + i * lh}" font-size="9.5" fill="#555" xml:space="preserve">${esc(l.slice(0, 34))}</text>`).join('')
-  const fade = clipped ? `<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf9f4" stop-opacity="0"/><stop offset="1" stop-color="#fbf9f4"/></linearGradient></defs><rect y="${h - 60}" width="256" height="60" fill="url(#f)"/>` : ''
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 ${h}" width="256" height="${h}"><rect width="256" height="${h}" fill="#fbf9f4"/><g font-family="ui-monospace,Menlo,monospace">${body}</g>${fade}<rect x=".5" y=".5" width="255" height="${h - 1}" fill="none" stroke="#e2ded4"/></svg>`
+    body = md.slice(0, max).map((l, i) => `<text x="14" y="${28 + i * lh}" font-family="-apple-system,Helvetica,sans-serif" font-size="${l.heading ? 13 : 10.5}" fill="${l.heading ? '#222' : '#555'}"${l.heading ? ' font-weight="700"' : ''} xml:space="preserve">${esc(l.text.slice(0, 38))}</text>`).join('')
+  } else body = rows.map((l, i) => `<text x="14" y="${28 + i * lh}" font-size="10" fill="#555" xml:space="preserve">${esc(l.slice(0, 34))}</text>`).join('')
+  const fade = clipped ? `<defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbf9f4" stop-opacity="0"/><stop offset="1" stop-color="#fbf9f4"/></linearGradient></defs><rect y="${H - 44}" width="${W}" height="44" fill="url(#f)"/>` : ''
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}"><rect width="${W}" height="${H}" fill="#fbf9f4"/><g font-family="ui-monospace,Menlo,monospace">${body}</g>${fade}</svg>`
 }
 
 async function withTmp<T>(s: Src, fn: (file: string, dir: string) => Promise<T>): Promise<T> {
@@ -103,6 +105,7 @@ export const renderThumb: Render = async (s) => {
     try { return await withTmp(s, async (f, d) => { const o = path.join(d, 'out.png'); await run('sips', ['-s', 'format', 'png', '-Z', '256', f, '--out', o]); return { bytes: fs.readFileSync(o), type: 'image/png' } }) } catch { return undefined }
   }
   if (s.bytes && ext === 'svg') return { bytes: s.bytes, type: 'image/svg+xml' }
+  if (s.bytes && SHEETS.has(ext)) { const svg = sheetSvg(s.bytes); if (svg) return { bytes: Buffer.from(svg), type: 'image/svg+xml' } } // drawn as a grid, header letters and all; LibreOffice or Quick Look below when it cannot be read
   if (s.bytes && TEXTY.has(ext) && !s.bytes.subarray(0, 4096).includes(0)) s = { name: s.name, text: s.bytes.subarray(0, 8192).toString('utf8') }
   if (!s.bytes && s.text !== undefined && !QL.has(ext)) return { bytes: Buffer.from(textSvg(s.name, s.text)), type: 'image/svg+xml' }
   if (s.bytes && OFFICE_NAME.test(s.name) && process.platform !== 'darwin') { // no Quick Look: LibreOffice draws page one, slide one, or the top of the first sheet
