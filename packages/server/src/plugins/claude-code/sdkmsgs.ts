@@ -40,6 +40,16 @@ export function taskOf(ctx: Ctx, s: Rec, x: Loose): boolean {
   t.at = clock.now()
   return true
 }
+/** End every task still running without a note: its process is gone (finish, boot, a fresh start) or the SDK's replace-list no longer has it. The tab's "N agents running" settles from the task_end each one logs. */
+export function settleTasks(ctx: Ctx, s: Rec, status: string, only?: (t: CodeTask) => boolean): boolean {
+  let any = false
+  for (const t of s.tasks ?? []) {
+    if (TASK_DONE.test(t.status) || (only && !only(t))) continue
+    t.status = status; any = true
+    if (t.toolUseId) addEvent(ctx, s.id, { kind: 'task_end', toolUseId: t.toolUseId, status, summary: '' })
+  }
+  return any
+}
 export const runningTasks = (s: Pick<Rec, 'tasks'>): CodeTask[] => (s.tasks ?? []).filter((t) => !TASK_DONE.test(t.status))
 
 /** Any message this file does not know yet, as a session note (type, subtype and a short look at the rest). */
@@ -62,6 +72,8 @@ function system(ctx: Ctx, s: Rec, x: Loose, io: MsgIo): boolean {
       const tasks = Array.isArray(x.tasks) ? (x.tasks as Loose[]) : undefined
       if (!tasks) return false
       for (const t of tasks) taskOf(ctx, s, { type: 'system', subtype: 'task_updated', task_id: str(t.task_id) || str(t.id), description: str(t.description), status: str(t.status) || 'running', task_type: str(t.task_type) || str(t.type) })
+      const live = new Set(tasks.map((t) => str(t.task_id) || str(t.id)))
+      settleTasks(ctx, s, 'stopped', (t) => !live.has(t.id)) // REPLACE semantics: "every live background task after the change", so one missing from it has ended
       return true
     }
     case 'status': {

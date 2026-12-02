@@ -78,9 +78,25 @@ export function taskRow(rows: Row[], seq: number, text: string): void {
 
 /** Older logs kept a cut JSON string for a big Agent input: pull the two short fields the card needs back out of it. */
 const salvage = (v: unknown): unknown => typeof v !== 'string' || !v.startsWith('{') ? v : Object.fromEntries(['description', 'subagent_type'].flatMap((k) => { const m = new RegExp(`"${k}":"((?:[^"\\\\]|\\\\.)*)"`).exec(v); try { return m ? [[k, JSON.parse(`"${m[1]}"`)]] : [] } catch { return [] } }))
-/** Subagents still going: background ones until their task ends, foreground ones while the turn runs. */
-export const runningAgents = (events: CodeEvent[], live: boolean, open: boolean): ToolRow[] => buildRows(events, {}).filter((r): r is ToolRow => r.kind === 'tool' && (r.name === 'Agent' || r.name === 'Task') && !r.parent && r.status === 'running' && (r.launched ? open : live))
-const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && /async agent launched|running in the background/i.test(tail) // run_in_background is the default now, so the input rarely says it: the result text does
+/** Where the last turn ended, and where the last process died (a stop or failure, or a fresh start's brief): what a call made before it can no longer be running. */
+export function boundaries(events: CodeEvent[]): { turnEnd: number; dead: number } {
+  let turnEnd = -1, dead = -1
+  for (const e of events) {
+    if (e.kind === 'result') turnEnd = e.seq
+    else if (e.kind === 'status' ? e.state === 'stopped' || e.state === 'failed' : e.kind === 'note' && (e.first || /^Server restarted/.test(e.text))) dead = e.seq
+  }
+  return { turnEnd, dead }
+}
+/**
+ * Subagents running now. A foreground one runs until its result, and dies with its turn (any `result` event after its call: a Stop, a steer, a failure). A background one
+ * runs until its task_end, and dies with its process: a later stop/failure status or a fresh start's brief means the old process (and its agents) is gone.
+ * `live` = a turn is running, `open` = the session's process is up.
+ */
+export const runningAgents = (events: CodeEvent[], live: boolean, open: boolean): ToolRow[] => {
+  const { turnEnd, dead } = boundaries(events)
+  return buildRows(events, {}).filter((r): r is ToolRow => r.kind === 'tool' && (r.name === 'Agent' || r.name === 'Task') && !r.parent && r.status === 'running' && (r.launched ? open && r.seq > dead : live && r.seq > turnEnd))
+}
+const isLaunch = (r: ToolRow, tail: string): boolean => (r.name === 'Task' || r.name === 'Agent') && (/async agent launched/i.test(tail) || (obj(r.input).run_in_background === true && /running in the background/i.test(tail))) // run_in_background is the default now, so the input rarely says it: the launch text does; a foreground agent's own report saying "in the background" is not a launch
 
 /** Events to transcript rows: a tool result folds into its call; each text event is its own message; status churn is dropped (the header says it). */
 /** A held message takes its chronological place when it is delivered (where the log says so), not where it was typed. */
@@ -90,6 +106,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
   const rows: Row[] = []
   const steers = new Map<Extract<Row, { kind: 'owner' }>, ToolRow>() // the step each steer was sent during: whether it was really interrupted is known only from how that step ended
   const byId = new Map<string, ToolRow>()
+  const ended = new Map<string, Extract<CodeEvent, { kind: 'task_end' }>>() // a task_end that came before its call's launch result (or while the call is not drawn): applied when the launch lands
   const plans = new Map<string, PlanRow>()
   let shown = false // ACP: the first progress plan of a turn draws a read-only plan card
   let busy = false // the session's last logged state is a turn in flight
@@ -127,12 +144,13 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         const p = plans.get(e.toolUseId)
         if (p) { p.status = e.isError ? 'rejected' : /^Plan proposed/.test(e.tail) ? 'proposed' : 'accepted'; break }
         const r = byId.get(e.toolUseId)
-        if (r && isLaunch(r, e.tail) && !e.isError) { r.launched = true; if (e.images?.length) r.images = e.images; break } // a background agent only started: it ends with its task_end
+        if (r && isLaunch(r, e.tail) && !e.isError) { r.launched = true; if (e.images?.length) r.images = e.images; const end = ended.get(e.toolUseId); if (end) { r.status = /^(completed|done|finished)$/i.test(end.status) ? 'ok' : 'error'; r.endSeq = end.seq; if (end.summary) r.tail = end.summary }; break } // a background agent only started: it ends with its task_end
         if (r) { r.status = e.isError ? 'error' : 'ok'; r.endSeq = e.seq; if (e.tail) r.tail = e.tail; if (e.cut !== undefined) r.cut = e.cut; if (e.partial) r.partial = true; if (e.images?.length) r.images = e.images }
         break
       }
       case 'task_end': {
         const r = byId.get(e.toolUseId)
+        if (!r?.launched) ended.set(e.toolUseId, e)
         if (r && r.launched) { r.status = /^(completed|done|finished)$/i.test(e.status) ? 'ok' : 'error'; r.endSeq = e.seq; if (e.summary) r.tail = e.summary }
         break
       }
