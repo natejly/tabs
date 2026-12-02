@@ -143,6 +143,7 @@ export const oneLine = (e: CodeEvent): string => {
     case 'note': return `note: ${e.text.slice(0, 160)}`
     case 'queue': return `queued messages: ${e.count} ${e.state === 'sent' ? 'sent' : 'not delivered'}`
     case 'rewind': return `rewound to turn ${e.to}`
+    case 'media': return `sent ${e.items.length} file${e.items.length === 1 ? '' : 's'} to the owner`
   }
 }
 export const SETTLED = new Set(['needs_you', 'ready', 'no_changes', 'failed', 'stopped', 'done'])

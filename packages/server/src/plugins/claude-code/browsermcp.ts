@@ -13,6 +13,7 @@ import { ownerCtx } from '../scope.js'
 import { getSites } from '../web/gate.js'
 import { callOrch, canOrchestrate, ORCH, ORCH_READS, orchTools } from './delegate.js'
 import { engineFor } from './engines.js'
+import { callMedia, dropTemp, ensureTemp, mediaTool, SEND_NAME, SEND_TOOL } from './sendmedia.js'
 import { targetFor } from './perms.js'
 import { policyInput, webLeak } from './policy.js'
 import { ask, trackSessionCard } from './prompts.js'
@@ -36,7 +37,7 @@ export const ALLOWED = ['navigate', 'read_page', 'find', 'get_text', 'click', 't
 /** Coding agents never take or hand over the owner's tabs (decision 2026-11-19); refused in the handler even if asked. */
 export const REFUSED = ['handoff', 'take_owner_tab', 'give_tab'] as const
 
-interface Host { host: McpHost; /** Which tool sets this session's host serves: the browser, the orchestration tools (delegate.ts). */ browser: boolean; orch: boolean; ac: AbortController; botId: string; tabs: Set<string>; current?: string; /** This session's own preview tab (a subset of `tabs`). */ preview?: string; turn: TurnState; /** The session turn `turn` belongs to: site grants live for one turn, as for a Bot's run. */ turnId?: string }
+interface Host { host: McpHost; /** Which tool sets this session's host serves: the browser, the orchestration tools (delegate.ts). */ browser: boolean; orch: boolean; /** send_to_owner (sendmedia.ts): every session this host serves. */ media: boolean; ac: AbortController; botId: string; tabs: Set<string>; current?: string; /** This session's own preview tab (a subset of `tabs`). */ preview?: string; turn: TurnState; /** The session turn `turn` belongs to: site grants live for one turn, as for a Bot's run. */ turnId?: string }
 const hostsOf = new CtxWeakMap<Map<string, Host>>()
 const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(ctx, new Map()).get(ctx)!
 
@@ -44,6 +45,8 @@ const hosts = (ctx: Ctx): Map<string, Host> => hostsOf.get(ctx) ?? hostsOf.set(c
 export const isBrowserCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === MCP_TOOL && !!hosts(ctx).get(rec.id)?.browser
 /** delegate_task, task_send and task_cancel while this session's own host serves them: not "never auto" like a foreign MCP tool (prompts.ask), the session's level decides. */
 export const isOrchWrite = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ['delegate_task', 'task_send', 'task_cancel'].some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
+/** send_to_owner: no card, only while this session's own host serves it. The handler decides what may be sent (sendmedia.ts), whoever calls it. */
+export const isMediaCall = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => toolName === SEND_NAME && !!hosts(ctx).get(rec.id)?.media
 /** The two read-only orchestration tools (list_engines, task_status): no card, only while this session's own host serves them. The mutating ones go through the session's own mode like any MCP tool. */
 export const isOrchRead = (ctx: Ctx, rec: Pick<Rec, 'id'>, toolName: string): boolean => ORCH_READS.some((n) => toolName === `mcp__${SERVER}__${n}`) && !!hosts(ctx).get(rec.id)?.orch
 
@@ -79,17 +82,19 @@ const DESCRIPTION = "A browser tab of your own inside the owner's Tabs app: the 
 export async function ensureBrowserMcp(ctx: Ctx, s: Rec): Promise<void> {
   if ((engineFor(s) && s.engine !== 'codex') || hosts(ctx).has(s.id)) return
   if (s.parent?.agentId?.startsWith('outside:') || s.taintSources?.includes('outside-agent')) return // an outside agent's session is untrusted from its first word: no browser
-  const browser = !!botOf(ctx, s), orch = canOrchestrate(s)
-  if (!browser && !orch) return
+  const browser = !!botOf(ctx, s), orch = canOrchestrate(s), media = !s.remote
+  if (!browser && !orch && !media) return
+  if (media) ensureTemp(s.id)
   const m = await load()
-  const h: Partial<Host> = { ac: new AbortController(), botId: s.agentId, tabs: new Set(), browser, orch, turn: { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: s.source } }
+  const h: Partial<Host> = { ac: new AbortController(), botId: s.agentId, tabs: new Set(), browser, orch, media, turn: { quiet: false, tainted: false, sources: new Set(), chat: new Set(), source: s.source } }
   let host: McpHost
   const sig = (extra: { signal: AbortSignal }) => AbortSignal.any([extra.signal, h.ac!.signal])
   try {
     host = await startMcpHost({
-      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : [])],
+      list: () => [...(browser ? [{ name: NAME, description: DESCRIPTION, inputSchema: { type: 'object', properties: props(m), required: ['action'], additionalProperties: false } }] : []), ...(orch ? orchTools() : []), ...(media ? [mediaTool(s.id)] : [])],
       call: (p, extra) => (browser && p.name === NAME ? park(p, extra, (done) => void callIn(ctx, s.id, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
         : orch && (ORCH as readonly string[]).includes(p.name) ? park(p, extra, (done) => void orchIn(ctx, s.id, p.name, p.arguments ?? {}, sig(extra)).then(done, (e) => done(errResult(errMsg(e)))))
+        : media && p.name === SEND_TOOL ? Promise.resolve(callMedia(ctx, s.id, p.arguments ?? {}))
         : Promise.resolve(errResult(`Unknown tool "${p.name}"`))),
     })
   } catch { return } // no host for this session; it runs without
@@ -149,6 +154,7 @@ export function closeBrowserMcp(ctx: Ctx, id: string): void {
   const h = hosts(ctx).get(id)
   if (!h) return
   hosts(ctx).delete(id)
+  dropTemp(id)
   h.ac.abort()
   h.host.close()
   const sess = mods?.B.browsersOf(ctx).sessions.get(h.botId)
