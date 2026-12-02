@@ -373,6 +373,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
     const { agentId, messageId, sessionId, pending } = z.object({ agentId: z.string(), messageId: z.string().optional(), sessionId: z.string().optional(), pending: z.array(z.string()).max(50).optional() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId, sessionId, pending) })
   })
+  app.post('/api/queued/:messageId', async (c) => {
+    const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel']) }).parse(await c.req.json())
+    if (!(await ctx.loop.queued(agentId, c.req.param('messageId'), action))) throw new HttpError(409, 'That message is no longer waiting')
+    return c.json({ ok: true })
+  })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))
   const HASH = z.string().regex(/^[0-9a-f]{64}$/)

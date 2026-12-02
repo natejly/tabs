@@ -111,9 +111,15 @@ test('conversation totals sum the last stamped reply of each owner turn; unprice
   assert.deepEqual(tokenParts({ inputTokens: 12_000, outputTokens: 3, cacheReadTokens: 0, cacheWriteTokens: 2000 }), ['12k in', '3 out', '2k cache write'])
   // thinking rows
   assert.deepEqual(thinkingView('', true), { label: 'Thinking', preview: '', expandable: false })
-  assert.deepEqual(thinkingView('  \nFirst line\nsecond', false), { label: 'Thinking', preview: 'First line', expandable: true })
+  assert.deepEqual(thinkingView('  \nFirst line\nsecond', false), { label: 'Thought', preview: 'First line', expandable: true })
   assert.equal(thinkingView('abc', true).label, 'Thinking')
+  assert.equal(thinkingView('abc', true, 9000).label, 'Thinking') // still streaming: no duration yet
   assert.equal(thinkingView('abc', true).expandable, true)
+  // finished: "Thought for Ns" (the done label)
+  assert.equal(thinkingView('abc', false, 12_400).label, 'Thought for 12s')
+  assert.equal(thinkingView('', false, 65_000).label, 'Thought for 1m 5s')
+  assert.equal(thinkingView('abc', false, 120_000).label, 'Thought for 2m')
+  assert.equal(thinkingView('abc', false, 400).label, 'Thought')
 })
 
 test('NO_REPLY never shows: hidden entry, stripped text', async () => {
