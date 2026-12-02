@@ -243,6 +243,15 @@ test('isSettledCard: answered or acknowledged cards go, waiting ones stay, Dev m
   assert.equal(isSettledCard({ kind: 'suggestion', status: 'dismissed' } as never, false), true)
   assert.equal(isSettledCard({ kind: 'suggestion', status: 'accepted', note: 'needs connection' } as never, false), false)
   assert.equal(isSettledCard({ kind: 'suggestion', status: 'open' } as never, false), false)
-  assert.equal(isSettledCard({ kind: 'outbox', status: 'sent' } as never, false), true)
+  assert.equal(isSettledCard({ kind: 'outbox', status: 'sent' } as never, false), false) // stays as a quiet line
+  assert.equal(isSettledCard({ kind: 'outbox', status: 'cancelled' } as never, false), true)
   assert.equal(isSettledCard({ kind: 'outbox', status: 'held' } as never, false), false)
+})
+
+import { sentRecord } from '../renderer/src/lib/apps'
+test('sentRecord is one plain line with recipient and subject', () => {
+  const o = (x: object) => ({ kind: 'outbox', id: '1', pluginId: 'google', summary: 'Email', dueAt: 0, status: 'sent', ...x }) as never
+  assert.equal(sentRecord(o({ to: ['Alex <alex@x.com>'], subject: 'Re: offsite plan' })), 'Sent to Alex — Re: offsite plan')
+  assert.equal(sentRecord(o({ to: ['a@x.com', 'b@x.com'], preview: 'hello there' })), 'Sent to a@x.com +1 — hello there')
+  assert.equal(sentRecord(o({ summary: 'Message to Sam' })), 'Sent — Message to Sam')
 })
