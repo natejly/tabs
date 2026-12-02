@@ -1,0 +1,277 @@
+[
+  {
+    "name": "chrome-extension-control",
+    "priority": "P0",
+    "scope": "Fix the extension control socket and the chrome tool so browser control is reliable and safe: B1 duplicate connect() race (sync connecting flag, per-socket event guards, single reconnect timer); B8 reject pending commands on a replaced socket, ws ping/pong heartbeat, 10 s timeout in ask(), async FakeExt.close; B4 hit-test clicks with elementFromPoint and classify the hit element in info; B6 type replaces field contents unless append:true and echoes the value; B7 page-side find, viewport-ranked read_page with offset/viewport_only and a true total; B9 navigate resolves tabId through tabFor; B10 shadow-root and per-frame read_page/targetScript, cross-origin frames treated as password-sensitive; B11 mask cc/otp/password-like input values; B12 callChrome refuses when halted, plugin off or policy block; B13 honour canceled_by_user, detach after idle, rebuild attached on startup; B14 persist current in storage.session and fix the NOT_CONNECTED message; B15 clear a rejected token and re-pair once, surface the close reason in the panel; B16 error pages, PDFs, target=_blank tabs and JS dialogs reported instead of silent success; B17 Ultrafast returns Blocked for login/captcha instead of falling back, and runBrowse stubs older observations. Do not add the alarms permission (decision D16) and do not change the always-ask verb list (D14).",
+    "files": [
+      "clients/browser-extension/control.js",
+      "clients/browser-extension/panel-core.js",
+      "clients/browser-extension/sidepanel.js",
+      "clients/browser-extension/msg-guard.js",
+      "clients/browser-extension/control.test.mjs",
+      "packages/server/src/plugins/chromectl/broker.ts",
+      "packages/server/src/plugins/chromectl/tool.ts",
+      "packages/server/src/plugins/chromectl/mcp.ts",
+      "packages/server/src/plugins/chromectl/policy.ts",
+      "packages/server/src/plugins/chromectl/fake-ext.ts",
+      "packages/server/src/plugins/chromectl/ultrafast-browser.ts",
+      "packages/server/src/plugins/chromectl/decisions-browser.ts",
+      "packages/server/src/plugins/chromectl/chromectl.test.ts",
+      "packages/server/src/plugins/chromectl/ultrafast-browser.test.ts",
+      "packages/server/src/plugins/chromectl/decisions-browser.test.ts",
+      "packages/desktop/e2e/pr/chrome-ext.spec.ts"
+    ],
+    "acceptance": [
+      "Calling connect() twice in the same tick opens exactly one WebSocket and sends exactly one hello; a stale socket's close never nulls the live socket.",
+      "A command in flight when a second connection replaces the first fails within 100 ms with not_connected instead of waiting for the timeout.",
+      "A half-open socket is terminated within 30 s by the ping/pong deadline.",
+      "click on a ref covered by an overlay returns an error naming the covering element; the underlying handler does not run.",
+      "type into an input with value 'old' yields exactly the typed text; append:true yields 'old'+text.",
+      "find on a page with 450 buttons returns 'btn 400'; read_page reports 'showing 300 of 450'.",
+      "navigate with a tabId outside the Boathouse group is refused.",
+      "read_page lists inputs inside open shadow roots and same-origin iframes; typing into a framed password field is classified password-sensitive.",
+      "read_page prints value [hidden] for autocomplete cc-number, cc-csc, one-time-code and current-password inputs.",
+      "callChrome returns isError when settings.halted, when chromectl is off, and when the chrome tool policy is block.",
+      "navigate to a non-resolving host returns a load-failure message, not a success line; a PDF tab's get_text says the text is not readable here.",
+      "Ultrafast on a login wall returns Blocked: login and does not start runBrowse."
+    ],
+    "tests": [
+      "clients/browser-extension/control.test.mjs: vm harness around control.js covering double connect(), stale onclose, 4401 re-pair once, navigate tabId guard, cc masking, shadow/iframe read_page (jsdom or a fake document).",
+      "packages/server/src/plugins/chromectl/chromectl.test.ts: real ws replace rejects pending; ping/pong termination; callChrome halted/off/block; async FakeExt.close.",
+      "packages/server/src/plugins/chromectl/ultrafast-browser.test.ts: BLOCKED login returns Blocked, observation stubbing.",
+      "packages/desktop/e2e/pr/chrome-ext.spec.ts: headless Chromium with a patched extension copy and a fake broker on a random port, covering overlay click, type replace, 450-element find, error page, PDF, target=_blank (port ~/.claude/jobs/932019f9/tmp/browser/live_head.mjs)."
+    ]
+  },
+  {
+    "name": "loop-turn-lifecycle",
+    "priority": "P1",
+    "scope": "Turn lifecycle and plan checkpoint correctness in the core loop: L1 effect dedupe only for hard/outbound calls and for effects recorded before the current run (crash resume), never for reversible write tools in a live run, and never memoise refusal/hold text; L2 empty final reply gets one nudge then a notice entry, NO_REPLY silent only for proactive turns; L3 per-agent live-turn counter resets status to idle after crew floor/invite turns; L4 interruptAll iterates all agents and stops their workers, Tasks cancels running shell/box jobs on halt (no Claude Code session hook, that is decision D1); L5 turnEnd hooks run off the critical path after the run is released; L6 never enqueue onto an aborted run and clear queue:<id> in interrupt() and on aborted drain; L7 re-enqueue a preempted routine/task turn into carry; L10 store the user message before waiting on an aborted run and bound the wait to 10 s, same for the crew floor; L11 per-call steerSignal on ToolCtx so claude_code_wait and foreground task return early on an owner steer; L12 plan-mode retry skips hard tools and timeouts and uses a 1-2 s backoff; T2 runTool races def.run against the turn signal and a 10 min deadline and reports cancelled; A2 seed planEntryId from the newest plan entry/checkpoint on continuation and keep the plan across the Build prompt; A3 cancelled steps satisfy dependencies; A4 checkpoint cleared/marked finished on normal completion and interruptedOf requires the inflight marker.",
+    "files": [
+      "packages/server/src/loop.ts",
+      "packages/server/src/checkpoint.ts",
+      "packages/server/src/tasks.ts",
+      "packages/server/src/tools/types.ts",
+      "packages/server/src/tools/plan.ts",
+      "packages/server/src/tools/planDag.ts",
+      "packages/server/src/tools/task.ts",
+      "packages/server/src/plugins/core/widgets.ts",
+      "packages/server/src/plugins/crew/driver.ts",
+      "packages/server/src/plugins/claude-code/tools.ts",
+      "packages/server/src/loop.test.ts",
+      "packages/server/src/steer.test.ts",
+      "packages/server/src/resume.test.ts",
+      "packages/server/src/checkpoint.test.ts",
+      "packages/server/src/tools/planDag.test.ts",
+      "packages/server/src/stuck.test.ts"
+    ],
+    "acceptance": [
+      "Inside an open plan, box_shell 'npm test' after an intervening write runs again and returns the new output; a repeated outbound send inside the same plan is still deduped; on a resumed run an effect recorded before the crash is not replayed.",
+      "An owner turn whose final model step returns no text after a tool call produces either a nudged reply or a visible notice entry; status returns to idle.",
+      "After a crew floor turn every member Bot and the host are status idle within 100 ms of the floor finishing.",
+      "interruptAll() cancels a background worker of an idle Bot and running shell/box jobs; the task ends cancelled with its signal aborted.",
+      "The Bot is idle and accepts the next message as a new turn while a 2.5 s turnEnd hook is still running.",
+      "Stop during triage of a second message leaves no queue:<id> entry in kv and nothing replays at the next boot.",
+      "A routine or task-wake turn preempted by an owner message runs after the owner turn completes.",
+      "interrupt() followed by sendPrompt while a tool ignores abort: the user message is in the transcript immediately and the new turn starts within 10 s.",
+      "A tool whose run ignores the signal is reported cancelled within 500 ms of interrupt(); the turn ends and status is idle.",
+      "Build after submit_plan continues the same plan card with the checkpoint still open; cancelling step b does not fail c and d.",
+      "A turn that ends normally with an in_progress step is not offered as interrupted at the next boot."
+    ],
+    "tests": [
+      "Port ~/.claude/jobs/932019f9/tmp/loops/{effects,empty,crewstatus,killsw,turnend,race1,wedge}.test.ts and tmp/{a2,p1,p2}.test.ts into loop.test.ts / steer.test.ts / checkpoint.test.ts / planDag.test.ts.",
+      "Port tmp/stopslow.mts as a loop.test.ts case for the tool race.",
+      "Update resume.test.ts 'a repeated side effect is not run again' to use an outbound tool.",
+      "steer.test.ts: preempted routine re-runs (replace the assertion at line 318); steer during claude_code_wait returns early."
+    ]
+  },
+  {
+    "name": "provider-schema-errors",
+    "priority": "P1",
+    "scope": "Provider payload correctness and actionable error text: T1 closeObjects marks object nodes without properties (or with a schema-valued additionalProperties) as strict-incompatible instead of closing them, so file_edit/canvas_edit/ui_edit/ui_render/ui_set_data/vault_http keep working under strict; T12 validate MCP tool schemas at list time, drop only the offending tool with an owner-visible note, narrow the strict-fallback regex in claude.ts, and prefix oversized schemas instead of blanking them; T8 rename ctxtree's ctx_search (or gate it off when the context index is on) and add a built-in tool-name uniqueness test; T5 push tool-result images as one user message after the last result in openai.ts and fireworks.ts; L8 typed BudgetError/HaltedError mapped by describeApiError; U18 typed ConfigError for the missing API key mapped to the real message, hint text updated to Settings > Models; L5 pass a signal/timeout into openai.review.",
+    "files": [
+      "packages/server/src/snapshot.ts",
+      "packages/server/src/claude.ts",
+      "packages/server/src/providers/openai.ts",
+      "packages/server/src/providers/fireworks.ts",
+      "packages/server/src/plugins/mcp/servers.ts",
+      "packages/server/src/plugins/ctxtree/index.ts",
+      "packages/server/src/snapshot.golden.test.ts",
+      "packages/server/src/snapshot.strict.test.ts",
+      "packages/server/src/claude.errors.test.ts",
+      "packages/server/src/providers/openai.test.ts",
+      "packages/server/src/providers/fireworks.test.ts",
+      "packages/server/src/mcp.test.ts"
+    ],
+    "acceptance": [
+      "No strict tool in an Anthropic snapshot contains an object node without non-empty properties; file_edit is still in the strict set with its ops items left open (strict=false for that tool or the node left unclosed).",
+      "An MCP server returning one tool with properties as an array lists its other tools, logs which one was skipped, and the Apps page shows the reason.",
+      "A 400 whose message mentions tools.N but not strict/additionalProperties does not disable strict globally.",
+      "With contextIndex and ctxtree both on, buildSnapshot has no duplicate tool names; a test over BUILTIN asserts uniqueness.",
+      "Chat Completions payload for a parallel round with one image result is assistant > tool(a) > tool(b) > user(images).",
+      "describeApiError on the budget, halted and missing-key errors returns their real text with codes budget, halted, config.",
+      "openai.review aborts when its signal fires."
+    ],
+    "tests": [
+      "snapshot.strict.test.ts: iterate BUILTIN, assert no strict tool has an object node without properties (port tmp/strictscan.mts and tmp/strictparam.mts).",
+      "claude.errors.test.ts: port tmp/loops/budget.test.ts plus a missing-key case.",
+      "openai.test.ts / fireworks.test.ts: port tmp/chatorder.mts.",
+      "mcp.test.ts: malformed nested schema skipped, oversized schema prefixed.",
+      "new uniqueness test: port tmp/dup.mts."
+    ]
+  },
+  {
+    "name": "memory-recall-capture",
+    "priority": "P1",
+    "scope": "Make memory visible, searchable and deduplicated: A5 per-scope memory version bumped on append/supersede/tombstone/edit/purge and compared in readPin so the pinned wake refreshes; A6 memory_recall tries hybrid first and uses the regex path only as a fallback for compilable patterns; A7 captureTurn goes through rememberLine (UPDATE/SUPERSEDE/NOOP), extraction gated by sizeOf/length, dead setDecider path removed; A8 sourced lines rendered with a '(from web)' marker and a tainted note may not SUPERSEDE or UPDATE a clean line (no gating of memory_note, that is decision D9); A9 server-side compression on the low model after import/migrate/purge and first lines shown instead of '(uncompressed)'; A16 skip the crew router pickBot and memory capture for sizeOf==='chat'; T6 model-supplied regexes compiled and tested through a vm helper with a 200 ms timeout and a 200-char cap, used by memory_recall and run_in_background check.pattern.",
+    "files": [
+      "packages/server/src/plugins/memory/index.ts",
+      "packages/server/src/plugins/memory/facts.ts",
+      "packages/server/src/plugins/memory/decide.ts",
+      "packages/server/src/plugins/optmem/index.ts",
+      "packages/server/src/plugins/optmem/optmem.ts",
+      "packages/server/src/plugins/crew/route.ts",
+      "packages/server/src/routing.ts",
+      "packages/server/src/util.ts",
+      "packages/server/src/memory.test.ts",
+      "packages/server/src/plugins/memory/facts.test.ts",
+      "packages/server/src/plugins/memory/decide.test.ts",
+      "packages/server/src/plugins/optmem/optmem.test.ts",
+      "packages/server/src/routing.test.ts"
+    ],
+    "acceptance": [
+      "A note written between turn 1 and turn 2 appears in turn 2's system prompt; a note purged by purgeSource is absent from the next prompt.",
+      "memory_recall 'where does Nate live?' and 'Nate lives in Boston (where he works)' return the stored line; 'C++ projects' does not raise.",
+      "After 'I live in Boston', 'I live in Boston MA', 'I moved to Denver' shared memory holds one current line about Denver; no memory-capture review runs after 'hi'.",
+      "A bot-scope note with source web:* renders with a from-web marker; a tainted note cannot supersede a clean line.",
+      "After importing 400 raw memories the wake shows no '(uncompressed)' lines and no nap is pending.",
+      "'thanks for that' in a chat with a second Bot triggers no main-router review.",
+      "memory_recall with /(a+)+$/ on a 30-char line returns within 300 ms with 'invalid pattern'."
+    ],
+    "tests": [
+      "memory.test.ts: port tmp/m1,m2,m3,m4,w1,c1.test.ts.",
+      "routing.test.ts and optmem.test.ts: ReDoS pattern aborts within the vm timeout.",
+      "decide.test.ts: tainted note cannot SUPERSEDE a clean line."
+    ]
+  },
+  {
+    "name": "routines-triggers-budget",
+    "priority": "P1",
+    "scope": "Stop silent routine creation and silent routine loss: A10 the intent hook creates only when action==='create' and the time parsed, never defaults a one-off reminder to a daily cron, and prose like 'we deploy daily' creates nothing; A11 weekday, relative duration and 'tomorrow' parsed through Intl in the owner's zone, undefined when unsure; A12 budget refusals do not persist a pause, fireRoutine/Scheduler.fire check usage.isPaused and record 'skipped (budget)', reminders never pause; A13 bounded per-routine pending queue drained when the running one finishes, Gmail cursor advanced only after fire() accepts, webhook returns 429/503 when dropped; A14 an isolated flag on routines that Scheduler.fire routes through fireRoutine, set for outcomes so routine_report exists and lastResult/runs are recorded (plain cron routines unchanged, decision D10); A15 boot catch-up fires any active cron routine whose nextRunAt passed while the server was down (once if under 12 h, else a notice).",
+    "files": [
+      "packages/server/src/plugins/routines/index.ts",
+      "packages/server/src/plugins/routines/triggers.ts",
+      "packages/server/src/plugins/routines/outcomes.ts",
+      "packages/server/src/plugins/google/gmail-trigger.ts",
+      "packages/server/src/feel.ts",
+      "packages/server/src/scheduler.ts",
+      "packages/server/src/ctx.ts",
+      "packages/server/src/hooks.ts",
+      "packages/server/src/plugins/proactive/proactive.test.ts",
+      "packages/server/src/triggers.test.ts",
+      "packages/server/src/triggers-edge.test.ts",
+      "packages/server/src/budget.test.ts",
+      "packages/server/src/plugins/routines/outcomes.test.ts",
+      "packages/server/src/gmail-trigger.test.ts",
+      "packages/server/src/feel.test.ts"
+    ],
+    "acceptance": [
+      "'remind me to call mom', 'remind me in 10 minutes', 'maybe check my inbox every day sometimes', 'We deploy daily and the build keeps breaking' and 'tell me when you are done' create no routine; 'remind me tomorrow at 9am' creates one one-shot at 9:00 local.",
+      "'remind me on friday at 3pm' creates a one-shot on the coming Friday at 15:00 in the owner's zone.",
+      "After a budget refusal routines are not marked paused; the next day's run fires; a reminder fires regardless.",
+      "Two trigger events while the first run is busy both produce a run; a Gmail historyId is not advanced past mail whose fire() was dropped; a dropped webhook returns 429 or 503.",
+      "An outcome routine run has routine_report in its tool set and records lastResult and runs.",
+      "A daily routine due during downtime fires once at boot when under 12 h overdue."
+    ],
+    "tests": [
+      "proactive.test.ts / feel.test.ts: port tmp/i1,i2,i3.test.ts as negative and positive intent cases.",
+      "budget.test.ts: port tmp/r1.test.ts.",
+      "triggers.test.ts: port tmp/r2.test.ts; gmail-trigger.test.ts: cursor not advanced on drop.",
+      "outcomes.test.ts: port tmp/o1.test.ts.",
+      "scheduler boot catch-up case in triggers-edge.test.ts."
+    ]
+  },
+  {
+    "name": "box-tools-handoff",
+    "priority": "P2",
+    "scope": "Bound and cancel every box and web tool: T2 docker ensure/state/mustRun get killAfterMs (30-120 s) and the turn signal, box file ops and web_fetch take c.signal and web_fetch gets a total deadline; T10 box_read_file bounded with head -c 5 MB plus a truncation note, box_write_file writes tmp then mv, '~/' expanded through normBox; T11 box_shell describe() omits the browsing sentences when the provider has no computer tool; A17 request_handoff on a quiet/unattended turn returns 'No owner view here' (or posts an Inbox item) instead of waiting, and waitHandoff times out after 30 min so the routine is released.",
+    "files": [
+      "packages/server/src/plugins/computer/docker.ts",
+      "packages/server/src/plugins/computer/tools.ts",
+      "packages/server/src/plugins/computer/index.ts",
+      "packages/server/src/plugins/computer/handoff.ts",
+      "packages/server/src/plugins/computer/control.ts",
+      "packages/server/src/plugins/web/tools.ts",
+      "packages/server/src/slots.ts",
+      "packages/server/src/computer-tool.test.ts",
+      "packages/server/src/plugins/web/index.test.ts",
+      "packages/server/src/plugins/computer/handoff.test.ts"
+    ],
+    "acceptance": [
+      "A box exec whose backend never resolves is killed within killAfterMs and the tool returns an error; Stop aborts it immediately.",
+      "box_read_file of a 10 MB file returns 5 MB plus a truncation note; a killed box_write_file leaves the previous file intact; box_write_file ~/x.md writes /home/box/x.md.",
+      "box_shell's description on an OpenAI snapshot does not mention the computer tool.",
+      "request_handoff in a routine run returns within 1 s with a message and the routine is not left busy; an attended handoff still waits and resolves."
+    ],
+    "tests": [
+      "computer-tool.test.ts: timeout, truncation, atomic write, ~ expansion, describe per provider.",
+      "handoff.test.ts: port tmp/h1.test.ts plus a timeout case.",
+      "web/index.test.ts: web_fetch aborts on signal and on the total deadline."
+    ]
+  },
+  {
+    "name": "tool-input-merge-qa",
+    "priority": "P2",
+    "scope": "T3 validateInput coerces numeric strings to numbers for type number/integer and 'true'/'false' to booleans for type boolean, in place, so every handler sees typed values (document the in-place contract); A19 the Claude Code merge job re-runs QA in the target checkout after the merge commit, resets to ORIG_HEAD on failure, and warns when only typecheck ran.",
+    "files": [
+      "packages/server/src/tools/validate.ts",
+      "packages/server/src/toolinput.test.ts",
+      "packages/server/src/plugins/claude-code/merge.ts",
+      "packages/server/src/plugins/claude-code/merge.test.ts"
+    ],
+    "acceptance": [
+      "validateInput(box_shell, {timeoutSec:'600', background:'true'}) leaves the input as {timeoutSec:600, background:true}; 'abc' for a number is still rejected.",
+      "A merge whose post-merge QA fails leaves the target branch at ORIG_HEAD and reports the failure; a repo with no test script reports 'no tests ran'."
+    ],
+    "tests": [
+      "toolinput.test.ts: port tmp/coerce.mts.",
+      "merge.test.ts: post-merge QA failure resets; typecheck-only warning."
+    ]
+  },
+  {
+    "name": "ux-states",
+    "priority": "P1",
+    "scope": "Desktop and iOS state fixes: U1 Settings keeps the activity page renderable so 'View activity' works outside Dev mode (no Undo row in chat, decision D5); U3 useEvents exposes connected, a warn banner appears after 3 s offline and status dots dim; U4 a per-theme --bad-fg token replaces the hardcoded #fff on danger buttons and the contrast guard covers it; U5 polled panels clear err on success, Banners get onDismiss, Approve/Deny disabled while in flight; U6 correction edit remembers first then deletes, Delete asks; U8 iOS chat empty state and per-chat load error with Retry; U9 iOS Approve with a missing actionHash shows an error, docs/ios-parity.md marks the autonomy-level gap.",
+    "files": [
+      "packages/desktop/src/renderer/src/pages/Settings.tsx",
+      "packages/desktop/src/renderer/src/lib/nav.ts",
+      "packages/desktop/src/renderer/src/useEvents.ts",
+      "packages/desktop/src/renderer/src/context.tsx",
+      "packages/desktop/src/renderer/src/App.tsx",
+      "packages/desktop/src/renderer/src/components/SetupChecklist.tsx",
+      "packages/desktop/src/renderer/src/pages/SettingsComputer.tsx",
+      "packages/desktop/src/renderer/src/styles.css",
+      "packages/protocol/src/themes.ts",
+      "packages/desktop/src/test/theme-contrast.test.ts",
+      "packages/desktop/src/test/nav.test.ts",
+      "packages/desktop/e2e/pr/ux-states.spec.ts",
+      "ios/Boathouse/Views/Chat/ChatView.swift",
+      "ios/Boathouse/App/AppState.swift",
+      "ios/Boathouse/Views/Parity/SettingsPagesView.swift",
+      "docs/ios-parity.md"
+    ],
+    "acceptance": [
+      "With Dev mode off, Settings > Autonomy > View activity opens the Activity page.",
+      "Killing the server while the app is open shows a reconnecting banner within 3 s and clears it on reconnect; no status dot stays 'working'.",
+      "Danger-primary button text is at least 4.5:1 on --bad in all 11 themes and the guard test fails if a theme regresses.",
+      "One failed poll on Waiting/SetupChecklist/Computer shows an error that clears on the next successful poll; double-clicking Approve sends one resolve.",
+      "A failed correction save keeps the original memory.",
+      "iOS: a new chat shows an empty state; a failed transcript load shows an error with Retry; Approve on a row without actionHash shows an error."
+    ],
+    "tests": [
+      "theme-contrast.test.ts: bad-fg on bad for every theme.",
+      "nav.test.ts: resolvePage/visible pages keep activity reachable in plain mode.",
+      "e2e/pr/ux-states.spec.ts: View activity in plain mode, reconnect banner (stop and restart the e2e server), polled error clears, Approve double-click.",
+      "swift test --package-path ios/BoathouseKit for any logic moved into BoathouseKit; xcodebuild build for the views."
+    ]
+  }
+]

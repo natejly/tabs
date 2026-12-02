@@ -1,0 +1,2 @@
+#!/bin/bash
+pkill -u chrome -x chromium; pkill -u chrome -f '^node /usr/local/bin/[b]ox-cdp-broker'; pkill -u chrome -x tint2; pkill -u chrome -x x11vnc; pkill -u chrome -x openbox; pkill -u chrome -x Xvfb; exit 0
