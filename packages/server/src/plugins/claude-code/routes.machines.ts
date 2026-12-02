@@ -8,6 +8,7 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, uid } from '../../util.js'
 import { onOtherComputer } from './remotefiles.js'
+import { ownedElsewhere } from './routes.peers.js'
 import { sessions } from './store.js'
 import { isServerMachine, listCodeMachines, remoteExec, resolveMachine, setLastMachine } from './machines.js'
 
@@ -45,6 +46,8 @@ const SERVER_DISK = /^\/api\/claude-code\/sessions\/([^/]+)\/(git|view|rewind|re
 export function machineRoutes(app: Hono, ctx: Ctx): void {
   // Registered before the other session routes: a session on another computer has no folder here, so these answer plainly instead of failing deep inside git.
   app.use('/api/claude-code/sessions/*', async (c, next) => {
+    const theirs = await ownedElsewhere(ctx, c)
+    if (theirs) return theirs
     const id = SERVER_DISK.exec(new URL(c.req.url).pathname)?.[1]
     const s = id ? sessions(ctx).get(id) : undefined
     if (s && onOtherComputer(ctx, s)) return c.json({ error: 'remote', message: 'Not available for sessions on another computer yet.' }, 409)

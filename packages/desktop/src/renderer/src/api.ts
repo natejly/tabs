@@ -13,6 +13,7 @@ import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type Meeti
 import { MOCK_SETUP } from './plugins/meetings/lib/mock'
 import { isMock, mockAttachment, mockBytes, mockFiles, mockGrid, mockImsgPeople, mockImsgPermissions, mockImsgRecipients, mockUpload } from './lib/mock'
 import { emit } from './lib/bus'
+import { approvalPath } from './lib/peerApprovals'
 import { setWorkspace } from './lib/workspace'
 import type { DocDiff } from './lib/docDiff'
 import { devModeOn } from './lib/devMode'
@@ -232,7 +233,7 @@ export const api = {
   react: (entryId: string, emoji: ReactionEmoji, on: boolean) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/reactions`, { emoji, on }),
   feedback: (entryId: string, vote: 'up' | 'down' | null, note?: string) => req<unknown>('POST', `/api/entries/${encodeURIComponent(entryId)}/feedback`, { vote, ...(note ? { note } : {}) }),
   resolveApproval: (approvalId: string, resolution: ApprovalResolution, actionHash: string, edits?: Record<string, unknown>) =>
-    req<unknown>('POST', `/api/approvals/${approvalId}/resolve`, { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
+    req<unknown>('POST', approvalPath(approvalId, 'resolve'), { resolution, actionHash, ...(edits && Object.keys(edits).length ? { edits } : {}) }),
   /** Steerable plan (plugins/steerplan): skip, edit, retry, add, remove and move steps, ask for a replan, pause at the next step boundary. */
   steerSkip: (agentId: string, sessionId: string, id: string, skip: boolean) => req<unknown>('POST', '/api/steerplan/skip', { agentId, sessionId, id, skip }),
   steerEdit: (agentId: string, sessionId: string, id: string, text: string) => req<unknown>('POST', '/api/steerplan/edit', { agentId, sessionId, id, text }),
@@ -254,7 +255,7 @@ export const api = {
   },
   pendingApprovals: () => req<PendingApproval[]>('GET', '/api/approvals'),
   denyAllApprovals: () => req<{ denied: number }>('POST', '/api/approvals/deny-all'),
-  makeRule: (approvalId: string, actionHash: string) => req<{ rule?: string }>('POST', `/api/approvals/${approvalId}/rule`, { actionHash }),
+  makeRule: (approvalId: string, actionHash: string) => req<{ rule?: string }>('POST', approvalPath(approvalId, 'rule'), { actionHash }),
   // audit / usage / safety
   audit: async (opts: { agentId?: string; limit?: number; before?: number | string } = {}) =>
     list<AuditEvent>(await req('GET', `/api/audit${q(opts)}`), 'events'),
