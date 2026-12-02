@@ -2038,6 +2038,12 @@ export interface DesktopApi {
     favorites(): Promise<OwnerSite[]>
     /** The Open box before typing: favorites (bookmarks) and recent pages. Both empty when nothing is imported. */
     home(): Promise<{ favorites: OwnerSite[]; recent: OwnerSite[] }>
+    /** The most visited pages (one per site), for the address bar's first drop-down. */
+    top(): Promise<OwnerSite[]>
+    /** Shift+Delete on a suggestion: removes that page from history (bookmarks stay). True when a row went. */
+    forget(url: string): Promise<boolean>
+    /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture history and bookmarks, in memory). */
+    e2eHistory?(d: { history?: (OwnerSite & { visits?: number })[]; bookmarks?: OwnerSite[] }): Promise<void>
     /** Address-bar autocomplete from local history and bookmarks only (no network suggestions). */
     suggest(text: string): Promise<OwnerSuggest>
     /** "Clear browsing history": every visited page, recorded here or imported. Bookmarks stay. */
