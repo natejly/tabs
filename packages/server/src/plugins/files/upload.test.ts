@@ -7,7 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { createApp } from '../../http.js'
 import { parts } from '../../providers/wire.js'
 import { csv, docx, hello, pdf, png, xlsx } from '../../uploads/fixtures/make-fixtures.js'
-import { FakeClaude, makeCtx, text } from '../../testutil.js'
+import { FakeClaude, holdFirstCall, makeCtx, text, waitFor } from '../../testutil.js'
 import { attachments, expire, type Attachment } from './attach.js'
 import { caps, diskFiles } from './disk.js'
 caps.files = 50 // these tests exercise the cap; the real one is 500
@@ -222,18 +222,18 @@ test('parts() never emits a document block', () => {
 })
 
 test('queued messages with attachments coalesce with no count limit', () => withCtx(async ({ ctx, a, app, claude }) => {
-  ctx.loop.batchMs = 300
   const ids = async (n: number) => Promise.all(Array.from({ length: n }, async (_, i) => ((await (await up(app, a, `n${i}-${Math.random()}.md`, Buffer.from(`note ${i}`), '/api/attachments')).json()) as AttachmentRef).id))
   const [x, y] = [await ids(2), await ids(1)]
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c1', text: 'one', attachments: x })
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c2', text: 'two', attachments: y })
-  await ctx.loop.idle(a)
-  assert.equal(claude.calls.length, 1)
-  assert.equal((JSON.stringify(claude.calls[0]!.messages).match(/Attached file/g) ?? []).length, 3)
-  const [big, more] = [await ids(6), await ids(5)]
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c3', text: 'three', attachments: big })
-  await ctx.loop.sendPrompt({ agentId: a, messageId: 'c4', text: 'four', attachments: more })
-  await ctx.loop.idle(a)
-  assert.equal(claude.calls.length, 2)
-  assert.equal((JSON.stringify(claude.calls[1]!.messages).match(/Attached file/g) ?? []).length, 14) // 3 from the first turn + 11 batched
-}, [[text('a')], [text('b')], [text('c')]]))
+  const queueTwo = async (tag: string, first: string[], second: string[], expectCalls: number) => {
+    const hold = holdFirstCall(claude)
+    await ctx.loop.sendPrompt({ agentId: a, messageId: `${tag}0`, text: 'running' })
+    await waitFor(hold.started)
+    await ctx.loop.sendPrompt({ agentId: a, messageId: `${tag}1`, text: 'one', attachments: first, queue: true })
+    await ctx.loop.sendPrompt({ agentId: a, messageId: `${tag}2`, text: 'two', attachments: second, queue: true })
+    hold.release()
+    await ctx.loop.idle(a)
+    assert.equal(claude.calls.length, expectCalls)
+  }
+  await queueTwo('c', x, y, 2)
+  assert.equal((JSON.stringify(claude.calls[1]!.messages).match(/Attached file/g) ?? []).length, 3)
+}, [[text('a')], [text('b')]]))

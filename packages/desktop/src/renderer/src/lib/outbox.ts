@@ -17,6 +17,10 @@ export interface KV { getItem(k: string): string | null; setItem(k: string, v: s
 
 export interface OutboxEntry {
   id: string; agentId: string; text: string; images?: ImageInput[]; mentions?: MentionChip[]; replyTo?: string; queue: boolean
+  /** ⌘/Ctrl+Enter: send now (cuts the step in flight). */
+  now?: boolean
+  /** "Send as new request": answered alongside the running turn as a side turn. */
+  parallel?: boolean
   /** Already-uploaded attachments (their ids go with the send). */
   attachments: AttachmentRef[]
   /** What the owner was viewing, as sent. */

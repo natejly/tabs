@@ -111,6 +111,8 @@ const sendPrompt = z.object({
   attachments: z.array(z.string().min(1)).max(10).optional(),
   mentions: z.array(z.object({ type: z.literal('mention'), id: z.string().min(1).max(100), name: z.string().min(1).max(100) })).max(20).optional(),
   queue: z.boolean().optional(),
+  now: z.boolean().optional(),
+  parallel: z.boolean().optional(),
   replyTo: z.string().min(1).optional(),
 }).refine((b) => b.text.trim() !== '' || !!b.images?.length || !!b.attachments?.length, { path: ['text'], message: 'Write a message or attach a file' }) // an empty user turn is rejected by the model API
 
@@ -375,6 +377,10 @@ export function createApp(ctx: Ctx, token: string): Hono {
   app.post('/api/interrupt', async (c) => {
     const { agentId, messageId, sessionId, pending } = z.object({ agentId: z.string(), messageId: z.string().optional(), sessionId: z.string().optional(), pending: z.array(z.string()).max(50).optional() }).parse(await c.req.json())
     return c.json({ hadActiveRun: ctx.loop.interrupt(agentId, messageId, sessionId, pending) })
+  })
+  app.post('/api/sendNow', async (c) => {
+    const { agentId, sessionId } = z.object({ agentId: z.string(), sessionId: z.string().optional() }).parse(await c.req.json())
+    return c.json({ sent: ctx.loop.sendNow(agentId, sessionId) })
   })
   app.post('/api/queued/:messageId', async (c) => {
     const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel']) }).parse(await c.req.json())
