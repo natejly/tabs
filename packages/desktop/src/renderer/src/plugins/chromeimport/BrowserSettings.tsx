@@ -6,6 +6,7 @@ import { formatRelative } from '../../lib/format'
 import { SettingRow } from '../../pages/settingRow'
 import { Select, Switch, type SelectOption } from '../../ui'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
+import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
 import { fmt, STAYS_LOCAL } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
@@ -46,6 +47,7 @@ export function BrowserSettings() {
           </select>
         )}
       </SettingRow>
+      <BotTabsOn />
       <div className="bset-block">
         <h3>Import from Chrome</h3>
         <p className="hint">Brings your own Chrome browsing into Tabs. Bots never get it: it stays on this Mac, in this app. macOS will ask for Keychain access to Chrome&rsquo;s data (cookies and passwords).</p>

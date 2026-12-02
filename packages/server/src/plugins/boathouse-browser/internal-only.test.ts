@@ -36,7 +36,7 @@ test('router: a Bot browses in an app tab when the desktop is connected, else it
     relay.connected = () => false
     await b.get(ctx, 'bot-b')
     relay.connected = () => true
-    ctx.settings.put({ plugins: { 'boathouse-browser': { backend: 'headless' } } } as never, 'owner')
+    ctx.settings.put({ plugins: { 'boathouse-browser': { backend: 'cloud' } } } as never, 'owner')
     await b.get(ctx, 'bot-c')
     assert.deepEqual(seen, ['desktop', 'headless', 'headless'])
   } finally { Object.assign(B.launcher, real); B.browsersOf(ctx).closeAll() }

@@ -116,6 +116,7 @@ test('disconnect: in-flight calls fail with a clear error, the session survives 
   let d = await t.dial({}, () => undefined) as { ws: WebSocket }
   await settle()
   const relay = relayOf(t.ctx)
+  relay.pin(t.bot.id) // a session start (launchDesktop) pins the Bot to the computer it runs on
   let exited = 0
   relay.onExit(t.bot.id, () => exited++)
   const p = relay.call(t.bot.id, 'Page.reload', {}, 'S1')
