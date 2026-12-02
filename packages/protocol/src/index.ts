@@ -1667,13 +1667,20 @@ export interface ChromeOrigin { site: string; cookies: number; /** ms since epoc
 export interface ChromeCookie { host: string; name: string; value: string; path: string; secure: boolean; httpOnly: boolean; sameSite: 'Strict' | 'Lax' | 'None' | 'unspecified'; /** unix seconds; absent = session */ expires?: number }
 
 /** One site the owner imported into a Bot's browser. Site and counts only, never a cookie. `revoking`: removal waits for the Bot's browser to start. `missing`: the Bot's browser no longer has them (computer reset, or the site logged it out). `expired`: the grant lapsed and its cookies were removed; re-import renews it. */
-export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' | 'web-tab' }
+export interface ChromeGrant { id: string; agentId: string; site: string; importedAt: number; cookieCount: number; status: 'active' | 'revoking' | 'missing' | 'expired'; machine: string; /** When the grant lapses and its cookies are removed; absent only on rows not yet migrated. */ expiresAt?: number; /** How the session got into the Bot's browser. Absent on old rows = 'chrome'. */ source?: 'chrome' | 'box-signin' | 'web-tab' | 'copied' }
 /** One row of the Settings Logins list: a grant with its Bot's name. Never any cookie value. */
-export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
+export interface ChromeLogin { id: string; agentId: string; agentName: string; site: string; source: 'chrome' | 'box-signin' | 'web-tab' | 'copied'; status: ChromeGrant['status']; importedAt: number; expiresAt?: number; cookieCount: number }
 /** One live share of a site's login from a Browser tab ("Shared with <Bot>"): who and since when, never a value. */
 export interface ChromeWebShare { id: string; agentId: string; agentName: string; site: string; importedAt: number; expiresAt?: number }
 /** One site a Bot may use the owner's login on (Details > Logins). `idle`/'always': the owner said Always but nothing is shared right now. Never a value. */
-export interface BotLogin { site: string; source: 'chrome' | 'box-signin' | 'web-tab' | 'always'; status: ChromeGrant['status'] | 'idle'; importedAt?: number; expiresAt?: number; always: boolean }
+export interface BotLogin { site: string; source: 'chrome' | 'box-signin' | 'web-tab' | 'copied' | 'always'; status: ChromeGrant['status'] | 'idle'; importedAt?: number; expiresAt?: number; always: boolean }
+/** One site the owner could copy to a Bot (Settings > Browser > Logins for Bots), from the owner's Chrome import on this computer. Names and counts only. */
+export interface LoginCandidate { site: string; cookies: number; passwords: number; sensitive: boolean }
+/** The owner's request to copy logins to Bots. Main reads the values; the renderer only ever names sites and Bots. */
+export interface CopyLoginsRequest { agentIds: string[] | 'all'; sites: string[]; passwords: boolean; /** Sensitive sites the owner typed the name of. */ confirmed: string[] }
+export interface CopyLoginsResult { ok: boolean; error?: string; copied: { agentId: string; site: string; cookies: number; passwords: number }[] }
+/** One copied login on the server (Settings > Browser > Logins for Bots). Never a value. */
+export interface CopiedLogin { agentId: string; agentName: string; site: string; copiedAt: number; expiresAt?: number; expired: boolean; cookies: number; passwords: number; status: ChromeGrant['status'] }
 /** The owner's own Chrome import into the Browser tab (desktop main only; no Bot, server or model involved). Passwords never appear in any of these types. */
 export interface OwnerProfile { dir: string; name: string; email?: string }
 export interface OwnerLoginInfo { id: string; site: string; host: string; username: string }
@@ -1996,6 +2003,11 @@ export interface DesktopApi {
     onHanded(cb: (e: { guestId: number; agentId: string | null }) => void): () => void
     /** A Bot handed its page back: open it as a tab of the owner. */
     onOpenOwner(cb: (e: { agentId: string; url: string }) => void): () => void
+  }
+  /** Copy logins from this computer's Chrome import to Bots on the server (main/botLoginCopy.ts). Values are read and sent by main; this window only names Bots and sites. */
+  botLogins?: {
+    candidates(): Promise<LoginCandidate[]>
+    copy(req: CopyLoginsRequest): Promise<CopyLoginsResult>
   }
   /** The owner's own Chrome import for the Browser tab (main/chromeOwner.ts). Saved passwords stay in main: the lists below carry site and username only. */
   chromeOwner?: {

@@ -1,4 +1,4 @@
-import { SEARCH_ENGINES, type ChromeLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
+import { isSensitiveSite, SEARCH_ENGINES, type ChromeLogin, type CopiedLogin, type Settings as SettingsT, type SitePermissions, type SitePermKind } from '@boathouse/protocol'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText } from '../../api'
 import { notifyError, useApp } from '../../context'
@@ -8,6 +8,7 @@ import { Select, Switch, type SelectOption } from '../../ui'
 import { KIND_LABEL } from '../../../../shared/sitePermLabels'
 import { BotTabsOn } from '../boathouse-browser/BotTabsOn'
 import { ChromeImportSheet } from './ChromeImportSheet'
+import { CopyLoginsSheet } from './CopyLoginsSheet'
 import { fmt, STAYS_LOCAL } from './ownerLib'
 import { useOwnerData } from './OwnerImport'
 import './chromeimport.css'
@@ -22,8 +23,26 @@ export function BrowserSettings() {
   const d = useOwnerData()
   const [sheet, setSheet] = useState(false)
   const [shares, setShares] = useState<ChromeLogin[]>([])
+  const [copied, setCopied] = useState<CopiedLogin[]>([])
+  const [copying, setCopying] = useState<{ agentId: string; site: string } | 'new' | null>(null)
   const loadShares = useCallback(() => { api.chromeGrantsAll().then((r) => setShares(r.filter((g) => (g.source === 'web-tab' || g.source === 'chrome') && g.status === 'active'))).catch(() => setShares([])) }, [])
-  useEffect(() => { loadShares() }, [loadShares])
+  const loadCopied = useCallback(() => { api.copiedLogins().then((r) => setCopied(r.logins)).catch(() => setCopied([])) }, [])
+  useEffect(() => { loadShares(); loadCopied() }, [loadShares, loadCopied])
+  const signOut = async (g: CopiedLogin) => {
+    try { const r = await api.copiedSignOut(g.agentId, g.site); toast(r.status === 'pending' ? `${g.agentName} will be signed out of ${g.site} when its browser is back` : `${g.agentName} is signed out of ${g.site}`) } catch (e) { toast(errText(e)) }
+    loadCopied(); loadShares()
+  }
+  const signOutAll = async () => {
+    try { const r = await api.signOutEverywhere(); toast(r.sites ? `Signed ${r.bots} Bot${r.bots === 1 ? '' : 's'} out of ${r.sites} site${r.sites === 1 ? '' : 's'}` : 'No Bot holds a login') } catch (e) { toast(errText(e)) }
+    loadCopied(); loadShares()
+  }
+  /** Refresh copies the same site again from this computer; a site that can move money asks for its name again, so it goes through the sheet. */
+  const refresh = async (g: CopiedLogin) => {
+    if (isSensitiveSite(g.site)) return setCopying({ agentId: g.agentId, site: g.site })
+    const r = await window.desktop?.botLogins?.copy({ agentIds: [g.agentId], sites: [g.site], passwords: g.passwords > 0, confirmed: [] }).catch((e) => ({ ok: false as const, error: errText(e), copied: [] }))
+    toast(r?.ok ? `Refreshed ${g.site} for ${g.agentName}` : r?.error ?? 'Not refreshed')
+    loadCopied()
+  }
   const revoke = async (g: ChromeLogin) => {
     try { const r = await api.chromeRevoke(g.id); toast(r.status === 'pending' ? `Your login for ${g.site} will be removed when ${g.agentName}\u2019s browser is back` : `${g.agentName} no longer has your login for ${g.site}`) } catch (e) { toast(errText(e)) }
     loadShares()
@@ -103,14 +122,24 @@ export function BrowserSettings() {
         <p className="hint">Bots never keep a site permission: a camera, microphone or location request from a Bot&rsquo;s page asks you in that Bot&rsquo;s chat every time.</p>
       </div>
       <div className="bset-block" data-setting="general.browser-shared">
-        <h3>Shared with Bots</h3>
-        {shares.length === 0
-          ? <p className="hint">Nothing right now. Bots browse in their own browser and never touch yours. When you hand a page to a Bot with your login for that one site, it is listed here and you can stop sharing any time.</p>
+        <h3>Logins for Bots</h3>
+        <p className="hint">Bots browse in their own browser and never touch yours. Copy the logins you choose from your Chrome to a Bot (or to every Bot) when it works in the cloud, or hand it a page with your login. Nothing is copied unless you click.</p>
+        <div className="bset-act">
+          <Button type="button" size="sm" disabled={!window.desktop?.botLogins} onClick={() => setCopying('new')}>Copy logins from my Chrome…</Button>
+          <Button type="button" size="sm" variant="danger" disabled={copied.length === 0 && shares.length === 0} onClick={() => void signOutAll()}>Sign out everywhere</Button>
+        </div>
+        {copied.map((g) => (
+          <div key={`${g.agentId}:${g.site}`} className="bset-row" data-testid={`copied-${g.site}`}><div><strong>{g.agentName}</strong><span className="hint">{g.site} · copied {formatRelative(g.copiedAt, Date.now())}{g.expired ? ' · expired' : g.expiresAt ? ` · expires ${formatRelative(g.expiresAt, Date.now())}` : ''}{g.passwords ? ` · ${g.passwords} saved password${g.passwords === 1 ? '' : 's'}` : ''}</span></div>
+            <div className="bset-act"><Button type="button" size="sm" aria-label={`Refresh ${g.agentName}'s login for ${g.site}`} onClick={() => void refresh(g)}>Refresh</Button><Button type="button" size="sm" variant="danger" aria-label={`Sign ${g.agentName} out of ${g.site}`} onClick={() => void signOut(g)}>Sign the Bot out</Button></div></div>
+        ))}
+        {shares.length === 0 && copied.length === 0
+          ? <p className="hint">Nothing right now.</p>
           : shares.map((g) => (
             <div key={g.id} className="bset-row"><div><strong>{g.agentName}</strong><span className="hint">Your login for {g.site} · shared {formatRelative(g.importedAt, Date.now())}</span></div><Button type="button" aria-label={`Revoke ${g.agentName}'s login for ${g.site}`} onClick={() => void revoke(g)} variant="danger" size="sm">Revoke</Button></div>
           ))}
         <p className="hint">{STAYS_LOCAL}</p>
       </div>
+      {copying && <CopyLoginsSheet onClose={() => setCopying(null)} onDone={loadCopied} {...(copying === 'new' ? {} : { preset: copying })} />}
       {sheet && <ChromeImportSheet onClose={() => { setSheet(false); d.reload() }} />}
     </div>
   )

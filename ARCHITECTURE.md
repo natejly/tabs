@@ -60,6 +60,16 @@ The Bot browser plugin (`plugins/boathouse-browser`) has two places a Bot's page
 
 Several apps can be connected at once (a Mac and a desktop PC). Each sends a stable computer id (a second WebSocket subprotocol, never a query string), its name and an `active` ping when the owner focuses or types in it. A Bot's browser session is pinned to one computer when it starts, so its tabs never split; a new session goes to the computer chosen in Settings > Browser > "Bot tabs open on", else the most recently used one. If a session's computer drops and does not return within the grace period the session ends rather than moving.
 
+### Copied logins
+
+Settings > Browser > Logins for Bots > "Copy logins from my Chrome" is the only way a login reaches a Bot's server-side browser, and it runs only on the owner's click. The Mac app (which holds the Chrome import; passwords are decrypted via Keychain there) sends the picked sites' cookies, and optionally saved passwords, to `POST /api/boathouse-browser/logins/copy` over the authenticated server connection (https required for a remote server). Nothing is copied in the background.
+
+- Cookies: installed into the Bot's running browser, kept as sealed rows (`chromeimport_websealed`, AES-256-GCM, key wrapped by the server secret store: Keychain on a Mac, the data root's `secrets.key` file on Linux) and restored when the browser starts. Sensitive sites (`isSensitiveSite`) need a typed confirmation and last at most one day.
+- Passwords: sealed in `boathouse_browser_vault` and read only by `autofill.ts`, which fills empty sign-in fields in an isolated world and never submits. The model gets no password: tool results are scrubbed (`scrubPasswords`), page snapshots mask password fields, and audit entries list sites only.
+- localStorage is not copied. Revoke is per Bot and site ("Sign the Bot out") or everywhere; each copy and sign-out is audited by site name.
+- The Linux server key protects database copies and backups, not an attacker holding the server account; the profile's cookie store relies on 0700 file permissions.
+
+
 ## Database migrations and backups
 
 Core schema changes are versioned migrations in `packages/server/src/db.ts` (`MIGRATIONS`, append-only; version is `PRAGMA user_version`, with v1 as the baseline). `openDb` runs pending ones, each in a transaction with its version bump, and before the first one on an existing database it writes a `VACUUM INTO` snapshot to `<dataRoot>/backups/server-pre-v<N>-<timestamp>.db`. A database newer than the app is refused. `startDbBackups` (started from `main.ts`) writes a daily `server-auto-*.db` and keeps the newest 7 automatic and 3 pre-migration files. Plugin `migrate(ctx)` hooks are separate: they are idempotent data fixes that run on every boot from `recover()`.
