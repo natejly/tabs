@@ -1,0 +1,18 @@
+/* Claude Code options under the start box (CcStartOptions.tsx): closed, one quiet line; open, a flat card of fields in two columns (one when narrow). */
+.cco-toggle:not(#x) { align-self: flex-start; height: 24px; padding: 0 var(--s-2); gap: var(--s-1); font-size: var(--t-12); font-weight: 400; color: var(--text-3); }
+.cco-toggle:not(#x):hover:not(:disabled), .cco-toggle:not(#x)[aria-expanded='true'] { color: var(--text); }
+.cco-toggle.bad:not(#x) { color: var(--bad); }
+.cco-toggle[aria-expanded='true'] svg { transform: rotate(90deg); }
+@media (prefers-reduced-motion: no-preference) { .cco-toggle svg { transition: transform var(--dur-1) var(--ease); } }
+.cco { container-type: inline-size; padding: var(--s-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-2); }
+.cco-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.cco-grid > * { min-width: 0; }
+.cco-wide { grid-column: 1 / -1; }
+.cco textarea { min-height: 56px; }
+.cco .cco-mono:not(#x) { font-family: var(--mono); font-size: var(--t-12); } /* the global input rule's :not() chain outranks a class */
+.cco-note { font-size: var(--t-12); line-height: 16px; font-weight: 400; color: var(--text-3); }
+p.cco-note { margin: 0; }
+.cco-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); column-gap: var(--s-3); }
+.cco-row { display: flex; flex-wrap: wrap; column-gap: var(--s-4); }
+.cco-sysmode { margin-bottom: var(--s-1); }
+@container (max-width: 440px) { .cco-grid, .cco-checks { grid-template-columns: minmax(0, 1fr); } }
