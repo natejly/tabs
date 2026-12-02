@@ -1,0 +1,24 @@
+name: PR checks (scoped)
+on:
+  pull_request:
+jobs:
+  scoped:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # tsc never parses CSS: a stray selector in styles.css (#734) only broke `electron-vite build`, so build the renderer here (~20 s)
+      - name: Desktop build (renderer CSS and bundle)
+        run: pnpm --filter @boathouse/desktop build:canvas-kit && pnpm --filter @boathouse/desktop exec electron-vite build # the same two steps `pnpm e2e` starts with
+      - name: Plugin contract + boot (always, whatever the PR changes)
+        run: pnpm --filter @boathouse/server exec tsx --test --test-timeout=120000 src/plugins/contract.test.ts src/plugins/boot.test.ts
+      - name: Scoped tests (changed files + e2e/pr spec)
+        run: pnpm test:scoped
+        env:
+          SCOPED_BASE: origin/${{ github.base_ref }}
+          SCOPED_SLUG: ${{ github.head_ref }}
