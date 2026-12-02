@@ -20,7 +20,7 @@ async function runFakeDaemon(base: string, ownerToken: string, signal: AbortSign
   const h = { authorization: `Bearer ${credential}`, 'x-machine-id': machineId }
   const hello: UcHelloRequest = {
     label: 'Test Mac', localRoot: '/tmp', supervised: false, localToolPermission: 'always',
-    capabilities: { shell: true, read: true, ls: true, upload: true, download: true },
+    capabilities: { app: true, shell: true, read: true, ls: true, upload: true, download: true },
   }
   await post('/uc/hello', hello, h)
 

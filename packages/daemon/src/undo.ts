@@ -41,7 +41,7 @@ export function createUndo(root: string, lim: UndoLimits = {}, now: () => number
   return {
     prune,
     /** Save the file's current state. `commit` after a successful write, `discard` after a failed one. */
-    begin(path: string): { id?: string; note?: string; commit(content: Buffer): void; discard(): void } {
+    begin(path: string): { id?: string; note?: string; commit(content: Buffer | { sha256: string }): void; discard(): void } {
       const none = { commit() {}, discard() {} }
       let st: Stats | undefined
       try { st = lstatSync(path) } catch { /* new file */ }
@@ -56,7 +56,7 @@ export function createUndo(root: string, lim: UndoLimits = {}, now: () => number
       return {
         id,
         commit(content) {
-          const m: Meta = { path, existed: !!st, mode: st ? st.mode & 0o7777 : 0o644, mtimeMs: st?.mtimeMs ?? 0, size: st?.size ?? 0, afterSha: sha(content), createdAt: now() }
+          const m: Meta = { path, existed: !!st, mode: st ? st.mode & 0o7777 : 0o644, mtimeMs: st?.mtimeMs ?? 0, size: st?.size ?? 0, afterSha: Buffer.isBuffer(content) ? sha(content) : content.sha256, createdAt: now() }
           writeFileSync(join(dir(id), 'meta.json'), JSON.stringify(m), { mode: 0o600 })
           pending.delete(id)
         },
