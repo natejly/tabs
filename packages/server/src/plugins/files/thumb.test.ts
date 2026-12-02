@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { FakeClaude, makeCtx } from '../../testutil.js'
+import { renderHtmlPng, withRenderCsp, type Runner } from '../../uploads/sandboxRender.js'
+import { canvases } from '../canvas/tools.js'
+import { createThumbs, mdPlainLines, renderThumb, run, textSvg, thumbItem, type Out } from './thumb.js'
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'thumbt-'))
+const svg = (n: string): Out => ({ bytes: Buffer.from(n), type: 'image/svg+xml' })
+
+test('cache hit per version, new version regenerates', async () => {
+  const dir = tmp()
+  let n = 0
+  const t = createThumbs({ dir, cap: 1e6, render: async () => svg(`r${++n}`) })
+  const s = () => ({ name: 'a.md', text: 'x' })
+  assert.equal((await t.get('f-1-1', s))!.bytes.toString(), 'r1')
+  assert.equal((await t.get('f-1-1', s))!.bytes.toString(), 'r1')
+  assert.equal(n, 1)
+  assert.equal((await t.get('f-1-2', s))!.bytes.toString(), 'r2')
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('eviction drops the oldest over the cap', async () => {
+  const dir = tmp()
+  const t = createThumbs({ dir, cap: 25, render: async () => svg('0123456789') })
+  for (const k of ['a', 'b', 'c']) { await t.get(k, () => ({ name: 'x.md', text: '' })); await new Promise((r) => setTimeout(r, 15)) }
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['b.svg', 'c.svg'])
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('at most 2 renders at once; one key shares a render', async () => {
+  const dir = tmp()
+  let cur = 0, max = 0, calls = 0
+  const t = createThumbs({ dir, cap: 1e6, render: async () => { calls++; max = Math.max(max, ++cur); await new Promise((r) => setTimeout(r, 20)); cur--; return svg('x') } })
+  await Promise.all([...'abcdef'].map((k) => t.get(k, () => ({ name: 'x.md', text: '' }))).concat(t.get('a', () => undefined)))
+  assert.equal(max, 2)
+  assert.equal(calls, 6)
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('a failed render is a miss, not a throw', async () => {
+  const dir = tmp()
+  const t = createThumbs({ dir, cap: 1e6, render: async () => { throw new Error('boom') } })
+  assert.equal(await t.get('k', () => ({ name: 'x.pdf' })), undefined)
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('svg escapes text and caps the lines', () => {
+  const s = textSvg('<b>&"t"', '<script>alert(1)</script>\n' + 'l\n'.repeat(40))
+  assert.ok(!s.includes('<script>') && !s.includes('<b>'))
+  assert.match(s, /&lt;script&gt;/)
+  assert.equal((s.match(/<text /g) ?? []).length, 14)
+})
+
+test('a throwing render never crashes and a new version is retried', async () => {
+  const dir = tmp()
+  let n = 0
+  const t = createThumbs({ dir, cap: 1e6, render: async () => { if (++n === 1) throw new Error('boom'); return svg('ok') } })
+  assert.equal(await t.get('canvas2-c-1', () => ({ name: 'a.html', page: '<p/>' })), undefined)
+  assert.equal(await t.get('canvas2-c-1', () => ({ name: 'a.html', page: '<p/>' })), undefined) // pinned miss for that version only
+  assert.equal((await t.get('canvas2-c-2', () => ({ name: 'a.html', page: '<p/>' })))!.bytes.toString(), 'ok')
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('sandboxRender: CSP first, minimal env, timeout; unset bin is undefined', async () => {
+  const seen: { input?: string; env?: NodeJS.ProcessEnv; timeout?: number; args?: string[] } = {}
+  const run: Runner = async (_b, args, o) => { Object.assign(seen, { input: o.input, env: o.env, timeout: o.timeout, args }); fs.writeFileSync(args[args.indexOf('--out') + 1]!, 'PNG') }
+  process.env.SECRET_X = 's'
+  const png = await renderHtmlPng('<h1>x</h1>', { width: 10, height: 20, bin: '/x/render', run })
+  assert.equal(png!.toString(), 'PNG')
+  assert.ok(seen.input!.startsWith('<meta http-equiv="Content-Security-Policy"') && seen.input!.includes("connect-src 'none'") && seen.input!.endsWith('<h1>x</h1>'))
+  assert.deepEqual(Object.keys(seen.env!).sort(), ['HOME', 'PATH', 'TMPDIR'])
+  assert.ok(seen.timeout! > 0)
+  const failing: Runner = async () => { throw new Error('x') }
+  assert.equal(await renderHtmlPng('<p/>', { width: 1, height: 1, bin: '/x', run: failing }), undefined)
+  delete process.env.BOATHOUSE_RENDER_BIN
+  assert.equal(await renderHtmlPng('<p/>', { width: 1, height: 1 }), undefined)
+  delete process.env.SECRET_X
+})
+
+test('tsx canvas thumbItem carries the kit and compiled module', () => {
+  const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+  const kit = path.join(tmp(), 'runtime.js')
+  fs.writeFileSync(kit, 'window.__KIT=1')
+  process.env.BOATHOUSE_CANVAS_KIT = kit
+  try {
+    canvases(ctx).put({ id: 'ct', agentId: 'a', title: 'T', version: 2, format: 'tsx', html: 'export default () => null', createdAt: 1, updatedAt: 1 } as never)
+    const it = thumbItem(ctx, 'canvas', 'ct')!
+    assert.equal(it.key, 'canvas2-ct-2')
+    const s = it.src()!
+    assert.ok(s.page!.includes('window.__KIT=1') && s.page!.includes('cv-js') && s.page!.includes('exports'))
+    delete process.env.BOATHOUSE_CANVAS_KIT
+    assert.equal(it.src(), undefined) // no kit: placeholder
+  } finally { delete process.env.BOATHOUSE_CANVAS_KIT; cleanup() }
+})
+
+test('withRenderCsp keeps a leading doctype first, CSP before everything else', () => {
+  const a = withRenderCsp('<!doctype html><p>x</p>')
+  assert.ok(a.startsWith('<!doctype html><meta http-equiv="Content-Security-Policy"') && a.endsWith('<p>x</p>'))
+  assert.ok(withRenderCsp('  <!DOCTYPE html>\n<script>1</script>').indexOf('Content-Security-Policy') < 40)
+  assert.ok(withRenderCsp('<p>x</p>').startsWith('<meta http-equiv="Content-Security-Policy"'))
+})
+
+const FX = path.join(import.meta.dirname, '../../uploads/fixtures')
+const text = (n: string, t: string) => renderThumb({ name: n, bytes: Buffer.from(t) })
+
+test('markdown thumbnails show plain text: no table rules, fence languages, task boxes or link syntax', () => {
+  const src = ['| a | b |', '|---|---|', '| 1 | 2 |', '- [ ] todo', '- [x] done', '```js', 'let x = 1', '```', 'See [docs](http://x.y) and `code` and **bold**', '---', '> quoted'].join('\n')
+  assert.deepEqual(mdPlainLines(src).map((l) => l.text), ['a   b', '1   2', '• todo', '• done', 'let x = 1', 'See docs and code and bold', 'quoted'])
+  const out = textSvg('n.md', src)
+  for (const raw of ['|---|', '```', 'js<', '[ ]', '](http']) assert.ok(!out.includes(raw), raw)
+  assert.deepEqual(mdPlainLines('# T\n\n\n').map((l) => [l.text, l.heading]), [['T', true]])
+})
+
+test('a short file makes a short tile with no fade; a long one is taller and faded', () => {
+  const h = (x: string) => Number(/viewBox="0 0 256 (\d+)"/.exec(x)![1])
+  const one = textSvg('a.md', 'one line'), many = textSvg('a.md', 'l\n'.repeat(40))
+  assert.ok(h(one) < h(many) && h(one) <= 80)
+  assert.ok(!one.includes('linearGradient') && !one.includes('a.md') && many.includes('linearGradient'))
+})
+
+test('text kinds from stored bytes: markdown, csv table, code, each a faded paper svg', async () => {
+  const md = (await text('n.md', '# Title\n\n- **one**\n- two'))!
+  const csv = (await text('d.csv', 'a,b,c\n1,2,3\n4,5,6'))!
+  const code = (await text('x.py', 'def f():\n    return 1'))!
+  for (const o of [md, csv, code]) assert.equal(o.type, 'image/svg+xml')
+  assert.match(md.bytes.toString(), /font-weight="700"[^>]*>Title</) // heading
+  assert.match(md.bytes.toString(), />• one</) // bullet, bold markers stripped
+  assert.equal((csv.bytes.toString().match(/<rect x="16"/g) ?? []).length, 3) // one row rect per line
+  assert.match(code.bytes.toString(), /return 1/)
+})
+
+test('svg passes through; binary bytes under a text name are not drawn as text', async () => {
+  assert.equal((await text('a.svg', '<svg/>'))!.type, 'image/svg+xml')
+  const bin = await renderThumb({ name: 'x.py', bytes: Buffer.from([1, 0, 2]) })
+  assert.equal(bin, undefined)
+  assert.equal(await text('a.zip', 'PK'), undefined) // unknown: the client keeps the badge
+})
+
+test('thumb cache serves the second request from disk (file with a blob)', async () => {
+  const dir = tmp()
+  let n = 0
+  const t = createThumbs({ dir, cap: 1e6, render: async (s) => { n++; return renderThumb(s) } })
+  const src = () => ({ name: 'n.md', bytes: Buffer.from('# Hi') })
+  const a = await t.get('file-f1-1-ab', src)
+  const b = await t.get('file-f1-1-ab', src)
+  assert.equal(a!.bytes.toString(), b!.bytes.toString())
+  assert.equal(n, 1)
+  fs.rmSync(dir, { recursive: true })
+})
+
+test('pdf and docx first page via Quick Look (macOS only)', { skip: process.platform !== 'darwin' }, async () => {
+  for (const f of ['hello.pdf', 'memo.docx', 'book.xlsx']) {
+    const o = await renderThumb({ name: f, bytes: fs.readFileSync(path.join(FX, f)) })
+    assert.equal(o?.type, 'image/png', f)
+    assert.ok(o!.bytes.length > 200, f)
+  }
+})
+
+test('run SIGKILLs a tool that ignores SIGTERM after the timeout', async () => {
+  const dir = tmp(), pidFile = path.join(dir, 'pid'), script = path.join(dir, 'hang.js')
+  fs.writeFileSync(script, `process.on('SIGTERM', () => {}); require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000)`)
+  fs.chmodSync(script, 0o755)
+  const t0 = Date.now()
+  await assert.rejects(run(process.execPath, [script], 300))
+  assert.ok(Date.now() - t0 < 5000)
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+  await new Promise((r) => setTimeout(r, 100))
+  assert.throws(() => process.kill(pid, 0), /ESRCH/)
+  fs.rmSync(dir, { recursive: true })
+})
