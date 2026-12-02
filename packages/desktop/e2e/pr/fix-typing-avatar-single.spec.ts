@@ -31,15 +31,18 @@ test('the answering Bot leads the streaming dots (Bot chat and Crew chat) and no
     await box.press('Enter')
     await expect(dots).toBeVisible({ timeout: 10_000 })
     await expect(avatar).toHaveCount(1)
-    const a = (await avatar.boundingBox())!, d = (await dots.locator('.typing-bubble').boundingBox())!, row = (await dots.boundingBox())!
+    await expect(page.locator('.presence')).toHaveCount(0) // one indicator: the large waiting character is folded into this row
+    await page.waitForTimeout(500) // the transcript settles (the sent message lands) before geometry is read
+    const { a, d, row } = await dots.evaluate((el) => { const r = (n: Element | null) => { const b = n!.getBoundingClientRect(); return { x: b.x, y: b.y, width: b.width, height: b.height } }; return { a: r(el.querySelector('[data-testid=stream-dots-avatar]')), d: r(el.querySelector('.typing-bubble')), row: r(el) } }) // one read, one frame
     expect(a.x + a.width).toBeLessThanOrEqual(d.x + 1)
-    expect(a.width).toBeGreaterThanOrEqual(20)
-    expect(a.width).toBeLessThanOrEqual(24)
-    expect(Math.abs(a.y + a.height / 2 - (d.y + d.height / 2))).toBeLessThanOrEqual(1.5)
+    expect(a.width).toBeGreaterThanOrEqual(28)
+    expect(a.width).toBeLessThanOrEqual(32)
+    expect(Math.abs(a.y + a.height / 2 - (d.y + d.height / 2)), JSON.stringify({ a, d, row })).toBeLessThanOrEqual(1.5)
     await expect(avatar.locator('svg, canvas').first()).toBeVisible()
     await expect(dots).toHaveAttribute('aria-label', /Bot 05/)
     await shot('1-bot-waiting')
     const top = row.y
+    expect(row.height).toBeLessThanOrEqual(40)
     await zoom('1-bot-dots-zoom')
     // Text arrives: the avatar leaves with the dots; the reply is not preceded by a shift of its own row.
     const reply = page.getByText('Slow answer arrives.')
