@@ -348,7 +348,7 @@ t('result errors are noted, the session stays idle and open; the next success cl
   await waitFor(() => x.get(id).error === 'error_max_turns')
   assert.equal(x.get(id).state, 'idle')
   assert.equal(x.get(id).live, true)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text.includes('error_max_turns')))
+  assert.ok(!events(x.ctx, id).some((e) => e.kind === 'note' && e.text.includes('error_max_turns')), 'the error bar shows it, not a row')
   gate.open()
   await waitFor(() => x.get(id).error === undefined && x.get(id).costUsd === 10.2)
 })
@@ -618,7 +618,8 @@ t('a crash restart that spawn itself refuses (folder gone) ends through finish t
   assert.equal(mcpHostPorts().length, before)
   assert.equal(taskOf(x, id)!.status, 'failed')
   assert.match(x.reports.at(-1)!.what, /^failed: Folder not found/)
-  assert.equal(events(x.ctx, id, 0, 1000).filter((e) => e.kind === 'note' && /^Failed: Folder not found/.test(e.text)).length, 1)
+  assert.equal(events(x.ctx, id, 0, 1000).filter((e) => e.kind === 'note' && /^Failed: /.test(e.text)).length, 0, 'a failure is a notice, not a row')
+  assert.match(x.get(id).notice?.text ?? '', /^Failed: Folder not found/)
 })
 
 t('the generator ending on its own is a failure; the stderr tail keeps 8 KB', [[{ stderr: 'a'.repeat(6000) }, { end: true }]], async (x) => {
@@ -743,7 +744,8 @@ t('boot recovery: live sessions become idle and not live with a note', [[]], asy
   assert.equal(x.get(r.id).state, 'idle')
   assert.equal(x.get(r.id).live, false)
   assert.equal(x.get(r.id).step, undefined)
-  assert.ok(events(x.ctx, r.id).some((e) => e.kind === 'note' && e.text === 'Server restarted; Resume continues it'))
+  assert.ok(!events(x.ctx, r.id).some((e) => e.kind === 'note' && /Server restarted/.test(e.text)), 'a restart is not chat')
+  assert.match(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 100 }).map((a) => JSON.stringify(a)).join('\n'), /Server restarted; Resume continues it/)
   assert.equal(x.get(q.id).state, 'queued')
   assert.equal(x.get(f.id).state, 'failed')
 })
@@ -1346,7 +1348,8 @@ t('restart orphan: only a live claude process is killed', [[]], async (x) => {
     runnerEnv.isClaude = () => true
     recoverSessions(x.ctx)
     assert.deepEqual(killed, [process.pid])
-    assert.ok(events(x.ctx, b.id).some((e) => e.kind === 'note' && /left over from before the restart/.test(e.text)))
+    assert.ok(!events(x.ctx, b.id).some((e) => e.kind === 'note' && /left over/.test(e.text)))
+    assert.match(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 100 }).map((a) => JSON.stringify(a)).join('\n'), /left over from before the restart/)
   } finally { runnerEnv.isClaude = o.c; runnerEnv.kill = o.k }
 })
 
@@ -2050,7 +2053,8 @@ t('a dropped queue names the messages that were lost', [[init(), toolUse('t1', '
   await waitFor(() => x.get(id).step === 'Running sleep 9')
   await steer(x.ctx, id, 'please also update the changelog', 'next')
   await stop(x.ctx, id)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && /1 queued message not delivered: the session ended first \("please also update the changelog"\)/.test(e.text)))
+  assert.ok(!events(x.ctx, id).some((e) => e.kind === 'note' && /not delivered/.test(e.text)), 'the bubble says it; no row')
+  assert.match(x.ctx.audit.list({ kinds: ['claude_code_status'], limit: 100 }).map((a) => JSON.stringify(a)).join('\n'), /1 queued message not delivered: the session ended first/)
 })
 
 t('an idle live session can be closed for a rewind and resumes at the rewound-to message; a running one cannot', [[init(), done()], [init(), done()]], async (x) => {

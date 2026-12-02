@@ -8,7 +8,7 @@ import { phaseOf } from './tab/model'
  */
 export type StatusKind = 'running' | 'idle' | 'needs-you' | 'waiting' | 'failed' | 'ready' | 'stopped' | 'done'
 export interface Status { kind: StatusKind; label: string; tone: Tone; phase: CodePhase; /** "17:25" for a usage-limit wait. */ until?: string }
-export type StatusSrc = Pick<CodeSession, 'phase' | 'state' | 'live' | 'files' | 'step' | 'error' | 'waiting'>
+export type StatusSrc = Pick<CodeSession, 'phase' | 'state' | 'live' | 'files' | 'step' | 'error' | 'waiting' | 'notice'>
 
 /** The "Resumes at HH:MM" the server writes as the step of a usage-limit wait. */
 export const limitUntil = (s: Pick<StatusSrc, 'state' | 'waiting' | 'step' | 'live'>): string | undefined => (s.live && s.state === 'waiting' && !s.waiting ? /^Resumes at (\d{1,2}:\d{2})/.exec(s.step ?? '')?.[1] : undefined)
@@ -16,6 +16,7 @@ export const limitUntil = (s: Pick<StatusSrc, 'state' | 'waiting' | 'step' | 'li
 export function statusOf(s: StatusSrc): Status {
   const phase = phaseOf(s)
   const until = limitUntil(s)
+  if (s.live && s.state === 'waiting' && s.notice?.kind === 'offline') return { kind: 'waiting', label: `Waiting for ${s.notice.machine ?? 'its computer'}`, tone: undefined, phase } // its computer is away: not "needs you"
   if (until) return { kind: 'waiting', label: `Waiting until ${until}`, tone: undefined, phase, until }
   if (s.live && s.state === 'idle' && s.error) return { kind: 'failed', ...PHASE_VOCAB.failed, phase } // the turn ended in an error: it is not idle
   if (phase === 'running') {

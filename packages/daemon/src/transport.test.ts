@@ -55,7 +55,7 @@ async function withDaemon(settings: LocalSettings, queue: { id: string; frame: R
     safetyPollMs: 200, minBackoffMs: 50, maxBackoffMs: 100,
     hello: () => ({ label: 'test', localRoot: root, supervised: false, localToolPermission: settings.localToolPermission, capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }),
   })
-  const ex = createExecutor({ getSettings: () => ({ ...settings, localRoot: root }), send: t.send })
+  const ex = createExecutor({ journal: null, getSettings: () => ({ ...settings, localRoot: root }), send: t.send })
   const running = t.run(ex.handle)
   try { await fn(s, root) } finally {
     ac.abort(); await running

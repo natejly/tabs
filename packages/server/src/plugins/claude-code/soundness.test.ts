@@ -54,7 +54,7 @@ t('B1: a record left queued and not live is settled to idle at boot (Resume rest
   recoverQuick(x.ctx)
   const s = sessions(x.ctx).get(ghost.id)!
   assert.equal(s.state, 'idle'); assert.equal(s.live, false)
-  assert.ok(events(x.ctx, ghost.id, 0, 50).some((e) => e.kind === 'note' && e.text === 'Server restarted; Resume continues it'))
+  assert.ok(!events(x.ctx, ghost.id, 0, 50).some((e) => e.kind === 'note' && /Server restarted/.test(e.text)), 'a restart is not chat')
   assert.equal(clashOf(x.ctx, undefined, ghost.cwd, undefined), undefined)
   assert.deepEqual([sessions(x.ctx).get(from.id)!.continuedOn?.sessionId, sessions(x.ctx).get(from.id)!.continuedOn?.engine], [to.id, 'codex'])
 })

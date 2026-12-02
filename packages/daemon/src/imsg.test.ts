@@ -347,7 +347,7 @@ function exec(opts: { platform?: NodeJS.Platform; perm?: 'never' | 'ask' | 'alwa
   const rec = recorder((bin) => (bin === '/usr/bin/osascript' ? ok() : undefined))
   const settings = { localToolPermission: opts.perm ?? 'ask', localRoot: tmpdir(), halted: opts.halted ?? false } as const
   const ex = createExecutor({
-    getSettings: () => settings, send: (f) => frames.push(f), audit: (e) => audits.push(e),
+    journal: null, getSettings: () => settings, send: (f) => frames.push(f), audit: (e) => audits.push(e),
     imsg: createImsg({ home: mkHome(), platform: opts.platform ?? 'darwin', run: rec.run }),
   })
   return { ex, frames, audits, rec }
