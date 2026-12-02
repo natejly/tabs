@@ -35,6 +35,7 @@ import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
 import { clearSend, markSend } from '../lib/sendState'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { useViewActive } from './KeepAlive'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
 
@@ -125,9 +126,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const pendingCaret = useRef<number | null>(null)
   const last = useRef<(Payload & { queue: boolean }) | null>(null)
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
-  useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
-  useEffect(() => on('prefill', (t) => { if (typeof t === 'string') { setText(t); area.current?.focus() } }), [])
+  useEffect(() => on('prefill', (t) => { if (active.current && typeof t === 'string') { setText(t); area.current?.focus() } }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
     if (r.agentId !== agentId) return
@@ -145,7 +146,9 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   }, [agentId, text])
 
   const active = useRef(true)
-  useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
+  const viewActive = useViewActive()
+  active.current = viewActive // a kept-alive chat that is hidden takes no focus, prefill or drops
+  useEffect(() => { if (active.current) area.current?.focus() }, [agentId, viewActive])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])
 
   // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
@@ -291,6 +294,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const inStage = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.stage') && !inChat(e)
     const has = (e: DragEvent) => active.current && !!dropFiles(e)
     const over = (e: DragEvent) => {
+      if (!active.current) return
       if ((e.target as Element | null)?.closest?.('.bs') || inStage(e)) { setDragging(false); return } // the tab strip is its own drop zone: no chat cue there, and moving from the chat onto it clears the ring
       if (e.dataTransfer?.types.includes(PAGE_MIME) && inChat(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); return }
       if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
@@ -299,6 +303,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
     const drop = (e: DragEvent) => {
       setDragging(false)
+      if (!active.current) return
       if (inStage(e)) return
       const page = e.dataTransfer?.getData(PAGE_MIME)
       if (page && inChat(e)) { e.preventDefault(); pickRef.current(page); return }

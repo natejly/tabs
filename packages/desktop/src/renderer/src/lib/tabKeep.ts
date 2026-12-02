@@ -10,11 +10,14 @@ export const heldIds = (items: readonly { id: string; kind: string; ref: string 
 export const touchMru = (mru: readonly string[], shown: readonly string[], limit = 64): string[] => [...shown, ...mru.filter((id) => !shown.includes(id))].slice(0, limit)
 
 /**
- * The hidden tabs to keep mounted: kept kinds that were viewed before (a tab opened in the background has no page yet and is not started for this),
+ * The hidden tabs to keep mounted: Browser pages (capped) that were viewed before (a tab opened in the background has no page yet and is not started for this),
  * most recently viewed first, within what is left of the cap after the shown ones. Everything else hidden is discarded.
  */
 export function keptTabs(o: { tabs: readonly { id: string; kind: string }[]; shown: readonly string[]; mru: readonly string[]; cap?: number }): string[] {
   const live = new Set(o.tabs.filter((t) => KEEP_KINDS.has(t.kind)).map((t) => t.id))
   const room = Math.max(0, (o.cap ?? WEB_CAP) - o.shown.filter((id) => live.has(id)).length)
-  return o.mru.filter((id) => live.has(id) && !o.shown.includes(id)).slice(0, room)
+  const web = o.mru.filter((id) => live.has(id) && !o.shown.includes(id)).slice(0, room)
+  // Every other kind (viewers, files, threads, panes) stays mounted until closed: no LRU. ponytail: bounded by the MRU's 64 entries, raise touchMru's limit if more tabs are open.
+  const other = new Set(o.tabs.filter((t) => !KEEP_KINDS.has(t.kind)).map((t) => t.id))
+  return [...web, ...o.mru.filter((id) => other.has(id) && !o.shown.includes(id))]
 }

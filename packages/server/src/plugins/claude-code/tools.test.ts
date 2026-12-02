@@ -257,14 +257,6 @@ t('E21: start below 20% free memory is refused with no confirm path; the tool no
   assert.equal(x.fakes.length, 1)
 })
 
-t('E21: a fifth concurrent start is refused naming the cap; maxSessions in the config changes it', () => [...hold(), [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  for (const n of [1, 2, 3, 4]) assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: `cap-${n}`, worktree: 'new' }), /Started session/)
-  await assert.rejects(x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5', worktree: 'new' }), /4 sessions are already running/)
-  assert.equal(x.fakes.length, 4)
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 5 })
-  assert.match(await x.call(x.agentId, 'code', { action: 'start', repo: 'r1', prompt: 'x', branch: 'cap-5', worktree: 'new' }), /Started session/)
-})
-
 t('the only HTTP route to start a session is the owner\'s (New tab): no token is 401 and a body without an engine is refused (ownerstart.test.ts covers the rest)', hold, async (x) => {
   assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' }, '')).status, 401)
   assert.equal((await x.http('/sessions', 'POST', { repoId: 'r1', prompt: 'x' })).status, 400)
@@ -501,7 +493,7 @@ t('code start with no repo: the Bot\'s last repo, else the only approved one, el
   assert.equal(sessions(x.ctx).get(idOf(a))!.repoId, 'r1')
   const other = mkRepo()
   // a second approved repo makes "no repo" a guess: last used wins
-  saveConfig(x.ctx, { ...config(x.ctx), maxSessions: 10, repos: [...config(x.ctx).repos, { id: 'zed', label: 'Zed', path: other, base: 'main' }] })
+  saveConfig(x.ctx, { ...config(x.ctx), repos: [...config(x.ctx).repos, { id: 'zed', label: 'Zed', path: other, base: 'main' }] })
   assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', prompt: 'p', worktree: 'new', branch: 'nr-1' })))!.repoId, 'r1')
   assert.equal(sessions(x.ctx).get(idOf(await x.call(x.agentId, 'code', { action: 'start', repo: 'zed', prompt: 'p', worktree: 'none' })))!.repoId, 'zed')
   for (const z of sessions(x.ctx).list().filter((q) => q.repoId === 'zed')) await stop(x.ctx, z.id) // one live worker per folder

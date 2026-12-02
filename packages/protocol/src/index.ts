@@ -2394,13 +2394,6 @@ export interface CodeConfig {
   repos: CodeRepo[]
   /** Where scratch sessions get their folders (absolute; never inside the data root or a secret folder). Default ~/boathouse-scratch. */
   scratchRoot?: string
-  /** Dollar cap per coding session. Unset (the default) = no cap; 0 is stored as "unset" where a number is required. */
-  maxBudgetUsd?: number
-  idleCloseMin: number
-  /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
-  stallMin?: number
-  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Unset (the default) or 0 = no cap. */
-  turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
@@ -2412,8 +2405,6 @@ export interface CodeConfig {
   interactive?: boolean
   /** Codex sessions load the owner's own global Codex plugins, apps, hooks and MCP servers (some control native apps on the desktop). Default off: Boathouse sessions get none of them. Owner only. */
   codexGlobalSetup?: boolean
-  /** Global cap on live Claude Code sessions. Default 3. */
-  maxSessions?: number
   /** Worktree settings. Prefix for task branches, e.g. `boathouse/` (git ref rules). Default none. */
   branchPrefix?: string
   /** 'repo' (default): `<repo>/.claude/worktrees`. 'folder': one `worktreeFolder` for every repo. 'perRepo': each repo's `worktreeDir`. */

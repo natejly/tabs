@@ -14,9 +14,9 @@ import { commandRefusal } from './goal.js'
 import { admit, detail, fresh, safe, slide, table, untrusted, UNTRUSTED_NOTE, waitFor, type View } from './outside.js'
 import { engineView, engineViews } from './ownerstart.js'
 import { targetFor } from './perms.js'
-import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged, MAX_SESSIONS } from './runner.js'
+import { closeIdle, create, liveRec, note, resume, save, steer, stop, stripForged } from './runner.js'
 import { saveWith } from './save.js'
-import { config, repoOf, sessions, type Rec } from './store.js'
+import { repoOf, sessions, type Rec } from './store.js'
 
 /**
  * Orchestration for a coding session's OWN agent (T3 `delegate_task`): the same loopback `boathouse` host that serves the browser (browsermcp.ts) also serves these tools,
@@ -68,8 +68,7 @@ function absorb(ctx: Ctx, parent: Rec, c: Rec): void {
 }
 
 const limitsText = (ctx: Ctx, parent: Rec): string => {
-  const cap = config(ctx).maxSessions ?? MAX_SESSIONS, running = sessions(ctx).list().filter((s) => s.live && (s.state === 'running' || s.state === 'waiting')).length
-  return `Limits: at most ${LIMIT.children} live helpers per session (${liveKids(ctx, parent.id)} now); ${cap} coding sessions run at once (${running} now); at most ${LIMIT.total} helpers over a session's lifetime; a helper cannot delegate; a very low free-memory level refuses a start.`
+  return `Limits: at most ${LIMIT.children} live helpers per session (${liveKids(ctx, parent.id)} now); at most ${LIMIT.total} helpers over a session's lifetime; a helper cannot delegate; a very low free-memory level refuses a start.`
 }
 
 async function listEngines(ctx: Ctx, parent: Rec): Promise<string> {
