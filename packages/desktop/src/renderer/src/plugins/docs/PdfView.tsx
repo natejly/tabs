@@ -1,16 +1,10 @@
-import * as pdfjs from 'pdfjs-dist'
-import type { PDFDocumentProxy } from 'pdfjs-dist'
-import workerSource from 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
+import { pdfjs, pdfWorker as worker, type PDFDocumentProxy } from './pdfjsLib'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../components/icons'
 import { Tip, Button, Select } from '../../ui'
 import { createPortal } from 'react-dom'
 import { errText } from '../../api'
 import { Skeleton } from '../../ui'
-
-// The worker ships inside this chunk and starts from a blob: URL (the page is file://, where module workers can't load siblings). No network, no CDN.
-let workerUrl: string | undefined
-const worker = () => (workerUrl ??= URL.createObjectURL(new Blob([workerSource], { type: 'text/javascript' })))
 
 /** First page as a ~72px-wide PNG for file lists. */
 export async function pdfThumb(buf: ArrayBuffer): Promise<Blob> {
