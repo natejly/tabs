@@ -10,6 +10,7 @@ import { openCdp } from '../computer/cdp.js'
 import type { DisplayStream } from '../computer/sandbox.js'
 import { findBrowser } from './binary.js'
 import { startGuardProxy } from './net.js'
+import { backendOf } from './prefs.js'
 import { launchDesktop, relayOf } from './relay.js'
 
 export const ID = 'boathouse-browser'
@@ -20,7 +21,10 @@ export const NAV_TEXT = 0 // navigate and tab_new send no page text
 export const GET_TEXT = 6000
 
 const setting = <T>(ctx: Ctx, key: string, d: T): T => (ctx.settings.pluginSetting(ID, key) as T | undefined) ?? d
-export const backendAuto = (ctx: Ctx): boolean => setting<string>(ctx, 'backend', 'auto') !== 'headless'
+/** Whether this Bot's browser may run in a connected app: 'auto' and 'app' (the Bot's own pick, else the global one); 'cloud' never does. */
+export const backendAuto = (ctx: Ctx, agentId: string): boolean => backendOf(ctx, agentId) !== 'cloud'
+/** A headed Chromium needs a display. A Linux server has none unless DISPLAY or WAYLAND_DISPLAY is set, so it runs headless (the live view is a screencast, so watching and taking over still work). */
+export const hasDisplay = (env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): boolean => platform !== 'linux' || !!(env.DISPLAY || env.WAYLAND_DISPLAY)
 export const limits = (ctx: Ctx) => ({ idleMs: Number(setting(ctx, 'idleMinutes', '15')) * 60_000, max: Number(setting(ctx, 'maxBrowsers', '2')), visible: setting<string>(ctx, 'window', 'visible') !== 'hidden' })
 
 /** Where a Bot's profile lives: under the app data root, never the owner's Chrome profile. */
@@ -28,6 +32,8 @@ export const profileDir = (ctx: Ctx, agentId: string): string => {
   if (!SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
   return join(ctx.cfg.dataRoot, ID, 'profiles', agentId)
 }
+
+export const APP_OFFLINE = "This Bot is set to browse in the app on your computer, and no app is connected. Open Tabs on that computer, or change this Bot's browser to The server (cloud) or Automatic."
 
 export interface CdpEvent { method: string; params?: Record<string, unknown>; sessionId?: string }
 /** First launch only: no password manager, no autofill. The Bot's browser never saves or fills a password; the owner types it when they take over. */
@@ -116,13 +122,15 @@ class Browsers {
       if (!idle) throw new Error(`Already running ${lim.max} Bot browsers and all are busy. Try again shortly.`)
       this.close(idle.agentId)
     }
-    const forced = this.headless.delete(agentId)
+    const be = backendOf(ctx, agentId)
+    const forced = this.headless.delete(agentId) && be === 'auto'
     let l: Launched
-    if (!forced && backendAuto(ctx) && relayOf(ctx).connected()) l = launcher.launchDesktop(ctx, agentId)
+    if (!forced && be !== 'cloud' && relayOf(ctx).connected()) { relayOf(ctx).pin(agentId); l = launcher.launchDesktop(ctx, agentId) } // pinned: this session's tabs stay on that computer
+    else if (be === 'app' && !forced) throw new Error(APP_OFFLINE)
     else {
       this.proxy ??= startGuardProxy()
       const proxy = await this.proxy
-      l = await launcher.launch({ profile, visible: lim.visible, proxyPort: proxy.port })
+      l = await launcher.launch({ profile, visible: lim.visible && hasDisplay(), proxyPort: proxy.port })
     }
     const s: Session = { agentId, l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
     l.onExit(() => { if (this.sessions.get(agentId) === s) this.drop(agentId) })
@@ -165,7 +173,7 @@ export function hostBrowser(ctx: Ctx): Browser {
       if (s) return { send: (m, p, sid) => s.cdp.send(m, p, sid), close() {} }
       // No session, but the app's `persist:bot-<id>` jar is still there: reach it through the relay so a revoke needn't wait for the next browse.
       // A headless profile on disk holds cookies the relay cannot reach: that Bot waits for its next start.
-      if (backendAuto(ctx) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return launcher.launchDesktop(ctx, id).cdp
+      if (backendAuto(ctx, id) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return launcher.launchDesktop(ctx, id).cdp // no pin: there is no session to keep on one computer
       return null
     },
     onStart(id, cb) { const set = b.listeners.get(id) ?? b.listeners.set(id, new Set()).get(id)!; set.add(cb); return () => void set.delete(cb) },
