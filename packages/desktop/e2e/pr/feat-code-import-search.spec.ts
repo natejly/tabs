@@ -102,16 +102,16 @@ test('sessions list, search and import from a fake Claude Code / Codex home', as
   expect(sess).toMatchObject({ live: false, state: 'stopped', origin: 'user', repoId: expect.any(String), tainted: true }) // resumed history is untrusted: its shell commands always ask
   await shot('adopted-tab')
 
-  // Adopt the other two through the API (as the card does), then the list: grouped by project, state, branch, engine.
+  // Adopt the other two through the API (as the card does), then the list: project, state, branch and engine on each row.
   await call(env, 'POST', '/api/claude-code/import/adopt', { engine: 'codex', id: ID_X, repo: 'imp-repo-zq', botId: env.throwaway })
   await call(env, 'POST', '/api/claude-code/import/adopt', { engine: 'claude-code', id: ID_B, repo: 'imp-repo-zq', botId: env.throwaway })
   await openSessions(page)
-  const group = page.getByTestId('sessions-group').filter({ hasText: 'imp-repo-zq' })
-  await expect(group.locator('[data-session]')).toHaveCount(3, { timeout: 15_000 })
+  const group = page.getByTestId('sessions-group') // one list by recency: the project is on each row
+  await expect(group.locator('[data-session]').filter({ hasText: 'imp-repo-zq' })).toHaveCount(3, { timeout: 15_000 })
   const rowA = group.locator('[data-session]').filter({ hasText: 'Rework the invoice rounding' })
   await expect(rowA).toContainText('Done')
   await expect(rowA).toContainText('main')
-  await expect(rowA).toContainText('Claude Code')
+  await expect(rowA).not.toContainText('Claude Code') // the usual engine goes unnamed; another one is named
   await expect(group.locator('[data-session]').filter({ hasText: 'Document the export flow' })).toContainText('Codex')
   await shot('list')
 
