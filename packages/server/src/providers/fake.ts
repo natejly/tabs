@@ -8,7 +8,8 @@ const lastUserText = (ms: Msg[]): string => {
   return raw.replace(/<parallel>[\s\S]*?<\/parallel>/g, '') // a side turn's note quotes the other requests: they must not match a script entry or echo
 }
 
-type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: with `steps`, the text said after the last step (default Done.). */ final?: string; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
+type FlowRound = { /** Wait first, streaming nothing (a tool running, a model call opening). */ pauseMs?: number; /** A thinking block streamed over `ms`. */ think?: { text: string; ms: number }; /** A text block streamed over `ms` in ~100ms chunks. */ say?: { text: string; ms: number }; /** Ends the round with this tool call (omit to end the turn). */ tool?: string; input?: Record<string, unknown> }
+type ScriptEntry = { match: string; tool: string; input: Record<string, unknown>; /** Test only: wait this long after the tool result (or before a plain `reply`) before replying, so a turn stays busy. */ holdMs?: number; /** Test only: the matched call throws this message, so a real `error` entry lands through the loop. */ failWith?: string; /** Test only: the matched call answers with this plain text instead of calling the tool. */ reply?: string; /** Test only: with `steps`, the text said after the last step (default Done.). */ final?: string; /** Test only: scripted model rounds that stream thinking, text and a tool call in order (round i = assistant messages since the prompt), to exercise the typing indicator. Replaces `tool`/`input`. */ flow?: FlowRound[]; /** Test only: a run of tool rounds. Round i (counting tool results since the prompt) waits `holdMs`, then calls `tool`; past the last it says Done. Replaces `tool`/`input`. */ steps?: { tool: string; input: Record<string, unknown>; holdMs?: number }[] }
 /** BOATHOUSE_FAKE_SCRIPT: JSON file `{ "<id>": { match, tool, input } }` (or an array of such entries); read on every call so a harness can rewrite it. */
 function loadScript(): [string, ScriptEntry][] {
   const f = process.env.BOATHOUSE_FAKE_SCRIPT
@@ -41,6 +42,26 @@ export function createFakeClaude(): ClaudeClient {
         // A scripted run of rounds: the prompt is the last user message that is not a tool result.
         const prompt = [...req.messages].reverse().findIndex((m) => m.role === 'user' && !(Array.isArray(m.content) && (m.content as any[]).some((b) => b.type === 'tool_result')))
         const asked = prompt < 0 ? '' : lastUserText([req.messages[req.messages.length - 1 - prompt]!]).toLowerCase()
+        const flow = script.find(([, e]) => e.flow && e.match && asked.includes(e.match.toLowerCase()))
+        if (flow && prompt >= 0) {
+          const [key, e] = flow
+          const rounds = req.messages.slice(req.messages.length - prompt).filter((m) => m.role === 'assistant').length
+          const r = e.flow![rounds] ?? { say: { text: 'Done.', ms: 0 } }
+          if (r.pauseMs) await hold(r.pauseMs, req.signal)
+          const content: unknown[] = []
+          const stream = async (kind: 'thinking' | 'text', text: string, ms: number) => {
+            h.start(kind)
+            const words = text.split(' '), gap = ms / Math.max(1, words.length)
+            for (const [i, w] of words.entries()) { h.delta(kind, i ? ` ${w}` : w); if (gap) await hold(gap, req.signal) }
+          }
+          if (r.think) { await stream('thinking', r.think.text, r.think.ms); content.push({ type: 'thinking', thinking: r.think.text, signature: 'fake' }) }
+          if (r.say) { await stream('text', r.say.text, r.say.ms); content.push({ type: 'text', text: r.say.text, citations: null }) }
+          if (!r.tool) return msg(req, content, 'end_turn', 1)
+          const id = `toolu_fake_${key.replace(/\W/g, '').slice(0, 20)}_${rounds}_${req.messages.length}`
+          h.tool?.(r.tool)
+          content.push({ type: 'tool_use', id, name: r.tool, input: r.input ?? {} })
+          return msg(req, content, 'tool_use', 50)
+        }
         const run = script.find(([, e]) => e.steps && e.match && asked.includes(e.match.toLowerCase()))
         if (run && prompt >= 0) {
           const [key, e] = run
