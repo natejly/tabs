@@ -8,7 +8,7 @@ import { cookiesForSite } from '../main/webGuard'
 import { handedSiteOf, isIdentitySite, markHanded } from '../renderer/src/lib/webTab'
 import { handOffWith, takeBackWith, taskOf, type HandOffDeps } from '../renderer/src/lib/handOff'
 import { pageUpload } from '../renderer/src/lib/pageContext'
-import { doneLine, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
+import { DEFAULT_WANT, doneLine, tiles } from '../renderer/src/plugins/chromeimport/ownerLib'
 
 const SRC = path.join(import.meta.dirname, '..')
 const read = (...p: string[]) => fs.readFileSync(path.join(SRC, ...p), 'utf8')
@@ -118,6 +118,11 @@ test('take back: the login returns first, then only this Bot\'s share is revoked
   await takeBackWith({ take: async () => 0, shares: async () => [mk('g1', 'kite', 'Kite')], revoke: async () => { throw new Error('x') }, toast: (m) => failed.push(m) }, 'kite', page.url)
   assert.equal(failed.length, 0)
   assert.match(read('renderer/src/components/tabKinds.tsx'), /takeBackLogin\(tab\.botId, at, toast, handedSiteOf\(tab\.id\)\)/, 'the Take back button goes through it')
+})
+
+test('the import sheet opens with every part on, passwords included, and uses that default', () => {
+  assert.deepEqual(DEFAULT_WANT, { cookies: true, passwords: true, bookmarks: true, history: true })
+  assert.match(read('renderer/src/plugins/chromeimport/ChromeImportSheet.tsx'), /useState<OwnerWant>\(\{ \.\.\.DEFAULT_WANT \}\)/)
 })
 
 test('import copy: counts in words', () => {
