@@ -1,0 +1,25 @@
+.bw-layer { position: absolute; inset: 0; overflow: clip; /* clip, not hidden: hidden is still a scroll container, and a focus or scrollIntoView on a parked 1280x800 page (wider than the window) scrolls it, moving every page with it */ pointer-events: none; z-index: 4; }
+.bw-view { position: absolute; border: 0; background: #fff; pointer-events: auto; }
+.bw-view[inert] { pointer-events: none; }
+
+/* What the Bot is doing, drawn above the page (BotWebHost Overlay). Ring: 2px in the Bot's color; the caption is one short line. */
+.bw-ov { position: absolute; overflow: hidden; pointer-events: none; z-index: 1; }
+.bw-ring { position: absolute; box-sizing: border-box; border: 2px solid var(--bot); border-radius: 4px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .7); animation: bw-ring-in var(--dur-pop) var(--ease-out); }
+@keyframes bw-ring-in { from { opacity: 0; transform: scale(1.04); } to { opacity: 1; transform: none; } }
+.bw-cap { position: absolute; max-width: 280px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-3); border-radius: var(--radius-sm); background: rgba(26, 26, 34, .92); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bw-cap-dot { width: 8px; height: 8px; border-radius: var(--radius-full); background: var(--bot); flex: none; }
+/* Presence: a thin solid Bot-colored edge while it drives (no glow), its cursor with a 12px face, and the stop pill at the bottom centre in browse mode. */
+.bw-edge { position: absolute; inset: 0; box-sizing: border-box; border: 2px solid var(--bot); pointer-events: none; }
+.bw-cursor { position: absolute; width: 16px; height: 20px; pointer-events: none; }
+.bw-cursor svg { display: block; }
+.bw-cursor-face { position: absolute; left: 12px; top: 14px; width: 12px; height: 12px; border-radius: var(--radius-full); overflow: hidden; background: var(--bot); border: 1px solid #fff; box-sizing: content-box; }
+.bw-pill { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); display: flex; align-items: center; gap: var(--s-2); height: 40px; padding: 0 var(--s-2) 0 var(--s-3); border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 13px; pointer-events: none; white-space: nowrap; }
+.bw-pill-t { padding-right: var(--s-1); }
+.bw-pill button { pointer-events: auto; } /* the mark never blocks the page; only its own buttons take clicks */
+.bw-pill.quiet { height: 32px; padding: 0 var(--s-3); align-items: center; font-size: 12px; color: var(--text-2, var(--text)); }
+.bw-layer:has(> .bw-pop) { z-index: 6; } /* an open menu rides above the Stage dividers (z 5): the layer is one stacking context, so the menu cannot outrank them from inside it */
+.bw-pop { position: absolute; z-index: 3; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) { .bw-ring { animation: none; } }
+
+/* "Point at" over a Bot page or Preview: in the layer above the webview, opted back in to the pointer (the layer itself is click-through). */
+.bw-pick { position: absolute; z-index: 2; pointer-events: auto; overflow: hidden; }
