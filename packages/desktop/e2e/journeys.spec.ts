@@ -1,0 +1,369 @@
+import { shotPath } from './shot'
+import { openSettingsPage } from './settingsNav'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Page, TestInfo } from '@playwright/test'
+import { GOLDEN } from '../../../scripts/genui-bench/golden'
+import { deleteBotsItCreates, expect, test, openBotChat } from './fixtures'
+import { PANE, openSessionTab, openStagePanel, showChat } from './stage'
+
+/**
+ * First-time-user journeys. Each step saves a screenshot to shotPath(<journey>)/<NN-step>-<size>-<theme>.png
+ * (untracked test-results/screenshots; UPDATE_SCREENSHOTS=1 writes e2e/artifacts) so the flow can be reviewed by eye; the assertions are the stable part.
+ * The scripted model (BOATHOUSE_FAKE_SCRIPT) answers only the prompts added by `script()` below; everything else echoes.
+ */
+const ART = shotPath()
+
+function shooter(page: Page, journey: string, info: TestInfo) {
+  const dir = join(ART, journey)
+  mkdirSync(dir, { recursive: true })
+  let n = 0
+  return async (step: string) => {
+    // let dialog/popover fades finish so the picture shows the settled UI
+    // Capped at 1.5s: an inactive/occluded window (BOATHOUSE_NO_FOCUS) does not advance animations or frames, which used to hang the whole serial group.
+    await page.evaluate(() => Promise.race([new Promise((r) => setTimeout(r, 1500)), Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {})))]))
+    await page.evaluate(() => new Promise((r) => { setTimeout(r, 500); requestAnimationFrame(() => requestAnimationFrame(r)) }))
+    await page.screenshot({ path: join(dir, `${String(++n).padStart(2, '0')}-${step}-${info.project.name}.png`) })
+  }
+}
+
+type Entry = { match: string; tool: string; input: Record<string, unknown> }
+/** Adds scripted replies to the fake model for one test (it re-reads the file on every call); the returned fn restores the file. */
+function script(file: string, extra: Record<string, Entry>) {
+  const before = readFileSync(file, 'utf8')
+  writeFileSync(file, JSON.stringify({ ...extra, ...JSON.parse(before) }, null, 2))
+  return () => writeFileSync(file, before)
+}
+
+const sh = (page: Page) => page.locator('.rail')
+const openBot = openBotChat // waits for this Bot's own composer: a Main chat is already open (#828), so any composer proves nothing
+
+test.describe.configure({ mode: 'serial' })
+deleteBotsItCreates()
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return
+  mkdirSync(join(ART, 'failures'), { recursive: true })
+  await page.screenshot({ path: join(ART, 'failures', `${info.title.replace(/\W+/g, '-').slice(0, 40)}-${info.project.name}.png`) }).catch(() => {})
+})
+
+test('journey 1: new bot opens a chat where the Bot greets you, with no starter grid', async ({ page }, info) => {
+  const shot = shooter(page, 'new-bot', info)
+  await shot('start')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  const dlg = page.getByRole('dialog')
+  await expect(dlg).toBeVisible()
+  await expect(dlg.locator('textarea')).toBeFocused() // autofocus lands in the description
+  await shot('describe')
+  await dlg.locator('textarea').fill('Keep my inbox tidy and draft replies')
+  await dlg.getByRole('button', { name: 'Continue' }).click()
+  await expect(dlg.getByLabel('Name')).toBeVisible()
+  await shot('form')
+  await dlg.getByLabel('Name').fill('Inbox Pilot')
+  await dlg.getByRole('button', { name: 'Create' }).click()
+  await expect(dlg).toHaveCount(0)
+  await expect(page.getByPlaceholder('Message Inbox Pilot')).toBeVisible() // a Bot's own chat has no title bar (134fee82); the composer names it
+  await expect(page.getByTestId('starter-cards')).toHaveCount(0)
+  await expect(page.getByText('What can I do for you?')).toHaveCount(0)
+  await expect(page.getByRole('log', { name: 'Conversation' })).toContainText('?', { timeout: 15_000 }) // the Bot's own one-line greeting (a template when no model answers)
+  await shot('greeting')
+})
+
+const send = async (page: Page, text: string) => {
+  const box = page.locator('.composer textarea')
+  await box.fill(text)
+  await box.press('Enter')
+}
+/** The fake model echoes the owner's text (after a context prefix), so the text shows up twice once the turn is done. */
+const echoed = async (page: Page, text: string) => {
+  await expect.poll(() => page.locator('.transcript').innerText().then((t) => t.split(text).length - 1), { timeout: 20_000 }).toBeGreaterThanOrEqual(2)
+  await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0)
+}
+
+test('journey 2: sidebar, search, new bot, new crew', async ({ page }, info) => {
+  const shot = shooter(page, 'sidebar', info)
+  await openBot(page, 'Bot 01')
+  await send(page, 'hello from the sidebar test')
+  await echoed(page, 'hello from the sidebar test')
+  await shot('collapsed')
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await expect(page.locator('.palette input')).toBeFocused()
+  await shot('search-collapsed')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.palette')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('option', { name: 'New bot', exact: true }).click()
+  await expect(page.getByRole('dialog').locator('textarea')).toBeFocused()
+  await shot('newbot-collapsed')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // Pinned, bots, then Files, More, Settings. New crew and New bot live in More.
+  const nav = () => sh(page).locator('.rail-nav')
+  await expect(nav().getByRole('button', { name: 'Library', exact: true })).toBeVisible()
+  await expect(nav().getByRole('button', { name: 'Search', exact: true })).toBeVisible()
+  await expect(nav().getByRole('button', { name: 'Settings', exact: true })).toBeVisible()
+  const railOrder = await sh(page).locator('button').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  const at = (name: string) => railOrder.indexOf(name)
+  expect(at('Inbox')).toBe(-1) // no Inbox entry any more
+  expect(at('Library')).toBeGreaterThanOrEqual(0)
+  expect(at('Search')).toBeGreaterThan(at('Library'))
+  expect(at('Settings')).toBeGreaterThan(at('Search'))
+  await expect(sh(page).getByRole('button', { name: 'Apps', exact: true })).toHaveCount(0)
+  await expect(sh(page).getByRole('button', { name: 'New crew', exact: true })).toHaveCount(0)
+  await page.keyboard.press('ControlOrMeta+Alt+Shift+d') // New crew is Dev mode only; the fixture resets Dev mode per test
+  await expect(page.getByText('Dev mode on')).toBeVisible()
+  await sh(page).getByRole('button', { name: 'Search', exact: true }).click()
+  await page.getByRole('option', { name: 'New crew', exact: true }).click()
+  await expect(page.getByRole('dialog', { name: 'New crew' })).toBeVisible()
+  await page.keyboard.type('Rowers')
+  await page.keyboard.press('Enter')
+  // A crew is one folder tile in the Crews group (no heading text; the group carries the name).
+  await expect(sh(page).getByRole('group', { name: 'Crews' }).locator('.rail-folder', { hasText: 'Rowers' })).toBeVisible()
+  await shot('crew')
+})
+
+test('journey 3: chat send, double text, correction, reaction, reply, question cards', async ({ page, env }, info) => {
+  const shot = shooter(page, 'chat', info)
+  const restore = script(env.fakeScript, {
+    multi: { match: 'quiz me multi', tool: 'ask_owner', input: { title: 'Which days work?', multi: true, options: [{ id: 'mon', label: 'Monday' }, { id: 'tue', label: 'Tuesday' }, { id: 'wed', label: 'Wednesday' }] } },
+    single: { match: 'quiz me single', tool: 'ask_owner', input: { title: 'Pick a tone', options: [{ id: 'f', label: 'Formal' }, { id: 'c', label: 'Casual' }] } },
+  })
+  try {
+    await openBot(page, 'Bot 02')
+    await shot('empty')
+    await send(page, 'first message')
+    await echoed(page, 'first message')
+    await shot('sent')
+    // double text: two sends back to back, then a correction while the turn runs
+    await send(page, 'double one')
+    await send(page, 'double two')
+    await send(page, 'correction: I meant three')
+    await expect(page.locator('.transcript')).toContainText('double two', { timeout: 20_000 })
+    await expect(page.locator('.transcript')).toContainText('I meant three')
+    await expect(page.locator('.composer')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Send to the running turn' })).toHaveCount(0, { timeout: 30_000 })
+    await shot('double-text')
+    // reaction + reply
+    const reply = page.locator('.transcript').getByText('Mock reply:').first()
+    // the bar of the hovered reply itself: an earlier message's bar sits first in the DOM and is covered by its neighbours
+    const bar = page.locator('.assistant.msg').filter({ hasText: 'Mock reply:' }).first().locator('.reaction-bar')
+    await reply.hover()
+    await expect(bar).toBeVisible()
+    await shot('hover-bar')
+    await bar.getByRole('button', { name: 'Add reaction' }).click()
+    await page.getByRole('button', { name: /^React / }).first().click()
+    await expect(page.locator('.reaction-pill.mine')).toHaveCount(1)
+    await shot('reaction')
+    await reply.hover()
+    await bar.getByRole('button', { name: 'More actions' }).click()
+    await expect(page.getByRole('menuitem', { name: 'Copy' })).toBeVisible()
+    await page.getByRole('menuitem', { name: 'Quote' }).click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> /)
+    await page.getByRole('textbox', { name: 'Message' }).fill('')
+    // selecting transcript text offers "Add to chat"
+    await reply.selectText()
+    await page.getByRole('button', { name: 'Add to chat' }).click()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(/^> Mock reply/)
+    await page.getByRole('textbox', { name: 'Message' }).fill('')
+    await reply.hover()
+    await bar.getByRole('button', { name: 'Reply' }).click()
+    await expect(page.getByRole('button', { name: 'Cancel reply' })).toBeVisible()
+    await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused()
+    await shot('reply-chip')
+    await send(page, 'threaded answer')
+    await expect(page.locator('.quote-line').first()).toBeVisible({ timeout: 20_000 })
+    await shot('reply-sent')
+    // question card: multi-select
+    await page.locator('.composer textarea').fill('quiz me multi')
+    await page.locator('.composer button.send').click()
+    const t = page.locator('.transcript')
+    await expect(t.getByText('Which days work?')).toBeVisible({ timeout: 20_000 })
+    await expect(t.getByText('Which days work?')).toBeInViewport() // sending scrolls back to the newest even after scrolling up to react to an old message
+    await shot('question-multi')
+    await expect(t.getByRole('button', { name: 'Send', exact: true }).first()).toBeDisabled()
+    await t.getByRole('checkbox', { name: 'Monday' }).check()
+    await t.getByRole('checkbox', { name: 'Wednesday' }).check()
+    await t.getByRole('button', { name: 'Send', exact: true }).first().click()
+    await expect(t.getByText('Monday, Wednesday').first()).toBeVisible()
+    await shot('question-multi-answered')
+    // question card: single + Other free text
+    await page.locator('.composer textarea').fill('quiz me single')
+    await page.locator('.composer button.send').click()
+    await expect(t.getByText('Pick a tone')).toBeVisible({ timeout: 20_000 })
+    await shot('question-single')
+    await t.getByLabel('Other answer').fill('Playful')
+    await t.getByLabel('Other answer').press('Enter')
+    await expect(t.getByText('Other: Playful').first()).toBeVisible()
+    await shot('question-other-answered')
+  } finally { restore() }
+})
+
+test('journey 4: genui card in chat, open in panel', async ({ page, env }, info) => {
+  const shot = shooter(page, 'genui', info)
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status}`)
+    return r.json() as Promise<any>
+  }
+  const a = await call('POST', '/api/agents', { name: 'Journey Gen' })
+  await call('PATCH', `/api/agents/${a.id}`, { plugins: [...new Set([...(a.plugins ?? []), 'genui'])] })
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBot(page, 'Journey Gen')
+  await send(page, GOLDEN.find((c) => c.id === 'sales-bar-chart')!.prompt)
+  const card = page.locator('.transcript .gu-card-chat:not([aria-busy]) .genui:not([data-streaming])').first()
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const panel = page.locator('aside.stage')
+  await expect(page.locator('.chat-stage[data-stage="on"]')).toHaveCount(0) // a fresh artifact no longer opens itself (#217); the card stays in the chat
+  await shot('card-in-chat')
+  await page.getByRole('button', { name: 'Open in panel' }).click()
+  await expect(panel.locator('.genui')).toBeVisible()
+  await shot('opened-in-panel')
+  await page.keyboard.press('Escape')
+})
+
+test('journey 5: settings, no bubbles row, dev budget, google permissions, backup', async ({ page, env }, info) => {
+  const shot = shooter(page, 'settings', info)
+  execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO google_account(id, agent_id, data) VALUES('acct1', NULL, '${JSON.stringify({ id: 'acct1', email: 'sam@example.com', color: 'blue', refresh: 'x', connectedAt: Date.now(), perms: { gmail: 'read', calendar: 'read', drive: 'read' } })}')`])
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await expect(page.getByRole('tab', { name: 'General', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveCount(0) // Model lives on Models and per Bot
+  await expect(page.getByRole('combobox', { name: 'Autonomy', exact: true })).toHaveCount(0) // the level lives on the Autonomy page now (its nav tab also carries the label)
+  await shot('general')
+  // Agent tuning (the old Limits page) only exists in Dev mode
+  await expect(page.getByRole('tab', { name: 'Agent tuning' })).toHaveCount(0)
+  await openSettingsPage(page, 'General') // the Dev mode switch is on General
+  await page.getByRole('switch', { name: 'Dev mode' }).click()
+  await page.getByRole('tab', { name: 'General', exact: true }).click()
+  await expect(page.getByLabel('Message bubbles')).toHaveCount(0) // removed: one fixed look (settings-registry REMOVED)
+  await shot('bubbles-off')
+  await page.getByRole('tab', { name: 'Agent tuning' }).click()
+  await expect(page.getByRole('heading', { name: 'Agent loop' })).toBeVisible()
+  await shot('limits')
+  // Daily caps live in Models › Spending (Agent loop does not duplicate them)
+  await page.getByRole('tab', { name: 'Models', exact: true }).click()
+  const cap = page.getByRole('combobox', { name: 'Daily limit, all Bots' })
+  await cap.selectOption('5')
+  await expect(cap).toHaveValue('5')
+  await shot('limits-capped')
+  await openSettingsPage(page, 'General')
+  await page.getByRole('switch', { name: 'Dev mode' }).click().catch(() => {})
+  // Google account permissions
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Apps', exact: true })).toBeVisible({ timeout: 20_000 }) // the app list loads from the server after the page paints
+  await shot('apps')
+  await page.getByRole('region', { name: 'Apps', exact: true }).getByRole('button', { name: /Google Workspace/ }).click() // Phone alerts sit above Apps now (#1191) and carry a "Google Play" button
+  await expect(page.locator('strong', { hasText: 'sam@example.com' })).toBeVisible()
+  await shot('google-account')
+  await expect(page.getByLabel('Gmail access')).toHaveValue('read')
+  await expect(page.getByLabel('Calendar & Tasks access')).toHaveValue('read')
+  await expect(page.getByLabel('Drive, Docs & Sheets access')).toHaveValue('read')
+  await page.getByLabel('Gmail access').scrollIntoViewIfNeeded()
+  await shot('google-permissions')
+  // Backups live under Safety (the Backup app card points there)
+  await page.locator('.back', { hasText: 'Apps' }).click()
+  await page.getByRole('tab', { name: 'Safety', exact: true }).click()
+  await expect(page.getByRole('heading', { name: /Backup/ }).first()).toBeVisible()
+  await shot('backup')
+})
+
+test('journey 7: settings apps tab, plugins section, dev gates the engines page', async ({ page }, info) => {
+  const shot = shooter(page, 'settings-apps', info)
+  await page.getByRole('button', { name: 'Settings', exact: true }).click()
+  await openSettingsPage(page, 'General') // the Dev mode switch is on General
+  const dev = page.getByRole('switch', { name: 'Dev mode' })
+  if (await dev.getAttribute('aria-checked') === 'true') await dev.click()
+  // Dev mode off: model, autonomy, notifications. The tour is gone.
+  await expect(page.getByRole('tab', { name: 'Models' })).toHaveCount(1) // visible without Dev mode since #284
+  await page.getByRole('tab', { name: 'Shortcuts', exact: true }).click()
+  await expect(page.getByLabel('Dictation')).toHaveCount(0)
+  await expect(page.getByRole('slider', { name: 'Speaking speed' })).toHaveCount(0)
+  await page.getByRole('tab', { name: 'General' }).click()
+  await expect(page.getByRole('button', { name: 'Replay' })).toHaveCount(0) // the tour was replaced by the setup wizard (#286)
+  await page.getByRole('tab', { name: 'Connections', exact: true }).click()
+  const apps = page.getByRole('region', { name: 'Apps', exact: true })
+  await expect(apps).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Built-in features' })).toHaveCount(0) // the built-in plugin cards are Dev mode, on Engines & Macs
+  await expect(page.getByRole('region', { name: 'Get more plugins' })).toHaveCount(0)
+  await shot('apps-tab')
+  // Dev mode on: Built-in features, the Background model on Advanced, and the catalog all on Engines & Macs
+  await openSettingsPage(page, 'General')
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
+  await openSettingsPage(page, 'General') // the Dev mode switch lives on General
+  await dev.click()
+  await openSettingsPage(page, 'Engines & Macs')
+  const plugins = page.getByRole('region', { name: 'Built-in features', exact: true })
+  await expect(plugins).toBeVisible()
+  await expect(plugins.getByRole('button', { name: /Meetings/ })).toBeVisible()
+  // a card opens its own settings, and Back returns to the grid
+  await plugins.getByRole('button', { name: /Meetings/ }).click()
+  await expect(page.getByRole('heading', { level: 1, name: 'Meetings' })).toBeVisible()
+  await expect(page.getByRole('switch', { name: 'Meetings on for the whole app' })).toBeVisible()
+  await shot('plugin-settings')
+  await page.locator('.back').first().click()
+  await expect(plugins).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Get more plugins' })).toBeVisible()
+  await openSettingsPage(page, 'Models')
+  await expect(page.getByLabel('Background model')).toBeVisible()
+  await shot('models-background')
+  await openSettingsPage(page, 'General')
+  await expect(page.getByRole('button', { name: 'Run setup again' })).toBeVisible() // first-run setup, replayable
+  await openSettingsPage(page, 'General') // Dev mode off again: the switch is on General
+  await dev.click()
+})
+
+test('journey 6: a subagent opens its conversation, a coding session opens its transcript', async ({ page, env }, info) => {
+  const shot = shooter(page, 'bot-details', info)
+  const call = async (method: string, path: string, body?: unknown) => {
+    const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+    if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+    return r.json() as Promise<any>
+  }
+  const a = await call('POST', '/api/agents', { name: 'Detail Bot' })
+  // Two running subagent tasks (the Subagents tab lists only running ones since 84c30975), written straight into the tasks collection (a real subagent would only echo under the fake model).
+  const long = `# Report heading\n\n${'unbrokenwordwithnospaces'.repeat(40)}\n\n\`\`\`ts\n${Array.from({ length: 40 }, (_, i) => `const veryLongIdentifierNumber${i} = computeSomething(${'argument'.repeat(12)})`).join('\n')}\n\`\`\`\n\n## Second heading\n\nDone.`
+  const now = Date.now()
+  const rows = [
+    { id: 'task-long', agentId: a.id, kind: 'subagent', title: 'Long report', status: 'running', worker: 'task-long', result: long, startedAt: now - 2000 },
+    { id: 'task-short', agentId: a.id, kind: 'subagent', title: 'Short note', status: 'running', worker: 'task-short', result: 'All fine.', startedAt: now - 5000 },
+  ]
+  for (const t of rows) execFileSync('sqlite3', [join(env.root, 'data', 'server.db'), `INSERT OR REPLACE INTO tasks(id, agent_id, data) VALUES('${t.id}', '${a.id}', '${JSON.stringify(t).replace(/'/g, "''")}')`])
+  await page.evaluate(() => (window as any).desktop.setDevMode(true))
+  await page.reload()
+  await page.locator('.rail').waitFor()
+  await openBot(page, 'Detail Bot')
+  await openStagePanel(page, 'Details')
+  const pane = page.locator(PANE)
+  await expect(pane).toBeVisible()
+  await expect(pane.getByRole('heading', { name: 'Memory', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('heading', { name: 'Routines', exact: true })).toHaveCount(0)
+  await expect(pane.getByRole('button', { name: 'Add routine' })).toHaveCount(0)
+  const noHScroll = (sel: string) => page.locator(sel).first().evaluate((el) => el.scrollWidth <= el.clientWidth)
+  expect(await noHScroll(PANE), 'the panel does not scroll sideways').toBe(true) // (the Subagents thread is only reachable from an event line)
+  await shot('routines-memory-reachable')
+
+  // A real repo for Claude Code, then the Bot starts a session the way it does in chat.
+  const repo = join(env.root, 'throwaway-repo')
+  mkdirSync(repo, { recursive: true })
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo })
+  git('init', '-q'); writeFileSync(join(repo, 'a.txt'), 'hi\n'); git('add', '.'); git('commit', '-q', '-m', 'init')
+  await call('POST', '/api/claude-code/repos', { path: repo })
+  const restore = script(env.fakeScript, {
+    code: { match: 'start a coding session', tool: 'code', input: { action: 'start', repo, prompt: 'Add a greeting file', title: 'Add greeting' } },
+  })
+  try {
+    await showChat(page) // the Details panel above has the window at 900px
+    await send(page, 'please start a coding session')
+    await expect(page.getByRole('group', { name: 'Code' })).toHaveCount(0)
+    // No chat card (#1149): the session opens from the Sessions panel, as its own tab.
+    let id = ''
+    await expect.poll(async () => { id = (await call('GET', '/api/claude-code/sessions')).find((x: { title: string }) => x.title === 'Add greeting')?.id ?? ''; return id }, { timeout: 30_000 }).not.toBe('')
+    await openSessionTab(page, id)
+    await expect(page.getByTestId('code-session')).toBeVisible()
+    await expect(page.locator('.top-rail .bs-tab[data-kind="code"], .top-rail .bs-tab', { hasText: 'Add greeting' }).first()).toBeVisible() // the session is its own tab (the Sessions panel the helper went through stays beside it)
+    await shot('coding-card')
+  } finally { restore() }
+})
