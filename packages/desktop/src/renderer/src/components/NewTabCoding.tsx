@@ -6,7 +6,7 @@ import { confirmCodeMode } from '../lib/codeMode'
 import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
 import { codeApi } from '../plugins/claude-code/api'
 import { EnvPicker } from '../plugins/claude-code/EnvPicker'
-import { useFolderPicker } from '../plugins/claude-code/FolderBrowser'
+import { hereMachineId, useFolderPicker } from '../plugins/claude-code/FolderBrowser'
 import { useCodeMachines } from '../plugins/claude-code/useCodeMachines'
 import { chooseMachine, reposOn } from '../lib/codeMachines'
 import { tabApi } from '../plugins/claude-code/tab/api'
@@ -183,7 +183,10 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const stage = useRef(newStage()) // the start page has no session id yet: files are uploaded under this one and the start request names it
   const io = useMemo<AttachIo>(() => ({ upload: (f) => tabApi.stageUpload(stage.current, f), unattach: (id) => tabApi.stageRemove(stage.current, id) }), [])
   const env = useCodeMachines()
-  const machineId = env.machines.length ? chooseMachine(env.machines, prefs.machineId, env.defaultId) : undefined // none listed (an older server): every repo, no machine sent
+  const [here, setHere] = useState<string | undefined>()
+  useEffect(() => { let dead = false; void hereMachineId().then((id) => { if (!dead) setHere(id) }); return () => { dead = true } }, [])
+  const [pickedMachine, setPickedMachine] = useState<string | undefined>() // this box's own pick; otherwise the computer this app is on, so a folder is chosen there
+  const machineId = env.machines.length ? chooseMachine(env.machines, pickedMachine, env.defaultId, here) : undefined // none listed (an older server): every repo, no machine sent
   const machine = env.machines.find((m) => m.id === machineId)
   const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
@@ -348,7 +351,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
         {plan && <Button variant="ghost" size="sm" className="ncs-ctx on" data-testid="ncs-plan" aria-label="Plan first is on. Turn off" tip="Plan first, then wait for your approval. Click to turn off" onClick={() => setPlan(false)}>Plan first<Icon name="x" size={11} /></Button>}
         {withBot !== 'none' && <span className="ncs-with" data-testid="ncs-with">With {bots.find((a) => a.id === withBot)?.name ?? 'a Bot'}</span>}
         <span className="grow" />
-        <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { set({ machineId: id }); void codeApi.setMachine(id).catch(() => undefined) }} />
+        <EnvPicker machines={env.machines} value={machineId} onChange={(id) => { setPickedMachine(id); void codeApi.setMachine(id).catch(() => undefined) }} />
       </div>
       <div className="ncs-card" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault() }} onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); take(e.dataTransfer.files) }}>
         {folder.dialog}

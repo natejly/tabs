@@ -40,7 +40,8 @@ import { PLAIN_NOTE, SCRATCH_BRANCH, SCRATCH_REPO, SCRATCH_WHY, type CodeWaiting
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
 import { resumeAtOptions } from './rewind.js'
-import { wordCut, resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
+import { placeholderTitle, nameSession } from './autotitle.js'
+import { resumeProblem, clashOf, ownerActive, ownerTyping, reserve } from './control.js'
 import { phaseOf } from './phase.js'
 import { addEvent, codeBus, config, env as clock, events, MAX_SESSIONS, originOf, repoLabel, repoOf, sessions, syncCard, useGlobalSetup, type HeldMsg, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
@@ -68,7 +69,9 @@ const noPty = process.env.NODE_TEST_CONTEXT !== undefined || process.env.BOATHOU
 export const env = { spawnPty: (noPty ? () => null : spawnPtyAny) as (cmd: string, args: string[], cwd: string) => PtyProc | null, query: (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? fakeQuery : sdkQuery) as typeof sdkQuery, report: (ctx: Ctx, s: Rec, what: string): void => void conclude(ctx, s, what), resolveCli: (override?: string): string | undefined => (process.env.BOATHOUSE_FAKE_PROVIDER === '1' ? undefined : resolveClaudeCli(override)),
   /** Is this pid a `claude` process (guards pid reuse after a restart)? */
   isClaude: (pid: number): boolean => { try { return /claude/.test(execFileSync('ps', ['-o', 'command=', '-p', String(pid)], { encoding: 'utf8', timeout: 2000 })) } catch { return false } },
-  kill: (pid: number): void => killPid(pid) }
+  kill: (pid: number): void => killPid(pid),
+  /** Names a new session from its brief on the low model (autotitle.ts). Off under unit tests, whose scripted model must not answer it; a test that wants it sets it. */
+  name: (process.env.NODE_TEST_CONTEXT !== undefined ? () => undefined : (ctx: Ctx, id: string, prompt: string, placeholder: string): void => void nameSession(ctx, id, prompt, placeholder)) as (ctx: Ctx, id: string, prompt: string, placeholder: string) => void }
 
 /** E19: Stop all also covers Claude Code. Start, resume and steer refuse while halted; stop, status and logs stay open. */
 export const HALTED = 'Tabs is stopped. Resume in Settings.'
@@ -1367,7 +1370,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   const plain = !!repo && vcsOf(repo) === 'none'
   if (!ctx.agents.get(o.agentId)) throw new HttpError(404, 'No such Bot')
   const idle = !o.prompt.trim() && !o.resume // no brief: the folder opens (files, diff, terminal) and nothing is sent until someone types
-  const title = (o.title?.trim() || wordCut(o.prompt.trim().split('\n')[0]!, 60) || (o.resume ? 'Resumed session' : 'New session')).slice(0, 200)
+  const title = (o.title?.trim() || placeholderTitle(o.prompt) || (o.resume ? 'Resumed session' : 'New session')).slice(0, 200) // a brief's first line until the low model names it (below)
   const want = o.machineId ?? (repo ? repoMachine(repo) : undefined)
   if (repo && o.machineId && !(isServerMachine(ctx, o.machineId) && isServerMachine(ctx, repo.machineId)) && o.machineId !== repo.machineId) throw new HttpError(400, `"${repo.label}" is on ${machineLabel(ctx, repo.machineId)}, not ${machineLabel(ctx, o.machineId)}. Pick that computer, or add the folder there.`)
   const machine = resolveMachine(ctx, want)
@@ -1428,6 +1431,7 @@ async function createAdmitted(ctx: Ctx, o: Parameters<typeof create>[1], id: str
   } catch (e) { if (o.scratch) removeScratchDir(ctx, cwd); await undoWt(); throw e } finally { release() } // a refused start leaves no empty scratch folder
   if (originOf(rec) !== 'user') note(ctx, rec, shipLine(ship)) // an owner session ships when the owner asks, so the tab does not announce a ship plan
   if (rec.editsAuto) note(ctx, rec, 'Auto-approving file edits in this worktree; shell commands still ask')
+  if (!o.title?.trim() && o.prompt.trim()) env.name(ctx, rec.id, o.prompt, title)
   return sessions(ctx).get(rec.id) ?? rec
 }
 

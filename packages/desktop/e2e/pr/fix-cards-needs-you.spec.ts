@@ -58,10 +58,7 @@ test('needs-you card, failure copy, resolved line with Undo, doc cards with prev
   const second = page.locator('.approval:not(.resolved)')
   await expect(second).toBeVisible({ timeout: 30_000 })
   await second.getByRole('button', { name: /^Not now/ }).click()
-  const row = page.locator('.approval.resolved .approval-row').last()
-  await expect(row).toContainText('Denied')
-  await expect(row.locator('.approval-undo')).toHaveText('Undo')
-  expect((await row.boundingBox())!.height).toBeLessThanOrEqual(24)
+  await expect(page.locator('.approval')).toHaveCount(0) // a card the owner answered leaves the chat
   await shoot(page, e, 'resolved', theme)
 
   // doc cards in a sent message: a real excerpt for md and csv, a 56px chip row when there is nothing to show
