@@ -1,4 +1,4 @@
-import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN } from '@boathouse/protocol'
+import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN, type CodeTask } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -61,7 +61,7 @@ import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
-import { otherMessage, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
+import { otherMessage, runningTasks, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
 import { BYPASS, auditMode, bypassProblem } from './bypass.js'
 import { keepImages } from './toolimages.js'
@@ -156,12 +156,20 @@ interface Live {
   steered?: boolean
   /** Bumped when the owner sends a message into a running turn (and when a queued one starts a turn): a pending end-of-turn seal that sees it changed does not publish idle. */
   seq?: number
+  /** A turn ended with background tasks still running, so its finish was deferred to the turn that answers their notifications. */
+  bgWait?: boolean
+  /** The tasks ended but no follow-up turn started (the CLI had nothing to say): finish then. */
+  bgTimer?: NodeJS.Timeout
   /** finish('idle') is waiting for its end checkpoint: a later finish (a stop) replaces it. */
   sealing?: boolean
   /** Fallback timer after such a result: no assistant message came within `timing.steerGraceMs` (the CLI folded the steer into the turn that just ended), so that turn really was the end. */
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** Main-thread tool calls that got their result (capped): a task launched by one of them and not in `bgLevel` is a foreground call that is over. */
+  mainDone?: Set<string>
+  /** Task ids of the latest `background_tasks_changed` of THIS process (REPLACE list): what the CLI itself holds in the background. Undefined until one arrives (older CLI); a restart is a new Live, so it starts empty. */
+  bgLevel?: Set<string>
   /** Owner `next` messages already handed to the CLI (its own command queue) and not yet consumed: the uuid each carries, in order sent. The CLI echoes one back (replay-user-messages) when it takes it into a turn; that echo clears the tab's queued bubble. */
   inCli?: { uuid: string; text: string; seq?: number }[]
   /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
@@ -379,8 +387,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!s.engine) void discoverLive(ctx, s, l.query)
   } else if (m.type === 'assistant') {
     delete s.error // the turn is progressing again
-    if (s.state === 'idle') (delete l.idleAt, setState(ctx, s, 'running'))
     const parent = (m as { parent_tool_use_id?: string | null }).parent_tool_use_id
+    if (s.state === 'idle' && !parent) (delete l.idleAt, setState(ctx, s, 'running')) // a background subagent talking between turns is not a turn: only the main thread's message (the CLI's follow-up) is
     if (!parent && m.uuid) s.lastAsst = m.uuid // rewind.ts: where "rewind to this turn" resumes
     if (!parent) {
       if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) } // the finished message replaces the streamed text
@@ -419,6 +427,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
       if (b.type === 'tool_result' && b.tool_use_id) {
         const images = s.engine ? [] : keepImages(ctx, s.id, b.content) // a screenshot or an image Read: shown on its row
         addEvent(ctx, s.id, { kind: 'tool_result', toolUseId: b.tool_use_id, ...outputTail(textOf(b.content)), isError: !!b.is_error, ...(images.length ? { images } : {}) })
+        if (!m.parent_tool_use_id) { const d = (l.mainDone ??= new Set()); d.add(b.tool_use_id); if (d.size > 200) d.delete(d.values().next().value!) }
         if (!m.parent_tool_use_id && l.mainTools?.delete(b.tool_use_id) && !l.mainTools.size) { between = true; delete l.toolSince }
       }
     }
@@ -437,6 +446,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   }
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
   else if (!s.engine && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
+  if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
+  if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
   beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
 }
 
@@ -846,11 +857,39 @@ function turnEnded(ctx: Ctx, l: Live, text?: string): void {
   l.retries = 0
   endProblem(ctx, s) // a turn that ended cleanly closes a restart or a provider error
   l.idleAt = clock.now()
+  delete l.bgWait; clearTimeout(l.bgTimer); l.bgTimer = undefined
+  settleForeground(ctx, l)
+  const bg = heldTasks(l).length
+  if (bg) { // closing now would kill them and lose the CLI's follow-up turn on each notification; the session stays idle and live, and that turn's result ends it
+    l.bgWait = true
+    note(ctx, s, `Waiting on ${bg} background task${bg === 1 ? '' : 's'}`)
+    return sealThen(ctx, l, () => { setState(ctx, s, 'idle'); flushQueued(ctx, l) })
+  }
   if (originOf(s) === 'agent' && !ownerActive(s) && !s.error && !s.held?.length) { // an owner who is talking to it (input in the last 10 min) keeps it open between their messages
     finish(ctx, l, 'idle', undefined, oneLine(s.lastText), () => env.report(ctx, s, 'finished and was closed; code message continues it'))
     return shut(l)
   }
   sealThen(ctx, l, () => { setState(ctx, s, 'idle'); if (!flushQueued(ctx, l)) env.report(ctx, s, 'finished its turn') })
+}
+
+/** Running tasks the CLI itself holds in the background. A foreground subagent also sends task_started, and one that never gets its notification (aborted, interrupted) must not hold a session open. With no level yet, every running task counts. */
+const heldTasks = (l: Live): CodeTask[] => runningTasks(l.rec).filter((t) => !l.bgLevel || l.bgLevel.has(t.id))
+/** A running task outside the level whose launching main-thread call already got its result is a foreground call that is over. */
+function settleForeground(ctx: Ctx, l: Live): void {
+  if (!l.bgLevel) return
+  if (settleTasks(ctx, l.rec, 'stopped', (t) => !l.bgLevel!.has(t.id) && !!t.toolUseId && !!l.mainDone?.has(t.toolUseId))) save(ctx, l.rec)
+}
+
+/** The last background task ended while a finish waits on it. The CLI normally starts a follow-up turn at once (its assistant message ends the wait); if none comes, finish as a turn end would have. */
+function bgDrained(ctx: Ctx, l: Live): void {
+  const s = l.rec
+  if (heldTasks(l).length || l.bgTimer || l.done) return
+  l.bgTimer = setTimeout(() => {
+    l.bgTimer = undefined
+    if (l.done || !l.bgWait || s.state !== 'idle' || heldTasks(l).length) return
+    turnEnded(ctx, l)
+  }, timing.bgGraceMs)
+  l.bgTimer.unref?.()
 }
 
 async function pump(ctx: Ctx, l: Live): Promise<void> {
@@ -1043,7 +1082,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   cancelElicits(s.id)
   if (s.elicit) delete s.elicit
   if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) }
-  clearTimeout(l.steerEnd)
+  clearTimeout(l.steerEnd); clearTimeout(l.bgTimer); l.bgWait = false
   clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); clearTimeout(l.healthyTimer); l.respawn = undefined; l.unwait?.(); l.unwait = undefined
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id))
   if (state !== 'failed') endProblem(ctx, s) // a stop or a clean end closes the problem (a failure keeps its own line) // a stale trust-prompt or start error does not describe a session the owner stopped
@@ -1147,8 +1186,8 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!remote && !fs.existsSync(s.cwd)) return failNow(ctx, s, `Folder not found: ${s.cwd}`)
   try { eng?.admit(ctx) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let sdkEnv: Record<string, string | undefined>
-  // CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: a Bot's session is finished at its turn's end, so its background agents/commands would be lost. An owner's session stays open between turns, so it keeps them.
-  try { sdkEnv = remote ? { CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' } : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: originOf(s) === 'user' ? undefined : '1' } } catch (e) { return failNow(ctx, s, errMsg(e)) }
+  // Background tasks stay on for every session: a turn end waits for them (turnEnded). A server started inside a Claude Code session may carry the switch in its env, so it is dropped here.
+  try { sdkEnv = remote ? {} : eng ? { ...childEnv(), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } : { ...buildEnv(ctx, c.auth), ...(s.cc?.env ?? {}), BOATHOUSE_SESSION: s.id, BOATHOUSE_CC_SESSION: s.id } } catch (e) { return failNow(ctx, s, errMsg(e)) }
   // The session's engine account: built from the record only. A removed account fails the start (never another account).
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
@@ -1229,7 +1268,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
 
 /** Startup budget for the TUI's first hook (SessionStart); tests shrink it through `timing`. */
 export const STARTUP_MS = 45_000
-export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000, /** After a computer's hello, how long before its session is started again (the daemon has just reconnected; give it a moment). */ offlineSettleMs: 5000, /** A session waits this long for an offline computer, then fails once. */ offlineMaxMs: 24 * 3600_000, /** A respawned process this long up is healthy: the restart budget resets. */ healthyMs: 60_000 }
+export const timing = { /** Scales provider-error backoff and the usage-limit wait (tests shrink it). */ retryScale: 1, /** An interrupt the process does not confirm in this long is reported as not responding. */ interruptMs: 10_000, steerGraceMs: 30_000, startupMs: STARTUP_MS, pollMs: 250, submitMs: 150, gitMs: 5000, sealMs: 5000, /** Tasks ended with no follow-up turn: how long before the deferred finish runs. */ bgGraceMs: 20_000, /** After a computer's hello, how long before its session is started again (the daemon has just reconnected; give it a moment). */ offlineSettleMs: 5000, /** A session waits this long for an offline computer, then fails once. */ offlineMaxMs: 24 * 3600_000, /** A respawned process this long up is healthy: the restart budget resets. */ healthyMs: 60_000 }
 const HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'PostToolUseFailure', 'Notification', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact', 'PermissionDenied', 'TaskCreated', 'TaskCompleted', 'Elicitation']
 /** Hook events onHook reads by name; any other one is still noted (a hook Tabs injects but this file does not know). */
 const KNOWN_HOOKS = new Set([...HOOK_EVENTS, 'StatusLine'])
@@ -1779,7 +1818,7 @@ export const isIdleLive = (s: Pick<Rec, 'live' | 'state' | 'waiting'>): boolean 
 /** Closes an idle live session's process without ending its story (state stays idle; the next message resumes it, which is where a rewind's `resumeSessionAt` takes effect). False when it is not idle or holds queued messages. */
 export function closeIdle(ctx: Ctx, id: string): boolean {
   const l = livesOf(ctx).get(id)
-  if (!l || !isIdleLive(l.rec) || l.rec.held?.length || startBuf.has(id)) return false
+  if (!l || !isIdleLive(l.rec) || l.rec.held?.length || startBuf.has(id) || heldTasks(l).length) return false // background tasks die with the process
   finish(ctx, l, 'idle')
   shut(l)
   return true
