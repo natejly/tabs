@@ -215,9 +215,14 @@ function Appearance({ save }: { save: Save }) {
         <Segmented<string> label="Text size" value={settings.density ?? 'default'} options={[{ value: 'compact', label: 'Small' }, { value: 'default', label: 'Default' }, { value: 'comfortable', label: 'Large' }]} onChange={(v) => void save({ density: v as SettingsT['density'] })} />
       </SettingRow>
     </Sec>
-    <Sec title="Chat">
-      <SettingRow setting="appearance.tool-calls" label="Show tool calls" desc="Show the commands and tools a Bot or coding session runs. Off keeps just the messages, files and approvals.">
-        <Switch checked={settings.showToolCalls !== false} label="Show tool calls" onChange={(v) => void save({ showToolCalls: v })} />
+    <Sec title="Bot chats">
+      <SettingRow setting="appearance.bot-tool-calls" label="Show tool calls" desc="Show the tools a Bot runs in Bot and Crew chats. Off keeps just the messages, files and approvals.">
+        <Switch checked={settings.showBotToolCalls !== false} label="Show tool calls in Bot chats" onChange={(v) => void save({ showBotToolCalls: v })} />
+      </SettingRow>
+    </Sec>
+    <Sec title="Coding sessions">
+      <SettingRow setting="appearance.code-tool-calls" label="Show tool calls" desc="Show the commands and edits a Claude Code or Codex session runs. Off keeps just the messages, files and approvals.">
+        <Switch checked={settings.showCodeToolCalls !== false} label="Show tool calls in coding sessions" onChange={(v) => void save({ showCodeToolCalls: v })} />
       </SettingRow>
     </Sec>
     </>

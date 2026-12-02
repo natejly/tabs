@@ -155,3 +155,24 @@ test('an older client PUTting a removed theme or system keeps the whole save', (
   assert.equal(ctx.settings.put({ ...whole, theme: 'system' as never }, 'owner').theme, 'dark')
   cleanup()
 })
+
+test('tool-call toggles: both new keys start from the old single showToolCalls, and are independent after', () => {
+  const { ctx, cleanup } = mk()
+  assert.equal(ctx.settings.get().showBotToolCalls, true) // defaults on
+  assert.equal(ctx.settings.get().showCodeToolCalls, true)
+  kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: false })) // an install that had hidden them
+  assert.equal(ctx.settings.get().showBotToolCalls, false)
+  assert.equal(ctx.settings.get().showCodeToolCalls, false)
+  ctx.settings.put({ showCodeToolCalls: true }, 'owner')
+  assert.equal(ctx.settings.get().showBotToolCalls, false) // still the migrated value
+  assert.equal(ctx.settings.get().showCodeToolCalls, true)
+  ctx.settings.put({ showBotToolCalls: true, showCodeToolCalls: false }, 'owner')
+  assert.equal(ctx.settings.get().showBotToolCalls, true)
+  assert.equal(ctx.settings.get().showCodeToolCalls, false)
+  kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: false, showBotToolCalls: true })) // a new key wins over the old one
+  assert.equal(ctx.settings.get().showBotToolCalls, true)
+  assert.equal(ctx.settings.get().showCodeToolCalls, false)
+  kvSet(ctx.db, 'settings', JSON.stringify({ showToolCalls: true }))
+  assert.equal(ctx.settings.get().showBotToolCalls, true)
+  cleanup()
+})

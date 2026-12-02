@@ -184,8 +184,12 @@ export interface Settings {
   searchEngine: SearchEngineId
   /** Chat message bubbles: auto = on unless Dev mode. */
   messageBubbles: 'auto' | 'on' | 'off'
-  /** Tool-call rows (a Bot's tools, a coding session's work) in the chat transcript. Off hides them; messages, media, errors and approvals always show. */
-  showToolCalls: boolean
+  /** Tool-call rows in Bot and Crew chats. Off hides them; messages, media, errors and approvals always show. */
+  showBotToolCalls: boolean
+  /** Work rows (commands, edits, subagents) in a Claude Code / Codex coding tab. Off hides them; messages, media, errors and approvals always show. */
+  showCodeToolCalls: boolean
+  /** Pre-split name of the two above (one switch for both surfaces); read as their fallback only. */
+  showToolCalls?: boolean
   /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
   showBotNames: boolean
   /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
@@ -464,7 +468,8 @@ export const DEFAULT_SETTINGS: Settings = {
   stageSide: 'right',
   searchEngine: 'google',
   messageBubbles: 'on',
-  showToolCalls: true,
+  showBotToolCalls: true,
+  showCodeToolCalls: true,
   showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
