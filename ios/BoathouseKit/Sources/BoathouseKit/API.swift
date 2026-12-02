@@ -378,27 +378,55 @@ struct AnyEncodable: Encodable {
 
 // MARK: - Event stream with reconnect
 
-/// One long-lived SSE connection: reconnects with 1 s doubling to 15 s (like `sseBackoffMs`), resumes from `since()`. The counter
-/// restarts only after a connection held for `ReconnectPolicy.stableAfter`, so a server that answers 200 and hangs up is not retried every second.
+/// One long-lived SSE connection: reconnects with 1 s doubling to 15 s (like `sseBackoffMs`) plus jitter, resumes from `since()`.
+/// The counter restarts only after a connection held for `ReconnectPolicy.stableAfter`, so a server that answers 200 and hangs
+/// up is not retried every second. A 401 ends the loop (no retry); `reconnectNow()` drops the socket and reconnects at once.
+/// The pieces a test needs to run fast (byte source, backoff, watchdog interval) are injectable.
 public final class EventStream: @unchecked Sendable {
     public enum State: Equatable, Sendable { case connecting, connected, disconnected, unauthorized }
+    /// The body of one SSE response, a byte at a time. Ends (or throws) when the connection drops.
+    public typealias ByteSource = AsyncThrowingStream<UInt8, Error>
+    public typealias Opener = @Sendable (_ since: Int, _ activity: Bool) async throws -> ByteSource
 
     public static func backoff(attempt: Int) -> TimeInterval { min(15, pow(2, Double(max(0, attempt)))) }
 
-    private let api: BoathouseAPI
     private let activity: Bool
+    private let open: Opener
     private let since: @Sendable () -> Int
     private let onEvent: @Sendable (SSEEvent) -> Void
     private let onState: @Sendable (State) -> Void
     private let stallSeconds: TimeInterval
+    private let stallCheck: TimeInterval
+    private let stableAfter: TimeInterval
+    private let delayFor: @Sendable (Int) -> TimeInterval
     private var task: Task<Void, Never>?
+    private var kicked = false
     private let lock = NSLock()
+    private var cycle: Task<Cycle, Never>?
 
-    public init(api: BoathouseAPI, activity: Bool = true, stallSeconds: TimeInterval = 35,
+    private enum Cycle { case dropped(connectedFor: TimeInterval), failed, unauthorized, cancelled }
+
+    public convenience init(api: BoathouseAPI, activity: Bool = true, stallSeconds: TimeInterval = 35,
                 since: @escaping @Sendable () -> Int,
                 onEvent: @escaping @Sendable (SSEEvent) -> Void,
                 onState: @escaping @Sendable (State) -> Void) {
-        self.api = api; self.activity = activity; self.since = since; self.onEvent = onEvent; self.onState = onState; self.stallSeconds = stallSeconds
+        self.init(activity: activity, stallSeconds: stallSeconds, open: { since, activity in
+            let bytes = try await api.openEvents(since: since, activity: activity)
+            return ByteSource { c in
+                let t = Task { do { for try await b in bytes { c.yield(b) }; c.finish() } catch { c.finish(throwing: error) } }
+                c.onTermination = { _ in t.cancel() }
+            }
+        }, since: since, onEvent: onEvent, onState: onState)
+    }
+
+    public init(activity: Bool = true, stallSeconds: TimeInterval = 35, stallCheckSeconds: TimeInterval = 5, stableAfter: TimeInterval = 10,
+                backoff: @escaping @Sendable (Int) -> TimeInterval = { Backoff.delay(attempt: $0, base: 1, cap: 15) },
+                open: @escaping Opener,
+                since: @escaping @Sendable () -> Int,
+                onEvent: @escaping @Sendable (SSEEvent) -> Void,
+                onState: @escaping @Sendable (State) -> Void) {
+        self.activity = activity; self.open = open; self.since = since; self.onEvent = onEvent; self.onState = onState
+        self.stallSeconds = stallSeconds; self.stallCheck = stallCheckSeconds; self.stableAfter = stableAfter; self.delayFor = backoff
     }
 
     public func start() {
@@ -410,40 +438,71 @@ public final class EventStream: @unchecked Sendable {
     public func stop() {
         lock.lock(); defer { lock.unlock() }
         task?.cancel(); task = nil
+        cycle?.cancel(); cycle = nil
+    }
+
+    /// A trigger that says the old socket is not to be trusted (path change, foreground): drop it and connect again now, with no backoff wait.
+    public func reconnectNow() {
+        lock.lock(); defer { lock.unlock() }
+        guard task != nil else { return }
+        kicked = true
+        cycle?.cancel()
     }
 
     private func run() async {
         var attempt = 0
+        var wait: TimeInterval = 0
         while !Task.isCancelled {
-            var connectedFor: TimeInterval = 0
-            onState(.connecting)
-            do {
-                let bytes = try await api.openEvents(since: since(), activity: activity)
-                onState(.connected)
-                let t0 = Date()
-                do { try await pump(bytes) } catch { connectedFor = Date().timeIntervalSince(t0); throw error }
-                connectedFor = Date().timeIntervalSince(t0)
+            let w = wait
+            let t = Task { await self.runCycle(wait: w) }
+            if setCycle(t) { t.cancel() } // kicked between cycles: go round at once
+            let result = await withTaskCancellationHandler { await t.value } onCancel: { t.cancel() }
+            let k = takeKick()
+            if Task.isCancelled { return }
+            if k { attempt = 0; wait = 0; continue }
+            switch result {
+            case .unauthorized: onState(.unauthorized); return
+            case .cancelled: if Task.isCancelled { return }; continue
+            case .dropped(let held):
                 onState(.disconnected)
-            } catch APIError.unauthorized {
-                onState(.unauthorized)
-                return
-            } catch is CancellationError {
-                return
-            } catch {
-                if Task.isCancelled { return }
+                attempt = ReconnectPolicy.nextAttempt(after: attempt, connectedFor: held, stableAfter: stableAfter)
+                wait = delayFor(max(0, attempt - 1)) // a drop after a stable connection starts over at the base wait
+            case .failed:
                 onState(.disconnected)
+                attempt = ReconnectPolicy.nextAttempt(after: attempt, connectedFor: 0, stableAfter: stableAfter)
+                wait = delayFor(attempt - 1)
             }
-            try? await Task.sleep(nanoseconds: UInt64(Backoff.delay(attempt: attempt, base: 1, cap: 15) * 1_000_000_000)) // Self.backoff plus up to 30% jitter
-            attempt = ReconnectPolicy.nextAttempt(after: attempt, connectedFor: connectedFor)
+        }
+    }
+
+    private func setCycle(_ t: Task<Cycle, Never>) -> Bool { lock.lock(); defer { lock.unlock() }; cycle = t; let k = kicked; kicked = false; return k }
+    private func takeKick() -> Bool { lock.lock(); defer { lock.unlock() }; let k = kicked; kicked = false; return k }
+
+    /// Waits `wait` (the backoff), connects, and reads until the connection ends.
+    private func runCycle(wait: TimeInterval) async -> Cycle {
+        if wait > 0 { do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return .cancelled } }
+        if Task.isCancelled { return .cancelled }
+        onState(.connecting)
+        do {
+            let bytes = try await open(since(), activity)
+            if Task.isCancelled { return .cancelled }
+            onState(.connected)
+            let t0 = Date()
+            do { try await pump(bytes) } catch { return .cancelled }
+            return .dropped(connectedFor: Date().timeIntervalSince(t0))
+        } catch APIError.unauthorized {
+            return .unauthorized
+        } catch {
+            return Task.isCancelled ? .cancelled : .failed
         }
     }
 
     /// Feeds one line at a time to the parser. A watchdog cancels the read when nothing (not even a heartbeat) arrives for `stallSeconds`.
-    private func pump(_ bytes: URLSession.AsyncBytes) async throws {
+    private func pump(_ bytes: ByteSource) async throws {
         var parser = SSEParser()
         var line = Data()
         let last = LastSeen()
-        let stall = stallSeconds
+        let stall = stallSeconds, every = stallCheck
         let reader = Task { [onEvent] in
             for try await b in bytes {
                 last.touch()
@@ -453,7 +512,7 @@ public final class EventStream: @unchecked Sendable {
         }
         let watchdog = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: UInt64(every * 1_000_000_000))
                 if last.age > stall { reader.cancel(); return }
             }
         }
