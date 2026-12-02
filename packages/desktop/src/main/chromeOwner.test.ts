@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { resolveChromeRoot, readProfiles } from './chromeOwnerRead'
 import { deriveKey } from '@boathouse/protocol/chromecrypto'
 import { favoriteTitle, siteName, tabSite } from '../shared/siteName'
-import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, type HistoryRow } from './chromeOwnerLogic'
+import { bookmarksOf, cookieToDetails, iconsOf, isAuthPage, titleKey, favoritesOf, fillScript, homeSites, inlineComplete, loginInfo, loginMatches, profilesOf, rankSites, recordVisit, suggest, topSites, forgetVisit, type HistoryRow } from './chromeOwnerLogic'
 import { readChrome } from './chromeOwnerRead'
 
 const PASSWORD = 'fake-keychain-password'
@@ -300,4 +300,17 @@ test('a stored import with the wrong shape never breaks the New tab or suggestio
   assert.equal(typeof s.history[0]!.title, 'string')
   assert.doesNotThrow(() => { homeSites(s); suggest(s, 'fi', NOW) })
   assert.deepEqual(cleanStore(null).history, [])
+})
+
+test('topSites: most visited first, one per site, no sign-in pages or untitled rows', () => {
+  const h = (url: string, title: string, visits: number, at = 5): HistoryRow => ({ kind: 'visited', title, url, at, visits })
+  const r = topSites({ history: [h('https://a.test/x', 'A x', 3), h('https://a.test/y', 'A y', 9), h('https://b.test/', 'B', 4), h('https://accounts.google.com/signin', 'Sign in', 99), h('https://c.test/', '', 50), h('https://d.test/', 'D', 4, 9)] }, 3)
+  assert.deepEqual(r.map((x) => x.url), ['https://a.test/y', 'https://d.test/', 'https://b.test/'])
+})
+
+test('forgetVisit: removes the history row (any spelling of the address), reports whether it did', () => {
+  const history: HistoryRow[] = [{ kind: 'visited', title: 'A', url: 'https://www.a.test/', at: 1, visits: 2 }, { kind: 'visited', title: 'B', url: 'https://b.test/', at: 1, visits: 1 }]
+  assert.equal(forgetVisit(history, 'https://a.test'), true)
+  assert.deepEqual(history.map((x) => x.title), ['B'])
+  assert.equal(forgetVisit(history, 'https://nope.test/'), false)
 })
