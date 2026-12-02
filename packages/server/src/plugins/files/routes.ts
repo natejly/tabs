@@ -102,17 +102,28 @@ export function treeRoutes(app: Hono, ctx: Ctx): void {
     guard(() => store.pruneFolder(r, p))
     return c.json({ removed: ids.length, ids })
   })
-  app.get('/api/files/trash', (c) => c.json(store.trash(ref(q(c)))))
+  /** Other plugins' Trash (the manifest `trash` hook): one Trash per owner, whatever the item is. */
+  const others = () => ctx.plugins.list().filter((m) => m.trash && !ctx.plugins.isOff(m.id)).map((m) => m.trash!)
+  const isFile = (r: OwnerRef, tid: string) => store.trash(r).some((i) => i.tid === tid)
+  app.get('/api/files/trash', (c) => {
+    const r = ref(q(c))
+    return c.json([...store.trash(r), ...others().flatMap((t) => t.list(ctx, r))].sort((a, b) => b.deletedAt - a.deletedAt))
+  })
   app.post('/api/files/trash/restore', async (c) => {
     const b = owner.extend({ tid: z.string() }).parse(await c.req.json())
-    return c.json(fileMeta(guard(() => store.restore(ref(b), b.tid))))
+    const r = ref(b)
+    if (!isFile(r, b.tid)) for (const t of others()) if (guard(() => t.restore(ctx, r, b.tid))) return c.json({ ok: true, id: b.tid })
+    return c.json(fileMeta(guard(() => store.restore(r, b.tid))))
   })
   /** Delete one trashed item for good, or (no `tid`) empty the Trash. */
   app.delete('/api/files/trash', (c) => {
     const no = denyNonOwner(c); if (no) return no
     const r = ref(q(c))
     const tid = c.req.query('tid')
-    const n = tid ? (store.purgeTrash(r, tid) ? 1 : 0) : store.trash(r).filter((i) => store.purgeTrash(r, i.tid)).length
+    const purgeOther = (id: string) => others().some((t) => t.purge(ctx, r, id))
+    const n = tid
+      ? (store.purgeTrash(r, tid) || purgeOther(tid) ? 1 : 0)
+      : store.trash(r).filter((i) => store.purgeTrash(r, i.tid)).length + others().flatMap((t) => t.list(ctx, r).filter((i) => t.purge(ctx, r, i.tid))).length
     sweep(ctx) // a blob nothing references any more goes with its last trash copy
     return c.json({ removed: n })
   })

@@ -15,7 +15,7 @@ import { resumeWakes } from './delegate.js'
 import { dropJobFiles, haltSessions, liveRec, save, measureRecovered, recoverQuick, type Recovery, resume, steer, stop, tick, watch } from './runner.js'
 import { removeScratchDir } from './scratch.js'
 import { startScratchCap } from './scratchops.js'
-import { CODE_SETTINGS, config, migrateAutoPermissions, migrateBudgetUnset, migrateTurnCapUnset, repoOf, sessions, syncCodeConfig } from './store.js'
+import { CODE_SETTINGS, migrateAutoPermissions, repoOf, sessions, syncCodeConfig } from './store.js'
 import { git, removeWorktree } from './git.js'
 import { lockSessionWorktrees } from './wtsafe.js'
 import { allowRepoWidget } from './allowrepo.js'
@@ -39,6 +39,7 @@ const GUIDE = [
   'Take everything from what the owner said: the repo (names in the repo list), the engine, model and effort words, the follow-up. Write a clear, self-contained brief: the worker sees nothing else from this chat. If the tool says the repo or session is unclear, ask in plain words. A new folder gets an Allow card in the chat. The server adds the branch and pull-request instructions itself.',
   'Sessions run in the background. When one ends the owner is notified directly, with facts measured from git and GitHub next to the worker\'s own message, and you are woken when it fails or the owner stops it (then tell the owner in plain words and offer to retry). A finish, a question and a permission are already on cards the owner sees: do not retell them and do not poll (code_status shows where it stands). Follow-ups go to the running session with message; do not stop or restart it to deliver them.',
   'When a session waits on a permission, the owner answers the Approve/Deny card; you cannot approve for them.',
+  "Only when the owner asks for a session without approval cards, pass permissionMode 'bypassPermissions' on start or message. It works only while the owner has turned on 'Allow bypass-permissions coding sessions' in the Claude Code app's settings; if the tool refuses, tell them that, since you cannot turn it on.",
   'You do not merge. Never claim a push, pull request or merge happened unless code_status says so.',
 ].join(' ')
 
@@ -108,8 +109,6 @@ const plugin: PluginManifest = {
   migrate: (ctx) => {
     syncCodeConfig(ctx)
     migrateAutoPermissions(ctx)
-    migrateBudgetUnset(ctx)
-    migrateTurnCapUnset(ctx)
     ensureSearch(ctx) // optional: a SQLite without FTS5 only turns session search off
     pending = recoverQuick(ctx) // local state only: git facts for a dozen old worktrees took over 30 s and held boot, so they run from `start`
   },

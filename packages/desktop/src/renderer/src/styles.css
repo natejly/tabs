@@ -442,7 +442,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); }
 .table td.num, .table th.num { text-align: right; }
 
 .progress { height: 6px; border-radius: var(--radius-full); background: var(--surface-hover); overflow: hidden; }
-.progress-bar { height: 100%; border-radius: inherit; background: var(--accent); transition: width var(--dur-2) var(--ease); }
+.progress-bar { height: 100%; border-radius: inherit; background: var(--accent); transform: scaleX(var(--p, 0)); transform-origin: left; transition: transform var(--dur-2) var(--ease); } /* scaleX, not width: no layout per tick */
 .progress-bar.ok { background: var(--ok); } .progress-bar.warn { background: var(--warn); } .progress-bar.bad { background: var(--bad); }
 
 /* ---------- feedback ---------- */
@@ -736,7 +736,8 @@ button.sysline:hover { color: var(--text-2); }
 .tool-group-body { margin: var(--s-1) 0 0 14px; padding-left: var(--s-3); border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 1px; } /* rail under the leading icon's centre (8px pad + 7) */
 @keyframes row-in { from { opacity: 0; translate: 0 4px; } }
 .collapse.open .tool-group-body > * { animation: row-in var(--dur-snap) var(--ease-out) both; }
-.collapse.open .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.open .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.open .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.open .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.open .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows */
+.collapse.opening .tool-group-body > :nth-child(2) { animation-delay: 30ms; } .collapse.opening .tool-group-body > :nth-child(3) { animation-delay: 60ms; } .collapse.opening .tool-group-body > :nth-child(4) { animation-delay: 90ms; } .collapse.opening .tool-group-body > :nth-child(5) { animation-delay: 120ms; } .collapse.opening .tool-group-body > :nth-child(n+6) { animation-delay: 150ms; } /* stagger capped at 6 rows, only while opening: a row that streams in later shows at once */
+html[data-input='key'] .collapse.open .tool-group-body > * { animation: none; }
 /* Animated disclosure (components/entries/Collapse.tsx). Reduced motion zeroes transitions and animations globally. */
 .collapse { display: grid; grid-template-rows: 0fr; opacity: 0; visibility: hidden; transition: grid-template-rows var(--dur-snap) var(--ease-out), opacity var(--dur-snap) var(--ease-out), visibility 0s linear var(--dur-snap); }
 .collapse.open { grid-template-rows: 1fr; opacity: 1; visibility: visible; transition-delay: 0s; }
@@ -789,9 +790,17 @@ button.sysline:hover { color: var(--text-2); }
 .approval.ok { border-left-color: var(--ok); }
 .approval.muted { opacity: 0.8; }
 .stopped-mark { font-size: var(--fs-1); color: var(--text-3); margin-top: 4px; }
-.bubble.user.queued { opacity: .55; }
+.bubble.user.queued { opacity: .55; filter: grayscale(1); }
 /* Taken up (a turn or Send now): the waiting bubble brightens into place instead of snapping. */
-.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out); }
+.bubble.user { transition: opacity var(--dur-reveal) var(--ease-out), filter var(--dur-reveal) var(--ease-out); }
+/* A send that never reached the server: kept in place, outlined, with Retry and Edit under it. */
+.bubble.user.failed { box-shadow: inset 0 0 0 1px var(--bad); }
+/* Under a waiting or failed bubble: its state in words, right-aligned like the bubble. */
+.send-waiting, .send-failed { display: flex; justify-content: flex-end; align-items: center; gap: var(--s-1); margin-top: var(--s-1); }
+.send-waiting .queued-actions { margin-top: 0; }
+.send-state-label { font-size: var(--t-12); color: var(--text-3); }
+.send-failed .send-state-label { color: var(--bad); }
+.send-failed .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); }
 /* Under a waiting bubble: Send now (into the running turn) and Don't send. Quiet, right-aligned like the bubble, arrives with it. */
 .queued-actions { display: flex; justify-content: flex-end; gap: var(--s-1); margin-top: var(--s-1); }
 .queued-actions .ui-btn { height: 24px; min-height: 0; padding: 0 var(--s-2); font-size: var(--t-12); color: var(--text-2); }
@@ -1968,7 +1977,7 @@ button.bchip { cursor: pointer; }
 .mark-frame *, .mark-frame *::before, .mark-frame *::after { animation-play-state: paused !important; animation-delay: var(--f) !important; }
 
 /* ===== Claude Code (pill, session page, diff, activity) ===== */
-.code-page { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
+.code-page { display: flex; flex-direction: column; flex: 1 1 0; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
 .code-group { margin: 0; font-size: var(--fs-2); font-weight: 600; }
 .oa-snippet { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-2); min-width: 0; }
 .oa-snippet pre { margin: 0; width: 100%; box-sizing: border-box; padding: var(--s-2) var(--s-3); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--fs-1); white-space: pre-wrap; word-break: break-all; user-select: text; }
@@ -1994,7 +2003,7 @@ button.bchip { cursor: pointer; }
   background: linear-gradient(var(--overlay-bg) 30%, transparent) top / 100% 28px no-repeat local, linear-gradient(transparent, var(--overlay-bg) 70%) bottom / 100% 28px no-repeat local,
     linear-gradient(var(--border), transparent) top / 100% 8px no-repeat scroll, linear-gradient(transparent, var(--border)) bottom / 100% 8px no-repeat scroll; }
 .cd-list { margin: 0; padding-left: var(--s-4); }
-.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
+.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); overflow: hidden; } /* xterm sizes itself in whole rows: never let it stretch the flex chain */
 .sources { display: flex; flex-wrap: wrap; gap: 4px; margin-top: var(--s-2); }
 .sources .chip { font: inherit; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: none; color: var(--text-2); }
 .sources button.chip { cursor: pointer; }

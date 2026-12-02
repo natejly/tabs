@@ -1,5 +1,5 @@
 import { CONTEXT_PRESETS, TOOL_SEARCH_MODES, type ContextPresetId, type ContextResponse, type ResolvedContext, type Settings, type ToolSearchMode } from '@boathouse/protocol'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { choicesFor, FIELDS, PRESET_LABELS, presetOf, TOOL_SEARCH_LABELS } from '../lib/context'
@@ -89,7 +89,7 @@ export function ContextPreview({ agentId, value, tagged }: { agentId: string; va
         <div key={r.label} className="stack">
           <div className="row gap"><span className="grow">{r.label}</span><span className="tnum muted">{r.tokens.toLocaleString()}</span></div>
           <div className="progress" role="progressbar" aria-label={r.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={total ? Math.round((r.tokens / total) * 100) : 0}>
-            <div className="progress-bar" style={{ width: `${total ? (r.tokens / total) * 100 : 0}%` }} />
+            <div className="progress-bar" style={{ '--p': total ? r.tokens / total : 0 } as CSSProperties} />
           </div>
         </div>
       ))}

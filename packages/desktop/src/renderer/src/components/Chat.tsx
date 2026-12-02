@@ -6,6 +6,7 @@ import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
+import { reconcilePending, usePendingSends, withPending } from '../lib/pendingSends'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
@@ -24,6 +25,7 @@ import { setChatInfo } from '../lib/chatInfo'
 import { useEvents } from '../useEvents'
 import { Avatar, Banner, ChatIdentity, EmptyState, SkeletonList, Tip, Button } from '../ui'
 import { Composer } from './Composer'
+import { useViewActive } from './KeepAlive'
 import { ChatRulesChips } from './ChatRulesChips'
 import { PluginPanels } from './PluginSurfaces'
 import { announcedByDock, dockShowsPlan, latestPlan } from '../lib/steerPlan'
@@ -67,19 +69,25 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const working = !crew && !!agent && agent.status !== 'idle' && threadState !== 'idle' // this thread, not another thread of the Bot
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
   const flagged = unread.has(agentId) || !!agent?.markedUnread
-  useEffect(() => { if (flagged) markRead(agentId) }, [flagged, agentId, markRead])
+  const vis = useViewActive(), visRef = useRef(vis); visRef.current = vis // a kept-alive chat that is hidden is not being read
+  useEffect(() => { if (flagged && vis) markRead(agentId) }, [flagged, vis, agentId, markRead])
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
-  const [entries, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [loaded, setLoaded] = useState(!!cached)
+  // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
+  const pendingSends = usePendingSends()
+  const entries = useMemo(() => withPending(stored, pendingSends, agentId, sessionId), [stored, pendingSends, agentId, sessionId])
+  useEffect(() => reconcilePending(stored), [stored])
+  const myPending = pendingSends.filter((p) => p.agentId === agentId).length
   useEffect(() => setLastReply(agentId, replyOf(entries)), [agentId, entries])
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
-  entriesRef.current = entries
+  entriesRef.current = stored // what the server has sent: `since` for the stream must not count local sends
   const stage = useStage()
   const detailsOpen = stage.shown
   const toggleDetails = toggleStage // the button shows or hides the Stage (keys: Stage.tsx)
@@ -126,7 +134,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev: false }, fetched.current) }, [loaded, entries, hasMore, agentId, sessionId])
+  useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
@@ -153,8 +161,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
 
   useEffect(() => on('chat-error', (d) => { const r = d as { agentId: string; message: string }; if (r.agentId === agentId) setError(errText(r.message)) }), [agentId])
   useEffect(() => {
-    const offStop = on('stop-run', () => { (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
-    const offComputer = on('open-computer', () => openPanel(agentId, 'Computer'))
+    const offStop = on('stop-run', () => { if (!visRef.current) return; (crew ? api.stopCrew(agentId) : api.interrupt(agentId, undefined, sessionId)).catch((e) => setError(errText(e))) })
+    const offComputer = on('open-computer', () => { if (visRef.current) openPanel(agentId, 'Computer') })
     return () => { offStop(); offComputer() }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId])
@@ -201,6 +209,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
   const firstScroll = useRef(true)
   useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const pendingSeen = useRef(myPending)
+  useEffect(() => { if (myPending > pendingSeen.current) { atBottom.current = true; setShowJump(false) } pendingSeen.current = myPending }, [myPending]) // a send jumps to the newest at once, as its echo did
   const col = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const c = col.current, sc = scroller.current
