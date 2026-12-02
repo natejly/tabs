@@ -11,7 +11,9 @@ import { feedStateOf, useBrowserFeed } from '../lib/browserFeed'
 import { groupTabs, isBotPage, ownerLine, lit, nudgeTab, orderSnapshot, planTabDrop, isFresh, FRESH_MS, setOrder, sortByOrder, stripTabs, subscribeOrder } from '../lib/browserTabs'
 import { drivenBy, isDriven, useDriven } from '../lib/drivenTabs'
 import { botWebKeyOfTab, useBotWeb } from '../lib/botWeb'
-import { itemId, openItem, stageDispatch, useStage, type StageItem } from '../lib/stage'
+import { itemId, openItem, stageDispatch, stageGet, useStage, type StageItem } from '../lib/stage'
+import { MAX_PANES, canSplit, splitEdgeFor } from '../lib/splitGrid'
+import { chordText } from '../lib/shortcuts'
 import { emit } from '../lib/bus'
 import { sendContent, sendMode, sendNote } from '../lib/sendTab'
 import { withMotion } from '../lib/motion'
@@ -51,6 +53,19 @@ export const BS_MIME = 'application/x-boathouse-tab'
 /** The icon of a panel tab. */
 export const PANE_ICON: Record<string, IconName> = { Details: 'info', Computer: 'computer', Library: 'library', Context: 'brain', Meetings: 'calendar' }
 
+/** A tab's glyph (the strip's chip and the pane picker's card): a Bot's page wears the Bot's face, a file its type badge, a page its favicon. */
+export function TabGlyph({ item, bot, size = 16 }: { item: StageItem; bot?: Agent; size?: number }) {
+  const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
+  const fileSrc = item.kind === 'web' ? fileSourceOf(item.ref) : null // an HTML file shown as a page keeps its file badge
+  const isFile = !!fileSrc || !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
+  if (isFile) return <FileBadge name={fileSrc ? fileTitle(fileSrc) : item.title} />
+  if (bot) return <Avatar agent={bot} size={size} />
+  if (item.kind === 'pane') return <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={size} />
+  if (item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history') return <TabIcon tab={item} size={size} />
+  if (item.kind === 'subagent') return <Icon name="sparkle" size={size} />
+  return url ? <Favicon url={url} size={size} /> : <Icon name="globe" size={size} />
+}
+
 /** One tab. A Bot's page shows the Bot's face; while the Bot drives it the tab gets a Bot-colored underline and a lock (only that tab: yours stay fully usable). */
 function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: { item: StageItem; on: boolean; /** The other half of a split that is on show. */ peer?: boolean; /** One of the two chips of a split group. */ grouped?: boolean; onDropTab(from: string, over: string, after: boolean): void; onNudge(dir: 1 | -1): void; onClose(): void; onMenu(el: HTMLElement): void }) {
   const { agents } = useApp()
@@ -70,8 +85,6 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
   const url = item.kind === 'web' ? webUrlOf(item.ref) || undefined : undefined
   useTabMeta() // a coding session's name and logo arrive after the tab opens
   const title = tabTitle(item)
-  const fileSrc = item.kind === 'web' ? fileSourceOf(item.ref) : null // an HTML file shown as a page keeps its file badge
-  const isFile = !!fileSrc || !bot && (item.kind === 'file' || item.kind === 'dlview' || (item.kind === 'preview' && item.item?.kind === 'file')) && /\.[a-z0-9]+$/i.test(item.title)
   const owner = bot && item.kind === 'web' ? `Driven by ${bot.name}, in ${bot.name}'s browser` : ownerLine(item, bot?.name)
   const tip = [tabTip(item) ?? item.hint ?? title, owner].filter(Boolean).join('\n')
   const site = url ? tabSite(url) : ''
@@ -87,7 +100,7 @@ function Tab({ item, on, peer, grouped, onDropTab, onNudge, onClose, onMenu }: {
       onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME), after = mark === 'after'; setMark(null); if (from) { e.preventDefault(); onDropTab(from, item.id, after) } }}
       onMouseDown={(e) => { if (e.button === 1) e.preventDefault() }} onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); onClose() } }}>
       <button type="button" role="tab" className="bs-body" aria-selected={on} aria-label={title} title={tip} data-owner={owner} onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); e.stopPropagation(); onNudge(e.key === 'ArrowLeft' ? -1 : 1) } }} onClick={(e) => { if (e.metaKey || e.ctrlKey) openItem(item, { beside: true }); else stageDispatch({ t: 'focus', id: item.id }) }}>
-        <span className="bs-ico">{isFile ? <FileBadge name={fileSrc ? fileTitle(fileSrc) : item.title} /> : bot ? <Avatar agent={bot} size={16} /> : item.kind === 'pane' ? <Icon name={PANE_ICON[item.ref] ?? 'panel'} size={16} /> : item.kind === 'file' || item.kind === 'canvas' || item.kind === 'viewer' || item.kind === 'code' || item.kind === 'codeview' || item.kind === 'computer' || item.kind === 'newtab' || item.kind === 'terminal' || item.kind === 'dlview' || item.kind === 'history' ? <TabIcon tab={item} size={16} /> : item.kind === 'subagent' ? <Icon name="sparkle" size={16} /> : url ? <Favicon url={url} size={16} /> : <Icon name="globe" size={16} />}{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
+        <span className="bs-ico"><TabGlyph item={item} bot={bot} size={16} />{needs ? <span className="bs-dot needs" role="img" aria-label={`${bot!.name} needs you`} /> : driving ? <span className="bs-dot driving" role="img" aria-label={`${bot!.name} is driving`} /> : yours ? <span className="bs-dot yours" role="img" aria-label="You have control" /> : done[item.id] ? <span className="bs-dot done" role="img" aria-label="Done"><Icon name="check" size={8} /></span> : null}</span>
         <span className="bs-title truncate">{grouped && item.kind === 'codeview' ? title.split(' \u00b7 ')[0] : title}</span>{site && <span className="bs-site truncate">{site}</span>}
         {(driving || needs) && <span className="bs-lock" role="img" aria-label={`Locked while ${bot!.name} drives`}><Icon name="lock" size={10} /></span>}
       </button>
@@ -120,15 +133,25 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   const wheelX = (e: WheelEvent<HTMLElement>) => { if (e.deltaX === 0) e.currentTarget.scrollLeft += e.deltaY } // a plain mouse wheel scrolls the strip sideways; a trackpad's own horizontal swipe already does
   const ids = tabs.map((t) => t.id)
   const st = useStage()
-  const pair = st.split && st.split.every((id) => ids.includes(id)) ? st.split : null // a split is one joined group of two chips, drawn where the first of them sits
+  const grid = st.split?.ids.filter((x): x is string => x !== null) // an empty pane has no chip
+  const pair = grid && grid.length > 1 && grid.every((id) => ids.includes(id)) ? grid : null // a split is one joined group of chips, drawn where the first of them sits
   const first = pair ? ids.find((id) => pair.includes(id)) : undefined
-  const apply = (d: { order: string[] | null; unsplit: boolean; swap: boolean } | null) => {
+  const apply = (d: { order: string[] | null; unsplit: boolean; swap: boolean } | null, from?: string, over?: string | null) => {
     if (!d) return
-    withMotion(() => { if (d.unsplit) stageDispatch({ t: 'unsplit' }); else if (d.swap) stageDispatch({ t: 'swap' }) })
+    withMotion(() => {
+      const g = stageGet().split
+      if (d.unsplit) { // a chip dragged out of the grid: its pane closes (the tab stays open); with two panes that ends the split
+        const at = from && g ? g.ids.indexOf(from) : -1
+        if (g && g.ids.length > 2 && at >= 0) stageDispatch({ t: 'closePane', index: at }); else stageDispatch({ t: 'unsplit' })
+      } else if (d.swap) { // onto another chip of the grid: the two panes trade places
+        const a = from && g ? g.ids.indexOf(from) : -1, b = over && g ? g.ids.indexOf(over) : -1
+        if (g && g.ids.length > 2 && a >= 0 && b >= 0) stageDispatch({ t: 'swap', a, b }); else stageDispatch({ t: 'swap' })
+      }
+    })
     if (d.order) setOrder(d.order)
   }
-  const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir)); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
-  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after))} onNudge={(dir) => nudge(t.id, dir)} />
+  const nudge = (id: string, dir: 1 | -1) => { apply(nudgeTab(ids, pair, id, dir), id, pair?.[pair.indexOf(id) + dir]); requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"] .bs-body`)?.focus()) } // a moved node loses focus
+  const chip = (t: StageItem) => <Tab key={t.id} item={t} on={t.id === active} grouped={!!pair && pair.includes(t.id)} peer={!!pair && pair.includes(t.id) && t.id !== active && !!st.shown} onClose={() => close(t.id)} onMenu={(el) => setMenu({ id: t.id, el })} onDropTab={(from, over, after) => apply(planTabDrop(ids, pair, from, over, after), from, over)} onNudge={(dir) => nudge(t.id, dir)} />
   useDriven()
   const who0 = (x: StageItem) => drivenBy(x.id) ?? x.botId
   const botSide = (t: StageItem) => isBotPage(t) || isDriven(t.id) // a page a Bot is driving sits with that Bot's pages
@@ -144,7 +167,7 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
   })
   return (
     <div className="bs" ref={root} data-testid="browser-strip">
-      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null)) } }} onWheel={wheelX}>
+      <div className="bs-scroll" ref={list} onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) e.preventDefault() }} onDrop={(e) => { const from = e.dataTransfer.getData(BS_MIME); if (from && !e.defaultPrevented) { e.preventDefault(); apply(planTabDrop(ids, pair, from, null), from, null) } }} onWheel={wheelX}>
       {mine.length > 0 && <div className="bs-list" role="tablist" aria-label="Browser tabs">{row(mine)}</div>}
       </div>
       {theirs.length > 0 && <div className="bs-bot" role="group" aria-label={theirs.length ? [...new Set(theirs.map((t) => agents.find((a) => a.id === who0(t))?.name ?? 'Bot'))].map((n) => `${n}\'s browser`).join(', ') : 'Bot browser tabs'} data-testid="bot-tabs">
@@ -158,6 +181,9 @@ export function BrowserStrip({ bots, end }: { bots: ReadonlySet<string>; /** The
 }
 
 /** Right-click a tab: hand your page to a Bot (the same hand-off sheet as the toolbar and the rail drag), or close it. It sits in the webview layer, above the page. */
+/** A menu row: `kbd` its chord, `off` why it cannot be used now (shown in place of the chord). */
+interface MenuEntry { label: string; run(): void; kbd?: string; off?: string }
+
 function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; anchor: HTMLElement; bots: Agent[]; onClose(): void; onCloseTab(): void }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -174,11 +200,23 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
   const mode = sendMode(tab)
   const cur = st.current, prev = st.mru.find((x) => x !== cur && st.items.some((i) => i.id === x))
   const go = (a: () => void) => () => { onClose(); withMotion(a) }
-  const splitItems: { label: string; run(): void }[] = st.split?.includes(tab.id)
-    ? [{ label: 'Unsplit', run: go(() => stageDispatch({ t: 'unsplit' })) }, { label: 'Swap sides', run: go(() => stageDispatch({ t: 'swap' })) }]
-    : tab.id !== cur && cur ? [{ label: 'Split with current tab', run: go(() => stageDispatch({ t: 'split', id: tab.id, with: cur, side: 'right' })) }]
-    : tab.id === cur && prev ? [{ label: 'Split with previous tab', run: go(() => stageDispatch({ t: 'split', id: prev, with: tab.id, side: 'left', focus: tab.id })) }] : []
-  const entry = (m: { label: string; run(): void }) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" onClick={m.run}>{m.label}</button>
+  const g = st.split, at = g ? g.ids.indexOf(tab.id) : -1, inGrid = at >= 0
+  const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
+  const room = (want: 'right' | 'bottom') => { // the edge a new empty pane goes on beside this tab's pane; null with no room
+    return splitEdgeFor(inGrid ? g : null, tab.id, want)
+  }
+  const splitAt = (want: 'right' | 'bottom'): MenuEntry => {
+    const e = room(want), label = want === 'right' ? 'Split right' : 'Split down', full = inGrid && !canSplit(g)
+    return { label, kbd: chordText(want === 'right' ? 'splitright' : 'splitdown', mac) ?? undefined, off: e ? undefined : full ? `Up to ${MAX_PANES} panes` : g?.ids.includes(null) ? 'Pick a tab first' : 'No room here', run: go(() => e && stageDispatch({ t: 'split', with: tab.id, edge: e })) } // the tab becomes the front pane and an empty pane (the picker) opens beside it
+  }
+  const splitItems: MenuEntry[] = [
+    ...(inGrid
+      ? [{ label: 'Close pane', run: go(() => stageDispatch({ t: 'closePane', index: at })) }, { label: 'Unsplit', run: go(() => stageDispatch({ t: 'unsplit' })) }, ...(g!.ids.length === 2 ? [{ label: 'Swap sides', run: go(() => stageDispatch({ t: 'swap' })) }] : [])]
+      : tab.id !== cur && cur ? [{ label: 'Split with current tab', run: go(() => stageDispatch({ t: 'split', id: tab.id, with: cur, side: 'right' })) }]
+      : tab.id === cur && prev ? [{ label: 'Split with previous tab', run: go(() => stageDispatch({ t: 'split', id: prev, with: tab.id, side: 'left', focus: tab.id })) }] : []),
+    splitAt('right'), splitAt('bottom'),
+  ]
+  const entry = (m: MenuEntry) => <button key={m.label} type="button" role="menuitem" className="bs-menu-item" disabled={!!m.off} aria-disabled={!!m.off || undefined} title={m.off} onClick={m.run}>{m.label}{(m.off || m.kbd) && <span className="bs-menu-kbd">{m.off ?? m.kbd}</span>}</button>
   const pick = (b: Agent, run: (id: string) => void) => <button key={b.id} type="button" role="menuitem" className="bs-menu-item" onClick={() => run(b.id)}><Avatar agent={b} size={20} /><span className="truncate">{b.name}</span></button>
   const move = (botId: string) => { onClose(); stageDispatch({ t: 'move', id: tab.id, botId }) } // the page leaves this Bot's tabs and joins the other's
   const send = (botId: string) => { // content first (it can fail), then the tab, then the note in the Bot's chat

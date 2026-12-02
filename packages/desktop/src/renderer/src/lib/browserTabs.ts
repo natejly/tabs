@@ -1,5 +1,6 @@
 import type { BrowserStep } from '@boathouse/protocol'
 import { PINNED_PANELS, type StageItem } from './stage'
+import { sanitizeGroup, type SplitGroup } from './splitGrid'
 
 /**
  * The Browser segment's tab strip: pure helpers (the UI is components/BrowserStrip.tsx). Only web pages are tabs, never chats or files:
@@ -105,28 +106,34 @@ export function rememberActive(owner: string, id: string): void {
   write(ACTIVE, a)
 }
 export const activeOf = (owner: string): string | undefined => actNow()[owner]
-/** The split each owner (a Bot or crew) last had, so switching Bots and back restores it. Null clears it. */
-let spl: Record<string, [string, string]> | undefined
-const splNow = (): Record<string, [string, string]> => (spl ??= read<Record<string, [string, string]>>(SPLITS, {}))
-export function rememberSplit(owner: string, pair: readonly [string, string] | null): void {
+/** The split each owner (a Bot or crew) last had (the whole grid), so switching Bots and back restores it. Null clears it. Older saves hold a bare [left, right] pair. */
+let spl: Record<string, SplitGroup | [string, string]> | undefined
+const splNow = (): Record<string, SplitGroup | [string, string]> => (spl ??= read<Record<string, SplitGroup | [string, string]>>(SPLITS, {}))
+const sameGroup = (a: SplitGroup, b: SplitGroup): boolean => a.ids.length === b.ids.length && a.ids.every((x, i) => x === b.ids[i]) && a.cols.join() === b.cols.join()
+export function rememberSplit(owner: string, group: SplitGroup | null): void {
   const m = splNow()
-  if (!pair) { if (!(owner in m)) return; delete m[owner] } else { if (m[owner]?.[0] === pair[0] && m[owner]?.[1] === pair[1]) return; m[owner] = [pair[0], pair[1]] }
+  if (!group) { if (!(owner in m)) return; delete m[owner] } else { const was = splitOf(owner); if (was && sameGroup(was, group)) return; m[owner] = { ids: [...group.ids], cols: [...group.cols] } }
   write(SPLITS, m)
 }
-export const splitOf = (owner: string): [string, string] | undefined => splNow()[owner]
-/** The Stage layout each owner last had (shown, full, divider and split shares): a Bot switch brings back that Bot's whole workspace. */
-export interface OwnerLayout { shown: boolean; full: boolean; ratio: number; half: number }
+export const splitOf = (owner: string): SplitGroup | undefined => sanitizeGroup(splNow()[owner], null) ?? undefined
+/** The Stage layout each owner last had (shown, full, divider and split shares): a Bot switch brings back that Bot's whole workspace. `rows` is missing in older saves (layoutFor fills it). */
+export interface OwnerLayout { shown: boolean; full: boolean; ratio: number; half: number; rows: [number, number] }
 let lay: Record<string, OwnerLayout> | undefined
 const layNow = (): Record<string, OwnerLayout> => (lay ??= read<Record<string, OwnerLayout>>(LAYOUTS, {}))
 export function rememberLayout(owner: string, l: OwnerLayout): void {
   const m = layNow(), was = m[owner]
-  if (was && was.shown === l.shown && was.full === l.full && was.ratio === l.ratio && was.half === l.half) return
-  delete m[owner]; m[owner] = { shown: l.shown, full: l.full, ratio: l.ratio, half: l.half } // re-insert: newest last, so the cap drops the oldest
+  if (was && was.shown === l.shown && was.full === l.full && was.ratio === l.ratio && was.half === l.half && was.rows?.[0] === l.rows[0] && was.rows?.[1] === l.rows[1]) return
+  delete m[owner]; m[owner] = { shown: l.shown, full: l.full, ratio: l.ratio, half: l.half, rows: [l.rows[0], l.rows[1]] } // re-insert: newest last, so the cap drops the oldest
   const ks = Object.keys(m)
   for (const k of ks.slice(0, Math.max(0, ks.length - 100))) delete m[k]
   write(LAYOUTS, m)
 }
-export const layoutFor = (owner: string): OwnerLayout | undefined => { const l = layNow()[owner]; return l && typeof l.shown === 'boolean' && typeof l.full === 'boolean' && Number.isFinite(l.ratio) && Number.isFinite(l.half) ? l : undefined }
+export const layoutFor = (owner: string): OwnerLayout | undefined => {
+  const l = layNow()[owner]
+  if (!(l && typeof l.shown === 'boolean' && typeof l.full === 'boolean' && Number.isFinite(l.ratio) && Number.isFinite(l.half))) return undefined
+  const ok = Array.isArray(l.rows) && l.rows.length === 2 && l.rows.every((n) => Number.isFinite(n))
+  return { ...l, rows: ok ? l.rows : [0.5, 0.5] }
+}
 /** What the Stage should have in front for this owner: an item of this Bot already in front (just opened, or picked from a toast), else what they last had, else your page in front, else the first of their pages, else the first item. */
 export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string>, current: string | null, owner: string): string | undefined {
   const vis = items.filter((i) => visibleFor(i, bots))
@@ -134,8 +141,8 @@ export function pickActive(items: readonly StageItem[], bots: ReadonlySet<string
   if (cur && cur.kind !== 'web') return cur.id
   return vis.find((i) => i.id === activeOf(owner))?.id ?? cur?.id ?? vis.find(isPage)?.id ?? vis[0]?.id
 }
-/** Test hook. */
-export function resetBrowserTabs(): void { order = []; act = {}; spl = {}; lay = {} }
+/** Test hook. `reload`: forget the in-memory copies so the next read comes from storage. */
+export function resetBrowserTabs(reload = false): void { order = []; act = {}; spl = reload ? undefined : {}; lay = reload ? undefined : {} }
 
 /** The tab `dir` steps from `current` in strip order, wrapping. */
 export function stepTab(ids: readonly string[], current: string | null, dir: 1 | -1): string | undefined {
