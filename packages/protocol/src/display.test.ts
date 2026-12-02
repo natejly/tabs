@@ -128,3 +128,28 @@ test('mcpToolLabel: Tabs session tools in plain verbs, other MCP tools as "<word
   assert.equal(toolLabel('mcp__boathouse__delegate_task', {}), 'Start a helper')
   assert.ok(!/mcp/i.test(toolLabel('mcp__github__create_issue', {})))
 })
+
+test('scrubSecrets: ordinary paths and file names are never hidden, however long a segment is', () => {
+  const uuid = '3f9a8c1e-4b2d-4c7a-9e51-0a1b2c3d4e5c'
+  const cmd = `soffice --headless --convert-to pdf --outdir /tmp/econpdf "/Users/natejly/.boathouse/library/${uuid}/Econ Memo Final Draft.docx" "/Users/natejly/.boathouse/library/${uuid}/deck.pptx"`
+  assert.equal(scrubSecrets(cmd), cmd)
+  for (const p of [
+    `cat ~/Documents/${'a'.repeat(50)}/notes.txt`, `open ./${uuid}/x`, `ls ../${uuid}-backup/`, `file=/var/tmp/${uuid}/x`, `'/Users/x/Quarterly_Financial_Results_Summary_FY2026_Final_v3'`,
+    'open Quarterly_Financial_Results_Summary_FY2026_Final_Draft.pdf', `docs/${uuid}/Quarterly_Financial_Results.xlsx`, `/Users/x/${'b'.repeat(40)}.docx`,
+  ]) assert.equal(scrubSecrets(p), p, p)
+  // it also holds inside the JSON shown on a tool card
+  const json = JSON.stringify({ command: cmd }, null, 2)
+  assert.equal(scrubSecrets(json), json)
+})
+
+test('scrubSecrets: real secrets are still hidden next to and inside paths', () => {
+  assert.equal(scrubSecrets('curl -H "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345"'), 'curl -H "Authorization: Bearer [hidden]"')
+  assert.equal(scrubSecrets('API_TOKEN=abcdefghijklmnop run.sh'), 'API_TOKEN=[hidden] run.sh')
+  assert.equal(scrubSecrets('export OPENAI_KEY=sk-abcdefghijklmnopqrstuvwxyz0123'), 'export OPENAI_KEY=[hidden]')
+  assert.equal(scrubSecrets('aws AKIAIOSFODNN7EXAMPLE'), 'aws [hidden]')
+  assert.equal(scrubSecrets('ghp_abcdefghijklmnopqrstuvwxyz0123456789'), '[hidden]')
+  assert.equal(scrubSecrets('cp /Users/x/sk-abcdefghijklmnopqrstuvwxyz0123/f /tmp'), 'cp /Users/x/[hidden]/f /tmp') // a key used as a folder name is still a key
+  assert.equal(scrubSecrets('key AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd'), 'key [hidden]') // a bare opaque token
+  assert.equal(scrubSecrets('/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789abcd'), '/[hidden]') // a lone slash-led token is not a path
+  assert.equal(scrubSecrets('postgres://user:hunter2@db.example.com/x'), 'postgres://[hidden]@db.example.com/x')
+})

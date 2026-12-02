@@ -6,6 +6,7 @@ import { crewsOf } from '../crew/store.js'
 import { injected, opened } from '../manifest.js'
 import { attachmentTool } from './attread.js'
 import { tool as exportPdf } from './pdf.js'
+import { libraryExport } from './export.js'
 import { shareTool, wantsReport } from './share.js'
 import { attachments, claim, claimImages, content, expire, sweep } from './attach.js'
 import { canTouch, createFile, fileMeta, fileRoutes, files, FILES_GUIDE, fileTools, filesContext, inlinedFiles, migrateFiles, commitDraft, noteOwnerEdit, purgeFile, saveFile, takeOwnerEdits, versions } from './tools.js'
@@ -30,11 +31,12 @@ const plugin: PluginManifest = {
   icon: 'file',
   version: '1.0.0',
   description: 'Text, PDF, Word, Excel and image files a Bot always knows about; it edits the text ones',
-  tools: [...fileTools, exportPdf, attachmentTool, shareTool],
+  tools: [...fileTools, exportPdf, libraryExport, attachmentTool, shareTool],
   hot: ['file_read', 'file_edit'], // attachment_read has `when`: it follows the cache breakpoint
   outbound: [],
   defaultEnabled: true,
   partOfCore: true,
+  capabilities: ['host_shell'], // ctx.bridge only: library_export writes through the daemon's upload path; its gate surface is the same host_write as host_write_file
   collections: ['files', 'file_versions', 'attachments'],
   widgets: filesWidgets,
   guide: FILES_GUIDE,
