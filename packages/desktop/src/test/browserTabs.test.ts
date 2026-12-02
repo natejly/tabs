@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { ownerLine, isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, nudgeTab, planTabDrop, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
+import { ownerLine, isHeldTab, groupTabs, activeOf, foldSteps, lit, moveTab, nudgeTab, planTabDrop, pickActive, presentTense, wantsFromStep, rememberActive, rememberSplit, splitOf, rememberLayout, layoutFor, resetBrowserTabs, sortByOrder, stepTab, stripTabs, visibleFor } from '../renderer/src/lib/browserTabs'
 import type { StageItem } from '../renderer/src/lib/stage'
 
 const it = (id: string, kind: string, botId: string): StageItem => ({ id, kind, botId, ref: id, title: id })
@@ -73,13 +73,24 @@ test('held: a hold only reads as yours while the feed is up, and per tab', () =>
 test('each Bot remembers its own split; clearing forgets it', () => {
   resetBrowserTabs()
   assert.equal(splitOf('a'), undefined)
-  rememberSplit('a', ['w1', 'w2']); rememberSplit('b', ['x', 'y'])
-  assert.deepEqual(splitOf('a'), ['w1', 'w2'])
-  assert.deepEqual(splitOf('b'), ['x', 'y'])
+  const pair = (a: string, b: string) => ({ ids: [a, b], cols: [1, 1] })
+  rememberSplit('a', pair('w1', 'w2')); rememberSplit('b', pair('x', 'y'))
+  assert.deepEqual(splitOf('a'), pair('w1', 'w2'))
+  assert.deepEqual(splitOf('b'), pair('x', 'y'))
   rememberSplit('a', null)
   assert.equal(splitOf('a'), undefined)
-  assert.deepEqual(splitOf('b'), ['x', 'y'])
-  assert.deepEqual(JSON.parse(mem.get('boathouse.browser.splits')!), { b: ['x', 'y'] }, 'persisted')
+  assert.deepEqual(splitOf('b'), pair('x', 'y'))
+  assert.deepEqual(JSON.parse(mem.get('boathouse.browser.splits')!), { b: pair('x', 'y') }, 'persisted')
+})
+test('an older save of a split (a bare pair) and of a layout (no rows) still reads', () => {
+  mem.set('boathouse.browser.splits', JSON.stringify({ a: ['w1', 'w2'], z: 'junk' }))
+  mem.set('boathouse.browser.layouts', JSON.stringify({ a: { shown: true, full: false, ratio: 0.5, half: 0.4 } }))
+  resetBrowserTabs(true)
+  assert.deepEqual(splitOf('a'), { ids: ['w1', 'w2'], cols: [1, 1] })
+  assert.equal(splitOf('z'), undefined)
+  assert.deepEqual(layoutFor('a')!.rows, [0.5, 0.5])
+  rememberLayout('b', { shown: true, full: false, ratio: 0.5, half: 0.4, rows: [0.3, 0.6] })
+  assert.deepEqual(layoutFor('b')!.rows, [0.3, 0.6])
 })
 test('planTabDrop and nudgeTab: reorder, swap inside a group, leave the group', () => {
   const ids = ['a', 'b', 'c', 'd']
