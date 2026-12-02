@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, realpathSync } from 'node:fs'
+import { spawn as spawnProc, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import type { RequestFrame, ResponseFrame } from '@boathouse/protocol'
 import { createExecutor } from './executor.js'
@@ -18,6 +20,7 @@ const until = async (cond: () => boolean, ms = 10_000) => {
 /** Stand-in /uc/* server that can be stopped and started again on the same port. */
 class Stub {
   hellos = 0
+  helloBodies: { liveSpawns?: string[]; reapedSpawns?: string[]; bootId?: string }[] = []
   holdAcks = false // the ack never reaches us: the daemon died with it still in its next poll
   frames: ResponseFrame[] = []
   queue: { id: string; frame: RequestFrame }[] = []
@@ -33,7 +36,7 @@ class Stub {
         return
       }
       const b = await body(req)
-      if (req.url === '/uc/hello') this.hellos++
+      if (req.url === '/uc/hello') { this.hellos++; this.helloBodies.push(b) }
       if (req.url === '/uc/submit') this.frames.push(...b.frames)
       if (req.url === '/uc/poll') {
         if (!this.holdAcks) this.queue = this.queue.filter((q) => !b.ackIds.includes(q.id))
@@ -167,4 +170,126 @@ test('daemon killed AFTER pickup but BEFORE its ack: the redelivered frame is no
     await new Promise((r) => setTimeout(r, 1500))
     assert.equal(readFileSync(marker, 'utf8'), 'run\n', 'exactly one run')
   } finally { await d1.kill(); await d2?.kill(); await s.stop() }
+})
+
+// ---- the real daemon (main.ts) SIGKILLed with live spawned children ----
+const daemonDir = join(dirname(fileURLToPath(import.meta.url)), '..')
+const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const spawnFrame = (id: string, root: string, script: string): { id: string; frame: RequestFrame } => ({ id: `q-${id}`, frame: { type: 'spawn', requestId: id, command: '/bin/sh', args: ['-c', script], cwd: root, env: { PATH: process.env.PATH ?? '/usr/bin:/bin' }, authorizedBy: 'approval' } })
+
+/** Real main.ts as a child process against the stub, own data root. `kill()` is SIGKILL: no exit handler runs. */
+function realDaemon(s: Stub, root: string, env: Record<string, string> = {}) {
+  const c: ChildProcess = spawnProc(process.execPath, ['--import', 'tsx', 'src/main.ts'], {
+    cwd: daemonDir, stdio: process.env.CHAOS_DEBUG ? 'inherit' : 'ignore',
+    env: { ...process.env, BOATHOUSE_SERVER_URL: `http://127.0.0.1:${s.port}`, BOATHOUSE_UC_CREDENTIAL: 'cred', BOATHOUSE_DATA_ROOT: root, BOATHOUSE_MACHINE_ID: 'chaos-real', ...env },
+  })
+  return { pid: c.pid!, kill: () => { try { process.kill(c.pid!, 'SIGKILL') } catch { /* gone */ } } }
+}
+
+/** Data root + a spawn whose shell and its sleeping grandchild (same process group) record their pids; returns what is needed to assert and to clean up. */
+async function orphanRig(env1: Record<string, string> = {}) {
+  const root = tmp()
+  writeFileSync(join(root, 'settings.json'), JSON.stringify({ localToolPermission: 'always', localRoot: root }))
+  const s = new Stub()
+  await s.start()
+  const work = tmp() // the data root itself is a denied location for spawns
+  const pf = join(work, 'pids'), gf = join(work, 'gpid')
+  s.queue.push(spawnFrame('sp1', work, `echo $$ >> ${pf}; sleep 300 & echo $! > ${gf}; wait`))
+  const d1 = realDaemon(s, root, env1)
+  const pids = () => ({ child: existsSync(pf) ? Number(readFileSync(pf, 'utf8').split('\n')[0]) : 0, grand: existsSync(gf) ? Number(readFileSync(gf, 'utf8')) : 0 })
+  const ds = [d1]
+  const cleanup = async () => {
+    for (const d of ds) d.kill()
+    const p = pids()
+    for (const pid of [p.child, p.grand]) if (pid) try { process.kill(-pid, 'SIGKILL') } catch { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+    await s.stop()
+  }
+  return { root, s, d1, pids, pf, cleanup, restart: (env: Record<string, string> = {}) => { const d = realDaemon(s, root, env); ds.push(d); return d } }
+}
+
+test('SIGKILLed daemon: the watchdog kills the child group; the restarted daemon reports nothing stale and nothing runs twice', async () => {
+  const r = await orphanRig()
+  try {
+    await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
+    r.s.notify()
+    await until(() => r.s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started'), 15_000)
+    await until(() => r.pids().child > 0 && r.pids().grand > 0)
+    const { child, grand } = r.pids()
+    assert.ok(alive(child) && alive(grand))
+    r.d1.kill()
+    await until(() => !alive(child) && !alive(grand), 8000)
+    r.restart()
+    await until(() => r.s.hellos >= 2, 30_000)
+    const h = r.s.helloBodies.at(-1)!
+    assert.deepEqual(h.liveSpawns, [], 'no stale live spawn')
+    assert.equal(h.reapedSpawns, undefined, 'the watchdog already did it: nothing for the boot reconcile to reap')
+    await sleepMs(1500)
+    assert.equal(readFileSync(r.pf, 'utf8').trim().split('\n').length, 1, 'no second exec')
+    assert.equal(r.s.frames.filter((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started').length, 1)
+  } finally { await r.cleanup() }
+})
+
+test('SIGKILLed between intent and pid record: the restarted daemon finds the child by its env marker and kills it', { skip: process.platform !== 'linux' }, async () => {
+  const r = await orphanRig({ BOATHOUSE_TEST_STALL_BEFORE_PID_MS: '20000' }) // the daemon sits between spawn() and the pid record
+  try {
+    await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
+    r.s.notify()
+    await until(() => r.pids().child > 0 && r.pids().grand > 0, 15_000)
+    const { child, grand } = r.pids()
+    r.d1.kill()
+    await sleepMs(1000)
+    assert.ok(alive(child) && alive(grand), 'nobody tracks it: it survived the daemon (this is the gap)')
+    r.restart()
+    await until(() => r.s.hellos >= 2, 30_000)
+    assert.ok(!alive(child) && !alive(grand), 'no process carrying the marker survives')
+    const h = r.s.helloBodies.at(-1)!
+    assert.deepEqual(h.reapedSpawns, ['sp1']); assert.deepEqual(h.liveSpawns, [])
+    assert.equal(readFileSync(r.pf, 'utf8').trim().split('\n').length, 1, 'no second exec')
+  } finally { await r.cleanup() }
+})
+
+test('watchdog disabled: the restarted daemon\'s boot reconcile kills the surviving orphan and reports reapedSpawns', async () => {
+  const r = await orphanRig({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+  try {
+    await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
+    r.s.notify()
+    await until(() => r.s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started'), 15_000)
+    await until(() => r.pids().child > 0 && r.pids().grand > 0)
+    const { child, grand } = r.pids()
+    r.d1.kill()
+    await sleepMs(1000)
+    assert.ok(alive(child) && alive(grand), 'without the watchdog the children outlive the daemon')
+    r.restart({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+    await until(() => r.s.hellos >= 2, 30_000)
+    await until(() => !alive(child), 5000)
+    await until(() => !alive(grand), 5000) // same group as the shell
+    const h = r.s.helloBodies.at(-1)!
+    assert.deepEqual(h.reapedSpawns, ['sp1']); assert.deepEqual(h.liveSpawns, [], 'a reaped orphan is not live')
+    assert.equal(readFileSync(r.pf, 'utf8').trim().split('\n').length, 1, 'no second exec')
+  } finally { await r.cleanup() }
+})
+
+test('pid reuse: a registry record whose pid now belongs to an unrelated process never signals it', async () => {
+  const r = await orphanRig({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+  const reuser = spawnProc('sleep', ['300'], { detached: true, stdio: 'ignore' }) // the unrelated process that "got the pid"
+  try {
+    await until(() => r.s.hellos > 0 && r.s.watchers.length > 0, 30_000)
+    r.s.notify()
+    await until(() => r.s.frames.some((f) => f.requestId === 'sp1' && f.type === 'control' && f.event === 'started'), 15_000)
+    await until(() => r.pids().child > 0)
+    const real = r.pids().child
+    r.d1.kill()
+    const file = join(r.root, 'spawn-registry.jsonl')
+    const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    const p = lines.find((l) => l.k === 'p')
+    assert.ok(p, 'pid record written')
+    p.pid = reuser.pid; p.pgid = reuser.pid // the old child's pid, now "reused" (identity stays the old child's)
+    writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+    r.restart({ BOATHOUSE_DAEMON_NO_WATCHDOG: '1' })
+    await until(() => r.s.hellos >= 2, 30_000)
+    assert.ok(alive(reuser.pid!), 'the unrelated process was not touched')
+    assert.equal(r.s.helloBodies.at(-1)!.reapedSpawns, undefined)
+    assert.ok(alive(real), 'and the tampered record no longer points at the real orphan either (cleanup below kills it)')
+  } finally { try { process.kill(reuser.pid!, 'SIGKILL') } catch { /* gone */ }; await r.cleanup() }
 })

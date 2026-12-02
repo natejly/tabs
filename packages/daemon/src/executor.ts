@@ -1,7 +1,9 @@
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { createReadStream } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { MAX_FILE_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
@@ -12,10 +14,12 @@ import { createJournal, type Journal } from './journal.js'
 import { writeAtomic } from './state.js'
 import { dataRoot } from './settings.js'
 import { createUndo } from './undo.js'
+import { createTransfers, validTransferId, type Transfers } from './transfer.js'
 import { OUTSIDE, resolveScoped } from './paths.js'
 import { decide } from './permission.js'
 import { startShell } from './shell.js'
 import { resolveCommand, startSpawn, type Spawned } from './spawn.js'
+import type { SpawnGuard } from './spawnreg.js'
 
 export type DaemonSettings = LocalSettings & { localRoot: string; /** The owner's name for this computer, from the server; used in refusals. */ machineName?: string }
 export interface ExecutorOpts {
@@ -32,6 +36,10 @@ export interface ExecutorOpts {
   /** Executed-request journal (never rerun a redelivered side effect). Default: a file under journalRoot, else beside undoRoot, else the data root. null = off (tests). */
   journal?: Journal | null
   journalRoot?: string
+  /** Chunked-upload assembler (tests inject a short TTL). */
+  transfers?: Transfers
+  /** Spawn registry + watchdog: children are recorded before exec and killed if this daemon dies without cleanup. Unset in tests. */
+  spawnGuard?: SpawnGuard
 }
 /** Said when a redelivered frame was picked up by a daemon that died before it finished. */
 export const RESTARTED = 'The computer\'s Tabs helper restarted while running this; the outcome is unknown, so it was not run again'
@@ -43,7 +51,7 @@ const isTerminalResp = (f: ResponseFrame) => f.type !== 'client' && !(f.type ===
 export const HALTED = 'Tabs is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
-const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', restore: 'write-file', spawn: 'run-command', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
+const ACTION = { exec: 'run-command', read: 'read-file', ls: 'list-directory', upload: 'write-file', upload_chunk: 'write-file', transfer_status: 'write-file', read_chunk: 'read-file', restore: 'write-file', spawn: 'run-command', imsg: 'read-messages', desktop: 'act-desktop' } as const satisfies Record<string, LocalAction>
 /** imsg frames map per op: only `send` is the send-message action. */
 type Plain = Exclude<RequestFrame, { type: 'cancel' | 'spawn_ctl' | 'chrome_origins' | 'chrome_cookies' }>
 const actionOf = (f: Plain): LocalAction => (f.type === 'imsg' && f.op === 'send' ? 'send-message' : f.type === 'desktop' && READ_OPS.has(f.op) ? 'read-desktop' : ACTION[f.type])
@@ -63,6 +71,9 @@ export function createExecutor(o: ExecutorOpts) {
   const journaled = new Set<string>() // ids begun by this process, closed by their terminal frame
   const undo = createUndo(o.undoRoot ?? join(dataRoot(), 'undo'))
   try { undo.prune() } catch { /* best effort */ }
+  const transfers: Transfers = o.transfers ?? createTransfers()
+  const finished = new Map<string, ResponseFrame>() // transferId -> its `file` result: a resent last chunk (lost ack) gets the same answer
+  setInterval(() => { void transfers.sweep() }, 60_000).unref()
   const cancelAll = () => { for (const c of inflight.values()) c() }
   // every outgoing frame is audited by size only; terminal frames close the request's audit trail
   const send = (f: ResponseFrame) => {
@@ -95,6 +106,68 @@ export function createExecutor(o: ExecutorOpts) {
     } catch (e) {
       // Only our own refusals carry a message the owner should see; anything else could echo a path or a value.
       refuse(id, e instanceof ChromeRefused ? e.message : 'Could not read Chrome logins.')
+    }
+  }
+
+  async function readChunk(f: Extract<RequestFrame, { type: 'read_chunk' }>, path: string) {
+    const id = f.requestId
+    const st = await stat(path)
+    if (!st.isFile()) return send({ type: 'file_error', requestId: id, message: 'Not a regular file' })
+    if (st.size > MAX_FILE_BYTES) return send({ type: 'file_error', requestId: id, message: 'File exceeds the 100 MiB limit' })
+    if (!Number.isSafeInteger(f.offset) || f.offset < 0 || f.offset > st.size) return send({ type: 'file_error', requestId: id, message: 'Offset is past the end of the file' })
+    const n = Math.max(0, Math.min(Number.isSafeInteger(f.length) ? f.length : TRANSFER_CHUNK_BYTES, TRANSFER_CHUNK_BYTES, st.size - f.offset))
+    const buf = Buffer.alloc(n)
+    const fh = await open(path, 'r')
+    try { await fh.read(buf, 0, n, f.offset) } finally { await fh.close() }
+    const eof = f.offset + n >= st.size
+    const sha256 = eof ? await new Promise<string>((res, rej) => { const h = createHash('sha256'); createReadStream(path).on('data', (d) => h.update(d)).on('error', rej).on('end', () => res(h.digest('hex'))) }) : undefined
+    send({ type: 'file_chunk', requestId: id, path, offset: f.offset, total: st.size, eof, contentBase64: buf.toString('base64'), ...(sha256 && { sha256 }) })
+  }
+
+  /** upload_chunk / transfer_status. The journal records a transfer once (begin on its first chunk, finish on its end); chunks themselves are offset-idempotent, so a redelivered chunk is never "outcome unknown". */
+  async function uploadChunk(f: Extract<RequestFrame, { type: 'upload_chunk' | 'transfer_status' }>, path: string) {
+    const id = f.requestId
+    if (!validTransferId(f.transferId)) return send({ type: 'file_error', requestId: id, message: 'Bad transfer id' })
+    const tid = f.transferId, jk = `xfer:${tid}`
+    const again = (r: ResponseFrame) => send0({ ...r, requestId: id } as ResponseFrame)
+    const end = (r: ResponseFrame) => { if (journal) try { journal.finish(jk, r) } catch { /* best effort */ } }
+    const done = finished.get(tid) ?? (() => { const j = journal?.lookup(jk); return j?.state === 'done' ? j.result : undefined })()
+    if (done) return again(done)
+    if (journal?.lookup(jk)?.big) return refuse(id, ALREADY_RAN)
+    if (f.type === 'transfer_status') {
+      if (f.abort) {
+        await transfers.abort(tid, path)
+        const r: ResponseFrame = { type: 'file_error', requestId: id, message: 'Transfer aborted' }
+        if (journal?.lookup(jk)?.state === 'running') end(r)
+        return send0(r)
+      }
+      return send({ type: 'chunk_ack', requestId: id, transferId: tid, nextOffset: await transfers.held(tid, path) })
+    }
+    if (journal && !journal.lookup(jk)) { try { journal.begin(jk, 'upload') } catch (e) { return refuse(id, `Could not record this request on this computer: ${(e as Error).message}`) } }
+    const fail = (message: string) => { const r: ResponseFrame = { type: 'file_error', requestId: id, message }; end(r); return send(r) }
+    const body = Buffer.from(f.contentBase64, 'base64')
+    let saved: ReturnType<typeof undo.begin> | undefined
+    try {
+      const r = await transfers.chunk({ transferId: tid, path, offset: f.offset, total: f.total, bytes: body, sha256: f.sha256 }, async (partial, sha256) => {
+        saved = undo.begin(path)
+        let mode = 0o644
+        try { mode = (await stat(path)).mode & 0o7777 } catch { /* new file */ }
+        await chmod(partial, mode)
+        await rename(partial, path)
+        saved.commit({ sha256 })
+        const res: ResponseFrame = { type: 'file', requestId: id, path, ...(saved.id && { undoId: saved.id }), ...(saved.note && { note: saved.note }) }
+        return res
+      })
+      if (r.kind === 'ack') return send({ type: 'chunk_ack', requestId: id, transferId: tid, nextOffset: r.nextOffset })
+      if (r.kind === 'error') return fail(r.message)
+      const res = r.value as ResponseFrame
+      finished.set(tid, res); if (finished.size > 200) finished.delete(finished.keys().next().value!)
+      end(res)
+      return send(res)
+    } catch (e) {
+      saved?.discard()
+      const err = e as NodeJS.ErrnoException
+      return fail(`${err.code ?? 'Error'}: ${err.message}`)
     }
   }
 
@@ -139,7 +212,9 @@ export function createExecutor(o: ExecutorOpts) {
       if (deniedPath(cwd, o.deny)) return refuse(id, DENIED_PATH)
       const command = await resolveCommand(f.command, f.env)
       if (!command) return refuse(id, `${basename(f.command)} is not installed on this computer`)
-      const sp = startSpawn({ ...f, cwd }, command, send)
+      try { o.spawnGuard?.intent(id, f.env?.BOATHOUSE_SESSION_ID) } catch (e) { return refuse(id, `Could not record this process on this computer: ${(e as Error).message}`) }
+      let sp!: Spawned
+      try { sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard) } catch (e) { o.spawnGuard?.exited(id); throw e }
       spawns.set(id, sp)
       inflight.set(id, sp.cancel)
       for (const c of early.get(id) ?? []) sp.ctl(c) // the first stdin write (the SDK's initialize) usually lands here
@@ -189,6 +264,8 @@ export function createExecutor(o: ExecutorOpts) {
     try {
       const path = await resolveScoped(settings.localRoot, f.path)
       if (deniedPath(path, o.deny)) return refuse(id, DENIED_PATH)
+      if (f.type === 'read_chunk') return await readChunk(f, path)
+      if (f.type === 'upload_chunk' || f.type === 'transfer_status') return await uploadChunk(f, path)
       if (f.type === 'read') {
         const st = await stat(path)
         if (!st.isFile()) return fileError('Not a regular file')
@@ -234,7 +311,8 @@ export function createExecutor(o: ExecutorOpts) {
         ...((f.type === 'imsg' || f.type === 'desktop') && { op: f.op }),
         ...(f.type === 'chrome_cookies' && { origins: f.origins }), // site names only; the cookies themselves are never audited
         ...('path' in f && { path: f.path }),
-        ...(f.type === 'upload' && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
+        ...((f.type === 'upload' || f.type === 'upload_chunk') && { contentBytes: Math.floor((f.contentBase64.length * 3) / 4) }),
+        ...(f.type === 'upload_chunk' && { offset: f.offset, total: f.total }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
       if (f.type === 'spawn_ctl') { const sp = spawns.get(f.spawnId); if (sp) sp.ctl(f); else early.get(f.spawnId)?.push(f); return } // the spawn itself passed decide()

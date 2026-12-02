@@ -3,9 +3,9 @@ import QRCode from 'qrcode'
 import { useCallback, useEffect, useState } from 'react'
 import { api, errText, getConnection } from '../../api'
 import { useApp } from '../../context'
-import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, runOnOf, runOnPatch, type RunOnValue } from './devices'
+import { commandsChoices, commandsNote, deviceKindLabel, grantLabel, hostOf, pairedText, pairGate, pairLink, portOf, removeMachineState, runOnOf, runOnPatch, type RunOnValue } from './devices'
 import { formatRelative } from '../../lib/format'
-import { Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
+import { askConfirm, Banner, EmptyState, Field, Spinner, Switch, useNow, Button } from '../../ui'
 import { Sec } from '../../pages/common'
 import { useViewActive } from '../../components/KeepAlive'
 
@@ -77,6 +77,13 @@ export function DevicesPage() {
                 {d.local && <span className="badge" title="Where you are using Tabs now">Local</span>}
                 <span className="badge">{deviceKindLabel(d.kind)}</span>
                 {grantLabel(d.grant) && <span className={`badge${d.grant === 'owner' ? ' ok' : ''}`} title={d.grant === 'owner' ? 'Acts as you: can change settings, secrets and skills' : 'Chat and reading; settings, secrets and installs stay on the home computer'}>{grantLabel(d.grant)}</span>}
+                {removeMachineState(d).show && (
+                  <span title={removeMachineState(d).title}>
+                    <Button size="sm" disabled={removeMachineState(d).disabled} aria-label={`Remove ${d.label}`} onClick={() => void act(async () => {
+                      if (await askConfirm({ title: `Remove ${d.label}?`, body: 'It is offline. This forgets it from the list; it can connect again later if it is still set up.', confirmLabel: 'Remove', danger: true })) await api.removeMachine(d.id)
+                    })}>Remove</Button>
+                  </span>
+                )}
                 {d.revocable && (revoking === d.id
                   ? <Button onClick={() => { setRevoking(null); void act(async () => {
                     const r = await api.revokeDevice(d.id)
