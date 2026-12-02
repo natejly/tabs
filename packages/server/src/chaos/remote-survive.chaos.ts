@@ -101,7 +101,8 @@ const contiguous = (lines: { n?: number }[]): void => {
   ns.forEach((n, i) => assert.equal(n, i, `gap or duplicate at line ${i}: got ${n} (${ns.slice(Math.max(0, i - 3), i + 3).join(',')})`))
 }
 
-for (const ms of [5000, Number(process.env.REMOTE_SURVIVE_LONG_MS) || 25_000]) // REMOTE_SURVIVE_LONG_MS=120000 for the 2-minute case {
+// REMOTE_SURVIVE_LONG_MS=120000 runs the 2-minute case
+for (const ms of [5000, Number(process.env.REMOTE_SURVIVE_LONG_MS) || 25_000]) {
   test(`server down ${ms / 1000} s: the same process keeps running, no gap, no duplicate, no restart`, { timeout: 200_000 }, async () => {
     const r = await rig()
     try {
