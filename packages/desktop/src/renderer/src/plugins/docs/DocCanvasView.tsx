@@ -177,7 +177,7 @@ export function DocCanvasView({ item, agentId: askAgent, ...host }: ViewerProps)
   return (
     <div className="viewer" onKeyDown={escClose(host)}>
       <ViewerHeader {...host} item={item} kind={kind} title={title} renameable={isFile || isCanvas} agentId={owner} at={isCanvas ? canvas?.updatedAt : file?.updatedAt}
-        version={curVersion} history={history} editing={editing && editable} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
+        version={curVersion} history={history} editing={editing && editable} editorMode={mdFile && editable ? { value: !editing ? 'view' : docView === 'source' ? 'source' : docView === 'inplace' ? 'inplace' : '', onChange: (v) => { if (v === 'view') { setEditing(false); onSeen(undefined) } else { chooseView(v); setEditing(true) } } } : undefined} onEditing={editable ? (e) => { setEditing(e); if (!e) onSeen(undefined) } : undefined}
         slot={setSlot} menuItems={menuItems} live={isCanvas && keep.linked ? { linked: true, paused: keep.paused } : undefined} fileRef={fileRef} onChanged={() => void load()} onRenamed={() => void load()} />
       {host.inTab && keep.dialog}
       {isCanvas && canvas && slot && !host.inTab && createPortal(<CanvasLiveBar canvas={canvas} routine={routine} />, slot)}

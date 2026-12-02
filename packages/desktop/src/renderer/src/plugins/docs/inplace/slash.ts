@@ -4,10 +4,10 @@ export type SlashId = 'text' | 'h1' | 'h2' | 'h3' | 'ul' | 'ol' | 'todo' | 'quot
 export interface SlashItem { id: SlashId; title: string; hint: string; keywords: string[]; icon: IconName }
 
 export const SLASH_ITEMS: SlashItem[] = [
-  { id: 'text', title: 'Text', hint: 'Plain paragraph', keywords: ['paragraph', 'p', 'plain'], icon: 'edit' },
-  { id: 'h1', title: 'Heading 1', hint: 'Large section heading', keywords: ['h1', 'title', 'heading', '#'], icon: 'edit' },
-  { id: 'h2', title: 'Heading 2', hint: 'Medium section heading', keywords: ['h2', 'heading', 'subtitle', '##'], icon: 'edit' },
-  { id: 'h3', title: 'Heading 3', hint: 'Small section heading', keywords: ['h3', 'heading', '###'], icon: 'edit' },
+  { id: 'text', title: 'Text', hint: 'Plain paragraph', keywords: ['paragraph', 'p', 'plain'], icon: 'textT' },
+  { id: 'h1', title: 'Heading 1', hint: 'Large section heading', keywords: ['h1', 'title', 'heading', '#'], icon: 'headingH1' },
+  { id: 'h2', title: 'Heading 2', hint: 'Medium section heading', keywords: ['h2', 'heading', 'subtitle', '##'], icon: 'headingH2' },
+  { id: 'h3', title: 'Heading 3', hint: 'Small section heading', keywords: ['h3', 'heading', '###'], icon: 'headingH3' },
   { id: 'ul', title: 'Bulleted list', hint: 'A simple list', keywords: ['bullet', 'unordered', 'ul', 'list', '-'], icon: 'tasks' },
   { id: 'ol', title: 'Numbered list', hint: 'A list with numbers', keywords: ['number', 'ordered', 'ol', 'list', '1.'], icon: 'tasks' },
   { id: 'todo', title: 'To-do list', hint: 'Checkboxes to tick off', keywords: ['todo', 'task', 'checkbox', 'check', 'checklist', '[]'], icon: 'check' },

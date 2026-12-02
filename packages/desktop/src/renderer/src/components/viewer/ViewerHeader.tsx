@@ -113,6 +113,8 @@ export interface ViewerHeaderProps extends ViewerHost {
   history?: { load(): Promise<VersionRow[]>; restore(v: number): Promise<void>; review?(): void }
   editing?: boolean
   onEditing?(editing: boolean): void
+  /** Markdown: one View | Edit in place | Source control replaces View | Edit. `value` '' = a mode with no segment (side by side, classic). */
+  editorMode?: { value: 'view' | 'inplace' | 'source' | ''; onChange(v: 'view' | 'inplace' | 'source'): void }
   /** The kind slot's host element: viewers portal their autosave state or page pager into it. */
   slot?(el: HTMLElement | null): void
   /** The viewer's own share/export items (Download, Copy, Save), listed first. */
@@ -162,7 +164,9 @@ export function ViewerHeader(p: ViewerHeaderProps) {
         <div className="vh-id">{meta && <span className="vh-from-text hint truncate" title={meta}>{p.live?.linked && <span className="live-dot" aria-hidden="true" />}{meta}</span>}</div>
         <div className="vh-act">
           <span className="viewer-slot vh-slot" ref={p.slot} />
-          {plan.toggle && p.onEditing && <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />}
+          {plan.toggle && p.onEditing && (p.editorMode
+            ? <span className="vh-mode"><Segmented label="View or edit" value={p.editorMode.value} options={[{ value: 'view', label: 'View' }, { value: 'inplace', label: 'Edit in place' }, { value: 'source', label: 'Source' }]} onChange={(v) => p.editorMode!.onChange(v as 'view' | 'inplace' | 'source')} /></span>
+            : <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
           {p.fileRef
             ? <FileMenu f={p.fileRef} trigger="viewer" extra={own.length ? () => own : undefined} hide={['open', 'history', ...(popOk ? [] : ['popout' as const]), ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
             : solo.length > 0 && <>
@@ -190,7 +194,9 @@ export function ViewerHeader(p: ViewerHeaderProps) {
       </div>
       <div className="vh-act">
         <span className="viewer-slot vh-slot" ref={p.slot} />
-        {plan.toggle && p.onEditing && <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />}
+        {plan.toggle && p.onEditing && (p.editorMode
+            ? <span className="vh-mode"><Segmented label="View or edit" value={p.editorMode.value} options={[{ value: 'view', label: 'View' }, { value: 'inplace', label: 'Edit in place' }, { value: 'source', label: 'Source' }]} onChange={(v) => p.editorMode!.onChange(v as 'view' | 'inplace' | 'source')} /></span>
+            : <Segmented label="View or edit" value={p.editing ? 'edit' : 'view'} options={[{ value: 'view', label: 'View' }, { value: 'edit', label: 'Edit' }]} onChange={(v) => p.onEditing!(v === 'edit')} />)}
         {p.fileRef
           ? <FileMenu f={p.fileRef} trigger="share" extra={plain.length ? () => plain : undefined} hide={['open', 'popout', 'history', ...(p.hideFileActions ?? [])]} onChanged={p.onChanged} onRenamed={p.onRenamed} onDeleted={p.onClose} />
           : plain.length > 0 && <>
