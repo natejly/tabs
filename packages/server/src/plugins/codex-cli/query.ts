@@ -21,6 +21,7 @@ import { TurnConfig } from './switch.js'
 import { spawnResult, spawnUse, SubAgents } from './subagents.js'
 import { any, noteLimits, resetAtOf, TokenMeter } from './usage.js'
 import { handshake, Rpc, RpcError, type Notification, type ServerRequest } from './rpc.js'
+import { capsOf } from '../../providers/caps.js'
 
 /** The thread's rules. `untrusted`: Codex asks before every command except its own short list of read-only ones, and before every patch. The file rules are the `boathouse` permission profile (profile.ts), which an approved command stays inside; `sandbox: workspace-write` is never used, because an approved command under it runs with NO sandbox. Never `never`, never full access. */
 /** Codex's MCP tool approval arrives as a question with this id prefix. */
@@ -212,7 +213,7 @@ export function codexQuery(ctx: Ctx, rec: Rec, { prompt, options }: { prompt: As
   /** Cumulative totals -> this thread's delta, added to the session's tokens. The turn's sum goes to the usage ledger when it ends. */
   function tokens(thread: string, total: Record<string, number> | undefined, usage?: { last?: Record<string, number>; modelContextWindow?: number }): void {
     if (!total) return
-    const used = usage?.last?.totalTokens, max = usage?.modelContextWindow // the main thread's last call is what the next one carries: the context dial
+    const used = usage?.last?.totalTokens, max = (usage?.modelContextWindow && usage.modelContextWindow > 0 ? usage.modelContextWindow : undefined) ?? (curModel && curModel !== 'codex' ? capsOf(`openai:${curModel}`).contextWindow : undefined) // the main thread's last call is what the next one carries: the context dial; Codex's own window, else the shared table
     if (thread === tid && used && max && max > 0) rec.context = { pct: Math.min(100, Math.round((used / max) * 100)), tokens: used, max }
     const dt = meter.add(thread, total)
     const t = rec.tokens ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }

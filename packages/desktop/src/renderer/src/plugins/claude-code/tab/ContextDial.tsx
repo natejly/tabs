@@ -11,7 +11,7 @@ export function ContextDial({ context }: { context: CodeSession['context'] }) {
   const dial = codeDial(context)
   if (!dial || !context) return null
   const parts = context.breakdown ?? []
-  const total = Math.max(context.tokens, parts.reduce((a, b) => a + b.tokens, 0), 1)
+  const total = Math.max(context.tokens, parts.reduce((a, b) => a + (b.kind ? 0 : b.tokens), 0), 1) // the buffer and free space are not used
   return (
     <ContextRing pct={dial.pct} expanded={open} popup="dialog" data-testid="ct-context" onPress={() => setOpen((v) => !v)}
       onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}
@@ -21,7 +21,8 @@ export function ContextDial({ context }: { context: CodeSession['context'] }) {
         <div className="ctx-pop" role="dialog" aria-label="Context breakdown">
           <div className="ctx-head"><strong>Context {dial.pct}% full</strong><span>{`${context.tokens.toLocaleString()} / ${context.max.toLocaleString()} tokens`}</span></div>
           {parts.length > 0 && <ContextBreakdown breakdown={parts} total={total} />}
-          <p className="ctx-note">Claude Code compacts the conversation on its own when it is nearly full; /compact does it now.</p>
+          {context.cachedPct !== undefined && <div className="ctx-cached">Cached: {context.cachedPct}%</div>}
+          <p className="ctx-note">{parts.some((p) => p.kind === 'buffer') ? 'Claude Code reserves the autocompact buffer and compacts the conversation when it fills; /compact does it now.' : 'Claude Code compacts the conversation on its own when it is nearly full; /compact does it now.'}</p>
         </div>
       )}
     </ContextRing>
