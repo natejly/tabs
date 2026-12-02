@@ -1862,8 +1862,14 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .ip-image.selected img { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-sm); }
 .ip-code { margin: 0 0 var(--s-3); }
 .ip-code .codeblock-head { padding-block: var(--s-1); }
-.ip-lang { width: 150px; }
-.ip-lang input.ui-field:not(#ui) { height: 24px; font-size: var(--fs-0); }
+.ip-code { position: relative; }
+.ip-code .codeblock-head { position: absolute; top: var(--s-1); right: var(--s-2); z-index: 1; padding: 0; border: 0; background: transparent; }
+.ip-lang { width: 120px; opacity: .7; transition: opacity var(--dur-1, 120ms); }
+.ip-code:hover .ip-lang, .ip-lang:focus-within { opacity: 1; }
+.ip-code .ip-lang.ui-combo input.ui-field:not(#ui) { height: 22px; padding: 0 var(--s-6) 0 var(--s-2); font-size: var(--fs-0); text-align: right; color: var(--text-3); background: transparent; border-color: transparent; box-shadow: none; cursor: pointer; }
+.ip-code .ip-lang.ui-combo .ui-field-chev { top: 3px; right: var(--s-1); }
+.ip-code:hover .ip-lang.ui-combo input.ui-field:not(#ui), .ip-code .ip-lang.ui-combo input.ui-field:not(#ui):focus { border-color: var(--border); background: var(--surface-2); color: var(--text-2); }
+.vh-mode { order: -1; display: inline-flex; }
 .ip-code pre { margin: 0; }
 .ip-raw { margin: 0 0 var(--s-3); }
 .ip-raw-view { border-radius: var(--radius-sm); cursor: text; }
@@ -1889,7 +1895,7 @@ html:has(.quick), body:has(.quick) { background: transparent; }
 .ip-grip { display: flex; align-items: center; padding: 4px 2px; border-radius: var(--radius-sm); cursor: grab; }
 .ip-grip:hover { background: var(--surface-hover); color: var(--text-2); }
 .ip-slash-host { position: fixed; z-index: 200; }
-.ip-slash { box-sizing: border-box; width: 280px; max-height: 320px; overflow-y: auto; padding: var(--s-1); border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); }
+.ip-slash { box-sizing: border-box; width: 280px; max-height: var(--ip-slash-max, 320px); overflow-y: auto; padding: var(--s-1); border-radius: var(--radius-md); background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-2); }
 .ip-slash-row { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-1) var(--s-2); border-radius: var(--radius-sm); cursor: pointer; }
 .ip-slash-row.on { background: var(--surface-hover); }
 .ip-slash-ico { flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); color: var(--text-2); }
@@ -2950,3 +2956,8 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .office-pager input.office-page-input.office-page-input.office-page-input.office-page-input { box-sizing: border-box; flex: none; width: 5ch; min-width: 0; height: 28px; padding: 0 var(--s-1); text-align: center; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: var(--fs-1); }
 @media (prefers-reduced-motion: reduce) { .docx-pdf { transition: none; } }
 .office-view:has(> .xl-view) { flex: 1; min-height: 0; display: flex; flex-direction: column; } /* the grid scrolls inside its own box, so the room must be definite */
+
+/* The table toolbar stacks beside the table so it never covers the block above or below. */
+.ip-tablebar { flex-direction: column; align-items: stretch; gap: 0; }
+.ip-tablebar .ip-sep { width: auto; height: 1px; margin: var(--s-1) 0; }
+.ip-tablebar .ui-btn, .ip-tablebar button { justify-content: flex-start; }

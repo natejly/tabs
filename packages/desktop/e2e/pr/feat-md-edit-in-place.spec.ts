@@ -68,7 +68,7 @@ test('edit in place: opening and saving a tricky document without typing never m
   for (const [name, text] of Object.entries(docs)) {
     const row = (await listFiles(call)).find((f) => f.name === name)!
     const pane = await openLibraryFile(page, 'Bot 01', name)
-    await pane.getByRole('radio', { name: 'Edit' }).click()
+    await pane.getByRole('radio', { name: 'Edit in place' }).click()
     await expect(pane.locator('.ip-pm')).toBeVisible()
     await page.evaluate(() => {
       const w = window as any
@@ -99,8 +99,8 @@ test('edit in place: the Editor mode switch moves between Edit in place and Sour
   await call('POST', '/api/files', { agentId: botId, name: 'ip-switch.md', text: '# Switch\n\nSome **bold** text.\n\n- [ ] todo\n' })
   const row = (await listFiles(call)).find((f) => f.name === 'ip-switch.md')!
   const pane = await openLibraryFile(page, 'Bot 01', 'ip-switch.md')
-  await pane.getByRole('radio', { name: 'Edit' }).click()
-  const mode = pane.getByRole('radiogroup', { name: 'Editor mode' })
+  await pane.getByRole('radio', { name: 'Edit in place' }).click()
+  const mode = pane.getByRole('radiogroup', { name: 'View or edit' })
   await expect(mode.getByRole('radio', { name: 'Edit in place' })).toBeChecked()
   await expect(pane.locator('.ip-pm h1')).toHaveText('Switch')
   await mode.getByRole('radio', { name: 'Source' }).click()
@@ -124,7 +124,7 @@ test('edit in place: slash blocks work inside a list item, and a table cell stay
   await call('POST', '/api/files', { agentId: botId, name: 'ip-gaps.md', text: '- item\n\n| a | b |\n|---|---|\n| 1 | 2 |\n' })
   const row = (await listFiles(call)).find((f) => f.name === 'ip-gaps.md')!
   const pane = await openLibraryFile(page, 'Bot 01', 'ip-gaps.md')
-  await pane.getByRole('radio', { name: 'Edit' }).click()
+  await pane.getByRole('radio', { name: 'Edit in place' }).click()
   const ed = pane.locator('.ip-pm')
   await expect(ed.locator('li')).toHaveCount(1)
   await ed.locator('li').getByText('item').click()
@@ -155,7 +155,7 @@ test('edit in place: Cmd+Z after the file reloads from outside does not bring th
   await call('POST', '/api/files', { agentId: botId, name: 'ip-undo.md', text: '# One\n\ntext\n' })
   const row = (await listFiles(call)).find((f) => f.name === 'ip-undo.md')!
   const pane = await openLibraryFile(page, 'Bot 01', 'ip-undo.md')
-  await pane.getByRole('radio', { name: 'Edit' }).click()
+  await pane.getByRole('radio', { name: 'Edit in place' }).click()
   const ed = pane.locator('.ip-pm')
   await ed.getByText('text', { exact: true }).click()
   await page.keyboard.press('End')
@@ -174,4 +174,43 @@ test('edit in place: Cmd+Z after the file reloads from outside does not bring th
   await expect(statusOf(pane)).not.toHaveText('Unsaved')
   expect((await call('GET', `/api/files/${row.id}`)).text).toBe('# Two\n\nother\n')
   await closeFileTabs(page)
+})
+
+test('edit in place: one View | Edit in place | Source control, a flipped slash menu stays on screen, quiet code language', async ({ page, env }) => {
+  const call = api(env)
+  const bot = (await call('GET', '/api/agents') as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!
+  await call('POST', '/api/files', { agentId: bot.id, path: 'polish.md', text: '# Polish\n\n```ts\nconst a = 1\n```\n\n| A | B |\n| - | - |\n| 1 | 2 |\n\nlast\n' })
+  const pane = await openLibraryFile(page, 'Bot 01', 'polish.md')
+  const mode = pane.getByRole('radiogroup', { name: 'View or edit' })
+  await expect(mode.getByRole('radio')).toHaveText(['View', 'Edit in place', 'Source'])
+  await expect(pane.getByRole('radiogroup')).toHaveCount(1)
+  await mode.getByRole('radio', { name: 'Edit in place' }).click()
+  const ed = pane.locator('.ip-pm')
+  await expect(ed).toBeVisible()
+  await page.screenshot({ path: `/tmp/claude-1001/md-inplace/polish-header-${test.info().project.name}.png` })
+  // the language label is small until hovered
+  await expect(pane.locator('.ip-lang')).toHaveCSS('opacity', /0\.7/)
+  // a slash menu near the bottom opens upward and stays inside the window
+  await ed.getByText('last').click()
+  await page.keyboard.press('End')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('/')
+  const list = page.locator('.ip-slash')
+  await expect(list).toBeVisible()
+  const box = (await list.boundingBox())!
+  const vh = await page.evaluate(() => window.innerHeight)
+  await page.screenshot({ path: `/tmp/claude-1001/md-inplace/polish-slash-${test.info().project.name}.png` })
+  expect(box.y).toBeGreaterThanOrEqual(0)
+  expect(box.y + box.height).toBeLessThanOrEqual(vh)
+  await page.keyboard.press('Escape')
+  // the table toolbar sits above the table
+  await ed.locator('td').first().click()
+  const bar = page.getByRole('toolbar', { name: 'Table' })
+  await expect(bar).toBeVisible()
+  await page.screenshot({ path: `/tmp/claude-1001/md-inplace/polish-table-${test.info().project.name}.png` })
+  // beside the table: it covers neither the code block above nor the text below
+  const t = (await ed.locator('table').boundingBox())!, b = (await bar.boundingBox())!
+  const hit = (o: { x: number; y: number; width: number; height: number }) => b.x < o.x + o.width && b.x + b.width > o.x && b.y < o.y + o.height && b.y + b.height > o.y
+  expect(hit((await ed.locator('.ip-code').boundingBox())!)).toBe(false)
+  expect(b.x).toBeGreaterThanOrEqual(t.x + t.width - 1) // right of the table: the text below it is not covered
 })

@@ -32,7 +32,8 @@ export function runSlash(editor: Editor, range: Range, id: SlashId, hooks: Slash
   }
 }
 
-const key = new PluginKey('ipSlash')
+export const slashKey = new PluginKey('ipSlash')
+const key = slashKey
 
 export const SlashCommand = Extension.create<{ hooks: () => SlashHooks }>({
   name: 'ipSlashCommand',
@@ -59,8 +60,14 @@ export const SlashCommand = Extension.create<{ hooks: () => SlashHooks }>({
           const el = comp?.element as HTMLElement | undefined
           if (!r || !el) return
           el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 300))}px`
-          const below = r.bottom + 6, h = el.offsetHeight || 280
-          el.style.top = `${below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : below}px`
+          // Open on the side with more room and cap the list to it, so it is never cut off.
+          const roomBelow = window.innerHeight - r.bottom - 14, roomAbove = r.top - 14
+          const natural = (el.firstElementChild as HTMLElement | null)?.scrollHeight ?? 280
+          const flip = natural > roomBelow && roomAbove > roomBelow
+          const max = Math.max(120, Math.min(320, flip ? roomAbove : roomBelow))
+          el.style.setProperty('--ip-slash-max', `${max}px`)
+          const h = Math.min(natural + 8, max)
+          el.style.top = `${flip ? Math.max(8, r.top - h - 6) : r.bottom + 6}px`
         }
         return {
           onStart(p) {

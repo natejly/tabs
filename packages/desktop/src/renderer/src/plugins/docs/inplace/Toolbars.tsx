@@ -88,7 +88,7 @@ const T = ({ label, onClick, danger }: { label: string; onClick(): void; danger?
 export function TableToolbar({ editor }: { editor: Editor }) {
   const cmd = (f: (c: ReturnType<Editor['chain']>) => { run(): boolean }) => () => f(editor.chain().focus()).run()
   return (
-    <BubbleMenu editor={editor} pluginKey="ipTable" updateDelay={80} options={{ placement: 'bottom-start', offset: 6, flip: true, shift: { padding: 8 } }}
+    <BubbleMenu editor={editor} pluginKey="ipTable" updateDelay={80} options={{ placement: 'right-start', offset: 8, flip: true, shift: { padding: 8 } }}
       shouldShow={({ editor: e, view, element }) => e.isActive('table') && (view.hasFocus() || element.contains(document.activeElement))}
       getReferencedVirtualElement={() => {
         const n = editor.view.domAtPos(editor.state.selection.from).node

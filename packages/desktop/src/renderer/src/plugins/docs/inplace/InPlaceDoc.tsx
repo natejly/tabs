@@ -1,3 +1,4 @@
+import { slashKey } from './SlashCommand'
 import type { Editor } from '@tiptap/core'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { DragHandle } from '@tiptap/extension-drag-handle-react'
@@ -81,7 +82,7 @@ export default function InPlaceDoc({ text, onText, embeds, find, api: apiRef, on
     autofocus: autoStart && !text.trim() ? 'start' : false,
     editorProps: {
       attributes: { class: 'md ip-pm', 'aria-label': 'Document', 'aria-multiline': 'true' },
-      handleKeyDown: (_v, e) => { if (e.key === 'Escape') { flush(); cb.current.onEsc?.(); return true } return false },
+      /* an open slash menu takes Esc itself */ handleKeyDown: (v, e) => { if (e.key === 'Escape' && !(slashKey.getState(v.state) as { active?: boolean } | undefined)?.active) { flush(); cb.current.onEsc?.(); return true } return false },
       handlePaste: (_v, e) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.some(isImageFile)) { e.preventDefault(); void upload(f); return true } return false },
       handleDrop: (_v, e) => { const f = [...(e.dataTransfer?.files ?? [])]; if (f.some(isImageFile)) { e.preventDefault(); void upload(f); return true } return false },
     },

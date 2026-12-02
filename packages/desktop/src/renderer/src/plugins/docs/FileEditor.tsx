@@ -17,7 +17,7 @@ import { FileBody } from './FileBody'
 import { FindBar } from './FindBar'
 import { docDir } from '../../lib/embeds'
 import { LiveDoc, type LiveApi } from './LiveDoc'
-import { Button, Segmented, Skeleton } from '../../ui'
+import { Button, Skeleton } from '../../ui'
 
 // The rich editor (Tiptap, ProseMirror, lowlight) is its own chunk: it loads only when a note opens in place.
 const InPlaceDoc = lazy(() => import('./inplace/InPlaceDoc'))
@@ -269,7 +269,6 @@ export function FileEditor({ file, title, view, bar, agentId, onSaved, onExit, o
   }
 
   const bits = <>
-    {isMd && onView && <Segmented label="Editor mode" value={inplace ? 'inplace' : view === 'source' ? 'source' : ''} options={[{ value: 'inplace', label: 'Edit in place' }, { value: 'source', label: 'Source' }]} onChange={(v) => onView(v as DocView)} />}
     <span className={`hint tnum vh-status${status.k === 'dirty' ? ' unsaved' : ''}`} role="status" aria-live="polite" title={status.k === 'error' ? status.msg : undefined}>
       {status.k === 'dirty' ? 'Unsaved' : status.k === 'saving' ? 'Saving…' : status.k === 'saved' ? 'Saved' : status.msg}
     </span>
