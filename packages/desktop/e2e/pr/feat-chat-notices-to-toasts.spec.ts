@@ -57,7 +57,7 @@ test('a failed turn is an error toast plus a small marker on that turn, no grey 
   const err = toast(page, /Something went wrong/) // the plain sentence; the raw message is Dev mode only
   await expect(err).toBeVisible({ timeout: 30_000 })
   await expect(err).toHaveAttribute('data-state', 'error') // errors stay until dismissed
-  await expect(err.getByRole('button', { name: 'Try again' })).toBeVisible() // the one-click action
+  await expect(err.locator('[data-sileo-button]')).toHaveText('Try again') // the one-click action
   await expect(page.locator('[role=alert]', { hasText: 'Something went wrong' }).first()).toBeAttached() // announced assertively
   const mark = page.locator('.error-entry.error-mark')
   await expect(mark).toHaveCount(1)
