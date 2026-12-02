@@ -1,0 +1,70 @@
+import { expect, test } from '../fixtures'
+import { openLibraryFileFull } from '../library'
+import { viewerMenu } from '../viewerMenu'
+
+type Env = { url: string; token: string }
+const api = (env: Env) => async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
+  return r.json() as Promise<any>
+}
+const bot01 = async (call: ReturnType<typeof api>) => ((await call('GET', '/api/agents')) as { id: string; name: string }[]).find((a) => a.name === 'Bot 01')!.id
+const openFromFiles = (page: import('@playwright/test').Page, name: string) => openLibraryFileFull(page, 'Bot 01', name)
+
+test('fullscreen edit: raw source, save, Escape and Done return to rendered', async ({ page, env }) => {
+  const call = api(env)
+  const id = await bot01(call)
+  const find = async () => ((await call('GET', `/api/files?agentId=${id}`)) as { id: string; name: string; version: number }[]).find((f) => f.name === 'notes.md')!
+  const before = await find()
+  const full = await openFromFiles(page, 'notes.md')
+  const live = full.locator('.viewer-doc .md') // the page is showing (View mode); Side by side opens the source editor next to it
+  const edit = { click: () => viewerMenu(page, full, 'Side by side') }
+  await expect(live).toBeVisible()
+  await edit.click()
+  const editor = page.getByLabel('Edit notes.md')
+  await expect(editor).toBeVisible()
+  await expect(editor).toContainText('# Notes') // raw markdown source, not rendered
+  await editor.click()
+  await page.keyboard.type('QA-MARKER')
+  await page.keyboard.press('Meta+s')
+  await expect(page.locator('.viewer-head').getByRole('status')).toContainText('Saved')
+  const after = await find()
+  expect(after.version).toBeGreaterThan(before.version)
+  expect((await call('GET', `/api/files/${after.id}`)).text).toContain('QA-MARKER')
+
+  await page.keyboard.press('Escape')
+  await expect(editor).toHaveCount(0)
+  await expect(live).toBeVisible()
+  await expect(full).toBeVisible()
+
+  await edit.click()
+  await expect(editor).toBeVisible()
+  await full.getByRole('radio', { name: 'View' }).click() // the toggle is Done
+  await expect(editor).toHaveCount(0)
+  await expect(live).toBeVisible()
+})
+
+test('fullscreen: the tab × closes the viewer; Esc leaves full screen', async ({ page }) => {
+  let full = await openFromFiles(page, 'notes.md')
+  await expect(full.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0) // the tab has the ×
+  await page.locator('.top-rail .bs-tab.on .bs-x').click()
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toHaveCount(0)
+  full = await openFromFiles(page, 'notes.md')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.chat-stage[data-full]')).toHaveCount(0)
+  await expect(page.locator('.stage-item:not(.kept) .viewer-head')).toBeVisible() // still open as its tab
+})
+
+test('html file renders in a canvas:// frame; Edit source / Rendered toggle', async ({ page, env }) => {
+  const call = api(env)
+  await call('POST', '/api/files', { agentId: await bot01(call), name: 'files-computer-page.html', text: '<h1>Hello QA</h1>' })
+  const full = await openFromFiles(page, 'files-computer-page.html')
+  const frame = full.locator('iframe.viewer-frame')
+  await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
+  await full.getByRole('radio', { name: 'Edit' }).click()
+  await expect(page.getByLabel('Edit files-computer-page.html')).toContainText('<h1>Hello QA</h1>')
+  await expect(frame).toHaveCount(0)
+  await full.getByRole('radio', { name: 'View' }).click()
+  await expect(frame).toHaveAttribute('src', /^canvas:\/\/f\//)
+})
+
