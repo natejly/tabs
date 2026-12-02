@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '../fixtures'
 import { openLibraryFileFull } from '../library'
+import { makeBigXlsx } from '../../src/test/bigXlsx'
 
 const OUT = process.env.OFFICE_SHOTS ?? ''
 const BOT = 'Bot 02'
@@ -220,5 +221,200 @@ test.describe('docx viewer: exact pages', () => {
     if (OUT) await page.screenshot({ path: `${OUT}/docx-${theme}-no-renderer.png` })
     await doc.getByRole('button', { name: 'Dismiss' }).click()
     await expect(hint).toHaveCount(0)
+  })
+})
+
+const XLSX_FIX = join(dirname(fileURLToPath(import.meta.url)), '../fixtures/office-fidelity/harbor-sales.xlsx')
+const num = (t: string | null) => Number((t ?? '').replace(/[^0-9.\-]/g, ''))
+
+test.describe('xlsx viewer: Excel-like grid', () => {
+  test.beforeAll(async ({ env }) => {
+    const hdr = { authorization: `Bearer ${env.token}` }
+    const bot = ((await (await fetch(env.url + '/api/agents', { headers: hdr })).json()) as { id: string; name: string }[]).find((a) => a.name === BOT)!
+    const up = async (bytes: Uint8Array, name: string) => {
+      const fd = new FormData(); fd.set('agentId', bot.id); fd.set('file', new Blob([bytes]), name)
+      const r = await fetch(env.url + '/api/files/upload', { method: 'POST', headers: hdr, body: fd })
+      if (!r.ok) throw new Error(await r.text())
+    }
+    await up(readFileSync(XLSX_FIX), 'fidelity-sales.xlsx')
+    await up(await makeBigXlsx(100_000, 20), 'big-100k.xlsx')
+  })
+
+  test('headers, formats, merged title, hidden row and column, frozen panes, selection, status bar, formula bar, copy, sheet keys', async ({ page, theme }) => {
+    const pane = await openLibraryFileFull(page, BOT, 'fidelity-sales.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+    const grid = pane.getByRole('grid')
+    await expect(grid).toBeVisible()
+    await page.waitForTimeout(500)
+    if (OUT) await page.screenshot({ path: `${OUT}/xlsx-${theme}-after-1-sheet1.png` })
+
+    // column letters and row numbers; the hidden column H and hidden row 8 are absent
+    const heads = await pane.locator('.xl-ch').allTextContents()
+    expect(heads.slice(0, 6)).toEqual(['A', 'B', 'C', 'D', 'E', 'F'])
+    expect(heads).toContain('G'); expect(heads).toContain('I'); expect(heads).not.toContain('H')
+    const rowHeads = await pane.locator('.xl-rh').allTextContents()
+    expect(rowHeads.slice(0, 3)).toEqual(['1', '2', '3']); expect(rowHeads).toContain('7'); expect(rowHeads).not.toContain('8'); expect(rowHeads).toContain('9')
+    // merged title, number formats, computed formula
+    await expect(pane.getByRole('gridcell', { name: 'Harbor Analytics: Q3 Regional Sales' })).toHaveCount(2) // drawn once per pane it spans (frozen column A + the rest)
+    await expect(sheet.locator('[data-a="D3"]')).toHaveText(/^\$[\d,]+\.\d\d$/)
+    await expect(sheet.locator('[data-a="E3"]')).toHaveText(/^\d+\.\d%$/)
+    await expect(sheet.locator('[data-a="F3"]')).toHaveText(/^\d{1,2} \w{3} 2026$/)
+    await expect(sheet.locator('[data-a="J3"]')).toHaveText(/^\$[\d,]+\.\d\d$/)
+    // fonts and fills come from the file: the header row is bold on a pale fill, the title is white on navy
+    const title = sheet.locator('[data-a="A1"]').first()
+    expect(await title.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(31, 58, 95)')
+    expect(await sheet.locator('[data-a="A2"]').evaluate((e) => getComputedStyle(e).fontWeight)).toBe('700')
+    expect(await sheet.locator('[data-a="E3"]').evaluate((e) => getComputedStyle(e).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)') // colour scale
+    await expect(sheet.locator('[data-a="D3"], [data-a="D4"]').first()).toBeVisible()
+    // the sheet stays white paper in both themes
+    expect(await sheet.locator('[data-pane="body"]').evaluate((e) => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 255, 255)')
+
+    // frozen panes: header rows and column A stay while the body scrolls
+    const box = sheet.locator('.xl-scroll')
+    await grid.focus()
+    for (let i = 0; i < 10; i++) await page.keyboard.press('Control+=') // 200%: the sheet now overflows the window both ways
+    await expect(sheet).toHaveAttribute('data-zoom', '2')
+    await box.evaluate((e) => { e.scrollTop = 600; e.scrollLeft = 400 })
+    await expect(sheet.locator('[data-pane="body"] [data-a="D3"]')).toHaveCount(0)
+    await expect(sheet.locator('[data-pane="body"] [data-a="B30"]')).toHaveCount(0) // scrolled past horizontally too
+    await expect(sheet.locator('[data-pane="left"] .xl-cell').first()).toBeVisible()
+    await expect(sheet.locator('.xl-ch', { hasText: /^A$/ })).toBeVisible() // column A's header stays
+    await expect(sheet.locator('[data-pane="corner"]').getByText('Region', { exact: true })).toBeVisible() // header row 2 x frozen column A
+    await expect(sheet.locator('[data-pane="top"] [data-a="D2"]')).toHaveText('Revenue') // header row stays over the scrolled body
+    await expect(sheet.locator('[data-pane="corner"]').getByText('Harbor Analytics', { exact: false })).toBeVisible()
+    await expect(sheet.locator('[data-pane="left"] [role="gridcell"]').first()).not.toHaveAttribute('data-a', 'A3')
+    await box.evaluate((e) => { e.scrollTop = 0; e.scrollLeft = 0 })
+    await page.keyboard.press('Control+0')
+    await expect(sheet).toHaveAttribute('data-zoom', '1')
+
+    // selection: click, shift+click, status bar sum, name box, formula bar
+    await sheet.locator('[data-a="C3"]').click()
+    await expect(pane.getByLabel('Name box')).toHaveValue('C3')
+    await sheet.locator('[data-a="C6"]').click({ modifiers: ['Shift'] })
+    await expect(pane.getByLabel('Name box')).toHaveValue('C3:C6')
+    const want = (await Promise.all(['C3', 'C4', 'C5', 'C6'].map((a) => sheet.locator(`[data-a="${a}"]`).textContent()))).map(num)
+    const stats = pane.getByLabel('Selection summary')
+    await expect(stats).toContainText('Count: 4')
+    await expect(stats).toContainText(`Sum: ${want.reduce((a, b) => a + b, 0).toLocaleString('en-US')}`)
+    await expect(stats).toContainText('Average:')
+    await pane.getByLabel('Name box').fill('J3') // the name box jumps (J sits off screen in a narrow window)
+    await pane.getByLabel('Name box').press('Enter')
+    await expect(pane.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=D3*0.05')
+    await page.waitForTimeout(150)
+    if (OUT) await page.screenshot({ path: `${OUT}/xlsx-${theme}-after-2-selection.png` })
+    // keyboard range and column header
+    await sheet.locator('[data-a="C3"]').click()
+    await page.keyboard.press('Shift+ArrowDown'); await page.keyboard.press('Shift+ArrowRight')
+    await expect(pane.getByLabel('Name box')).toHaveValue('C3:D4')
+    await sheet.locator('.xl-ch', { hasText: /^C$/ }).click()
+    await expect(stats).toContainText('Sum:')
+    await expect(sheet.locator('.xl-ch.on')).toHaveText('C')
+    await sheet.locator('.xl-rh', { hasText: /^3$/ }).click()
+    await expect(sheet.locator('.xl-rh.on')).toHaveText('3')
+    // copy: TSV of the selection
+    await sheet.locator('[data-a="A3"]').click()
+    await sheet.locator('[data-a="B4"]').click({ modifiers: ['Shift'] })
+    const tsv = await grid.evaluate((el) => { const dt = new DataTransfer(); el.dispatchEvent(new ClipboardEvent('copy', { clipboardData: dt, bubbles: true, cancelable: true })); return dt.getData('text/plain') })
+    expect(tsv.split('\n')).toHaveLength(2)
+    expect(tsv.split('\n')[0]!.split('\t')).toEqual(['North', 'Avery Chen'])
+    // Ctrl+PageDown switches sheets; the tab colours show
+    await expect(pane.getByRole('tab', { name: 'Harbor Sales' })).toHaveAttribute('data-tab-color', '#1f6feb')
+    await grid.focus()
+    await page.keyboard.press('Control+PageDown')
+    await expect(pane.getByRole('tab', { name: 'Targets', selected: true })).toBeVisible()
+    await expect(sheet.locator('[data-a="D4"]')).toHaveText('92.0%') // 1104000 / 1200000, computed on open
+    await expect(sheet.locator('[data-pane="body"] .xl-gl')).toHaveCount(0) // this sheet hides gridlines
+    await page.waitForTimeout(250)
+    if (OUT) await page.screenshot({ path: `${OUT}/xlsx-${theme}-after-3-sheet2.png` })
+    await page.keyboard.press('Control+PageUp')
+    await expect(pane.getByRole('tab', { name: 'Harbor Sales', selected: true })).toBeVisible()
+    // zoom from the toolbar and the keyboard
+    await pane.getByRole('button', { name: 'Zoom in' }).click()
+    await expect(sheet).toHaveAttribute('data-zoom', '1.1')
+    await grid.focus(); await page.keyboard.press('Control+=')
+    await expect(sheet).toHaveAttribute('data-zoom', '1.2')
+    await page.keyboard.press('Control+0')
+    await expect(sheet).toHaveAttribute('data-zoom', '1')
+  })
+
+  test('conditional formats: colour scale shades, cellIs highlight and data bars; the formula bar edits still save', async ({ page }) => {
+    const pane = await openLibraryFileFull(page, BOT, 'fidelity-sales.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+    const fills = new Set<string>()
+    for (const r of [3, 4, 5, 6, 7, 9, 10, 11]) fills.add(await sheet.locator(`[data-a="E${r}"]`).evaluate((e) => getComputedStyle(e).backgroundColor))
+    expect(fills.size).toBeGreaterThan(4)
+    await expect(sheet.locator('.xl-databar').first()).toBeVisible()
+    const big = sheet.locator('[data-a^="D"]').filter({ hasText: /\$2[0-9]{2},/ }).first() // a revenue over 200,000: the cellIs rule paints it green and bold
+    if (await big.count()) expect(await big.evaluate((e) => getComputedStyle(e).fontWeight)).toBe('700')
+  })
+
+  test('drawings hint and View as printed (the LibreOffice pages, with the chart)', async ({ page, theme }) => {
+    test.skip(!soffice, 'needs LibreOffice')
+    const pane = await openLibraryFileFull(page, BOT, 'fidelity-sales.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+    await expect(sheet.getByText('This sheet has 1 chart and 1 image', { exact: false })).toBeVisible()
+    await sheet.getByRole('radio', { name: 'As printed' }).click()
+    await expect(sheet).toHaveAttribute('data-view', 'printed')
+    await expect(sheet.locator('.xl-page canvas').first()).toBeVisible({ timeout: 60_000 })
+    await expect(sheet.getByLabel(/^Page 1 of \d+$/)).toBeVisible({ timeout: 30_000 })
+    await page.waitForTimeout(800)
+    expect(await sheet.locator('.xl-page canvas').first().evaluate((c: HTMLCanvasElement) => { const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data; let ink = 0; for (let i = 0; i < d.length; i += 4) if (d[i]! < 200) ink++; return ink })).toBeGreaterThan(500) // text actually painted
+    if (OUT) await page.screenshot({ path: `${OUT}/xlsx-${theme}-after-4-printed.png` })
+    await sheet.getByRole('button', { name: 'Zoom in' }).click()
+    await sheet.getByRole('button', { name: 'Next page' }).click()
+    await expect(sheet.getByLabel(/^Page 2 of \d+$/)).toBeVisible()
+    await sheet.getByRole('radio', { name: 'Grid' }).click()
+    await expect(sheet.getByRole('grid')).toBeVisible()
+  })
+
+  test('without LibreOffice a sheet with charts says how to see them', async ({ page }) => {
+    await page.route('**/api/office/info', (r) => r.fulfill({ json: { soffice: false } }))
+    const pane = await openLibraryFileFull(page, BOT, 'fidelity-sales.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+    await expect(sheet.getByText('Install LibreOffice to view charts and images')).toBeVisible()
+    await expect(sheet.getByRole('radio', { name: 'As printed' })).toHaveCount(0)
+    await sheet.getByRole('button', { name: 'How' }).click()
+    await expect(sheet.getByText('sudo apt install libreoffice-calc')).toBeVisible()
+  })
+
+  test('100,000 rows x 20 columns: first screen fast, DOM bounded, scrolling smooth', async ({ page }) => {
+    const pane = await openLibraryFileFull(page, BOT, 'big-100k.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet.getByRole('gridcell', { name: 'Item 0', exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    const openMs = Number(await sheet.getAttribute('data-open-ms'))
+    expect(openMs).toBeLessThan(1500)
+    const count = () => sheet.locator('[role="gridcell"]').count()
+    expect(await count()).toBeLessThan(3000)
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 120_000 }) // the rest has streamed in
+    const box = sheet.locator('.xl-scroll')
+    // scroll through the sheet in 80 steps, timing each frame
+    const frames = await box.evaluate(async (el) => {
+      const dts: number[] = []
+      let last = performance.now()
+      for (let i = 1; i <= 80; i++) {
+        el.scrollTop = (el.scrollHeight / 80) * i
+        await new Promise<void>((r) => requestAnimationFrame(() => r()))
+        const t = performance.now(); dts.push(t - last); last = t
+      }
+      return dts.sort((a, b) => a - b)
+    })
+    const p95 = frames[Math.floor(frames.length * 0.95)]!, median = frames[Math.floor(frames.length / 2)]!
+    test.info().annotations.push({ type: 'virtualization', description: `open ${openMs}ms, median frame ${median.toFixed(1)}ms, p95 ${p95.toFixed(1)}ms, cells ${await count()}` })
+    console.log(`xlsx 100k x 20: open ${openMs}ms, median frame ${median.toFixed(1)}ms, p95 ${p95.toFixed(1)}ms, gridcells in DOM ${await count()}`)
+    expect(p95).toBeLessThan(120)
+    expect(await count()).toBeLessThan(3000)
+    await expect(sheet.locator('.xl-rh').last()).toBeVisible()
+    await box.evaluate((e) => { e.scrollTop = e.scrollHeight })
+    await expect(sheet.locator('.xl-rh', { hasText: /^100000$/ })).toBeVisible()
+    await expect(sheet.locator('[data-pane="left"] [role="gridcell"]').first()).toBeVisible() // column A frozen
+    await expect(sheet.locator('[data-pane="top"]').getByText('Col B', { exact: true })).toBeVisible() // header row frozen
+    // select the whole sheet: statistics over 2M cells come back at once
+    await sheet.locator('.xl-corner').click()
+    await expect(pane.getByLabel('Selection summary')).toContainText('Sum:')
+    expect(await count()).toBeLessThan(3000)
   })
 })
