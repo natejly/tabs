@@ -476,14 +476,20 @@ private struct PinBottomOnResize: ViewModifier {
 struct OutboxBubble: View {
     @Environment(AppState.self) private var state
     let item: OutboxItem
+    /// Every message sits here from the moment it is sent until the server has it, so most of the time this reads "Sending".
+    private var status: String {
+        if let e = item.lastError { return Visibility.surfaceError(e) }
+        if item.failures > 0 { return "Not sent yet. Trying again." }
+        return state.banner.canWrite ? "Sending…" : "Waiting for a connection"
+    }
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
             Text(item.text.isEmpty ? "(attachment)" : item.text)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(Theme.userBubble.opacity(0.6), in: RoundedRectangle(cornerRadius: Theme.radiusLg)).foregroundStyle(Theme.text3)
             HStack(spacing: 12) {
-                Text(item.lastError.map(Visibility.surfaceError) ?? "Not sent yet").font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
-                Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold))
+                Text(status).font(.caption).foregroundStyle(item.lastError == nil ? Theme.text3 : Theme.bad)
+                if item.lastError != nil || item.failures > 0 { Button("Retry") { Task { await state.retryOutbox(item.messageId) } }.font(.caption.weight(.semibold)) }
                 Button("Delete", role: .destructive) { Task { await state.deleteOutbox(item.messageId) } }.font(.caption.weight(.semibold))
             }
         }
