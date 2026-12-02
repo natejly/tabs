@@ -169,14 +169,14 @@ p('A02', 'POST /send to an idle session pushes the owner text into its query', (
 })
 
 const gA03 = new Gate()
-p('A03', 'a send without steer while a turn runs is queued (queued: true) and goes out when the turn ends', () => [[init(), { wait: gA03.promise }, say('Route added'), done(), hold()]], async (x) => {
+p('A03', 'a send without steer while a turn runs is queued (queued: true): it goes into the CLI own queue at once', () => [[init(), { wait: gA03.promise }, say('Route added'), done(), hold()]], async (x) => {
   const id = await x.start()
   await x.ready(id)
   assert.deepEqual(await x.json(`/sessions/${id}/send`, 'POST', { text: 'then update the docs' }), { ok: true, queued: true })
-  assert.equal(x.q(id).pushed.length, 1, 'held behind the turn, not pushed into it')
-  gA03.open()
   await waitFor(() => x.q(id).pushed.length === 2)
   assert.equal(x.q(id).pushed[1]!.message.content, 'then update the docs')
+  assert.equal(x.q(id).pushed[1]!.priority, 'next', "straight into the CLI's own queue: it reads it at the next tool result of this turn, or runs it right after")
+  gA03.open()
 })
 
 p('A04', 'POST /interrupt interrupts the SDK query, and types Esc into a live terminal', HOLD, async (x) => {
@@ -1222,13 +1222,13 @@ p('C31', 'cc.sandbox turns on the sandbox in the session\'s settings', HOLD, asy
 
 p('C32', 'bare, restricted and safeMode pass their flags; bare forces the SDK path even with the live terminal on', HOLD, async (x) => {
   const id = await x.start({ cc: { bare: true, restricted: true, safeMode: true } })
-  assert.deepEqual(x.opts(id).extraArgs, { bare: null, restricted: null, 'safe-mode': null })
+  assert.deepEqual(x.opts(id).extraArgs, { 'replay-user-messages': null, bare: null, restricted: null, 'safe-mode': null })
   assert.ok(ccForcesSdk({ bare: true }))
   x.live(true)
   const t = await x.start({ prompt: 'Second', cc: { bare: true } })
   assert.equal(x.ptys.length, 0)
   assert.equal(x.get(t).pty, undefined)
-  assert.deepEqual(x.opts(t).extraArgs, { bare: null })
+  assert.deepEqual(x.opts(t).extraArgs, { 'replay-user-messages': null, bare: null })
 })
 
 p('C33', 'N/A (Boathouse needs persisted sessions to resume them): no-session-persistence and a fixed session id are never passed', none, async () => {
@@ -1236,7 +1236,7 @@ p('C33', 'N/A (Boathouse needs persisted sessions to resume them): no-session-pe
 })
 
 p('C34', 'N/A (scripting formats; Boathouse drives the SDK directly): output and input formats are never passed as flags', none, async () => {
-  for (const flag of ['output-format', 'input-format', 'json-schema', 'replay-user-messages']) assert.throws(() => assertSafe({ extraArgs: { [flag]: 'json' } } as Options), /is not one Tabs passes/, flag)
+  for (const flag of ['output-format', 'input-format', 'json-schema']) assert.throws(() => assertSafe({ extraArgs: { [flag]: 'json' } } as Options), /is not one Tabs passes/, flag)
 })
 
 p('C35', 'N/A (cache, accessibility and host flags do not apply to an embedded host): those flags are never passed', none, async () => {
@@ -1245,7 +1245,7 @@ p('C35', 'N/A (cache, accessibility and host flags do not apply to an embedded h
 
 p('C36', 'cc.disableSlashCommands passes --disable-slash-commands', HOLD, async (x) => {
   const id = await x.start({ cc: { disableSlashCommands: true } })
-  assert.deepEqual(x.opts(id).extraArgs, { 'disable-slash-commands': null })
+  assert.deepEqual(x.opts(id).extraArgs, { 'replay-user-messages': null, 'disable-slash-commands': null })
 })
 
 p('C37', 'cc.pluginDirs load local plugins for the session (and --plugin-dir on the live terminal)', HOLD, async (x) => {
@@ -1262,7 +1262,7 @@ p('C37', 'cc.pluginDirs load local plugins for the session (and --plugin-dir on 
 
 p('C38', 'cc.brief passes --brief, and a SendUserMessage call becomes a text event', () => [[init(), toolUse('su-1', 'SendUserMessage', { message: 'Halfway: the route is in, tests next.' }), hold()]], async (x) => {
   const id = await x.start({ cc: { brief: true } })
-  assert.deepEqual(x.opts(id).extraArgs, { brief: null })
+  assert.deepEqual(x.opts(id).extraArgs, { 'replay-user-messages': null, brief: null })
   await waitFor(() => x.evs(id).some((e) => e.kind === 'text'))
   assert.equal((x.evs(id).find((e) => e.kind === 'text') as { text: string }).text, 'Halfway: the route is in, tests next.')
   assert.ok(!x.evs(id).some((e) => e.kind === 'tool_use'))

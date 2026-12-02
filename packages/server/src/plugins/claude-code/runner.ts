@@ -3,6 +3,7 @@ import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
 import fs from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { commitsSince, commitsSinceAsync, killPid, pidAlive } from '../../jobs.js'
@@ -149,6 +150,8 @@ interface Live {
   steerEnd?: NodeJS.Timeout
   /** Main-thread tool calls in flight (a subagent's own calls carry a `parent_tool_use_id` and are not counted): when the last one answers, the session is between steps and held owner words go in (`deliverOwnerNow`). */
   mainTools?: Set<string>
+  /** Owner `next` messages already handed to the CLI (its own command queue) and not yet consumed: the uuid each carries, in order sent. The CLI echoes one back (replay-user-messages) when it takes it into a turn; that echo clears the tab's queued bubble. */
+  inCli?: { uuid: string; text: string }[]
   /** The owner pressed Stop: `finish` keeps today's rule for what was still held. */
   ownerStop?: true
   /** Queued goal changes: each goes out as a message of its own, first (never joined into other text). */
@@ -202,7 +205,7 @@ const stale = (s: Rec, expected?: string): void => {
   if (expected && expected !== s.turnId) throw new HttpError(409, `Stale turn: expected ${expected} but the session is on turn ${s.turnId ?? '(none)'}; check code_status and retry`)
 }
 
-const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[]): SDKUserMessage => ({ type: 'user', message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
+const userMsg = (text: string, priority?: 'now' | 'next', blocks?: readonly MsgBlock[], uuid?: string): SDKUserMessage => ({ type: 'user', ...(uuid ? { uuid: uuid as SDKUserMessage['uuid'] } : {}), message: { role: 'user', content: contentOf(text, blocks) as SDKUserMessage['message']['content'] }, parent_tool_use_id: null, ...(priority ? { priority } : {}) })
 
 /** Pictures and PDFs of held messages stay in memory (base64 is too big for the record); after a restart they are re-read from the message's `refs`. */
 const heldBlocks = new WeakMap<HeldMsg, MsgBlock[]>()
@@ -386,6 +389,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     }
     save(ctx, s)
   } else if (m.type === 'user') {
+    const echo = (m as { isReplay?: boolean; uuid?: string }).isReplay ? l.inCli?.findIndex((x) => x.uuid === (m as { uuid?: string }).uuid) ?? -1 : -1
+    if (echo >= 0) { l.inCli!.splice(echo, 1); addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: 1 }) } // the CLI took the owner's `next` message into a turn: its bubble stops saying queued
     const content = m.message.content
     let between = false // the last main-thread tool call just answered: only the model's next step is in flight
     for (const b of (Array.isArray(content) ? content : []) as unknown as Block[]) {
@@ -627,7 +632,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   const byOwner = !!l.interrupted
   l.interrupted = false
   if (err && !byOwner && isTransient(err) && retryInPlace(ctx, l, err)) { clearTimeout(l.steerEnd); l.steerEnd = undefined; l.steered = false; return }
-  if (l.steered && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted: wait for it to answer the steer
+  if ((l.steered || (l.inCli?.length && !err)) && !byOwner && (r.subtype === 'success' || r.subtype === 'error_during_execution')) { // the CLI's abort of the tool or approval our steer interrupted, or the turn ended with an owner `next` message still in its queue (no tool result came for it to ride): wait for the CLI to answer it as the next turn
     l.steered = false
     if (s.state === 'waiting' && !pendingAsks.get(s)?.length) (delete s.waiting, setState(ctx, s, 'running')) // the aborted approval is no longer open
     delete s.error
@@ -644,6 +649,7 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
   if (at) return pauseUntilReset(ctx, l, at)
   clearTimeout(l.steerEnd) // a result the owner's interrupt caused must not leave an older timer to close the session later
   l.steerEnd = undefined
+  if (!byOwner) dropInCli(ctx, l, false) // an owner Stop leaves them: the CLI runs its queue as the next turn, and the echo clears each bubble
   if (err) (s.error = err, note(ctx, s, `Turn ended: ${err}`))
   else delete s.error
   delete s.waiting
@@ -660,9 +666,11 @@ function endResult(ctx: Ctx, l: Live, err: string | undefined, byOwner: boolean)
 }
 
 /**
- * A message typed at priority `next` while a turn runs is NOT handed to the CLI mid-tool: it files the text inside the running tool's result, and a model can take text found there for an injection and skip it
- * (live round 2: haiku said it "arrived inside a tool result" and did nothing, 2 of 2). It is held (saved with the record) and goes out as a plain user message at the first of: the next step boundary
- * (`deliverOwnerNow`: the last main-thread tool call answered, nothing but the model is in flight), the owner's "Send now", or the turn's end (here).
+ * Owner words typed at priority `next` while a Claude Code turn runs go straight into the CLI's own command queue (`steer`), as Claude Code does for a message typed mid-turn: the CLI attaches the text to the next
+ * tool result of the SAME turn as its own block under "The user sent a new message while you were working" (no abort, no new turn), or runs it as the next turn when the turn ends with no tool result to carry it
+ * (live, 2.1.334: sonnet and haiku both acted on it within the turn). It used to be held here because text filed inside a tool_result was once skipped as an injection; the CLI's framing now says it is the user's.
+ * What stays held here is what the CLI cannot take yet: a session still starting or in a restart backoff, a goal change, another engine's session, and a Bot's or outside agent's text (it never rides a running turn).
+ * Held text is saved with the record and goes out as a plain user message at the first of: the next step boundary (`deliverOwnerNow`), "Send now", or the turn's end (here).
  * Returns true when a turn was started, so the caller does not tell the Bot the session finished.
  */
 function flushQueued(ctx: Ctx, l: Live): boolean {
@@ -706,7 +714,7 @@ function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean): { q: HeldMs
 }
 
 /**
- * Owner words held behind a running turn go to the model now, as a priority-`now` user message. At a step boundary (the last main-thread tool call just answered) nothing but the model's own next
+ * Owner words this server holds (not the CLI's queue: see `flushQueued`) go to the model now, as a priority-`now` user message. At a step boundary (the last main-thread tool call just answered) nothing but the model's own next
  * step is in flight, so the CLI cuts only that step and answers the message as a real user turn (live check, haiku, SDK 0.3.307: an abort result, then the reply; `next` at the same point
  * was read one step late). `force` ("Send now") also cuts a call still running and closes an approval it was parked on, like Cmd+Enter. Only the owner's words: a Bot's keep waiting for the turn's end.
  */
@@ -727,14 +735,32 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   return true
 }
 
+/**
+ * "Send now" for words the CLI already holds in its own queue (Claude Code's `sendQueuedNow`): abort the step in flight and let the CLI run its queue, in order, as the next turn. The CLI keeps queued commands across an
+ * interrupt (live check, 2.1.334: the interrupt receipt, an abort result, a new init, then the queued message echoed and answered). `text` joins the queue last so the order sent holds; the abort result is not the end of the work.
+ */
+async function sendNowQueued(ctx: Ctx, l: Live, text?: string, extra?: Extra, tail = ''): Promise<void> {
+  const s = l.rec
+  const held = takeHeld(ctx, s, (m) => m.from === 'owner') // owner words the server still holds go after the ones the CLI has
+  const add = (t: string, blocks?: readonly MsgBlock[]): void => void l.input.push(userMsg(t, 'next', blocks, randomUUID())) // untracked: the held ones' bubbles were unmuted by takeHeld, and the typed one is a plain row
+  if (held) { add(held.joined + held.tails, held.blocks.length ? held.blocks : undefined); s.lastBrief = held.joined } // takeHeld already said `sent`: the bubble is not queued any more, so this uuid is not tracked
+  if (text) add(text + tail, extra?.blocks)
+  for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered')
+  l.seq = (l.seq ?? 0) + 1
+  l.steered = true // the abort answers with a result that is not the end of the work (result())
+  try { await l.query.interrupt() } catch { /* the process is going away: finish() handles it */ }
+}
+
 /** The owner's "Send now" on held messages: delivered as a steer. A session whose process is gone keeps them (they go in when it resumes). */
-export function sendHeldNow(ctx: Ctx, id: string): { sent: boolean } {
+export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean }> {
   assertRunning(ctx)
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running. Held messages go in when it resumes.')
-  if (!s.held?.some((m) => m.from === 'owner')) return { sent: false }
+  const withCli = !!l.inCli?.length && (s.state === 'running' || s.state === 'waiting')
+  if (!withCli && !s.held?.some((m) => m.from === 'owner')) return { sent: false }
   s.ownerInputAt = clock.now()
+  if (withCli) { await sendNowQueued(ctx, l); return { sent: true } }
   return { sent: s.state === 'idle' ? flushQueued(ctx, l) : deliverOwnerNow(ctx, l, true) }
 }
 
@@ -806,6 +832,7 @@ function recoverLive(ctx: Ctx, l: Live, err: string): boolean {
   note(ctx, s, `${transient ? 'Provider error' : 'Process ended'}: restarting${delay ? ` in ${delay / 1000}s` : ''} (${n}/${transient ? MAX_RETRIES : 3}). ${why}`)
   ctx.audit.log('claude_code_restart', s.agentId, { sessionId: s.id, attempt: n, transient, reason: why })
   clearTimeout(l.steerEnd); l.steerEnd = undefined
+  dropInCli(ctx, l, false) // the CLI's queue died with the process: the tab offers to send each message again
   denyWaiting(ctx, s)
   shut(l)
   const go = (): void => {
@@ -912,7 +939,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (state === 'stopped') (delete s.error, forgetRestarts(s.id)) // a stale trust-prompt or start error does not describe a session the owner stopped
   denyWaiting(ctx, s)
   delete s.step
-  dropHeld(ctx, s, l.ownerStop === true)
+  dropHeld(ctx, s, l.ownerStop === true, l)
   if (state === 'failed' && error) {
     if (s.error !== error) note(ctx, s, `Failed: ${error.split('\n')[0]!.slice(0, 200)}`) // failNow already said it
     s.error = error
@@ -929,7 +956,14 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   else publish()
 }
 /** The session ended with messages still held. They are not lost silently: a note names them and the tab marks each owner message "not delivered" with a way to send it again (after the owner's own Stop it does not offer that: Stop is the owner's choice). */
-function dropHeld(ctx: Ctx, s: Rec, stopped: boolean): void {
+function dropInCli(ctx: Ctx, l: Live, stopped: boolean): void {
+  const left = l.inCli?.splice(0) ?? [] // handed to the CLI and never taken into a turn: the bubble offers to send it again
+  const n = left.length
+  if (n) note(ctx, l.rec, droppedNote(left))
+  if (n) addEvent(ctx, l.rec.id, { kind: 'queue', state: 'dropped', count: n, ...(stopped ? { stopped: true as const } : {}) })
+}
+function dropHeld(ctx: Ctx, s: Rec, stopped: boolean, l?: Live): void {
+  if (l) dropInCli(ctx, l, stopped)
   const left = s.held?.splice(0) ?? []
   delete s.held
   if (!left.length) return
@@ -1035,7 +1069,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
       cwd: sdkCwd(s), ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId, ...(s.forkOnResume ? { forkSession: true } : {}), ...resumeAtOptions(s) } : {}), ...(model ? { model } : {}), ...(s.effort ? { effort: s.effort } : {}),
       permissionMode: 'default', disallowedTools: denyRules(ctx), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
-      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile ? { extraArgs: { 'mcp-config': mcpFile } } : Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
+      ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { machineId: s.machineId!, authorizedBy: originOf(s) === 'user' ? 'approval' : 'standing', onStderr: (d) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) } }) } : {}),
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
@@ -1314,7 +1348,7 @@ export const startSession = async (ctx: Ctx, rec: Rec, first: string = rec.promp
 type Held = HeldMsg
 const startBuf = new Map<string, Held[]>()
 /** Messages the server holds for a session right now: queued behind its turn plus held while it starts. */
-export const queuedCount = (ctx: Ctx, id: string): number => ((livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id))?.held?.length ?? 0) + (startBuf.get(id)?.length ?? 0) // a session whose process is gone still holds what was saved with it
+export const queuedCount = (ctx: Ctx, id: string): number => ((livesOf(ctx).get(id)?.rec ?? sessions(ctx).get(id))?.held?.length ?? 0) + (startBuf.get(id)?.length ?? 0) + (livesOf(ctx).get(id)?.inCli?.length ?? 0) // a session whose process is gone still holds what was saved with it
 function drainStart(ctx: Ctx, id: string): void {
   const held = startBuf.get(id)
   startBuf.delete(id)
@@ -1525,6 +1559,18 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
   const wake = s.state === 'idle' || held2
   if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
+  const direct = !wake && by.from === 'owner' && !s.engine && l.ready && !extra?.goal // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
+  if (priority === 'now' && direct && l.inCli?.length) { note(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
+  if (priority === 'next' && direct) {
+    const uuid = randomUUID()
+    const bash = s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : ''
+    if (bash) delete s.bashCtx
+    ;(l.inCli ??= []).push({ uuid, text: shown })
+    l.seq = (l.seq ?? 0) + 1 // a turn end that is sealing now must not publish idle: the CLI starts this message's turn next if no tool result takes it first
+    l.input.push(userMsg(shown + tail + bash, 'next', extra?.blocks, uuid))
+    s.lastBrief = shown; save(ctx, s)
+    return note(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // muted until the CLI's echo of this uuid says it was taken
+  }
   if (priority === 'next' && !wake) { // held, then sent as its own message when the turn ends
     if (extra?.goal) (l.queuedGoals ??= []).push({ line: shown, text: extra.goal.text })
     else hold(ctx, s, by, shown, extra)

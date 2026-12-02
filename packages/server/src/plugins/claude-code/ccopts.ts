@@ -102,7 +102,7 @@ export function ccSettings(cc: CodeCcOptions | undefined): Record<string, unknow
 /** Boolean flags with no SDK option of their own: passed as extraArgs (SDK) or argv (terminal). */
 const FLAG_ARGS: [keyof CodeCcOptions, string][] = [['bare', 'bare'], ['restricted', 'restricted'], ['safeMode', 'safe-mode'], ['disableSlashCommands', 'disable-slash-commands'], ['brief', 'brief']]
 /** extraArgs keys Tabs itself may pass to the CLI: anything else (a bypass flag above all) is refused by assertSafe. */
-export const EXTRA_ARGS_OK = new Set(['mcp-config', 'bare', 'restricted', 'safe-mode', 'disable-slash-commands', 'brief', 'autocompact', 'debug-file'])
+export const EXTRA_ARGS_OK = new Set(['mcp-config', 'bare', 'restricted', 'safe-mode', 'disable-slash-commands', 'brief', 'autocompact', 'debug-file', 'replay-user-messages'])
 
 /** SDK Options for the session's own choices, merged over what the runner built. `base` is the runner's Options (its systemPrompt, disallowedTools, env, mcpServers, extraArgs). */
 export function sdkCcOptions(cc: CodeCcOptions | undefined, base: Options, o: { debugFile?: string; first: boolean }): Partial<Options> {
