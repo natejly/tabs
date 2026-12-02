@@ -48,7 +48,7 @@ export async function moveSession(ctx: Ctx, id: string, by: string): Promise<{ p
   const s = sessions(ctx).get(id)
   if (!s) throw new HttpError(404, 'No such session on this server')
   const peer = await moveTarget(ctx, s, by)
-  const wasRunning = s.state === 'running' || s.state === 'waiting' || s.live
+  const wasRunning = s.state === 'running' || s.state === 'waiting' // mid-turn: resumed on the other server; an idle process is only closed
   await stopConfirmed(ctx, id) // 1
   const now = sessions(ctx).get(id) ?? s
   const body = handoverOf(ctx, now, wasRunning)

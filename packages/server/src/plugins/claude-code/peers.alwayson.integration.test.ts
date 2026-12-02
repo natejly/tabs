@@ -130,3 +130,27 @@ describe('auto-link through a daemon', { timeout: 120_000 }, () => {
     } finally { cleanup() }
   })
 })
+
+describe('linking needs one yes per computer', { timeout: 120_000 }, () => {
+  const root = mk()
+  after(async () => { await stop('yes'); fs.rmSync(root, { recursive: true, force: true }) })
+  it('the background link waits for the owner\'s confirmation; afterwards it links without anyone', async () => {
+    const { makeCtx, FakeClaude } = await import('../../testutil.js')
+    const { linkSoon } = await import('./autolink.js')
+    const { confirmLink } = await import('./automove.js')
+    const { listCodeMachines } = await import('./machines.js')
+    const H = await boot('yes', { port: await free(), root })
+    const { ctx, cleanup } = makeCtx(new FakeClaude([]))
+    try {
+      ctx.bridge.hello('m-two', { label: 'box-two', localRoot: '/', supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true, spawn: true }, platform: 'linux' } as never, false)
+      let asked = 0
+      ctx.bridge.request = (async () => { asked++; const code = (await api(H, 'POST', '/api/devices/pair/start', { url: H.url, grant: 'owner', scope: 'code' })).body.code as string; return { type: 'link', requestId: 'r', port: H.port, addrs: ['127.0.0.1'], code } }) as never
+      linkSoon(ctx, listCodeMachines(ctx).machines); await sleep(500)
+      assert.equal(asked, 0, 'no yes, no link')
+      confirmLink(ctx, 'm-two')
+      linkSoon(ctx, listCodeMachines(ctx).machines)
+      await until(async () => listCodeMachines(ctx).machines.find((m) => m.id === 'm-two')?.peerId)
+      assert.equal(asked, 1)
+    } finally { cleanup() }
+  })
+})
