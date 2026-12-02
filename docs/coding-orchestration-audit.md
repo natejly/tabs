@@ -44,7 +44,7 @@ One `query()` call site (R:117634), streaming input always, one CLI process per 
 | Permission mode | Maps thread mode to SDK `default / acceptEdits / auto / bypassPermissions / plan`; `canUseTool` always installed | Always `'default'`; every decision in `canUseTool` and `policy.ts`. Stricter, on purpose. |
 | Plan mode | SDK `plan` mode; `ExitPlanMode` becomes a plan card | `ExitPlanMode` is a plan card, but there is no way to enter plan mode; `/plan` sends text |
 | Partial messages | `includePartialMessages: true`, coalesced at 50 ms | `false` |
-| Background tasks | On. Frames after a turn go to a wake buffer and trigger a "Background task completed." turn (R:122374, R:127280) | Off: `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` (`runner.ts:841`) |
+| Background tasks | On. Frames after a turn go to a wake buffer and trigger a "Background task completed." turn (R:122374, R:127280) | On. A turn that ends with tasks running keeps the session open until their notifications and the CLI's follow-up turn finish (`turnEnded` in `runner.ts`) |
 | Settings isolation | None: `settingSources` and `strictMcpConfig` never passed | Bot sessions: project and local only, `strictMcpConfig: true` |
 | Checkpoints | Hidden git refs, conversation rewound with `resumeSessionAt` | Same design (`checkpoint.ts`, `rewind.ts`) |
 | Model switch | Live `setModel` + `applyFlagSettings` | Same (`modelswitch.ts`) |
