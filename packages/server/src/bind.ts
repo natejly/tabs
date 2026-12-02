@@ -4,6 +4,13 @@ import type { Duplex } from 'node:stream'
 import { getRequestListener } from '@hono/node-server'
 import { isTailnetBindHost, type BindStatus } from '@boathouse/protocol'
 import type { Ctx } from './ctx.js'
+/** Long-lived/slow connections are normal here: uploads and big sendPrompt bodies must outlive Node's 300 s requestTimeout, and idle SSE/keep-alive sockets must outlast common proxy idle timeouts (60 s) so the client is not handed a half-closed socket. */
+export function configureServer(s: Server): void {
+  s.requestTimeout = 0
+  s.keepAliveTimeout = 65_000
+  s.headersTimeout = 70_000 // must exceed keepAliveTimeout
+  s.on('connection', (sock) => { try { sock.setKeepAlive(true, 30_000) } catch { /* socket already gone */ } })
+}
 import { outsideActor } from './actor.js'
 
 /** The only address the server listens on unless a tailnet address is added; main.ts serves on it. */
@@ -65,6 +72,7 @@ function listen(host: string | null): Promise<{ restartRequired: boolean }> {
   return drop().then(() => new Promise((resolve) => {
     if (g !== gen) return resolve({ restartRequired: true })
     const s = createServer(reqListener!)
+    configureServer(s)
     if (onUpgrade) s.on('upgrade', onUpgrade)
     const fail = (err: Error) => {
       log.error('server', '[server] extra bind', { extra: err.message })

@@ -1,9 +1,10 @@
 // Electron glue for the home/local choice (pure rules live in workspace.ts, the launch decision in server.ts).
-import { app, dialog, type BrowserWindow } from 'electron'
+import { app, dialog, powerMonitor, type BrowserWindow } from 'electron'
 import { stopDaemon, syncDaemonServers } from './daemon'
 import { fallbackChoices } from './backends'
 import { getBackendState, removeBackend, setActiveBackend } from './local-settings'
-import { homeAnswers, remoteServer, runsOnHome, setUnreachablePrompt, workspace } from './server'
+import { homeAnswers, probeHome, remoteServer, runsOnHome, setUnreachablePrompt, workspace } from './server'
+import { isUnauthorized, onUnauthorizedChange, setUnauthorized, shouldShowOutage, type ProbeReason } from './probe'
 import { lifecycle } from './state'
 import { HEALTHY_BEAT_MS, WATCH_OK, relaunchArgs, tryHome, watchStep, type Watch } from './workspace'
 
@@ -73,18 +74,24 @@ export function installWorkspace(getWindow: () => BrowserWindow | null): void {
   // Home dropped while running: never a modal. Banner at once; retry on an exponential ladder; only the owner's click changes anything.
   let watch: Watch = WATCH_OK
   let timer: NodeJS.Timeout | undefined
-  const tell = (v: { name: string; retryAt: number; others: boolean } | null) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('workspace:reconnect', v) }
+  const tell = (v: { name: string; retryAt: number; others: boolean; reason?: ProbeReason } | null) => { const w = getWindow(); if (w && !w.isDestroyed()) w.webContents.send('workspace:reconnect', v) }
   const beat = async () => {
     clearTimeout(timer)
     const home = remoteServer()
     if (!home || !runsOnHome() || lifecycle.isQuitting) { timer = setTimeout(() => void beat(), HEALTHY_BEAT_MS); return }
-    const ok = await homeAnswers(home.url)
+    const res = await probeHome(home.url, { auth: true }) // authenticated route: /health alone stays OK for a revoked token
+    const reason = res.reason ?? (isUnauthorized() ? 'unauthorized' : undefined) // the event stream may know about a 401 the probe did not see
+    if (res.ok) setUnauthorized(false) // the token works: a 401 seen earlier is stale
+    if (res.reason === 'unauthorized') setUnauthorized(true)
+    const ok = res.ok
     const r = watchStep(watch, ok, Date.now())
     watch = r.watch
-    tell(ok ? null : { name: backendName(home.url), retryAt: Date.now() + r.delayMs, others: getBackendState().backends.some((b) => b.kind === 'remote' && b.url !== home.url) })
+    tell(ok || !shouldShowOutage(r.watch.attempt, reason) ? null : { name: backendName(home.url), retryAt: Date.now() + r.delayMs, others: getBackendState().backends.some((b) => b.kind === 'remote' && b.url !== home.url), reason })
     timer = setTimeout(() => void beat(), r.delayMs)
   }
   retryNow = () => void beat()
+  onUnauthorizedChange((on) => { if (on) void beat() }) // the event stream got a 401: say so now, not at the next beat
+  powerMonitor.on('resume', () => void beat()) // after sleep the old answer is stale
   timer = setTimeout(() => void beat(), HEALTHY_BEAT_MS)
   timer.unref()
 }

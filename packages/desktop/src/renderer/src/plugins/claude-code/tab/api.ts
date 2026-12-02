@@ -1,5 +1,6 @@
 import type { CodeCaps, CodeControl, CodeControlRes, CodeElicitAnswer, CodeSetup, EntryBody, CodeAttachmentRef, CodeBotsRes, CodeEngineId, CodeEnginesRes, CodeEvent, CodeHandoffRes, CodePlanAnswerReq, CodePlanAnswerRes, CodeQuestionAnswerReq, CodeQuestionCard, CodeGoal, CodeOwnerSendRes, CodeSendExtras, CodeMode, CodeMentionsRes } from '@boathouse/protocol'
 import { rawFetch, rawOk, req } from '../../../api'
+import { LONG_TIMEOUT_MS } from '../../../lib/net'
 
 const B = '/api/claude-code/sessions'
 
@@ -32,9 +33,9 @@ export const tabApi = {
   /** Owner only: "Send now" on the queued chip. The held messages go in as a steer; `sent: false` = nothing was held or the session cannot take it right now. A closed session says 409. */
   sendHeld: (id: string) => req<{ ok: true; sent: boolean }>('POST', `${B}/${encodeURIComponent(id)}/send-held`, {}),
   /** The file's own bytes, typed by what they are on the server. */
-  upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
+  upload: async (id: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`${B}/${encodeURIComponent(id)}/attachments?name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, timeoutMs: LONG_TIMEOUT_MS }))).json(),
   /** The start page's files, staged under a stage id before the session exists (the start request names it). */
-  stageUpload: async (stage: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`/api/claude-code/start-attachments?stage=${encodeURIComponent(stage)}&name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file }))).json(),
+  stageUpload: async (stage: string, file: File): Promise<CodeAttachmentRef> => (await rawOk(await rawFetch(`/api/claude-code/start-attachments?stage=${encodeURIComponent(stage)}&name=${encodeURIComponent(file.name || 'pasted')}`, { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: file, timeoutMs: LONG_TIMEOUT_MS }))).json(),
   stageRemove: (stage: string, aid: string) => req<{ ok: true }>('DELETE', `/api/claude-code/start-attachments/${encodeURIComponent(aid)}?stage=${encodeURIComponent(stage)}`),
   unattach: (id: string, aid: string) => req<{ ok: true }>('DELETE', `${B}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(aid)}`),
   /** Blob for a thumbnail. */

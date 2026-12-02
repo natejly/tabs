@@ -56,7 +56,7 @@ function RailReveal({ hidden }: { hidden: boolean }) {
 }
 
 function Shell() {
-  const { view, selected, selectedCrew, editor, setEditor, offline } = useApp()
+  const { view, selected, selectedCrew, editor, setEditor, offline, authExpired, navigate } = useApp()
   const railOff = useRailHidden()
   useForwardedKeys()
   const color = botColorOf(selected ?? undefined)
@@ -78,7 +78,9 @@ function Shell() {
       <Sidebar />
       <main className="main">
         <div className="main-drag" />
-        {offline && <Banner kind="warn">Reconnecting…</Banner>}
+        {authExpired
+          ? <Banner kind="error" className="auth-expired-banner" retryLabel="Pair again" onRetry={() => navigate('settings:backends')}>Sign-in expired. This computer was signed out of the server; pair it again to reconnect.</Banner>
+          : offline && <Banner kind="warn">Reconnecting…</Banner>}
         <WorkspaceBanner />
         <ReconnectBanner />
         <HaltedBanner />

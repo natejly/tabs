@@ -15,7 +15,7 @@ import { createRouter } from './providers/router.js'
 import { createApp } from './http.js'
 import { upgradeListener } from './upgrade.js'
 import { createFakeClaude } from './providers/fake.js'
-import { attachBind, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from './bind.js'
+import { attachBind, configureServer, LOCAL_HOST, closeExtra, listenExtra, readExtraBind } from './bind.js'
 
 resolveLoginPath(process.env, { cacheFile: join(resolveDataRoot(), 'login-path.json') }) // GUI-launched app has a bare PATH; every child shell inherits this one
 installProcessHandlers()
@@ -45,6 +45,7 @@ const server = serve({ fetch: app.fetch, port: cfg.port, hostname: LOCAL_HOST },
   })
 })
 server.on('upgrade', onUp)
+configureServer(server as unknown as import('node:http').Server)
 
 let stopping = false
 const shutdown = async () => {

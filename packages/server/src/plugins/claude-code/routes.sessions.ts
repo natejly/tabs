@@ -311,7 +311,7 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     const q = Number(c.req.query('after'))
     const after = Number.isFinite(q) && q > 0 ? Math.floor(q) : 0
     return streamSSE(c, async (stream) => {
-      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }))
+      const send = enqueueSSE((event, data) => stream.writeSSE({ event, data }), { onClose: () => stream.abort() })
       const off = subscribeEvents(ctx, s.id, after, (e) => send('ev', e), (seq) => send('snapshot', { seq }))
       stream.onAbort(off)
       const partial = (sid: string, text: string | null) => { if (sid === s.id) send('partial', { text }) } // token streaming: the turn's text so far, never stored

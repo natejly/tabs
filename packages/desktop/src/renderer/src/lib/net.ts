@@ -1,0 +1,130 @@
+// Request plumbing with no window/electron imports, so timeouts, the 401 retry and upload stall detection are unit-testable.
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message) }
+  /** Server too old for this endpoint: show "This isn't available yet — update the server". */
+  get notImplemented(): boolean { return this.status === 404 || this.status === 405 || this.status === 501 }
+}
+
+/** The server did not answer in time (half-open path after Wi-Fi switch or wake). Status 0 like any transport failure, so "Not sent / Retry" paths trigger. */
+export class ApiTimeoutError extends ApiError {
+  constructor(public timeoutMs: number, message = 'The server did not respond in time. Check the connection and try again.') {
+    super(0, message)
+    this.name = 'ApiTimeoutError'
+  }
+}
+
+/** Default budget for a JSON call. Slow-by-design calls pass their own. */
+export const DEFAULT_TIMEOUT_MS = 30_000
+/** Uploads and installs that legitimately run for minutes. */
+export const LONG_TIMEOUT_MS = 10 * 60_000
+/** XHR upload: abort when no byte of progress (or reply) for this long. */
+export const UPLOAD_IDLE_MS = 45_000
+/** XHR upload: absolute cap however much progress it makes. */
+export const UPLOAD_CAP_MS = 20 * 60_000
+
+/**
+ * Runs `run` with an abort signal that fires after `ms`; the timeout rejects even when `run` ignores the signal (a never-settling fetch).
+ * `ms <= 0` means no timeout (long-lived streams).
+ */
+export async function withTimeout<T>(ms: number, outer: AbortSignal | undefined, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  if (!(ms > 0)) return run(outer ?? new AbortController().signal)
+  const ac = new AbortController()
+  const onOuter = () => ac.abort()
+  if (outer?.aborted) ac.abort(); else outer?.addEventListener('abort', onOuter, { once: true })
+  let t: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => { t = setTimeout(() => { reject(new ApiTimeoutError(ms)); ac.abort() }, ms) })
+  try {
+    return await Promise.race([run(ac.signal), timeout])
+  } finally {
+    clearTimeout(t)
+    outer?.removeEventListener('abort', onOuter)
+  }
+}
+
+/** fetch whose timeout covers the wait for response headers only; a streaming body keeps flowing after. */
+export const fetchWithTimeout = (f: typeof fetch, url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<Response> => {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, ...rest } = init
+  return withTimeout(timeoutMs, signal ?? undefined, (s) => f(url, { ...rest, signal: s }))
+}
+
+export interface ReqEnv {
+  fetch: typeof fetch
+  getConnection(): Promise<{ url: string; token: string }>
+  platform: string
+  /** Rotate the device token after a 401; true = a fresh token is now in use. */
+  refresh?: () => Promise<boolean>
+  /** The 401 survived a refresh (or no refresh was possible). */
+  onAuthExpired?: () => void
+  /** A call went through with the current token. */
+  onAuthOk?: () => void
+}
+
+export function errorFrom(status: number, text: string, statusText: string): ApiError {
+  let msg: unknown = text || statusText
+  try { msg = JSON.parse(text).error ?? msg } catch { /* plain text */ }
+  return new ApiError(status, typeof msg === 'string' ? msg : JSON.stringify(msg))
+}
+
+/** One authenticated JSON call: timeout over the whole exchange (headers and body), one refresh + retry on 401. */
+export async function request<T>(env: ReqEnv, method: string, path: string, body?: unknown, raw?: { type: string; data: BodyInit }, asText = false, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const once = async (): Promise<T> => {
+    const conn = await env.getConnection()
+    return withTimeout(timeoutMs, undefined, async (signal) => {
+      const res = await env.fetch(conn.url + path, {
+        method,
+        signal,
+        headers: { authorization: `Bearer ${conn.token}`, 'x-boathouse-client': env.platform, ...(raw ? { 'content-type': raw.type } : body !== undefined ? { 'content-type': 'application/json' } : {}) },
+        body: raw ? raw.data : body !== undefined ? JSON.stringify(body) : undefined,
+      })
+      const text = await res.text()
+      if (!res.ok) throw errorFrom(res.status, text, res.statusText)
+      return (asText ? text : text ? JSON.parse(text) : undefined) as T
+    })
+  }
+  return withAuthRetry(env, once)
+}
+
+/** Run `once`; on a 401 refresh the token and try again once. A 401 that survives marks the sign-in expired. */
+export async function withAuthRetry<T>(env: Pick<ReqEnv, 'refresh' | 'onAuthExpired' | 'onAuthOk'>, once: () => Promise<T>): Promise<T> {
+  const is401 = (e: unknown) => e instanceof ApiError && e.status === 401
+  try {
+    const r = await once()
+    env.onAuthOk?.()
+    return r
+  } catch (e) {
+    if (!is401(e)) throw e
+    const ok = env.refresh ? await env.refresh().catch(() => false) : false
+    if (ok) {
+      try {
+        const r = await once()
+        env.onAuthOk?.()
+        return r
+      } catch (e2) {
+        if (is401(e2)) env.onAuthExpired?.()
+        throw e2
+      }
+    }
+    env.onAuthExpired?.()
+    throw e
+  }
+}
+
+export interface Timers { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }
+
+/**
+ * Stall guard for one XHR upload: `onTimeout` fires when nothing has moved for `idleMs` (call `progress()` on every progress event and on upload end),
+ * or when the whole upload exceeds `capMs`. Call `done()` on any outcome.
+ */
+export function guardUpload(o: { idleMs?: number; capMs?: number; onTimeout: (why: 'idle' | 'cap') => void; timers?: Timers }): { progress(): void; done(): void } {
+  const { idleMs = UPLOAD_IDLE_MS, capMs = UPLOAD_CAP_MS, onTimeout } = o
+  const tm = o.timers ?? { setTimeout, clearTimeout }
+  let finished = false
+  const fire = (why: 'idle' | 'cap') => { if (finished) return; finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap); onTimeout(why) }
+  let idle = tm.setTimeout(() => fire('idle'), idleMs)
+  const cap = tm.setTimeout(() => fire('cap'), capMs)
+  return {
+    progress() { if (finished) return; tm.clearTimeout(idle); idle = tm.setTimeout(() => fire('idle'), idleMs) },
+    done() { finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap) },
+  }
+}
