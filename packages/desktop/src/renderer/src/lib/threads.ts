@@ -23,6 +23,10 @@ export function setThreads(agentId: string, list: ThreadInfo[]): void {
   tick++
   subs.forEach((f) => f())
 }
+/** After a stream reconnect the `threads` frames missed meanwhile are gone: re-read every loaded list so a thread's busy state (and the streaming dots) cannot stay stuck on. */
+export function refetchThreads(): void {
+  for (const id of [...lists.keys()]) api.threads(id).then((l) => setThreads(id, l)).catch(() => {})
+}
 export const threadsOf = (agentId: string): ThreadInfo[] => lists.get(agentId) ?? []
 const subscribe = (f: () => void) => (subs.add(f), () => void subs.delete(f))
 
