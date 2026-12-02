@@ -1,0 +1,153 @@
+import { app, session, webContents, type BrowserWindow } from 'electron'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
+import { WEB_PARTITION } from '../shared/webUrl'
+import { writeFileAtomic } from './jsonFile'
+import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerStore } from './chromeOwnerLogic'
+import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
+import { sealer } from './seal'
+import { openSealedJson } from './sealLogic'
+import type { IpcHandle } from './ipc'
+
+/**
+ * The owner's own "Import from Chrome" for the Browser tab. Passwords, bookmarks and history are decrypted and kept here in main only, sealed with
+ * Electron safeStorage (Keychain-backed) under the app's userData folder. Nothing here talks to the server, a Bot or a model (no fetch, no ./server),
+ * and only counts are logged. The one place a password leaves this module is the fill into the page's isolated world.
+ */
+const ISOLATED_WORLD = 1117
+const file = () => join(app.getPath('userData'), 'chrome-import.bin')
+let cache: OwnerStore | null = null
+let sealOk = false
+/** The seal is async now, so the store is read once, on first use (never at launch: nothing touches the Keychain until the owner browses or imports). IPC handlers wait for it; `visited` skips visits until it is loaded. */
+let ready: Promise<void> | undefined
+const ensure = (): Promise<void> => (ready ??= (async () => {
+  const r = await openSealedJson(sealer, () => (existsSync(file()) ? readFileSync(file()) : undefined), emptyStore)
+  cache = cleanStore(r.value)
+  sealOk = r.writable
+  if (!sealOk) ready = undefined // read again on next use; until then nothing is written over the file
+})())
+const load = (): OwnerStore => cache ?? (cache = emptyStore())
+const save = async (s: OwnerStore): Promise<void> => {
+  if (!sealOk) throw new Error('Imported data could not be read or protected (Keychain unavailable), so nothing was changed.')
+  cache = s
+  writeFileAtomic(file(), await sealer.seal(JSON.stringify(s)))
+}
+let timer: NodeJS.Timeout | null = null
+const flush = (): Promise<void> => { if (!timer) return Promise.resolve(); clearTimeout(timer); timer = null; return cache ? save(cache).catch(() => {}) : Promise.resolve() }
+let quitting = false
+// Sealing is async: hold the quit until a pending history write has landed, then quit again.
+app.on('before-quit', (e) => { if (!timer || quitting) return; e.preventDefault(); quitting = true; void flush().finally(() => app.quit()) })
+/** One visit of the owner's own Browser tab (called by main/web.ts). Kept on this Mac, sealed; saved a few seconds later so a busy page does not rewrite the file on every navigation. */
+export function visited(url: string, title: string): void {
+  void ensure()
+  if (!sealOk || !cache) return
+  const s = load()
+  if (!recordVisit(s.history, url, title, Date.now())) return
+  if (!timer) timer = setTimeout(flush, 5_000)
+}
+/** Chrome's own icon for a site, if the import found one (a data: URL). */
+export const importedIcon = (origin: string): string | undefined => cache?.icons?.[origin]
+export function visitTitle(url: string, title: string): void {
+  if (!sealOk || !cache) return
+  setVisitTitle(load().history, url, title)
+}
+const webSession = () => session.fromPartition(WEB_PARTITION)
+const counts = (s: OwnerStore): OwnerCounts => ({ cookies: s.cookies.length, sites: new Set(s.cookies.map((c) => registrableDomain(new URL(c.url).hostname))).size, passwords: s.logins.length, bookmarks: s.bookmarks.length, history: s.history.length })
+
+/** The Browser tab's page for `guestId`, or null when it is not a Browser-tab webview. Its address is read here, never taken from the renderer. */
+const guest = (id: unknown) => {
+  const wc = typeof id === 'number' ? webContents.fromId(id) : undefined
+  return wc && !wc.isDestroyed() && wc.getType() === 'webview' && wc.session === webSession() ? wc : null
+}
+
+async function removeCookies(s: OwnerStore): Promise<void> {
+  for (const c of s.cookies) await webSession().cookies.remove(c.url, c.name).catch(() => {})
+  s.cookies = []
+}
+
+const e2eRoot = resolveChromeRoot()
+const fakeKeychain = process.env.BOATHOUSE_E2E === '1' // a fixture read never asks the real Keychain
+
+export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => BrowserWindow | null): void {
+  const handle: IpcHandle = (channel, fn) => rawHandle(channel, async (...a) => { await ensure(); return fn(...a) })
+  handle('chromeOwner:profiles', () => readProfiles(e2eRoot))
+  handle('chromeOwner:status', () => ({ ...counts(load()), importedAt: load().importedAt }))
+  handle('chromeOwner:run', async (profile: unknown, want: Partial<OwnerWant>) => {
+    const w: OwnerWant = { cookies: !!want?.cookies, passwords: !!want?.passwords, bookmarks: !!want?.bookmarks, history: !!want?.history }
+    if (!Object.values(w).some(Boolean)) return { ok: false, error: 'Choose something to import.' }
+    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    try {
+      const read = await readChrome(String(profile), w, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) }, (step) => getWindow()?.webContents.send('chromeOwner:progress', step))
+      const s = load()
+      const ok = (k: keyof OwnerWant) => w[k] && !read.failed.includes(k) // a part that could not be read keeps what was imported before
+      if (ok('cookies')) {
+        await removeCookies(s) // a second import replaces the first
+        for (const c of read.cookies) {
+          const d = cookieToDetails(c, Date.now() / 1000)
+          if (!d) continue
+          try { await webSession().cookies.set(d); s.cookies.push({ url: d.url, name: d.name }) } catch { /* a cookie the jar refuses is skipped */ }
+          c.value = ''
+        }
+      }
+      if (ok('passwords')) s.logins = read.logins
+      if (w.bookmarks) s.bookmarks = read.bookmarks
+      if (w.bookmarks || w.history) s.icons = { ...s.icons, ...read.icons } // Chrome's own icons, sealed with the bookmarks
+      if (ok('history')) s.history = [...s.history.filter((h) => !h.imported), ...read.history]
+      s.importedAt = Date.now()
+      await save(s)
+      const n = counts(s)
+      console.log(`[desktop] chrome import: ${importSummary(n, w)}${read.failed.length ? ` (could not read: ${read.failed.join(', ')})` : ''}`) // counts only
+      return { ok: true, counts: n, skipped: read.skippedCookies, ...(read.failed.length ? { failed: read.failed } : {}) }
+    } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
+  })
+  handle('chromeOwner:removeAll', async () => { const s = load(); await removeCookies(s); await save({ ...emptyStore(), history: s.history.filter((h) => !h.imported) }) }) // recorded visits are the owner's own browsing, not imported
+  handle('chromeOwner:clearHistory', async () => { const s = load(); s.history = []; await save(s) })
+  handle('chromeOwner:suggest', (t: unknown) => suggest(load(), String(t ?? '').slice(0, 300), Date.now()))
+  handle('chromeOwner:pwList', () => load().logins.map(loginInfo))
+  handle('chromeOwner:pwRemove', async (id: unknown) => { const s = load(); s.logins = s.logins.filter((l) => l.id !== id); await save(s) })
+  handle('chromeOwner:pwRemoveAll', async () => { const s = load(); s.logins = []; await save(s) })
+  handle('chromeOwner:afList', (g: unknown) => { const wc = guest(g); return wc ? load().logins.filter((l) => loginMatches(l, wc.getURL())).map(loginInfo) : [] })
+  handle('chromeOwner:afFill', async (g: unknown, id: unknown) => {
+    const wc = guest(g)
+    const l = load().logins.find((x) => x.id === id)
+    if (!wc || !l || !loginMatches(l, wc.getURL())) return { ok: false, error: 'This page does not match that login.' }
+    try {
+      const r = await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: fillScript(l.username, l.password) }])
+      return r === 'none' ? { ok: false, error: 'No sign-in fields found on this page.' } : { ok: true }
+    } catch { return { ok: false, error: 'The page could not be filled.' } }
+  })
+  // The sign-in offer (owner gesture from the Browser tab, never a Bot path): does the page show a login form, and bring only this page's site from Chrome.
+  handle('chromeOwner:loginForm', async (g: unknown) => {
+    const wc = guest(g)
+    if (!wc || !siteHost(wc.getURL())) return false
+    try { return (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: LOGIN_FORM_SCRIPT }])) === true } catch { return false }
+  })
+  handle('chromeOwner:runSite', async (g: unknown, profile: unknown) => {
+    const wc = guest(g)
+    const pageUrl = wc?.getURL() ?? ''
+    if (!wc || !siteHost(pageUrl)) return { ok: false, error: 'Tabs cannot bring a sign-in for this page.' }
+    if (!sealOk) return { ok: false, error: 'This Mac cannot protect imported data (Keychain unavailable), so nothing was imported.' }
+    try {
+      // ponytail: the whole cookie and password tables are read and decrypted in main, then all but this site's are dropped unread; a SQL filter would read less.
+      const read = await readChrome(String(profile), { cookies: true, passwords: true, bookmarks: false, history: false }, { ...(e2eRoot ? { root: e2eRoot } : {}), ...(fakeKeychain ? { keychain: async () => 'fixture-keychain-password' } : {}) })
+      const mine = forSite(pageUrl, read.cookies, read.logins)
+      const s = load()
+      let cookies = 0
+      for (const c of mine.cookies) {
+        const d = cookieToDetails(c, Date.now() / 1000)
+        if (!d) continue
+        try { await webSession().cookies.set(d); cookies++; if (!s.cookies.some((x) => x.url === d.url && x.name === d.name)) s.cookies.push({ url: d.url, name: d.name }) } catch { /* a cookie the jar refuses is skipped */ }
+      }
+      for (const c of read.cookies) c.value = '' // no cookie value outlives the import
+      s.logins = [...s.logins.filter((l) => !mine.logins.some((m) => m.origin === l.origin && m.username === l.username)), ...mine.logins]
+      s.importedAt = Date.now()
+      await save(s)
+      console.log(`[desktop] chrome import (one site): ${importSummary({ cookies, sites: 1, passwords: mine.logins.length, bookmarks: 0, history: 0 }, { cookies: true, passwords: true, bookmarks: false, history: false })}`) // counts only
+      return { ok: true, cookies, passwords: mine.logins.length }
+    } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 200) } }
+  })
+  handle('chromeOwner:favorites', () => favoritesOf(load()))
+  handle('chromeOwner:home', () => homeSites(load()))
+  handle('chromeOwner:sites', (q: unknown) => searchSites(load(), String(q ?? '')))
+}
