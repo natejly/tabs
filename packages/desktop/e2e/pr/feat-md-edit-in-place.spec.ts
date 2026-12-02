@@ -34,6 +34,7 @@ test('edit in place: type a heading and a to-do from the slash menu, tick it, sa
   const before = new Set((await listFiles(call)).map((f) => f.id))
   await openLibraryTab(page, 'Bot 01')
   await page.getByRole('button', { name: 'New note' }).first().click()
+  await page.getByRole('textbox', { name: /^Rename / }).press('Enter') // the new note is named in place first; keep the suggested name
   const pane = page.locator('.stage-item[data-kind="file"]:not(.kept)')
   await expect(pane).toBeVisible()
   const ed = pane.locator('.ip-pm')
