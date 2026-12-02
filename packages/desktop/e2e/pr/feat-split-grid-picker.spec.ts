@@ -275,6 +275,8 @@ test('split grid polish: pane header + close, page fills the pane box, thin focu
     await expect(last.locator('.pane-x')).toBeFocused()
     await page.mouse.move(5, 5)
     // Chips: ellipsis, an icon inside the chip, and a cut chip only at an edge the strip fades.
+    // Let any smooth scroll-into-view finish (and its scroll event set the markers) before measuring.
+    await expect.poll(async () => { const x = await page.locator('.top-rail .bs-scroll').evaluate((e) => e.scrollLeft); await page.waitForTimeout(150); return x === await page.locator('.top-rail .bs-scroll').evaluate((e) => e.scrollLeft) }).toBe(true)
     const scroll = (await page.locator('.top-rail .bs-scroll').boundingBox())!
     const cutL = await page.locator('.top-rail .bs-scroll[data-cut-l]').count(), cutR = await page.locator('.top-rail .bs-scroll[data-cut-r]').count()
     for (const c of await chips.all()) {
