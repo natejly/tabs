@@ -17,6 +17,9 @@ export function claudeArgs(o: { prompt: string; mode: CodePermissions['mode']; m
   return args
 }
 
+/** Should the pty start with `--continue`? Not after /clear (clearctx.ts): that would pick the folder's last conversation back up. */
+export const continuesFolder = (s: { startedAt?: number; cleared?: true }): boolean => !!s.startedAt && !s.cleared
+
 /** Same anti-goal as the SDK path's assertSafe, for argv. */
 export function assertSafeArgs(args: string[]): void {
   const head = args.slice(0, args.indexOf('--') < 0 ? args.length : args.indexOf('--'))

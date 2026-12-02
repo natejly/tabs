@@ -7,6 +7,8 @@ import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { listFiles } from './attach.js'
+import { isServerMachine } from './machines.js'
+import { remoteRepoFiles } from './remotefiles.js'
 import { repoOf } from './store.js'
 import { folderCaps } from './caps.js'
 
@@ -103,6 +105,8 @@ export function commandRoutes(app: Hono, ctx: Ctx): void {
     const no = denyNonOwner(c); if (no) return no
     const repo = repoOf(ctx, c.req.param('id'))
     if (!repo) throw new HttpError(404, 'No such project')
-    return c.json({ files: await listFiles(repo.path, (c.req.query('q') ?? '').slice(0, 200)).catch(() => []) })
+    const q = (c.req.query('q') ?? '').slice(0, 200)
+    if (!isServerMachine(ctx, repo.machineId)) return c.json({ files: await remoteRepoFiles(ctx, repo.machineId!, repo.path, q).catch(() => []) }) // that folder is on another computer
+    return c.json({ files: await listFiles(repo.path, q).catch(() => []) })
   })
 }
