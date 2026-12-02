@@ -39,6 +39,9 @@ test('Enter mid-turn: muted at once, no cut, read with the next tool result of t
   await say(page, 'mm second thought')
   await expect(user(page, 'mm second thought')).toHaveClass(/queued/) // at once
   await page.waitForTimeout(1500)
+  // pinned: the waiting bubble is the lowest owner bubble, and the order unit test covers output arriving above it
+  const bottoms = await page.locator('.transcript .bubble.user').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom))
+  expect(bottoms.at(-1)).toBe(Math.max(...bottoms))
   await expect(user(page, 'mm second thought')).toHaveClass(/queued/) // the held model step was not cut, and nothing delivered it yet
   await expect(page.getByText('seq done')).toBeVisible({ timeout: 30_000 })
   await expect(user(page, 'mm second thought')).not.toHaveClass(/queued/) // delivered
