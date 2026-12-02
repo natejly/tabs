@@ -6,6 +6,7 @@ import { consumeTakeover, CONTROL_IDLE_MS, controlBar, escapeTarget, INITIAL_CON
 import { attachScreen, refreshScreen, retryScreen, type ScreenClaim } from '../../lib/screenLink'
 import { ErrorBanner } from '../../pages/common'
 import { askConfirm, Skeleton, Button, Tip } from '../../ui'
+import { useViewActive } from '../../components/KeepAlive'
 
 /** The Bot's screen: live and view-only by default, with an explicit Take control / hand back. Remount (key) per Bot. */
 export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: the tab says what it is, and the button says Take over. */ tab?: boolean }) {
@@ -55,11 +56,12 @@ export function ScreenCard({ agent, tab }: { agent: Agent; /** In its own tab: t
     const off = on('take-control', (who) => { if (who === id && consumeTakeover(id)) void apply('ask') })
     return () => { alive.current = false; void apply('unmount'); clearTimeout(idleTimer.current); off() }
   }, [refresh, apply, id])
+  const viewActive = useViewActive()
   useEffect(() => {
-    if (conn === 'live') return
+    if (conn === 'live' || !viewActive) return
     const t = setInterval(() => void refresh(), 5000)
     return () => clearInterval(t)
-  }, [conn, refresh])
+  }, [conn, refresh, viewActive])
   useEffect(() => {
     const el = slot.current
     if (!el || d?.display !== 'ready') return
@@ -158,13 +160,14 @@ export function ScreenThumb({ agentId }: { agentId: string }) {
   const slot = useRef<HTMLDivElement>(null)
   const [snap, setSnap] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const viewActive = useViewActive()
   useEffect(() => {
     let dead = false
     const look = () => api.display(agentId).then((r) => { if (!dead) setReady(r.display === 'ready') }).catch(() => {})
     void look()
-    const t = setInterval(look, 5000)
+    const t = viewActive ? setInterval(look, 5000) : undefined
     return () => { dead = true; clearInterval(t) }
-  }, [agentId])
+  }, [agentId, viewActive])
   useEffect(() => {
     const el = slot.current
     if (!el || !ready) return

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useApp } from '../context'
 import { activeOf, detailOf, fileIconOf, markSeen, progressOf, readSeen, unseenOf, useDownloads } from '../lib/downloads'
 import { openItem } from '../lib/stage'
@@ -58,7 +58,7 @@ export function DownloadsButton({ botId }: { botId: string }) {
                   <span className="dl-main">
                     <span className="dl-name truncate" title={r.name}>{r.name}</span>
                     <span className="dl-sub hint truncate">{detailOf(r, now)}</span>
-                    {r.state === 'progress' && <span className="dl-bar" role="progressbar" aria-label={`Downloading ${r.name}`} aria-valuemin={0} aria-valuemax={100} {...(r.total ? { 'aria-valuenow': Math.round((r.received / r.total) * 100) } : {})}><span style={{ width: r.total ? `${Math.min(100, (r.received / r.total) * 100)}%` : '30%' }} className={r.total ? '' : 'spin'} /></span>}
+                    {r.state === 'progress' && <span className="dl-bar" role="progressbar" aria-label={`Downloading ${r.name}`} aria-valuemin={0} aria-valuemax={100} {...(r.total ? { 'aria-valuenow': Math.round((r.received / r.total) * 100) } : {})}><span style={r.total ? { '--p': Math.min(1, r.received / r.total) } as CSSProperties : undefined} className={r.total ? '' : 'spin'} /></span>}
                   </span>
                   <span className="dl-act">
                     {r.state === 'progress' && <Button size="sm" variant="ghost" icon="x" aria-label={`Cancel ${r.name}`} tip="Cancel" onClick={() => act(() => d.cancel(r.id), 'Could not cancel')} />}

@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef } from 'react'
 import { ChatStage } from './components/Stage'
+import { KeepAlive } from './components/KeepAlive'
 import { OpenBox } from './components/OpenBox'
 import { NewTabHarness } from './components/NewTabHarness'
 import { Dock } from './components/Dock'
@@ -84,16 +85,18 @@ function Shell() {
         <RecoveryBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
-        {view === 'chat' && (selectedCrew || selected
-          ? <ChatStage />
-          : (
-            <EmptyState
-              icon={<MarkOnWater size={72} />}
-              title="No Bots"
-              action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
-            />
-          ))}
-        {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
+        {/* ponytail: visited views stay mounted (hidden), the last 8 of them; lib/keepAlive.ts */}
+        <KeepAlive active={view} render={(v) => v === 'chat'
+          ? (selectedCrew || selected
+            ? <ChatStage />
+            : (
+              <EmptyState
+                icon={<MarkOnWater size={72} />}
+                title="No Bots"
+                action={<Button onClick={() => setEditor({})} variant="primary">Create a Bot</Button>}
+              />
+            ))
+          : v === 'settings' ? <Suspense fallback={<PageFallback />}><Settings /></Suspense> : null} />
         <BotWebHost />{/* here, not in the Stage: the Bot's pages are live webviews, and leaving the chat (Settings, Library) must not destroy them or drop main's open requests */}
       </main>
       </div>

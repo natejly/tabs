@@ -6,6 +6,7 @@ import { pushedFor } from '../lib/fileview'
 import { parsePreviewUrl, previewLabel } from '../../../shared/previewUrl'
 import { Icon } from './icons'
 import { Tip, Button } from '../ui'
+import { useViewActive } from './KeepAlive'
 
 /** The subset of Electron's <webview> element this view uses. */
 interface Webview extends HTMLElement {
@@ -77,11 +78,12 @@ function PreviewBody({ url, fileId, agentId, title }: { url?: string; fileId?: s
   }, [url])
 
   // A server that is not up yet (the Bot is still starting it) is retried until it answers.
+  const viewActive = useViewActive()
   useEffect(() => {
-    if (status.s !== 'down') return
+    if (status.s !== 'down' || !viewActive) return
     const t = setInterval(() => reload(), 3000)
     return () => clearInterval(t)
-  }, [status.s, reload])
+  }, [status.s, reload, viewActive])
 
   // The Bot's run finishing is the cheap "it rebuilt" signal; dev servers with HMR already updated themselves, static ones need this.
   const busy = useRef(false)

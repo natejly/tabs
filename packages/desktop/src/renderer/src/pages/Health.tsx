@@ -6,6 +6,7 @@ import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '..
 import { SettingRow } from './settingRow'
 import { ErrorBanner, Sec, type Save } from './common'
 import { Switch, Button } from '../ui'
+import { useViewActive } from '../components/KeepAlive'
 
 const THRESHOLDS = [1, 3, 5, 10, 25, 50]
 
@@ -35,11 +36,13 @@ export function HealthPage({ save }: { save: Save }) {
   const [s, setS] = useState<HealthSummary | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => { setErr(null); api.healthSummary().then(setS).catch(setErr) }, [])
+  const viewActive = useViewActive()
   useEffect(() => { load() }, [load])
   useEffect(() => { // new failures show up live while the page is open
+    if (!viewActive) return
     const t = setInterval(() => { if (!document.hidden) api.healthSummary().then(setS).catch(() => {}) }, 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [viewActive])
   const digest = settings?.healthDigest ?? { enabled: false, threshold: 5 }
   const stat = (label: string, n: number, bad = true) => (
     <SettingRow key={label} label={label}><span className={n && bad ? 'badge bad' : 'badge'}>{n}</span></SettingRow>

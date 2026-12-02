@@ -15,7 +15,7 @@ export function TrashList({ items, onRestore, onForever }: { items: TrashRow[] |
   return (
     <div className="stack gap">
       <div className="row gap">
-        <span className="hint grow">Deleted files stay here for 30 days.</span>
+        <span className="hint grow">Deleted files and canvases stay here for 30 days.</span>
         {!!items?.length && <Button type="button" onClick={() => setAsk('all')} size="sm">Empty Trash</Button>}
       </div>
       {!items?.length ? <EmptyState title="The Trash is empty." /> : (
