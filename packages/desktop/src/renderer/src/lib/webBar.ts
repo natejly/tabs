@@ -23,6 +23,8 @@ export function setWebBar(tabId: string, bar: WebBar | null): void {
   if (bar) bars.set(tabId, bar); else bars.delete(tabId)
   subs.forEach((f) => f())
 }
+/** The page's published toolbar actions, outside React (a pinned tile's Reload). */
+export const webBarOf = (tabId: string): WebBar | undefined => bars.get(tabId)
 export const useWebBar = (tabId: string | null | undefined): WebBar | undefined =>
   useSyncExternalStore((f) => (subs.add(f), () => void subs.delete(f)), () => (tabId ? bars.get(tabId) : undefined))
 
