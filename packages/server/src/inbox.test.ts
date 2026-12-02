@@ -1,0 +1,180 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { InboxPublish } from '@boathouse/protocol'
+import { runWidgetAction } from './plugins/core/widgets.js'
+import type { PluginManifest } from './plugins/types.js'
+import { FakeClaude, makeCtx, waitFor } from './testutil.js'
+
+/** Tests of the Inbox shim: `ctx.inbox.publish/retract` post and close `core.notice` cards in the Bot's chat. */
+const acted: string[] = []
+let want: InboxPublish[] = []
+const probe: PluginManifest = {
+  id: 'probe', name: 'Probe', icon: 'bell', version: '1.0.0', description: 'Inbox test plugin', tools: [], hot: [], outbound: [], hidden: true, suggestable: false, defaultEnabled: true,
+  inbox: { act: async (_c, item, a) => void acted.push(`${item.id}:${a.id}`), reconcile: () => want },
+}
+const mk = () => {
+  acted.length = 0
+  want = []
+  const m = makeCtx(new FakeClaude([]), undefined, [probe])
+  const main = m.ctx.agents.ensureMain()
+  const cards = () => m.ctx.tx.page(main.id, undefined, 100).filter((e) => e.body.kind === 'widget' && e.body.type === 'core.notice')
+  const item = (o: Partial<InboxPublish> = {}): InboxPublish => ({ id: 'probe:1', pluginId: 'probe', agentId: main.id, kind: 'question', title: 'Needs you', summary: 'Do the thing', actionable: true, href: `chat/${main.id}`, actions: [{ id: 'go', label: 'Go' }, { id: 'own', label: 'Own', ownerOnly: true }], ...o })
+  return { ...m, main, cards, item }
+}
+
+test('publish posts a card in the Bot chat; republish updates it in place; a new revision posts a new message; retract closes it', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ revision: 'a' }))
+    assert.equal(s.cards().length, 1)
+    s.ctx.inbox.publish(s.item({ revision: 'a', summary: 'Still waiting' }))
+    assert.equal(s.cards().length, 1)
+    assert.match((s.cards()[0]!.body as { fallback: string }).fallback, /Still waiting/)
+    s.ctx.inbox.publish(s.item({ revision: 'b' }))
+    assert.equal(s.cards().length, 2)
+    assert.equal((s.cards()[0]!.body as { state: string }).state, 'done') // the older card is closed
+    assert.equal((s.cards()[1]!.body as { state: string }).state, 'active')
+    s.ctx.inbox.retract('probe:1')
+    assert.equal((s.cards()[1]!.body as { state: string }).state, 'done')
+    assert.equal(s.ctx.inbox.get('probe:1'), undefined)
+    s.ctx.inbox.publish(s.item({ revision: 'b' })) // after a retract the same id comes back as a new message
+    assert.equal(s.cards().length, 3)
+  } finally { s.cleanup() }
+})
+
+test('untrusted text is cleaned and secrets redacted; bad links are dropped', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ title: 'Hi‮\nthere sk-ant-api03-abcdefghijklmnopqrstuvwxyz', actions: [{ id: 'x', label: 'Open', url: 'javascript:alert(1)', navigate: 'connect:../x' }] }))
+    const d = s.cards()[0]!.body as { data: { title: string; actions: { url?: string; navigate?: string }[] } }
+    assert.equal(/[‮\n]|sk-ant/.test(d.data.title), false)
+    assert.equal(d.data.actions[0]!.url, undefined)
+    assert.equal(d.data.actions[0]!.navigate, undefined)
+  } finally { s.cleanup() }
+})
+
+test('an item raised for a hidden or unknown session owner lands in the main Bot chat', () => {
+  const s = mk()
+  try {
+    for (const agentId of ['rt:abc', 'hb:xyz', 'worker-1', '']) s.ctx.inbox.publish(s.item({ id: `probe:${agentId || 'none'}`, agentId }))
+    assert.equal(s.cards().length, 4)
+    assert.ok(s.cards().every((e) => e.agentId === s.main.id && e.sessionId === s.main.currentSessionId))
+  } finally { s.cleanup() }
+})
+
+test('boot reconcile re-posts what still waits and closes what does not', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ id: 'probe:stale' }))
+    want = [s.item({ id: 'probe:live' })]
+    s.ctx.inbox.reconcile()
+    assert.ok(s.ctx.inbox.get('probe:live'))
+    assert.equal(s.ctx.inbox.get('probe:stale'), undefined)
+  } finally { s.cleanup() }
+})
+
+test('legacy inbox rows are re-posted once (actionable, unarchived) and the table is dropped', () => {
+  const s = mk()
+  try {
+    s.ctx.db.exec('CREATE TABLE inbox(id TEXT PRIMARY KEY, agent_id TEXT, data TEXT NOT NULL)')
+    const put = (o: { id: string; [k: string]: unknown }) => s.ctx.db.prepare('INSERT INTO inbox(id, agent_id, data) VALUES(?,?,?)').run(o.id, s.main.id, JSON.stringify(o))
+    put({ ...s.item({ id: 'probe:old' }), read: false, archived: false, createdAt: 1 })
+    put({ ...s.item({ id: 'probe:archived' }), read: true, archived: true, createdAt: 1 })
+    put({ ...s.item({ id: 'probe:info', actionable: false }), read: true, archived: false, createdAt: 1 })
+    want = [s.item({ id: 'probe:old' })]
+    s.ctx.inbox.reconcile()
+    assert.ok(s.ctx.inbox.get('probe:old'))
+    assert.equal(s.ctx.inbox.get('probe:archived'), undefined)
+    assert.equal(s.ctx.inbox.get('probe:info'), undefined)
+    assert.equal(s.ctx.db.prepare("SELECT 1 FROM sqlite_master WHERE name='inbox'").get(), undefined)
+  } finally { s.cleanup() }
+})
+
+test('an inline action runs once; the second tap is a no-op and ownerOnly needs the owner', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item())
+    const id = s.cards()[0]!.entryId
+    await assert.rejects(runWidgetAction(s.ctx, id, 'act-owner', { action: 'own' }, { kind: 'device' } as never), /home device/)
+    await runWidgetAction(s.ctx, id, 'act', { action: 'go' })
+    await assert.rejects(runWidgetAction(s.ctx, id, 'act', { action: 'go' }), /Already done/)
+    assert.equal(await s.ctx.inbox.act('probe:1', 'go'), false)
+    assert.deepEqual(acted, ['probe:1:go'])
+    assert.equal((s.cards()[0]!.body as { state: string }).state, 'done')
+  } finally { s.cleanup() }
+})
+
+test('carded: a publisher that already posted its own card adds no notice card; retract is still safe', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ id: 'probe:own-card', carded: true }))
+    assert.equal(s.cards().length, 0)
+    assert.doesNotThrow(() => s.ctx.inbox.retract('probe:own-card'))
+    s.ctx.inbox.publish(s.item({ id: 'probe:plain' }))
+    assert.equal(s.cards().length, 1) // without the flag an id outside HAS_CARD still posts
+  } finally { s.cleanup() }
+})
+
+// ---- items with nothing to click: the Bot says them in words ----
+const plain = (s: ReturnType<typeof mk>, o: Partial<InboxPublish> = {}) => s.item({ id: 'probe:plain', kind: 'info', title: 'Calendar is off', summary: 'Reconnect it', actionable: false, actions: undefined, ...o })
+
+test('an item without buttons posts no card and wakes the Bot once; get and list still see it', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(plain(s))
+    assert.equal(s.cards().length, 0)
+    assert.equal(s.ctx.inbox.get('probe:plain')?.title, 'Calendar is off')
+    assert.equal(s.ctx.inbox.list().length, 1)
+    assert.equal(s.wakes.length, 1)
+    assert.equal(s.wakes[0]!.botId, s.main.id)
+    assert.match(s.wakes[0]!.text, /Calendar is off: Reconnect it/)
+    assert.match(s.wakes[0]!.text, /stay quiet/)
+    s.ctx.inbox.publish(plain(s)) // same words again
+    assert.equal(s.wakes.length, 1)
+    s.ctx.inbox.retract('probe:plain') // resolving never wakes
+    assert.equal(s.wakes.length, 1)
+    assert.equal(s.ctx.inbox.get('probe:plain'), undefined)
+  } finally { s.cleanup() }
+})
+
+test('changed text wakes again; a burst inside the window is coalesced into one later wake', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.wakeGapMs = 60
+    s.ctx.inbox.publish(plain(s))
+    s.ctx.inbox.publish(plain(s, { summary: 'Reconnect it now' })) // inside the window: held back
+    s.ctx.inbox.publish(plain(s, { id: 'probe:two', title: 'Disk is full' }))
+    assert.equal(s.wakes.length, 1)
+    await waitFor(() => s.wakes.length === 2)
+    assert.match(s.wakes[1]!.text, /Reconnect it now/)
+    assert.match(s.wakes[1]!.text, /Disk is full/)
+    assert.equal(s.cards().length, 0)
+  } finally { s.cleanup() }
+})
+
+test('quiet items keep state but post no card and wake nobody; items with buttons stay cards and do not wake', () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.publish(s.item({ id: 'probe:q', quiet: true }))
+    assert.equal(s.cards().length, 0)
+    assert.equal(s.ctx.inbox.get('probe:q')?.title, 'Needs you')
+    s.ctx.inbox.publish(s.item())
+    assert.equal(s.cards().length, 1)
+    assert.equal(s.wakes.length, 0)
+  } finally { s.cleanup() }
+})
+
+test('a failing wake is only logged: it publishes no item that could wake again; boot reconcile never wakes', async () => {
+  const s = mk()
+  try {
+    s.ctx.inbox.sendWake = async () => { throw new Error('boom') }
+    s.ctx.inbox.publish(plain(s))
+    await new Promise((r) => setTimeout(r, 20))
+    assert.deepEqual(s.ctx.inbox.list().map((i) => i.id), ['probe:plain'])
+    s.ctx.inbox.sendWake = async (b, t) => void s.wakes.push({ botId: b, text: t })
+    want = [plain(s, { id: 'probe:boot', pluginId: 'probe' })]
+    s.ctx.inbox.reconcile()
+    assert.equal(s.wakes.length, 0)
+    assert.ok(s.ctx.inbox.get('probe:boot'))
+  } finally { s.cleanup() }
+})

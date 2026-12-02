@@ -1,0 +1,43 @@
+import type { Ctx } from '../../ctx.js'
+import { liveRec, save } from './runner.js'
+import { sessions } from './store.js'
+
+const SYSTEM = 'Name a coding task in 2 to 6 plain words, sentence case, like a commit subject: "Fix login redirect", "Add CSV export". Reply with the name only: no quotes, no trailing period, no ellipsis.'
+const MAX = 60
+const TIMEOUT_MS = 20_000
+
+/** The placeholder a session shows until it is named: the brief's first line, cut at a word, never trailing "…". */
+export function placeholderTitle(prompt: string): string {
+  const t = prompt.trim().split('\n')[0]!.replace(/\s+/g, ' ').trim()
+  if (t.length <= MAX) return t
+  const sp = t.slice(0, MAX).lastIndexOf(' ')
+  return (sp > MAX / 2 ? t.slice(0, sp) : t.slice(0, MAX)).replace(/[\s.,;:!?-]+$/, '')
+}
+
+/** A model's answer as a title: its first line, quotes, markdown and end punctuation gone, at most MAX characters cut at a word. Empty when nothing usable came back. */
+export function cleanTitle(raw: string): string {
+  const t = raw.trim().split('\n')[0]!.replace(/^(title|name)\s*:\s*/i, '').replace(/[*_`#]/g, '').replace(/^["'“”‘’]+|["'“”‘’]+$/g, '').replace(/(\.\.\.|…|[.!?;:,])+$/, '').replace(/\s+/g, ' ').trim()
+  if (!t || t.length <= MAX) return t
+  const sp = t.slice(0, MAX).lastIndexOf(' ')
+  return sp > MAX / 2 ? t.slice(0, sp) : t.slice(0, MAX)
+}
+
+/**
+ * Names a new session from its brief on the background (low) model, then replaces the placeholder. Quiet on any failure: the placeholder stays.
+ * A title the owner or the Bot set in the meantime (anything but the placeholder) is never overwritten.
+ */
+export async function nameSession(ctx: Ctx, id: string, prompt: string, placeholder: string): Promise<void> {
+  const brief = prompt.trim()
+  if (!brief) return
+  const s0 = liveRec(ctx, id) ?? sessions(ctx).get(id)
+  if (!s0) return
+  let out = ''
+  try {
+    await ctx.claude.stream({ model: ctx.settings.lowModel(ctx.agents.get(s0.agentId)), system: [{ type: 'text', text: SYSTEM }], messages: [{ role: 'user', content: brief.slice(0, 4000) }], tools: [], effort: 'low', thinkingDisplay: 'omitted', contextEditing: false, agentId: s0.agentId, source: 'agent', signal: AbortSignal.timeout(TIMEOUT_MS) }, { start() {}, delta(kind, t) { if (kind === 'text') out += t } })
+  } catch { return }
+  const title = cleanTitle(out)
+  const s = liveRec(ctx, id) ?? sessions(ctx).get(id)
+  if (!title || !s || s.title !== placeholder || s.discardedAt) return
+  s.title = title
+  save(ctx, s, true) // the chat card and the tab follow
+}
