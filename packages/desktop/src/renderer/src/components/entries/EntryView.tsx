@@ -456,14 +456,26 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
     case 'error': {
       const v = errorView(b, devMode)
       const again = retryText(entries)
+      const actions = <>
+        {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
+        {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
+        {b.code === NEEDS_UNATTENDED_MODEL && <BackgroundModelFix lead="" retry={b.routineId ? () => api.runRoutine(b.routineId!) : again ? () => api.sendPrompt(entry.agentId, again) : undefined} />}
+      </>
+      // The failure itself is an error toast (lib/chatToasts.ts); the chat keeps a small marker on that turn that opens to the message and the same actions.
+      if (!devMode) {
+        return (
+          <details className="error-entry error-mark">
+            <summary aria-label={`This turn failed: ${v.text}`}><Icon name="x" size={12} /><span>Failed</span></summary>
+            <div className="error-mark-body">{v.text}{actions}</div>
+          </details>
+        )
+      }
       return (
         <div className="error-entry" role="alert">
           <span className="error-entry-ico"><Icon name="x" size={14} /></span>
           <span className="grow">
             {v.text}
-            {v.retry && again && <Button type="button" onClick={() => { api.sendPrompt(entry.agentId, again).catch((e) => reportChatError(entry.agentId, e)) }} size="sm">Try again</Button>}
-            {v.detail && <details className="quiet-more"><summary>Details</summary><pre>{v.detail}</pre></details>}
-            {b.code === NEEDS_UNATTENDED_MODEL && <BackgroundModelFix lead="" retry={b.routineId ? () => api.runRoutine(b.routineId!) : again ? () => api.sendPrompt(entry.agentId, again) : undefined} />}
+            {actions}
           </span>
         </div>
       )

@@ -1,3 +1,4 @@
+import { collectNotices } from './notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChatPrefsView } from '@boathouse/protocol'
@@ -83,7 +84,7 @@ test('chatprefs: persists with the chat, is per chat and per Bot', async () => {
 test('chatprefs: a phone can read but never write; a model that is not usable is refused; junk is a 400', async () => {
   const { ctx, app, cleanup } = setup()
   try {
-    const a = ctx.agents.ensureMain()
+    const a = ctx.agents.ensureMain(); notices(ctx, a.id, a.currentSessionId)
     const url = `/api/agents/${a.id}/chatprefs`
     assert.equal((await app.request(url, { method: 'PUT', headers: DEV, body: JSON.stringify({ effort: 'high' }) })).status, 403)
     assert.equal((await app.request(url, { headers: DEV })).status, 200)
@@ -124,7 +125,8 @@ test('chatprefs: another Bot run on this chat (ask_bot, workers) does not inheri
   } finally { cleanup() }
 })
 
-const notices = (ctx: ReturnType<typeof setup>['ctx'], id: string, sid: string) => ctx.tx.page(id, undefined, 100, sid).filter((e) => e.body.kind === 'notice' && /no longer connected/.test(e.body.text)).length
+const heard = new WeakMap<object, string[]>()
+const notices = (ctx: ReturnType<typeof setup>['ctx'], _id: string, _sid: string) => { if (!heard.has(ctx)) heard.set(ctx, collectNotices(ctx.hub)); return heard.get(ctx)!.filter((t) => /no longer connected/.test(t)).length }
 
 test('chatprefs: a pick whose provider is gone is dropped; GET says so; the notice comes from a real turn only, once; effort and reset still work', async () => {
   const { ctx, fake, app, cleanup } = setup()
@@ -159,7 +161,7 @@ test('chatprefs: a pick whose provider is gone is dropped; GET says so; the noti
 test('chatprefs: with no provider connected at all, the pick is still dropped and the chat is told', async () => {
   const { ctx, fake, app, cleanup } = setup()
   try {
-    const a = ctx.agents.ensureMain()
+    const a = ctx.agents.ensureMain(); notices(ctx, a.id, a.currentSessionId)
     await app.request(`/api/agents/${a.id}/chatprefs`, { method: 'PUT', headers: H, body: JSON.stringify({ model: DEEP }) })
     chatgpt.on = false
     setPlanConfig(ctx, { enabled: false })

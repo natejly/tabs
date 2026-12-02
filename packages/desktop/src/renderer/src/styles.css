@@ -657,6 +657,13 @@ button.sysline:hover { color: var(--text-2); }
 .error-entry-ico { color: var(--bad); display: grid; place-content: center; height: 24px; }
 .error-entry > .grow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-height: 24px; min-width: 0; } /* the message, Try again and Details share a 24px first row with the icon (the button sat flush against the text, the icon above its centre) */
 .error-entry > .grow > details { flex: 1 1 100%; }
+.error-entry.error-mark { display: block; padding: 0; border: 0; background: none; } /* a failed turn's marker: one small red label, the message opens under it */
+.error-mark > summary { display: inline-flex; align-items: center; gap: var(--s-1); cursor: pointer; color: var(--bad); font-size: var(--fs-1); list-style: none; padding: var(--s-1) var(--s-2); border-radius: var(--radius-md); }
+.error-mark > summary::-webkit-details-marker { display: none; }
+.error-mark > summary:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+.error-mark[open] > summary { background: var(--bad-soft); }
+.error-mark-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); padding: var(--s-3) var(--s-4); border-radius: var(--radius-md); border: 1px solid color-mix(in srgb, var(--bad) 35%, transparent); background: var(--bad-soft); font-size: var(--fs-1); line-height: var(--lh-1); overflow-wrap: anywhere; }
+.error-mark-body > details { flex: 1 1 100%; }
 .plan-spin { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--border-strong, var(--border)); border-top-color: var(--text); animation: plan-spin 0.8s linear infinite; }
 @keyframes plan-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .plan-spin { animation: none; border-top-color: var(--text); border-right-color: var(--text); } }
