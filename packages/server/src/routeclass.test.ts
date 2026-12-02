@@ -84,6 +84,8 @@ const CLASS: Record<string, Class> = {
   'PUT /api/apps/notify': 'owner',
   'PUT /api/bind': 'owner',
   'POST /api/boathouse-browser/:id/control': 'owner',
+  'PUT /api/boathouse-browser/:id/backend': 'owner', // where this Bot's browser runs (cloud, app, automatic)
+  'PUT /api/boathouse-browser/relay-device': 'owner', // which computer Bot tabs open on
   'POST /api/boathouse-browser/:id/logins': 'owner', // share a login site with the Bot (#1240); the whole prefix is ownerOnly
   'DELETE /api/boathouse-browser/:id/logins/:site': 'owner', // revoke it (#1240)
   'POST /api/boathouse-browser/:id/open': 'owner',
