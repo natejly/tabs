@@ -1,0 +1,16 @@
+#!/bin/bash
+# Runs as `box`, started by the server after box-display. Idempotent: returns at once; a detached loop opens a window per line written to /tmp/.box-term.
+F=/tmp/.box-term
+if [ "$1" != --loop ]; then
+  pgrep -r R,S,D -u box -f 'box-term-listen --[l]oop' >/dev/null || setsid nohup "$0" --loop >/dev/null 2>&1 </dev/null &
+  exit 0
+fi
+[ -p $F ] || { rm -f $F; mkfifo -m 622 $F; }
+exec 3<>$F
+while read -r W <&3; do
+  case $W in
+    files) (cd /home/box && DISPLAY=:1 setsid pcmanfm --no-desktop /home/box >/dev/null 2>&1 &) ;;
+    # --no-remote: lxterminal otherwise reuses one process per user and a second window could land in a stale one; xterm if the image predates it
+    *) (cd /home/box && DISPLAY=:1 setsid bash -c 'command -v lxterminal >/dev/null && exec lxterminal --no-remote -t Terminal --working-directory=/home/box -e "bash -l" || exec xterm -T Terminal -fa Monospace -fs 11 -bg "#1e1e1e" -fg "#dddddd" -e bash -l' >/dev/null 2>&1 &) ;;
+  esac
+done
