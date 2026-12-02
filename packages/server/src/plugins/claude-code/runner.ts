@@ -58,6 +58,7 @@ import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, 
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
+import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
 import { otherMessage, settleTasks, taskOf, type Loose } from './sdkmsgs.js'
 import { refreshStatusLine } from './setup.js'
@@ -199,12 +200,13 @@ const livesOf = (ctx: Ctx): Map<string, Live> => livesByCtx.get(ctx) ?? (livesBy
 /** Cumulative modelUsage already recorded, per session. */
 const seen = new Map<string, Record<string, ModelUsage>>()
 /** A new turn begins: fresh turn id, remember the brief. */
-function beginTurn(ctx: Ctx, s: Rec, text: string): string {
+function beginTurn(ctx: Ctx, s: Rec, text: string, command = false): string {
   if (s.vcs === 'none') snapStart(ctx, s) // plain folder: list the files before the worker touches them
   lastFull.delete(s.id)
   s.turnId = uid().slice(0, 6)
   s.turnAt = clock.now()
   s.lastBrief = text
+  if (command) return text // a command must reach the CLI as typed: a note or a goal line in front would turn it into chat
   const undone = takeUndoNote(s.id) // the owner undid the last turn: the worker is told once
   const body = pinnedGoal(s, text) // a goal the engine does not hold itself rides every turn
   return undone ? `${undone}\n\n${body}` : body
@@ -220,15 +222,15 @@ const heldBlocks = new WeakMap<HeldMsg, MsgBlock[]>()
 const blocksOf = (ctx: Ctx, s: Rec, m: HeldMsg): MsgBlock[] => heldBlocks.get(m) ?? (m.refs ?? []).flatMap((r) => { try { const { meta, bytes } = loadAttachment(ctx, s.id, r.id); const b = blockOf(meta, bytes); return b ? [b] : [] } catch { return [] } })
 /** Hold a message behind the running turn, saved with the record so a restart or a dead process cannot lose it. */
 function hold(ctx: Ctx, s: Rec, by: By, text: string, extra?: Extra): void {
-  const m: HeldMsg = { text, from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
+  const m: HeldMsg = { text, from: by.from, ...(by.cmd ? { cmd: true as const } : {}), ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(extra?.tail ? { tail: extra.tail } : {}), ...(extra?.refs.length ? { refs: extra.refs } : {}) }
   if (extra?.blocks.length) heldBlocks.set(m, extra.blocks)
   ;(s.held ??= []).push(m)
   save(ctx, s)
 }
 
 /** Who sent a message into a session. `terminal` is text that reached the TUI by some way Boathouse did not send (typed in the terminal): never asserted as the owner. */
-export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string }
-export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
+export type By = { from: 'owner' | 'bot' | 'system' | 'terminal'; /** The model gets the text but the owner's tab gets no row (a restart relay: status is a notice, not chat). */ quiet?: true; botId?: string; /** An outside agent's own name (it is not a Bot here). */ name?: string; /** The text is a slash command the engine runs: the row is shown as a command. */ cmd?: true }
+export const note = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => void addEvent(ctx, s.id, { kind: 'note', text, ...(by ? { from: by.from, ...(by.botId ? { botId: by.botId } : {}), ...(by.name ? { name: by.name } : {}), ...(by.cmd ? { cmd: true as const } : {}) } : {}), ...(first ? { first: true } : {}), ...(attachments?.length ? { attachments } : {}) })
 /** A row for who sent a message, unless the sender is a quiet system relay (the text still reaches the model). */
 const senderRow = (ctx: Ctx, s: Rec, text: string, by?: By, first?: boolean, attachments?: CodeAttachmentRef[]): void => { if (!by?.quiet) note(ctx, s, text, by, first, attachments) }
 /** Pending approval/question asks per session (prompts.ts keeps it): while any is open the session is `waiting`, whoever asks for `running`. */
@@ -696,11 +698,11 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
   if (goals.length) addEvent(ctx, s.id, { kind: 'queue', state: 'sent', count: goals.length }) // a queued goal is a held owner row in the tab too: without this its bubble stayed muted and a later held message's count cleared it instead
   l.seq = (l.seq ?? 0) + 1
   let first = true
-  const turn = (t: string): string => { const r = first ? beginTurn(ctx, s, t) : t; first = false; return r }
+  const turn = (t: string, command = false): string => { const r = first ? beginTurn(ctx, s, t, command) : t; first = false; return r }
   for (const g of goals) l.input.push(markGoal(userMsg(turn(g.line)), g.text)) // a goal change is a message of its own, before the rest
   if (p) {
     if (l.pty) { const pty = l.pty; (l.typed ??= []).push({ text: p.joined, at: clock.now() }); void (async () => { pty.write(p.joined); await new Promise((r) => setTimeout(r, timing.submitMs)); pty.write('\r') })() } // a held Bot message is typed only now, at idle
-    else l.input.push(userMsg(turn(p.joined) + p.tails, undefined, p.blocks.length ? p.blocks : undefined))
+    else l.input.push(userMsg(turn(p.joined, !!p.q[0]?.cmd) + p.tails, undefined, p.blocks.length ? p.blocks : undefined))
     s.lastBrief = p.joined
   }
   delete l.idleAt
@@ -711,10 +713,13 @@ function flushQueued(ctx: Ctx, l: Live): boolean {
 }
 
 /** What is held, as one message: pieces joined in the order sent, a sender label on each once both sides spoke, files with it. `only` limits the take; a Bot's text waits while the owner's plan is open. Undefined = nothing to send. */
-function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean): { q: HeldMsg[]; joined: string; tails: string; blocks: MsgBlock[] } | undefined {
+function takeHeld(ctx: Ctx, s: Rec, only?: (m: HeldMsg) => boolean, auto = false): { q: HeldMsg[]; joined: string; tails: string; blocks: MsgBlock[] } | undefined {
   const all = s.held ?? []
   let q = only ? all.filter(only) : [...all]
   if (q.some((m) => m.from === 'bot') && planOpen(ctx, s)) q = q.filter((m) => m.from !== 'bot') // a Bot's or outside agent's text must not answer the owner's plan: it waits, with its own files, until the owner has
+  const c = q.findIndex((m) => m.cmd) // a slash command is a message of its own: chat before it goes first, it waits for its turn, and nothing is joined to it. `auto` (a step boundary) never delivers one: it runs when the turn ends
+  if (c === 0) q = auto ? [] : [q[0]!]
+  else if (c > 0) q = q.slice(0, c)
   if (!q.length) return undefined
   const rest = all.filter((m) => !q.includes(m))
   if (rest.length) s.held = rest
@@ -737,7 +742,7 @@ function deliverOwnerNow(ctx: Ctx, l: Live, force = false): boolean {
   const asks = pendingAsks.get(s) ?? []
   if (s.state !== 'running' && !(force && s.state === 'waiting')) return false
   if (asks.length && !force) return false
-  const p = takeHeld(ctx, s, (m) => m.from === 'owner')
+  const p = takeHeld(ctx, s, (m) => m.from === 'owner', !force)
   if (!p) return false
   l.seq = (l.seq ?? 0) + 1
   l.steered = true // the CLI's abort answers with a result that is not the end of the work (result())
@@ -770,7 +775,7 @@ export async function sendHeldNow(ctx: Ctx, id: string): Promise<{ sent: boolean
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) throw new HttpError(409, 'The session is not running. Held messages go in when it resumes.')
-  const withCli = !!l.inCli?.length && (s.state === 'running' || s.state === 'waiting')
+  const withCli = (!!l.inCli?.length || !!s.held?.some((m) => m.cmd && m.from === 'owner')) && (s.state === 'running' || s.state === 'waiting') // a held command goes the same way: the step is cut and the CLI runs it as the next turn
   if (!withCli && !s.held?.some((m) => m.from === 'owner')) return { sent: false }
   s.ownerInputAt = clock.now()
   if (withCli) { await sendNowQueued(ctx, l); return { sent: true } }
@@ -1112,10 +1117,11 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  let text = beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
+  const slashFirst = by?.from === 'owner' && !eng && !extra && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
+  let text = beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
   const brief = briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
   const withContract = !!brief?.contract
-  if (brief?.contract) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
+  if (brief?.contract && !slashFirst) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
   if (remote && !s.startedAt) note(ctx, s, `Running on ${machineLabel(ctx, s.machineId)}, in that folder directly: no worktree, diff or branch tracking here yet.`)
   if (!eng && !remote && repoShipsRules(s.cwd)) note(ctx, s, REPO_RULES_WARNING)
@@ -1130,7 +1136,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg((s.sdkSessionId || !brief ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
+    input.push(userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
     const owned = !eng && !remote && originOf(s) === 'user' ? { ...plainClaude(s).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) } : undefined // the session's own MCP config (owner-only option) rides the same 0600 file
     const servers = remote ? {} : { ...owned, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
@@ -1150,7 +1156,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
     l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   if (live.pty) s.pty = true
@@ -1630,8 +1636,13 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
   const held2 = !!(l.retryTimer || l.limitTimer) // a held turn (provider backoff, usage-limit wait): the owner's message ends the wait and starts the work now
   if (held2) { clearTimeout(l.retryTimer); clearTimeout(l.limitTimer); l.retryTimer = l.limitTimer = undefined }
   const wake = s.state === 'idle' || held2
+  const slash = by.from === 'owner' && !s.engine && !extra ? routeSlash(shown, knownCommands(s), !wake) : 'chat' // a known command: held behind a running turn, sent whole and plain at idle
+  if (slash === 'hold') { // never filed into the running turn as the owner's words: it runs when the turn ends, like the CLI's own queue of commands
+    hold(ctx, s, { ...by, cmd: true }, shown)
+    return senderRow(ctx, s, `${SENDER[by.from]} (queued): ${shown.slice(0, NOTE_MAX)}`, { ...by, cmd: true })
+  }
   if (!l.ready && !wake) priority = 'next' // no turn exists to interrupt before the engine's init: queue it behind the first
-  const direct = !wake && by.from === 'owner' && !s.engine && l.ready && !extra?.goal // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
+  const direct = !wake && by.from === 'owner' && !s.engine && l.ready && !extra?.goal && !s.held?.some((m) => m.cmd) // the CLI can take it now: its own queue holds it and attaches it to the next tool result of this turn (or runs it right after the turn)
   if (priority === 'now' && direct && l.inCli?.length) { senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs); return sendNowQueued(ctx, l, shown, extra, tail) } // earlier `next` words are with the CLI: everything goes in order, after the abort
   if (priority === 'next' && direct) {
     const uuid = randomUUID()
@@ -1654,12 +1665,12 @@ export async function steer(ctx: Ctx, id: string, text: string, priority: 'now' 
     if (by.from === 'owner') for (const a of pendingAsks.get(s) ?? []) if (a.approvalId) ctx.gate.skip(a.approvalId, 'You steered') // the CLI may not withdraw an ask it is parked on: close the card now so it never says Approve for a call that was cut. Only the owner's steer: a Bot never settles an ask (RT2), and gate.skip is recorded as the owner's act
   }
   const said = by.from === 'bot' ? fromLine(ctx, by, shown) : shown
-  const bash = by.from === 'owner' && s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : '' // commands the owner ran in bash mode ride their next message, as in Claude Code
+  const bash = slash === 'run' ? '' : by.from === 'owner' && s.bashCtx?.length ? `\n\n${s.bashCtx.join('\n\n')}` : '' // commands the owner ran in bash mode ride their next message, as in Claude Code (never a slash command's: it must reach the CLI whole)
   if (bash) delete s.bashCtx
-  const msg = userMsg((wake ? beginTurn(ctx, s, said) : said) + tail + bash, priority, extra?.blocks)
+  const msg = userMsg((wake ? beginTurn(ctx, s, said, slash === 'run') : said) + tail + bash, slash === 'run' ? undefined : priority, extra?.blocks)
   l.input.push(extra?.goal ? markGoal(msg, extra.goal.text) : msg)
   if (!wake) (s.lastBrief = shown, save(ctx, s))
-  senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
+  senderRow(ctx, s, `${SENDER[by.from]}: ${shown.slice(0, NOTE_MAX)}`, slash === 'run' ? { ...by, cmd: true } : by, undefined, extra?.refs) // in at once (a held `next` returned above): "(queued)" here made the tab mute it for the whole turn, with no queue event to clear it
   if (wake) {
     delete l.idleAt
     l.activeAt = clock.now()
