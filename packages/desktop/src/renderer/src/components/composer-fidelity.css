@@ -1,0 +1,4 @@
+/* Bot composer leftovers; the box, bottom row and buttons are in composer-shell.css. */
+.cshell .mp-name { min-width: 0; }
+.cshell.cshell .cshell-model.dead { color: var(--warn, var(--text-2)); }
+.composer .queue-btn { flex: none; }
