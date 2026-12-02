@@ -8,6 +8,7 @@ import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
 import { sharedCua, type Cua } from './cua.js'
 import { plan as desktopPlan, READ_OPS, runFrame } from './desktop.js'
 import { createImsg, type Imsg } from './imsg.js'
+import { createJournal, type Journal } from './journal.js'
 import { writeAtomic } from './state.js'
 import { dataRoot } from './settings.js'
 import { createUndo } from './undo.js'
@@ -28,7 +29,17 @@ export interface ExecutorOpts {
   chrome?: Chrome // injectable for tests
   cua?: Cua // injectable for tests: the real one launches the helper app
   undoRoot?: string // before-images of overwritten files; default <data root>/undo
+  /** Executed-request journal (never rerun a redelivered side effect). Default: a file under journalRoot, else beside undoRoot, else the data root. null = off (tests). */
+  journal?: Journal | null
+  journalRoot?: string
 }
+/** Said when a redelivered frame was picked up by a daemon that died before it finished. */
+export const RESTARTED = 'The computer\'s Tabs helper restarted while running this; the outcome is unknown, so it was not run again'
+export const ALREADY_RAN = 'This already ran on this computer and its result is too large to send again'
+/** Types that change something: a redelivery must never rerun them. read/ls/chrome/desktop reads/imsg reads are safe to repeat. */
+const sideEffect = (f: RequestFrame): boolean =>
+  f.type === 'exec' || f.type === 'spawn' || f.type === 'upload' || f.type === 'restore' || (f.type === 'imsg' && f.op === 'send') || (f.type === 'desktop' && !READ_OPS.has(f.op))
+const isTerminalResp = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))
 export const HALTED = 'Tabs is stopped on this computer'
 const HALT_CHECK_MS = 1000
 
@@ -48,6 +59,8 @@ export function createExecutor(o: ExecutorOpts) {
   const cua = o.cua ?? sharedCua()
   const chrome = o.chrome ?? createChrome()
   const bytes = new Map<string, number>()
+  const journal = o.journal === null ? null : (o.journal ?? createJournal(o.journalRoot ?? (o.undoRoot ? dirname(o.undoRoot) : dataRoot())))
+  const journaled = new Set<string>() // ids begun by this process, closed by their terminal frame
   const undo = createUndo(o.undoRoot ?? join(dataRoot(), 'undo'))
   try { undo.prune() } catch { /* best effort */ }
   const cancelAll = () => { for (const c of inflight.values()) c() }
@@ -60,8 +73,10 @@ export function createExecutor(o: ExecutorOpts) {
     else if (f.type === 'file_error') audit({ ev: 'file_error', requestId: id, message: f.message })
     if (f.type === 'control' && f.event === 'exit') audit({ ev: 'exit', requestId: id, exitCode: f.exitCode, signal: f.signal, outBytes: bytes.get(id) ?? 0 })
     if (f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))) bytes.delete(id)
+    if (journal && journaled.has(id) && isTerminalResp(f)) { journaled.delete(id); try { journal.finish(id, f) } catch { /* best effort */ } }
     o.send(f)
   }
+  const send0 = (f: ResponseFrame) => o.send(f) // a stored answer: not audited or journaled again
   const refuse = (requestId: string, reason: string) => send({ type: 'refused', requestId, reason })
   // kill switch: also polled so a running shell is cancelled without waiting for a new request
   setInterval(() => { if (o.getSettings().halted && inflight.size) { audit({ ev: 'halted-cancel', count: inflight.size }); cancelAll() } }, HALT_CHECK_MS).unref()
@@ -205,6 +220,10 @@ export function createExecutor(o: ExecutorOpts) {
 
   return {
     get inflight() { return inflight.size },
+    /** requestIds of spawns running (or resolving their command) now: sent in hello so the server can reconcile. */
+    liveSpawns: (): string[] => [...new Set([...spawns.keys(), ...early.keys()])],
+    /** Kill every spawn (the lease ran out: the server is gone). */
+    cancelSpawns() { for (const sp of spawns.values()) sp.cancel() },
     cancelAll,
     async handle(f: RequestFrame): Promise<void> {
       audit({
@@ -233,6 +252,12 @@ export function createExecutor(o: ExecutorOpts) {
       const d = decide(actionOf(f), f.authorizedBy, settings)
       if (!d.allow) { send({ type: 'refused', requestId: f.requestId, reason: d.reason }); return }
       if (inflight.has(f.requestId)) return // duplicate delivery
+      if (journal && sideEffect(f)) {
+        // redelivered after a restart (its ack was lost): answer from the journal, never rerun
+        const j = journal.lookup(f.requestId)
+        if (j) return j.state === 'done' && j.result ? send0(j.result) : refuse(f.requestId, j.state === 'done' ? ALREADY_RAN : RESTARTED)
+        try { journal.begin(f.requestId, f.type); journaled.add(f.requestId) } catch (e) { return refuse(f.requestId, `Could not record this request on this computer: ${(e as Error).message}`) }
+      }
       inflight.set(f.requestId, () => {})
       try { await run(f, settings) } finally { inflight.delete(f.requestId) }
     },

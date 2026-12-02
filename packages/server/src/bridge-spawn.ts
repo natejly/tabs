@@ -108,7 +108,10 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
     stdout.push(null)
     if (!stdout.readableFlowing) setImmediate(fire)
   }
-  const fail = (e: Error) => finish(null, 'SIGKILL', e)
+  // Failing a spawn the daemon may still run must tell it to stop: aborting the request queues a `cancel` that is delivered when the link returns.
+  const abortReq = new AbortController()
+  let ended = false // a terminal frame came back: nothing is left to cancel
+  const fail = (e: Error) => { if (!ended && !st.finished) abortReq.abort(); finish(null, 'SIGKILL', e) }
 
   function onAbort() { kill('SIGTERM') }
   const kill = (sig: NodeJS.Signals): boolean => {
@@ -119,6 +122,7 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
   }
 
   const onFrame = (f: ResponseFrame) => {
+    if (f.type === 'refused' || (f.type === 'control' && f.event === 'exit')) ended = true
     if (st.finished) return
     if (f.type === 'client') {
       if (f.stream === 'stderr') return void o.onStderr?.(f.chunk)
@@ -140,7 +144,7 @@ export function spawnRemote(bridge: Bridge, o: RemoteSpawnOpts): RemoteProcess {
     o.signal?.addEventListener('abort', onAbort, { once: true })
     bridge.request(
       { type: 'spawn', requestId: rid, command: o.command, args: o.args, cwd: o.cwd, env: Object.fromEntries(Object.entries(o.env).filter((e): e is [string, string] => e[1] !== undefined)), ...(o.lookup ? { lookup: true } : {}), ...(o.pty ? { pty: o.pty } : {}), authorizedBy: o.authorizedBy },
-      { onFrame, timeoutMs: LONG_MS, machineId: o.machineId },
+      { onFrame, timeoutMs: LONG_MS, machineId: o.machineId, signal: abortReq.signal },
     ).then((f) => { if (!st.finished) onFrame(f) }, (e: Error) => fail(e))
   }
 

@@ -73,7 +73,7 @@ test('executor: runs the CLI without a shell, limited env, audits counts only', 
   process.env.SECRET_TOKEN = 'leak-me'
   const out: ResponseFrame[] = []
   const audit: Record<string, unknown>[] = []
-  const ex = createExecutor({ getSettings: () => ({ localToolPermission: 'ask', localRoot: '/' }), send: (f) => out.push(f), audit: (e) => audit.push(e), cua: noHelper })
+  const ex = createExecutor({ journal: null, getSettings: () => ({ localToolPermission: 'ask', localRoot: '/' }), send: (f) => out.push(f), audit: (e) => audit.push(e), cua: noHelper })
   try {
     await ex.handle(frame(s, { app: 'Mail', session: 'bot_1' }))
     const r = out.at(-1) as Extract<ResponseFrame, { type: 'desktop'; ok: true }>
@@ -87,7 +87,7 @@ test('executor: runs the CLI without a shell, limited env, audits counts only', 
     assert.ok(!JSON.stringify(audit.filter((e) => e.ev === 'desktop')).includes('argv'))
     // a read needs no approval even on Ask; Never refuses; a bad frame is refused, not run
     out.length = 0
-    await createExecutor({ getSettings: () => ({ localToolPermission: 'never', localRoot: '/' }), send: (f) => out.push(f), cua: noHelper }).handle(frame(s, { requestId: 'r2' }))
+    await createExecutor({ journal: null, getSettings: () => ({ localToolPermission: 'never', localRoot: '/' }), send: (f) => out.push(f), cua: noHelper }).handle(frame(s, { requestId: 'r2' }))
     assert.equal(out.at(-1)!.type, 'refused')
     out.length = 0
     await ex.handle(frame(s, { requestId: 'r3', app: '-x' }))
@@ -100,7 +100,7 @@ test('executor: a cancel frame kills a running read', async () => {
   writeFileSync(s.bin, '#!/bin/sh\nsleep 30\n', { mode: 0o755 })
   chmodSync(s.bin, 0o755)
   const out: ResponseFrame[] = []
-  const ex = createExecutor({ getSettings: () => ({ localToolPermission: 'ask', localRoot: '/' }), send: (f) => out.push(f), cua: noHelper })
+  const ex = createExecutor({ journal: null, getSettings: () => ({ localToolPermission: 'ask', localRoot: '/' }), send: (f) => out.push(f), cua: noHelper })
   const done = ex.handle(frame(s, { requestId: 'c1' }))
   await new Promise((r) => setTimeout(r, 300))
   await ex.handle({ type: 'cancel', requestId: 'c1' })
@@ -109,7 +109,7 @@ test('executor: a cancel frame kills a running read', async () => {
 })
 
 // ---- acting ops, permission and routing ----
-const exec = (cua: Cua, perm: 'always' | 'ask' | 'never', out: ResponseFrame[]) => createExecutor({ getSettings: () => ({ localToolPermission: perm, localRoot: '/' }), send: (f) => out.push(f), cua })
+const exec = (cua: Cua, perm: 'always' | 'ask' | 'never', out: ResponseFrame[]) => createExecutor({ journal: null, getSettings: () => ({ localToolPermission: perm, localRoot: '/' }), send: (f) => out.push(f), cua })
 const fakeCua = (calls: { argv: string[]; signal: AbortSignal }[]): Cua => ({
   available: () => true,
   request: async (argv, signal) => { calls.push({ argv, signal }); return { ok: true, exitCode: 0, stdout: '{"ok":true}' } },

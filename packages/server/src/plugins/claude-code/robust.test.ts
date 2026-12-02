@@ -49,7 +49,8 @@ t('a process that ends mid-turn is resumed from its session id with a continue m
   assert.equal(x.fakes.length, 2)
   assert.equal((x.fakes[1]!.options as { resume?: string }).resume, 'sdk-1')
   assert.match(sentText(x.fakes[1]!)[0]!, /interrupted/)
-  assert.ok(x.notes(id).some((n) => /restarting \(1\/3\)/.test(n)))
+  assert.ok(!x.notes(id).some((n) => /restarting/i.test(n)), 'status is a notice, not a transcript row')
+  assert.equal(x.audit('claude_code_notice') >= 1, true)
   assert.equal(x.audit('claude_code_restart'), 1)
   assert.equal(x.get(id).error, undefined)
 })
@@ -88,14 +89,16 @@ t('a transient error result is retried with backoff in the same session, then th
   const id = await x.start()
   await waitFor(() => sentText(x.fakes[0]!).length === 2) // the first message, then the continue after 1s x scale
   assert.match(sentText(x.fakes[0]!)[1]!, /Continue/)
-  assert.ok(x.notes(id).some((n) => /retrying in 1s \(1\/5\)/.test(n)))
+  assert.ok(!x.notes(id).some((n) => /retrying/.test(n)), 'a provider retry is a notice, not a transcript row')
+  assert.match(x.get(id).notice?.text ?? '', /retrying in 1s \(1\/5\)/)
   assert.equal(x.get(id).error, undefined) // not a failure yet
 })
 
 t('after 5 tries a transient error ends the turn as before', [[init(), ...Array.from({ length: MAX_RETRIES + 1 }, () => failedResult('API Error: 529 overloaded_error')), { wait: new Gate().promise }]], async (x) => {
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'idle')
-  assert.equal(x.notes(id).filter((n) => /Provider error: retrying/.test(n)).length, MAX_RETRIES)
+  assert.equal(x.notes(id).filter((n) => /Provider error: retrying/.test(n)).length, 0)
+  assert.equal(x.audit('claude_code_notice') >= MAX_RETRIES, true)
   assert.match(x.get(id).error!, /529/)
 })
 
@@ -141,7 +144,8 @@ t('a usage limit with a reset time parks the session as waiting, then continues 
   const id = await x.start()
   await waitFor(() => x.get(id).state === 'waiting')
   assert.match(x.get(id).step!, /^Resumes at \d\d:\d\d$/)
-  assert.ok(x.notes(id).some((n) => /Usage limit reached\. Resumes at \d\d:\d\d/.test(n)))
+  assert.match(x.get(id).notice?.text ?? '', /Usage limit reached\. Resumes at \d\d:\d\d/)
+  assert.equal(x.notes(id).some((n) => /Usage limit/.test(n)), false)
   assert.equal(x.get(id).error, undefined)
   await waitFor(() => sentText(x.fakes[0]!).length === 2)
   assert.match(sentText(x.fakes[0]!)[1]!, /Continue/)

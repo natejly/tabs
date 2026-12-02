@@ -18,6 +18,7 @@ const until = async (cond: () => boolean, ms = 10_000) => {
 /** Stand-in /uc/* server that can be stopped and started again on the same port. */
 class Stub {
   hellos = 0
+  holdAcks = false // the ack never reaches us: the daemon died with it still in its next poll
   frames: ResponseFrame[] = []
   queue: { id: string; frame: RequestFrame }[] = []
   watchers: ServerResponse[] = []
@@ -35,7 +36,7 @@ class Stub {
       if (req.url === '/uc/hello') this.hellos++
       if (req.url === '/uc/submit') this.frames.push(...b.frames)
       if (req.url === '/uc/poll') {
-        this.queue = this.queue.filter((q) => !b.ackIds.includes(q.id))
+        if (!this.holdAcks) this.queue = this.queue.filter((q) => !b.ackIds.includes(q.id))
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ requests: this.queue.map((q) => ({ ...q, enqueuedAtMs: 0 })) }))
         return
       }
@@ -61,7 +62,7 @@ function daemon(s: Stub, root: string, opts: { watchStallMs?: number } = {}) {
     hello: () => ({ label: 'chaos', localRoot: root, supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) as any,
     ...opts,
   })
-  const ex = createExecutor({ getSettings: () => ({ localToolPermission: 'always', localRoot: root }) as any, send: t.send })
+  const ex = createExecutor({ getSettings: () => ({ localToolPermission: 'always', localRoot: root }) as any, send: t.send, journalRoot: root })
   const running = t.run(ex.handle)
   return { t, kill: async () => { ac.abort(); await running } }
 }
@@ -140,4 +141,30 @@ test('silent watch stream (half-open connection) is abandoned after watchStallMs
     await until(() => s.watchers.length === 1)
     await until(() => s.hellos >= 2, 5000) // the server never wrote again: stall -> reconnect
   } finally { await d.kill(); await s.stop() }
+})
+
+test('daemon killed AFTER pickup but BEFORE its ack: the redelivered frame is not run a second time', async () => {
+  const root = tmp()
+  const marker = join(root, 'ran')
+  const s = new Stub()
+  await s.start()
+  // the stub never removes the frame from its queue until it sees an ack for it: like the server's 30 s redelivery
+  s.holdAcks = true
+  s.queue.push(exec('r1', `echo run >> ${marker}; sleep 1`))
+  const d1 = daemon(s, root)
+  let d2: ReturnType<typeof daemon> | undefined
+  try {
+    await until(() => s.hellos > 0)
+    s.notify()
+    await until(() => s.frames.some((f) => f.type === 'control' && f.event === 'started'))
+    await d1.kill() // dies before the next poll could carry the ack: the frame is still queued
+    await new Promise((r) => setTimeout(r, 300)) // a poll already on the wire when it died lands first
+    assert.equal(s.queue.length, 1, 'never acked')
+    s.holdAcks = false
+    d2 = daemon(s, root) // restarted daemon: same data root, fresh memory
+    await until(() => s.hellos >= 2)
+    await until(() => s.frames.some((f) => f.type === 'refused' && f.requestId === 'r1'), 5000)
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.equal(readFileSync(marker, 'utf8'), 'run\n', 'exactly one run')
+  } finally { await d1.kill(); await d2?.kill(); await s.stop() }
 })
