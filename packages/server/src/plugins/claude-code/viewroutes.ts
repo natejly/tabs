@@ -11,7 +11,8 @@ import { ALLOWED_ORIGINS } from '../../http.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
 import { safeDir } from './routes.sessions.js'
-import { isServerMachine, machineLabel } from './machines.js'
+import { machineLabel } from './machines.js'
+import { onOtherComputer, remoteListDir, remoteReadFile } from './remotefiles.js'
 import { repoOf, sessions } from './store.js'
 import { claudeUnder } from './procs.js'
 import { handTerminal, takeBackTerminal } from './termhand.js'
@@ -39,7 +40,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   const wt = (id: string, remoteOk = false) => {
     const s = sessions(ctx).get(id)
     if (!s) throw new HttpError(404, 'No such session')
-    if (onOtherComputer(s)) { // that folder is on another computer: only the terminal (over its daemon) reaches it, never this server's files
+    if (onOtherComputer(ctx, s)) { // that folder is on another computer: only the terminal (over its daemon) reaches it, never this server's files
       if (!remoteOk) throw new HttpError(409, `This session runs on ${machineLabel(ctx, s.machineId)}; its files are there, not on this server.`)
       return s
     }
@@ -47,7 +48,6 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     if (bad) throw new HttpError(409, `The working folder is not available: ${bad}`)
     return s
   }
-  const onOtherComputer = (s: { remote?: boolean; machineId?: string }) => !!s.remote && !isServerMachine(ctx, s.machineId)
   const confine = (cwd: string) => ({ root: cwd, dataRoot: ctx.cfg.dataRoot })
   const refuse = <T>(fn: () => T): T => {
     try { return fn() } catch (e) {
@@ -71,10 +71,15 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
   })
   app.get(`${base}/files`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
-    const s = wt(c.req.param('id'))
-    try { return c.json(await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
+    const s = wt(c.req.param('id'), true)
+    try { return c.json(onOtherComputer(ctx, s) ? await remoteListDir(ctx, s, c.req.query('path') ?? '') : await listDir(confine(s.cwd), c.req.query('path') ?? '', c.req.query('ignored') === '1')) } catch (e) { return refuse(() => { throw e }) }
   })
-  app.get(`${base}/file`, (c) => { const no = denyNonOwner(c); if (no) return no; const s = wt(c.req.param('id')); return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? ''))) })
+  app.get(`${base}/file`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const s = wt(c.req.param('id'), true)
+    if (onOtherComputer(ctx, s)) { try { return c.json(await remoteReadFile(ctx, s, c.req.query('path') ?? '')) } catch (e) { return refuse(() => { throw e }) } }
+    return c.json(refuse(() => readFile(confine(s.cwd), c.req.query('path') ?? '')))
+  })
   app.put(`${base}/file`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = Save.safeParse(await c.req.json().catch(() => ({})))
@@ -103,7 +108,7 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
       if (p.data.command !== hit.command) throw new HttpError(409, 'The script changed since you looked at it. Review it again.')
       script = { pm: found.pm, name: p.data.script, pmPath: refuse(() => resolvePm(found.pm, s.cwd)) }
     }
-    const remote = onOtherComputer(s) ? { machineId: s.machineId!, label: machineLabel(ctx, s.machineId), bridge: ctx.bridge } : undefined
+    const remote = onOtherComputer(ctx, s) ? { machineId: s.machineId!, label: machineLabel(ctx, s.machineId), bridge: ctx.bridge } : undefined
     const sh = refuse(() => shellStart(ctx, { sessionId: s.id, cwd: s.cwd, remote, script, cols: p.data.cols, rows: p.data.rows, exists }))
     return c.json(pubShell(sh), 201)
   })
