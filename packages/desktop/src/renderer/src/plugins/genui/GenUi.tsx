@@ -140,7 +140,7 @@ const Progress = ({ p }: CP) => {
   return (
     <div className="gu-progress">
       {p.label !== undefined && p.label !== null && <span className="gu-label">{show(p.label)}</span>}
-      <div className="gu-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={v} aria-label={show(p.label) || 'Progress'}><div style={{ width: `${(v / max) * 100}%` }} /></div>
+      <div className="gu-bar" role="progressbar" aria-valuemin={0} aria-valuemax={max} aria-valuenow={v} aria-label={show(p.label) || 'Progress'}><div style={{ '--p': v / max } as CSSProperties} /></div>
     </div>
   )
 }

@@ -8,6 +8,7 @@ import { hasOpenLayer } from './ui/hooks'
 import { Tooltip } from './ui/Tooltip'
 import { avatarAnim, blinkTiming, prefersReducedMotion } from './lib/avatarMotion'
 import { errText } from './api'
+import { useViewActive } from './components/KeepAlive'
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ')
 
@@ -247,12 +248,13 @@ export function ConfirmHost() {
 /** Returns Date.now(), re-rendering every `intervalMs` (for countdowns / relative times). Pass enabled=false to pause. */
 export function useNow(intervalMs = 1000, enabled = true): number {
   const [now, setNow] = useState(() => Date.now())
+  const viewActive = useViewActive() // a hidden (kept-alive) view stops ticking
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || !viewActive) return
     setNow(Date.now())
     const t = setInterval(() => setNow(Date.now()), intervalMs)
     return () => clearInterval(t)
-  }, [intervalMs, enabled])
+  }, [intervalMs, enabled, viewActive])
   return now
 }
 /**

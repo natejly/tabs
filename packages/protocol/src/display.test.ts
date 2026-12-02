@@ -100,6 +100,7 @@ test('scrubSecrets: key=value, flags and url credentials', () => {
 test('stepPhrase: corrected families', () => {
   const d = (n: string) => stepPhrase(n)?.done
   assert.equal(d('file_delete'), 'Deleted a file'); assert.equal(d('file_move'), 'Moved a file')
+  assert.deepEqual([stepPhrase('canvas_delete')?.doing, d('canvas_delete'), d('canvas_edit')], ['Deleting a canvas', 'Deleted a canvas', 'Updated a canvas'])
   assert.equal(d('routine_list'), 'Checked your routines'); assert.equal(d('routine_delete'), 'Removed a routine'); assert.equal(d('routine_report'), 'Reported back')
   assert.equal(d('claude_code_stop'), 'Stopped Claude Code'); assert.equal(d('claude_code_merge'), "Merged Claude Code's changes")
   assert.deepEqual([stepPhrase('claude_code_wait')?.doing, d('claude_code_wait'), d('claude_code_status')], ['Waiting on Claude Code', 'Waited on Claude Code', 'Checked on Claude Code'])
