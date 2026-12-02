@@ -20,6 +20,12 @@ import { putRun } from './plugins/routines/runs.js'
 type Class = 'owner' | 'device' | 'mixed' | 'public'
 const CLASS: Record<string, Class> = {
   // owner
+  'PUT /api/botcomputer/hosts/:machineId/always-on': 'owner',
+  'PUT /api/botcomputer/:id/settings': 'owner', // autonomy, budgets, host: what a Bot may do unattended
+  'POST /api/botcomputer/:id/stop-all': 'owner',
+  'POST /api/botcomputer/:id/wipe': 'owner',
+  'POST /api/botcomputer/:id/digest': 'owner',
+  'POST /api/botcomputer/actions/:id/:decision': 'owner', // approves a queued risky action
   'PUT /api/claude-code/default-engine': 'owner',
   'POST /api/claude-code/profiles': 'owner',
   'PATCH /api/claude-code/profiles/:id': 'owner',
