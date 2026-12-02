@@ -64,6 +64,17 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           push(say(`Fake delegate: ${r.split('\n')[0]!.slice(0, 160)}`))
         } catch (e) { push(say(`Fake delegate failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const shr = /^share (.+)/is.exec(t.trim()) // e2e: "share <path> <path>..." calls the session's send_to_owner tool over MCP (permission check first, as the engine would)
+      if (shr && srv && options?.canUseTool) {
+        const files = shr[1]!.trim().split(/\s+/)
+        const ok = await options.canUseTool('mcp__boathouse__send_to_owner', { files, caption: 'Fake caption' }, { signal: options.abortController!.signal, toolUseID: 'fake-share' } as never)
+        const c = new Client({ name: 'fake-claude', version: '1' })
+        try {
+          await c.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: Object.fromEntries(Object.entries(srv.headers).map(([k, v]) => [k, v.replace(/\$\{(\w+)\}/g, (_m, n: string) => String(options.env?.[n] ?? ''))])) } }))
+          const r = ok?.behavior === 'allow' ? ((await c.callTool({ name: 'send_to_owner', arguments: { files, caption: 'Fake caption' } })) as { content: { text?: string }[] }).content.map((x) => x.text ?? '').join(' | ') : 'not allowed'
+          push(say(`Fake share: ${r.slice(0, 900)}`))
+        } catch (e) { push(say(`Fake share failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
+      }
       if (!/needs approval/i.test(t)) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
