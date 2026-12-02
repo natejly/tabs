@@ -19,6 +19,29 @@ const DECISION_WIDGET = new Set([
 ])
 export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(type) || pluginDecisionWidgets.has(type) || /purchase|checkout/i.test(type)
 
+/** Widget cards the owner answers or acknowledges; once `done` they leave the chat (the choice already reached the Bot). Informational cards (delivered files, results) are not here. */
+const SETTLES_WHEN_DONE = new Set([
+  'core.choice', 'core.confirm', 'core.plan', 'core.questions', 'core.notice', 'core.connect',
+  'computer.newfiles', 'computer.handoff', 'claude-code.allow_repo', 'claude-code.questions', 'claude-code.import', 'google.draft', 'google.event',
+])
+
+/**
+ * The one rule for "this card was answered, acknowledged or can no longer be answered": it leaves the chat (Dev mode keeps everything).
+ * Anything that still needs the owner (pending, failed, needs connection) stays.
+ */
+export function isSettledCard(b: EntryBody, dev: boolean): boolean {
+  if (dev) return false
+  switch (b.kind) {
+    case 'approval': return (b.decidedBy === 'user' && (b.status === 'approved' || b.status === 'denied')) || b.status === 'expired' || b.status === 'skipped' || b.status === 'stopped'
+    case 'widget':
+      if (b.state !== 'done' || !SETTLES_WHEN_DONE.has(b.type)) return false
+      return b.type !== 'core.notice' || (Array.isArray((b.data as { actions?: unknown[] } | null)?.actions) && (b.data as { actions: unknown[] }).actions.length > 0) // an action-less notice is a line, not a card
+    case 'suggestion': return b.status === 'dismissed' || (b.status === 'accepted' && b.note !== 'needs connection')
+    case 'outbox': return b.status === 'sent' || b.status === 'cancelled'
+    default: return false
+  }
+}
+
 /** The one visibility rule for the transcript: Dev mode off = simple chat, on = everything. */
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
 export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
@@ -32,6 +55,7 @@ export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean 
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
   if (b.kind === 'assistant_text' && !b.streaming && !b.text.trim()) return false // a dropped narration
   if (!dev && b.kind === 'assistant_text' && isStockAck(b.text)) return false // the status line shows the wait; the real reply is the bubble
+  if (isSettledCard(b, dev)) return false
   if (!dev && b.kind === 'approval' && (b.status === 'approved' || b.status === 'auto_approved') && b.open?.kind === 'code') return false // a coding session's settled approval is a line of that session's own tab ("Approved: Claude Code: Write" x4 in the chat is bookkeeping); a pending or denied one stays
   if (b.kind === 'widget' && b.type === 'claude-code.session') return false // a delegated session lives in the rail, side panel and Sessions list, not as a chat card
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
