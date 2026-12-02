@@ -131,11 +131,11 @@ test('split with a Bot tab: both guests track their panes through divider drags,
     await page.reload(); await page.locator('.rail').waitFor()
     await page.locator(`.rail .rail-bot[data-id="${id}"]`).click(); await page.locator('.cs-chat').waitFor()
     await call('POST', '/api/sendPrompt', { agentId: id, messageId: crypto.randomUUID(), text: 'sw open the page' })
-    for (let i = 0; i < 100 && !(await page.getByTestId('pages-chip').count()); i++) {
+    for (let i = 0; i < 100 && !(((await call('GET', `/api/agents/${id}/transcript`)).entries ?? []) as { body: { kind: string; name?: string } }[]).some((e) => e.body.kind === 'tool_call' && e.body.name === 'boathouse_browser'); i++) {
       for (const ap of await call('GET', '/api/approvals')) await call('POST', `/api/approvals/${ap.approvalId}/resolve`, { resolution: 'allow-once', actionHash: ap.actionHash }).catch(() => {})
       await page.waitForTimeout(400)
     }
-    await expect(page.getByTestId('pages-chip')).toContainText('1 tab')
+    await page.waitForTimeout(1500) // Chat only shows no tab count: give the page a moment to open
     await page.keyboard.press(`${MOD}+i`)
     await openWeb(page, 'owner')
     await page.waitForTimeout(600)

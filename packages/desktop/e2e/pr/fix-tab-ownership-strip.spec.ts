@@ -4,10 +4,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 // Whose tab is it: yours first (web pages, panels), then a labelled group for the Bot's own browser. Every tab, yours or the Bot's, belongs to the Bot whose workspace it was opened in; switching Bots swaps the strip.
-// Chat only: the pages chip counts every open tab. Seeded Stage state, loopback addresses only (nothing is fetched from the internet).
+// Chat only: no tab count. Seeded Stage state, loopback addresses only (nothing is fetched from the internet).
 const SHOTS = join(tmpdir(), 'tabstrip-after')
 
-test('owner tabs first, labelled Bot group, hover says whose, each Bot has its own tabs, Chat only counts tabs', async ({ page, env, theme, size: vp }) => {
+test('owner tabs first, labelled Bot group, hover says whose, each Bot has its own tabs, Chat only shows no tab count', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(120_000)
   mkdirSync(SHOTS, { recursive: true })
   const shot = (n: string) => page.screenshot({ path: `${SHOTS}/${vp.width > 1000 ? '1440' : '900'}-${n}-${theme}.png`, clip: { x: 0, y: 0, width: vp.width, height: 90 } })
@@ -46,11 +46,10 @@ test('owner tabs first, labelled Bot group, hover says whose, each Bot has its o
   await expect(page.locator('.top-rail .bs-tab[data-kind="pane"]')).toHaveCount(0) // so do its panels (B has none)
   await shot('bot-b')
 
-  // Chat only: one chip with every open tab (B: its page and its browser); it brings the Stage back on the last one.
+  // Chat only: no tab count beside the Bot's name; the layout buttons bring the Stage back.
   await stage(false)
-  const chip = page.getByTestId('pages-chip')
-  await expect(chip).toHaveText('2 tabs')
+  await expect(page.getByTestId('pages-chip')).toHaveCount(0)
   await shot('chat-only-count')
-  await chip.click()
+  await stage(true)
   await expect(page.locator('.chat-stage')).toHaveAttribute('data-stage', 'on')
 })

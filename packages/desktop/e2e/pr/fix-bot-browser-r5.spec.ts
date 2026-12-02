@@ -109,7 +109,8 @@ test('#4 the approval card cuts an address in the middle and keeps the whole one
   await expect(page.locator('.approval.pending')).toHaveCount(0) // answered: the card leaves the chat
   // #5: eight pages against a cap of six: two are closed, and both the owner and the Bot are told.
   await run('r5 many pages')
-  await expect(page.getByTestId('pages-chip')).toContainText('6 tabs', { timeout: 30_000 })
+  if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await expect(page.locator('.top-rail .bs-tab[data-kind="botweb"]')).toHaveCount(6, { timeout: 30_000 }) // Chat only shows no tab count
   await expect(page.locator('[data-sileo-toast]', { hasText: /closed the oldest/ }).first()).toBeVisible({ timeout: 20_000 }) // a toast now, not a chat row
   expect((await outputs()).join('\n')).toMatch(/Closed tab t\d+.*to stay within 6 tabs\. Open it again with navigate/)
   await page.screenshot({ path: `${SHOTS}/after-5-cap-${theme}.png` })
@@ -123,8 +124,8 @@ test('P3 one hand-back control while you hold a page; point mode keeps its label
   await page.locator(`.rail .rail-bot[data-id="${id}"]`).click()
   await page.locator('.cs-chat').waitFor()
   await run('r5 hold page')
-  await expect(page.getByTestId('pages-chip')).toContainText('1 tab', { timeout: 20_000 })
   if ((await page.locator('.chat-stage').getAttribute('data-stage')) !== 'on') await page.keyboard.press('ControlOrMeta+i')
+  await expect(page.locator('.top-rail .bs-tab[data-kind="botweb"]')).toHaveCount(1, { timeout: 20_000 })
   await page.locator('.top-rail .bs-tab[data-kind="botweb"] .bs-body').first().click()
   const ctl = page.locator('.bt-ctl:visible')
   if (await ctl.getByRole('button', { name: 'Keep tab' }).count()) await ctl.getByRole('button', { name: 'Keep tab' }).click() // the run ended on this page
