@@ -44,6 +44,9 @@ export function partialText(data: string): string | null {
 
 export const backoffMs = (fails: number): number => Math.min(1000 * 2 ** Math.max(fails - 1, 0), 30_000)
 
+/** The server pings every 15 s: three missed pings means the path is dead even though the socket looks open. */
+export const LIVE_STALL_MS = 45_000
+
 type Opts = {
   open: (after: number, signal: AbortSignal) => Promise<Response>
   getAfter: () => number
@@ -54,24 +57,52 @@ type Opts = {
   /** The assistant text of the turn in flight (token streaming); null clears it. Never stored. */
   onPartial?: (text: string | null) => void
   sleep?: (ms: number) => Promise<void>
+  /** No bytes (pings included) for this long: drop the stream and reconnect. */
+  stallMs?: number
+  rand?: () => number
+  /** Where online/focus/visibility events come from (defaults to window/document when present). */
+  target?: { addEventListener(t: string, f: () => void): void; removeEventListener(t: string, f: () => void): void }
+  isHidden?: () => boolean
 }
 
-/** Keeps one stream open, reconnecting with backoff from the caller's cursor. Returns stop(). */
-export function runEventStream(o: Opts): () => void {
+/** +/-20% so every open tab does not hit a restarting server in lockstep. */
+export const jitterMs = (ms: number, rand: () => number = Math.random): number => Math.round(ms * (0.8 + 0.4 * rand()))
+
+export type EventStream = (() => void) & { kick(force?: boolean): void }
+
+/** Keeps one stream open, reconnecting with jittered backoff from the caller's cursor. Returns stop(); `.kick()` reconnects now. */
+export function runEventStream(o: Opts): EventStream {
   const ac = new AbortController()
+  const stallMs = o.stallMs ?? LIVE_STALL_MS
+  let cur: AbortController | null = null // the attempt in flight
+  let wake: (() => void) | null = null // ends a backoff sleep early
+  let sleeping = false
+  let kicked = false
+  let fails = 0
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => { const t = setTimeout(r, ms); ac.signal.addEventListener('abort', () => { clearTimeout(t); r() }, { once: true }) }))
+  const nap = async (ms: number) => { sleeping = true; try { await Promise.race([sleep(ms), new Promise<void>((r) => { wake = r })]) } finally { sleeping = false; wake = null } }
   void (async () => {
-    let fails = 0
     while (!ac.signal.aborted) {
+      const attempt = new AbortController()
+      cur = attempt
+      const stop = () => attempt.abort()
+      ac.signal.addEventListener('abort', stop, { once: true })
+      let stall: ReturnType<typeof setTimeout> | undefined
+      const arm = () => { clearTimeout(stall); stall = setTimeout(stop, stallMs) }
       try {
-        const res = await o.open(o.getAfter(), ac.signal)
+        arm() // also covers the connect: a half-open open() never answers
+        const gone = new Promise<never>((_, rej) => attempt.signal.addEventListener('abort', () => rej(new Error('aborted')), { once: true }))
+        gone.catch(() => {})
+        const res = await Promise.race([o.open(o.getAfter(), attempt.signal), gone])
         const rd = res.body!.getReader(), dec = new TextDecoder()
+        attempt.signal.addEventListener('abort', () => { void rd.cancel().catch(() => {}) }, { once: true })
         let buf = ''
         o.onUp(true)
         fails = 0
         for (;;) {
           const { done, value } = await rd.read()
           if (done) break
+          arm() // any chunk, a ping included
           const p = parseFrames(buf + dec.decode(value, { stream: true }))
           buf = p.rest
           for (const f of p.frames) {
@@ -80,12 +111,33 @@ export function runEventStream(o: Opts): () => void {
             else if (f.event === 'partial') o.onPartial?.(partialText(f.data))
           }
         }
-      } catch { /* aborted or dropped: reconnect below */ }
+      } catch { /* aborted, stalled or dropped: reconnect below */ }
+      clearTimeout(stall)
+      ac.signal.removeEventListener('abort', stop)
       if (ac.signal.aborted) break
       o.onUp(false)
+      if (attempt.signal.aborted && kicked) { kicked = false; fails = 0; continue } // asked to reconnect now
       fails++
-      await sleep(backoffMs(fails))
+      await nap(jitterMs(backoffMs(fails), o.rand))
     }
   })()
-  return () => { ac.abort(); o.onUp(false) }
+  const kick = (force = false) => {
+    if (ac.signal.aborted) return
+    if (sleeping) { fails = 0; wake?.(); return } // waiting out a backoff: go now
+    if (!force) return // connecting (the stall timer covers it) or healthy
+    kicked = true // network or wake-up: an OPEN-looking stream may be half-open, so replace it
+    cur?.abort()
+  }
+  const t = o.target ?? (typeof window !== 'undefined' ? window : undefined)
+  const doc = o.target ?? (typeof document !== 'undefined' ? document : undefined)
+  const hidden = o.isHidden ?? (() => typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  const onOnline = () => kick(true)
+  const onWake = () => { if (!hidden()) kick(false) }
+  t?.addEventListener('online', onOnline); t?.addEventListener('focus', onWake); doc?.addEventListener('visibilitychange', onWake)
+  const stop = (() => {
+    ac.abort(); o.onUp(false)
+    t?.removeEventListener('online', onOnline); t?.removeEventListener('focus', onWake); doc?.removeEventListener('visibilitychange', onWake)
+  }) as EventStream
+  stop.kick = kick
+  return stop
 }

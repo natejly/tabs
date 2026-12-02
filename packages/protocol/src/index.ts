@@ -1799,13 +1799,16 @@ export interface DownloadRow {
   retryable: boolean
 }
 
+/** Why the home server could not be reached (desktop main probe). */
+export type ProbeReason = 'refused' | 'timeout' | 'dns' | 'tls' | 'unauthorized' | 'other'
+
 export interface DesktopApi {
   environment: { platform: string; isDesktop: true; /** main window only: macOS vibrancy is behind a transparent page */ vibrancy?: boolean }
   getServerConnection(): Promise<ServerConnection & { workspace: WorkspaceInfo }>
   /** Relaunch into the home workspace if home answers now; otherwise stay and say so. */
   tryHome?(): Promise<{ ok: boolean; error?: string }>
   /** Mid-run outage of the connected remote: null when it answers again. `retryAt` is epoch ms of the next probe. */
-  onReconnect?(cb: (s: { name: string; retryAt: number; others: boolean } | null) => void): () => void
+  onReconnect?(cb: (s: { name: string; retryAt: number; others: boolean; reason?: ProbeReason } | null) => void): () => void
   retryHomeNow?(): Promise<void>
   /** Relaunch into the local workspace (the owner chose it from the outage banner). */
   workLocally?(): Promise<void>
@@ -1821,6 +1824,8 @@ export interface DesktopApi {
   tailscaleReachable?(ip: string): Promise<boolean>
   /** Pair this computer with a server using a code from its QR. Adds it to the backends list (re-pairing the same address updates its token). */
   pairWithHome?(s: { url: string; code: string }): Promise<{ ok: boolean; error?: string; /** What the server's code granted this computer (chosen on the server by whoever made the code). */ grant?: PairGrant; secrets?: boolean; backendId?: string; name?: string }>
+  /** After a 401: rotate this computer's device token on the paired server (main stores it). `remote: false` = the local server, nothing to rotate. */
+  refreshAuth?(): Promise<{ ok: boolean; remote: boolean; status?: number }>
   /** The backends list for the switcher (no tokens). */
   mintJoinBundle?(): Promise<JoinBundle>
   /** The local server's tailnet listener (always the local server, whichever backend is active). */
