@@ -75,6 +75,14 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
           push(say(`Fake share: ${r.slice(0, 900)}`))
         } catch (e) { push(say(`Fake share failed: ${String(e).slice(0, 160)}`)) } finally { void c.close().catch(() => undefined) }
       }
+      const ag = /^agents (\d+)$/i.exec(t.trim()) // e2e: "agents N" launches N background subagents the way the CLI does (Agent call, "Async agent launched" result, task_started) and ends the turn
+      if (ag) for (let k = 1; k <= +ag[1]!; k++) {
+        push({ ...base, type: 'assistant', parent_tool_use_id: null, message: { id: `fa${k}`, type: 'message', role: 'assistant', model: 'x', content: [{ type: 'tool_use', id: `fa-${k}`, name: 'Agent', input: { description: `Fake agent ${k}`, prompt: 'x' } }], stop_reason: null, usage: {} } } as unknown as SDKMessage)
+        push({ ...base, type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `fa-${k}`, content: 'Async agent launched successfully.\nagentId: x\nThe agent is working in the background.' }] } } as unknown as SDKMessage)
+        push({ ...base, type: 'system', subtype: 'task_started', task_id: `ft-${k}`, tool_use_id: `fa-${k}`, description: `Fake agent ${k}`, task_type: 'local_agent' } as unknown as SDKMessage)
+      }
+      const fin = /^finish agent (\d+)$/i.exec(t.trim()) // e2e: its task_notification
+      if (fin) push({ ...base, type: 'system', subtype: 'task_notification', task_id: `ft-${fin[1]}`, tool_use_id: `fa-${fin[1]}`, status: 'completed', summary: 'Fake agent finished', output_file: '/x' } as unknown as SDKMessage)
       if (!/needs approval/i.test(t)) push(done())
       if (/needs approval/i.test(t) && options?.canUseTool) {
         const r = await options.canUseTool('Write', { file_path: '/etc/hosts', content: 'x' }, { signal: options.abortController!.signal, toolUseID: 'fake-tool' } as never)
