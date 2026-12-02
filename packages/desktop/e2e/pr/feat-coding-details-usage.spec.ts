@@ -55,8 +55,8 @@ test('details: Usage block with context breakdown and cost; More is collapsed un
   await expect(usage).toContainText('Messages')
   await expect(usage).toContainText('150k')
   await expect(page.getByTestId('dp-usage-cost')).toContainText('$11.74')
-  await expect(page.getByTestId('dp-usage-tokens')).toContainText('2.5k in \u00b7 323k out \u00b7 70.9M cache read \u00b7 2.4M cache write')
-  await expect(page.getByTestId('dp-usage-limit')).toContainText('Near limit')
+  await expect(usage).not.toContainText('cache read')
+  await expect(usage.getByTestId('plan-bar-five_hour')).toContainText('Near limit') // no plan numbers here: the session's own notice, as an indeterminate bar
   // Usage sits below the branch rows
   const y = async (id: string) => (await page.getByTestId(id).boundingBox())!.y
   expect(await y('dp-usage')).toBeGreaterThan(await y('dp-changes'))
