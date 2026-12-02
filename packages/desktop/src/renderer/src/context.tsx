@@ -111,12 +111,12 @@ interface AppState {
   view: View
   setView(v: View): void
   /** Select that Bot's chat and open the item in its side panel. */
-  /** Open a doc/canvas in the side panel beside its Bot's chat (agentId omitted: selected Bot, else main). */
+  /** Open a doc/canvas as a focused tab in its Bot's workspace (agentId omitted: selected Bot, else main). A name from before tabs: it is not a split. */
   openBeside(item: PanelItem, agentId?: string): void
   /** Open a file/canvas/doc in that chat's Bot panel Library at its latest version. */
-  openInLibrary(item: PanelItem, agentId?: string): void
-  /** Open a viewer item on the Stage (`beside`: split beside the current Stage item). */
-  openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean }): void
+  openInLibrary(item: PanelItem, agentId?: string, opts?: { focus?: boolean }): void
+  /** Open a viewer item as a focused tab on the Stage, or focus it if already open (`beside`: split beside the current item; `focus: false`: a background tab). */
+  openTab(item: PanelItem, agentId?: string, opts?: { beside?: boolean; focus?: boolean }): void
   /** Canvas SSE events (lossless, unlike state). Returns unsubscribe. */
   subscribeCanvas(cb: (m: CanvasMsg) => void): () => void
   editor: BotEditorState
@@ -525,10 +525,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const id = agentId ?? selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
       if (!id) return
       openItem(itemFor(item, id), opts)
-      select(id)
+      if (opts?.focus !== false) select(id)
     },
     openBeside: (item, agentId) => value.openTab(item, agentId),
-    openInLibrary: (item, agentId) => value.openTab({ ...item, version: undefined }, agentId),
+    openInLibrary: (item, agentId, opts) => value.openTab({ ...item, version: undefined }, agentId, opts),
     subscribeCanvas,
     editor, setEditor,
     refreshAgents: async () => setAgents(await api.agents()),

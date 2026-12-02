@@ -26,7 +26,7 @@ test('Send to moves a canvas tab to another Bot and tells it', async ({ page, en
   await box.press('Enter')
   const card = page.locator('.transcript .canvas-card:has(iframe)').first()
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await card.getByRole('button', { name: 'Open in panel' }).click()
+  await card.getByRole('button', { name: 'Open in new tab' }).click()
   const tab = page.locator('.top-rail .bs-tab[data-kind="canvas"]')
   await expect(tab).toHaveCount(1)
 

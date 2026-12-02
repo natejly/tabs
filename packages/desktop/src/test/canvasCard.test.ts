@@ -24,7 +24,7 @@ test('the card button opens the canvas in the side panel', () => {
   const tree = CanvasCard({ ...item, onOpen: () => { opened++ } }) as ReactElement
   const head = (tree.props.children as ReactElement[])[0]!
   const btn = (head.props.children as unknown[]).find((c) => (c as ReactElement)?.type === Button) as ReactElement<{ onClick(): void; 'aria-label': string }>
-  assert.equal(btn.props['aria-label'], 'Open in panel')
+  assert.equal(btn.props['aria-label'], 'Open in new tab')
   btn.props.onClick()
   assert.equal(opened, 1)
   const s = stageReducer(stageInit, { t: 'open', item: itemFor(item, 'b') })
