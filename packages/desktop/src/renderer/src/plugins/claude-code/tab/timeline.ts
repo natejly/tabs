@@ -261,10 +261,11 @@ export function summarizeWorks(works: Work[]): string {
 const isWork = (it: Work | Row): it is Work => 'tone' in it
 const GROUPABLE = (w: Work): boolean => w.tone !== 'agent'
 
-/** "2 working · 1 done": the counts of a subagent group, in T3's order. */
+/** "2 done, 1 working", or "all done": the counts of a subagent group. */
 export function summarizeAgents(agents: Work[]): string {
   const n = (s: Status) => agents.filter((a) => a.status === s).length
-  return ([[n('running'), 'working'], [n('ok'), 'done'], [n('error'), 'failed'], [n('stopped'), 'stopped']] as const).filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(' · ')
+  if (n('ok') === agents.length) return 'all done'
+  return ([[n('ok'), 'done'], [n('running'), 'working'], [n('error'), 'failed'], [n('stopped'), 'stopped']] as const).filter(([c]) => c).map(([c, l]) => `${c} ${l}`).join(', ')
 }
 /** Subagents launched side by side (consecutive, nothing between them) read as one card. */
 function agentGroup(agents: Work[]): Item {

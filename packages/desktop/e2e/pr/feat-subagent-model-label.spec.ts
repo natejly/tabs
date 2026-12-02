@@ -64,10 +64,11 @@ test('two subagents on different models, a provisional label, an inherited one, 
   await expect(card('Review the diff model').getByTestId('tl-agent-model')).toHaveText('Sonnet 5.5')
   await expect(card('Review the diff model').getByTestId('tl-agent-model')).toHaveAttribute('data-source', 'reported')
   await expect(card('Research the approval card').getByTestId('tl-agent-model')).toHaveText('Haiku 5.5')
-  await expect(card('Summarise the log').getByTestId('tl-agent-model')).toHaveText('Haiku') // provisional, from the call
+  await expect(card('Summarise the log').getByTestId('tl-agent-model')).toHaveText('Haiku 5.5') // provisional, from the call; the alias is pinned by the Haiku another subagent reported
   await expect(card('Summarise the log').getByTestId('tl-agent-model')).toHaveAttribute('data-source', 'input')
   await card('Review the diff model').locator('.tl-agent-head').click()
-  await expect(card('Review the diff model').locator('.tl-agent-body').getByTestId('tl-agent-model')).toHaveText('Sonnet 5.5') // the expanded view
+  await expect(card('Review the diff model').locator('.tl-agent-body')).toBeVisible()
+  await expect(card('Review the diff model').locator('.tl-agent-body').getByTestId('tl-agent-model')).toHaveCount(0) // the row already says it
   await expect(page.getByTestId('ct-agents').locator('.ct-todos-head')).toHaveAttribute('title', /Review the diff model.*Sonnet 5\.5/s)
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/models-${info.project.name}.png` })
 })
