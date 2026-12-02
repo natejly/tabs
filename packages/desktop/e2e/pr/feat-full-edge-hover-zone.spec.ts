@@ -6,7 +6,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from '../fixtures'
 import { openNewTab } from '../stage'
 
-// Full layout: moving the pointer to the chat-side window edge in the lower half opens the chat like hovering the tab; the upper half does nothing.
+// Claude Code session tab: the session switcher edge tab. (The Full chat edge zone and hover-to-open are gone: the chat tab is a click toggle, see fix-cmdo-preview-hover.)
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control'
 const drawer = (page: Page) => page.locator('.cs-chat.strip.drawer')
 async function intoFull(page: Page) {
@@ -19,57 +19,6 @@ async function intoFull(page: Page) {
   if (await drawer(page).count()) { await page.keyboard.press('Escape'); await expect(drawer(page)).toHaveCount(0); await page.waitForTimeout(800) }
 }
 const away = (page: Page) => page.mouse.move(300, 300)
-
-test('the lower half of the edge opens the chat; leaving folds it', async ({ page }) => {
-  test.skip(await page.evaluate(() => innerWidth < 960), 'a narrow window has no floating chat')
-  await intoFull(page)
-  const zone = page.getByTestId('chat-edge-zone'), b = (await zone.boundingBox())!
-  const vw = await page.evaluate(() => innerWidth), vh = await page.evaluate(() => innerHeight)
-  expect(b.x + b.width).toBeGreaterThan(vw - 2) // flush with the edge
-  expect(b.width).toBeLessThanOrEqual(6) // thin: a page scrollbar stays usable
-  expect(b.y).toBeGreaterThan(vh * 0.4) // lower half only
-  // The pointer lands on the very edge, well above the tab.
-  await page.mouse.move(vw - 1, b.y + 20)
-  await expect(drawer(page).locator('.cs-chat-in')).toBeVisible()
-  await page.waitForTimeout(600) // resting on the edge keeps it up
-  await expect(drawer(page)).toHaveCount(1)
-  await away(page)
-  await expect(drawer(page)).toHaveCount(0)
-})
-
-test('the upper half of the edge does nothing', async ({ page }) => {
-  test.skip(await page.evaluate(() => innerWidth < 960), 'a narrow window has no floating chat')
-  await intoFull(page)
-  const vw = await page.evaluate(() => innerWidth), vh = await page.evaluate(() => innerHeight)
-  await page.mouse.move(vw - 1, vh * 0.3)
-  await page.waitForTimeout(600)
-  await expect(drawer(page)).toHaveCount(0)
-})
-
-test('a press on the edge pins the chat open', async ({ page }) => {
-  test.skip(await page.evaluate(() => innerWidth < 960), 'a narrow window has no floating chat')
-  await intoFull(page)
-  const b = (await page.getByTestId('chat-edge-zone').boundingBox())!
-  await page.mouse.click(b.x + 1, b.y + 20)
-  await expect(drawer(page).locator('.cs-chat-in')).toBeVisible()
-  await away(page); await page.waitForTimeout(900)
-  await expect(drawer(page)).toHaveCount(1)
-  await page.keyboard.press('Escape')
-  await expect(drawer(page)).toHaveCount(0)
-})
-
-// Claude Code session tab: the session switcher is a tab on the view's top-left edge, not a chevron by the title. Hover brings the list out to the right; leaving folds it; a press pins it.
-const ENGINES = [{ id: 'claude-code', label: 'Claude Code', ready: true, decides: false, models: [{ id: 'default', label: 'Default', isDefault: true }] }]
-const mkRepo = (name: string) => {
-  const d = join(mkdtempSync(join(tmpdir(), 'cc-edge-')), name); mkdirSync(d)
-  for (const a of [['init', '-q', '-b', 'main'], ['config', 'user.email', 't@t'], ['config', 'user.name', 't'], ['commit', '-q', '--allow-empty', '-m', 'init']]) execFileSync('git', a, { cwd: d })
-  return d
-}
-const call = async (env: { url: string; token: string }, method: string, path: string, body?: unknown) => {
-  const r = await fetch(env.url + path, { method, headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
-  if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${await r.text()}`)
-  return r.json() as Promise<any>
-}
 
 test('the session switcher is a left-edge tab: hover opens the list, leaving folds it, a press pins it', async ({ page, env }) => {
   test.setTimeout(120_000)

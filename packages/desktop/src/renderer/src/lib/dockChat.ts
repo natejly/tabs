@@ -6,6 +6,7 @@ export const MIN_BOX = { w: 320, h: 360 }
 export const DEFAULT_BOX: ChatBox = { w: 380, h: 520, b: 16 }
 export const BOX_KEY = 'boathouse.chatBox'
 export const EXPAND_KEY = 'boathouse.chatExpanded' // the chat is a docked right sidebar of the Stage instead of the small window
+export const POS_KEY = 'boathouse.chatPos' // where the floating window was dragged to (px from the Stage body's top-left); none = docked at the default right-side spot
 export const SIDE_KEY = 'boathouse.chatSide'
 export const SIDE = { def: 420, min: 320, maxFrac: 0.6 }
 
@@ -53,4 +54,11 @@ export type WinRect = { top: number; height: number }
 export function windowRect(stageH: number): WinRect {
   const height = Math.max(0, Math.min(WIN.h, stageH - 2 * WIN.gap))
   return { top: stageH - WIN.gap - height, height }
+}
+
+export type Pos = { x: number; y: number }
+/** Keeps a dragged window's top-left so the whole window (w x h) stays inside the area (the Stage body). */
+export const clampPos = (p: Pos, size: Bounds, area: Bounds): Pos => ({ x: clamp(p.x, 0, area.w - size.w), y: clamp(p.y, 0, area.h - size.h) })
+export function parsePos(raw: string | null): Pos | null {
+  try { const o = JSON.parse(raw ?? ''); return num(o?.x) && num(o?.y) ? { x: o.x, y: o.y } : null } catch { return null }
 }
