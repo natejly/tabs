@@ -4,6 +4,7 @@ import { machineCanSpawn, SPAWN_UNSUPPORTED } from '../../bridge.js'
 import type { Ctx } from '../../ctx.js'
 import { kvGet, kvSet } from '../../db.js'
 import { HttpError, uid } from '../../util.js'
+import { PEER_PREFIX, peerMachines } from './peers.js'
 
 const LAST = 'claude_code.last_machine'
 const REMOTE_MS = 20_000
@@ -21,6 +22,12 @@ export function listCodeMachines(ctx: Ctx): CodeMachinesRes {
     return { id: m.machineId, label: m.label, platform: m.platform, online, server, canRun, ...(canRun ? {} : { reason: !online ? OFFLINE_REASON(m.label) : SPAWN_UNSUPPORTED }) }
   })
   if (!rows.some((r) => r.server)) rows.unshift({ id: CODE_LOCAL_MACHINE, label: os.hostname(), platform: process.platform as Platform, online: true, server: true, canRun: true })
+  // A computer that runs its own Tabs server owns the sessions started on it: its daemon row here (same computer) is linked to it, or it gets a row of its own.
+  for (const pm of peerMachines(ctx)) {
+    const hit = rows.find((r) => r.id === pm.id)
+    if (hit) { hit.peerId = pm.peer.id; if (pm.online) { hit.canRun = true; delete hit.reason } } // reachable through its server even if its daemon is not connected here
+    else rows.push({ id: pm.id, label: pm.peer.name, platform: pm.peer.machine?.platform ?? 'linux', online: pm.online, server: false, canRun: pm.online, peerId: pm.peer.id, ...(pm.online ? {} : { reason: OFFLINE_REASON(pm.peer.name) }) })
+  }
   rows.sort((a, b) => Number(b.server) - Number(a.server) || a.label.localeCompare(b.label))
   const last = kvGet(ctx.db, LAST)
   const defaultId = rows.find((r) => r.id === last && r.canRun)?.id ?? rows.find((r) => r.server)!.id
@@ -46,6 +53,7 @@ export function resolveMachine(ctx: Ctx, requested?: string): CodeMachine {
   const want = requested?.trim()
   const hit = machines.find((m) => m.id === (want || defaultId)) ?? (want && isServerMachine(ctx, want) ? machines.find((m) => m.server) : undefined)
   if (!hit) throw new HttpError(409, 'That computer is not paired with this server.')
+  if (hit.id.startsWith(PEER_PREFIX)) throw new HttpError(409, `${hit.label} runs sessions through its own Tabs server: start them from the New tab.`) // no daemon of its own here: only the owner's start box reaches it
   if (!hit.canRun) {
     if (want) throw new HttpError(409, hit.reason ?? `${hit.label} cannot run coding sessions.`)
     return machines.find((m) => m.server)! // the remembered one went away: never fail because of a stale default

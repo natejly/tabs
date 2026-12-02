@@ -32,6 +32,7 @@ import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
 import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
+import { peerSessions } from './peers.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
 import { endBypassAll } from './sessionctl.js'
 import { sdkSessions } from './sdksessions.js'
@@ -155,7 +156,12 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
     return s
   }
   // `?all=1` is accepted for the panel; there is no per-Bot filter to lift, so the list is always everything.
-  app.get('/api/claude-code/sessions', (c) => c.json(sessions(ctx).list().sort((a, b) => b.createdAt - a.createdAt).map((s) => pub(s, machineView(ctx)))))
+  app.get('/api/claude-code/sessions', async (c) => {
+    const mine = sessions(ctx).list().map((s) => pub(s, machineView(ctx)))
+    // Linked servers' sessions ride along (owner only), each tagged `peer`; this server's own are untouched when none are linked or one is unreachable.
+    const theirs = (c.get('principal' as never) as { kind?: string } | undefined)?.kind === 'owner' ? await peerSessions(ctx).catch(() => []) : []
+    return c.json([...mine, ...theirs].sort((a, b) => b.createdAt - a.createdAt))
+  })
   app.get('/api/claude-code/sessions/:id', async (c) => {
     const s = get(c.req.param('id'))
     const owner = ((c as unknown as { get(k: string): unknown }).get('principal') as { kind?: string } | undefined)?.kind === 'owner'
