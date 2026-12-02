@@ -1,13 +1,16 @@
 import { useSyncExternalStore } from 'react'
 import type { PanelItem } from './panel'
 import { onWorkspaceChange, scoped } from './workspace'
+import { HALF_MAX, HALF_MIN, addPane, clampHalf, emptyIndex, fillPane, neighbour, removePane, sanitizeGroup, swapPanes, type Dir, type Edge, type SplitGroup } from './splitGrid'
+export { HALF_MAX, HALF_MIN, clampHalf }
+export type { Edge, SplitGroup }
 
 /**
- * The Stage: what sits beside the chat. One current item (or two, side by side), hidden when nothing is open. Pure model, reducer and a tiny
+ * The Stage: what sits beside the chat. One current item (or a grid of up to four: lib/splitGrid.ts), hidden when nothing is open. Pure model, reducer and a tiny
  * store (the UI is components/Stage.tsx). The chat is never an item: it is always present.
  *
  * - An item is { kind, ref } owned by one Bot (or crew). A browser or pane item's id also includes its Bot, so two Bots can open one address.
- * - `current` is the focused item; `split` is the group [left, right]; the two show at once while `current` is one of them, and the group waits (intact) while another item is in front.
+ * - `current` is the focused item; `split` is the group (panes in reading order, one may be empty); the group shows at once while `current` is one of its items, and waits (intact) while another item is in front.
  * - `shown` is false while the owner hides the Stage; the items stay open (the switcher still lists them).
  * - `mru` is the items, most recently viewed first (Ctrl+Tab, and where a close lands).
  */
@@ -34,9 +37,13 @@ export type OpenItem = Omit<StageItem, 'id' | 'dirty'> & { id?: string }
 export interface StageState {
   items: StageItem[]
   current: string | null
-  split: [string, string] | null
-  /** The share of the Stage the left (or, stacked, the top) of a split takes. */
+  split: SplitGroup | null
+  /** Divider share: the left column's width in a two-column grid, and (the single stacked column [2]) the top pane's height, so a saved two-item split keeps its meaning. */
   half: number
+  /** The top pane's height share in each column of a two-column grid (the single column uses `half`). */
+  rows: [number, number]
+  /** Set only while the EMPTY pane has focus (its index in `split`); `current` then stays the last real item. Cleared by any focus on an item. */
+  pane: number | null
   shown: boolean
   /** The Stage's share of the window width while the chat shows beside it. */
   ratio: number
@@ -52,11 +59,8 @@ const NOT_REOPENED = new Set(['newtab', 'botweb', 'browser'])
 export const RATIO_MIN = 0.3
 export const RATIO_MAX = 0.75
 export const RATIO_DEFAULT = 0.58
-export const HALF_MIN = 0.2
-export const HALF_MAX = 0.8
 export const HALF_DEFAULT = 0.5
-export const clampHalf = (h: number): number => Math.min(HALF_MAX, Math.max(HALF_MIN, h))
-export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false, closed: [] }
+export const stageInit: StageState = { items: [], current: null, split: null, half: HALF_DEFAULT, rows: [HALF_DEFAULT, HALF_DEFAULT], pane: null, shown: false, ratio: RATIO_DEFAULT, mru: [], full: false, closed: [] }
 
 const withBot = new Set(['browser', 'pane'])
 /** Tabs that belong to one Bot by nature (its id, its own pages, its screen): they never move. */
@@ -72,12 +76,30 @@ export type StageAction =
   | { t: 'hide' }
   | { t: 'full'; on?: boolean }
   | { t: 'unsplit' }
-  /** Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the side that keeps focus (default `id`). */
-  | { t: 'split'; id: string; with?: string; side?: 'left' | 'right'; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
-  | { t: 'swap' }
+  /**
+   * Put `id` in a split beside `with` (default: the focused item, else the one viewed before). `side` is where `id` goes; `focus` is the item that keeps focus (default `id`).
+   * Without `edge` that is the old pair: it replaces any group with [1,1]. With `edge`, `id` joins the group `with` is in (a fresh one from that item alone) on that edge (splitGrid.addPane; invalid edge: no-op).
+   * `id` null/omitted adds an EMPTY pane (edge default: `side`, else right) and focuses it; an `id` already in the group moves.
+   */
+  | { t: 'split'; id?: string | null; with?: string; side?: 'left' | 'right'; edge?: Edge; focus?: string; /** Do not show a hidden Stage (restoring a Bot's split on a Bot switch). */ quiet?: boolean }
+  /** Restore a whole group (a Bot's remembered split). Panes whose item is gone drop out. */
+  | { t: 'group'; group: SplitGroup; focus?: string; quiet?: boolean }
+  /** Put `id` in pane `index` (the empty one, usually) and focus it; an id already in another pane swaps places with it. */
+  | { t: 'fillPane'; index: number; id: string }
+  /** Remove an EMPTY pane (Esc on the picker). */
+  | { t: 'cancelPane'; index: number }
+  /** Close a pane only: its tab stays open in the strip. The layout collapses and focus moves to a neighbour; one pane left means no split. */
+  | { t: 'closePane'; index: number }
+  | { t: 'focusPane'; index: number }
+  | { t: 'focusDir'; dir: Dir }
+  /** Focus the next (1) or previous (-1) pane in reading order, wrapping. */
+  | { t: 'cyclePane'; dir: 1 | -1 }
+  /** Swap two panes (default: the first two). */
+  | { t: 'swap'; a?: number; b?: number }
   /** Move a tab to another Bot's tab set (any kind but the ones tied to one Bot: see BOUND). The Bot it leaves keeps its other tabs; a split holding it ends. */
   | { t: 'move'; id: string; botId: string }
   | { t: 'half'; half: number }
+  | { t: 'rows'; y: [number, number] }
   | { t: 'patch'; id: string; patch: Partial<Pick<StageItem, 'title' | 'hint' | 'dirty' | 'item'>> }
   /** ⌘⇧T: reopen the newest closed tab `own` accepts (the current Bot's), in front. */
   | { t: 'reopen'; own: (i: StageItem) => boolean }
@@ -92,9 +114,28 @@ const has = (s: StageState, id: string): boolean => s.items.some((i) => i.id ===
 function show(s: StageState, id: string): StageState {
   if (!has(s, id)) return s
   const mru = touch(s.mru, id)
-  if (s.current === id && s.shown && mru[0] === s.mru[0]) return s
-  return { ...s, current: id, shown: true, mru }
+  if (s.current === id && s.shown && mru[0] === s.mru[0] && s.pane === null) return s
+  return { ...s, current: id, shown: true, mru, pane: null }
 }
+
+const inGroup = (s: StageState, id: string): boolean => !!s.split?.ids.includes(id)
+const realIds = (g: SplitGroup): string[] => g.ids.filter((x): x is string => x !== null)
+const pairGroup = (a: string, b: string): SplitGroup => ({ ids: [a, b], cols: [1, 1] })
+/** Where focus lands when pane `index` of `g` goes: the neighbour on the left, above, right, then below, else any other item. */
+function focusAfter(g: SplitGroup, index: number): string | null {
+  for (const d of ['left', 'up', 'right', 'down'] as const) { const n = neighbour(g, index, d); const id = n === null ? null : g.ids[n]; if (id) return id }
+  return g.ids.find((x, i) => x && i !== index) ?? null
+}
+/** `g` without pane `index`: the new group, or (one pane left) null with the survivor in `lone`. `pane` follows the empty pane's new index. */
+function collapse(s: StageState, index: number): { split: SplitGroup | null; lone: string | null; pane: number | null } {
+  const g = s.split!
+  const split = removePane(g, index)
+  const lone = split ? null : (g.ids.find((x, i) => x && i !== index) ?? null)
+  const pane = split && s.pane !== null && s.pane !== index ? emptyIndex(split) : null
+  return { split, lone, pane: pane !== null && pane >= 0 ? pane : null }
+}
+/** The focused pane's index while a group is on show. */
+export const focusedPane = (s: StageState): number => (s.split ? (s.pane ?? (s.current ? s.split.ids.indexOf(s.current) : -1)) : -1)
 
 /** `item` joins `items`: at the end, or (a page link's tab) right after its opener and the tabs already opened from it. */
 function placeOpened(items: StageItem[], item: StageItem): StageItem[] {
@@ -105,6 +146,11 @@ function placeOpened(items: StageItem[], item: StageItem): StageItem[] {
 }
 
 export function stageReducer(s: StageState, a: StageAction): StageState {
+  const n = reduce(s, a)
+  return n.pane !== null && n.split?.ids[n.pane] !== null ? { ...n, pane: null } : n // the empty pane focus ends with the empty pane
+}
+
+function reduce(s: StageState, a: StageAction): StageState {
   switch (a.t) {
     case 'open': {
       const id = a.item.id ?? itemId(a.item.kind, a.item.ref, a.item.botId)
@@ -113,9 +159,9 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
         : { ...s, items: placeOpened(s.items, { ...a.item, id }) }
       if (a.focus === false) return { ...next, mru: next.mru.includes(id) ? next.mru : [...next.mru, id] } // a background tab is the least recently viewed
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
-      if (a.beside && s.shown && s.current && s.current !== id && !s.split?.includes(id)) {
+      if (a.beside && s.shown && s.current && s.current !== id && !inGroup(s, id)) {
         const cur = s.current // an explicit split: it replaces any other group
-        return { ...next, split: [cur, id], current: id, shown: true, mru: touch(s.mru, id) }
+        return { ...next, split: pairGroup(cur, id), pane: null, current: id, shown: true, mru: touch(s.mru, id) }
       }
       return show(next, id)
     }
@@ -127,46 +173,117 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
       if (has(s, id)) return show(stageReducer(s, { t: 'close', id: a.id }), id)
       const items = [...s.items]; items[at] = { ...a.item, id }
       const swap = (x: string) => (x === a.id ? id : x)
-      return show({ ...s, items, current: s.current && swap(s.current), split: s.split && (s.split.map(swap) as [string, string]), mru: s.mru.map(swap) }, id)
+      return show({ ...s, items, current: s.current && swap(s.current), split: s.split && { ...s.split, ids: s.split.ids.map((x) => x && swap(x)) }, pane: null, mru: s.mru.map(swap) }, id)
     }
     case 'focus': return a.quiet && !s.shown ? (has(s, a.id) && s.current !== a.id ? { ...s, current: a.id, mru: touch(s.mru, a.id) } : s) : show(s, a.id)
     case 'close': {
       if (!has(s, a.id)) return s
       const items = s.items.filter((i) => i.id !== a.id)
       const mru = s.mru.filter((x) => x !== a.id)
-      let { current, split, shown } = s
-      if (split?.includes(a.id)) { const other = split.find((x) => x !== a.id)!; split = null; if (current === a.id) current = other }
-      else if (current === a.id) current = mru.find((x) => items.some((i) => i.id === x)) ?? items.at(-1)?.id ?? null
+      let { current, split, shown, pane } = s
+      if (split?.ids.includes(a.id)) {
+        const at = split.ids.indexOf(a.id), next = current === a.id ? focusAfter(split, at) : null
+        const c = collapse(s, at)
+        split = c.split; pane = c.pane
+        if (current === a.id) current = split ? next : c.lone
+      } else if (current === a.id) current = mru.find((x) => items.some((i) => i.id === x)) ?? items.at(-1)?.id ?? null
       if (!current) shown = false
       const gone = s.items.find((i) => i.id === a.id)!
       const closed = NOT_REOPENED.has(gone.kind) ? s.closed : [{ ...gone, dirty: undefined }, ...s.closed.filter((c) => c.id !== a.id)].slice(0, CLOSED_MAX)
-      return { ...s, items, mru, current, split, shown, full: shown && s.full, closed }
+      return { ...s, items, mru, current, split, pane, shown, full: shown && s.full, closed }
     }
     case 'show': return s.shown ? s : { ...s, shown: true }
     case 'hide': return s.shown || s.full ? { ...s, shown: false, full: false } : s
     case 'full': { const on = a.on ?? !s.full; return on === s.full ? s : { ...s, full: on, shown: s.shown || on } }
-    case 'unsplit': return s.split ? { ...s, split: null } : s
+    case 'unsplit': return s.split ? { ...s, split: null, pane: null } : s
     case 'split': {
-      const partner = a.with ?? (s.current !== a.id ? s.current : s.mru.find((x) => x !== a.id && has(s, x))) ?? null
-      if (!partner || partner === a.id || !has(s, a.id) || !has(s, partner)) return s
-      const split: [string, string] = a.side === 'left' ? [a.id, partner] : [partner, a.id]
-      const focus = a.focus && has(s, a.focus) ? a.focus : a.id // a restored group can wait while another tab is in front
-      return { ...s, split, current: focus, shown: a.quiet ? s.shown : true, mru: touch(touch(s.mru, partner), focus) }
+      if (a.id && !a.edge) { // the old pair: `id` beside `with`, replacing any group
+        const partner = a.with ?? (s.current !== a.id ? s.current : s.mru.find((x) => x !== a.id && has(s, x))) ?? null
+        if (!partner || partner === a.id || !has(s, a.id) || !has(s, partner)) return s
+        const split = a.side === 'left' ? pairGroup(a.id, partner) : pairGroup(partner, a.id)
+        const focus = a.focus && has(s, a.focus) ? a.focus : a.id // a restored group can wait while another tab is in front
+        return { ...s, split, pane: null, current: focus, shown: a.quiet ? s.shown : true, mru: touch(touch(s.mru, partner), focus) }
+      }
+      const edge = a.edge ?? a.side ?? 'right'
+      const anchor = a.with ?? s.current
+      if (!anchor || !has(s, anchor) || (a.id && !has(s, a.id)) || a.id === anchor) return s
+      let g: SplitGroup | null = s.split?.ids.includes(anchor) ? s.split : null
+      if (g && a.id && g.ids.includes(a.id)) g = removePane(g, g.ids.indexOf(a.id)) // a tab already in the grid moves
+      if (g && !g.ids.includes(anchor)) g = null
+      const split = addPane(g, anchor, a.id ?? null, edge)
+      if (!split) return s
+      const empty = emptyIndex(split)
+      const focus = a.id ? (a.focus && has(s, a.focus) ? a.focus : a.id) : (s.current && split.ids.includes(s.current) ? s.current : anchor)
+      return { ...s, split, pane: a.id ? null : empty, current: focus, shown: a.quiet ? s.shown : true, mru: touch(touch(s.mru, anchor), focus) }
+    }
+    case 'group': {
+      const split = sanitizeGroup(a.group, new Set(s.items.map((i) => i.id)))
+      if (!split || split.ids.length < 2) return s
+      const real = realIds(split)
+      const focus = a.focus && has(s, a.focus) ? a.focus : real[0]!
+      const mru = [...real].reverse().reduce((m, id) => touch(m, id), s.mru)
+      return { ...s, split, pane: null, current: focus, shown: a.quiet ? s.shown : true, mru: touch(mru, focus) }
+    }
+    case 'fillPane': {
+      if (!s.split || !has(s, a.id) || a.index < 0 || a.index >= s.split.ids.length) return s
+      return { ...s, split: fillPane(s.split, a.index, a.id), pane: null, current: a.id, shown: true, mru: touch(s.mru, a.id) }
+    }
+    case 'cancelPane': {
+      if (!s.split || s.split.ids[a.index] !== null) return s
+      const c = collapse(s, a.index)
+      return { ...s, split: c.split, pane: c.pane, current: c.lone ?? s.current }
+    }
+    case 'closePane': {
+      if (!s.split || a.index < 0 || a.index >= s.split.ids.length) return s
+      const id = s.split.ids[a.index]!, next = id !== null && s.current === id ? focusAfter(s.split, a.index) : null
+      const c = collapse(s, a.index)
+      const current = id !== null && s.current === id ? (c.split ? next : c.lone) : (c.lone ?? s.current)
+      return { ...s, split: c.split, pane: c.pane, current, mru: current ? touch(s.mru, current) : s.mru }
+    }
+    case 'focusPane': {
+      const g = s.split
+      if (!g || !s.shown || !s.current || !g.ids.includes(s.current)) return s
+      const id = g.ids[a.index]
+      if (id === undefined) return s
+      return id === null ? (s.pane === a.index ? s : { ...s, pane: a.index }) : show(s, id)
+    }
+    case 'focusDir': {
+      const g = s.split, at = focusedPane(s)
+      if (!g || at < 0 || !s.shown) return s
+      const to = neighbour(g, at, a.dir)
+      return to === null ? s : reduce(s, { t: 'focusPane', index: to })
+    }
+    case 'cyclePane': {
+      const g = s.split, at = focusedPane(s)
+      if (!g || at < 0) return s
+      return reduce(s, { t: 'focusPane', index: (at + a.dir + g.ids.length) % g.ids.length })
     }
     case 'move': {
       const it = s.items.find((i) => i.id === a.id)
       if (!it || BOUND.has(it.kind) || it.botId === a.botId) return s
       const items = s.items.map((i) => (i.id === a.id ? { ...i, botId: a.botId } : i))
-      const split = s.split?.includes(a.id) ? null : s.split
-      let { current, shown } = s
-      if (current === a.id) { // what the old Bot had in front before it, else nothing
+      let { current, shown, split, pane } = s
+      let lone: string | null = null, near: string | null = null
+      if (split?.ids.includes(a.id)) { // its pane goes; the rest of the group (the old Bot's) stays
+        const at = split.ids.indexOf(a.id)
+        near = focusAfter(split, at)
+        const c = collapse(s, at)
+        split = c.split; lone = c.lone; pane = c.pane
+      }
+      if (current === a.id && (split ? near : lone)) current = split ? near : lone
+      else if (current === a.id) { // what the old Bot had in front before it, else nothing
         current = s.mru.find((x) => x !== a.id && items.some((i) => i.id === x && i.botId === it.botId)) ?? null
         if (!current) shown = false
       }
-      return { ...s, items, split, current, shown, full: shown && s.full }
+      return { ...s, items, split, pane, current, shown, full: shown && s.full }
     }
-    case 'swap': return s.split ? { ...s, split: [s.split[1], s.split[0]] } : s
+    case 'swap': {
+      if (!s.split) return s
+      const i = a.a ?? 0, j = a.b ?? 1, split = swapPanes(s.split, i, j)
+      return split === s.split ? s : { ...s, split, pane: s.pane === i ? j : s.pane === j ? i : s.pane }
+    }
     case 'half': { const half = clampHalf(a.half); return half === s.half ? s : { ...s, half } }
+    case 'rows': { const rows: [number, number] = [clampHalf(a.y[0]), clampHalf(a.y[1])]; return rows[0] === s.rows[0] && rows[1] === s.rows[1] ? s : { ...s, rows } }
     case 'patch': {
       const cur = s.items.find((i) => i.id === a.id)
       if (!cur) return s
@@ -191,13 +308,17 @@ export function stageReducer(s: StageState, a: StageAction): StageState {
 /** ⌘⇧\: split the focused item with the one viewed before it (it goes on the left), or leave the split. */
 export function toggleSplit(): void {
   const s = get()
-  if (s.split && s.current && s.split.includes(s.current)) { stageDispatch({ t: 'unsplit' }); return }
+  if (s.split && s.current && s.split.ids.includes(s.current)) { stageDispatch({ t: 'unsplit' }); return }
   const cur = s.current, prev = s.mru.find((x) => x !== cur && has(s, x))
   if (cur && prev) stageDispatch({ t: 'split', id: prev, with: cur, side: 'left', focus: cur })
 }
 
-/** The ids on show, left to right. */
-export const shownIds = (s: StageState): string[] => (!s.shown || !s.current ? [] : s.split?.includes(s.current) ? s.split : [s.current])
+/** The ids on show, in reading order (an empty pane is not an id: see shownPanes). */
+export const shownIds = (s: StageState): string[] => shownPanes(s).filter((x): x is string => x !== null)
+/** The panes on show in reading order; null is the empty pane. */
+export const shownPanes = (s: StageState): (string | null)[] => (!s.shown || !s.current ? [] : s.split?.ids.includes(s.current) ? s.split.ids : [s.current])
+/** Index of the empty pane on show, or -1. */
+export const emptyPane = (s: StageState): number => shownPanes(s).indexOf(null)
 export const itemOf = (s: StageState, id: string | null | undefined): StageItem | undefined => (id ? s.items.find((i) => i.id === id) : undefined)
 export const currentItem = (s: StageState): StageItem | undefined => itemOf(s, s.current)
 
@@ -259,18 +380,21 @@ export function sanitizeState(raw: unknown): StageState {
   const old = !('items' in r)
   const idOf = (v: unknown): string | undefined => { const id = paneId(v); return id && ids.has(id) ? id : undefined }
   let current = idOf(r.current ?? r.focus)
-  let split: [string, string] | null = null
-  const pair = old ? leaves(r.layout).map(idOf).filter((x): x is string => !!x) : Array.isArray(r.split) ? r.split.map(idOf).filter((x): x is string => !!x) : []
-  if (pair.length >= 2 && pair[0] !== pair[1]) {
-    split = [pair[0]!, pair[1]!]
-    if (!current) current = split[0]
-  }
+  let split: SplitGroup | null = null
+  if (old) { // the old tile tree: its first two items become a pair
+    const pair = leaves(r.layout).map(idOf).filter((x): x is string => !!x)
+    if (pair.length >= 2 && pair[0] !== pair[1]) split = { ids: [pair[0]!, pair[1]!], cols: [1, 1] }
+  } else split = sanitizeGroup(r.split, ids) // the new group, or the old [left, right] pair
+  if (split && split.ids.length < 2) split = null
+  if (split && !current) current = split.ids.find((x) => x !== null) ?? undefined
   const mru = [...(Array.isArray(r.mru) ? r.mru.filter((x): x is string => str(x) && ids.has(x)) : []), ...items.map((i) => i.id)].filter((x, i, a) => a.indexOf(x) === i)
   // The old workbench always showed something (a chat pane counted): the Stage is open only when the focused pane was an item.
   const shown = !!current && (old ? true : r.shown !== false)
   const ratio = typeof r.ratio === 'number' && Number.isFinite(r.ratio) ? clampRatio(r.ratio) : RATIO_DEFAULT
   const half = typeof r.half === 'number' && Number.isFinite(r.half) ? clampHalf(r.half) : HALF_DEFAULT
-  return { items, current: current ?? null, split, half, shown, ratio, mru, full: false, closed: [] }
+  const y = Array.isArray(r.rows) ? r.rows : []
+  const rows: [number, number] = [typeof y[0] === 'number' && Number.isFinite(y[0]) ? clampHalf(y[0]) : HALF_DEFAULT, typeof y[1] === 'number' && Number.isFinite(y[1]) ? clampHalf(y[1]) : HALF_DEFAULT]
+  return { items, current: current ?? null, split, half, rows, pane: null, shown, ratio, mru, full: false, closed: [] }
 }
 
 export function loadState(st: Store = localStorage): StageState {
@@ -288,7 +412,7 @@ export function loadState(st: Store = localStorage): StageState {
 export function saveState(s: StageState, st: Store = localStorage): void {
   try {
     if (!s.items.length) return st.removeItem(scoped(KEY))
-    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, shown: s.shown, ratio: s.ratio, mru: s.mru }))
+    st.setItem(scoped(KEY), JSON.stringify({ v: 3, items: s.items.map(({ dirty: _d, ...i }) => ({ ...i, title: i.title.slice(0, 200), ...(i.item ? { item: { ...i.item, title: i.item.title.slice(0, 200) } } : {}) })), current: s.current, split: s.split, half: s.half, rows: s.rows, shown: s.shown, ratio: s.ratio, mru: s.mru }))
   } catch { /* private mode */ }
 }
 
@@ -304,7 +428,7 @@ export const frontCount = (): number => fronts
 export function stageDispatch(a: StageAction): void {
   const prev = get(), next = stageReducer(prev, a)
   if (next === state) return
-  if (next.shown && (a.t === 'open' || a.t === 'focus' || a.t === 'show' || a.t === 'reopen' || (a.t === 'split' && !a.quiet)) && !(a.t === 'focus' && a.quiet)) fronts++
+  if (next.shown && (a.t === 'open' || a.t === 'focus' || a.t === 'show' || a.t === 'reopen' || ((a.t === 'split' || a.t === 'group') && !a.quiet) || a.t === 'fillPane') && !(a.t === 'focus' && a.quiet)) fronts++
   state = next
   saveState(next)
   subs.forEach((f) => f())

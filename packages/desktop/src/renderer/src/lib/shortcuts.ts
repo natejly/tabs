@@ -13,6 +13,14 @@ export function shortcutLabel(id: string): string | null {
   return s ? (s.shift ? '⇧' : '') + s.key : null
 }
 
+/** A chord as the owner reads it ("⌘⌥\\" on a Mac, "Ctrl+Alt+\\" elsewhere), for chords the badges skip (Alt ones). Null when the id is unknown. */
+export function chordText(id: string, mac: boolean): string | null {
+  const c = APP_CHORDS[id]
+  if (!c) return null
+  const parts = c.split('+')
+  return mac ? parts.map((x) => ({ Mod: '⌘', Alt: '⌥', Shift: '⇧', Ctrl: '⌃' } as Record<string, string>)[x] ?? x).join('') : parts.map((x) => (x === 'Mod' ? 'Ctrl' : x)).join('+')
+}
+
 /** The Settings > Shortcuts line for the thread keys. */
 export const threadKeysLabel = (mac: boolean) => `${mac ? '⌘T' : 'Ctrl+T'} New tab (a web address, search, file or Library item) · ${mac ? '⌘W' : 'Ctrl+W'} close it · ${mac ? '⌘⇧T' : 'Ctrl+Shift+T'} reopen the last closed tab`
 
