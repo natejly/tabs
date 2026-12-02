@@ -27,7 +27,8 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       if (first) { first = false; continue } // the brief
       const c = (m.message as { content?: unknown }).content
       const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b as { text?: string }).text ?? '').join('') : ''
-      if (m.priority === 'now') push(done()) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
+      if (m.priority === 'now') push(done())
+      if (m.uuid) push({ ...base, type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true, uuid: m.uuid } as unknown as SDKMessage) // --replay-user-messages: the CLI echoes each message it takes into a turn (the tab's queued bubble clears on it) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
       const sent = Array.isArray(c) ? c.map((b) => (b as { type?: string }).type).filter((k) => k && k !== 'text') : [] // pictures and PDFs that came with the words (attachmap.ts)
       push(say(`Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
       const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message

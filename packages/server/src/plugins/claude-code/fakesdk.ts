@@ -21,10 +21,13 @@ export class FakeQuery {
   /** Every other control call the runner made: [method, args]. */
   calls: [string, unknown[]][] = []
   private c = (name: string, ret?: unknown) => async (...a: unknown[]) => { this.calls.push([name, a]); return ret }
+  /** What the real CLI does with a `next` user message: it waits in the CLI's own queue until a tool result of the running turn carries it (then the CLI echoes it back, isReplay), or until the turn's result, after which the next turn takes it (init, then the echo). */
+  private queue: SDKUserMessage[] = []
+  private echo = (m: SDKUserMessage): SDKMessage => ({ ...base, type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true, ...(m.uuid ? { uuid: m.uuid } : {}) }) as unknown as SDKMessage
   private onClose!: () => void
   private closedP = new Promise<void>((r) => (this.onClose = r))
   constructor(public prompt: AsyncIterable<SDKUserMessage>, public options: Options, private script: Step[]) {
-    void (async () => { for await (const m of prompt) this.pushed.push(m) })()
+    void (async () => { for await (const m of prompt) { this.pushed.push(m); if (m.priority === 'next') this.queue.push(m) } })()
     options.abortController?.signal.addEventListener('abort', () => this.close())
   }
   close(): void { this.closed = true; this.onClose() }
@@ -37,7 +40,13 @@ export class FakeQuery {
       else if ('stderr' in st) this.options.stderr?.(st.stderr)
       else if ('throw' in st) throw st.throw
       else if ('end' in st) return
-      else yield st
+      else {
+        yield st
+        const t = (st as { type?: string }).type
+        const carries = t === 'user' && Array.isArray((st as { message: { content: unknown } }).message.content) && ((st as { message: { content: { type?: string }[] } }).message.content).some((b) => b.type === 'tool_result') && !(st as { parent_tool_use_id?: unknown }).parent_tool_use_id
+        if (carries) while (this.queue.length) yield this.echo(this.queue.shift()!)
+        else if (t === 'result' && this.queue.length) { yield init((st as { session_id?: string }).session_id); while (this.queue.length) yield this.echo(this.queue.shift()!) }
+      }
       if (this.closed) return
     }
     await this.closedP // a streaming session stays open until closed
