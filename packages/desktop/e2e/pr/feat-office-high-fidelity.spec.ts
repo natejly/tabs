@@ -50,6 +50,12 @@ test.describe('pptx viewer: exact slides', () => {
     await expect(deck.getByLabel('Slide 3 of 4')).toBeVisible()
     await page.waitForTimeout(600)
     if (OUT) await page.screenshot({ path: `${OUT}/${theme}-after-3-exact-chart.png` })
+    // The slide number sits beside the picture, not over it (it used to cover the start of the title).
+    for (let i = 1; i <= 4; i++) {
+      const t = deck.locator(`.pptx-thumb[aria-label="Slide ${i}"]`)
+      const n = (await t.locator('.pptx-thumb-n').boundingBox())!, pic = (await t.locator('.pptx-thumb-pic').boundingBox())!
+      expect(n.x + n.width).toBeLessThanOrEqual(pic.x + 0.5)
+    }
     await deck.locator('.pptx-thumb[aria-label="Slide 4"]').click()
     await expect(deck.getByLabel('Slide 4 of 4')).toBeVisible()
     await deck.locator('.pptx-thumb[aria-label="Slide 1"]').click()
@@ -155,9 +161,14 @@ test.describe('docx viewer: exact pages', () => {
     await input.fill('1'); await input.press('Enter')
     await expect(input).toHaveValue('1')
 
+    // One zoom group in the toolbar: [-] [pct] [+] [Fit]; exactly one Fit control, and the 100% label is not stranded at the far left.
+    await expect(doc.getByText('Fit', { exact: true })).toHaveCount(1)
+    const zoomGroup = doc.getByRole('group', { name: 'Zoom' })
+    await expect(zoomGroup.getByRole('button')).toHaveText(['', /^\d+%$/, '', 'Fit'])
+    expect((await zoomGroup.boundingBox())!.x).toBeGreaterThan((await doc.boundingBox())!.x + 200)
     // Zoom: Fit, 100%, steps, keys. The pages get wider or narrower; the choice is remembered.
     const width = async () => (await pages.first().boundingBox())!.width
-    await doc.getByRole('button', { name: '100%', exact: true }).click()
+    await doc.locator('button.office-zoom-pct').click()
     await expect.poll(width).toBeCloseTo(816, -1)
     if (OUT) await page.screenshot({ path: `${OUT}/docx-${theme}-zoom-100.png` })
     await doc.getByRole('button', { name: 'Zoom in' }).click()
@@ -174,9 +185,10 @@ test.describe('docx viewer: exact pages', () => {
     await page.keyboard.press('ControlOrMeta+-')
     await expect.poll(width).toBeLessThan(before - 20)
     await page.keyboard.press('ControlOrMeta+0')
-    await expect(doc.locator('.office-zoom-pct')).toHaveText('Fit')
+    await expect(doc.getByRole('button', { name: 'Fit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(doc.locator('.office-zoom-pct')).toHaveText(/^\d+%$/)
     if (OUT) await page.screenshot({ path: `${OUT}/docx-${theme}-zoom-fit.png` })
-    await doc.getByRole('button', { name: '100%', exact: true }).click()
+    await doc.locator('button.office-zoom-pct').click()
     expect(await page.evaluate(() => localStorage.getItem('boathouse.office.docxZoom'))).toBe('1')
   })
 
@@ -209,13 +221,14 @@ test.describe('docx viewer: exact pages', () => {
     await expect(doc.getByText('sudo apt install libreoffice-writer')).toBeVisible()
     const sec = doc.locator('.docx-host')
     const width = () => sec.evaluate((h) => h.shadowRoot!.querySelector('section.docx')!.getBoundingClientRect().width)
-    await doc.getByRole('button', { name: '100%', exact: true }).click()
+    await doc.locator('button.office-zoom-pct').click()
     await expect.poll(width).toBeCloseTo(816, -1)
     await doc.focus()
     await page.keyboard.press('ControlOrMeta+=')
     await expect.poll(width).toBeGreaterThan(850)
     await page.keyboard.press('ControlOrMeta+0')
-    await expect(doc.locator('.office-zoom-pct')).toHaveText('Fit')
+    await expect(doc.getByRole('button', { name: 'Fit', exact: true })).toHaveAttribute('aria-pressed', 'true')
+    await expect(doc.locator('.office-zoom-pct')).toHaveText(/^\d+%$/)
     await expect(doc.getByLabel('Go to page')).toHaveValue('1')
     await page.waitForTimeout(400)
     if (OUT) await page.screenshot({ path: `${OUT}/docx-${theme}-no-renderer.png` })
@@ -336,6 +349,21 @@ test.describe('xlsx viewer: Excel-like grid', () => {
     await expect(sheet).toHaveAttribute('data-zoom', '1.2')
     await page.keyboard.press('Control+0')
     await expect(sheet).toHaveAttribute('data-zoom', '1')
+  })
+
+  test('wrapped text: rows without a height grow to fit it; a too-short explicit height clips at a whole line', async ({ page, theme }) => {
+    const pane = await openLibraryFileFull(page, BOT, 'fidelity-sales.xlsx')
+    const sheet = pane.locator('[data-office="xlsx"]')
+    await expect(sheet).toHaveAttribute('data-state', 'ok', { timeout: 30_000 })
+    const h = async (a: string) => (await sheet.locator(`[data-a="${a}"]`).first().boundingBox())!.height
+    const plain = await h('A4') // no wrapped cell: the default height
+    expect(await h('G3')).toBeGreaterThan(plain + 10) // two lines of notes, no height in the file
+    expect(await h('G4')).toBeLessThan(plain + 2)
+    // row 5 sets 36pt in the file; its three lines do not fit, so the cell clips whole lines and ends in an ellipsis instead of cutting one in half
+    const clip = await sheet.locator('[data-a="G5"] .xl-wrap').evaluate((e) => { const cs = getComputedStyle(e); return { clamp: cs.webkitLineClamp, ov: cs.overflow, boxH: e.getBoundingClientRect().height, lh: parseFloat(cs.lineHeight) } })
+    expect(clip.ov).toBe('hidden'); expect(Number(clip.clamp)).toBeGreaterThanOrEqual(1)
+    expect(Math.abs(clip.boxH / clip.lh - Math.round(clip.boxH / clip.lh))).toBeLessThan(0.05) // a whole number of lines
+    if (OUT) await page.screenshot({ path: `${OUT}/xlsx-${theme}-wrapped-rows.png` })
   })
 
   test('conditional formats: colour scale shades, cellIs highlight and data bars; the formula bar edits still save', async ({ page }) => {

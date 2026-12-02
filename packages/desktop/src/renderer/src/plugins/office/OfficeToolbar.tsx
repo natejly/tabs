@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { Button } from '../../ui'
 
 export interface OfficeZoom {
-  /** 1 = 100%. Ignored while `fit` is on (the label then reads "Fit"). */
+  /** 1 = 100%; the label always shows it (with `fit` on, the scale the room works out). */
   value: number
   onChange(v: number): void
   /** Fit-to-room is active. Omit `onFit` to hide the Fit button. */
@@ -20,7 +20,7 @@ export interface OfficeZoom {
  *
  * Slots, left to right:
  *  - `left`: view-specific controls (slide-quality switch, Move up, sheet picker...).
- *  - `zoom`: a `- 100% +` stepper plus an optional Fit button.
+ *  - `zoom`: one group, `- 100% +` (the label resets to 100%) and an optional Fit button (pressed while fit is on).
  *  - `indicator`: where you are ("3 / 12", "Page 2 of 5") with its own prev/next buttons if wanted.
  *  - `edit`: the Edit toggle and edit-only buttons.
  *  - `onOpenExternal` / `onDownload`: when given, icon buttons at the far right. The Office shell already puts "Open in default app" in the file
@@ -40,16 +40,16 @@ export interface OfficeToolbarProps {
 
 export function OfficeToolbar({ left, zoom, indicator, edit, onOpenExternal, onDownload, label = 'Document tools' }: OfficeToolbarProps) {
   const step = zoom?.step ?? 0.1, lo = zoom?.min ?? 0.25, hi = zoom?.max ?? 4
-  const pct = zoom ? (zoom.fit ? 'Fit' : `${Math.round(zoom.value * 100)}%`) : ''
+  const pct = zoom ? `${Math.round(zoom.value * 100)}%` : ''
   return (
     <div className="office-bar office-toolbar" role="toolbar" aria-label={label}>
       {left}
       <span className="grow" />
       {zoom && (
         <div className="office-zoom" role="group" aria-label="Zoom">
-          <Button type="button" variant="ghost" size="sm" icon="minus" aria-label="Zoom out" tip="Zoom out" disabled={!zoom.fit && zoom.value <= lo} onClick={() => zoom.onChange(Math.max(lo, +(zoom.value - step).toFixed(2)))} />
-          <span className="hint tnum office-zoom-pct" role="status" aria-live="polite">{pct}</span>
-          <Button type="button" variant="ghost" size="sm" icon="plus" aria-label="Zoom in" tip="Zoom in" disabled={!zoom.fit && zoom.value >= hi} onClick={() => zoom.onChange(Math.min(hi, +(zoom.value + step).toFixed(2)))} />
+          <Button type="button" variant="ghost" size="sm" icon="minus" aria-label="Zoom out" tip="Zoom out" disabled={zoom.value <= lo} onClick={() => zoom.onChange(Math.max(lo, +(zoom.value - step).toFixed(2)))} />
+          <Button type="button" variant="ghost" size="sm" className="tnum office-zoom-pct" tip="Reset to 100%" onClick={() => zoom.onChange(1)}>{pct}</Button>
+          <Button type="button" variant="ghost" size="sm" icon="plus" aria-label="Zoom in" tip="Zoom in" disabled={zoom.value >= hi} onClick={() => zoom.onChange(Math.min(hi, +(zoom.value + step).toFixed(2)))} />
           {zoom.onFit && <Button type="button" variant={zoom.fit ? 'secondary' : 'ghost'} size="sm" aria-pressed={!!zoom.fit} onClick={zoom.onFit}>Fit</Button>}
         </div>
       )}
