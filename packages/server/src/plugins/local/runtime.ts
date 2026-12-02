@@ -55,6 +55,13 @@ async function get(url: string, f: typeof fetch): Promise<{ status: number; text
     return { status: res.status, text: (await res.text().catch(() => '')).slice(0, 400) }
   } catch { return undefined }
 }
+/** Like get, but the whole body and a timeout that suits a model list (get keeps 400 chars for status probes, which cuts a JSON list mid-way). */
+async function getJson(url: string, f: typeof fetch): Promise<{ status: number; text: string } | undefined> {
+  try {
+    const res = await f(url, { signal: AbortSignal.timeout(3000) })
+    return { status: res.status, text: await res.text().catch(() => '') }
+  } catch { return undefined }
+}
 const up = (r: { status: number } | undefined) => !!r && (r.status === 200 || r.status === 401)
 
 export async function detectRuntime(id: RuntimeId, o: { fetch?: typeof fetch; endpoint?: string; installed?: boolean; version?: string } = {}): Promise<RuntimeStatus> {
@@ -98,18 +105,37 @@ export function baseFor(id: RuntimeId, endpoint = ''): string {
 }
 
 const SKIP = /embed|whisper|tts|audio|rerank/i
-export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ id: string; label: string }[]> {
+const positive = (n: unknown): number | undefined => (typeof n === 'number' && Number.isFinite(n) && n >= 1000 ? Math.round(n) : undefined)
+/** What an OpenAI-compatible /models row says about its window: vLLM max_model_len, LM Studio max_context_length, OpenRouter-style context_length, llama.cpp meta.n_ctx_train. */
+const reported = (m: Record<string, unknown>): number | undefined =>
+  positive(m.max_model_len) ?? positive(m.max_context_length) ?? positive(m.context_length) ?? positive(m.context_window) ?? positive((m.meta as Record<string, unknown> | undefined)?.n_ctx_train)
+/**
+ * Ollama /api/show: the context actually loaded (`num_ctx` in the parameters text, Ollama's own default is far below the model's maximum),
+ * else the architecture's `<arch>.context_length`. The window the server will really use is what context management needs.
+ */
+async function ollamaWindow(origin: string, name: string, f: typeof fetch): Promise<number | undefined> {
+  try {
+    const res = await f(`${origin}/api/show`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: name }), signal: AbortSignal.timeout(3000) })
+    if (!res.ok) return undefined
+    const j = (await res.json()) as { parameters?: string; model_info?: Record<string, unknown> }
+    const set = /^\s*num_ctx\s+(\d+)/m.exec(j.parameters ?? '')?.[1]
+    if (set) return positive(Number(set))
+    const key = Object.keys(j.model_info ?? {}).find((k) => k.endsWith('.context_length'))
+    return key ? positive(j.model_info![key]) : undefined
+  } catch { return undefined }
+}
+export async function listAt(base: string, f: typeof fetch = fetch): Promise<{ id: string; label: string; contextWindow?: number }[]> {
   if (!base) return []
   const origin = base.replace(/\/v1$/, '')
-  const tags = origin.includes('11434') ? await get(`${origin}/api/tags`, f) : undefined
+  const tags = origin.includes('11434') ? await getJson(`${origin}/api/tags`, f) : undefined
   if (tags && tags.status === 200) {
     const names = ((JSON.parse(tags.text) as { models?: { name?: string }[] }).models ?? []).map((m) => m.name ?? '').filter((n) => n && !SKIP.test(n))
-    return names.map((id) => ({ id, label: id }))
+    return Promise.all(names.map(async (id) => { const contextWindow = await ollamaWindow(origin, id, f); return { id, label: id, ...(contextWindow ? { contextWindow } : {}) } }))
   }
-  const res = await get(`${base}/models`, f)
+  const res = await getJson(`${base}/models`, f)
   if (!res || res.status !== 200) return []
-  const data = (JSON.parse(res.text) as { data?: { id?: string }[] }).data ?? []
-  return data.flatMap((m) => (m.id && !SKIP.test(m.id) ? [{ id: m.id, label: m.id }] : []))
+  const data = (JSON.parse(res.text) as { data?: ({ id?: string } & Record<string, unknown>)[] }).data ?? []
+  return data.flatMap((m) => { if (!m.id || SKIP.test(m.id)) return []; const contextWindow = reported(m); return [{ id: m.id, label: m.id, ...(contextWindow ? { contextWindow } : {}) }] })
 }
 
 async function post(base: string, path: string, body: unknown, key: string, f: typeof fetch, signal?: AbortSignal): Promise<unknown> {

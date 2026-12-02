@@ -112,15 +112,15 @@ export async function refreshRuntimes(ctx: Ctx): Promise<RuntimeRow[]> {
   return runtimeRows(ctx)
 }
 
-let listed: { at: number; id: string; models: { id: string; label: string }[] } | undefined
+let listed: { at: number; id: string; models: { id: string; label: string; contextWindow?: number }[] } | undefined
 /** Models from the active runtime, when it is running. Cached for 30s so the picker does not probe on every settings read. */
-export async function listedLocal(ctx: Ctx): Promise<{ id: string; label: string }[]> {
+export async function listedLocal(ctx: Ctx): Promise<{ id: string; label: string; contextWindow?: number }[]> {
   const id = ctx.slots.chosen('local-runtime')
   const row = runtimeRows(ctx).find((r) => r.id === id)
   if (!row?.running) return []
   if (listed && listed.id === id && Date.now() - listed.at < 30_000) return listed.models
   try {
-    const models = (await makeRuntime(ctx, id as RuntimeId).listModels()).map((m) => ({ id: `local:${m.id}`, label: m.label }))
+    const models = (await makeRuntime(ctx, id as RuntimeId).listModels()).map((m) => ({ id: `local:${m.id}`, label: m.label, ...(m.contextWindow ? { contextWindow: m.contextWindow } : {}) }))
     listed = { at: Date.now(), id, models }
     return models
   } catch { return [] }
