@@ -2,7 +2,7 @@
 // this is Boathouse's own implementation over its CodeEvent log.
 import { mcpToolLabel, type CodeAttachmentRef, type CodeEvent } from '@boathouse/protocol'
 import { queuedLast } from '../../../lib/queueOrder'
-import { buildRows, drawable, type Row, type ToolRow } from './model'
+import { boundaries, buildRows, drawable, type Row, type ToolRow } from './model'
 import type { DiffLine } from '../diffModel'
 
 /** Pure view model of the coding transcript: events to the rows the tab draws. The components decide nothing. */
@@ -311,11 +311,12 @@ export function buildTimeline(events: CodeEvent[], o: Opts = {}): Item[] {
   const dur = new Map(events.flatMap((e) => (e.kind === 'result' ? [[e.seq, { ms: e.durationMs, ok: e.subtype === 'success' }] as const] : [])))
   const cards = new Map<string, Work>()
   const entries: Entry[] = []
+  const { dead } = boundaries(events) // an agent launched before the process died is gone, whatever its log says
   const settledBefore = rows.findLastIndex((r) => r.kind === 'turn') // work before the last finished turn that never got a result was cut off
   rows.forEach((r, idx) => {
     if (r.kind === 'tool') {
       const w = workOf(r, at.get(r.seq) ?? 0, r.endSeq !== undefined ? at.get(r.endSeq) : undefined)
-      const bg = r.launched && o.open // a launched background agent outlives the turn: it ends with its task_end, not with the turn
+      const bg = r.launched && o.open && r.seq > dead // a launched background agent outlives the turn: it ends with its task_end, not with the turn
       if (bg) w.bg = true
       if (w.status === 'running' && !bg && (!(o.live || o.approval) || idx < settledBefore)) w.status = 'stopped' // no result and nothing running: it was cut off
       if (w.tone === 'agent') { w.children = []; cards.set(w.id, w) }

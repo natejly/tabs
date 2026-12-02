@@ -252,7 +252,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   if (gone) return <div className="ct"><div className="ct-body"><EmptyState title="This session no longer exists" /></div></div>
   if (!s) return <div className="ct"><div className="ct-body">{run.err ? <Banner kind="error" onRetry={() => void run.reload()}>{run.err}</Banner> : <Skeleton lines={4} />}</div></div>
   const todos = todosOf(events)
-  const agentsUp = runningAgents(events, s.live && s.state === 'running', s.live).length
+  const agentsUp = runningAgents(events, s.live && (s.state === 'running' || s.state === 'waiting'), s.live).length
   const phase = phaseOf(s)
   const stat = statusOf(s)
   const ctx = { session: s }
