@@ -19,6 +19,11 @@ export function TypingIndicator({ agent, showAvatar, lead }: { agent: Agent; sho
   return <div className="typing-row" data-bot={agent.id}>{lead}{bubble}</div>
 }
 
+/** The same three dots, small, at the foot of a turn that is still going (text streaming, tool calls, thinking, queued). Mounted only while the turn runs: the owner's card or the end of the turn removes it. Fades in place, no movement. */
+export function StreamDots({ label = 'Working' }: { label?: string }) {
+  return <div className="stream-dots" role="status" aria-label={label} data-testid="stream-dots"><div className="typing-bubble"><i /><i /><i /></div></div>
+}
+
 /** The clock for a status line: re-reads every few seconds in this component only (the chat does not re-render), so the text moves calmly. `turnStart` and `entryAt` come from the transcript; live events come from the app. */
 export function useStatusClock(agentId: string, turnStart?: number, entryAt?: number): ClockOut {
   const app = useAppOptional()

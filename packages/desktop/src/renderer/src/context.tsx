@@ -24,7 +24,7 @@ import { askConfirm, BoathouseMark, modalOpen, Button } from './ui'
 import { useEvents } from './useEvents'
 import { dismissLayer, isCloseKey } from './lib/closeKey'
 import { appKey, inEditor } from './lib/inEditor'
-import { setThreads } from './lib/threads'
+import { refetchThreads, setThreads } from './lib/threads'
 import { aimSettings } from './lib/botSettings'
 import { htmlPageItem } from './lib/htmlPage'
 import { itemFor, openItem, openPanel, stageDispatch, stageGet, stageSubscribe, useStage, viewingItem } from './lib/stage'
@@ -454,7 +454,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const connected = useEvents({
     getSince: () => watcher.current.since(),
     activity: !devMode, // Dev mode shows real thinking; telling the server saves the summary calls
-    onOpen: () => { void load().catch(() => {}); kickOutbox() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
+    onOpen: () => { void load().catch(() => {}); refetchThreads(); kickOutbox() }, // not gated on `ready`: a reconnect during boot must still refetch what the stream does not replay
     onMessage: (m) => {
       if (m.channel === 'entry') {
         const e = m.data
