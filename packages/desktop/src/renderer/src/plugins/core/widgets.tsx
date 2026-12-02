@@ -237,6 +237,7 @@ const Notice: FC<WidgetProps> = ({ data, state, note, act }) => {
   )
 }
 
+;(Notice as { hidden?: (d: any) => boolean }).hidden = (d) => !(Array.isArray(d?.actions) && d.actions.length > 0) // status rows and item lists without buttons: the Bot says it in words now
 ;(Notice as { ownNote?: (state: string, data: any) => boolean }).ownNote = (state, data) => state === 'done' && !!data?.row // a row carries its note itself
 ;(Notice as { alwaysEnabled?: boolean }).alwaysEnabled = true // its links work after it settles; its calling actions are hidden then
 
