@@ -1498,7 +1498,7 @@ export interface InboxItem {
 export type InboxRowTone = 'bad' | 'ok' | 'wait'
 export interface InboxFix { code: typeof NEEDS_UNATTENDED_MODEL; routineId?: string }
 /** `carded`: the publisher already posted its own card for this item, so no notice card is added (retract still works). */
-export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean }
+export type InboxPublish = Omit<InboxItem, 'createdAt'> & { createdAt?: number; carded?: boolean; /** State only: no card, and the Bot is not woken (another path already tells the owner). */ quiet?: boolean }
 
 // ---- SSE channels (1.3) ----
 /** Transient (never stored): the partial input JSON of a streaming tool call (a tool with `streamInput`) while the model writes it. `input` is the text so far; `done` ends it (the finished call follows as a normal entry). */

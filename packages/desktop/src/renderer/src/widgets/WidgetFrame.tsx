@@ -28,6 +28,7 @@ export function WidgetFrame({ entry, renderers, post, now = Date.now() }: {
   const Render = Object.hasOwn(renderers, b.type) ? renderers[b.type] : undefined
   const label = b.fallback.split('\n')[0]!.slice(0, 120)
   if (!Render) return <div className="wg" role="group" aria-label={label}><div className="wg-card"><span className="wg-fallback pre-wrap">{b.fallback}</span></div></div>
+  if ((Render as { hidden?: (d: unknown) => boolean }).hidden?.(b.data)) return null // e.g. an old status line the Bot now says in words
   const old = now - entry.createdAt > DAY
   return (
     <div className={`wg ${b.state}`} role="group" aria-label={label} aria-busy={busy}>
