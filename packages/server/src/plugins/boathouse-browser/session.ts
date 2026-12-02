@@ -90,6 +90,8 @@ export interface Session {
   touched?: Map<string, number>
   /** Sites whose sign-in page already got a proactive login offer in this browser session (once each). */
   offered?: Set<string>
+  /** Runs before the Bot reads a tab (the server-side sign-in fill, autofill.ts). Set by the plugin for browsers it runs itself. */
+  beforeRead?: (targetId: string) => Promise<unknown>
 }
 export const touch = (s: Session, targetId?: string): void => { if (targetId) (s.touched ??= new Map()).set(targetId, Date.now()) }
 /** Own tabs a Bot may keep open at once. A new one past this closes the least recently used. */
@@ -102,6 +104,8 @@ class Browsers {
   listeners = new Map<string, Set<() => unknown>>()
   /** Bots whose desktop tab was lost: their next browser is headless, and tool.ts says so. Consumed by the next start. */
   headless = new Set<string>()
+  /** Called for every new session before it is used (the plugin sets it at start). */
+  prepare?: (s: Session) => void
 
   /** Starts the Bot's browser on first use. At the cap the least recently used idle browser is closed; if all are busy this refuses. */
   async get(ctx: Ctx, agentId: string): Promise<Session> {
@@ -133,6 +137,7 @@ class Browsers {
       l = await launcher.launch({ profile, visible: lim.visible && hasDisplay(), proxyPort: proxy.port })
     }
     const s: Session = { agentId, l, cdp: l.cdp, lastUsed: Date.now(), busy: 0, sids: new Map(), startedAt: Date.now() }
+    this.prepare?.(s)
     l.onExit(() => { if (this.sessions.get(agentId) === s) this.drop(agentId) })
     this.sessions.set(agentId, s)
     // Awaited: a pending revoke lands before the first tool call can navigate. The session is already registered, so the listener's cdp() reaches it.
@@ -242,6 +247,7 @@ export function elementsOf(nodes: AxNode[], query?: string): El[] {
 /** A fresh snapshot: numbered elements and the id the next click/type must quote. `query` filters instead (find). */
 export async function snapshot(s: Session, epoch: number, o: { tabId?: string; query?: string; offset?: number } = {}): Promise<{ text: string; id: string }> {
   const t = await tabOf(s, o.tabId)
+  await s.beforeRead?.(t.targetId).catch(() => undefined) // a sign-in form for a password the owner copied is filled before the Bot reads it
   const sid = await sidOf(s, t.targetId)
   await s.cdp.send('Accessibility.enable', {}, sid).catch(() => undefined)
   const tree = await s.cdp.send('Accessibility.getFullAXTree', {}, sid) as { nodes?: AxNode[] }

@@ -106,6 +106,7 @@ const api: DesktopApi = {
     onHanded: (cb) => sub('botweb:handed', cb),
     onOpenOwner: (cb) => sub('botweb:open-owner', cb),
   },
+  botLogins: { candidates: () => ipcRenderer.invoke('botLogins:candidates'), copy: (req) => ipcRenderer.invoke('botLogins:copy', req) },
   chromeOwner: {
     profiles: () => ipcRenderer.invoke('chromeOwner:profiles'),
     run: (profile, want) => ipcRenderer.invoke('chromeOwner:run', profile, want),

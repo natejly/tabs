@@ -68,7 +68,7 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('general.browser-passwords', 'Saved passwords', 'general', { scope: 'mac', kw: ['autofill', 'key', 'remove', 'chrome'] }),
   e('general.browser-history', 'Browsing history', 'general', { scope: 'mac', kw: ['clear', 'address bar', 'suggestions'] }),
   e('general.browser-tabs-on', 'Bot tabs open on', 'general', { scope: 'mac', kw: ['computer', 'device', 'laptop', 'which app', 'cloud', 'server', 'most recently used', 'where bots browse'] }),
-  e('general.browser-shared', 'Shared with Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing'], was: ['Logins', 'Chrome logins'] }),
+  e('general.browser-shared', 'Logins for Bots', 'general', { scope: 'mac', kw: ['chrome logins', 'cookies', 'login', 'revoke', 'hand to', 'stop sharing', 'copy logins', 'sign out', 'passwords', 'cloud', 'server'], was: ['Shared with Bots', 'Logins', 'Chrome logins'] }),
   e('general.browser-sites', 'Site permissions', 'general', { scope: 'mac', kw: ['camera', 'microphone', 'location', 'geolocation', 'notifications', 'clipboard', 'allow', 'block', 'site settings'] }),
   e('general.dev-mode', 'Dev mode', 'general', { scope: 'mac', kw: ['advanced', 'technical', 'developer'], was: ['Tweaker', 'Advanced mode'] }),
   e('general.setup', 'Get started', 'general', { scope: 'mac', kw: ['onboarding', 'set up again', 'run setup again', 'welcome', 'setup', 'import from chrome', 'connect a model', 'first bot'] }),

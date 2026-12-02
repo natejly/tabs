@@ -36,6 +36,7 @@ import { openExternalSafe } from './window'
 import { registerSitePermsIpc } from './sitePermsMain'
 import { ownerGoogleSignedIn, webFavicon, webPageIcon, webPageText, webPick, webPinned, webPickWheel, webShare, webTake } from './web'
 import { registerChromeOwner } from './chromeOwner'
+import { registerBotLoginCopy } from './botLoginCopy'
 import { sealer } from './seal'
 import { nativeNote } from './notify'
 import type { Overlay } from './overlay'
@@ -276,6 +277,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
   handle('desktop:webPinned', (guestId, home) => webPinned(Number(guestId), typeof home === 'string' ? home : null))
   handle('desktop:webFavicon', (url, probe) => webFavicon(String(url), probe === true))
   registerChromeOwner(handle, getWindow)
+  registerBotLoginCopy(handle)
   registerSitePermsIpc(handle)
   handle('desktop:popOut', (item) => { if (!deps.popouts.open(item)) throw new Error('Invalid item') })
   handle('desktop:dock', (item) => { if (!deps.popouts.dock(item)) throw new Error('Invalid item') })
