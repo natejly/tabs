@@ -1622,6 +1622,11 @@ export type RequestFrame =
   /** Read or act on the owner's Mac through agent-desktop (plugin `computer`), via the Boathouse Computer Use helper. The daemon builds the argv itself and re-validates every field. `bin`/`helper` (the pinned package's binaries) are only for dev direct mode when the helper bundle is not built; acts are `act-desktop`, reads `read-desktop`. */
   | { type: 'desktop'; requestId: string; op: DesktopOp; app?: string; session?: string; ref?: string; text?: string; keys?: string; bin?: string; helper?: string; authorizedBy: AuthorizedBy }
   /** Chrome login import (plugin `chromeimport`). The owner's click is the approval, so `authorizedBy` must be 'approval'. `profile` is a Chrome profile folder (`Default`, `Profile 1`). */
+  /**
+   * Ask the Tabs server that runs on this daemon's own computer for a one-time, code-scoped pairing code, so another server can link to it
+   * (coding sessions are then owned by the server on the computer they run on). `authorizedBy` must be 'approval': the owner's click on the asking server.
+   */
+  | { type: 'link_offer'; requestId: string; authorizedBy: AuthorizedBy }
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
   | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
   /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
@@ -1656,6 +1661,8 @@ export type ResponseFrame =
   | { type: 'chunk_ack'; requestId: string; transferId: string; nextOffset: number }
   /** `read_chunk` answer: `contentBase64` is bytes [offset, offset+n) of a `total`-byte file; `eof` and the whole-file `sha256` come with the last one. */
   | { type: 'file_chunk'; requestId: string; path: string; offset: number; total: number; eof: boolean; contentBase64: string; sha256?: string }
+  /** `link_offer` answer: the pairing code, the port of that computer's own server and this computer's addresses (the asker picks the ones it may use). */
+  | { type: 'link'; requestId: string; port: number; addrs: string[]; code: string }
   | { type: 'refused'; requestId: string; reason: string }
   | { type: 'imsg'; requestId: string; ok: true; data: unknown }
   | { type: 'imsg'; requestId: string; ok: false; code: ImsgError; message: string }
@@ -2588,6 +2595,8 @@ export interface CodePage { id: string; kind: 'web' | 'preview'; title: string; 
 export const CODE_NOTICE_KINDS = ['offline', 'restarting', 'crashed', 'failed', 'info'] as const
 export interface CodeNotice { kind: (typeof CODE_NOTICE_KINDS)[number]; /** Plain words, already cleaned of secrets. */ text: string; /** The computer it is about (its label). */ machine?: string; at: number }
 export interface CodeSession {
+  /** Suspended for being stale (idle past the owner's limit): its process exited cleanly, the record and transcript stay, and the next message resumes it. */
+  sleepingAt?: number
   id: string
   agentId: string
   repoId: string

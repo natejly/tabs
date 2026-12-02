@@ -14,6 +14,7 @@ import { create, defaultWorkspace, liveRec, save } from './runner.js'
 import { approveSkipped } from './prompts.js'
 import { redactSecrets } from '../../redact.js'
 import { isServerMachine, resolveMachine } from './machines.js'
+import { linkMachine } from './autolink.js'
 import { peerForMachine, startOnPeer } from './peers.js'
 import { addRepo, repoMachine } from './repos.js'
 import { config, repoOf, sessions } from './store.js'
@@ -94,7 +95,8 @@ export function ownerStartRoutes(app: Hono, ctx: Ctx): void {
     if (!p.success) throw new HttpError(400, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; '))
     const b = p.data
     // The chosen computer runs its own Tabs server: that server creates and owns the session (it keeps running when this computer closes), with its own Claude login.
-    const peer = peerForMachine(ctx, b.machineId)
+    // A computer with a daemon here and a Tabs server of its own is linked on the spot (its daemon offers a code): the session is then created and owned there.
+    const peer = peerForMachine(ctx, b.machineId) ?? (b.machineId && !isServerMachine(ctx, b.machineId) && !b.machineId.startsWith('peer:') ? await linkMachine(ctx, b.machineId, 'owner').catch(() => undefined) : undefined)
     if (peer) { const r = await startOnPeer(ctx, peer, b as Record<string, unknown>, (c.get('principal' as never) as { via?: string } | undefined)?.via ?? 'owner'); return c.json(r.body as object, r.status as 200) }
     // A folder the owner picked or typed is approved by that choice (git or not; the secret-folder rule still applies inside addRepo). An id names one already approved.
     const repo = b.scratch ? undefined : b.path && !b.repoId ? (await addRepo(ctx, b.path, undefined, resolveMachine(ctx, b.machineId).server ? undefined : resolveMachine(ctx, b.machineId).id)).repo : b.repoId ? repoOf(ctx, b.repoId) : undefined
