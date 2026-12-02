@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
-import { Button, SegmentedControl, Skeleton } from '../../ui'
+import { askConfirm, Button, SegmentedControl, Skeleton } from '../../ui'
+import { PptxDoc, type SlideInfo } from './pptxEdit'
 import { blockExternalRels, pptxPlainSlides, safeLink, sanitizeTree, type PlainSlide } from './officeSandbox'
 import type { OfficeProps } from './types'
 
@@ -41,12 +42,29 @@ function Thumb({ el, n, on, onPick }: { el: HTMLElement; n: number; on: boolean;
   )
 }
 
+/** One text box of the current slide: a field that commits on blur. */
+function ShapeField({ label, text, onCommit }: { label: string; text: string; onCommit(t: string): void }) {
+  const [v, setV] = useState(text)
+  return (
+    <label className="pptx-field">
+      <span className="hint">{label}</span>
+      <textarea aria-label={label} rows={Math.max(2, Math.min(8, v.split('\n').length + 1))} value={v} spellCheck onChange={(e) => setV(e.target.value)} onBlur={() => { if (v !== text) onCommit(v) }} />
+    </label>
+  )
+}
+
 /**
  * A presentation: pptx-preview (ISC) lays slides out offline, with a slide strip, prev/next and notes. Like DocxViewer, the untrusted
  * DOM goes through blockExternalRels (no remote picture can resolve) and sanitizeTree. When LibreOffice exists on the machine, a toggle
  * switches to the server's PDF conversion for higher fidelity. If the renderer fails, slide text is read straight from the package.
  */
-export default function PptxViewer({ load, pdf }: OfficeProps) {
+export default function PptxViewer({ load, pdf, editable, session }: OfficeProps) {
+  const curBytes = useRef<Uint8Array | null>(null) // the package with our edits; the original from load() until the first one
+  const [rev, setRev] = useState(0)
+  const [edit, setEdit] = useState(false)
+  const [info, setInfo] = useState<SlideInfo[]>([])
+  const [editErr, setEditErr] = useState<string | null>(null)
+  const chain = useRef<Promise<void>>(Promise.resolve())
   const host = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -59,13 +77,13 @@ export default function PptxViewer({ load, pdf }: OfficeProps) {
   const [blocked, setBlocked] = useState(0)
   const [scale, setScale] = useState(1)
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode */ } }
-  const hifi = mode === 'hifi' && !!pdf
+  const hifi = mode === 'hifi' && !!pdf && !edit // the PDF shows the original file, so editing uses the fast preview
 
   useEffect(() => {
     let dead = false
-    setState('loading'); setNotice([]); setSlides([]); setCur(0); setBlocked(0)
+    setState('loading'); setNotice([]); setSlides([]); setBlocked(0)
     ;(async () => {
-      const buf = await load()
+      const buf = curBytes.current ?? (await load())
       if (dead) return
       const text = await pptxPlainSlides(buf).catch(() => [] as PlainSlide[])
       if (dead) return
@@ -104,7 +122,29 @@ export default function PptxViewer({ load, pdf }: OfficeProps) {
       } catch (e) { fall(`Showing slide text (${errText(e)})`) }
     })().catch((e) => { if (!dead) { setNotice([errText(e)]); setState('text') } })
     return () => { dead = true }
-  }, [load, hifi])
+  }, [load, hifi, rev])
+
+  useEffect(() => {
+    if (!edit) return
+    let dead = false
+    void (async () => { try { const d = await PptxDoc.open(curBytes.current ?? (await load())); const s = await d.slides(); if (!dead) setInfo(s) } catch (e) { if (!dead) setEditErr(errText(e)) } })()
+    return () => { dead = true }
+  }, [edit, rev, load])
+
+  // Edits run one at a time, each on the bytes the last one produced; the preview and the text boxes follow the new package.
+  const apply = (fn: (d: PptxDoc) => Promise<void>, then?: () => void) => {
+    chain.current = chain.current.then(async () => {
+      try {
+        const d = await PptxDoc.open(curBytes.current ?? (await load()))
+        await fn(d)
+        curBytes.current = await d.toBytes()
+        setEditErr(null)
+        session.markDirty(async () => curBytes.current!)
+        then?.()
+        setRev((n) => n + 1)
+      } catch (e) { setEditErr(errText(e)) }
+    })
+  }
 
   // Only the current slide shows; the stage scales it to the room it has.
   useEffect(() => { slides.forEach((s, i) => { s.style.display = i === cur ? 'block' : 'none' }) }, [slides, cur])
@@ -142,12 +182,21 @@ export default function PptxViewer({ load, pdf }: OfficeProps) {
       <div className="office-bar">
         {pdf && <SegmentedControl label="Preview quality" value={mode} options={[{ value: 'fast', label: 'Fast preview' }, { value: 'hifi', label: 'High fidelity (LibreOffice)' }]} onChange={setMode} />}
         <span className="grow" />
+        {editable && state === 'ok' && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit slides'}</Button>}
+        {edit && state === 'ok' && <>
+          <Button type="button" size="sm" variant="ghost" aria-label="Move slide up" disabled={cur === 0} onClick={() => apply((d) => d.move(cur, cur - 1), () => setCur(cur - 1))}>Move up</Button>
+          <Button type="button" size="sm" variant="ghost" aria-label="Move slide down" disabled={cur >= count - 1} onClick={() => apply((d) => d.move(cur, cur + 1), () => setCur(cur + 1))}>Move down</Button>
+          <Button type="button" size="sm" variant="ghost" aria-label="Duplicate slide" onClick={() => apply((d) => d.duplicate(cur), () => setCur(cur + 1))}>Duplicate</Button>
+          <Button type="button" size="sm" variant="ghost" aria-label="Delete slide" disabled={count < 2} onClick={() => void askConfirm({ title: `Delete slide ${cur + 1}?`, body: 'The slide is removed from this version. You can restore the earlier version from History.', confirmLabel: 'Delete slide', danger: true }).then((ok) => { if (ok) apply((d) => d.remove(cur), () => setCur(Math.max(0, Math.min(cur, count - 2)))) })}>Delete</Button>
+        </>}
         {!hifi && count > 0 && <>
           <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
           <span className="hint tnum" role="status" aria-live="polite">{cur + 1} / {count}</span>
           <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
         </>}
       </div>
+      {edit && <div className="sheet-banner hint" role="note">Text in the boxes below and slide order can be changed here; layout, images and charts are view-only here, use Open in default app for full editing. Every save is a new version.</div>}
+      {editErr && <div className="viewer-err error-text" role="alert">{editErr}</div>}
       {state === 'loading' && <Skeleton lines={6} />}
       {state === 'ok' && hifi && <Suspense fallback={<Skeleton lines={6} />}><PdfView load={pdf!} text="" /></Suspense>}
       {state === 'text' && (
@@ -170,6 +219,12 @@ export default function PptxViewer({ load, pdf }: OfficeProps) {
             <div style={{ width: W, transform: `scale(${scale})`, transformOrigin: '0 0' }}><div ref={host} /></div>
           </div>
         </div>
+        {edit && (
+          <aside className="pptx-edit-panel" aria-label={`Text on slide ${cur + 1}`}>
+            {(info[cur]?.shapes ?? []).length === 0 && <p className="hint">This slide has no text boxes.</p>}
+            {(info[cur]?.shapes ?? []).map((sh) => <ShapeField key={`${cur}:${sh.index}:${sh.text}`} label={sh.name} text={sh.text} onCommit={(t) => apply((d) => d.setShapeText(cur, sh.index, t))} />)}
+          </aside>
+        )}
       </div>
       {state === 'ok' && !hifi && notes && <div className="pptx-notes hint" aria-label="Speaker notes"><strong>Notes</strong> <span className="pre-wrap">{notes}</span></div>}
     </div>

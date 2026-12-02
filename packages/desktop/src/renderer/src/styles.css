@@ -2749,3 +2749,16 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .xl-tab-edit input { font: inherit; font-size: var(--fs-0); color: var(--text); background: var(--surface); border: 1px solid var(--info); border-radius: 4px; padding: 2px var(--s-2); width: 12ch; }
 .xl-foot span:first-child { white-space: nowrap; }
 .xl-foot { flex: none; display: flex; justify-content: space-between; gap: var(--s-3); padding: var(--s-1) var(--s-3); border-top: 1px solid var(--border); font-size: var(--fs-0); }
+
+/* office: docx/pptx editing */
+.office-docx-split { flex: 1; min-height: 0; display: flex; }
+.office-docx-split > .office-docx-scroll { flex: 1; min-width: 0; }
+.docx-edit-panel, .pptx-edit-panel { flex: none; width: min(380px, 40%); overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-2); border-left: 1px solid var(--border); background: var(--surface); }
+.docx-prow { display: flex; flex-direction: column; gap: var(--s-1); }
+.docx-prow.locked { opacity: .75; }
+.docx-prow-text { padding: var(--s-1) var(--s-2); border: 1px dashed var(--border); border-radius: var(--radius-sm); color: var(--text-2); }
+.docx-ptools { display: none; gap: var(--s-1); }
+.docx-prow:focus-within .docx-ptools { display: flex; }
+.docx-pin, .pptx-field textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: var(--s-1) var(--s-2); }
+.docx-prow.heading .docx-pin { font-weight: 600; }
+.pptx-field { display: flex; flex-direction: column; gap: var(--s-1); }
