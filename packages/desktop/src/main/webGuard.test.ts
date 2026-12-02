@@ -188,14 +188,14 @@ test('popups: window.open with features is a popup window, target=_blank and ⌘
   assert.equal(popupDecision('https://a.com/', 'other', '').kind, 'tab')
 })
 
-test('popup titles show where the page is; a Bot tab attach never allows popups', () => {
+test('popup titles show where the page is; every web tab attach asks main to decide popups', () => {
   assert.equal(popupTitle('https://accounts.google.com/o/oauth2/auth?x=1', 'Sign in'), 'accounts.google.com \u2014 Sign in')
   assert.equal(popupTitle('http://localhost:3000/x', ''), 'localhost:3000')
   assert.equal(popupTitle('about:blank', ''), 'Popup')
   const bot: Record<string, unknown> = { src: 'https://a.com', partition: 'persist:bot-abc123', allowpopups: 'true' }
   const owner: Record<string, unknown> = { src: 'https://a.com', allowpopups: 'true' }
   guardWebAttach({}, bot as never); guardWebAttach({}, owner as never)
-  assert.equal(bot.allowpopups, undefined); assert.equal(owner.allowpopups, 'true')
+  assert.equal(bot.allowpopups, 'true'); assert.equal(owner.allowpopups, 'true')
 })
 
 test('googleSignin: only the sign-in host matches, and chromeGlobals fills window.chrome', () => {

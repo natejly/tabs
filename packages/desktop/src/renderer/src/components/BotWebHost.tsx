@@ -79,7 +79,7 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
   }
   return <>
     {createElement('webview', {
-      ref: wv, partition: e.preview ? agentPartition(e.agentId) : botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
+      ref: wv, partition: e.preview ? agentPartition(e.agentId) : botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key, ...(e.preview ? {} : { allowpopups: 'true' }),
       style: box ? { ...box } : { ...OFF },
       // Watch-only until Take over: the owner can follow along without their scroll or clicks pausing the Bot. Parked pages are inert too (an invisible full-size page must not catch clicks).
       ...(box && mine ? {} : { inert: '' }),

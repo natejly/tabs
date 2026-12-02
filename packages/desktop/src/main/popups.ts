@@ -1,0 +1,160 @@
+import { app, BrowserWindow, ipcMain, nativeTheme, screen, View, WebContentsView, webContents, type WebContents } from 'electron'
+import { join } from 'node:path'
+import { readJsonObject, writeFileAtomic } from './jsonFile'
+import { popupDecision, popupTitle } from './webGuard'
+import { isWebUrl, siteOfUrl } from '../shared/webUrl'
+import { POPUP_BAR_H, gestureActive, originStrip, popupAllowed, popupBounds, withPopupAllowed } from '../shared/popupPolicy'
+
+/**
+ * Browser popups, one module for every web guest (owner tabs, Bot tabs, pinned sites, HTML file pages): main/web.ts calls `installPopupHandling` once per guest or popup, and anything
+ * new that hosts web pages goes through it too, so the rules cannot drift. The rules:
+ *  - a window.open or link click needs a user gesture (a trusted press, click or key in the last five seconds, reported by preload/popupGesture.ts); without one it is blocked, and an owner tab
+ *    shows "Popup blocked" with Allow and Always allow (per site, kept in userData/popup-allow.json). A Bot's unsolicited popup is just dropped.
+ *  - window.open with features is a real child window in the opener's session (so logins carry over, window.opener, postMessage and window.close() work), sized as asked, centered over the app,
+ *    with an origin strip above the page (lock for https) so a popup cannot dress up as another site.
+ *  - target=_blank, middle-click and ⌘-click are Browser tabs (⌘/middle in the background), never carrying the opener.
+ *  - an owner's popup is the owner's; a Bot's page opens Bot-session popups (a Bot has no tab opener of its own); a file page only ever opens tabs.
+ */
+
+/** popup child window -> the tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
+const popupTab = new WeakMap<WebContents, WebContents>()
+const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the tab behind a guest, or behind a popup (and its nested popups)
+/** The app window's page behind a guest or popup (where its events and toasts go), or null. */
+export function hostOf(wc: WebContents | undefined): WebContents | null {
+  const tab = wc ? tabOf(wc) : undefined, h = tab?.hostWebContents
+  return h && !h.isDestroyed() ? h : null
+}
+
+/** A popup window just opened. `owner` is false for a Bot's page: never offer the owner's saved logins there. The password-autofill feature subscribes here (owner popups only). */
+export type PopupWindowInfo = { window: BrowserWindow; contents: WebContents; opener: WebContents; tab: WebContents | undefined; owner: boolean }
+const listeners = new Set<(i: PopupWindowInfo) => void>()
+export const onPopupWindow = (cb: (i: PopupWindowInfo) => void): (() => void) => { listeners.add(cb); return () => { listeners.delete(cb) } }
+
+// ---- gestures and the always-allow list ----
+const gestures = new Map<number, number>()
+const allowFile = () => join(app.getPath('userData'), 'popup-allow.json')
+let allow: string[] | null = null
+const allowList = (): string[] => allow ??= (() => { const v = readJsonObject<{ sites: unknown }>(allowFile()).sites; return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [] })()
+const allowSite = (site: string): void => { allow = withPopupAllowed(allowList(), site); try { writeFileAtomic(allowFile(), JSON.stringify({ sites: allow })) } catch (e) { console.warn('[desktop] popup allow list not saved', (e as Error).message) } }
+
+/** the owner's tab -> the last popup it was refused (what Allow opens) */
+const blocked = new Map<number, { url: string; site: string; n: number }>()
+const tell = (tab: WebContents, n: number, site = ''): void => { const h = tab.hostWebContents; if (h && !h.isDestroyed()) h.send('web:popup-blocked', { guestId: tab.id, site, count: n }) }
+
+let ipcOn = false
+export function installPopupIpc(): void {
+  if (ipcOn) return
+  ipcOn = true
+  ipcMain.on('web:gesture', (e) => {
+    const wc = e.sender
+    if (wc.getType() === 'backgroundPage' || wc.getType() === 'offscreen') return
+    gestures.set(wc.id, Date.now())
+    if (!(wc as unknown as { __g?: boolean }).__g) { (wc as unknown as { __g?: boolean }).__g = true; wc.once('destroyed', () => gestures.delete(wc.id)) }
+  })
+  // The "Popup blocked" chip's answer, from the app window that hosts the tab: true = allow this site always, false = open this one, null = dismiss.
+  ipcMain.handle('web:popup-answer', (e, guestId: unknown, answer: unknown) => {
+    const tab = Number.isInteger(guestId) ? webContents.fromId(guestId as number) : undefined
+    const b = tab && !tab.isDestroyed() ? blocked.get(tab.id) : undefined
+    if (!tab || !b || tab.hostWebContents !== e.sender) return
+    blocked.delete(tab.id)
+    tell(tab, 0)
+    if (answer === null) return
+    if (answer === true) allowSite(b.site)
+    if (isWebUrl(b.url)) e.sender.send('web:open', { guestId: tab.id, url: b.url })
+  })
+}
+
+// ---- the origin strip above a popup's page ----
+const stripHtml = (dark: boolean): string => `<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%;overflow:hidden;user-select:none;cursor:default;font:12.5px system-ui,-apple-system,Segoe UI,sans-serif;background:${dark ? '#202124' : '#f1f3f4'};color:${dark ? '#e8eaed' : '#202124'}}
+body{display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid ${dark ? '#3c4043' : '#dadce0'};box-sizing:border-box}
+svg{flex:none;width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.warn{color:${dark ? '#f28b82' : '#c5221f'}}.ok{color:${dark ? '#81c995' : '#188038'}}
+</style><svg id="i" viewBox="0 0 16 16"></svg><span id="t"></span><script>
+const LOCK='<rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5 7V5a3 3 0 0 1 6 0v2"/>', WARN='<path d="M8 2l6.5 11.5h-13z"/><path d="M8 6.5v3.2M8 11.6v.1"/>'
+function set(s){const i=document.getElementById('i');i.innerHTML=s.secure?LOCK:WARN;i.setAttribute('class',s.secure?'ok':'warn');document.getElementById('t').textContent=s.text;document.body.title=s.text}
+</script>`
+
+let building = false
+/** True while main/popups.ts is constructing a popup's page: web.ts guards that WebContents as a popup (its type is `browserView`, not `window`) the moment it is created. */
+export const isPopupBuild = (): boolean => building
+
+/**
+ * The popup window: the page under a thin origin strip (lock for https, the origin only, so a popup cannot dress up as another site), centered over the app, in the opener's session.
+ * Built here (Electron's `createWindow`) because a window's own page cannot be moved under a strip; the returned WebContents is the opener's window.open result, so opener, postMessage and window.close() work.
+ */
+function openPopup(opener: WebContents, o: { owner: boolean; width: number; height: number; x?: number; y?: number; parent: BrowserWindow | null; adopt: WebContents | undefined }): WebContents {
+  const win = new BrowserWindow({ ...(o.x !== undefined && o.y !== undefined ? { x: o.x, y: o.y } : {}), width: o.width, height: o.height, useContentSize: true, ...(o.parent ? { parent: o.parent } : {}), autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup', backgroundColor: '#ffffff' })
+  building = true
+  let page: WebContentsView
+  try { page = new WebContentsView({ webContents: o.adopt }) } finally { building = false } // the WebContents Electron made for this window.open: it is what links the opener
+  const bar = new WebContentsView({ webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, partition: 'popup-strip' } }) // in-memory, no preload, loads only its own page
+  bar.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  bar.webContents.on('will-navigate', (e) => e.preventDefault())
+  const root = new View()
+  win.setContentView(root)
+  root.addChildView(page)
+  root.addChildView(bar)
+  const layout = () => {
+    if (win.isDestroyed()) return
+    const { width, height } = win.getContentBounds()
+    bar.setBounds({ x: 0, y: 0, width, height: POPUP_BAR_H })
+    page.setBounds({ x: 0, y: POPUP_BAR_H, width, height: Math.max(0, height - POPUP_BAR_H) })
+  }
+  win.on('resize', layout)
+  layout()
+  const wc = page.webContents
+  let loaded = false
+  const show = () => { if (loaded && !bar.webContents.isDestroyed() && !wc.isDestroyed()) void bar.webContents.executeJavaScript(`set(${JSON.stringify(originStrip(wc.getURL()))})`).catch(() => {}) }
+  bar.webContents.once('did-finish-load', () => { loaded = true; show() })
+  void bar.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(stripHtml(nativeTheme.shouldUseDarkColors))}`)
+  const retitle = () => { if (!win.isDestroyed() && !wc.isDestroyed()) win.setTitle(popupTitle(wc.getURL(), wc.getTitle())) }
+  wc.on('page-title-updated', (e) => { e.preventDefault(); retitle() }) // the page cannot set a title that hides where it is
+  for (const ev of ['did-navigate', 'did-navigate-in-page', 'did-start-navigation', 'did-finish-load'] as const) wc.on(ev as 'did-navigate', () => { show(); retitle() })
+  wc.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // window.close() ends the page, and the window with it
+  win.once('closed', () => { for (const w of [wc, bar.webContents]) if (!w.isDestroyed()) w.close() })
+  opener.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
+  const tab = tabOf(opener)
+  if (tab) popupTab.set(wc, tab)
+  for (const cb of listeners) { try { cb({ window: win, contents: wc, opener, tab, owner: o.owner }) } catch (e) { console.warn('[desktop] popup listener failed', (e as Error).message) } }
+  return wc
+}
+
+/**
+ * Wires window.open and link handling for one web guest (`file`: an HTML file page; `bot`: a Bot's session) or for a popup window opened by one (nested popups follow the tab behind them).
+ * Returns nothing: the handler lives on `wc`.
+ */
+export function installPopupHandling(wc: WebContents, o: { bot: boolean; file: boolean }): void {
+  wc.setWindowOpenHandler(({ url, disposition, features }) => {
+    if (o.file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
+      const host = wc.hostWebContents
+      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
+      return { action: 'deny' }
+    }
+    const tab = tabOf(wc), host = hostOf(wc)
+    const d = popupDecision(url, disposition, features)
+    if (d.kind === 'deny') return { action: 'deny' }
+    if (!gestureActive(gestures.get(wc.id), Date.now())) { // not from a click or key: blocked, as Chrome does
+      const page = tab?.getURL() ?? wc.getURL(), site = siteOfUrl(page)
+      if (o.bot || !tab || !popupAllowed(allowList(), site)) {
+        if (!o.bot && tab && site) { const n = (blocked.get(tab.id)?.n ?? 0) + 1; blocked.set(tab.id, { url: d.kind === 'tab' ? d.url : isWebUrl(url) ? url : '', site, n }); tell(tab, n, site) }
+        else console.warn('[desktop] a popup was blocked (no user gesture)')
+        return { action: 'deny' }
+      }
+    }
+    if (d.kind === 'tab' && !o.bot) {
+      if (tab && host) host.send('web:open', { guestId: tab.id, url: d.url, ...(d.background ? { background: true } : {}) }) // from a popup too: a new Browser tab in the opener's window
+      return { action: 'deny' }
+    }
+    // A popup (or, for a Bot's page, any new window: the Bot has no tab opener, so it stays a popup in the Bot's own session).
+    const w = d.kind === 'popup' ? d.width : 800, h = d.kind === 'popup' ? d.height : 650
+    const parent = host ? BrowserWindow.fromWebContents(host) : BrowserWindow.fromWebContents(wc)
+    const at = parent ? popupBounds(w, h, parent.getBounds(), screen.getDisplayMatching(parent.getBounds()).workArea) : null
+    return { action: 'allow', createWindow: (opts) => openPopup(wc, { owner: !o.bot, width: at?.width ?? w, height: at?.height ?? h + POPUP_BAR_H, ...(at ? { x: at.x, y: at.y } : {}), parent, adopt: (opts as { webContents?: WebContents }).webContents }),
+      overrideBrowserWindowOptions: { webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false } } }
+  })
+  if (tabOf(wc) === wc) { // a tab's page leaving clears its "Popup blocked" chip
+    wc.on('did-navigate', () => { if (blocked.delete(wc.id)) tell(wc, 0) })
+    wc.once('destroyed', () => blocked.delete(wc.id))
+  }
+}

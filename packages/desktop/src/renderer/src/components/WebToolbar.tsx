@@ -14,9 +14,11 @@ import './addressbar.css'
  * The agent button is the Bot's face and name: its menu asks the Bot about this page, hands this tab to it (the sheet in WebTab, whose move is the physical take-over)
  * the selected Bot only (never the tab's opener). While a Bot drives the tab the slot reads "<Bot> is driving" with Take back instead.
  */
-export function WebToolbar({ more, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
+export function WebToolbar({ more, blocked, file, botId, url, loading, nav, focusToken, bots, bot, driver, paused, act, picking, onPick, onAsk, onHand, onTakeBack }: {
   /** The page's ⋯ menu (back, find, Chrome, sign-ins...). */
   more: MenuEntry[]
+  /** The page tried to open a popup with no click behind it: a "Popup blocked" chip beside the address, answered with Allow once, Always allow this site, or Keep blocking. */
+  blocked?: { site: string; count: number; answer(a: boolean | null): void }
   /** An HTML file shown as a page: a read-only "file" chip with its name stands where the address is, and View source swaps the page for the text. */
   file?: { name: string; viewing: boolean; toggle(): void }
   /** The tab's own Bot scope: a file opened from Downloads lands beside this tab. */
@@ -65,6 +67,13 @@ export function WebToolbar({ more, file, botId, url, loading, nav, focusToken, b
           if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
           else if (e.key === 'Escape') { e.preventDefault(); setText(url); input.current?.blur() }
         }} />}
+      {blocked && (
+        <MenuTrigger label="Popup blocked" side="bottom" align="end" items={[
+          { label: 'Allow this popup', icon: 'check', onSelect: () => blocked.answer(false) },
+          { label: `Always allow popups from ${blocked.site}`, icon: 'check', onSelect: () => blocked.answer(true) },
+          { label: 'Keep blocking', icon: 'x', onSelect: () => blocked.answer(null) },
+        ]}>{(p) => <Button {...p} variant="secondary" size="sm" className="wtb-popup" icon="warn" aria-label={`Popup blocked${blocked.count > 1 ? ` (${blocked.count})` : ''}: allow`} tip="This site tried to open a popup. Allow it?">Popup blocked{blocked.count > 1 ? ` (${blocked.count})` : ''} &mdash; Allow</Button>}</MenuTrigger>
+      )}
       {file && <Button variant={file.viewing ? 'secondary' : 'ghost'} icon="code" className="wtb-source" aria-pressed={file.viewing} onClick={file.toggle}>{file.viewing ? 'View page' : 'View source'}</Button>}
       <Button variant={picking ? 'secondary' : 'ghost'} icon="pick" className="wtb-pick" aria-label="Point at an element" aria-pressed={!!picking} tip={picking ? 'Stop pointing (Esc)' : 'Point at an element'} disabled={!url || !!file?.viewing} onClick={onPick} />
       <DownloadsButton botId={botId} />
