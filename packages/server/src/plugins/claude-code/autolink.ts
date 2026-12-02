@@ -2,6 +2,7 @@ import type { CodeMachine, CodePeer } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { errMsg, uid } from '../../util.js'
+import { linkConfirmed } from './automove.js'
 import { isPeerUrl, pairPeer, peerForMachine, peerView, setPeerMachine, type PeerRow } from './peers.js'
 
 /**
@@ -56,7 +57,7 @@ function bind(ctx: Ctx, row: PeerRow, machineId: string, label: string, platform
 /** A daemon machine here with a server of its own that is not linked yet: link it in the background (at most every 5 minutes per computer). Never throws. */
 export function linkSoon(ctx: Ctx, machines: CodeMachine[], by = 'owner'): void {
   for (const m of machines) {
-    if (m.server || !m.online || m.id.startsWith('peer:') || m.peerId) continue
+    if (m.server || !m.online || m.id.startsWith('peer:') || m.peerId || !linkConfirmed(ctx, m.id)) continue // the first link per computer needs the owner's yes
     if (Date.now() - (triedOf(ctx).get(m.id) ?? 0) < AGAIN_MS) continue
     void linkMachine(ctx, m.id, by).catch((e) => ctx.audit.log('peer_autolink_failed', undefined, { machineId: m.id, reason: errMsg(e).slice(0, 120) }))
   }

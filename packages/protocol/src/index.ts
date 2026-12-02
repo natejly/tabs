@@ -2874,6 +2874,8 @@ export interface CodeMachine {
   server: boolean
   /** This computer runs its own Tabs server (a linked server, Settings > Coding): sessions started here are owned by that server, so they keep running when this computer is closed. */
   peerId?: string
+  /** This computer has its own Tabs server this one has not been allowed to link to yet, and sessions here are driven by this server: one yes moves them there. */
+  linkAsk?: true
   /** A coding session can start here now (online, and its daemon can run processes). */
   canRun: boolean
   /** Why `canRun` is false, in plain words, for the disabled option. */

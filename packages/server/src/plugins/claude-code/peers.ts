@@ -11,7 +11,7 @@ import { sessions } from './store.js'
 // Another computer's own Tabs server owns the sessions started on it. This server links to it (a paired token, owner grant, scope `code`) and acts as a control plane:
 // it lists, starts, watches, steers, approves and stops those sessions THROUGH that server. Nothing of this server's provider credentials or logins is ever sent; the session uses the other computer's own.
 
-export interface PeerRow { id: string; name: string; url: string; tokenSealed: string; deviceId?: string; scope?: string; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
+export interface PeerRow { id: string; name: string; url: string; tokenSealed: string; deviceId?: string; scope?: string; /** `machine` was set by the daemon that offered the link: what the other server calls its own computer does not replace it. */ bound?: true; pairedAt: number; lastOkAt?: number; machine?: { id: string; label: string; platform: Platform } }
 const rows = (ctx: Ctx) => ctx.store<PeerRow>('claude_code_peers')
 
 export const PEER_PREFIX = 'peer:'
@@ -78,7 +78,7 @@ async function learnMachine(ctx: Ctx, p: PeerRow): Promise<void> {
   const m = ((await r.json()) as { machines?: CodeMachine[] }).machines?.find((x) => x.server)
   const cur = rows(ctx).get(p.id)
   if (!cur) return
-  rows(ctx).put({ ...cur, lastOkAt: Date.now(), ...(m ? { machine: { id: m.id, label: m.label, platform: m.platform } } : {}) })
+  rows(ctx).put({ ...cur, lastOkAt: Date.now(), ...(m && !cur.bound ? { machine: { id: m.id, label: m.label, platform: m.platform } } : {}) })
 }
 
 async function fresh(ctx: Ctx, maxAge: number): Promise<{ p: PeerRow; s: Seen }[]> {
@@ -208,7 +208,7 @@ export async function startOnPeer(ctx: Ctx, p: PeerRow, b: Record<string, unknow
 export function setPeerMachine(ctx: Ctx, id: string, machine: { id: string; label: string; platform: Platform }): PeerRow {
   const cur = rows(ctx).get(id)
   if (!cur) throw new HttpError(404, 'No such linked server')
-  const next = { ...cur, machine }
+  const next = { ...cur, machine, bound: true as const }
   rows(ctx).put(next)
   return next
 }

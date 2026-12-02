@@ -297,7 +297,11 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   }
   const moveIt = async () => { // ownership follows the computer it runs on: the tab keeps its id and reloads from the owning server
     setMoving(true); setErr(null)
-    try { await codeApi.move(id) } catch (e) { setErr(errText(e)) } finally { setMoving(false); void run.reload(); emit('code:update', { sessionId: id }) }
+    try { await codeApi.move(id); await envs.reload() } catch (e) { setErr(errText(e)) } finally { setMoving(false); void run.reload(); emit('code:update', { sessionId: id }) }
+  }
+  const confirmIt = async () => { // the one-time yes per computer: after it, this and the other sessions there move by themselves when idle
+    setMoving(true); setErr(null)
+    try { await codeApi.confirmLink(s.machineId!); await envs.reload() } catch (e) { setErr(errText(e)) } finally { setMoving(false); void run.reload(); emit('code:update', { sessionId: id }) }
   }
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
@@ -327,6 +331,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
           {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">Sleeping: wakes when you send a message</span>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.linkAsk) && <Button size="sm" variant="ghost" data-testid="ct-link-ok" disabled={moving} onClick={() => void confirmIt()}>{`Keep it running without this computer: link ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
           {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? 'Moving…' : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
           <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
