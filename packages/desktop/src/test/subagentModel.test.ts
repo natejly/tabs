@@ -7,7 +7,7 @@ import { buildTimeline, type Work } from '../renderer/src/plugins/claude-code/ta
 
 test('resolution order: reported beats the call input beats the inherited model', () => {
   assert.deepEqual(subagentModel({ reported: 'claude-haiku-5-5', input: 'sonnet', inherited: 'claude-opus-5-5' }), { id: 'claude-haiku-5-5', source: 'reported', label: 'Haiku 5.5' })
-  assert.deepEqual(subagentModel({ input: 'sonnet', inherited: 'claude-opus-5-5' }), { id: 'sonnet', source: 'input', label: 'Sonnet' })
+  assert.deepEqual(subagentModel({ input: 'sonnet', inherited: 'claude-opus-5-5' }), { id: 'sonnet', source: 'input', label: 'Sonnet', approx: true })
   assert.deepEqual(subagentModel({ inherited: 'claude-opus-5-5' }), { id: 'claude-opus-5-5', source: 'inherited', label: 'Opus 5.5' })
   assert.equal(subagentModel({ input: 'inherit', inherited: undefined }), undefined)
   assert.equal(subagentModel({ reported: '  ', input: 5 }), undefined)
@@ -26,4 +26,13 @@ test('a card takes the first model its children reported; a card with none has n
   const cards = buildTimeline(events, { live: true }).flatMap((i) => (i.kind === 'work' ? [i.w] : i.kind === 'agents' ? i.agents : [])) as Work[]
   assert.deepEqual(cards.map((c) => c.model), ['claude-sonnet-5-5', 'claude-haiku-5-5'])
   assert.deepEqual([...reportedModels(events)], [['a1', 'claude-sonnet-5-5'], ['a2', 'claude-haiku-5-5']])
+})
+
+test('an alias resolves to the full name when this session has seen that family; otherwise it stays approximate', () => {
+  assert.deepEqual(subagentModel({ input: 'haiku', known: ['claude-haiku-5-5'] }), { id: 'haiku', source: 'input', label: 'Haiku 5.5' })
+  assert.deepEqual(subagentModel({ input: 'haiku', inherited: 'claude-haiku-5-5' }), { id: 'haiku', source: 'input', label: 'Haiku 5.5' })
+  assert.deepEqual(subagentModel({ input: 'haiku', known: ['claude-sonnet-5-5'], inherited: 'claude-opus-5-5' }), { id: 'haiku', source: 'input', label: 'Haiku', approx: true })
+  assert.equal(subagentModel({ input: 'sonnet', catalog: [{ id: 'sonnet', label: 'Sonnet 5.5' }] })?.label, 'Sonnet 5.5')
+  assert.equal(subagentModel({ input: 'claude-haiku-5-5' })?.approx, undefined) // a full id needs no confirmation
+  assert.equal(subagentModel({ reported: 'claude-haiku-5-5', input: 'haiku' })?.source, 'reported')
 })
