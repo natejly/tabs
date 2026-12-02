@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { codeCommands, decidesSentence, effectiveWorkspace, isPlainFolder, PLAIN_NOTE, defaultCodeMode, filterCommands, planPrompt, resolveCommand, reviewPrompt, slashQuery, stepOfAutonomy, stepOfMode, type Agent, type CodeCommand, type CodeConfig, type CodeEngineView, type CodeMode, type CodeRepo, type Effort, type PermissionStep } from '@boathouse/protocol'
 import { errText } from '../api'
+import { revalidateStartCoding, startConfig, startEngines } from '../lib/startCoding'
+import { useCell } from '../lib/swrCell'
 import { useApp } from '../context'
 import { confirmCodeMode } from '../lib/codeMode'
 import { codeModeEntries, MODE_LABEL } from '../lib/composerMode'
@@ -159,8 +161,12 @@ type Mention = { kind: 'repo'; id: string; label: string } | { kind: 'file'; pat
 export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(item: OpenItem): void }) {
   const { settings, navigate, agents, instance } = useApp()
   const pluginsOn = useDesktopPlugins().enabled
-  const [cfg, setCfg] = useState<CodeConfig | null>(null)
-  const [engines, setEngines] = useState<CodeEngineView[] | null>(null)
+  // Engines, folders and computers come from the shared cache (lib/startCoding.ts): the box renders at once from what the app prefetched, and updates in place when the quiet refresh differs.
+  const cfgC = useCell(startConfig)
+  const engC = useCell(startEngines)
+  const cfg = cfgC.value ?? (cfgC.error ? ({ repos: [] } as unknown as CodeConfig) : null)
+  const engines = engC.value ?? (engC.error ? [] : null)
+  const setCfg = startConfig.set
   const [prefs, setPrefs] = useState<Prefs>(load)
   const [picked, setPicked] = useState<CodeMode | undefined>() // this box's own pick; a repo change drops it so a trusted project can default to Act
   const [pickedWs, setWorkspace] = useState<'new' | 'current' | undefined>(undefined) // undefined = the engine's own default
@@ -190,12 +196,9 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
   const machine = env.machines.find((m) => m.id === machineId)
   const repos = cfg ? (machineId ? reposOn(cfg.repos, machineId, env.machines) : cfg.repos) : null
   const folder = useFolderPicker(machine)
-  useEffect(() => {
-    let dead = false
-    void codeApi.config().then((c) => { if (!dead) setCfg(c) }).catch((e) => { if (!dead) { setCfg({ repos: [] } as unknown as CodeConfig); setErr(errText(e)) } })
-    void codeApi.engines().then((e) => { if (!dead) setEngines(e) }).catch((e) => { if (!dead) { setEngines([]); setErr(errText(e)) } })
-    return () => { dead = true }
-  }, [])
+  useEffect(() => { void revalidateStartCoding() }, [])
+  const loadErr = (!cfgC.value && cfgC.error) || (!engC.value && engC.error) || null
+  useEffect(() => { if (loadErr) setErr(loadErr) }, [loadErr])
   // The box takes focus when asked for (⌘T > "Start a coding task…"), not on every panel open. `want` survives the engines loading.
   const want = useRef(false)
   const focusBox = useCallback(() => { want.current = true; if (box.current) { box.current.focus(); want.current = false } }, [])
@@ -276,7 +279,7 @@ export function NewTabCoding({ agent, onStarted }: { agent: Agent; onStarted(ite
       onStarted({ kind: 'code', ref: r.id, botId: r.agentId, title: r.title })
       setText(''); setPlan(false); setBusy(false); att.clear(); att.setNotice(null); stage.current = newStage() // the files went with the session
       setCc(EMPTY_CC); setCcOpen(false) // like Plan first, the options were for that start
-    } catch (e) { setErr(errText(e)); setBusy(false) }
+    } catch (e) { setErr(errText(e)); setBusy(false); void revalidateStartCoding(true) } // a refused start (an engine that is no longer ready) also means the list shown was old: refresh it now
   }
   /** One command, from the menu or typed whole. Boathouse's own act here; the engine's own and skills start the session with `/<name> args` as its first message. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<void> => {

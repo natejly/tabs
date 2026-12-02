@@ -4,6 +4,7 @@ import path from 'node:path'
 import { CODE_ENGINE_LABELS, DEFAULT_PROFILE_ID, isProfileEngine, PROFILE_ENGINES, PROFILE_ID, PROFILE_NAME_MAX, PROFILES_PER_ENGINE, type EngineProfile, type ProfileEngine, type ProfilesRes } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
+import { engineChanged } from './clistate.js'
 import { sessions, type Rec } from './store.js'
 
 /**
@@ -91,6 +92,7 @@ export function createProfile(ctx: Ctx, engineRaw: unknown, nameRaw: unknown): E
   const rec: StoredProfile = { id: `p${crypto.randomBytes(6).toString('hex')}`, engine, name, createdAt: Date.now() }
   ensureDir(ctx, rec)
   coll(ctx).put(rec)
+  engineChanged()
   return view(rec)
 }
 
@@ -106,6 +108,7 @@ export function renameProfile(ctx: Ctx, id: string, nameRaw: unknown): EnginePro
   if (coll(ctx).list().some((o) => o.engine === s.engine && o.id !== s.id && norm(o.name) === norm(name))) throw new HttpError(409, `There is already a ${CODE_ENGINE_LABELS[s.engine]} account called "${name}"`)
   const next = { ...s, name }
   coll(ctx).put(next)
+  engineChanged()
   for (const r of sessions(ctx).list()) if (r.profile?.id === id) sessions(ctx).put({ ...r, profile: { id, name } }) // history shows the current name
   return view(next)
 }
@@ -128,6 +131,7 @@ export function removeProfile(ctx: Ctx, id: string): { removed: EngineProfile } 
     fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   } catch (e) { if (e instanceof HttpError) throw e; if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new HttpError(500, 'The account folder could not be deleted') }
   coll(ctx).del(id)
+  engineChanged()
   return { removed: view(s) }
 }
 
