@@ -13,7 +13,7 @@ export const CLEARED_NOTE = 'Context cleared. The next message starts a fresh co
 
 /** /clear: forget the conversation (both engines resume through `sdkSessionId`, so dropping it is what makes the next spawn start fresh) and retitle. Same id, folder, machine and settings. */
 export function clearRec(s: Rec, words: string): void {
-  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx
+  delete s.sdkSessionId; delete s.forkOnResume; delete s.resumeAt; delete s.rewindPts; delete s.lastAsst; delete s.contractSent; delete s.lastBrief; delete s.bashCtx; delete s.context // the ring starts empty: nothing is in context until the next reply
   s.cleared = true // the interactive CLI would otherwise `--continue` the folder's last conversation
   s.prompt = words
   s.title = words ? placeholderTitle(words) || CLEARED_TITLE : CLEARED_TITLE

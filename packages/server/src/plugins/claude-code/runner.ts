@@ -58,6 +58,7 @@ import { canCheckpoint, endTurn, openTurn, takeUndoNote, undoGuard } from './che
 import { CONTINUE_AFTER_CRASH, CONTINUE_AFTER_PAUSE, MAX_RESTARTS, STDERR_KEEP, allowRestart, errorExcerpt, forgetRestarts } from './recover.js'
 import { MAX_RETRIES, backoffMs, hhmm, isTransient, isUsageLimit, resetAt } from './retry.js'
 import { capsFromInit, discoverLive, mergeCaps } from './caps.js'
+import { cachedPct, ctxOf, partsOf, usageTokens, windowFor } from './ctxcalc.js'
 import { ccArgs, ccForcesSdk, ccSettings, EXTRA_ARGS_OK, mcpServersOf, sdkCcOptions, settingsGrantBypass } from './ccopts.js'
 import { routeSlash, knownCommands } from './slashroute.js'
 import { cancelElicits, elicitFor } from './elicit.js'
@@ -194,6 +195,9 @@ interface Live {
   partialAt?: number
   /** Context tokens of the last main-thread assistant message (input + cache): context % when getContextUsage is not there. */
   ctxTokens?: number
+  /** The model and cached share of that same message: the window follows the model in use, which /model can change. */
+  ctxModel?: string
+  ctxCached?: number
 }
 /** The worker's whole last message per session (lastText is cut to 16 KB); the result keeps up to 100 KB of it. */
 const lastFull = new Map<string, string>()
@@ -393,8 +397,8 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
     if (!parent) {
       if (l.partial !== undefined) { delete l.partial; codeBus.emit('partial', s.id, null) } // the finished message replaces the streamed text
       const u = (m.message as unknown as { usage?: Record<string, number> }).usage
-      const n = u ? (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) : 0
-      if (n > 0) l.ctxTokens = n
+      const n = usageTokens(u)
+      if (n > 0) { l.ctxTokens = n; l.ctxCached = cachedPct(u); l.ctxModel = (m.message as { model?: string }).model || l.ctxModel }
     }
     for (const b of m.message.content as unknown as Block[]) {
       if (b.type === 'thinking' && b.thinking?.trim()) {
@@ -447,6 +451,7 @@ function handle(ctx: Ctx, l: Live, m: SDKMessage): void {
   else if ((m as { type: string }).type === 'active_goal') { if (syncGoal(s, (m as unknown as { value: { condition: string; iterations: number; last_reason?: string } | null }).value)) save(ctx, s, true) }
   else if (!s.engine && otherMessage(ctx, s, m as unknown as Loose, { discover: () => void discoverLive(ctx, s, l.query) })) save(ctx, s) // everything else Claude Code sends: never dropped
   if (m.type === 'system' && (m as { subtype?: string }).subtype === 'background_tasks_changed' && Array.isArray((m as { tasks?: unknown }).tasks)) l.bgLevel = new Set(((m as unknown as { tasks: Loose[] }).tasks).map((x) => String(x.task_id ?? x.id ?? '')))
+  if (m.type === 'system' && (m as { subtype?: string }).subtype === 'compact_boundary') { const post = (m as unknown as { compact_metadata?: { post_tokens?: number } }).compact_metadata?.post_tokens; l.ctxTokens = post && post > 0 ? post : undefined; delete l.ctxCached; askContext(ctx, l) } // the pre-compaction count must not come back from a failed getContextUsage; post_tokens leaves out the system prompt and tools, so Claude Code is asked for the full count
   if (l.bgWait && m.type === 'system') bgDrained(ctx, l)
   beat(ctx, s, l.base ?? s.step ?? 'working') // keeps idle/waiting: a bare touch after the result would clear idleAt
 }
@@ -461,26 +466,29 @@ function partialOf(l: Live, x: Loose): void {
   const now = clock.now()
   if (l.partial && now - (l.partialAt ?? 0) >= 80) { l.partialAt = now; codeBus.emit('partial', l.rec.id, l.partial) }
 }
-/** Context %: the last main-thread message's tokens over the model's window, then getContextUsage() for Claude Code's own count while the query is open. */
+/** Context %: the last main-thread message's tokens over its own model's window, then getContextUsage() for Claude Code's own count while the query is open. */
 function contextOf(ctx: Ctx, l: Live, mu: Record<string, ModelUsage>): void {
   const s = l.rec
-  const max = Object.values(mu).map((u) => u.contextWindow).find((n) => n > 0)
-  if (l.ctxTokens && max) s.context = { pct: Math.min(100, Math.round((l.ctxTokens / max) * 100)), tokens: l.ctxTokens, max }
-  const q = l.query as Partial<Query>
+  if (l.ctxTokens) s.context = ctxOf(l.ctxTokens, windowFor(l.ctxModel, mu, s.model), { ...(l.ctxCached !== undefined ? { cachedPct: l.ctxCached } : {}) })
+  askContext(ctx, l)
+}
+/** Claude Code's own count and categories (its `/context`), while the query is open. */
+function askContext(ctx: Ctx, l: Live): void {
+  const s = l.rec, q = l.query as Partial<Query>
   if (typeof q.getContextUsage !== 'function') return
-  void q.getContextUsage().then((u) => { const breakdown = (u.categories ?? []).filter((c) => c.kind === 'used' && c.tokens > 0).map((c) => ({ label: c.name, tokens: c.tokens })); s.context = { pct: Math.round(u.percentage), tokens: u.totalTokens, max: u.maxTokens, ...(breakdown.length ? { breakdown } : {}) }; save(ctx, s) }).catch(() => { /* closed: a Bot session shuts at its turn's end */ })
+  void q.getContextUsage().then((u) => { const breakdown = partsOf(u.categories); s.context = { pct: Math.round(u.percentage), tokens: u.totalTokens, max: u.maxTokens, ...(breakdown.length ? { breakdown } : {}), ...(l.ctxCached !== undefined ? { cachedPct: l.ctxCached } : {}) }; save(ctx, s) }).catch(() => { /* closed: a Bot session shuts at its turn's end */ })
 }
 
 /** Live (pty) sessions get no SDK result: sum the transcript's per-message usage (one line per content block, so once per message id). Tokens only: no ctx.usage.record, because the billing source (login vs API key) is unknown here and a guessed price would feed the budget. */
-function transcriptTokens(file: unknown, root: string): { tokens: Rec['tokens']; last: number } | undefined {
+function transcriptTokens(file: unknown, root: string): { tokens: Rec['tokens']; last: number; cached?: number; model?: string } | undefined {
   if (typeof file !== 'string' || !path.isAbsolute(file) || !file.endsWith('.jsonl') || !path.resolve(file).startsWith(root + path.sep)) return undefined // hook payload is not trusted to name any file
   const tot = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const ids = new Set<string>()
-  let last = 0
+  let last = 0, cached: number | undefined, model: string | undefined
   let raw: string
   try { if (fs.statSync(file).size > 50e6) return undefined; raw = fs.readFileSync(file, 'utf8') } catch { return undefined } // ponytail: whole-file read per turn, 50 MB cap; tail by offset if transcripts get huge
   for (const ln of raw.split('\n')) {
-    let m: { type?: string; message?: { id?: string; usage?: Record<string, number> } }
+    let m: { type?: string; message?: { id?: string; model?: string; usage?: Record<string, number> } }
     try { m = JSON.parse(ln) } catch { continue }
     const u = m.message?.usage
     if (m.type !== 'assistant' || !u || (m.message!.id && ids.has(m.message!.id))) continue
@@ -489,9 +497,11 @@ function transcriptTokens(file: unknown, root: string): { tokens: Rec['tokens'];
     tot.output += u.output_tokens ?? 0
     tot.cacheRead += u.cache_read_input_tokens ?? 0
     tot.cacheWrite += u.cache_creation_input_tokens ?? 0
-    last = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0)
+    last = usageTokens(u)
+    cached = cachedPct(u)
+    model = m.message?.model || model
   }
-  return { tokens: tot, last }
+  return { tokens: tot, last, cached, model }
 }
 
 /** Record per-model usage deltas and token totals from a result's cumulative modelUsage. */
@@ -1352,7 +1362,7 @@ function onHook(ctx: Ctx, l: Live, h: Record<string, unknown>): void {
     const tt = transcriptTokens(h.transcript_path, claudeConfigRoot(ctx, s, os.homedir())) // transcript totals include earlier turns of a resumed session
     if (tt) {
       s.tokens = tt.tokens
-      if (tt.last) { const max = /\[1m\]/i.test(s.model ?? '') ? 1_000_000 : 200_000; s.context = { pct: Math.min(100, Math.round((tt.last / max) * 100)), tokens: tt.last, max } }
+      if (tt.last) s.context = ctxOf(tt.last, windowFor(tt.model, undefined, s.model), tt.cached !== undefined ? { cachedPct: tt.cached } : undefined)
     }
     if (typeof h.last_assistant_message === 'string' && h.last_assistant_message.trim()) {
       s.lastText = redactSecrets(h.last_assistant_message.slice(0, LAST))

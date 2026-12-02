@@ -21,7 +21,7 @@ import { resolveClaudeCli } from './cli.js'
 import { claudeCli } from './clistate.js'
 import { cliEnv, type CliOut } from './climgmt.js'
 import { engineFor, registerEngine } from './engines.js'
-import { assistant, done, Gate, init, installFake, newRec, progress, say, toolResult, toolUse, usage, type FakeQuery, type Step } from './fakesdk.js'
+import { assistant, done, fakeCtx, Gate, init, installFake, newRec, progress, say, toolResult, toolUse, usage, type FakeQuery, type Step } from './fakesdk.js'
 import { claudeArgs } from './interactive.js'
 import { mem } from './memory.js'
 import { bashEnv } from './routes.claude.js'
@@ -764,7 +764,7 @@ p('S13', 'a result\'s modelUsage becomes the session\'s token totals', () => [[i
 p('S14', 'context %: getContextUsage after a result, and the transcript\'s last usage at a live terminal\'s Stop', () => [[init(), done(), hold()]], async (x) => {
   const id = await x.start()
   await waitFor(() => !!x.get(id).context)
-  assert.deepEqual(x.get(id).context, { pct: 42, tokens: 84000, max: 200000, breakdown: [{ label: 'System prompt', tokens: 4000 }, { label: 'Messages', tokens: 80000 }] })
+  assert.deepEqual(x.get(id).context, { pct: 42, tokens: 84000, max: 200000, breakdown: [{ label: 'System prompt', tokens: 4000 }, { label: 'Messages', tokens: 80000 }, { label: 'Free space', tokens: 116000, kind: 'free' }] })
   assert.equal(calls(x.q(id), 'getContextUsage').length, 1)
   const tr = path.join(x.cfgDir, 'projects', 'p', 'tr.jsonl')
   fs.mkdirSync(path.dirname(tr), { recursive: true })
@@ -774,7 +774,7 @@ p('S14', 'context %: getContextUsage after a result, and the transcript\'s last 
   x.pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-4' })
   x.pty().hook({ hook_event_name: 'Stop', transcript_path: tr, last_assistant_message: 'done' })
   await waitFor(() => !!x.get(t).context)
-  assert.deepEqual(x.get(t).context, { pct: 20, tokens: 40000, max: 200000 })
+  assert.deepEqual(x.get(t).context, { pct: 20, tokens: 40000, max: 200000, cachedPct: 25 })
 })
 
 p('S15', 'a rejected rate_limit_event sets the session\'s rate limit', () => [[init(), msg('rate_limit_event', { rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 1900000000 } }), hold()]], async (x) => {
@@ -849,12 +849,58 @@ p('S23', 'system/init caps (tools, MCP servers) plus the models discovered from 
 })
 
 const gS24 = new Gate()
+/** A main-thread assistant message carrying real usage (what getContextUsage would be counting). */
+const asstUsing = (model: string, u: Record<string, number>): SDKMessage => msg('assistant', { parent_tool_use_id: null, message: { id: `m-${model}`, type: 'message', role: 'assistant', model, content: [{ type: 'text', text: 'ok' }], stop_reason: null, usage: u } })
+const mu = (window: number) => ({ ...usage(1, 1), contextWindow: window })
+const gCtx = new Gate()
+p('S24a', 'context from the stream when getContextUsage is gone: input + cache, its own model\'s window (1M), cached share', () => [[init(), asstUsing('claude-haiku-5-5', { input_tokens: 2, cache_read_input_tokens: 22_340, output_tokens: 4 }), done({ models: { 'claude-haiku-5-5': mu(1_000_000) } }), hold()]], async (x) => {
+  fakeCtx.fail = true
+  try {
+    const id = await x.start()
+    await waitFor(() => !!x.get(id).context)
+    assert.deepEqual(x.get(id).context, { pct: 2, tokens: 22_342, max: 1_000_000, cachedPct: 100 })
+  } finally { fakeCtx.fail = false }
+})
+p('S24b', 'after /model the window is the new model\'s (the old one is still in the cumulative modelUsage)', () => [[init(), asstUsing('claude-sonnet-4-5', { input_tokens: 40_000, output_tokens: 9 }), done({ models: { 'claude-opus-5-5': mu(1_000_000), 'claude-sonnet-4-5': mu(200_000) } }), hold()]], async (x) => {
+  fakeCtx.fail = true
+  try {
+    const id = await x.start()
+    await waitFor(() => !!x.get(id).context)
+    assert.deepEqual(x.get(id).context, { pct: 20, tokens: 40_000, max: 200_000, cachedPct: 0 })
+  } finally { fakeCtx.fail = false }
+})
+p('S24c', 'a compaction drops the old count for good: the next result counts from the post-compact tokens', () => [[init(), asstUsing('claude-sonnet-4-5', { input_tokens: 180_000 }), done({ models: { 'claude-sonnet-4-5': mu(200_000) } }), { wait: gCtx.promise }, sys('compact_boundary', { compact_metadata: { trigger: 'auto', pre_tokens: 180_000, post_tokens: 20_000 } }), done({ models: { 'claude-sonnet-4-5': mu(200_000) } }), hold()]], async (x) => {
+  fakeCtx.fail = true
+  try {
+    const id = await x.start()
+    await waitFor(() => x.get(id).context?.tokens === 180_000)
+    gCtx.open()
+    await waitFor(() => x.get(id).context?.tokens === 20_000)
+    await new Promise((r) => setTimeout(r, 100)) // the second result must not bring 180000 back
+    assert.equal(x.get(id).context?.tokens, 20_000)
+  } finally { fakeCtx.fail = false }
+})
+p('S24d', 'the live terminal\'s Stop reads the transcript: its model\'s window, and a [1m] pick is 1M', () => [[init(), done(), hold()]], async (x) => {
+  const tr = path.join(x.cfgDir, 'projects', 'p', 'tr2.jsonl')
+  fs.mkdirSync(path.dirname(tr), { recursive: true })
+  fs.writeFileSync(tr, `${JSON.stringify({ type: 'assistant', message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 100_000, output_tokens: 10, cache_read_input_tokens: 100_000, cache_creation_input_tokens: 0 } } })}\n`)
+  x.live(true)
+  const t = await x.start({ prompt: 'Terminal' })
+  x.pty().hook({ hook_event_name: 'SessionStart', source: 'startup', model: 'claude-opus-5-5' })
+  x.pty().hook({ hook_event_name: 'Stop', transcript_path: tr, last_assistant_message: 'done' })
+  await waitFor(() => !!x.get(t).context)
+  assert.deepEqual(x.get(t).context, { pct: 20, tokens: 200_000, max: 1_000_000, cachedPct: 50 })
+})
+
 p('S24', 'compact_boundary is noted and moves the context to the post-compact tokens', () => [[init(), done(), { wait: gS24.promise }, sys('compact_boundary', { compact_metadata: { trigger: 'auto', pre_tokens: 180000, post_tokens: 20000 } }), hold()]], async (x) => {
+  try {
   const id = await x.start()
   await waitFor(() => !!x.get(id).context)
+  fakeCtx.fail = true // the fake's fixed getContextUsage would answer after the boundary
   gS24.open()
   await waitFor(() => x.notes(id).includes('Conversation compacted (auto): 180000 → 20000 tokens'))
   assert.deepEqual(x.get(id).context, { pct: 10, tokens: 20000, max: 200000 })
+  } finally { fakeCtx.fail = false }
 })
 
 p('S25', 'local slash-command output (a typed /context) is shown as the reply', () => [[init(), sys('local_command_output', { content: 'Context usage: 42% (84k / 200k)' }), hold()]], async (x) => {
