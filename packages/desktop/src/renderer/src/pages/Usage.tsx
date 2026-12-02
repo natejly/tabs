@@ -1,6 +1,6 @@
 import { BUDGET_FEATURES, PROVIDER_IDS } from '@boathouse/protocol'
 import type { Agent, Budget, UsageGroup, UsageRange, UsageRangeResponse, UsageResponse } from '@boathouse/protocol'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { isMock, mockUsage, mockUsageRange } from '../lib/mock'
@@ -62,7 +62,7 @@ function Bar({ spent, cap }: { spent: number; cap: number }) {
   return (
     <div className="usage-bar">
       <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={b.pct} aria-label={b.label}>
-        <div className={`progress-bar ${b.level}`} style={{ width: `${b.pct}%` }} />
+        <div className={`progress-bar ${b.level}`} style={{ '--p': b.pct / 100 } as CSSProperties} />
       </div>
       <span className={`usage-bar-label tnum ${b.level === 'ok' ? 'muted' : ''}`}>{b.label}</span>
     </div>
