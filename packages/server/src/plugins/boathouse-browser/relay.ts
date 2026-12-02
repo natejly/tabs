@@ -155,6 +155,16 @@ export class Relay {
     return { ok: rs.filter(Boolean).length, failed: rs.filter((x) => !x).length }
   }
 
+  /** Runs `f` once against each connected computer (each app keeps its own copy of a Bot's cookies). Returns how many computers it worked on. */
+  async each(agentId: string, f: (call: (method: string, params?: Record<string, unknown>) => Promise<unknown>) => Promise<void>): Promise<number> {
+    if (!BOT_SAFE_ID.test(agentId)) throw new Error('Bad Bot id')
+    const rs = await Promise.all([...this.conns.values()].filter((c) => c.ws.readyState === 1).map((c) => f((method, params) => {
+      if (!RELAY_METHODS.has(method)) throw new Error(`${method} is not available in the Bot's tab`)
+      return this.send(c.ws, agentId, method, params)
+    }).then(() => true, () => false)))
+    return rs.filter(Boolean).length
+  }
+
   private async send(ws: WebSocket, agentId: string, method: string, params?: Record<string, unknown>, sessionId?: string): Promise<unknown> {
     const id = this.next++
     const req: RelayRequest = { id, op: 'cdp', agentId, method, ...(params ? { params } : {}), ...(sessionId ? { sessionId } : {}) }

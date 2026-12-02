@@ -9,7 +9,7 @@ import { BotBackendPick } from '../boathouse-browser/BotBackendPick'
 import './chromeimport.css'
 
 type Site = { site: string; from: 'tab' | 'chrome'; cookies: number }
-const SOURCE: Record<BotLogin['source'], string> = { 'web-tab': 'Tabs browser', chrome: 'Chrome', 'box-signin': 'Signed in on its computer', always: 'Not shared right now' }
+const SOURCE: Record<BotLogin['source'], string> = { copied: 'Copied from your Chrome', 'web-tab': 'Tabs browser', chrome: 'Chrome', 'box-signin': 'Signed in on its computer', always: 'Not shared right now' }
 
 /** The Bot's Details > Logins: the sites it may use your login on, with where from, when and Always, a Revoke per site, and "Share a login…" over the sites you are signed in to. Names and counts only; no cookie value reaches this window. */
 export function BotLogins({ agentId }: { agentId?: string }) {
