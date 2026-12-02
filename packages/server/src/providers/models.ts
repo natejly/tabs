@@ -45,11 +45,12 @@ const ANTHROPIC: [RegExp, Price][] = [
 const O = (i: number, o: number, cr = 0.1): Price => ({ in: i, out: o, cr, cw: 1.25 })
 /**
  * The OpenAI catalog (developers.openai.com pricing + models, 2026-10-21). Only these ids are offered; order = picker order.
- * ctx = context window in tokens (documented for astra / 6.1-sol / luna; gpt-6-sol and the 5.x rows keep the 5.x default).
- * ponytail: verify gpt-6-sol's and the 5.x windows, and PDF input (not documented, so `documents` stays false in openaiCaps).
+ * ctx = context window in tokens, from each model's page at developers.openai.com/api/docs/models/<id> (read 2026-12-02): 1,050,000 for
+ * gpt-6*, gpt-5.6*, gpt-5.5 and gpt-5.4; 400,000 for gpt-5.4 mini/nano, gpt-5.2, gpt-5.1, gpt-5 and its mini/nano (every row also lists 128,000 max output).
+ * ponytail: PDF input is not documented, so `documents` stays false in openaiCaps.
  */
 interface OpenAiModel { id: string; label: string; hint?: string; in: number; out: number; latest: boolean; ctx?: number; cr?: number }
-const M1 = 1_050_000
+const M1 = 1_050_000, K400 = 400_000
 export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-6-astra', label: 'GPT-6 Astra', hint: 'Most capable', in: 10, out: 50, latest: true, ctx: M1 },
   { id: 'gpt-6.1-sol', label: 'GPT-6.1 Sol', in: 2, out: 10, latest: true, ctx: M1, cr: 0.05 },
@@ -57,18 +58,18 @@ export const OPENAI_MODELS: OpenAiModel[] = [
   { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', hint: 'Balanced', in: 1, out: 5, latest: true, ctx: M1, cr: 0.05 },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol', in: 2, out: 10, latest: true, ctx: M1 },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna', hint: 'Cheapest', in: 0.1, out: 0.5, latest: true, ctx: M1 },
-  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false },
-  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', in: 2, out: 12, latest: false },
-  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', in: 0.2, out: 1.2, latest: false },
-  { id: 'gpt-5.5', label: 'GPT-5.5', in: 5, out: 30, latest: false },
-  { id: 'gpt-5.4', label: 'GPT-5.4', in: 2.5, out: 15, latest: false },
-  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', in: 0.75, out: 4.5, latest: false },
-  { id: 'gpt-5.4-nano', label: 'GPT-5.4 nano', in: 0.2, out: 1.25, latest: false },
-  { id: 'gpt-5.2', label: 'GPT-5.2', in: 1.75, out: 14, latest: false },
-  { id: 'gpt-5.1', label: 'GPT-5.1', in: 1.25, out: 10, latest: false },
-  { id: 'gpt-5', label: 'GPT-5', in: 1.25, out: 10, latest: false },
-  { id: 'gpt-5-mini', label: 'GPT-5 mini', in: 0.25, out: 2, latest: false },
-  { id: 'gpt-5-nano', label: 'GPT-5 nano', in: 0.05, out: 0.4, latest: false },
+  { id: 'gpt-5.6-sol', label: 'GPT-5.6 Sol', in: 4, out: 20, latest: false, ctx: M1 },
+  { id: 'gpt-5.6-terra', label: 'GPT-5.6 Terra', in: 2, out: 12, latest: false, ctx: M1 },
+  { id: 'gpt-5.6-luna', label: 'GPT-5.6 Luna', in: 0.2, out: 1.2, latest: false, ctx: M1 },
+  { id: 'gpt-5.5', label: 'GPT-5.5', in: 5, out: 30, latest: false, ctx: M1 },
+  { id: 'gpt-5.4', label: 'GPT-5.4', in: 2.5, out: 15, latest: false, ctx: M1 },
+  { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', in: 0.75, out: 4.5, latest: false, ctx: K400 },
+  { id: 'gpt-5.4-nano', label: 'GPT-5.4 nano', in: 0.2, out: 1.25, latest: false, ctx: K400 },
+  { id: 'gpt-5.2', label: 'GPT-5.2', in: 1.75, out: 14, latest: false, ctx: K400 },
+  { id: 'gpt-5.1', label: 'GPT-5.1', in: 1.25, out: 10, latest: false, ctx: K400 },
+  { id: 'gpt-5', label: 'GPT-5', in: 1.25, out: 10, latest: false, ctx: K400 },
+  { id: 'gpt-5-mini', label: 'GPT-5 mini', in: 0.25, out: 2, latest: false, ctx: K400 },
+  { id: 'gpt-5-nano', label: 'GPT-5 nano', in: 0.05, out: 0.4, latest: false, ctx: K400 },
 ]
 export const OPENAI_DEFAULT = 'openai:gpt-6.1-terra'
 /** The background model (activity line, summaries, role refinement, fast spoken turns): Terra too. */

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { FakeClaude, makeCtx } from '../../testutil.js'
 import local, { localEmbedCold, setRuntimeForTest } from './index.js'
 import { setLlamaPath } from '../retrieval/llama.js'
-import { classify8080, detectRuntime, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
+import { classify8080, detectRuntime, listAt, localQuickReady, setCachedStatus, pickRuntime, type RuntimeRow } from './runtime.js'
 import type { LocalRuntime } from '../../slots.js'
 
 const row = (id: string, p: Partial<RuntimeRow> = {}): RuntimeRow => ({ id, installed: false, running: false, logprobs: true, embeddings: true, ...p })
@@ -85,4 +85,16 @@ test('sign-in providers keep their own low tier when a local server runs; a sign
     assert.equal(ctx.settings.lowModel(on('openai:gpt-5')), 'local:default')
     ;(stop as (() => void) | void)?.()
   } finally { setRuntimeForTest(ctx, undefined); cleanup() }
+})
+
+test('listAt reads each model\'s window: Ollama /api/show (num_ctx wins over the architecture maximum), then OpenAI-style list fields', async () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 })
+  const shows: Record<string, unknown> = { a: { parameters: 'num_ctx 16384', model_info: { 'llama.context_length': 131072 } }, b: { model_info: { 'qwen3.context_length': 40960 } }, c: {} }
+  const f = (async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/api/tags')) return json({ models: [{ name: 'a' }, { name: 'b' }, { name: 'c' }] })
+    return json(shows[JSON.parse(String(init?.body)).model])
+  }) as unknown as typeof fetch
+  assert.deepEqual(await listAt('http://127.0.0.1:11434/v1', f), [{ id: 'a', label: 'a', contextWindow: 16384 }, { id: 'b', label: 'b', contextWindow: 40960 }, { id: 'c', label: 'c' }])
+  const g = (async () => json({ data: [{ id: 'vllm', max_model_len: 32768 }, { id: 'lms', max_context_length: 8192 }, { id: 'llama', meta: { n_ctx_train: 4096 } }, { id: 'plain' }] })) as unknown as typeof fetch
+  assert.deepEqual(await listAt('http://x/v1', g), [{ id: 'vllm', label: 'vllm', contextWindow: 32768 }, { id: 'lms', label: 'lms', contextWindow: 8192 }, { id: 'llama', label: 'llama', contextWindow: 4096 }, { id: 'plain', label: 'plain' }])
 })
