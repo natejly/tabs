@@ -1,5 +1,5 @@
 import { SETTINGS_PATHS } from '@boathouse/protocol'
-import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
+import type { AttachmentRef, Entry, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useActivePanelItem, useApp } from '../context'
@@ -8,6 +8,7 @@ import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@b
 import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
 import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
 import { consumeAttach, emit, on } from '../lib/bus'
+import { editQueued } from '../lib/queuedEdit'
 import { setChatPrefs } from '../lib/chatPrefs'
 import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
 import { ComposerPageChip } from './PageChip'
@@ -50,7 +51,9 @@ const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', 
 type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
 const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
 
-export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+export function Composer({ queuedTail, agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** The newest waiting message the owner can take back (Up arrow in an empty box edits it). */
+  queuedTail?: Entry
   /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
   above?: ReactNode
   agentId: string
@@ -130,6 +133,11 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
   useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); if (active.current) area.current?.focus() } }), [agentId])
   useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
+  // Edit a waiting message: the server has withdrawn it, its words come back here; saving sends it again (at the end of what is waiting); Esc sends the original back unchanged.
+  const [editing, setEditing] = useState<{ text: string; images: ImageInput[] } | null>(null)
+  const [resend, setResend] = useState(0)
+  useEffect(() => on('edit-queued', (d) => { const r = d as { agentId: string; text: string; images: ImageInput[] }; if (r.agentId !== agentId) return; setEditing({ text: r.text, images: r.images }); setText(r.text); setImages(r.images); area.current?.focus() }), [agentId])
+  const editUp = (): boolean => { if (!queuedTail) return false; void editQueued(queuedTail).then((err) => { if (err) setError(err) }); return true }
   useEffect(() => on('prefill', (t) => { if (active.current && typeof t === 'string') { setText(t); area.current?.focus() } }), [])
   useEffect(() => on('quote-text', (d) => {
     const r = d as { agentId: string; text: string }
@@ -387,6 +395,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
    * ⌘/Ctrl+Alt+Enter, or the New request button, answers it as a separate request alongside the turn; Alt+Enter (dev mode) and the Queue button wait for the turn's end.
    * A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead.
    */
+  const restoring = useRef(false)
+  useEffect(() => { if (restoring.current) { restoring.current = false; send('steer') } }, [resend]) // eslint-disable-line react-hooks/exhaustive-deps
   const send = (mode: 'steer' | 'queue' | 'now' | 'parallel' = 'steer') => {
     const queue = mode === 'queue'
     if (cmd && parsed) return void runCommand(cmd, parsed.args)
@@ -396,6 +406,7 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if ((!t && images.length === 0 && ready.length === 0) || halted || failed) return
     if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
+    setEditing(null)
     onPending?.(true)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
     // On screen now, before any upload or request: muted as Queued when the Bot is busy; the server's copy (same id) takes over when it lands.
@@ -544,6 +555,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
                 if (now && !hasContent) { if (busy) void api.sendNow(agentId, isCrew ? undefined : sessionId).catch((err) => setError(errText(err))); return }
                 send(now ? (e.altKey ? 'parallel' : 'now') : devMode && e.altKey ? 'queue' : 'steer')
               }
+              else if (e.key === 'ArrowUp' && !text && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && editUp()) e.preventDefault() // like Claude Code: pull the newest waiting message back for editing (nothing waiting: the key does what it always did)
+              else if (e.key === 'Escape' && !e.nativeEvent.isComposing && editing) { if (editing) { setText(editing.text); setImages(editing.images); restoring.current = true; setResend((n) => n + 1) } } // cancel the edit: the original goes back in line
               else if (e.key === 'Escape' && !e.nativeEvent.isComposing) { if (busy && !halted) void stop(); else area.current?.blur() } // the pickers took Esc above; now it interrupts a running turn (the text stays), else leaves the box (⌘L comes back)
             }}
           />

@@ -32,6 +32,8 @@ export class FakeQuery {
   }
   close(): void { this.closed = true; this.onClose() }
   interrupt = async (): Promise<undefined> => { this.interrupts++; return undefined }
+  /** The CLI's `cancel_async_message`: true only while the message still waits in its queue (an echoed one was taken). */
+  cancelAsyncMessage = async (uuid: string): Promise<boolean> => { const i = this.queue.findIndex((m) => m.uuid === uuid); if (i < 0) return false; this.queue.splice(i, 1); return true }
   setModel = async (m?: string): Promise<void> => { this.models.push(m) }
   applyFlagSettings = async (f: unknown): Promise<void> => { this.flags.push(f) }
   async *run(): AsyncGenerator<SDKMessage, void> {
@@ -54,7 +56,7 @@ export class FakeQuery {
   asQuery() {
     const g = this.run()
     const c = this.c
-    return Object.assign(g, { interrupt: this.interrupt, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close(),
+    return Object.assign(g, { interrupt: this.interrupt, cancelAsyncMessage: this.cancelAsyncMessage, setModel: this.setModel, applyFlagSettings: this.applyFlagSettings, close: () => this.close(),
       setPermissionMode: c('setPermissionMode'), setMaxThinkingTokens: c('setMaxThinkingTokens'), backgroundTasks: c('backgroundTasks', true), stopTask: c('stopTask'), toggleMcpServer: c('toggleMcpServer'), reconnectMcpServer: c('reconnectMcpServer'), reloadPlugins: c('reloadPlugins', {}),
       supportedModels: c('supportedModels', CAPS.models), supportedCommands: c('supportedCommands', CAPS.commands), supportedAgents: c('supportedAgents', CAPS.agents), mcpServerStatus: c('mcpServerStatus', CAPS.mcp),
       getContextUsage: c('getContextUsage', { percentage: 42, totalTokens: 84_000, maxTokens: 200_000, categories: [{ name: 'System prompt', tokens: 4_000, color: 'x', kind: 'used' }, { name: 'Messages', tokens: 80_000, color: 'x', kind: 'used' }, { name: 'Free space', tokens: 116_000, color: 'x', kind: 'free' }] }), initializationResult: c('initializationResult', { commands: CAPS.commands, models: CAPS.models, agents: CAPS.agents, output_style: 'default', available_output_styles: ['default', 'Explanatory'], claude_code_version: '2.1.307' }) })
