@@ -60,8 +60,8 @@ test('a remote session\'s terminal is a pty shell on that computer: header, cwd,
     await until(() => f.spawned())
     assert.deepEqual([f.spawned()!.cwd, f.spawned()!.args], [root, ['-l']]) // spawned by the daemon there, in the session's folder, as a login shell
     assert.match(f.spawned()!.cmd, /sh$/)
-    // the session's files are on that computer, not this server
-    assert.equal((await a.request('/api/claude-code/sessions/s1/files')).status, 409)
+    // the session's files are on that computer: listing reads them there (remotefiles.test.ts), but a save never writes to this server's disk
+    assert.equal((await a.request('/api/claude-code/sessions/s1/file', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path: 'a.txt', text: 'x', version: 'a'.repeat(64) }) })).status, 409)
 
     const [route] = shellUpgrades(r.ctx)
     srv.on('upgrade', (req, sock, head) => { const m = req.url!.match(route!.pattern); if (m) route!.handle(req, sock, head, m); else sock.destroy() })

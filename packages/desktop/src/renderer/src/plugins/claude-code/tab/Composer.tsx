@@ -1,13 +1,12 @@
-import { carriedMode, engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
+import { engineLabel, codeCommands, filterCommands, type CodeMentionSession, parseGoal, planPrompt, promptFor, resolveCommand, reviewPrompt, slashQuery, type CodeCommand, type CodeMode, type CodeSendExtras, type CodeSession } from '@boathouse/protocol'
 import { useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../../api'
 import { useApp } from '../../../context'
-import { emit, on, requestCodeComposer } from '../../../lib/bus'
+import { emit, on } from '../../../lib/bus'
 import { confirmCodeMode } from '../../../lib/codeMode'
 import { getDraft, setDraft } from '../../../lib/composerDrafts'
 import { sessionDraftKey } from './draftKey'
 import { codeModeEntries, MODE_LABEL, modeOf, modePatch, type ComposerMode } from '../../../lib/composerMode'
-import { primeStartBox } from '../../../components/NewTabCoding'
 import { useDesktopPlugins } from '../../../lib/useDesktopPlugins'
 import { Button, Menu, Tip, type MenuEntry } from '../../../ui'
 import { ComposerShell } from '../../../components/ComposerShell'
@@ -16,7 +15,6 @@ import { ModelChip } from './ModelChip'
 import { CcChip } from './CcChip'
 import { showSuggestion, SuggestionChip } from './CcParts'
 import { bashCommand, bashLine, isClaude } from './claude'
-import { codeApi } from '../api'
 import { composerActions } from './index'
 import { AttachStrip, mentionAt, Picker, useAttach, type Row } from './ComposerExtras'
 import { tabApi } from './api'
@@ -119,15 +117,9 @@ export function CodeComposer({ s, onSend, onGoal, onStop, onEnd, stopping, onVie
       setText(`/${r.key} `); setCaret(r.key.length + 2); requestAnimationFrame(() => area.current?.focus())
     }
   }
-  /** Start a fresh session with this one's repo, engine, model and mode: with words after /clear it starts at once; bare, it opens the start box set up the same way to type into. */
+  /** /clear: the agent forgets this conversation but the session stays (same view, folder and machine). Words after it become the first message of the cleared conversation and its title. */
   const fresh = async (prompt: string): Promise<boolean> => {
-    const engine = s.engine ?? 'claude-code'
-    if (!prompt) { primeStartBox({ repoId: s.scratch ? 'scratch' : s.repoId, engine, botId: s.agentId, ...(s.model ? { model: s.model } : {}), ...(s.startMode && s.startMode !== 'skip' ? { mode: s.startMode } : {}) }); requestCodeComposer(s.agentId); return true }
-    try {
-      const r = await codeApi.start({ repoId: s.scratch ? 'scratch' : s.repoId, ...(s.scratch ? { scratch: true } : {}), engine, ...(s.model ? { model: s.model } : {}), ...(carriedMode(s.startMode) ? { mode: carriedMode(s.startMode)! } : {}), ...(s.scratch ? {} : { workspace: 'new' as const }), prompt })
-      openSession(r.id, r.agentId, r.title)
-      return true
-    } catch (e) { att.setNotice(errText(e)); return false }
+    try { await tabApi.clear(s.id, prompt); att.setNotice(null); return true } catch (e) { att.setNotice(errText(e)); return false }
   }
   /** One command, from the menu or typed whole: Boathouse's own act here, the engine's (and skills) go to it as the message exactly as typed. */
   const run = async (c: CodeCommand, arg: string, typed: string): Promise<boolean> => {
