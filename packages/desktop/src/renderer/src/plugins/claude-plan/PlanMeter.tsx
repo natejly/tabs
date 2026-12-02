@@ -2,6 +2,7 @@ import type { ClaudePlanStatus } from '@boathouse/protocol'
 import { useEffect, useState } from 'react'
 import { api } from '../../api'
 import { PlanBars } from '../../components/PlanBars'
+import '../../components/planbars.css'
 import { claudePlanWindows } from './state'
 
 /** Claude plan usage bars for the model picker's Claude route. Fails soft: no status, no bars. */
