@@ -118,7 +118,7 @@ export interface Timers { setTimeout: typeof setTimeout; clearTimeout: typeof cl
  */
 export function guardUpload(o: { idleMs?: number; capMs?: number; onTimeout: (why: 'idle' | 'cap') => void; timers?: Timers }): { progress(): void; done(): void } {
   const { idleMs = UPLOAD_IDLE_MS, capMs = UPLOAD_CAP_MS, onTimeout } = o
-  const tm = o.timers ?? { setTimeout, clearTimeout }
+  const tm = o.timers ?? { setTimeout: ((f: () => void, ms?: number) => setTimeout(f, ms)) as typeof setTimeout, clearTimeout: ((t?: Parameters<typeof clearTimeout>[0]) => clearTimeout(t)) as typeof clearTimeout } // wrapped: a bare setTimeout called as tm.setTimeout has the wrong `this` and throws Illegal invocation in a browser
   let finished = false
   const fire = (why: 'idle' | 'cap') => { if (finished) return; finished = true; tm.clearTimeout(idle); tm.clearTimeout(cap); onTimeout(why) }
   let idle = tm.setTimeout(() => fire('idle'), idleMs)

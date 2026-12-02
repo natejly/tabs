@@ -17,6 +17,7 @@ import { withMotion } from '../lib/motion'
 import { tabTip, tabTitle, useTabMeta } from '../lib/tabKinds'
 import { tabBadge } from '../lib/library'
 import { isHanded, webUrlOf } from '../lib/webTab'
+import { addPin, isPinned, pinItemId, usePinnedSites } from '../lib/pinnedSites'
 import { Avatar } from '../ui'
 import { api } from '../api'
 import { tabSite } from '../../../shared/siteName'
@@ -32,10 +33,11 @@ export function useStripTabs(bots: ReadonlySet<string>): { tabs: StageItem[]; ac
   const st = useStage()
   const ord = useSyncExternalStore(subscribeOrder, orderSnapshot)
   const dv = useDriven()
+  const pins = usePinnedSites()
   return useMemo(() => {
-    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded), ord), (t) => isDriven(t.id))
+    const tabs = groupTabs(sortByOrder(stripTabs(st.items, bots, isHanded, (i) => i.kind === 'web' && !isDriven(i.id) && pins.some((p) => pinItemId(p.id) === i.id)), ord), (t) => isDriven(t.id))
     return { tabs, active: lit(st.current, st.items, tabs, (b) => { const k = botWebKeyOfTab(b, feedStateOf(b)?.tabId); return k ? itemId('botweb', k) : undefined }) }
-  }, [st.items, st.current, bots, ord, dv])
+  }, [st.items, st.current, bots, ord, dv, pins])
 }
 
 /** A file tab's icon: a rounded square tinted by type (the Library's colours), PDF spelled out. */
@@ -208,6 +210,7 @@ function TabMenu({ tab, anchor, bots, onClose, onCloseTab }: { tab?: StageItem; 
           </>}
         </>}
         {mode && bots.some((b) => b.id !== tab.botId) && entry({ label: 'Send to…', run: () => setSub('send') })}
+        {tab.kind === 'web' && webUrlOf(tab.ref) && !isPinned(tab.ref) && entry({ label: 'Pin to sidebar', run: () => { onClose(); if (!addPin({ id: tab.ref, url: webUrlOf(tab.ref), title: tab.title })) toast('Could not pin this page') } })}
         {entry({ label: 'Close tab', run: () => { onClose(); onCloseTab() } })}
       </div>}
     </LayerPortal>
