@@ -1,4 +1,4 @@
-import { knownEngine, SETTINGS_PATHS } from '@boathouse/protocol'
+import { knownEngine, SETTINGS_PATHS, SPAWN_UNKNOWN } from '@boathouse/protocol'
 import { redactSecrets } from '../../redact.js'
 import { postInstead } from '../../errors.js'
 import { log } from '../../log.js';
@@ -15,7 +15,8 @@ import { CODE_ENGINE_LABELS, engineLabel, scrubSecrets, stepPhrase, type CodeAtt
 import type { Ctx } from '../../ctx.js'
 import { HttpError, errMsg, tailOf, uid } from '../../util.js'
 import { resolveClaudeCli } from './cli.js'
-import { remoteSpawner } from './remotespawn.js'
+import { adoptRemote, remoteSpawner } from './remotespawn.js'
+import type { RemoteProcess } from '../../bridge-spawn.js'
 import { isServerMachine, machineLabel, remoteExec, resolveMachine, setLastMachine, shq } from './machines.js'
 import { redetect, repoMachine, vcsOf } from './repos.js'
 import { blockOf, contentOf, type Block as MsgBlock, type Extra } from './attachmap.js'
@@ -27,7 +28,7 @@ import { fakeQuery } from './fakeprovider.js'
 import { NO_EXEC, addWorktree, git, removeWorktree, resolveBase, worktreeParent, worktrees } from './git.js'
 import { ensureFolder } from './wtsafe.js'
 import { wakeBots } from './botwake.js'
-import { isMachineOfflineText } from '../../bridge.js'
+import { HELPER_RESTARTED, isMachineOfflineText } from '../../bridge.js'
 import { clearNotice, endProblem, outageOver, sayLog, setNotice } from './notice.js'
 import { capMessage, gather, measuredLine, plainSummary, prLine } from './facts.js'
 import { measurePlain, snapStart } from './snapshot.js'
@@ -111,6 +112,8 @@ export class PushQueue<T> implements AsyncIterable<T> {
 }
 
 interface Live {
+  /** A session on another computer: the process (and its output position) this server drives. */
+  remoteOf?: () => RemoteProcess | undefined
   query: Query
   input: PushQueue<SDKUserMessage>
   abort: AbortController
@@ -825,6 +828,8 @@ async function pump(ctx: Ctx, l: Live): Promise<void> {
   try {
     for await (const m of l.query) {
       try { handle(ctx, l, m) } catch (e) { log.error('claude-code', '[claude-code] message failed:', { extra: errMsg(e) }) }
+      const mid = (m as { uuid?: unknown }).uuid
+      if (typeof mid === 'string' && m.type !== 'stream_event') l.remoteOf?.()?.consumed(mid) // its events are stored: a restarted server resumes the output after this line
     }
     err = `The ${engineLabel(l.rec)} process ended unexpectedly`
   } catch (e) { err = cliError(e); fatal = !!(e as { fatal?: boolean } | null)?.fatal } // an engine marks a deliberate stop fatal: never restarted
@@ -1000,6 +1005,7 @@ function finish(ctx: Ctx, l: Live, state: 'stopped' | 'idle' | 'failed', error?:
   if (livesOf(ctx).get(s.id) === l) livesOf(ctx).delete(s.id)
   s.live = false
   delete s.pid
+  delete s.remoteRun // its process is over: nothing for a restart to take over
   s.endedAt = clock.now()
   settleTasks(ctx, s, 'stopped') // background agents and commands die with their process
   l.unwatch?.()
@@ -1099,7 +1105,7 @@ function budgetGate(ctx: Ctx, s: Rec, model?: string): void {
 
 /** Every start and resume ends here, so the budget gate lives here. Throws before touching the SDK or the record's state. */
 /** `by`: who sent `first` (the row the tab shows). undefined = the session's origin (a start); null = no row (the card's Resume re-sends the stored brief). */
-function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0): void {
+function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | null, extra?: Extra, carried = 0, taken?: RemoteProcess): void {
   const c = config(ctx)
   const cap = s.cc?.maxBudgetUsd // only the session's own start option; unset or 0 = no cap
   const budgetLeft = cap ? cap - carried : undefined // a crash restart does not get a fresh cap
@@ -1117,9 +1123,9 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   try { const pe = remote ? undefined : profileEnv(ctx, s); if (pe && !eng) Object.assign(sdkEnv, pe) } catch (e) { return failNow(ctx, s, errMsg(e)) }
   let cli: string | undefined
   if (!eng && !remote) try { cli = env.resolveCli(c.cliPath) } catch (e) { return failNow(ctx, s, errMsg(e)) }
-  const slashFirst = by?.from === 'owner' && !eng && !extra && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
-  let text = beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
-  const brief = briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
+  const slashFirst = by?.from === 'owner' && !eng && !extra && !taken && routeSlash(first, knownCommands(s), false) === 'run' // an owner's command wakes the session whole: no note, goal line, hint or contract in front of it
+  let text = taken ? '' : beginTurn(ctx, s, by?.from === 'bot' ? fromLine(ctx, by, first) : first, slashFirst) // a taken-over process is mid-work already: no turn begins; a Bot's or outside agent's resume message carries its sender (the brief at create passes no `by`)
+  const brief = taken ? undefined : briefFor(s, eng) // undefined for an owner-started session: plain Claude Code, nothing added
   const withContract = !!brief?.contract
   if (brief?.contract && !slashFirst) text = `${text}\n\n${brief.contract}` // once, on a new session: the brief the Bot wrote stays as lastBrief
   s.stderrTail = ''
@@ -1136,7 +1142,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   if (!l) {
     const abort = new AbortController()
     const input = new PushQueue<SDKUserMessage>()
-    input.push(userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
+    if (!taken) input.push(userMsg((s.sdkSessionId || !brief || slashFirst ? text : `<boathouse>${brief.hint}</boathouse>\n\n${text}`) + (extra?.tail ?? ''), undefined, extra?.blocks)) // new session only: no systemPrompt option, so the hint rides the first message
     const owned = !eng && !remote && originOf(s) === 'user' ? { ...plainClaude(s).mcpServers, ...(s.cc?.mcpConfig ? mcpServersOf(s.cc.mcpConfig) : {}) } : undefined // the session's own MCP config (owner-only option) rides the same 0600 file
     const servers = remote ? {} : { ...owned, ...sdkServers(ctx, s.id).mcpServers } // MCP servers and the browser host live on this server: another computer's claude cannot reach them // the owner's user-level servers (untainted owner sessions only) plus this session's own browser host
     const mcpFile = owned && Object.keys(owned).length ? writeSdkMcpConfig(ctx, s.id, servers) : undefined // their env/headers may hold API keys: a 0600 file, not argv
@@ -1145,18 +1151,19 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
       permissionMode: 'default', disallowedTools: denyRules(ctx), canUseTool: canUseToolFor(ctx, s), includePartialMessages: !eng, ...(!eng ? { includeHookEvents: true, onElicitation: elicitFor(ctx, s) } : {}), ...(budgetLeft !== undefined ? { maxBudgetUsd: budgetLeft } : {}),
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
       ...(remote ? remoteClaude(ctx, s) : eng ? isolation(useGlobalSetup(ctx)) : originOf(s) === 'user' ? plainClaude(s) : isolation(useGlobalSetup(ctx))), ...(mcpFile || !eng ? { extraArgs: { ...(mcpFile ? { 'mcp-config': mcpFile } : {}), ...(eng ? {} : { 'replay-user-messages': null }) } } : {}), ...(!mcpFile && Object.keys(servers).length ? { mcpServers: servers } : {}), env: remote ? sdkEnv : { ...sdkEnv, ...bmEnv(ctx, s.id) }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
-      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { machineId: s.machineId!, authorizedBy: originOf(s) === 'user' ? 'approval' : 'standing', onStderr: (d) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) } }) } : {}),
+      ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(ctx, { ...remoteHooks(ctx, s), ...(taken ? { taken } : {}), onSpawn: (p) => { holder.p = p; if (!taken) trackRemote(ctx, s, p) } }) } : {}),
     }
     if (!eng && !remote) Object.assign(options, sdkCcOptions(s.cc, options, { debugFile: path.join(ctx.cfg.dataRoot, 'jobs', `claude-${s.id}.debug.log`), first: !s.sdkSessionId }))
     if (mcpFile) delete options.mcpServers // plainClaude carried the owner's servers (with their secrets): only the file reaches the CLI
     if (s.bypassPermissions) Object.assign(options, { permissionMode: BYPASS, allowDangerouslySkipPermissions: true }) // after sdkCcOptions: the session's own mode option cannot undo it; disallowedTools (Tabs's deny list) still holds in bypass
     assertSafe(options, !!s.bypassPermissions)
     let q: Query
+    const holder: { p?: RemoteProcess } = {}
     try { q = eng ? eng.query(ctx, s, { prompt: input, options }) : env.query({ prompt: input, options }) } catch (e) { return failNow(ctx, s, cliError(e)) }
-    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
+    l = { query: q, input, abort, rec: s, resumed: !!s.sdkSessionId, done: false, ...(taken ? { ready: true as const } : {}), ...(remote ? { remoteOf: () => holder.p } : {}), ...(s.bypassPermissions ? { bypassOk: true as const } : {}), ...(!eng && c.auth === 'cli' ? { plan: true } : {}), ...(carried ? { carried } : {}) }
   }
   const sender: By | null = by === undefined ? (originOf(s) === 'user' ? { from: 'owner' } : { from: 'bot', botId: s.agentId }) : by
-  if ((!eng || s.engine === 'codex') && sender && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
+  if ((!eng || s.engine === 'codex') && sender && !taken && !(s.sdkSessionId && first === 'Continue.')) senderRow(ctx, s, `${SENDER[sender.from]}: ${first.slice(0, NOTE_MAX)}`, slashFirst ? { ...sender, cmd: true } : sender, true, extra?.refs) // the brief is the first row of the tab, as the one who sent it
   if (l.pty) (l.typed ??= []).push({ text, at: clock.now() })
   const live = l
   if (live.pty) s.pty = true
@@ -1173,11 +1180,12 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[], by?: By | nu
   s.live = true
   if (withContract) s.contractSent = true
   s.startedAt ??= clock.now()
-  s.step = 'Starting'
-  for (const k of ['waiting', 'error', 'endedAt'] as const) delete s[k]
+  if (!taken) s.step = 'Starting'
+  for (const k of (taken ? ['error', 'endedAt'] : ['waiting', 'error', 'endedAt']) as ('waiting' | 'error' | 'endedAt')[]) delete s[k]
   if (s.notice && s.notice.kind !== 'offline' && s.notice.kind !== 'restarting') delete s.notice // a new start answers an old failure; an outage or a restart goes on until it is over
-  if (!live.pty) live.start = { first, ...(addDirs ? { addDirs } : {}), ...(extra ? { extra } : {}), by: sender ? { ...sender, quiet: true } : null }
-  setState(ctx, s, 'running')
+  if (!live.pty && !taken) live.start = { first, ...(addDirs ? { addDirs } : {}), ...(extra ? { extra } : {}), by: sender ? { ...sender, quiet: true } : null }
+  if (!taken) setState(ctx, s, 'running')
+  else save(ctx, s, true)
   try {
     // A relaunch while a row is still open (resume, engine fallback) must not add a second one: finishHandle closes only one, so extras read Running forever.
     for (const t of ctx.tasks.list(s.agentId)) if (t.handle === `claude-code:${s.id}` && t.status === 'running') ctx.tasks.finish(t.id, 'done', undefined, false)
@@ -1747,6 +1755,7 @@ export async function stop(ctx: Ctx, id: string, byOwner = false): Promise<void>
   const s = need(ctx, id)
   const l = livesOf(ctx).get(id)
   if (!l) {
+    if (reconnecting.has(id)) { stopReconnecting(ctx, s); return void measure(ctx, s, true) }
     if (s.state !== 'queued') return
     s.endedAt = clock.now()
     setState(ctx, s, 'stopped')
@@ -1818,24 +1827,135 @@ export function tick(ctx: Ctx): void {
   }
 }
 
-/** Boot: live sessions become idle and not live. Returns each one it recovered and whether it was cut off mid-turn. State only: the facts and the notice come from `recoverAll`. */
+/** Boot: live sessions become idle and not live. Returns each one it recovered and whether it was cut off mid-turn. State only: the facts and the notice come from `recoverAll`. A session whose `claude` runs on another computer is not recovered here: that process is still running, so it is held for `adoptSession`. */
 export function recoverSessions(ctx: Ctx): { rec: Rec; cut: boolean }[] {
   const out: { rec: Rec; cut: boolean }[] = []
   for (const s of sessions(ctx).list()) {
     if (!s.live) continue
-    s.live = false
-    if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
-    delete s.pid
-    const cut = s.state === 'running' || s.state === 'waiting'
-    if (cut || s.state === 'idle') s.state = 'idle'
-    restoreWaiting(ctx, s)
-    delete s.step
-    sayLog(ctx, s, 'Server restarted; Resume continues it')
-    if (s.held?.length) sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
-    save(ctx, s, true)
-    out.push({ rec: s, cut })
+    if (holdForAdoption(ctx, s)) continue
+    out.push(settleCutOff(ctx, s))
   }
   return out
+}
+
+/** One live record whose process is gone with the server: idle, not live, Resume continues it. */
+function settleCutOff(ctx: Ctx, s: Rec): { rec: Rec; cut: boolean } {
+  s.live = false
+  if (s.pid && pidAlive(s.pid) && (engineFor(s)?.isProcess(s.pid) ?? env.isClaude(s.pid))) { (engineFor(s)?.kill ?? env.kill)(s.pid); sayLog(ctx, s, `Stopped the ${engineLabel(s)} process left over from before the restart`) }
+  delete s.pid
+  delete s.remoteRun
+  const cut = s.state === 'running' || s.state === 'waiting'
+  if (cut || s.state === 'idle') s.state = 'idle'
+  restoreWaiting(ctx, s)
+  delete s.step
+  sayLog(ctx, s, 'Server restarted; Resume continues it')
+  if (s.held?.length) sayLog(ctx, s, `${s.held.length} queued message${s.held.length === 1 ? ' is' : 's are'} kept and go${s.held.length === 1 ? 'es' : ''} in when the session resumes`)
+  save(ctx, s, true)
+  return { rec: s, cut }
+}
+
+// ---- a session on another computer outlives this server ----
+/** Sessions waiting for their computer to say hello so the running `claude` can be taken over: id -> give up waiting. */
+const reconnecting = new Map<string, () => void>()
+export const isReconnecting = (id: string): boolean => reconnecting.has(id)
+const REMOTE_HOLD_MS = 45_000 // the daemon's own answer to an attach
+
+const remoteHooks = (ctx: Ctx, s: Rec) => ({
+  machineId: s.machineId!, authorizedBy: (originOf(s) === 'user' ? 'approval' : 'standing') as 'approval' | 'standing',
+  onStderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, STDERR_KEEP); termAppend(ctx, s.id, d) },
+  onCursor: (off: number) => { if (s.remoteRun) { s.remoteRun.off = off; sessions(ctx).put(s) } }, // durable before the daemon is told it may forget the output
+  onLink: (up: boolean) => linkChanged(ctx, s, up),
+})
+/** A fresh remote process: its id is what a restarted server adopts. */
+function trackRemote(ctx: Ctx, s: Rec, p: RemoteProcess): void {
+  s.remoteRun = { rid: p.rid, machineId: s.machineId!, off: 0 }
+  sessions(ctx).put(s)
+}
+const RECONNECT = 'Reconnecting to '
+/** The link to the computer dropped or came back while its `claude` kept running there: a status line, never a chat row. */
+function linkChanged(ctx: Ctx, s: Rec, up: boolean): void {
+  if (!up) return setNotice(ctx, s, { kind: 'info', text: `${RECONNECT}${machineLabel(ctx, s.machineId)}…` })
+  if (s.notice?.kind === 'info' && s.notice.text.startsWith(RECONNECT)) { clearNotice(s); save(ctx, s, true) }
+}
+
+/**
+ * Boot: this record's `claude` runs on another computer's daemon and this server only drove it. It is still running there (the daemon keeps it), so nothing is restarted:
+ * the session shows "Reconnecting to <computer>", owner words are held, and when the computer says hello the process is taken over (`adoptSession`). True when held.
+ */
+function holdForAdoption(ctx: Ctx, s: Rec): boolean {
+  const r = s.remoteRun
+  if (!r || !s.remote || s.machineId !== r.machineId || engineFor(s) || s.engine || ctx.plugins.isOff('claude-code')) return false
+  ctx.bridge.holdSpawn(r.machineId, r.rid) // the daemon's hello must not get it killed as an orphan
+  startBuf.set(s.id, [])
+  setNotice(ctx, s, { kind: 'info', text: `${RECONNECT}${machineLabel(ctx, r.machineId)}…` })
+  awaitHello(ctx, s)
+  return true
+}
+/** Take the process over at the computer's next hello; a link that drops before the daemon answers just waits for the one after. */
+function awaitHello(ctx: Ctx, s: Rec): void {
+  const r = s.remoteRun!
+  reconnecting.set(s.id, ctx.bridge.onOnline(r.machineId, () => { void adoptSession(ctx, s.id).then((again) => { if (again && reconnecting.has(s.id)) awaitHello(ctx, s); else reconnecting.delete(s.id) }) }))
+}
+
+/** The computer is back. Take the process over: re-attach its output at the stored position, then drive it with a new SDK query over that stream. Gone for good: the old resume path, and only then the restart note. */
+/** True: the link dropped before the daemon answered, wait for the next hello. */
+export async function adoptSession(ctx: Ctx, id: string): Promise<boolean | void> {
+  const s = sessions(ctx).get(id)
+  const r = s?.remoteRun
+  if (!s || !r) return
+  const gone = (why: string, kill = true): void => giveUpAdopting(ctx, s, why, kill)
+  const seen = ctx.bridge.liveSpawnsOf(r.machineId)
+  if (seen && !seen.has(r.rid)) return gone('its process is not running there any more', false)
+  let p: RemoteProcess
+  try {
+    p = adoptRemote(ctx, { ...remoteHooks(ctx, s), rid: r.rid, from: r.off })
+    await Promise.race([p.ready, new Promise<never>((_, rej) => setTimeout(() => rej(new Error('no answer')), REMOTE_HOLD_MS + 5000).unref())])
+  } catch (e) {
+    const m = errMsg(e)
+    if (isMachineOfflineText(m) || m === 'no answer') return true // the link dropped again before the daemon answered: the process is still there
+    return gone(m, !m.includes(SPAWN_UNKNOWN) && !m.includes(HELPER_RESTARTED))
+  }
+  if (!reconnecting.has(id)) { try { p.kill('SIGTERM') } catch { /* gone */ } return } // stopped while it attached
+  ctx.bridge.releaseSpawn(r.machineId, r.rid)
+  clearNotice(s)
+  denyWaiting(ctx, s) // an approval card from before the restart: the process asks again through the new query
+  try {
+    spawn(ctx, s, '', undefined, null, undefined, 0, p)
+  } catch (e) { try { p.kill('SIGKILL') } catch { /* gone */ } return gone(errMsg(e)) }
+  const l = livesOf(ctx).get(id)
+  if (!l) { try { p.kill('SIGKILL') } catch { /* gone */ } return gone(s.error ?? 'the session could not be taken over') }
+  l.activeAt = clock.now()
+  drainStart(ctx, id)
+  if (s.state === 'idle' && s.held?.length) flushQueued(ctx, l) // words sent while it was away go in now; during a turn they wait for its end as always
+}
+
+/** The process did not survive (or the machine never answered for it): settle the record like any cut-off session and let the resume path continue it. */
+function giveUpAdopting(ctx: Ctx, s: Rec, why: string, kill: boolean): void {
+  const r = s.remoteRun
+  reconnecting.get(s.id)?.(); reconnecting.delete(s.id)
+  if (r) { ctx.bridge.releaseSpawn(r.machineId, r.rid); if (kill) ctx.bridge.stopSpawn(r.machineId, r.rid) } // never a second claude beside one that may still run
+  const held = startBuf.get(s.id) ?? []
+  startBuf.delete(s.id)
+  if (held.length) (s.held ??= []).push(...held)
+  if (s.notice?.kind === 'info' && s.notice.text.startsWith(RECONNECT)) delete s.notice
+  log.warn('claude-code', `[claude-code] session ${s.id}: not taken over (${why}); resuming it`)
+  const job = settleCutOff(ctx, s)
+  void measureRecovered(ctx, [job]) // facts, then the restart note and an automatic resume if a turn was cut
+}
+
+/** The owner stopped a session that is waiting for its computer: the process (if it is still there) is told to stop whenever the computer is next in touch. */
+function stopReconnecting(ctx: Ctx, s: Rec): void {
+  const r = s.remoteRun
+  reconnecting.get(s.id)?.(); reconnecting.delete(s.id)
+  if (r) { ctx.bridge.releaseSpawn(r.machineId, r.rid); ctx.bridge.stopSpawn(r.machineId, r.rid) }
+  startBuf.delete(s.id)
+  delete s.remoteRun
+  clearNotice(s)
+  s.live = false
+  s.endedAt = clock.now()
+  delete s.step
+  denyWaiting(ctx, s)
+  setState(ctx, s, 'stopped')
 }
 
 /** Old record -> the same stored phase a new one gets: facts from git (if the folder is still there), a finished merge job read as merged locally. Non-destructive: never touches worktrees, branches or events. */

@@ -1613,13 +1613,19 @@ export type RequestFrame =
   | { type: 'chrome_origins'; requestId: string; profile?: string; authorizedBy: AuthorizedBy }
   | { type: 'chrome_cookies'; requestId: string; profile?: string; origins: string[]; authorizedBy: AuthorizedBy }
   /** Start a long-lived process on the daemon's computer (a coding session's `claude`). stdout/stderr stream back as `client` frames; `control` `started` carries the pid, `exit` ends it. `command` is absolute, or a bare name the daemon looks up (`lookup`: login-shell PATH, ~/.local/bin, Homebrew). The env is the caller's whole child env (the daemon adds nothing but PATH if it is missing). Gated like `exec` (run-command). Flow control: the daemon pauses the child's output once `SPAWN_WINDOW` bytes are unacknowledged (`spawn_ctl` `ack`). */
-  | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy }
+  | { type: 'spawn'; requestId: string; command: string; args: string[]; cwd: string; env?: Record<string, string>; lookup?: boolean; pty?: { cols: number; rows: number }; authorizedBy: AuthorizedBy; /** The server can re-attach to this process after it restarts: stdout chunks carry `off`, and the daemon keeps them until the server `commit`s them. */ replay?: true }
   /** Act on a running `spawn` (its requestId is `spawnId`). Needs no new permission: the spawn was already allowed. `stdin`: `data` is utf8 text; the daemon answers with a `control` `drain` when it is written. */
-  | { type: 'spawn_ctl'; requestId: string; spawnId: string; op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill'; data?: string; bytes?: number; cols?: number; rows?: number; signal?: 'SIGINT' | 'SIGTERM' | 'SIGKILL' }
+  | { type: 'spawn_ctl'; requestId: string; spawnId: string; op: 'stdin' | 'eof' | 'ack' | 'resize' | 'kill' | 'attach' | 'commit'; data?: string; bytes?: number; /** `attach`: resend stdout from this byte offset and treat it as acked up to here. `commit`: everything before this offset is durable on the server; the daemon may forget it. */ off?: number; cols?: number; rows?: number; signal?: 'SIGINT' | 'SIGTERM' | 'SIGKILL' }
   | { type: 'cancel'; requestId: string }
 
 /** Unacknowledged child output the daemon holds before it pauses the process (bytes). */
 export const SPAWN_WINDOW = 1024 * 1024
+/** A `replay` spawn keeps this much uncommitted output (and, with no server in contact, this much unacknowledged output) before the daemon pauses the process: it then waits, alive, for the server to come back. */
+export const SPAWN_RETAIN = 64 * 1024 * 1024
+/** Refusal reason for an `attach` to a spawn this daemon does not have (it ended, or was stopped). */
+export const SPAWN_UNKNOWN = 'That process is not running on this computer any more'
+/** Refusal reason for an `attach` whose start offset is older than what the daemon still holds. */
+export const SPAWN_GAP = 'The output this session needs is no longer held on this computer'
 /** Raw bytes per chunked-transfer frame (base64 makes that <= 1,398,104 chars, so a JSON frame stays under ~1.4 MB). */
 export const TRANSFER_CHUNK_BYTES = 1024 * 1024
 /** hello `caps` entry: the daemon understands upload_chunk / transfer_status / read_chunk. */
@@ -1628,9 +1634,9 @@ export const CHUNKED_TRANSFER = 'chunked-transfer-v1'
 export interface DirEntry { name: string; type: string; size: number }
 
 export type ResponseFrame =
-  | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string }
+  | { type: 'client'; requestId: string; stream: 'stdout' | 'stderr'; chunk: string; /** A `replay` spawn's stdout: the byte offset (utf8) of `chunk` in the process's whole stdout. */ off?: number }
   /** `drain`: a spawn's stdin write (`bytes`) reached the process (non-terminal). `started` carries the pid and resolved command for a spawn. */
-  | { type: 'control'; requestId: string; event: 'started' | 'exit' | 'drain'; exitCode?: number | null; signal?: string | null; pid?: number; command?: string; bytes?: number }
+  | { type: 'control'; requestId: string; event: 'started' | 'exit' | 'drain' | 'attached'; exitCode?: number | null; signal?: string | null; pid?: number; command?: string; bytes?: number }
   /** `undoId`: the prior state of an overwritten file was saved (restore frame). `note`: a plain line for the owner ("no undo: file too large"). */
   | { type: 'file'; requestId: string; path: string; contentBase64?: string; entries?: DirEntry[]; undoId?: string; note?: string }
   | { type: 'file_error'; requestId: string; message: string }

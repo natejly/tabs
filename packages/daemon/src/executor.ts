@@ -3,7 +3,7 @@ import { chmod, lstat, mkdir, open, readdir, readFile, realpath, rename, stat } 
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { basename, dirname, isAbsolute, join } from 'node:path'
-import { MAX_FILE_BYTES, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
+import { MAX_FILE_BYTES, SPAWN_UNKNOWN, TRANSFER_CHUNK_BYTES, type LocalAction, type LocalSettings, type RequestFrame, type ResponseFrame } from '@boathouse/protocol'
 import type { AuditFn } from './audit.js'
 import { DENIED_COMMAND, DENIED_PATH, deniedCommand, deniedPath, type DenyCtx } from './deny.js'
 import { ChromeRefused, createChrome, type Chrome } from './chrome.js'
@@ -60,6 +60,7 @@ const MAX_TIMEOUT_SEC = 3600
 
 export function createExecutor(o: ExecutorOpts) {
   const inflight = new Map<string, () => void>() // requestId -> cancel
+  let link = true
   const spawns = new Map<string, Spawned>() // live `spawn` frames by requestId (spawn_ctl's spawnId)
   const early = new Map<string, Extract<RequestFrame, { type: 'spawn_ctl' }>[]>() // spawn_ctl that arrives while its spawn is still resolving the command (frames run concurrently)
   const audit: AuditFn = o.audit ?? (() => {})
@@ -216,6 +217,7 @@ export function createExecutor(o: ExecutorOpts) {
       let sp!: Spawned
       try { sp = startSpawn({ ...f, cwd }, command, send, o.spawnGuard) } catch (e) { o.spawnGuard?.exited(id); throw e }
       spawns.set(id, sp)
+      sp.setLink(link)
       inflight.set(id, sp.cancel)
       for (const c of early.get(id) ?? []) sp.ctl(c) // the first stdin write (the SDK's initialize) usually lands here
       early.delete(id)
@@ -299,8 +301,12 @@ export function createExecutor(o: ExecutorOpts) {
     get inflight() { return inflight.size },
     /** requestIds of spawns running (or resolving their command) now: sent in hello so the server can reconcile. */
     liveSpawns: (): string[] => [...new Set([...spawns.keys(), ...early.keys()])],
-    /** Kill every spawn (the lease ran out: the server is gone). */
-    cancelSpawns() { for (const sp of spawns.values()) sp.cancel() },
+    /** Kill every spawn (the lease ran out: the server is gone). `only` limits it (the owner's long-lived ones have a longer lease). */
+    cancelSpawns(only?: (owner: boolean) => boolean) { for (const sp of spawns.values()) if (!only || only(sp.owner)) sp.cancel() },
+    /** Whether any server is in contact: a spawn that may be re-attached keeps more output while there is none. */
+    setLink(up: boolean) { link = up; for (const sp of spawns.values()) sp.setLink(up) },
+    /** Spawns running, split by who started them (the mesh's lease differs). */
+    spawnOwners: (): boolean[] => [...spawns.values()].map((sp) => sp.owner),
     cancelAll,
     async handle(f: RequestFrame): Promise<void> {
       audit({
@@ -315,7 +321,13 @@ export function createExecutor(o: ExecutorOpts) {
         ...(f.type === 'upload_chunk' && { offset: f.offset, total: f.total }),
       })
       if (f.type === 'cancel') { inflight.get(f.requestId)?.(); return }
-      if (f.type === 'spawn_ctl') { const sp = spawns.get(f.spawnId); if (sp) sp.ctl(f); else early.get(f.spawnId)?.push(f); return } // the spawn itself passed decide()
+      if (f.type === 'spawn_ctl') { // the spawn itself passed decide()
+        const sp = spawns.get(f.spawnId)
+        if (sp) sp.ctl(f)
+        else if (early.has(f.spawnId)) early.get(f.spawnId)!.push(f)
+        else if (f.op === 'attach') send({ type: 'refused', requestId: f.spawnId, reason: SPAWN_UNKNOWN }) // it ended, or was stopped: the server falls back to a resume
+        return
+      }
       const settings = o.getSettings()
       if (settings.halted) { cancelAll(); return refuse(f.requestId, HALTED) }
       // Chrome import bypasses the local tool permission on purpose: the owner's click (authorizedBy 'approval') and the Keychain prompt are the consents.
