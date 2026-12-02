@@ -140,6 +140,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Wait for the transcript so `since` starts from what we already have.
   useEvents(
     {
+      enabled: vis,
       agentId,
       getSince: () => maxUpdatedSeq(entriesRef.current),
       onResync: () => load(true),

@@ -19,6 +19,8 @@ function noteReconnect(): void {
 }
 
 interface Options {
+  /** False: hold no stream (a kept-alive view that is hidden). Every open EventSource counts against the browser's 6 connections per origin, so hidden views must not keep one: they reopen from `getSince()` when shown. Default true. */
+  enabled?: boolean
   agentId?: string
   /** Ask the server for the live `activity` line (it only pays for summaries while someone wants them). */
   activity?: boolean
@@ -37,7 +39,9 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
   const [connected, setConnected] = useState(false)
   const ref = useRef(opts)
   ref.current = opts
+  const enabled = opts.enabled !== false
   useEffect(() => {
+    if (!enabled) { setConnected(false); return }
     const c = createStreamController({
       getConnection,
       fetch: (...a) => fetch(...a),
@@ -70,6 +74,6 @@ export function useEvents(opts: Options, deps: unknown[]): boolean {
       c.stop()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps)
+  }, [...deps, enabled])
   return connected
 }

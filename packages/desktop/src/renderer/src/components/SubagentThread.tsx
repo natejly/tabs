@@ -1,3 +1,4 @@
+import { useViewActive } from './KeepAlive'
 import type { Entry, Task } from '@boathouse/protocol'
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
@@ -24,6 +25,7 @@ export function SubagentThread({ agentId, task, sessionId, onBack }: { agentId: 
     api.transcript(agentId, undefined, 200, sessionId).then((r) => setParent(r.entries)).catch(() => setParent([]))
   }, [agentId, childSession, sessionId])
   useEvents({
+    enabled: useViewActive(),
     agentId,
     onOpen: load,
     onMessage: (m) => {
