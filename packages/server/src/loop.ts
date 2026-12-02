@@ -867,13 +867,24 @@ export class Loop {
 
   /** Abort the stream and running tools of every turn (main and side) and drop queued messages, in every thread; with `chat`, only that thread's. With `messageId`: stop only the turn answering that message. */
   /** The owner acts on one of their messages waiting behind a running turn: "now" delivers it into that turn as a steer, "cancel" keeps it in the chat marked Not sent. False when it is no longer waiting (a turn took it up). */
-  async queued(agentId: string, messageId: string, action: 'now' | 'cancel'): Promise<boolean> {
+  async queued(agentId: string, messageId: string, action: 'now' | 'cancel' | 'edit' | 'remove'): Promise<boolean> {
     const agent = this.ctx.agents.get(agentId)
     if (!agent) return false
     for (const run of this.runsOf(agentId)) {
       const i = run.queue.findIndex((q) => q.messageId === messageId && q.initiator === 'user')
       if (i < 0) continue
       const waiting = run.queue[i]!
+      if (action === 'edit' || action === 'remove') { // withdrawn synchronously: either it is still in the queue (nothing has read it) or it is gone and the caller is told "already sent"
+        if (this.ctx.approvals.isTold(messageId)) return false // a declined card's note already carried the words to the model
+        run.queue.splice(i, 1)
+        this.ctx.approvals.withdrawSteer(agentId, messageId)
+        this.unsteer(waiting)
+        this.release(waiting)
+        this.ctx.tx.update(messageId, { withdrawn: true, queued: false, steering: false })
+        this.save(agentId) // queue:<agentId> in kv drops it too
+        this.changed(agentId)
+        return true
+      }
       if (waiting.steer && action === 'now') { // already typed into the running turn: just cut the step in flight so it is read now
         if (!waiting.now) { waiting.now = true; this.save(agentId); this.abortSteer(run.sid, agentId, true) }
         return true

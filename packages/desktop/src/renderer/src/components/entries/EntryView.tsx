@@ -7,6 +7,7 @@ import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
+import { editQueued } from '../../lib/queuedEdit'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
@@ -294,11 +295,13 @@ function UserReactions({ entry }: { entry: Entry }) {
 function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const [busy, setBusy] = useState(false)
   if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
-  const go = (action: 'now' | 'cancel') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
   return (
     <div className="queued-actions" role="group" aria-label="Waiting to send">
       <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>Send now</Button>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>Don't send</Button>
+      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label="Edit queued message" onClick={() => { setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>Edit</Button>
+      <Button variant="ghost" size="sm" icon="trash" disabled={busy} aria-label="Remove queued message" onClick={() => go('remove')}>Remove</Button>
     </div>
   )
 }

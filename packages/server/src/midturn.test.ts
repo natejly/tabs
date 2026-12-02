@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, Msg } from './claude.js'
-import { kvSet } from './db.js'
+import { kvGet, kvSet } from './db.js'
 import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 type Ctx = ReturnType<typeof makeCtx>['ctx']
@@ -229,5 +229,35 @@ test('after a restart a persisted queued or steering message runs at once and it
     assert.match(JSON.stringify(claude.calls[0].messages.at(-1)), /left behind/)
     const b = flags(ctx, 'q1')
     assert.ok(!b.queued && !b.steering)
+  } finally { cleanup() }
+})
+
+test('edit/remove a waiting message: withdrawn from the queue and the kv copy; refused ("already sent") once the model read it', async () => {
+  const claude = new FakeClaude([[toolUse('t1', 'acme_slow', {})], [text('done')]])
+  const { ctx, cleanup } = makeCtx(claude, new FakeBox(), [slowTool(400) as never])
+  try {
+    const main = ctx.agents.ensureMain()
+    ctx.agents.update(main.id, { plugins: ['core', 'acme'] })
+    await send(ctx, main.id, 'a', 'go')
+    await waitFor(() => claude.calls.length === 1)
+    await send(ctx, main.id, 's1', 'first words')
+    await send(ctx, main.id, 's2', 'second words')
+    await send(ctx, main.id, 's3', 'third words')
+    const queued = () => (JSON.parse(kvGet(ctx.db, `queue:${main.id}`) ?? '[]') as { messageId: string }[]).map((q) => q.messageId)
+    assert.deepEqual(queued(), ['s1', 's2', 's3'])
+    assert.equal(await ctx.loop.queued(main.id, 's2', 'edit'), true) // withdrawn: its words go back to the composer
+    assert.equal(flags(ctx, 's2').withdrawn, true)
+    assert.equal(flags(ctx, 's2').steering, false)
+    assert.equal(await ctx.loop.queued(main.id, 's2', 'edit'), false) // a second edit finds nothing waiting
+    assert.equal(await ctx.loop.queued(main.id, 's3', 'remove'), true)
+    assert.deepEqual(queued(), ['s1']) // the persisted queue reflects both
+    await ctx.loop.idle(main.id)
+    const texts = claude.calls[1].messages.flatMap((m) => blocksOf(m)).filter((b) => b.type === 'text').map((b) => (b as { text: string }).text)
+    assert.ok(texts.includes('first words'))
+    assert.ok(!texts.includes('second words') && !texts.includes('third words'), 'withdrawn words never reach the model')
+    // The race: the edit arrives after delivery. Refused, and the delivered message is untouched.
+    assert.equal(await ctx.loop.queued(main.id, 's1', 'edit'), false)
+    assert.ok(!flags(ctx, 's1').withdrawn)
+    assert.equal(typeof flags(ctx, 's1').deliveredSeq, 'number')
   } finally { cleanup() }
 })

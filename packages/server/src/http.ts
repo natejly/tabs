@@ -383,9 +383,11 @@ export function createApp(ctx: Ctx, token: string): Hono {
     return c.json({ sent: ctx.loop.sendNow(agentId, sessionId) })
   })
   app.post('/api/queued/:messageId', async (c) => {
-    const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel']) }).parse(await c.req.json())
-    if (!(await ctx.loop.queued(agentId, c.req.param('messageId'), action))) throw new HttpError(409, 'That message is no longer waiting')
-    return c.json({ ok: true })
+    const { agentId, action } = z.object({ agentId: z.string(), action: z.enum(['now', 'cancel', 'edit', 'remove']) }).parse(await c.req.json())
+    const id = c.req.param('messageId')
+    const text = ctx.tx.get(id)?.body
+    if (!(await ctx.loop.queued(agentId, id, action))) throw new HttpError(409, action === 'edit' || action === 'remove' ? 'Already sent: the Bot has read that message' : 'That message is no longer waiting')
+    return c.json({ ok: true, ...(action === 'edit' && text?.kind === 'user_message' ? { text: text.text } : {}) })
   })
   app.get('/api/approvals', (c) => c.json(ctx.approvals.pending()))
   app.post('/api/approvals/deny-all', (c) => c.json({ denied: ctx.approvals.denyAll('Cleared by the owner') }))

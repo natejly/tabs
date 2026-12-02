@@ -190,6 +190,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'queue': { // the server delivered held messages (one joined message), or gave up on them
+        if (e.state === 'withdrawn') { const i = held.findIndex((h) => h.seq === e.of); if (i >= 0) { const [h] = held.splice(i, 1); const r = rows.indexOf(h!); if (r >= 0) rows.splice(r, 1) } break } // the owner took it back (Edit or Remove): the bubble goes
         for (let n = 0; n < e.count; n++) { const h = held.shift(); if (!h) break; if (h.queued) toEnd(rows, h); h.queued = false; if (e.state === 'dropped' && !e.stopped) h.undelivered = true }
         break
       }
