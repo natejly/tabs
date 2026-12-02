@@ -22,6 +22,12 @@ import { useOwnerDriving } from '../lib/ownerDriving'
 import { takeBack } from '../lib/handOff'
 import { Button, Tip } from '../ui'
 import { siteOfUrl, webLabel, WEB_PARTITION } from '../../../shared/webUrl'
+import { HTML_PARTITION, addressOfSource, codeContext, filePathOf, parsePageUrl } from '../../../shared/htmlPage'
+import { fileSourceOf, fileTitle } from '../lib/htmlPage'
+import { getDraft, setDraft } from '../lib/composerDrafts'
+import { sessionDraftKey } from '../plugins/claude-code/tab/draftKey'
+import { itemFor, openItem } from '../lib/stage'
+import { pushedFor } from '../lib/fileview'
 import { setWebBar, webMoreItems, type WebBar } from '../lib/webBar'
 import { ChromeImportSheet } from '../plugins/chromeimport/ChromeImportSheet'
 import type { PickedElement } from '../../../shared/pickElement'
@@ -82,15 +88,22 @@ const FAIL_WORDS: [RegExp, string][] = [
 const failReason = (d: string): string => FAIL_WORDS.find(([re]) => re.test(d))?.[1] ?? 'The page failed to load.'
 
 export function WebTab({ tab, focused, setTitle }: TabViewProps) {
-  const { agents, toast, settings, select, navigate, selected } = useApp()
+  const { agents, toast, settings, select, navigate, selected, subscribeCanvas } = useApp()
   const wv = useRef<Webview | null>(null)
   const find = useRef<HTMLInputElement>(null)
   const ready = useRef(false)
   const setTitleRef = useRef(setTitle) // The Stage passes a new setTitle whenever the tab patches; re-binding the webview listeners on that dropped dom-ready for good
   setTitleRef.current = setTitle
   const pending = useRef<string | null>(null)
-  const start = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
-  const [url, setUrl] = useState(start)
+  const webStart = useMemo(() => webUrlOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // File mode: an HTML file shown as a page (lib/htmlPage.ts, main/htmlPages.ts). Main makes the page's address (a fresh token each launch); the webview is only created once it has one.
+  const fsrc = useMemo(() => fileSourceOf(tab.ref), []) // eslint-disable-line react-hooks/exhaustive-deps
+  const fileAddr = fsrc ? addressOfSource(fsrc) : ''
+  const [fileUrl, setFileUrl] = useState<string | null>(null)
+  const start = fsrc ? (fileUrl ?? '') : webStart
+  const [url, setUrl] = useState(webStart)
+  const shownUrl = fsrc ? fileAddr : url // what chips, menus and the Bot are told: the file, never the private page address
+  const [source, setSource] = useState<string | null>(null) // View source: the file's text instead of the page
   const [addrTok, setAddrTok] = useState(0) // focuses the address pill in the toolbar row
   const openAddr = useCallback(() => { wv.current?.blur(); setAddrTok((n) => n + 1) }, []) // the page may hold the keyboard: let go of it first or the field takes focus in name only
   // Saved passwords imported from Chrome that match this page (site and username only; main fills on a click, never before).
@@ -142,7 +155,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const moreRef = useRef<HTMLDivElement>(null)
   const botsRef = useRef<HTMLDivElement>(null)
   const site = siteOfUrl(url)
-  useEffect(() => { if (url && !driver) noteVisit(url) }, [url, !!driver]) // eslint-disable-line react-hooks/exhaustive-deps -- a page the owner has open, never one a Bot is driving
+  useEffect(() => { if (url && !driver && !fsrc) noteVisit(url) }, [url, !!driver]) // eslint-disable-line react-hooks/exhaustive-deps -- a page the owner has open, never one a Bot is driving
   const closePop = useCallback(() => setPop(false), [])
   // A page asked for camera, microphone, location, notifications or the clipboard (main/sitePermsMain.ts). Allow/Block is remembered for the site; closing this, leaving the page or waiting 60 s denies once.
   const [perm, setPerm] = useState<{ reqId: string; origin: string; kinds: SitePermKind[] } | null>(null)
@@ -173,7 +186,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useDismiss(keyOpen, keyRef, closeKey)
   useEffect(() => {
     setKeyOpen(false); setForm(false)
-    if (driverId || loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading || driverId) setSaved([]); return } // a Bot driving the tab: no saved logins offered (main refuses too)
+    if (fsrc || driverId || loading || !ready.current || !wv.current || !window.desktop.chromeOwner) { if (!loading || driverId) setSaved([]); return } // a Bot driving the tab: no saved logins offered (main refuses too)
     let dead = false
     try { void window.desktop.chromeOwner.loginForm(wv.current.getWebContentsId()).then((f) => { if (!dead) setForm(f) }).catch(() => {}) } catch { /* not attached */ }
     try { void window.desktop.chromeOwner.autofill.list(wv.current.getWebContentsId()).then((l) => { if (!dead) setSaved(l) }).catch(() => { if (!dead) setSaved([]) }) } catch { setSaved([]) }
@@ -198,9 +211,42 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     try {
       setNav({ back: el.canGoBack(), fwd: el.canGoForward() })
       const u = el.getURL()
-      if (u && u !== 'about:blank') { setUrl(u); setWebUrl(tab.ref, u) }
+      if (u && u !== 'about:blank') { setUrl(u); if (!fsrc) setWebUrl(tab.ref, u) }
     } catch { /* not attached yet */ }
   }, [tab.ref])
+
+  // File mode: ask main for the page's address; live reload keeps the scroll (the position comes from the page, so it is checked before it goes back).
+  const token = fileUrl ? parsePageUrl(fileUrl)?.token : undefined
+  const scrollBack = useRef<[number, number] | null>(null)
+  const served = useRef<Set<string>>(new Set())
+  const sourceOpen = useRef(false)
+  sourceOpen.current = source !== null
+  const loadSource = useCallback(async () => {
+    try { const t = token ? await window.desktop.htmlPage?.source(token) : null; setSource(typeof t === 'string' ? t : 'The source could not be read.') } catch { setSource('The source could not be read.') }
+  }, [token])
+  const afterLoad = () => {
+    const el = wv.current, at = scrollBack.current
+    if (el && at) { scrollBack.current = null; void el.executeJavaScript(`window.scrollTo(${at[0]}, ${at[1]})`).catch(() => {}) }
+    if (token && fsrc?.kind === 'library') void window.desktop.htmlPage?.served(token).then((ids) => { served.current = new Set(ids) }).catch(() => {})
+  }
+  const reloadPage = useCallback(async () => {
+    const el = wv.current
+    if (!el || !ready.current) return
+    try {
+      const r = await el.executeJavaScript('[window.scrollX, window.scrollY]')
+      if (Array.isArray(r) && r.length === 2 && r.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) < 1e7)) scrollBack.current = [Math.round(r[0] as number), Math.round(r[1] as number)]
+    } catch { /* no position: the page reloads from the top */ }
+    try { el.reload() } catch { /* gone */ }
+    if (sourceOpen.current) void loadSource()
+  }, [loadSource])
+  useEffect(() => {
+    if (!fsrc) return
+    let dead = false
+    void window.desktop.htmlPage?.open(fsrc).then((r) => { if (dead) return; if (r.ok) setFileUrl(r.url); else setFail(r.error) }, () => { if (!dead) setFail('This file could not be shown as a page.') })
+    return () => { dead = true }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once per tab
+  useEffect(() => (token ? window.desktop.htmlPage?.onChanged((e) => { if (e.token === token) void reloadPage() }) : undefined), [token, reloadPage]) // a folder page: the file or an asset changed on disk
+  useEffect(() => (fsrc?.kind === 'library' ? subscribeCanvas((m) => { if (m.type === 'updated' && (m.id === fsrc.id || served.current.has(m.id))) void reloadPage() }) : undefined), [subscribeCanvas, reloadPage]) // eslint-disable-line react-hooks/exhaustive-deps -- a Library page: the Bot saved a new version
 
   useEffect(() => {
     const el = wv.current
@@ -209,7 +255,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       ['dom-ready', () => { ready.current = true; if (pending.current) { const u = pending.current; pending.current = null; el.loadURL(u).catch(() => {}) } sync() }],
       ['did-start-loading', () => setLoading(true)],
       // After an address is typed the field closes and focus falls to the page body: hand it to the page so Space, arrows and Tab work at once. Never takes it from the composer or another field.
-      ['did-stop-loading', () => { setLoading(false); sync(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
+      ['did-stop-loading', () => { setLoading(false); sync(); afterLoad(); if (focusedRef.current && !handedRef.current && (document.activeElement === document.body || !document.activeElement)) el.focus() }],
       ['did-navigate', () => { setLh('navigate'); sync() }], ['did-navigate-in-page', sync],
       ['enter-html-full-screen', () => setLh('enter-fs')], ['leave-html-full-screen', () => setLh('leave-fs')],
       ['page-title-updated', (e) => { const t = (e as Event & { title: string }).title; setPageTitle(t); setTitleRef.current(t || webLabel(el.getURL())) }],
@@ -219,7 +265,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     for (const [n, h] of on) el.addEventListener(n, h)
     try { el.getURL(); ready.current = true; sync() } catch { /* not attached yet: dom-ready sets it */ }
     return () => { for (const [n, h] of on) el.removeEventListener(n, h) }
-  }, [sync])
+  }, [sync, fileUrl])
 
   useEffect(() => registerWebView(tab.id, () => (ready.current && wv.current ? wv.current.getWebContentsId() : null)), [tab.id]) // so a chat can attach this page (lib/pageAttach.ts)
   // A link that wanted a new window arrives from main with this page's id: it opens as a new Browser tab right after this one, focused unless it asked for the background (⌘-click, middle-click).
@@ -242,7 +288,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     window.addEventListener('keydown', onKey, true) // capture: KeyNav also binds ⌘L (focus composer) and ⌘F (search) and skips events already handled
     return () => window.removeEventListener('keydown', onKey, true)
   }, [focused, loading, openFind, openAddr])
-  useEffect(() => { if (focused && !start) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
+  useEffect(() => { if (focused && !webStart && !fsrc) openAddr() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- a blank page asks where to go
 
   const runFind = (q: string, forward = true, next = false) => {
     setFinding((f) => (f ? { ...f, q } : f))
@@ -254,8 +300,17 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   const [picking, setPicking] = useState(false)
   const stopPick = useCallback(() => setPicking(false), [])
   useEffect(() => { if (!focused || loading || fail) setPicking(false) }, [focused, loading, fail, url])
-  const picked = async (el: PickedElement) => {
+  const picked = async (picked0: PickedElement) => {
     setPicking(false)
+    const el: PickedElement = fsrc ? { ...picked0, url: fileAddr, file: filePathOf(fsrc) } : picked0 // a file page: the element names its file (set here, never taken from the page)
+    if (fsrc?.kind === 'path' && fsrc.sessionId) { // the file belongs to a Claude Code session: file, selector and element go into its composer
+      const sid = fsrc.sessionId, text = codeContext(el, el.file!), key = sessionDraftKey(sid), cur = getDraft(key)
+      setDraft(key, cur ? `${cur}\n\n${text}` : text)
+      openItem(itemFor({ type: 'code', id: sid, title: 'Coding session' }, tab.botId)); select(tab.botId)
+      emit('code-insert', { sessionId: sid, text })
+      toast('Added to the coding session\u2019s message')
+      return
+    }
     if (!bot) return
     if (!(await attachPage(bot.id, tab.id, el))) { toast('This page could not be attached'); return }
     if (!pageContextOf(bot.id)?.element) toast('The page changed, so the element was not attached')
@@ -263,7 +318,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     if (document.querySelector('.chat-stage')?.hasAttribute('data-narrow')) stageDispatch({ t: 'hide' })
     select(bot.id); emit('focus-composer', { at: Date.now() })
   }
-  const openHand = () => { setPop(false); setSheet(true) }
+  const openHand = () => { if (fsrc) { toast('This page is a file in Tabs, so a Bot\u2019s browser cannot open it. Use Ask instead.'); return } setPop(false); setSheet(true) }
   // "Ask <Bot> about this page": the page rides on that Bot's composer, which gets the chat and focus (a narrow window gives the chat back the whole window).
   const askBot = async () => {
     if (!bot) return
@@ -304,7 +359,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     return () => { dead = true }
   }, [pin?.id, iconFor, iconDone, loading, gid]) // eslint-disable-line react-hooks/exhaustive-deps
   // The page last in focus (lib/currentPage.ts) stays current while the owner types in the chat beside it, and goes when the tab closes.
-  useEffect(() => { if (focused && url) setCurrentPage({ url, title: title || webLabel(url) }, tab.id) }, [focused, url, title, tab.id])
+  useEffect(() => { if (focused && shownUrl) setCurrentPage({ url: shownUrl, title: title || (fsrc ? fileTitle(fsrc) : webLabel(shownUrl)) }, tab.id) }, [focused, shownUrl, title, tab.id])
   useEffect(() => () => setCurrentPage(null, tab.id), [tab.id])
   useEffect(() => on('page-handed-off', (d) => { // a drag onto a Bot rail or the toolbar: this page becomes that Bot's view
     const e = d as { botId: string; url: string }
@@ -316,7 +371,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     back: () => { try { wv.current?.goBack() } catch { /* not ready */ } }, forward: () => { try { wv.current?.goForward() } catch { /* not ready */ } },
     reload: () => wv.current?.reload(), stop: () => wv.current?.stop(),
     find: () => (finding ? closeFind() : openFind()),
-    copyLink: () => { void navigator.clipboard?.writeText(url).then(() => toast('Link copied')).catch(() => {}) },
+    copyLink: () => { void navigator.clipboard?.writeText(fsrc ? filePathOf(fsrc) : url).then(() => toast('Link copied')).catch(() => {}) },
     openInChrome: () => {
       void (async () => {
         const d = window.desktop
@@ -335,7 +390,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
     copyLink: () => act.current!.copyLink(), openInChrome: () => act.current!.openInChrome(), inspect: () => act.current!.inspect(), importLogins: () => act.current!.importLogins(),
     fill: (id) => act.current!.fill(id), stopSharing: (id) => act.current!.stopSharing(id), ask: () => act.current!.ask(), hand: () => act.current!.hand(),
   }), [])
-  const barState = useMemo<WebBar>(() => ({ url, title, loading, saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [url, title, loading, saved, shared, proxy])
+  const barState = useMemo<WebBar>(() => ({ url: shownUrl, title, loading, ...(fsrc ? { file: { name: fileTitle(fsrc), source: () => { if (sourceOpen.current) setSource(null); else void loadSource() } } } : {}), saved: saved.map((l) => ({ id: l.id, label: l.username || 'No username', host: l.host })), shared: shared.map((g) => ({ id: g.id, label: `${g.agentName} can use your login for ${g.site}` })), act: proxy }), [shownUrl, title, loading, saved, shared, proxy, loadSource])
   useEffect(() => { setWebBar(tab.id, barState) }, [tab.id, barState])
   useEffect(() => () => setWebBar(tab.id, null), [tab.id])
   const label = sharedLabel(shared, bot?.id)
@@ -366,7 +421,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar more={webMoreItems(barState)} botId={tab.botId} url={url} loading={loading} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar more={webMoreItems(barState)} botId={tab.botId} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />
@@ -395,7 +450,8 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
       )}
       {importing && <ChromeImportSheet onClose={() => setImporting(false)} />}
       <div className="web-stage">
-        {createElement('webview', { ref: wv, partition: WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {(!fsrc || fileUrl) && createElement('webview', { ref: wv, partition: fsrc ? HTML_PARTITION : WEB_PARTITION, allowpopups: 'true', src: start || 'about:blank', className: 'web-view' })}
+        {source !== null && <pre className="viewer-source web-source" aria-label="Source" tabIndex={0}>{source}</pre>}
         {picking && gid !== null && <PickOverlay guestId={gid} onPick={(e) => void picked(e)} onCancel={stopPick} />}
         {fail && <div className="web-fail" role="alert"><strong>This page did not load</strong><span className="hint">{fail}</span><Button size="sm" onClick={() => go(url)}>Try again</Button></div>}
       </div>

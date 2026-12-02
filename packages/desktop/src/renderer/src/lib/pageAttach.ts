@@ -5,6 +5,7 @@ import { setPageContext } from './pageContext'
 import { webUrlOf } from './webTab'
 import { stageGet, type StageState } from './stage'
 import type { PickedElement } from '../../../shared/pickElement'
+import { fileSourceOf } from './htmlPage'
 
 /**
  * Attach an open Browser tab (or a Bot's browser tab) to any chat as a page chip. The title, address and selection always travel; the page text
@@ -59,7 +60,7 @@ export async function pageFromTab(tabId: string, includeText = true): Promise<Pa
   const r = await window.desktop.web?.pageText(guest).catch(() => null)
   if (!r || !r.ok) return { ...base, note: r && !r.ok ? r.error : 'The page text could not be read.' }
   return {
-    title: r.title || base.title, url: r.url || known,
+    title: r.title || base.title, url: fileSourceOf(tab.ref) ? known : r.url || known, // a file page is known by its file, never by its private page address
     ...(r.selection ? { selection: r.selection } : {}),
     ...(includeText && r.text ? { text: r.text, include: true, ...(r.truncated ? { truncated: true } : {}) } : {}),
     ...(includeText && !r.text ? { note: 'This page has no readable text.' } : {}),

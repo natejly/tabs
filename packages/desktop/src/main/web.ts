@@ -7,6 +7,8 @@ import { isAppRequest } from './previewGuard'
 import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
+import { parsePageUrl } from '../shared/htmlPage'
+import { isHtmlSession } from './htmlPages'
 import { isPreviewOrigin } from '../shared/previewUrl'
 import { botRequestBlocked, lookupAll } from '../shared/netGuard'
 import { capPageText, PAGE_TEXT_JS } from '../shared/pageText'
@@ -69,13 +71,19 @@ export function installWebGuard(appUrls: () => string[]): void {
       if (!guardWebAttach(prefs as unknown as Record<string, unknown>, params)) return e.preventDefault()
       lock(session.fromPartition(params.partition!), params.partition !== WEB_PARTITION)
     })
-    const guest = wc.getType() === 'webview' && isWebSession(wc.session)
+    const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
+    const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
     const popup = wc.getType() === 'window' && wc.session === webSession() // an owner tab's OAuth-style popup is guarded like the tab that opened it (a Bot's tab never opens one)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
     const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the owner's tab behind a guest, or behind a popup (and its nested popups)
     wc.setWindowOpenHandler(({ url, disposition, features }) => {
       if (isBotSession(wc.session)) return { action: 'deny' }
+      if (file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
+        const host = wc.hostWebContents
+        if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
+        return { action: 'deny' }
+      }
       const tab = tabOf(wc), tabHost = tab?.hostWebContents && !tab.hostWebContents.isDestroyed() ? tab.hostWebContents : null
       const d = popupDecision(url, disposition, features)
       if (d.kind === 'popup') {
@@ -97,7 +105,14 @@ export function installWebGuard(appUrls: () => string[]): void {
       win.webContents.on('did-navigate', retitle)
       wc.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
     })
-    const nav = (e: { preventDefault(): void }, url: string) => { if (!isWebNav(url)) e.preventDefault() }
+    const nav = (e: { preventDefault(): void }, url: string) => {
+      if (!file) { if (!isWebNav(url)) e.preventDefault(); return }
+      const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token
+      if (here && to === here) return // another page of the same file folder
+      e.preventDefault() // never to another file page or to a data folder; a web address opens as a Browser tab
+      const host = wc.hostWebContents
+      if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url })
+    }
     wc.on('dom-ready', () => { void wc.insertCSS(NO_SCROLLBAR_CSS, { cssOrigin: 'user' }).catch(() => {}) }) // no visible scrollbars; wheel, trackpad and keys still scroll
     wc.on('will-navigate', nav)
     wc.on('will-navigate', (e, url) => { // a pinned page stays on its site: a link to another site opens as a normal tab beside the app's other tabs
@@ -113,7 +128,7 @@ export function installWebGuard(appUrls: () => string[]): void {
     installWebMenu(wc, isBotSession(wc.session)) // right-click menu + the DevTools shortcut: once per guest or popup, here only
     if (popup) return // a popup is its own OS window (⌘W must close it, the app window behind it has no focus): no visit history, favicon or key forwarding
     // the owner's own visits feed address-bar autocomplete (main only; never leaves this Mac)
-    if (!isBotSession(wc.session)) { // a Bot's visits and favicons never feed the owner's autocomplete
+    if (!isBotSession(wc.session) && !file) { // a file page and a Bot's visits and favicons never feed the owner's autocomplete
       wc.on('did-navigate', (_e, url) => visited(url, wc.getTitle()))
       wc.on('did-navigate-in-page', (_e, url, isMain) => { if (isMain) visited(url, wc.getTitle()) })
       wc.on('page-title-updated', (_e, title) => visitTitle(wc.getURL(), title))
@@ -195,9 +210,9 @@ export async function webTake(agentId: string, url: string): Promise<number> {
  */
 export async function webPageText(guestId: number): Promise<{ ok: true; title: string; url: string; selection: string; text: string; chars: number; truncated: boolean } | { ok: false; error: string }> {
   const wc = Number.isInteger(guestId) ? webContents.fromId(guestId) : undefined
-  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !isWebSession(wc.session)) return { ok: false, error: 'That page is not open.' }
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !(isWebSession(wc.session) || isHtmlSession(wc.session))) return { ok: false, error: 'That page is not open.' }
   const url = wc.getURL()
-  if (!isWebUrl(url)) return { ok: false, error: 'There is no page to read yet.' }
+  if (!isWebUrl(url) && !(isHtmlSession(wc.session) && parsePageUrl(url))) return { ok: false, error: 'There is no page to read yet.' }
   try {
     const r = (await wc.executeJavaScriptInIsolatedWorld(ISOLATED_WORLD, [{ code: PAGE_TEXT_JS }])) as { text?: unknown; selection?: unknown } | undefined
     const cut = capPageText(typeof r?.text === 'string' ? r.text : '')
@@ -217,7 +232,7 @@ const pickGuest = (guestId: number, x: number, y: number): WebContents | null =>
   if (!wc || !ok || wc.isDestroyed() || wc.getType() !== 'webview') return null
   // Three kinds of page, each judged by its own session and address rule: the owner's Browser tab, a Bot's web tab (its own session), a Bot's Preview (loopback only). Nothing here sends to the page or the Bot, it only reads for the owner.
   const url = wc.getURL()
-  return ((wc.session === webSession() || isBotSession(wc.session)) && isWebUrl(url)) || (agentPreviewSessions.has(wc.session) && isPreviewOrigin(url)) ? wc : null
+  return ((wc.session === webSession() || isBotSession(wc.session)) && isWebUrl(url)) || (isHtmlSession(wc.session) && !!parsePageUrl(url)) || (agentPreviewSessions.has(wc.session) && isPreviewOrigin(url)) ? wc : null
 }
 export async function webPick(guestId: number, x: number, y: number, commit: boolean): Promise<{ ok: true; zoom: number; hover?: { tag: string; box: PickBox }; element?: PickedElement } | { ok: false }> {
   const wc = pickGuest(guestId, x, y)
