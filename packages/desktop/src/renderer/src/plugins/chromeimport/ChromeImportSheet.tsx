@@ -3,7 +3,7 @@ import type { OwnerCounts, OwnerProfile, OwnerWant } from '@boathouse/protocol'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { Icon } from '../../components/icons'
 import { Banner, Modal, Button, Checkbox } from '../../ui'
-import { doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
+import { DEFAULT_WANT, doneLine, KEYCHAIN_NOTE, profileOption, stepsOf, STAYS_LOCAL, tiles, WANTS } from './ownerLib'
 import './chromeimport.css'
 
 /**
@@ -14,7 +14,7 @@ export function ChromeImportSheet({ onClose, onImported, onOpenFavorites, inline
   const api = window.desktop.chromeOwner
   const [profiles, setProfiles] = useState<OwnerProfile[]>([])
   const [profile, setProfile] = useState('Default')
-  const [want, setWant] = useState<OwnerWant>({ cookies: true, passwords: false, bookmarks: true, history: true })
+  const [want, setWant] = useState<OwnerWant>({ ...DEFAULT_WANT })
   const [phase, setPhase] = useState<'pick' | 'run' | 'done'>('pick')
   const [at, setAt] = useState<keyof OwnerWant | null>(null)
   const [res, setRes] = useState<{ counts: OwnerCounts; skipped: number; want: OwnerWant } | null>(null)
