@@ -1,6 +1,6 @@
 // Reconnect policy and gap handling for the main-process /events client. No electron imports: fetch, sleep and wake sources are injected so it can be tested.
 import type { Entry, PendingApproval } from '@boathouse/protocol'
-import { sseBackoffMs } from './logic'
+import { eventsBackoffMs } from './logic'
 
 /** A rejected token will not fix itself in seconds: probe again only this often (plus jitter). */
 export const UNAUTH_BACKOFF_MS = 5 * 60_000
@@ -10,7 +10,7 @@ export const jittered = (ms: number, rand: () => number = Math.random): number =
 
 /** Delay before reconnect number `attempt`; a 401 waits the long backoff whatever the attempt. */
 export const reconnectDelayMs = (attempt: number, unauthorized: boolean, rand: () => number = Math.random): number =>
-  jittered(unauthorized ? UNAUTH_BACKOFF_MS : sseBackoffMs(attempt), rand)
+  jittered(unauthorized ? UNAUTH_BACKOFF_MS : eventsBackoffMs(attempt), rand)
 
 /** Pending approvals in a `GET /api/approvals` body; null when the shape is wrong. */
 export function parsePendingApprovals(body: unknown): PendingApproval[] | null {

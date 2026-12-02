@@ -42,7 +42,7 @@ export function partialText(data: string): string | null {
   try { const t = (JSON.parse(data) as { text?: unknown } | null)?.text; return typeof t === 'string' ? t : null } catch { return null }
 }
 
-export const backoffMs = (fails: number): number => Math.min(1000 * 2 ** Math.max(fails - 1, 0), 30_000)
+export const backoffMs = (fails: number): number => Math.min(1000 * 2 ** Math.max(fails - 1, 0), 3000) // 3 s cap: a restarted server is found again within seconds (as lib/sse.ts)
 
 /** The server pings every 15 s: three missed pings means the path is dead even though the socket looks open. */
 export const LIVE_STALL_MS = 45_000

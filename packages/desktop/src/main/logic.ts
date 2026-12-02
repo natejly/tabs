@@ -140,6 +140,8 @@ export const daemonBackoffMs = (attempt: number): number => Math.min(60_000, 200
 export function bestEffort(write: () => void, warn: (e: unknown) => void): () => void { let failing = false; return () => { try { write(); failing = false } catch (e) { if (!failing) warn(e); failing = true } } }
 
 /** SSE reconnect delay: 1 s doubling to 15 s. */
+/** Delay before reconnecting the main-process /events stream: same 3 s cap as the renderer's (see renderer lib/sse.ts). */
+export const eventsBackoffMs = (attempt: number): number => Math.min(3000, 1000 * 2 ** Math.max(0, attempt))
 export const sseBackoffMs = (attempt: number): number => Math.min(15_000, 1000 * 2 ** Math.max(0, attempt))
 
 /** Masks a secret anywhere in a log line (updater errors must never carry BOATHOUSE_GH_TOKEN). */

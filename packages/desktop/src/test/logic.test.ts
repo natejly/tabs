@@ -29,7 +29,7 @@ test('decodeFrame / buildEventsUrl / backoff', () => {
   const url = buildEventsUrl({ url: 'http://h' }, 't k', { agentId: 'a1', since: 42 })
   assert.equal(url, 'http://h/events?ticket=t+k&agentId=a1&since=42')
   assert.equal(buildEventsUrl({ url: 'http://h' }, 't'), 'http://h/events?ticket=t')
-  assert.deepEqual([0, 1, 2, 10].map(backoffMs), [1000, 2000, 4000, 15000])
+  assert.deepEqual([0, 1, 2, 10].map(backoffMs), [1000, 2000, 3000, 3000])
 })
 
 test('auto-review rule limits', () => {
