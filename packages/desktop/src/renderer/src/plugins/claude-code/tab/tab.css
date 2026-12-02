@@ -3,9 +3,10 @@
 .ct { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 
 /* Header */
-.ct-head { flex: none; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); border-bottom: 1px solid var(--border); min-width: 0; }
+.ct-head { flex: none; display: flex; flex-direction: column; gap: var(--s-1); padding: var(--s-3) var(--s-4) var(--s-2); border-bottom: 1px solid var(--border); min-width: 0; container-type: inline-size; }
 .ct-row { display: flex; align-items: center; gap: var(--s-2); min-width: 0; flex-wrap: wrap; }
-.ct-title { font-size: var(--t-15); font-weight: 600; min-width: 6ch; flex: 0 1 auto; max-width: 100%; }
+.ct-title { font: inherit; font-size: var(--t-15); font-weight: 600; color: var(--text); background: none; border: 0; padding: 0 var(--s-1); border-radius: var(--radius-sm); text-align: left; cursor: text; flex: 0 1 auto; min-width: 0; max-width: 100%; } /* ellipsis only when the row really runs out of room: no reserved width, no hidden pencil, no Sessions label or chip in front of it */
+.ct-title:hover { background: var(--surface-hover); }
 /* Model and effort: one compact chip, the same box running or idle (a disabled one only dims the chevron) */
 .ct-modelbox { display: inline-flex; align-items: center; min-width: 0; flex: 0 0 auto; }
 .ct-model.ui-btn, .ct-model { display: inline-flex; align-items: center; gap: var(--s-1); max-width: 100%; min-width: 0; height: 28px; padding: 0 var(--s-2); border: 0; border-radius: var(--radius-full); background: none; color: var(--text); font: inherit; font-size: var(--t-13); cursor: pointer; }
@@ -167,10 +168,6 @@
 .ct-dock-grip:hover { background: var(--border); }
 .ct-dock .tv-pane { flex: 1; min-height: 0; }
 .ct-title-edit { flex: 1 1 auto; min-width: 12ch; font: inherit; font-size: var(--t-15); font-weight: 600; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 0 var(--s-2); }
-.ct-rename.ui-btn { opacity: 0; color: var(--text-3); } /* like the rewind icon: hover or focus reveals it */
-.ct-row:hover .ct-rename.ui-btn, .ct-rename.ui-btn:focus-visible { opacity: 1; }
-.ct-head { container: cthead / inline-size; }
-@container cthead (max-width: 460px) { .ct-rename.ui-btn { display: none; } } /* a narrow tab has no room for the pencil beside the switcher, state chip and four buttons (the title squeezed to nothing and the row overflowed); double-click on the title still renames */
 .ct-title-err { font-size: var(--t-12); color: var(--bad); }
 
 /* Claude Code's own surfaces: the controls chip, context and limit chips, the suggestion, the status line, background tasks and an MCP server's request (claude.ts, CcChip, CcParts, Todos, ElicitCard). */
