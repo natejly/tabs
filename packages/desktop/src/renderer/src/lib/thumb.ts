@@ -6,7 +6,7 @@ const TEXT = new Set(['md', 'txt', 'json', 'text'])
 /** How a file row is pictured: its own pixels, its first page, its opening text, or a type icon. */
 export const thumbMode = (kind: string | undefined): ThumbMode => (kind === 'image' ? 'image' : kind === 'pdf' ? 'pdf' : kind && TEXT.has(kind) ? 'text' : 'icon')
 
-export const KIND_ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sheet', pptx: 'slides' }
+export const KIND_ICON: Record<string, IconName> = { image: 'image', xlsx: 'sheet', csv: 'sheet', pptx: 'slides', canvas: 'canvas' }
 export const kindIcon = (kind: string | undefined): IconName => KIND_ICON[kind ?? ''] ?? 'file'
 
 /** Only a real image type is handed to the <img>; anything else is left for the browser to sniff. */
