@@ -2,7 +2,7 @@ import { codeDelivery, type CodeNote, type Entry } from '@boathouse/protocol'
 import { app, Notification, type BrowserWindow, type NotificationConstructorOptions } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clickTarget, codeBanner, codeNoteTarget, dropKeys, groupNotes, handledKeys, notificationFor, parseSeen, remember, shouldNotify, type DeskNote } from './logic'
+import { clickTarget, CODE_ASK_HOLD_MS, codeBanner, codeNoteTarget, dropKeys, dueNotes, groupNotes, handledKeys, isCodeApproval, notificationFor, parseSeen, quietAfterCode, remember, shouldNotify, type DeskNote } from './logic'
 import { getDevMode } from './local-settings'
 import { agentName, state } from './state'
 import { guardNote, type NoteInfo } from './noteFailLogic'
@@ -22,7 +22,20 @@ export function nativeNote(opts: NotificationConstructorOptions, info: Partial<N
 }
 
 const pending: (DeskNote & { key: string })[] = []
+/** Approvals a coding note has spoken for (shown, or held back because the owner is on that tab): the card's own banner for the same ask stays quiet. */
+const coded = new Set<string>()
+/** When each Bot's last coding banner was shown. */
+const codeBannerAt = new Map<string, number>()
 let timer: NodeJS.Timeout | undefined
+let timerAt = 0
+/** One flush timer, always the earliest wanted: a note due sooner pulls it forward, one due later leaves it. */
+function arm(ms: number, fn: () => void): void {
+  const at = Date.now() + ms
+  if (timer && timerAt <= at) return
+  if (timer) clearTimeout(timer)
+  timerAt = at
+  timer = setTimeout(fn, ms)
+}
 /** Shown notifications must stay referenced: on macOS a GC'd Notification loses its click handler. Keyed by approvalId or a counter; `keys` lets a handled item take its notification out of Notification Center. */
 const shown = new Map<string, { n: Notification; keys: Set<string>; approval: boolean }>()
 const bounces = new Map<string, number>()
@@ -33,12 +46,15 @@ const ok = (w: BrowserWindow | null, approval: boolean, agentId: string) =>
 
 function flush(getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
   timer = undefined
-  const batch = pending.splice(0)
+  const { ready: batch, later, nextIn } = dueNotes(pending, Date.now())
+  pending.splice(0, pending.length, ...later)
+  if (nextIn !== null) arm(nextIn, () => flush(getWindow, open))
   if (!batch.length || !Notification.isSupported()) return
   for (const g of groupNotes(batch)) {
+    if (g.approvalId && coded.has(g.approvalId)) continue // its coding note already announced this ask
     if (!ok(getWindow(), !!g.approvalId, g.agentId)) continue
     const id = g.approvalId ?? `n${n++}`
-    const note = nativeNote({ title: g.title, body: g.body }, { approval: !!g.approvalId })
+    const note = nativeNote({ title: g.title, body: g.body, ...(!g.approvalId && quietAfterCode(codeBannerAt.get(g.agentId), Date.now()) ? { silent: true } : {}) }, { approval: !!g.approvalId })
     const drop = () => { if (shown.get(id)?.n === note) shown.delete(id) } // only its own entry: a coding note may have replaced it under the same key
     note.on('click', () => { drop(); if (g.approvalId) stopBounce(g.approvalId); open(clickTarget(g)) })
     note.on('close', drop)
@@ -90,15 +106,18 @@ export function notifyEntry(entry: Entry, getWindow: () => BrowserWindow | null,
   if (!note || seenSet().has(note.key) || !Notification.isSupported() || !ok(getWindow(), !!note.approvalId, entry.agentId)) return
   remember(seenSet(), note.key)
   saveSeen()
-  pending.push({ ...note, agentId: entry.agentId, sessionId: entry.sessionId.split('~')[0], agentName: agentName(entry.agentId) })
-  timer ??= setTimeout(() => flush(getWindow, open), note.approvalId ? 0 : 1200)
+  const hold = isCodeApproval(entry)
+  pending.push({ ...note, agentId: entry.agentId, sessionId: entry.sessionId.split('~')[0], agentName: agentName(entry.agentId), ...(hold ? { due: Date.now() + CODE_ASK_HOLD_MS } : {}) })
+  arm(hold ? CODE_ASK_HOLD_MS : note.approvalId ? 0 : 1200, () => flush(getWindow, open))
 }
 
 /** A coding session needs the owner, finished, failed or was merged. A system banner unless the owner is looking at that session's tab (window focused and shown): there is no in-app toast. Clicking opens the session's tab. */
 export function notifyCode(note: CodeNote, getWindow: () => BrowserWindow | null, open: (view: string) => void): void {
+  if (note.approvalId) { coded.add(note.approvalId); if (coded.size > 200) coded.delete(coded.values().next().value as string) } // spoken for, even when the owner is looking at that tab and hears nothing
   const w = getWindow()
   const how = codeDelivery({ focused: !!w?.isFocused(), visible: !!w && w.isVisible() && !w.isMinimized(), viewing: state.viewingCode.includes(note.sessionId) })
   if (!codeBanner(state.notify, how) || !Notification.isSupported()) return
+  codeBannerAt.set(note.agentId, Date.now())
   const id = note.approvalId ?? `code:${note.sessionId}` // an approval's own banner (keyed by its id) is replaced by this one: one banner, and it opens the tab
   shown.get(id)?.n.close() // else one banner per session: a newer state replaces the older
   const n = nativeNote({ title: agentName(note.agentId), body: note.text }, { approval: !!note.approvalId })
