@@ -7,6 +7,7 @@ import { api } from '../../api'
 import { reportChatError } from '../../lib/bus'
 import { answerText, showsQuote } from '../../lib/replies'
 import { notifyError, useApp } from '../../context'
+import { editQueued } from '../../lib/queuedEdit'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
@@ -256,7 +257,7 @@ function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolea
   const p = usePending(entry.entryId)
   const failed = !!p?.failed
   // Every send shows at once, grey until the server has it (a failed one stays grey, with Retry under it).
-  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it when it is free', 'aria-label': 'Queued' } : {})}>{children}</div>
+  return <div className={`bubble user${q ? ' queued' : ''}${p && !q ? ' sending' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it at its next step', 'aria-label': 'Queued' } : {})}>{children}</div>
 }
 
 /** Under a waiting bubble: "Queued", plus Send now / Don't send once the server holds it in the queue. A failed send: "Not sent" with Retry and Edit. */
@@ -290,15 +291,17 @@ function UserReactions({ entry }: { entry: Entry }) {
   return <><ReactionPills entry={entry} reactions={b.reactions} /><ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} /></>
 }
 
-/** A message waiting behind the running turn: send it into that turn now, or don't send it (the steering "Now" and ×). No label: the muted bubble already says it waits. */
+/** A message waiting for the running turn (queued behind it, or typed into it and not read yet): send it now (cutting the step in flight), or don't send it. No label: the muted bubble already says it waits. */
 function QueuedActions({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
   const [busy, setBusy] = useState(false)
-  if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && entry.body.queued })) return null
-  const go = (action: 'now' | 'cancel') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
+  if (!isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && (entry.body.queued || entry.body.steering) })) return null
+  const go = (action: 'now' | 'cancel' | 'remove') => { setBusy(true); api.queuedAction(entry.agentId, entry.entryId, action).catch(notifyError).finally(() => setBusy(false)) }
   return (
     <div className="queued-actions" role="group" aria-label="Waiting to send">
       <Button variant="ghost" size="sm" icon="send" disabled={busy} onClick={() => go('now')}>Send now</Button>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => go('cancel')}>Don't send</Button>
+      <Button variant="ghost" size="sm" icon="edit" disabled={busy} aria-label="Edit queued message" onClick={() => { setBusy(true); void editQueued(entry).then((err) => { if (err) notifyError(new Error(err)) }).finally(() => setBusy(false)) }}>Edit</Button>
+      <Button variant="ghost" size="sm" icon="trash" disabled={busy} aria-label="Remove queued message" onClick={() => go('remove')}>Remove</Button>
     </div>
   )
 }

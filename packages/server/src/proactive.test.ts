@@ -7,7 +7,7 @@ import { kvGet, kvSet } from './db.js'
 import { mem } from './plugins/optmem/optmem.js'
 import { LEGACY_PLUGINS } from './plugins/builtin.js'
 import { inActiveHours, localMinutes } from './heartbeat.js'
-import { FakeBox, FakeClaude, makeCtx, text, toolUse, waitFor } from './testutil.js'
+import { FakeBox, FakeClaude, holdFirstCall, makeCtx, text, toolUse, waitFor } from './testutil.js'
 
 // The Claude plan has no built-in web search: Brave is the only search a default Bot gets, so the heartbeat allowlist's web_search needs a key to be listed.
 process.env.BRAVE_API_KEY ||= 'test-brave-key'
@@ -132,21 +132,23 @@ test('P1: a user message behind a running user turn stays queued; queue orders b
   }
 })
 
-test('P2: owner messages inside the batch window become one Claude message; each keeps its entry', async () => {
-  await withCtx([[text('ok')], [text('later')]], async ({ ctx, claude, main }) => {
-    ctx.loop.batchMs = 80
-    await send(ctx, main.id, 'a', 'one', 'user', [{ mediaType: 'image/png', dataBase64: 'AAA' }])
-    await send(ctx, main.id, 'b', 'two', 'user', [{ mediaType: 'image/png', dataBase64: 'BBB' }])
-    await ctx.loop.idle(main.id)
-    assert.equal(claude.calls.length, 1)
-    const content = claude.calls[0].messages.at(-1)!.content as { type: string; text?: string }[]
-    assert.equal(content.filter((b) => b.type === 'image').length, 2)
-    assert.equal(content.at(-1)!.text, 'one\n\ntwo')
-    assert.deepEqual(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'user_message').length, 2)
-    await new Promise((r) => setTimeout(r, 120))
-    await send(ctx, main.id, 'c', 'three')
+test('P2: owner messages queued behind a turn become one Claude message, each ask kept distinct, each keeping its entry', async () => {
+  await withCtx([[text('ok')], [text('then')], [text('later')]], async ({ ctx, claude, main }) => {
+    const hold = holdFirstCall(claude)
+    await send(ctx, main.id, 'z', 'running')
+    await waitFor(hold.started)
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'a', text: 'one', images: [{ mediaType: 'image/png', dataBase64: 'AAA' }], queue: true })
+    await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', images: [{ mediaType: 'image/png', dataBase64: 'BBB' }], queue: true })
+    hold.release()
     await ctx.loop.idle(main.id)
     assert.equal(claude.calls.length, 2)
+    const content = claude.calls[1].messages.at(-1)!.content as { type: string; text?: string }[]
+    assert.equal(content.filter((b) => b.type === 'image').length, 2)
+    assert.match(content.at(-1)!.text!, /Message 1:\none\n\nMessage 2:\ntwo/)
+    assert.deepEqual(bodies(ctx.tx.page(main.id)).filter((b) => b.kind === 'user_message').length, 3)
+    await send(ctx, main.id, 'c', 'three')
+    await ctx.loop.idle(main.id)
+    assert.equal(claude.calls.length, 3)
   })
 })
 

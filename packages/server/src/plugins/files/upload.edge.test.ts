@@ -167,7 +167,6 @@ test('legacy data dir: old rows (no size, blobId or mediaType) list, read, save,
 
   const ctx = createCtx({ claude, cfg: loadConfig({}, root), slotDefaults: { retrieval: 'keyword' } })
   try {
-    ctx.loop.batchMs = 0
     await ctx.plugins.get('files')!.migrate!(ctx) // the boot migration moves the old rows to folders
     ctx.plugins.start()
     const app = createApp(ctx, 'tok')

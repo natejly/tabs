@@ -29,7 +29,7 @@ import { sessionPages } from './browsermcp.js'
 import { ownerSendWith } from './routes.attach.js'
 import { EFFORTS, switchModel } from './modelswitch.js'
 import { ownerOrPhone as ownerOrPhoneFor } from './ownerphone.js'
-import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop } from './runner.js'
+import { dropJobFiles, interrupt, liveRec, queuedCount, resume, resumeNow, sendHeldNow, settled, steer, stop, withdrawQueued } from './runner.js'
 import { save } from './save.js'
 import { stoppedByOwner } from './botwake.js'
 import { codeBus, config, events, pub, repoOf, SCALAR, saveConfig, sessions } from './store.js'
@@ -230,6 +230,13 @@ export function sessionRoutes(app: Hono, ctx: Ctx): void {
   app.post('/api/claude-code/sessions/:id/send-held', async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json({ ok: true, ...(await sendHeldNow(ctx, get(c.req.param('id')).id)) })
+  })
+  // Edit or Remove one waiting message (named by the log position of its "(queued)" row). 409 "Already sent" when the session read it meanwhile.
+  app.post('/api/claude-code/sessions/:id/queued/:seq', async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    const seq = Number(c.req.param('seq'))
+    if (!Number.isInteger(seq) || seq < 1) throw new HttpError(400, 'Bad message position')
+    return c.json({ ok: true, ...(await withdrawQueued(ctx, get(c.req.param('id')).id, seq)) })
   })
   // Owner-only: the phone's Stop button goes through the widget action route, not this one.
   app.post('/api/claude-code/sessions/:id/stop', async (c) => {
