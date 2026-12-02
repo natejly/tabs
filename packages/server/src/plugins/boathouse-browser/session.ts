@@ -125,7 +125,7 @@ class Browsers {
     const be = backendOf(ctx, agentId)
     const forced = this.headless.delete(agentId) && be === 'auto'
     let l: Launched
-    if (!forced && be !== 'cloud' && relayOf(ctx).connected()) l = launcher.launchDesktop(ctx, agentId)
+    if (!forced && be !== 'cloud' && relayOf(ctx).connected()) { relayOf(ctx).pin(agentId); l = launcher.launchDesktop(ctx, agentId) } // pinned: this session's tabs stay on that computer
     else if (be === 'app' && !forced) throw new Error(APP_OFFLINE)
     else {
       this.proxy ??= startGuardProxy()
@@ -173,7 +173,7 @@ export function hostBrowser(ctx: Ctx): Browser {
       if (s) return { send: (m, p, sid) => s.cdp.send(m, p, sid), close() {} }
       // No session, but the app's `persist:bot-<id>` jar is still there: reach it through the relay so a revoke needn't wait for the next browse.
       // A headless profile on disk holds cookies the relay cannot reach: that Bot waits for its next start.
-      if (backendAuto(ctx, id) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return { send: (m, p, sid) => relayOf(ctx).call(id, m, p as Record<string, unknown> | undefined, sid), close() {} } // no pin: there is no session to keep on one computer
+      if (backendAuto(ctx, id) && relayOf(ctx).connected() && !existsSync(profileDir(ctx, id))) return launcher.launchDesktop(ctx, id).cdp // no pin: there is no session to keep on one computer
       return null
     },
     onStart(id, cb) { const set = b.listeners.get(id) ?? b.listeners.set(id, new Set()).get(id)!; set.add(cb); return () => void set.delete(cb) },

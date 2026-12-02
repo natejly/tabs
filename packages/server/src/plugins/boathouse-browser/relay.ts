@@ -179,7 +179,6 @@ export const relayOf = (ctx: Ctx): Relay => per.get(ctx) ?? per.set(ctx, new Rel
 /** A Bot's browser on the owner's desktop: every CDP call goes over the relay to a real Boathouse tab. */
 export function launchDesktop(ctx: Ctx, agentId: string): Launched & { desktop: true } {
   const r = relayOf(ctx)
-  r.pin(agentId)
   const cdp: CdpClient = { send: (m, p, sid) => r.call(agentId, m, p as Record<string, unknown> | undefined, sid), close() {} }
   return {
     desktop: true, cdp,
