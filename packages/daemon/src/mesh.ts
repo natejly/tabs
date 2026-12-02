@@ -23,6 +23,8 @@ export interface MeshOpts {
   executor?: Partial<Parameters<typeof createExecutor>[0]>
   /** Spawns are killed after this long with no successful exchange with their server (it forgot them or is gone). Default 10 min. */
   leaseMs?: number
+  /** The same for spawns the owner started (a coding session they opened): the owner's computer may be closed for hours and the session should be there when it opens again. Default 12 h (env BOATHOUSE_OWNER_SPAWN_LEASE_MS). */
+  ownerLeaseMs?: number
   /** How often the lease is checked (tests). */
   leaseCheckMs?: number
 }
@@ -45,15 +47,20 @@ const NEED_TIMEOUT_MS = 60_000
 export function createMesh(o: MeshOpts) {
   const conns = new Map<string, Conn>()
   const leaseMs = o.leaseMs ?? 10 * 60_000
+  const ownerLeaseMs = Math.max(leaseMs, o.ownerLeaseMs ?? (Number(process.env.BOATHOUSE_OWNER_SPAWN_LEASE_MS) || 12 * 3600_000))
+  const LINK_MS = 45_000 // the watch stream's heartbeat is 10 s and the safety poll 15 s: this long with no exchange means no server
   const lease = setInterval(() => {
     for (const c of conns.values()) {
-      if (Date.now() - c.lastContact > leaseMs && c.executor?.liveSpawns().length) {
-        o.log(`[${c.spec.url}] no contact for ${Math.round(leaseMs / 1000)} s; killing its spawned processes`)
-        c.executor.cancelSpawns()
-        c.lastContact = Date.now()
+      const idle = Date.now() - c.lastContact
+      c.executor?.setLink(idle < Math.min(LINK_MS, leaseMs))
+      for (const [ms, owner] of [[leaseMs, false], [ownerLeaseMs, true]] as const) {
+        if (idle > ms && c.executor?.spawnOwners().some((x) => x === owner)) {
+          o.log(`[${c.spec.url}] no contact for ${Math.round(ms / 1000)} s; killing its ${owner ? "owner's " : ''}spawned processes`)
+          c.executor!.cancelSpawns((x) => x === owner)
+        }
       }
     }
-  }, o.leaseCheckMs ?? Math.min(30_000, Math.max(50, leaseMs / 4)))
+  }, o.leaseCheckMs ?? Math.min(30_000, Math.max(50, leaseMs / 4), 5000))
   lease.unref()
 
   async function serve(c: Conn): Promise<void> {
@@ -92,7 +99,7 @@ export function createMesh(o: MeshOpts) {
     const t = createTransport({
       serverUrl: spec.url, credential, machineId: o.machineId, signal: sig, onConfig, onUnauthorized,
       hello: () => ({ ...o.hello(), liveSpawns: c.executor?.liveSpawns() ?? [] }), // per server: its own spawns, so it can reconcile
-      onContact: () => { c.lastContact = Date.now() },
+      onContact: () => { c.lastContact = Date.now(); c.executor?.setLink(true) },
       log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,
     })
     c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor })

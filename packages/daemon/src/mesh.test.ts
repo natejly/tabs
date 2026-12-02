@@ -199,3 +199,23 @@ test('hello carries the live spawns of that server; a lease with no server conta
     assert.ok(hellos.some((h) => Array.isArray(h.liveSpawns)), 'hello has liveSpawns')
   } finally { await m.close(); a.close() }
 })
+
+test('a spawn the owner started outlives the short lease: it keeps running while no server is in contact', async () => {
+  const root2 = realpathSync(mkdtempSync(join(tmpdir(), 'gb-ownlease-')))
+  const sp: { id: string; frame: RequestFrame } = { id: 'q-own', frame: { type: 'spawn', requestId: 'own1', command: '/bin/sleep', args: ['30'], cwd: root2, authorizedBy: 'approval' } }
+  const a = stub({ cred: 'ca', queue: [sp] })
+  const ua = await a.listen()
+  const m = mesh({ leaseMs: 500, ownerLeaseMs: 60_000, leaseCheckMs: 100, hello: () => ({ label: 't', localRoot: root2, supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) })
+  try {
+    m.sync([{ url: ua, credential: 'ca' }])
+    a.notify()
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'started'))
+    a.st.down = true
+    await new Promise((r) => setTimeout(r, 1500)) // three times the short lease
+    assert.ok(!a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 'still running')
+    a.st.down = false
+    const started = a.got.frames.find((f) => f.type === 'control' && f.event === 'started') as { pid: number }
+    process.kill(started.pid, 0) // alive
+    process.kill(started.pid, 'SIGKILL')
+  } finally { await m.close(); a.close() }
+})

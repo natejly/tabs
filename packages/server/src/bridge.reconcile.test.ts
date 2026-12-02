@@ -113,21 +113,27 @@ test('the same daemon process reconnecting (same bootId) fails nothing and keeps
   } finally { r.done() }
 })
 
-test('a spawn the server failed during a long link drop is killed on the daemon once the link returns', async () => {
+test('a long link drop does not end or kill the process: the stream waits, then takes it up again when the link returns', async () => {
   const r = await rig({ onlineMs: 600, offlineCheckMs: 100 })
   try {
     const d = r.daemon('boot-1')
     await until(() => r.bridge.isOnline(r.machineId))
-    const p = sleeper(r.bridge, r.machineId)
+    const links: boolean[] = []
+    const p = sleeper(r.bridge, r.machineId, { onLink: (up) => links.push(up) })
     p.on('error', () => {})
     const { pid } = await p.ready
     r.hop.refusing = true; r.hop.drop()
-    const exit = ended(p)
-    await exit // watchOffline: the server gives the session up
-    assert.ok(alive(pid!), 'still running on the far side: the orphan')
+    await until(() => links.includes(false), 8000, 'the stream noticed the drop')
+    assert.equal(p.exitCode, null, 'the session is not given up')
+    await sleep(800)
+    assert.ok(alive(pid!), 'still running on the far side, and nothing queued to kill it')
     r.hop.refusing = false
     d.t.nudge()
-    await until(() => !alive(pid!), 8000, 'orphan killed after the link returned')
+    await until(() => links.includes(true), 8000, 'attached again')
+    assert.ok(alive(pid!))
+    assert.equal(p.exitCode, null)
+    p.kill('SIGKILL')
+    await ended(p)
   } finally { r.done() }
 })
 

@@ -6,7 +6,7 @@ import { kvGet } from '../../db.js'
 import { pidAlive } from '../../jobs.js'
 import { claudeConfigDirs, claudeConfigRoot } from '../claude-code/profiles.js'
 import { sessions } from '../claude-code/store.js'
-import { liveRec, livePid } from '../claude-code/runner.js'
+import { liveRec, livePid, isReconnecting } from '../claude-code/runner.js'
 import { agentStates } from '../claude-code/watch.js'
 import type { JEntry, Journal } from './journal.js'
 
@@ -35,7 +35,7 @@ export const env = {
 /** Is this Claude Code session working right now? Any one signal is enough. */
 export async function ccAlive(ctx: Ctx, e: JEntry, agents?: Set<string> | undefined): Promise<boolean> {
   const rec = String(e.data.recId ?? '')
-  if (rec && liveRec(ctx, rec)) return true // this very process runs it
+  if (rec && (liveRec(ctx, rec) || isReconnecting(rec))) return true // this very process runs it, or runs on another computer's daemon and is about to be taken over (never a second `claude` on the transcript)
   const sid = e.data.sdkSessionId ? String(e.data.sdkSessionId) : ''
   const known = agents ?? (await env.agents(ctx))
   if (sid && known?.has(sid)) return true
