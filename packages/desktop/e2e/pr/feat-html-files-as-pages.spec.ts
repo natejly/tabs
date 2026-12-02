@@ -1,3 +1,5 @@
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +33,7 @@ async function centre(page: Page, env: Env, g: number, sel: string) {
   const z = await env.app.evaluate(({ webContents }, i) => webContents.fromId(i as number)!.getZoomFactor(), g)
   return { x: b.x + (r.x + r.width / 2) * z, y: b.y + (r.y + r.height / 2) * z }
 }
-test.use({ keys: false })
+test.use({ keys: false, loopback: false }) // loopback off: production's address guard (a page must not reach the app server, loopback or the LAN)
 
 test('an HTML file opens as a styled page; point at sends the element and its file; an edit reloads it; nothing outside its folder is served', async ({ page, env, theme, size: vp }) => {
   test.setTimeout(240_000)
@@ -67,11 +69,21 @@ test('an HTML file opens as a styled page; point at sends the element and its fi
   const ok = await fetchPage(env, `${origin}/pg-style.css`)
   expect(ok.status).toBe(200); expect(ok.type).toContain('text/css')
   const doc = await fetchPage(env, pageUrl)
-  expect(doc.csp).toContain("connect-src 'self'"); expect(doc.csp).not.toMatch(/connect-src[^;]*https/)
+  expect(doc.csp, 'no page policy: a file page has the internet like a web tab').toBeNull()
   for (const bad of ['/../x', '/%2e%2e/x', '/..%2fx', '/sub/%2e%2e/%2e%2e/x', '/nope.css']) expect((await fetchPage(env, origin + bad)).status, bad).toBe(404)
   expect((await fetchPage(env, 'tabspage://' + '0'.repeat(32) + '/pg-style.css')).status, 'an unregistered origin is cancelled before it is served').toBe(0)
   expect(await inGuest<string>(env, g, 'fetch("/..%2fpg-style.css").then((r) => String(r.status), () => "blocked")')).toBe('404') // the browser itself folds a plain `..` back into the root; an encoded slash reaches the server and is refused
-  expect(await inGuest<string>(env, g, 'fetch("http://127.0.0.1:1/").then(() => "reached", () => "blocked")'), 'a page cannot send data anywhere (the Library html policy)').toBe('blocked')
+  // the internet like a web tab (a stub proxy stands in for a public host), but never loopback, the app server, the LAN or a file
+  const seen: string[] = []
+  const stub = createServer((req, res) => { seen.push(req.url ?? ''); res.setHeader('access-control-allow-origin', '*'); res.end('from-the-internet') })
+  await new Promise<void>((r) => stub.listen(0, '127.0.0.1', r))
+  await env.app.evaluate(({ session }, rules) => session.fromPartition('htmlpage').setProxy({ proxyRules: rules as string }), `http=127.0.0.1:${(stub.address() as AddressInfo).port}`)
+  const reach = (u: string) => inGuest<string>(env, g, `fetch(${JSON.stringify(u)}).then((r) => r.text(), () => "blocked")`)
+  expect(await reach('http://203.0.113.5/data'), 'a public address is reachable').toBe('from-the-internet')
+  expect(seen).toContain('http://203.0.113.5/data')
+  for (const u of ['http://127.0.0.1:1/', `http://127.0.0.1:${new URL(env.url).port}/api/health`, env.url + '/api/agents', 'http://192.168.1.10/', 'http://169.254.169.254/latest/meta-data/', 'http://localhost:4000/', 'file:///etc/hostname']) expect(await reach(u), u).toBe('blocked')
+  expect(seen.filter((x) => !x.startsWith('http://203.0.113.5/')), 'nothing blocked reached the network').toEqual([])
+  stub.close()
 
   // a folder on this computer: the file's own folder only, no `..`, no symlink out, never the data folder
   const outside = mkdtempSync(join(tmpdir(), 'pg-out-')), site = mkdtempSync(join(tmpdir(), 'pg-site-'))

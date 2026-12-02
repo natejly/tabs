@@ -15,14 +15,6 @@ export const parsePageUrl = (url: string): { token: string; path: string } | nul
 export const isPageUrl = (url: string): boolean => parsePageUrl(url) !== null
 export const isHtmlFileName = (name: string): boolean => /\.html?$/i.test(name)
 
-/**
- * The policy the Library already applies to its html files (main/canvas.ts CANVAS_CSP: scripts, styles and fonts from three CDNs, no other network, no forms, no frames, no WebRTC),
- * plus this page's own origin ('self': the served folder) for scripts, styles, images, media, fonts and fetch. A page written by a Bot (maybe while it read an untrusted site) can then not send what it shows
- * anywhere: the same zero-exfiltration rule docx-preview and the Library's html viewer follow.
- */
-export const PAGE_CSP =
-  "default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com data:; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; form-action 'none'; frame-src 'none'; base-uri 'none'; object-src 'none'"
-
 const TYPES: Record<string, string> = {
   html: 'text/html; charset=utf-8', htm: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8',
   json: 'application/json; charset=utf-8', txt: 'text/plain; charset=utf-8', md: 'text/plain; charset=utf-8', csv: 'text/csv; charset=utf-8', xml: 'application/xml; charset=utf-8', svg: 'image/svg+xml', map: 'application/json; charset=utf-8',
@@ -31,8 +23,6 @@ const TYPES: Record<string, string> = {
 }
 /** A served file's content type by extension; an unknown one is plain bytes (nosniff keeps the browser from guessing). */
 export const typeOf = (name: string): string => TYPES[/\.([a-z0-9]+)$/i.exec(name)?.[1]?.toLowerCase() ?? ''] ?? 'application/octet-stream'
-/** Documents that run script need the policy header (html, and svg opened directly). */
-export const needsCsp = (name: string): boolean => /\.(html?|svg)$/i.test(name)
 
 /** The address a Bot or Claude Code is told for a file page (the chip, the page attachment): `file://<path>` or `library:<path>`. */
 export const addressOfSource = (s: HtmlSource): string => (s.kind === 'path' ? `file://${s.path}` : s.kind === 'library' ? `library:${s.name}` : `attachment:${s.name}`)
