@@ -1,0 +1,70 @@
+import { Extension, type Editor, type Range } from '@tiptap/core'
+import { PluginKey } from '@tiptap/pm/state'
+import { ReactRenderer } from '@tiptap/react'
+import Suggestion, { type SuggestionProps } from '@tiptap/suggestion'
+import { SlashList, type SlashListHandle } from './SlashList'
+import { filterSlash, type SlashId, type SlashItem } from './slash'
+
+export interface SlashHooks { pickImage(): void; uploadImage(): void }
+
+/** Replace the typed "/query" with the chosen block. */
+export function runSlash(editor: Editor, range: Range, id: SlashId, hooks: SlashHooks): void {
+  const c = editor.chain().focus().deleteRange(range)
+  switch (id) {
+    case 'text': c.setParagraph().run(); break
+    case 'h1': c.setHeading({ level: 1 }).run(); break
+    case 'h2': c.setHeading({ level: 2 }).run(); break
+    case 'h3': c.setHeading({ level: 3 }).run(); break
+    case 'ul': c.toggleBulletList().run(); break
+    case 'ol': c.toggleOrderedList().run(); break
+    case 'todo': c.toggleTaskList().run(); break
+    case 'quote': c.toggleBlockquote().run(); break
+    case 'code': c.setCodeBlock().run(); break
+    case 'table': c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); break
+    case 'divider': c.setHorizontalRule().run(); break
+    case 'image-library': c.run(); hooks.pickImage(); break
+    case 'image-upload': c.run(); hooks.uploadImage(); break
+  }
+}
+
+const key = new PluginKey('ipSlash')
+
+export const SlashCommand = Extension.create<{ hooks: () => SlashHooks }>({
+  name: 'ipSlashCommand',
+  addOptions() { return { hooks: () => ({ pickImage() {}, uploadImage() {} }) } },
+  addProseMirrorPlugins() {
+    return [Suggestion<SlashItem, SlashItem>({
+      editor: this.editor,
+      pluginKey: key,
+      char: '/',
+      // Not inside code (a path or a fence's content) or a raw block.
+      allow: ({ state, range }) => { const p = state.doc.resolve(range.from).parent; return !p.type.spec.code && p.type.name !== 'rawBlock' },
+      items: ({ query }) => filterSlash(query),
+      command: ({ editor, range, props }) => runSlash(editor, range, props.id, this.options.hooks()),
+      render: () => {
+        let comp: ReactRenderer<SlashListHandle> | null = null
+        const place = (p: SuggestionProps<SlashItem, SlashItem>) => {
+          const r = p.clientRect?.()
+          const el = comp?.element as HTMLElement | undefined
+          if (!r || !el) return
+          el.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 300))}px`
+          const below = r.bottom + 6, h = el.offsetHeight || 280
+          el.style.top = `${below + h > window.innerHeight - 8 ? Math.max(8, r.top - h - 6) : below}px`
+        }
+        return {
+          onStart(p) {
+            comp = new ReactRenderer(SlashList, { props: { items: p.items, command: p.command }, editor: p.editor })
+            const el = comp.element as HTMLElement
+            el.className = 'ip-slash-host'
+            document.body.appendChild(el)
+            place(p)
+            requestAnimationFrame(() => place(p)) // the list has its height only after it renders
+          },
+          onUpdate(p) { comp?.updateProps({ items: p.items, command: p.command }); place(p) },
+          onKeyDown: ({ event }) => comp?.ref?.onKeyDown(event) ?? false,
+          onExit() { comp?.element.remove(); comp?.destroy(); comp = null },
+        }
+      },
+    })]
+  },
+})
