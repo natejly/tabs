@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { registrableDomain, type OwnerCounts, type OwnerWant } from '@boathouse/protocol'
 import { WEB_PARTITION } from '../shared/webUrl'
 import { writeFileAtomic } from './jsonFile'
-import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, suggest, type OwnerLogin, type OwnerStore } from './chromeOwnerLogic'
+import { cleanStore, cookieToDetails, emptyStore, favoritesOf, fillScript, forSite, LOGIN_FORM_SCRIPT, siteHost, homeSites, importSummary, loginInfo, loginMatches, recordVisit, searchSites, setVisitTitle, topSites, forgetVisit, suggest, type OwnerLogin, type OwnerStore } from './chromeOwnerLogic'
 import { readChrome, readProfiles, resolveChromeRoot } from './chromeOwnerRead'
 import { sealer } from './seal'
 import { openSealedJson } from './sealLogic'
@@ -178,5 +178,8 @@ export function registerChromeOwner(rawHandle: IpcHandle, getWindow: () => Brows
   })
   handle('chromeOwner:favorites', () => favoritesOf(load()))
   handle('chromeOwner:home', () => homeSites(load()))
+  handle('chromeOwner:top', () => topSites(load()))
+  handle('chromeOwner:forget', async (u: unknown) => { const s = load(); if (!forgetVisit(s.history, String(u ?? ''))) return false; await save(s); return true })
+  if (process.env.BOATHOUSE_E2E === '1') handle('chromeOwner:e2eHistory', (d: unknown) => { ready = Promise.resolve(); sealOk = true; const c = cleanStore({ ...emptyStore(), ...(d as object) }); const s = load(); s.history = c.history; s.bookmarks = c.bookmarks }) // test seam (BOATHOUSE_E2E only): fixture history and bookmarks in memory, never a real profile
   handle('chromeOwner:sites', (q: unknown) => searchSites(load(), String(q ?? '')))
 }
