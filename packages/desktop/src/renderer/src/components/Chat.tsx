@@ -6,6 +6,7 @@ import { nextFollow, touchUp, wheelUp } from '../lib/followScroll'
 import { cardInView, openAtTop, replyLanded, revealCard, type Newest } from '../lib/transcriptScroll'
 import { chatOrder, isQueuedEntry } from '../lib/queueOrder'
 import { afterFreshDivider, maxUpdatedSeq, mergeEntries } from '../lib/entries'
+import { reconcilePending, usePendingSends, withPending } from '../lib/pendingSends'
 import { chatKey, dropGap, getChat, putChat, saveScroll } from '../lib/chatCache'
 import { on } from '../lib/bus'
 import { freshArrive, noteArrive } from '../lib/arrive'
@@ -71,15 +72,20 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
-  const [entries, setEntries] = useState<Entry[]>(cached?.entries ?? [])
+  const [stored, setEntries] = useState<Entry[]>(cached?.entries ?? [])
   const [loaded, setLoaded] = useState(!!cached)
+  // The owner's sends show the moment they are made (lib/pendingSends): merged in until the server's copy, same id, replaces them.
+  const pendingSends = usePendingSends()
+  const entries = useMemo(() => withPending(stored, pendingSends, agentId, sessionId), [stored, pendingSends, agentId, sessionId])
+  useEffect(() => reconcilePending(stored), [stored])
+  const myPending = pendingSends.filter((p) => p.agentId === agentId).length
   useEffect(() => setLastReply(agentId, replyOf(entries)), [agentId, entries])
   const [hasMore, setHasMore] = useState(cached?.hasMore ?? false)
   const [ctxTick, setCtxTick] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [live, setLive] = useState<Live[]>([])
   const entriesRef = useRef<Entry[]>([])
-  entriesRef.current = entries
+  entriesRef.current = stored // what the server has sent: `since` for the stream must not count local sends
   const stage = useStage()
   const detailsOpen = stage.shown
   const toggleDetails = toggleStage // the button shows or hides the Stage (keys: Stage.tsx)
@@ -126,7 +132,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const viewedAt = useRef(Date.now()) // when this agent/session came into view: a reply made before it is history, not an arrival
   useEffect(() => { fetched.current = false; viewedAt.current = Date.now() }, [agentId, sessionId])
   // Keep the cache current (cheap Map write; storage is debounced inside).
-  useEffect(() => { if (loaded && entries.length) putChat(chatKey(agentId, sessionId), { entries, hasMore, hasPrev: false }, fetched.current) }, [loaded, entries, hasMore, agentId, sessionId])
+  useEffect(() => { if (loaded && stored.length) putChat(chatKey(agentId, sessionId), { entries: stored, hasMore, hasPrev: false }, fetched.current) }, [loaded, stored, hasMore, agentId, sessionId])
   useEffect(() => { if (!crew) api.prewarm(agentId) }, [agentId, crew])
 
   // Wait for the transcript so `since` starts from what we already have.
@@ -201,6 +207,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const jump = () => { atBottom.current = true; setShowJump(false); const el = scroller.current; if (el) el.scrollTop = el.scrollHeight }
   const firstScroll = useRef(true)
   useEffect(() => { if (firstScroll.current) { firstScroll.current = false; return } atBottom.current = true; setShowJump(false) }, [agentId, sessionId])
+  const pendingSeen = useRef(myPending)
+  useEffect(() => { if (myPending > pendingSeen.current) { atBottom.current = true; setShowJump(false) } pendingSeen.current = myPending }, [myPending]) // a send jumps to the newest at once, as its echo did
   const col = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const c = col.current, sc = scroller.current
