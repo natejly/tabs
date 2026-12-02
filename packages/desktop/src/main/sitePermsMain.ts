@@ -1,0 +1,114 @@
+// Electron half of the Browser tab's per-site permissions (policy: sitePerms.ts). Owner tabs prompt in the app and remember the answer; a Bot's camera, microphone and location wait on an approval card in that Bot's chat.
+import { ipcMain, session, systemPreferences, type Session, type WebContents } from 'electron'
+import { randomUUID } from 'node:crypto'
+import { basename } from 'node:path'
+import { botOfPartition, type SitePermKind } from '@boathouse/protocol'
+import type { IpcHandle } from './ipc'
+import { getSitePermissions, setSitePermissions } from './local-settings'
+import { serverToken, serverUrl } from './server'
+import { checkAllowed, decide, dismissKey, forgetSite, rememberAnswer, sameOrigin, setSitePerm, topOrigin, type PermDetails } from './sitePerms'
+
+const PROMPT_MS = 60_000 // no answer = deny this once
+const BOT_MS = 125_000 // the server cancels its card at 120 s
+interface Held { host: WebContents; wcId: number; end(allow: boolean, remember: boolean, dismissed?: boolean): void }
+const dismissals: Record<string, number> = {} // this session only
+const held = new Map<string, Held>()
+const tail = new WeakMap<WebContents, Promise<void>>() // one prompt at a time per page; the next one re-reads the stored answer
+
+/** macOS asks the user once per device; a stored Allow cannot override a System Settings "off". */
+async function osAllows(kinds: readonly SitePermKind[]): Promise<boolean> {
+  if (process.platform !== 'darwin') return true
+  for (const k of kinds) {
+    if (k !== 'camera' && k !== 'microphone') continue
+    const s = systemPreferences.getMediaAccessStatus(k)
+    if (s === 'granted') continue
+    if (s !== 'not-determined' || !(await systemPreferences.askForMediaAccess(k).catch(() => false))) return false
+  }
+  return true
+}
+
+/** The Bot a `persist:bot-<id>` session belongs to (verified against the partition), else null. */
+const botOf = (ses: Session): string | null => {
+  const id = /^bot-([A-Za-z0-9_-]{1,64})$/.exec(basename(ses.storagePath ?? ''))?.[1]
+  return id && botOfPartition(`persist:bot-${id}`) && session.fromPartition(`persist:bot-${id}`) === ses ? id : null
+}
+
+/** Resolves when the page left, was closed, or the timeout hit; `stop` runs once on any of them. */
+function whileOpen(wc: WebContents, ms: number, stop: (timedOut: boolean) => void): () => void {
+  const t = setTimeout(() => stop(true), ms)
+  const gone = () => stop(false)
+  const nav = (d: { isMainFrame: boolean; isSameDocument: boolean }) => { if (d.isMainFrame && !d.isSameDocument) gone() }
+  wc.on('did-start-navigation', nav); wc.once('destroyed', gone)
+  return () => { clearTimeout(t); if (!wc.isDestroyed()) { wc.off('did-start-navigation', nav); wc.off('destroyed', gone) } }
+}
+
+function askOwner(wc: WebContents, origin: string, kinds: SitePermKind[]): Promise<boolean> {
+  const host = wc.hostWebContents
+  if (!host || host.isDestroyed()) return Promise.resolve(false)
+  return new Promise((resolve) => {
+    const reqId = randomUUID()
+    let done = false
+    const end = (allow: boolean, remember: boolean, dismissed = false) => {
+      if (done) return
+      done = true; held.delete(reqId); off()
+      if (dismissed) for (const k of kinds) dismissals[dismissKey(origin, k)] = (dismissals[dismissKey(origin, k)] ?? 0) + 1
+      if (remember) setSitePermissions(rememberAnswer(getSitePermissions(), origin, kinds, allow))
+      if (!host.isDestroyed()) host.send('web:permission-end', { reqId })
+      resolve(allow)
+    }
+    const off = whileOpen(wc, PROMPT_MS, (timedOut) => end(false, false, timedOut)) // a timeout counts as a dismissal, leaving the page does not
+    held.set(reqId, { host, wcId: wc.id, end })
+    host.send('web:permission', { reqId, guestId: wc.id, origin, kinds })
+  })
+}
+
+async function askBot(wc: WebContents, agentId: string, origin: string, kinds: SitePermKind[]): Promise<boolean> {
+  const ac = new AbortController()
+  const off = whileOpen(wc, BOT_MS, () => ac.abort())
+  try {
+    const r = await fetch(`${serverUrl()}/api/boathouse-browser/permission`, { method: 'POST', headers: { authorization: `Bearer ${serverToken()}`, 'content-type': 'application/json' }, body: JSON.stringify({ agentId, origin, kinds }), signal: ac.signal })
+    return r.ok && ((await r.json().catch(() => null)) as { allow?: unknown } | null)?.allow === true
+  } catch { return false } finally { off() }
+}
+
+/** `ses.setPermissionRequestHandler` for an owner session (bot=false) or a Bot's. */
+export const permissionRequest = (bot: boolean) => (wc: WebContents | null, permission: string, cb: (ok: boolean) => void, details: unknown): void => {
+  if (!wc || wc.isDestroyed()) return cb(false)
+  const d = (details ?? {}) as PermDetails
+  const agentId = bot ? botOf(wc.session) : null
+  const askedFrom = wc.getURL()
+  const run = async (): Promise<boolean> => {
+    if (wc.isDestroyed() || !sameOrigin(askedFrom, wc.getURL())) return false // it waited behind another prompt and the page moved on: that page asked for nothing
+    const v = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
+    if (v.t === 'allow') return v.kinds ? osAllows(v.kinds) : true
+    if (v.t === 'deny' || wc.isDestroyed()) return false
+    const origin = topOrigin(wc.getURL(), d)
+    if (!origin) return false
+    if (v.t === 'approval') return agentId ? (await askBot(wc, agentId, origin, v.kinds)) && osAllows(v.kinds) : false
+    return (await askOwner(wc, origin, v.kinds)) && (await osAllows(v.kinds))
+  }
+  const v0 = decide(bot ? 'bot' : 'owner', permission, d, getSitePermissions(), wc.getURL(), dismissals)
+  if (v0.t === 'deny') return cb(false)
+  if (v0.t === 'allow' && !v0.kinds) {
+    // Electron draws no "Press Esc to exit" bubble for pointer lock: tell the owner's tab to (WebTab, lib/lockHint.ts).
+    if (!bot && permission === 'pointerLock' && wc.hostWebContents && !wc.hostWebContents.isDestroyed()) wc.hostWebContents.send('web:pointer-lock', { guestId: wc.id })
+    return cb(true)
+  }
+  const next = (tail.get(wc) ?? Promise.resolve()).then(run, run).then(cb, () => cb(false))
+  tail.set(wc, next)
+}
+
+/** `ses.setPermissionCheckHandler`: synchronous, answered from stored decisions only. */
+export const permissionCheck = (bot: boolean) => (wc: WebContents | null, permission: string, requestingOrigin: string, details: unknown): boolean =>
+  checkAllowed(bot ? 'bot' : 'owner', permission, { ...((details ?? {}) as PermDetails), securityOrigin: ((details ?? {}) as PermDetails).securityOrigin ?? requestingOrigin }, getSitePermissions(), wc && !wc.isDestroyed() ? wc.getURL() : undefined)
+
+export function registerSitePermsIpc(handle: IpcHandle): void {
+  // Answered only by the window that was asked, and only while the request is pending.
+  ipcMain.handle('web:permission-answer', (e, reqId: unknown, allow: unknown) => {
+    const h = typeof reqId === 'string' ? held.get(reqId) : undefined
+    if (h && e.sender === h.host) h.end(allow === true, typeof allow === 'boolean', allow === null)
+  })
+  handle('web:sitePermissions:get', () => getSitePermissions())
+  handle('web:sitePermissions:set', (origin, kind, value) => setSitePermissions(setSitePerm(getSitePermissions(), String(origin), String(kind), String(value))))
+  handle('web:sitePermissions:forget', (origin) => setSitePermissions(forgetSite(getSitePermissions(), String(origin))))
+}
