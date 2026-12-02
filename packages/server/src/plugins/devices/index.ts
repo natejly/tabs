@@ -23,12 +23,14 @@ interface DeviceRow { id: string; label: string; platform: Platform; tokenHash: 
   /** Idle expiry (ms epoch), slid forward on use. Rows from before expiry existed fall back to lastSeenAt + TTL. */
   expiresAt?: number
   /** The token before the last refresh keeps working until `prevValidUntil`, so in-flight requests and open streams survive the swap. */
-  prevTokenHash?: string; prevValidUntil?: number }
+  prevTokenHash?: string; prevValidUntil?: number
+  /** The successor minted by the last refresh, sealed at rest, until a request authenticates with it (the client holds it). A refresh replayed with the previous token returns it again, so a lost response is retryable. */
+  pendingTokenSealed?: string; pendingExpiresAt?: number }
 
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex')
 const TOUCH_MS = 60_000
 export const TOKEN_TTL_MS = 30 * 86_400_000
-export const REFRESH_GRACE_MS = 60_000
+export const REFRESH_GRACE_MS = 24 * 3_600_000 // the rotated-out token stays valid while its successor is unacknowledged
 const expiryOf = (d: DeviceRow) => d.expiresAt ?? d.lastSeenAt + TOKEN_TTL_MS
 /** An owner-grant device acting as the owner. */
 const isViaDevice = (p: Principal | undefined) => p?.kind === 'owner' && !!p.via
@@ -131,6 +133,11 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     const p = pairing(ctx)
     if (!p.allow(ip)) return c.json({ error: 'Too many attempts. Wait a minute and try again.' }, 429)
     const b = completeBody.parse(await c.req.json())
+    const replay = p.replayOf(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip })
+    if (replay) {
+      ctx.audit.log('device_pair_replayed', undefined, { deviceId: replay.deviceId }) // never the token or code
+      return c.json(replay)
+    }
     // Code first (without spending it) so a caller with no valid code learns nothing about paired ids; then the paired check, so a refused re-pair keeps the code. An expired or revoked row is replaceable.
     const done = p.check(b.code)
     if (done === 'expired') return c.json({ error: 'That code expired. Get a new code on the computer that runs the server.', reason: 'expired' }, 400)
@@ -153,7 +160,9 @@ function publicRoutes(app: Hono, ctx: Ctx): void {
     if (secretsGranted) ctx.bridge.setSecrets(deviceId, true) // audits machine_secrets itself
     ctx.audit.log('device_paired', undefined, { deviceId, label, platform: b.platform, tailscaleLogin: login, grant, canUseSaved: secretsGranted, ...(by ? { parentDeviceId: by } : {}) }) // never the token or code
     if (grant === 'owner') ctx.audit.log('device_owner_granted', undefined, { deviceId, label })
-    return c.json({ deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted } satisfies PairCompleteResponse)
+    const out = { deviceId, deviceToken, expiresAt: now + TOKEN_TTL_MS, grant, secrets: secretsGranted } satisfies PairCompleteResponse
+    p.remember(b.code, { label: b.label, platform: b.platform, machineId: b.machineId, ip }, out) // a lost response can be retried with the same request
+    return c.json(out)
   })
 }
 
@@ -190,11 +199,19 @@ function routes(app: Hono, ctx: Ctx): void {
     if (!id) throw new HttpError(400, 'Only a paired device can refresh its token')
     const d = rows(ctx).get(id)
     if (!d || d.revokedAt) throw new HttpError(404, 'No such device')
-    // A rotated-out token may finish in-flight reads during the grace window but must not mint a successor.
-    if (sha(c.req.header('authorization')?.replace(/^Bearer /, '') ?? '') !== d.tokenHash) return c.json({ error: 'unauthorized' }, 401)
-    const deviceToken = crypto.randomBytes(32).toString('hex')
+    const presented = sha(c.req.header('authorization')?.replace(/^Bearer /, '') ?? '')
     const now = Date.now()
-    rows(ctx).put({ ...d, tokenHash: sha(deviceToken), prevTokenHash: d.tokenHash, prevValidUntil: now + REFRESH_GRACE_MS, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
+    if (presented !== d.tokenHash) {
+      // The previous token may only re-fetch the pending successor (lost response), never mint a new one.
+      if (presented === d.prevTokenHash && (d.prevValidUntil ?? 0) > now && d.pendingTokenSealed && d.pendingExpiresAt) {
+        ctx.audit.log('device_token_refresh_replayed', undefined, { deviceId: d.id }) // never the token
+        return c.json({ deviceId: d.id, deviceToken: open(ctx.cfg.dataRoot, d.pendingTokenSealed), expiresAt: d.pendingExpiresAt } satisfies DeviceRefreshResponse)
+      }
+      return c.json({ error: 'unauthorized' }, 401)
+    }
+    // The current token proves the client holds it, so any unacked successor is simply superseded.
+    const deviceToken = crypto.randomBytes(32).toString('hex')
+    rows(ctx).put({ ...d, tokenHash: sha(deviceToken), prevTokenHash: d.tokenHash, prevValidUntil: now + REFRESH_GRACE_MS, pendingTokenSealed: seal(ctx.cfg.dataRoot, deviceToken), pendingExpiresAt: now + TOKEN_TTL_MS, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
     ctx.audit.log('device_token_refreshed', undefined, { deviceId: d.id }) // never the token
     return c.json({ deviceId: d.id, deviceToken, expiresAt: now + TOKEN_TTL_MS } satisfies DeviceRefreshResponse)
   })
@@ -335,7 +352,12 @@ const devices: PluginManifest = {
       if (!seen.has(d.id)) { seen.add(d.id); ctx.audit.log('device_expired', undefined, { deviceId: d.id }) }
       return undefined
     }
-    if (opts?.touch !== false && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
+    // The current token seen on a touching request is the client's ack of a refresh: drop the old token now. A stream's re-check (touch false) never writes, so it does not ack; the next real request will.
+    const touching = opts?.touch !== false
+    if (touching && h === d.tokenHash && d.prevTokenHash) {
+      const { prevTokenHash: _a, prevValidUntil: _b, pendingTokenSealed: _c, pendingExpiresAt: _d, ...rest } = d
+      rows(ctx).put({ ...rest, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS })
+    } else if (touching && now - d.lastSeenAt > TOUCH_MS) rows(ctx).put({ ...d, lastSeenAt: now, expiresAt: now + TOKEN_TTL_MS }) // sliding idle expiry rides the existing touch; a stream's periodic re-check passes `touch: false`
     // The one place a token becomes a principal: an owner grant resolves to the owner, carrying the device so the audit trail can name it. Revoked or expired rows returned above.
     if (d.grant === 'owner') return { kind: 'owner', via: d.id }
     return { kind: 'device', deviceId: d.id, platform: d.platform }
