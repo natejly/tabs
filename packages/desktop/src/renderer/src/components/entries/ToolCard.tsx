@@ -1,5 +1,5 @@
 import { scrubSecrets, toolLabel, toolWhere, WHERE_LABEL, type EntryBody } from '@boathouse/protocol'
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../../api'
 import { formatMs } from '../../lib/visibility'
 import { emit } from '../../lib/bus'
@@ -9,6 +9,7 @@ import { toolIcon } from './toolIcon'
 import { toolAddonOf } from '../../lib/toolAddons'
 import { Button } from '../../ui'
 import { Collapse } from './Collapse'
+import { CopyButton } from './CopyButton'
 
 type Tool = Extract<EntryBody, { kind: 'tool_call' }>
 
@@ -108,6 +109,15 @@ function UndoButton({ tool, entryId }: { tool: Tool; entryId: string }) {
 /** Compact, expandable one-line tool row. */
 export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entryId?: string; agentId?: string; retried?: boolean }) {
   const [open, setOpen] = useState(false)
+  const touched = useRef(false) // the owner toggled it: their choice wins
+  const was = useRef(tool.status)
+  // A call that fails while you watch opens to show why; history loads closed, and a retry closes it again unless you opened it yourself.
+  useEffect(() => {
+    const prev = was.current; was.current = tool.status
+    if (touched.current || prev === tool.status) return
+    if (tool.status === 'error' && prev === 'running' && !retried) setOpen(true)
+    else if (tool.status === 'running') setOpen(false)
+  }, [tool.status, retried])
   const bodyId = useId()
   const { label, preview, mono } = describeTool(tool)
   const running = tool.status === 'running'
@@ -117,7 +127,7 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
   const out = tailOf(running ? (tool.outputTail ?? tool.output) : (tool.output ?? tool.outputTail))
   return (
     <div className={`tool-row status-${tool.status}${open ? ' open' : ''}`}>
-      <button type="button" className="tool-head" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="tool-head" aria-expanded={open} aria-controls={bodyId} onClick={() => { touched.current = true; setOpen((v) => !v) }}>
         <span className="row-lead swap"><span className="tool-ico"><SiteIcon href={str((tool.input as Record<string, unknown> | undefined)?.url)} fallback={<Icon name={toolIcon(tool.name)} size={14} />} /></span><span className={`chev lead-chev${open ? ' open' : ''}`} aria-hidden="true"><Icon name="chevron" size={12} /></span></span>
         <span className="tool-label">{label}</span>
         {preview && <span className={`tool-preview truncate${mono ? ' mono' : ''}`}>{preview}</span>}
@@ -134,9 +144,9 @@ export function ToolCard({ tool, entryId, agentId, retried }: { tool: Tool; entr
       {tool.thumb && !open && <img className="tool-thumb" alt="What the Bot saw" src={`data:image/jpeg;base64,${tool.thumb.dataBase64}`} onClick={() => emit('open-computer')} />}
       <Collapse open={open} lazy id={bodyId}>
         <div className="tool-body">
-          <div className="tool-sect">Input</div>
+          <div className="tool-sect">Input<CopyButton text={scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')} what="input" /></div>
           <pre>{scrubSecrets(JSON.stringify(tool.input, null, 2) ?? '')}</pre>
-          {out ? (<><div className="tool-sect">Output</div><pre>{scrubSecrets(out)}</pre></>) : null}
+          {out ? (<><div className="tool-sect">Output<CopyButton text={scrubSecrets(out)} what="output" /></div><pre>{scrubSecrets(out)}</pre></>) : null}
         </div>
       </Collapse>
     </div>
