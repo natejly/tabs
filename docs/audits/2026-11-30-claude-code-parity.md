@@ -76,7 +76,7 @@ Two session modes matter for every row:
 | A22 | Actions | `/init` (write CLAUDE.md) | init `init` | typed | Partial | |
 | A23 | Actions | View / edit memory (CLAUDE.md) | init field `memory_paths` | — | Missing | No Boathouse view of the session's memory files. |
 | A24 | Actions | Code review (`/code-review`, `/security-review`, `/ultrareview`, `claude ultrareview`) | init; help `ultrareview` | typed; `cc/merge.ts:93,180`; `cc/tools.ts:245-265` | Partial | Only by typing it. Boathouse's QA-and-merge job runs the repo's QA command; that is not a review. |
-| A25 | Actions | Background tasks / background Bash, stop a task | `sdk.d.ts:3293` `backgroundTasks()`, `:3278` `stopTask()`, `:6319` `SDKTaskStartedMessage` | `cc/runner.ts:502-503` | Missing | Off by design (`CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1`), because a turn's end closes Bot-run sessions and would lose the work. |
+| A25 | Actions | Background tasks / background Bash, stop a task | `sdk.d.ts:3293` `backgroundTasks()`, `:3278` `stopTask()`, `:6319` `SDKTaskStartedMessage` | `cc/runner.ts:502-503` | Missing | On for every session. A turn that ends with background tasks running keeps the session open until their notifications and the CLI's follow-up turn finish (`turnEnded`). |
 | A26 | Actions | Custom subagents / pick an agent | help `--agents`, `--agent`; `sdk.d.ts:1593,1609` | — | Missing | The built-in Agent tool works (approval surface `subagent`, `cc/perms.ts:20`). There is no way to define or select agents. |
 | A27 | Actions | MCP management (add/list/get/remove/enable, reconnect, status) | help `mcp add/add-json/list/get/remove/reset-project-choices/serve`; `sdk.d.ts:3078` `mcpServerStatus`, `:3216`, `:3224`, `:3266` | — | Missing | Every `mcp__` tool call asks the owner (`cc/prompts.ts:219`). |
 | A28 | Actions | MCP OAuth login / logout | help `mcp login`, `mcp logout` | — | Missing | |
@@ -135,7 +135,7 @@ Every `init` command can be typed into the live terminal, or sent as message tex
 | S17 | Surfaces | Notifications | `sdk.d.ts:5701` `SDKNotificationMessage`; `Notification` hook | `cc/runner.ts:589-594`; `cc/prompts.ts:77-81`; `cc/runner.ts:333-336` | Partial | Only `permission_prompt` notifications are acted on. |
 | S18 | Surfaces | Turn errors | result error subtypes; `StopFailure` | `cc/runner.ts:371-377,412-416,603-614`; `ui/coding/CodeSessionPage.tsx:171` | Full | |
 | S19 | Surfaces | API retry status | `sdk.d.ts:3649` `SDKAPIRetryMessage` | — | Missing | Retries look like silence, and the watchdog may then fail the session as stalled (`cc/watch.ts:71`). |
-| S20 | Surfaces | Background shell output | `BashOutput`, `task_*` messages | — | Missing | Background tasks are off (A25). |
+| S20 | Surfaces | Background shell output | `BashOutput`, `task_*` messages | — | Missing | Background tasks are on (A25). |
 | S21 | Surfaces | Subagent activity | `parent_tool_use_id`; `SubagentStart/Stop`; help `--forward-subagent-text`; `sdk.d.ts:2116` | `cc/runner.ts:210`; `cc/perms.ts:20` | Partial | Shows only a "Delegating" step. Subagent messages are not grouped under their parent. |
 | S22 | Surfaces | Tool progress (elapsed) | `sdk.d.ts:6403` `SDKToolProgressMessage` | `cc/runner.ts:259-261` | Full | Headless only. |
 | S23 | Surfaces | Session init details (tools, MCP servers, commands, agents) | `system/init` message | `cc/runner.ts:229-234` | Partial | Keeps only the session id and model. |
@@ -291,7 +291,7 @@ What is left, and why:
 | A40 | Partial | Partial | **Full** | `parity A40` (parity.test.ts:534); codeSettingsParity.test.ts; Run doctor in Settings |
 | A41 | Partial | Partial | **Full** | `parity A41` (parity.test.ts:540); codeSettingsParity.test.ts; sign-in status, sign out and a long-lived token in Settings; extra accounts sign in (build) |
 | A43 | Partial | Partial | **Full** | `parity A43` (parity.test.ts:553); codeSettingsParity.test.ts; background sessions started elsewhere: list, logs, stop, respawn, remove in Settings; Tabs's own are counted, not listed |
-| A25 | Missing | Missing | **Full** | `parity A25` (parity.test.ts:377); codeTabParity.test.ts; owner sessions: background tasks on, a task list with Stop, Run in background; Bot sessions keep them off because their turn end closes them |
+| A25 | Missing | Missing | **Full** | `parity A25` (parity.test.ts:377); codeTabParity.test.ts; background tasks on for every session, a task list with Stop, Run in background; a turn end waits for running tasks (`bgtasks.test.ts`) |
 | A26 | Missing | Missing | **Full** | `parity A26` (parity.test.ts:390); codeStartOptions.test.ts; agents discovered (supportedAgents); start option agent; agent files listed in Setup |
 | A27 | Missing | Missing | **Full** | `parity A27` (parity.test.ts:398); codeSettingsParity.test.ts; codeTabParity.test.ts; status, toggle and reconnect per session; add, remove and list in Settings |
 | A28 | Missing | Missing | **Full** | `parity A28` (parity.test.ts:409); codeSettingsParity.test.ts; claude mcp login/logout from Settings, followed to the end; URL elicitation in the tab |

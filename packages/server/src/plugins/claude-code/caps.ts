@@ -70,7 +70,7 @@ export function probe(ctx: Ctx, o: { cwd: string; owner: boolean; env?: Record<s
   const abort = new AbortController()
   const p = (async (): Promise<CodeCaps> => {
     const cli = runnerEnv.resolveCli(config(ctx).cliPath)
-    const options: Options = { cwd: o.cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, ...probeSetup(ctx, o.owner), env: { ...buildEnv(ctx), ...o.env, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
+    const options: Options = { cwd: o.cwd, permissionMode: 'default', canUseTool: async () => ({ behavior: 'deny', message: 'Capability probe' }), abortController: abort, ...probeSetup(ctx, o.owner), env: { ...buildEnv(ctx), ...o.env }, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}) }
     assertSafe(options)
     const q = runnerEnv.query({ prompt: input, options })
     let timer: NodeJS.Timeout | undefined
