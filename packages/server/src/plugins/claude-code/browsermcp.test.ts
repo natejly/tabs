@@ -115,6 +115,7 @@ test('wiring: SDK gets only the boathouse server next to strictMcpConfig; one to
     assert.deepEqual(en, [...ALLOWED])
     for (const bad of ['handoff', 'take_owner_tab', 'give_tab']) assert.ok(!(en as string[]).includes(bad))
     assert.ok(!('reason' in (tools[0]!.inputSchema.properties as object)))
+    assert.match(tools[0]!.description ?? '', /google\.com\/search\?q=.*get_text.*web_fetch/s, 'the web search hint')
     const v = await o.canUseTool!(MCP_TOOL, { action: 'navigate', url: NEW }, { signal: new AbortController().signal, toolUseID: 'x' } as never)
     assert.equal(v?.behavior, 'allow')
     assert.equal(x.pending().length, 0, 'the engine side asks nothing: the handler is the single decision point')
