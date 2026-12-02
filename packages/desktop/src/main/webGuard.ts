@@ -27,17 +27,19 @@ export const webPopup = (url: string): { open: true; url: string } | { open: fal
 
 /**
  * What window.open / a link does in an OWNER tab, by Electron's disposition. `new-window` is a popup (window.open with features, an OAuth sign-in): a real child window whose
- * opener survives, sized from the features, web addresses (or a blank page the opener fills) only. Every other disposition (target=_blank, ⌘-click) is a new Browser tab.
+ * opener survives, sized from the features, web addresses (or a blank page the opener fills) only. `background-tab` (⌘/Ctrl-click, middle-click) is a Browser tab behind the current one; every other disposition (target=_blank, ⌘⇧-click, shift-click) is a foreground Browser tab.
  */
-export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string } | { kind: 'deny' }
+export type PopupDecision = { kind: 'popup'; width: number; height: number } | { kind: 'tab'; url: string; background: boolean } | { kind: 'deny' }
 export function popupDecision(url: string, disposition: string, features: string): PopupDecision {
+  // Shift-click (a window with no features): the app has no second browser window, so it is a foreground tab. Same address checks as every tab.
+  if (disposition === 'new-window' && features.trim() === '' && isWebUrl(url)) return { kind: 'tab', url, background: false }
   if (disposition === 'new-window') {
     if (url !== '' && !isWebNav(url)) return { kind: 'deny' }
     const num = (k: string, d: number) => { const m = new RegExp(`(?:^|[,\\s])${k}\\s*=\\s*(\\d+)`, 'i').exec(features); return m ? Math.min(1600, Math.max(200, +m[1])) : d }
     return { kind: 'popup', width: num('width', 500), height: num('height', 650) }
   }
   const p = webPopup(url)
-  return p.open ? { kind: 'tab', url: p.url } : { kind: 'deny' }
+  return p.open ? { kind: 'tab', url: p.url, background: disposition === 'background-tab' } : { kind: 'deny' }
 }
 /** A popup has no address bar, so its window title says where it is: `host — page title`. */
 export function popupTitle(url: string, title: string): string {

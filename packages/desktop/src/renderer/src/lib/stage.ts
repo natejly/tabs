@@ -25,6 +25,8 @@ export interface StageItem {
   dirty?: boolean
   /** Viewer payload for canvas, file and viewer items. */
   item?: PanelItem
+  /** The tab whose page link opened this one (this session only): it sits right after that tab, and after the tabs opened from it before, as in Chrome. */
+  opener?: string
 }
 /** What a caller passes to open an item. */
 export type OpenItem = Omit<StageItem, 'id' | 'dirty'> & { id?: string }
@@ -94,14 +96,22 @@ function show(s: StageState, id: string): StageState {
   return { ...s, current: id, shown: true, mru }
 }
 
+/** `item` joins `items`: at the end, or (a page link's tab) right after its opener and the tabs already opened from it. */
+function placeOpened(items: StageItem[], item: StageItem): StageItem[] {
+  let at = item.opener ? items.findIndex((i) => i.id === item.opener) : -1
+  if (at < 0) return [...items, item]
+  while (items[at + 1]?.opener === item.opener) at++
+  return [...items.slice(0, at + 1), item, ...items.slice(at + 1)]
+}
+
 export function stageReducer(s: StageState, a: StageAction): StageState {
   switch (a.t) {
     case 'open': {
       const id = a.item.id ?? itemId(a.item.kind, a.item.ref, a.item.botId)
       const next: StageState = has(s, id)
         ? { ...s, items: s.items.map((i) => (i.id === id ? { ...i, title: a.item.title || i.title, ...(a.item.item ? { item: a.item.item } : {}) } : i)) }
-        : { ...s, items: [...s.items, { ...a.item, id }] }
-      if (a.focus === false) return next
+        : { ...s, items: placeOpened(s.items, { ...a.item, id }) }
+      if (a.focus === false) return { ...next, mru: next.mru.includes(id) ? next.mru : [...next.mru, id] } // a background tab is the least recently viewed
       // Beside: two things at most. Only when something else is on show; otherwise it is a plain open.
       if (a.beside && s.shown && s.current && s.current !== id && !s.split?.includes(id)) {
         const cur = s.current // an explicit split: it replaces any other group
