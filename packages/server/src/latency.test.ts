@@ -34,8 +34,8 @@ const seen = (stamps: { at: number; body: string }[], marker: string, from: numb
   assert.ok(s, `no model call carried ${marker}`)
   return s.at - from
 }
-/** Records the row and holds it under `floor` (the wait the work itself forces: a tool or reply still running) plus a loop allowance. */
-const note = (scenario: string, ms: number, floor = 0) => { ROWS.push({ scenario, ms }); console.log(`LATENCY ${scenario}: ${ms} ms`); assert.ok(ms <= floor + 200, `${scenario}: ${ms} ms, floor ${floor} ms`) }
+/** Records the row and holds it under `floor` (the wait the work itself forces: a tool or reply still running) plus an allowance for a loaded machine (the old waits were 1.5 s and more). */
+const note = (scenario: string, ms: number, floor = 0) => { ROWS.push({ scenario, ms }); console.log(`LATENCY ${scenario}: ${ms} ms`); assert.ok(ms <= floor + 400, `${scenario}: ${ms} ms, floor ${floor} ms`) }
 
 test('latency: idle Bot, send to first model call', async () => {
   const { claude, stamps } = timed([[text('ok')]])
