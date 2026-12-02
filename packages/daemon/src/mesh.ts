@@ -1,0 +1,114 @@
+import type { DaemonServer, RequestFrame, UcHelloRequest } from '@boathouse/protocol'
+import type { AuditFn } from './audit.js'
+import { createExecutor, type DaemonSettings } from './executor.js'
+import { applyRemote, type Remote } from './permission.js'
+import { urlKey } from './servers.js'
+import { createTransport, type TransportOpts } from './transport.js'
+
+/** A server to serve. `credential` is used as given; `mint` fetches (and, on a 401, re-fetches) one from a token this process holds. With neither, `needCredential` is asked. */
+export interface ServerSpec { url: string; credential?: string; mint?: () => Promise<string> }
+
+export interface MeshOpts {
+  machineId: string
+  hello: () => UcHelloRequest
+  getSettings: () => DaemonSettings
+  audit?: AuditFn
+  log: (m: string) => void
+  debug?: (m: string) => void
+  /** A server rejected a credential this process cannot mint: ask whoever handed it over for a new one (answer arrives through `sync`). Unset: `onFatal`. */
+  needCredential?: (url: string) => void
+  onFatal?: (url: string) => never
+  /** Extra transport options (tests: fast backoff). */
+  transport?: Partial<TransportOpts>
+  executor?: Partial<Parameters<typeof createExecutor>[0]>
+}
+
+interface Conn { spec: ServerSpec; ac: AbortController; executor?: ReturnType<typeof createExecutor>; waiting?: (c: string) => void; done: Promise<void> }
+
+const jitter = (ms: number) => Math.round(ms * (0.8 + 0.4 * Math.random()))
+const sleep = (ms: number, s: AbortSignal) => new Promise<void>((r) => {
+  const done = () => { clearTimeout(t); s.removeEventListener('abort', done); r() } // a listener left per retry piles up on the long-lived signal
+  const t = setTimeout(done, ms)
+  s.addEventListener('abort', done, { once: true })
+})
+const REMINT_GAP_MS = 1000 // a credential that is rejected again right after a mint is not fixed by minting again
+const NEED_TIMEOUT_MS = 60_000
+
+/**
+ * One daemon, N servers. Each connection has its own transport, executor (so request ids and frames never cross servers),
+ * per-server level from that server, and its own backoff: one dead or hostile server cannot slow another.
+ */
+export function createMesh(o: MeshOpts) {
+  const conns = new Map<string, Conn>()
+
+  async function serve(c: Conn): Promise<void> {
+    const { spec } = c, sig = c.ac.signal
+    const tag = (m: string) => o.log(`[${spec.url}] ${m}`)
+    let credential = spec.credential
+    let lastMint = 0
+    const mint = async (): Promise<string> => {
+      lastMint = Date.now()
+      return spec.mint!()
+    }
+    for (let backoff = 1000; !credential && !sig.aborted; backoff = Math.min(backoff * 2, 30_000)) {
+      try { credential = await mint() } catch (e) { tag(`credential: ${(e as Error).message}; retry in ~${backoff} ms`); await sleep(jitter(backoff), sig) }
+    }
+    if (!credential || sig.aborted) return
+    let remote: Remote | undefined // what THIS server's owner chose for this computer; the local ceiling still caps it
+    const onConfig = (r: Remote) => {
+      const next = { permission: r.permission, name: r.name ?? remote?.name }
+      if (next.permission !== (remote?.permission ?? null)) o.audit?.({ ev: 'remote-permission', server: spec.url, permission: next.permission, ceiling: o.getSettings().localToolPermissionCeiling ?? null })
+      remote = next
+    }
+    const onUnauthorized = async (): Promise<string> => {
+      if (spec.mint) {
+        if (Date.now() - lastMint < REMINT_GAP_MS) throw new Error('credential rejected again right after a mint')
+        tag('server rejected credential (401); re-minting')
+        return mint()
+      }
+      if (!o.needCredential) { tag('server rejected credential (401); exiting'); return o.onFatal!(spec.url) }
+      tag('server rejected credential (401); asking for a new one')
+      return new Promise<string>((res, rej) => {
+        const t = setTimeout(() => { c.waiting = undefined; rej(new Error('no new credential came back')) }, NEED_TIMEOUT_MS)
+        c.waiting = (n) => { clearTimeout(t); c.waiting = undefined; res(n) }
+        o.needCredential!(spec.url)
+      })
+    }
+    const t = createTransport({
+      serverUrl: spec.url, credential, machineId: o.machineId, hello: o.hello, signal: sig, onConfig, onUnauthorized,
+      log: tag, debug: (m) => o.debug?.(`[${spec.url}] ${m}`), ...o.transport,
+    })
+    c.executor = createExecutor({ getSettings: () => applyRemote(o.getSettings(), remote), send: t.send, ...(o.audit ? { audit: o.audit } : {}), ...o.executor })
+    await t.run((f: RequestFrame) => c.executor!.handle(f))
+  }
+
+  function stop(c: Conn) { c.executor?.cancelAll(); c.ac.abort() }
+  function start(spec: ServerSpec): Conn {
+    const c: Conn = { spec, ac: new AbortController(), done: Promise.resolve() }
+    c.done = serve(c).catch((e) => o.log(`[${spec.url}] stopped: ${(e as Error).message}`))
+    return c
+  }
+
+  return {
+    /** Make the live connections match `specs`: new ones start, missing ones stop (their running commands are cancelled), a changed credential reconnects (or answers a pending 401 request). */
+    sync(specs: readonly ServerSpec[]): void {
+      const want = new Map(specs.map((s) => [urlKey(s.url), s]))
+      for (const [k, c] of conns) {
+        const w = want.get(k)
+        if (!w) { o.log(`left ${c.spec.url}`); stop(c); conns.delete(k) }
+        else if (w.credential && w.credential !== c.spec.credential) {
+          if (c.waiting) { c.spec = { ...c.spec, credential: w.credential }; c.waiting(w.credential) }
+          else { stop(c); conns.set(k, start(w)) }
+        }
+      }
+      for (const [k, s] of want) if (!conns.has(k)) { o.log(`joined ${s.url}`); conns.set(k, start(s)) }
+    },
+    get inflight(): number { let n = 0; for (const c of conns.values()) n += c.executor?.inflight ?? 0; return n },
+    urls: (): string[] => [...conns.values()].map((c) => c.spec.url),
+    cancelAll(): void { for (const c of conns.values()) c.executor?.cancelAll() },
+    /** Abort everything and wait for the transports to finish. */
+    async close(): Promise<void> { const all = [...conns.values()]; conns.clear(); for (const c of all) stop(c); await Promise.all(all.map((c) => c.done)) },
+  }
+}
+
+export const specsFrom = (servers: readonly DaemonServer[]): ServerSpec[] => servers.map((s) => ({ url: s.url, credential: s.credential }))

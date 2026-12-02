@@ -1,0 +1,506 @@
+import { SETTINGS_PATHS } from '@boathouse/protocol'
+import type { AttachmentRef, ImageInput, MentionChip, UploadKind } from '@boathouse/protocol'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { api, errText } from '../api'
+import { notifyError, useActivePanelItem, useApp } from '../context'
+import { cardInView, revealCard } from '../lib/transcriptScroll'
+import { ACT_ON_OWN_CONFIRMATION_COPY, chatStep, needsActConfirmation } from '@boathouse/protocol'
+import { isModeCycleKey, modeOf, modePatch, nextMode, SKIP_CONFIRM_COPY, type ComposerMode as Mode } from '../lib/composerMode'
+import { COMMANDS, findCommand, isPlanKey, matchCommands, modelChoices, parseCommand, type PaneTab } from '../lib/commands'
+import { consumeAttach, emit, on } from '../lib/bus'
+import { setChatPrefs } from '../lib/chatPrefs'
+import { attachPage, openPages, pageLabel, PAGE_MIME } from '../lib/pageAttach'
+import { ComposerPageChip } from './PageChip'
+import { ComposerShell } from './ComposerShell'
+import { PluginPanels } from './PluginSurfaces'
+import { pageUpload, pageContextOf, setPageContext, usePageContext, type PageContext } from '../lib/pageContext'
+import { useStage } from '../lib/stage'
+import { chipState, dropFiles, hasLibraryDrag, retrying } from '../lib/drop'
+import { FILE_MIME, unpackDrag } from '../lib/filetree'
+import { prepareImage } from '../lib/image'
+import { applyMention, chipsFor, mentionOptions, mentionQuery, type MentionOption } from '../lib/mentions'
+import { ACCEPT, checkUpload, displayName, fmtSize, kindOfName } from '../lib/uploads'
+import { askConfirm, Avatar, Banner, Button, ContextMenu, CrewAvatar, Popover, Tip, type MenuItem } from '../ui'
+import { ContextBar } from './ContextBar'
+import { ComposerModel } from './ComposerModel'
+import { ComposerMode } from './ComposerMode'
+import './composer-fidelity.css'
+import { modelOptions, useProviders } from './ModelSelect'
+
+/** /model choices: the shared usable-model list, tagged with who pays. */
+const asChoices = (o: ReturnType<typeof modelOptions>) => o.map((m) => ({ id: m.id, label: `${m.label} · ${m.tag}` }))
+import { Icon } from './icons'
+import { runMeetingCommand } from '../plugins/meetings/command'
+import { showHelp } from '../lib/helpme'
+import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
+import { clearSend, markSend } from '../lib/sendState'
+import { useDesktopPlugins } from '../lib/useDesktopPlugins'
+import { showToast } from '../lib/toast'
+import { getDraft, setDraft } from '../lib/composerDrafts'
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+/** A document chip: uploads the moment it is added (POST /api/attachments); the prompt then carries only its id. */
+interface Doc { key: string; name: string; size: number; kind: UploadKind; progress: number; file: File; ref?: AttachmentRef; error?: string }
+type Payload = { text: string; images: ImageInput[]; docs: Doc[]; mentions: MentionChip[]; replyTo?: string; messageId: string; queue: boolean; /** The page chip as sent: its text goes up as one more attachment at send time (marked as untrusted web content). */ page?: PageContext }
+const ICON: Record<UploadKind, 'file' | 'sheet'> = { pdf: 'file', docx: 'file', xlsx: 'sheet', pptx: 'file', csv: 'sheet', image: 'file', text: 'file' }
+
+type Item = { key: string; left: string; right: string; lead?: ReactNode; pick(run: boolean): void }
+const NATIVE_AUTOSIZE = typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')
+
+export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, waiting, halted, onNewChat, onPane, onPending, above }: {
+  /** Rendered first in the floating wrap, so it sits above the composer instead of under it. */
+  above?: ReactNode
+  agentId: string
+  /** The crew whose thread this is (@everyone is offered there). */
+  crewId?: string
+  /** `agentId` is a crew id. */
+  isCrew?: boolean
+  ctxTick: number
+  agentName: string
+  busy: boolean
+  /** An approval card is waiting on the owner: a reply skips it. */
+  waiting: boolean
+  halted: boolean
+  /** Fires as the send leaves the composer, before the server answers. */
+  onPending?: (pending: boolean) => void
+  onNewChat(): void
+  onPane(tab: PaneTab): void
+}) {
+  const { agents, crews, devMode, setEditor, openBeside, refreshAgents, view, page, settings } = useApp()
+  const pluginsOn = useDesktopPlugins().enabled
+  const inCrew = crewId ?? (isCrew ? agentId : undefined)
+  // Prewarm is per Bot; a crew thread's id is not an agent (the server 404s it).
+  const warm = () => { if (!isCrew) api.prewarm(agentId) }
+  const viewing = useActivePanelItem(agentId)
+  const pageCtx = usePageContext(agentId)
+  const wb = useStage()
+  const pages = openPages(wb)
+  const [attachMenu, setAttachMenu] = useState<{ x: number; y: number } | null>(null)
+  const [text, setText] = useState(() => getDraft(agentId))
+  const [images, setImages] = useState<ImageInput[]>([])
+  const [docs, setDocs] = useState<Doc[]>([])
+  const [attachErr, setAttachErr] = useState<string | null>(null)
+  const dropped = useRef(new Set<string>()) // chips removed while still uploading
+  const inflight = useRef(0) // sends in flight; a steered send waits on the server's triage, and Enter must not be swallowed meanwhile
+  const [error, setError] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const area = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const wrap = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  // The wrap is height:0 and floats over the transcript; chat-fidelity.css paints an opaque backing as tall as the form plus its footer row.
+  useLayoutEffect(() => {
+    const w = wrap.current, chat = w?.closest<HTMLElement>('.chat')
+    if (!w || !chat) return
+    const form = w.querySelector('form.composer')
+    const set = () => {
+      const f = w.querySelector('form.composer')
+      if (!f) return
+      const card = [...chat.querySelectorAll<HTMLElement>('.approval:not(.resolved)')].at(-1)
+      const was = !!card && cardInView(card)
+      // Anything docked above the form (the plan dock) floats over the transcript: its height pads the transcript too, and a transcript that was at the bottom stays there.
+      const tr = chat.querySelector<HTMLElement>('.transcript'), dock = w.querySelector<HTMLElement>('[data-chat-dock]')
+      const dh = dock ? Math.round(f.getBoundingClientRect().top - dock.getBoundingClientRect().top + parseFloat(getComputedStyle(dock).marginTop || '0')) : 0
+      const pinned = !!tr && tr.scrollHeight - tr.scrollTop - tr.clientHeight < 48
+      const changed = chat.style.getPropertyValue('--dock-h') !== `${Math.max(0, dh)}px`
+      chat.style.setProperty('--dock-h', `${Math.max(0, dh)}px`)
+      chat.style.setProperty('--composer-h', `${Math.max(0, Math.round(chat.getBoundingClientRect().bottom - f.getBoundingClientRect().top))}px`)
+      if (tr && pinned && changed) tr.scrollTop = tr.scrollHeight
+      if (card && was) revealCard(card) // a taller draft grows the composer over a card that was in view: keep Approve clear of it
+    }
+    const ro = new ResizeObserver(() => requestAnimationFrame(set))
+    ro.observe(chat)
+    if (form) ro.observe(form)
+    const meta = w.querySelector('.composer-meta'); if (meta) ro.observe(meta)
+    const mo = new MutationObserver(() => { const d = w.querySelector('[data-chat-dock]'); if (d) ro.observe(d); requestAnimationFrame(set) }); mo.observe(w, { childList: true }) // the dock mounts and unmounts with the plan
+    set()
+    return () => { ro.disconnect(); mo.disconnect(); chat.style.removeProperty('--composer-h'); chat.style.removeProperty('--dock-h') }
+  }, [isCrew])
+  const [idx, setIdx] = useState(0)
+  const [closed, setClosed] = useState(false)
+  const [armed, setArmed] = useState<string | null>(null)
+  const setToast = (m: string) => showToast(m, { ms: 2500 }) // same corner and wording as before: it is not anchored to the composer
+  const [chips, setChips] = useState<MentionChip[]>([])
+  const [caret, setCaret] = useState(0)
+  const pendingCaret = useRef<number | null>(null)
+  const last = useRef<(Payload & { queue: boolean }) | null>(null)
+  const [reply, setReply] = useState<{ entryId: string; quote: string } | null>(null)
+  useEffect(() => on('reply-to', (d) => { const r = d as { agentId: string; entryId: string; quote: string }; if (r.agentId === agentId) { setReply({ entryId: r.entryId, quote: r.quote }); area.current?.focus() } }), [agentId])
+  useEffect(() => on('focus-composer', () => { if (active.current) area.current?.focus() }), [])
+  useEffect(() => on('prefill', (t) => { if (typeof t === 'string') { setText(t); area.current?.focus() } }), [])
+  useEffect(() => on('quote-text', (d) => {
+    const r = d as { agentId: string; text: string }
+    if (r.agentId !== agentId) return
+    const q = `${r.text.trim().split('\n').map((l) => `> ${l}`).join('\n')}\n\n`
+    const next = (area.current?.value ?? '').replace(/\s+$/, '')
+    const t = next ? `${next}\n\n${q}` : q
+    pendingCaret.current = t.length; setText(t); area.current?.focus()
+  }), [agentId])
+  useEffect(() => setReply(null), [agentId])
+  // Drafts follow the chat: save on every edit, load the other chat's draft on a switch.
+  const draftOwner = useRef(agentId)
+  useEffect(() => {
+    if (draftOwner.current !== agentId) { draftOwner.current = agentId; setText(getDraft(agentId)); return }
+    setDraft(agentId, text)
+  }, [agentId, text])
+
+  const active = useRef(true)
+  useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
+  useEffect(() => { setIdx(0); setClosed(false) }, [text])
+
+  // Slash commands: popup while typing "/name" (no space yet); unknown names fall through to a plain message on a second Enter.
+  const typing = /^\/[\w-]*$/.test(text)
+  const matches = typing ? matchCommands(text.slice(1), devMode) : []
+  const parsed = parseCommand(text)
+  const found = parsed ? findCommand(parsed.name, devMode) : undefined
+  const cmd = found
+  const unknown = !!parsed && !cmd && matches.length === 0
+  // "/model <typed>": autocomplete from the server's real model list (connected providers only).
+  const { list: providers } = useProviders()
+  const allModels = asChoices(modelOptions(providers ?? []))
+  const modelArg = /^\/model\s+(\S*)$/i.exec(text)
+  const choices = modelArg ? modelChoices(allModels, modelArg[1]!) : []
+  // "/name <typed>" for a plugin command that offers choices (a known set, so a pick list)
+  const argMatch = /^\/([\w-]+)\s+([\s\S]*)$/.exec(text)
+  const argCmd = argMatch && !modelArg ? findCommand(argMatch[1]!.toLowerCase(), devMode) : undefined
+  const [, bumpArgs] = useState(0)
+  useEffect(() => { void argCmd?.prepare?.().then(() => bumpArgs((n) => n + 1)) }, [argCmd])
+  const argChoices = argCmd?.complete ? argCmd.complete(argMatch![2]!.trim()) : []
+  const slashItems: Item[] = argCmd?.complete
+    ? argChoices.map((o) => ({ key: o.value, left: o.value, right: o.label, pick: (run) => (run && o.value.toLowerCase() === argMatch![2]!.trim().toLowerCase() ? void runCommand(argCmd, o.value) : setText(`/${argCmd.name} ${o.value}`)) }))
+    : modelArg
+    ? choices.map((m) => ({ key: m.id, left: m.id === 'default' ? 'default' : m.id, right: m.label, pick: () => setText(`/model ${m.id}`) }))
+    : matches.map((c) => ({ key: c.name, left: `/${c.name}${c.args ? ` ${c.args}` : ''}`, right: c.description, pick: (run) => pickCommand(c, run) }))
+  // "@": pick a Bot / crew / @everyone from the known set; the chip is stored with the message.
+  const mq = typing || modelArg || argChoices.length ? null : mentionQuery(text, caret)
+  useEffect(() => setIdx(0), [mq?.query])
+  const mentionItems: Item[] = !mq ? [] : mentionOptions(agents, crews.crews, mq.query, { self: inCrew ? undefined : agentId, crewId: inCrew, memberIds: inCrew ? crews.crews.find((c) => c.id === inCrew)?.memberIds : undefined }).map((o) => ({
+    key: `${o.kind}-${o.id}`, left: o.kind === 'everyone' ? '@everyone' : o.name,
+    right: o.kind === 'everyone' ? 'everyone in this crew' : o.kind === 'crew' ? 'Crew' : '',
+    lead: o.kind === 'bot' ? <Avatar agent={agents.find((a) => a.id === o.id) ?? { id: o.id, name: o.name }} size="sm" /> : o.kind === 'crew' ? <CrewAvatar members={(crews.crews.find((c) => c.id === o.id)?.memberIds ?? []).flatMap((id) => agents.find((x) => x.id === id) ?? [])} size={20} /> : <Icon name="usersGroup" size={16} />,
+    pick: () => pickMention(o),
+  }))
+  const items = mq ? mentionItems : slashItems
+  const popup = mq ? mentionItems.length > 0 && !closed : (typing || !!modelArg || argChoices.length > 0) && !closed && items.length > 0
+  const pickMention = (o: MentionOption) => {
+    const r = applyMention(text, caret, o)
+    setText(r.text)
+    setChips((cur) => [...cur.filter((c) => c.id !== r.chip.id), r.chip])
+    pendingCaret.current = r.caret
+    setCaret(r.caret)
+    area.current?.focus()
+  }
+  useEffect(() => { if (popup) document.getElementById(`slash-${idx}`)?.scrollIntoView?.({ block: 'nearest' }) }, [popup, idx])
+  const listId = 'slash-list'
+  const me = agents.find((x) => x.id === agentId)
+  const plan = !isCrew && !!me?.planMode
+  const sessionId = me?.currentSessionId ?? ''
+  const setPlan = async (on: boolean) => { await api.updateAgent(agentId, { planMode: on }); await refreshAgents() }
+  const mode = modeOf(me, settings.autonomy)
+  const setMode = async (m: Mode) => {
+    if (m === mode) return
+    // The confirm opens from a menu row that is already gone, so its focus return lands on the page body: put focus back in the composer either way.
+    const back = () => requestAnimationFrame(() => area.current?.focus())
+    if (m === 'skip' && !await askConfirm({ title: 'Skip permissions?', body: SKIP_CONFIRM_COPY, confirmLabel: 'Skip permissions', danger: true })) return back()
+    if (m !== 'skip' && needsActConfirmation(mode === 'skip' ? 'act' : chatStep(me, settings.autonomy), m) && !await askConfirm({ title: 'Act on its own?', body: ACT_ON_OWN_CONFIRMATION_COPY, confirmLabel: 'Turn on' })) return back()
+    await api.updateAgent(agentId, modePatch(m)); await refreshAgents()
+    back()
+  }
+  const cycleMode = () => { setMode(nextMode(mode)).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
+  const togglePlan = () => { setPlan(!plan).catch((e) => setError(errText(e))).finally(() => area.current?.focus()) }
+  const runCommand = async (c: (typeof COMMANDS)[number], args: string) => {
+    setText('')
+    try {
+      await c.run(args, {
+        agentId, newChat: isCrew ? () => setToast('A crew room is one continuous chat') : onNewChat, stop: () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId), openPane: onPane, showHelp: () => setText('/'), openGuide: () => openBeside({ type: 'doc', id: 'guide', title: 'Tabs guide' }, agentId),
+        meeting: (a) => pluginsOn.includes('meetings') ? runMeetingCommand(a, agentId, setToast, openBeside) : setToast(`Meetings is off. Turn it on in ${SETTINGS_PATHS.meetings}.`),
+        aside: (t) => { if (isCrew) return setToast('/btw works in a Bot chat'); void submit({ text: `By the way: ${t}`, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false }) },
+        plan: async (t) => {
+          if (isCrew) return setToast('Plan mode works in a Bot chat')
+          await setPlan(true)
+          if (t) void submit({ text: t, images: [], docs: [], mentions: [], messageId: crypto.randomUUID(), queue: false })
+        },
+        remember: (t, shared) => api.remember(agentId, t, shared), notify: setToast,
+        edit: () => { const a = agents.find((x) => x.id === agentId); if (a) setEditor({ mode: a.kind, agent: a }) },
+        setModel: (m) => setChatPrefs(agentId, { model: m || null }), // this chat only; the Bot keeps its own model
+        models: async () => asChoices(modelOptions(await api.providers())),
+      })
+    } catch (e) { setError(errText(e)); setText(text) }
+  }
+  useLayoutEffect(() => {
+    const c = pendingCaret.current
+    if (c != null) { area.current?.setSelectionRange(c, c); pendingCaret.current = null }
+  }, [text])
+  useLayoutEffect(() => {
+    const el = area.current
+    if (!el || NATIVE_AUTOSIZE) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
+  }, [text])
+
+  /** A failed upload stays as a red chip with the reason and a Retry; it never disappears silently. */
+  const startUpload = (doc: Doc) => {
+    const patch = (p: Partial<Doc>) => setDocs((cur) => cur.map((d) => (d.key === doc.key ? { ...d, ...p } : d)))
+    patch({ error: undefined, progress: 0 })
+    api.uploadAttachment(agentId, doc.file, (progress) => patch({ progress })).then((ref) => {
+      if (dropped.current.delete(doc.key)) void api.deleteAttachment(ref.id).catch(() => {})
+      else patch({ ref, progress: 1 })
+    }).catch((e) => {
+      if (dropped.current.delete(doc.key)) return
+      patch({ error: errText(e) })
+    })
+  }
+  const addFiles = async (files: File[]) => {
+    setAttachErr(null)
+    const errors: string[] = []
+    const imgs: File[] = []
+    for (const f of files) {
+      const isImg = IMAGE_TYPES.includes(f.type) && kindOfName(f.name) === 'image'
+      const v = checkUpload(f)
+      if (!v.ok) { errors.push(`${displayName(f.name)}: ${v.error}`); continue }
+      if (isImg) { imgs.push(f); continue }
+      const doc: Doc = { key: crypto.randomUUID(), name: f.name, size: f.size, kind: v.kind, progress: 0, file: f }
+      setDocs((cur) => [...cur, doc])
+      startUpload(doc)
+    }
+    if (errors.length) setAttachErr(errors.join('\n'))
+    if (!imgs.length) return
+    try {
+      const added = await Promise.all(imgs.map(prepareImage))
+      setImages((cur) => [...cur, ...added])
+    } catch (e) { setError(errText(e)) }
+  }
+  // Files can be dropped anywhere in the window (Electron would otherwise just ignore a drop outside the composer). Other drop zones preventDefault first.
+  const add = useRef(addFiles)
+  add.current = addFiles
+  const attachLibrary = async (id: string) => {
+    const f = await api.file(id)
+    const body = f.blobId ? new Blob([await api.bytes(`/api/files/${id}/blob`)]) : new Blob([f.text], { type: 'text/plain' })
+    await add.current([new File([body], f.name, { type: body.type || 'application/octet-stream' })])
+  }
+  const attachRef = useRef(attachLibrary)
+  attachRef.current = attachLibrary
+  useEffect(() => { // Library Quick Look's "Ask <Bot> about this"
+    const take = () => { const id = consumeAttach(agentId); if (!id) return; void attachRef.current(id).catch((err) => setAttachErr(errText(err))); area.current?.focus() }
+    take()
+    return on('attach-library', (d) => { if ((d as { agentId?: string } | undefined)?.agentId === agentId) take() })
+  }, [agentId])
+  useEffect(() => {
+    const inChat = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.chat, .composer, .cs-chat')
+    // The side panel is its own zone: a drop there belongs to what is under it (a coding composer, a page), never this chat. Without this a file dropped on the panel's page landed in the Bot's chat.
+    const inStage = (e: DragEvent) => !!(e.target as Element | null)?.closest?.('.stage') && !inChat(e)
+    const has = (e: DragEvent) => active.current && !!dropFiles(e)
+    const over = (e: DragEvent) => {
+      if ((e.target as Element | null)?.closest?.('.bs') || inStage(e)) { setDragging(false); return } // the tab strip is its own drop zone: no chat cue there, and moving from the chat onto it clears the ring
+      if (e.dataTransfer?.types.includes(PAGE_MIME) && inChat(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; setDragging(true); return }
+      if (active.current && hasLibraryDrag(e) && inChat(e)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'copy'; setDragging(true); return }
+      if (has(e)) { e.preventDefault(); setDragging(true) }
+    }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setDragging(false) }
+    const drop = (e: DragEvent) => {
+      setDragging(false)
+      if (inStage(e)) return
+      const page = e.dataTransfer?.getData(PAGE_MIME)
+      if (page && inChat(e)) { e.preventDefault(); pickRef.current(page); return }
+      if (active.current && hasLibraryDrag(e) && inChat(e)) {
+        const drag = unpackDrag(e.dataTransfer?.getData(FILE_MIME) ?? '')
+        if (drag) { e.preventDefault(); void attachRef.current(drag.id).catch((err) => setAttachErr(errText(err))) }
+        return
+      }
+      const fs = active.current ? dropFiles(e) : null
+      if (fs) { e.preventDefault(); void add.current(fs) }
+    }
+    window.addEventListener('dragover', over); window.addEventListener('dragleave', leave); window.addEventListener('drop', drop)
+    return () => { window.removeEventListener('dragover', over); window.removeEventListener('dragleave', leave); window.removeEventListener('drop', drop) }
+  }, [])
+  const removeDoc = (d: Doc) => {
+    setDocs((cur) => cur.filter((x) => x.key !== d.key))
+    if (d.ref) void api.deleteAttachment(d.ref.id).catch(notifyError)
+    else dropped.current.add(d.key)
+  }
+
+  const submit = async (payload: Payload) => {
+    inflight.current++
+    setError(null)
+    last.current = payload
+    try {
+      // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
+      const up = payload.page ? pageUpload(payload.page) : null
+      const pageRef = up ? await api.uploadAttachment(agentId, new File([up.file.body], up.file.name, { type: 'text/plain' }), undefined, up.web) : undefined
+      const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, payload.replyTo, payload.messageId)
+      if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
+      last.current = null
+    } catch (e) {
+      clearSend(payload.messageId)
+      setError(errText(e))
+      // Put the message back so nothing is lost.
+      setText((cur) => cur || payload.text)
+      setImages((cur) => (cur.length ? cur : payload.images))
+      setDocs((cur) => (cur.length ? cur : payload.docs))
+      setChips((cur) => (cur.length ? cur : payload.mentions))
+      if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
+    } finally { onPending?.(false); inflight.current-- }
+  }
+
+  const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
+  const pickRef = useRef(pickPage)
+  pickRef.current = pickPage
+  const attachItems: MenuItem[] = [
+    { label: 'Attach files…', icon: 'file', onSelect: () => fileInput.current?.click() },
+    { label: 'Open pages', icon: 'globe', sub: pages.map((p) => ({ label: pageLabel(p), onSelect: () => pickPage(p.tabId) })) },
+  ]
+  const ready = docs.filter((d) => d.ref)
+  const { uploading, failed } = chipState(docs)
+  /** Enter steers the running turn; Alt+Enter queues for after it. A stop-intent ("stop", "cancel", etc.) during a busy turn aborts instead. */
+  const send = (queue = false) => {
+    if (cmd && parsed) return void runCommand(cmd, parsed.args)
+    if (unknown && armed !== text) return setArmed(text)
+    const t = text.trim()
+    if (uploading) return setToast('Still uploading. Press Enter when it finishes') // before the empty guard, which would drop a file-only Enter silently
+    if ((!t && images.length === 0 && ready.length === 0) || halted || failed) return
+    if (t && images.length === 0 && ready.length === 0 && !pageCtx && showHelp(t, { view, page })) { setText(''); return }
+    if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
+    onPending?.(true)
+    const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
+    setReply(null)
+    setPageContext(agentId, null)
+    setText('')
+    setChips([])
+    setImages([])
+    setDocs([])
+    setAttachErr(null)
+    void submit(payload)
+  }
+  const pickCommand = (c: (typeof COMMANDS)[number], run: boolean) => {
+    if (c.args || !run) { setText(`/${c.name} `); area.current?.focus() } else void runCommand(c, '')
+  }
+  const stop = () => api.interrupt(agentId, undefined, isCrew ? undefined : sessionId).catch((e) => setError(errText(e)))
+
+  const mac = window.desktop?.environment?.platform === 'darwin' || /Mac/.test(navigator.platform)
+  const hasContent = text.trim().length > 0 || images.length > 0 || ready.length > 0
+  const actions = composerButtons(busy, hasContent)
+  const stopShows = busy && !hasContent && !halted // the send button is Stop while a reply runs and the box is empty; typing turns it back into Send (steer)
+  const stoppedMsg = error && /^stopped\b/i.test(error.trim())
+
+  return (
+    <div className="composer-wrap" ref={wrap}>
+      {above}
+      {error && (
+        <Banner
+          kind={stoppedMsg ? 'warn' : 'error'}
+          onDismiss={() => setError(null)}
+          onRetry={!stoppedMsg && last.current ? () => { void submit(retryPayload(last.current!)) } : undefined}
+        >
+          {surfaceError(error, devMode)}
+        </Banner>
+      )}
+      {popup && (
+        <Popover anchor={formRef} onClose={() => setClosed(true)} side="top" align="start" offset={8} role="listbox" sameWidth label={mq ? 'Mention a Bot or crew' : 'Commands'} id={listId} takeFocus={false} className="slash-list">
+          <div className="slash-opts" onMouseDown={(e) => e.preventDefault() /* the text field keeps focus */}>
+            {items.map((it, i) => (
+              <div key={it.key} id={`slash-${i}`} role="option" aria-selected={i === idx} className={i === idx ? 'sel' : ''}
+                onMouseMove={() => setIdx(i)} onClick={() => it.pick(true)}>
+                {it.lead && <span className="pop-lead">{it.lead}</span>}
+                <span className={it.lead ? 'truncate' : 'mono'}>{it.left}</span>
+                <span className="hint truncate">{it.right}</span>
+              </div>
+            ))}
+            {mq && !inCrew && <div role="presentation" className="pop-foot hint">Invites a Bot to reply here once</div>}
+          </div>
+        </Popover>
+      )}
+      {unknown && <div className="hint slash-hint" role="status">Unknown command — press Enter again to send as a message</div>}
+      {waiting && hasContent && !popup && !unknown && <div className="hint slash-hint" role="status">Replying will skip the pending card</div>}
+      <ComposerShell
+        as="form" barClass="composer-meta" ref={formRef as React.Ref<HTMLElement>} data-toast-clear dragging={dragging}
+        className={`composer${plan ? ' mode-plan' : ''}`}
+        onSubmit={(e) => { e.preventDefault(); send() }}
+        top={<>
+        <PluginPanels slot="composer-actions" agentId={agentId} />
+        {pageCtx && <ComposerPageChip ctx={pageCtx} onChange={(c) => setPageContext(agentId, c)} onRemove={() => setPageContext(agentId, null)} />}
+        {reply && (
+          <div className="reply-chip" role="status">
+            <span className="reply-mini">{reply.quote}</span>
+            <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><Icon name="x" size={10} /></button>
+          </div>
+        )}
+        {(images.length > 0 || docs.length > 0) && (
+          <div className="attachments">
+            {docs.map((d) => (
+              <span className={`attachment doc${d.error ? ' failed' : ''}`} key={d.key} title={d.error ? `${d.name}: ${d.error}` : d.name} aria-busy={!d.ref && !d.error}>
+                <Icon name={ICON[d.kind]} size={14} />
+                <span className="doc-text">
+                  <span className="truncate">{displayName(d.name)}</span>
+                  {d.error ? <span className="error-text" role="alert">{d.error}</span> : <span className="hint tnum">{d.ref ? fmtSize(d.size) : `Uploading ${Math.round(d.progress * 100)}%`}</span>}
+                  {!d.ref && !d.error && <progress className="doc-progress" max={1} value={d.progress} aria-label={`Uploading ${displayName(d.name)}`} />}
+                </span>
+                {d.error && <button type="button" className="retry" aria-label={`Retry ${displayName(d.name)}`} onClick={() => { setDocs((cur) => retrying(cur, d.key)); startUpload(d) }}>Retry</button>}
+                <Tip label="Remove" side="top"><button type="button" aria-label={`Remove ${displayName(d.name)}`} onClick={() => removeDoc(d)}><Icon name="x" size={10} /></button></Tip>
+              </span>
+            ))}
+            {images.map((im, i) => (
+              <span className="attachment" key={i}>
+                <img alt={`Attachment ${i + 1}`} src={`data:${im.mediaType};base64,${im.dataBase64}`} />
+                <Tip label="Remove" side="top"><button type="button" aria-label={`Remove attachment ${i + 1}`} onClick={() => setImages((c) => c.filter((_, j) => j !== i))}>
+                  <Icon name="x" size={10} />
+                </button></Tip>
+              </span>
+            ))}
+          </div>
+        )}
+        {attachErr && <div className="attach-error error-text pre-wrap" role="alert">{attachErr}</div>}
+        </>}
+        left={<>
+          <Tip label={pages.length ? 'Attach' : 'Attach files'} side="top"><button type="button" className="btn ghost icon cshell-icon" aria-label={pages.length ? 'Attach' : 'Attach files'} aria-haspopup={pages.length ? 'menu' : undefined} aria-expanded={pages.length ? !!attachMenu : undefined} disabled={halted}
+            onClick={(e) => { if (!pages.length) return fileInput.current?.click(); const r = e.currentTarget.getBoundingClientRect(); setAttachMenu({ x: r.left, y: r.top - 8 }) }}>
+            <Icon name="plus" />
+          </button></Tip>
+          {attachMenu && <ContextMenu x={attachMenu.x} y={attachMenu.y} onClose={() => setAttachMenu(null)} items={attachItems} />}
+          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden
+            onChange={(e) => { void addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+          {!isCrew && <ComposerMode mode={mode} plan={plan} mac={mac} onMode={(m) => { setMode(m).catch((e) => setError(errText(e))) }} onPlan={(on) => { setPlan(on).catch((e) => setError(errText(e))) }} />}
+        </>}
+        right={!isCrew ? <>
+          {agents.find((x) => x.id === agentId)?.kind === 'bot' && <ContextBar agentId={agentId} tick={ctxTick} onNewChat={onNewChat} />}
+          <ComposerModel agentId={agentId} />
+        </> : undefined}
+        send={<>
+          {stopShows ? (
+            <Tip label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} side="top"><Button variant="primary" icon="stop" className="send stop cshell-send" aria-label={`Stop (${mac ? '⌘.' : 'Ctrl+.'})`} onClick={() => void stop()} /></Tip>
+          ) : (
+          <>
+          {busy && devMode && <Tip label="Queue for after this turn (Alt+Enter)" side="top"><Button variant="ghost" className="queue-btn cshell-txt" disabled={halted || uploading || failed || !hasContent} onClick={() => send(true)}>Queue</Button></Tip>}
+          <Tip label={busy ? (devMode ? 'Steer the running turn (Enter)' : 'Send (Enter)') : 'Send (Enter)'} side="top"><button type="submit" className="btn primary icon send cshell-send" disabled={halted || uploading || failed || !hasContent} aria-busy={uploading}
+              aria-label={failed ? 'Remove or retry the failed file' : uploading ? 'Uploading attachments' : busy ? 'Send to the running turn' : 'Send'}>
+              <Icon name="send" />
+            </button></Tip>
+          </>
+          )}
+        </>}
+      >
+          <textarea
+            ref={area} aria-label="Message" aria-controls={popup ? listId : undefined} aria-activedescendant={popup && items[idx] ? `slash-${idx}` : undefined} rows={1} value={text} disabled={halted}
+            placeholder={halted ? 'Stopped' : `Message ${agentName.length > 36 ? agentName.slice(0, 35).trimEnd() : agentName}`}
+            onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); if (e.target.value) warm() }}
+            onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+            onFocus={warm}
+            onPaste={(e) => {
+              const files = [...e.clipboardData.files]
+              if (files.length) { e.preventDefault(); void addFiles(files) }
+            }}
+            onKeyDown={(e) => {
+              if (isModeCycleKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); cycleMode(); return }
+              if (isPlanKey(e, mac) && !isCrew && !e.nativeEvent.isComposing) { e.preventDefault(); togglePlan(); return }
+              if (popup) {
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length); return }
+                if (e.key === 'Escape') { e.preventDefault(); setClosed(true); return }
+                if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing)) { e.preventDefault(); items[idx]!.pick(e.key === 'Enter'); return }
+              }
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(devMode && e.altKey) }
+              else if (e.key === 'Escape' && !e.nativeEvent.isComposing) area.current?.blur() // nothing above consumed it: leave the box (⌘L comes back)
+            }}
+          />
+      </ComposerShell>
+    </div>
+  )
+}
