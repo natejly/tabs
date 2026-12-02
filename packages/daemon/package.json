@@ -1,0 +1,16 @@
+{
+  "name": "@boathouse/daemon",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "exits": "tsx src/exit-count.ts",
+    "test": "tsx --test src/*.test.ts",
+    "chaos": "tsx --test --test-timeout=60000 src/*.chaos.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": { "@boathouse/protocol": "workspace:*" },
+  "optionalDependencies": { "node-pty": "1.1.0" },
+  "devDependencies": { "@types/node": "^22", "tsx": "^4", "typescript": "^5.6.0" }
+}

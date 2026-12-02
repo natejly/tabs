@@ -1,0 +1,17 @@
+#!/bin/bash
+# For the Bot's shell: show Chromium on the screen instead of running it headless. One-shot flags exit without a window, so those stay headless.
+# The managed browser (user chrome) runs /usr/bin/chromium directly via box-cdp-broker. With no screen answering, Chromium runs headless
+# and this says why on stderr; it never fails because of the screen.
+REAL=${BOX_CHROMIUM_BIN:-/usr/bin/chromium}
+keep=; asked=
+for a; do case $a in --screenshot*|--print-to-pdf*|--dump-dom) keep=1;; --headless|--headless=*) asked=1;; esac; done
+if [ "$(id -un)" != chrome ] && [ -z "$keep" ]; then
+  if DISPLAY=:1 xdotool getdisplaygeometry >/dev/null 2>&1; then
+    args=(); for a; do case $a in --headless|--headless=*) ;; *) args+=("$a");; esac; done
+    set -- "${args[@]}"; export DISPLAY=:1
+  else
+    echo "chromium: no screen on :1, running headless" >&2
+    [ -z "$asked" ] && set -- --headless=new "$@"
+  fi
+fi
+exec "$REAL" "$@"
