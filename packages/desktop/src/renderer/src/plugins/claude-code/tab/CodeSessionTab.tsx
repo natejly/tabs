@@ -154,6 +154,7 @@ export function CodeSessionTab({ tab }: TabViewProps) {
   const [busy, setBusy] = useState(false)
   const inOrder = useRef(ordered()).current // hook: must sit above the early returns
   const [stopping, setStopping] = useState(false)
+  const [moving, setMoving] = useState(false)
   const mac = /Mac/.test(navigator.platform)
   const keyAct = useRef<(k: CodeKey) => void>(() => {})
   useEffect(() => on('stop-run', () => { // ⌘. stops the front coding tab's turn too (the Bot chat beside it takes the same event)
@@ -294,6 +295,10 @@ export function CodeSessionTab({ tab }: TabViewProps) {
     setStopping(true); setErr(null)
     codeApi.interrupt(id).catch((e) => setErr(errText(e))).finally(() => { setStopping(false); void run.reload(); emit('code:update', { sessionId: id }) })
   }
+  const moveIt = async () => { // ownership follows the computer it runs on: the tab keeps its id and reloads from the owning server
+    setMoving(true); setErr(null)
+    try { await codeApi.move(id) } catch (e) { setErr(errText(e)) } finally { setMoving(false); void run.reload(); emit('code:update', { sessionId: id }) }
+  }
   const resumeNow = () => void act(() => codeApi.resumeNow(id))
   const retry = (confirm = false) => void act(() => (s.live ? tabApi.send(id, 'Continue.', false) : codeApi.resume(id, confirm)))
   const lowMem = !!err && /resume anyway/.test(err) // the same prompt the New tab shows for a start
@@ -321,6 +326,8 @@ export function CodeSessionTab({ tab }: TabViewProps) {
           {s.pages && <Pages pages={s.pages} agentId={s.agentId} />}
           <span className="grow" />
           {(s.machineLabel || envs.machines.length > 1) && <EnvPicker machines={envs.machines} value={s.machineId} label={s.machineLabel} readOnly />}
+          {s.sleepingAt && <span className="hint" data-testid="ct-sleeping" role="status">Sleeping: wakes when you send a message</span>}
+          {!s.peer && s.machineId && envs.machines.some((m) => m.id === s.machineId && m.peerId) && <Button size="sm" variant="ghost" data-testid="ct-move" disabled={moving} onClick={() => void moveIt()}>{moving ? 'Moving…' : `Move to ${envs.machines.find((m) => m.id === s.machineId)?.label ?? 'its computer'}`}</Button>}
           <span className="ct-actions">{views.map((v) => <Button key={v.id} size="sm" variant="ghost" data-testid={`ct-view-${v.id}`} onClick={() => openView(s, v.id, v.label)}>{v.label}</Button>)}<Button size="sm" variant="ghost" icon="terminal" aria-label="Terminal" aria-pressed={dock} tip={`Terminal ${mac ? '⌘J' : 'Ctrl+J'}`} data-testid="ct-dock-toggle" onClick={() => setDock(!dock)} /><Button size="sm" variant="ghost" icon="info" aria-label="Session details" aria-pressed={details} tip="Session details" data-testid="ct-details-toggle" onClick={() => { setDetails(!details); setDetailsOpen(!details) }} /></span>
         </div>
         {s.statusLine && <StatusLine text={s.statusLine} />}

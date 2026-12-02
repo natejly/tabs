@@ -219,3 +219,22 @@ test('a spawn the owner started outlives the short lease: it keeps running while
     process.kill(started.pid, 'SIGKILL')
   } finally { await m.close(); a.close() }
 })
+
+test('with no owner lease set, an owner-started spawn is never killed by losing its server (only an explicit Stop ends it)', async () => {
+  const root2 = realpathSync(mkdtempSync(join(tmpdir(), 'gb-nolease-')))
+  const sp: { id: string; frame: RequestFrame } = { id: 'q-nl', frame: { type: 'spawn', requestId: 'nl1', command: '/bin/sleep', args: ['30'], cwd: root2, authorizedBy: 'approval' } }
+  const a = stub({ cred: 'ca', queue: [sp] })
+  const ua = await a.listen()
+  const m = mesh({ leaseMs: 300, leaseCheckMs: 50, hello: () => ({ label: 't', localRoot: root2, supervised: false, localToolPermission: 'always', capabilities: { shell: true, read: true, ls: true, upload: true, download: true } }) })
+  try {
+    m.sync([{ url: ua, credential: 'ca' }])
+    a.notify()
+    await until(() => a.got.frames.some((f) => f.type === 'control' && f.event === 'started'))
+    a.st.down = true // the server is gone, for ten times the short lease
+    await new Promise((r) => setTimeout(r, 3000))
+    assert.ok(!a.got.frames.some((f) => f.type === 'control' && f.event === 'exit'), 'still running')
+    const started = a.got.frames.find((f) => f.type === 'control' && f.event === 'started') as { pid: number }
+    process.kill(started.pid, 0) // alive
+    process.kill(-started.pid, 'SIGKILL') // test cleanup: the spawn's own process group
+  } finally { await m.close(); a.close() }
+})

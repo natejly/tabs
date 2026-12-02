@@ -276,7 +276,7 @@ export async function ask(ctx: Ctx, rec: Rec, toolName: string, input: Record<st
     chatRule: !plan && !risky && !noAuto && !['ask', 'deny'].includes(rule.r),
     ...(plan ? { skip: false } : rec.startMode ? { skip: skipOn(ctx, rec) } : {}), // Skip never accepts a plan; for a session with a picked mode the Bot's live Skip beats it (the gate reads the Bot's switch itself for the rest), and Skip waives everything but sends, payments and secrets
     ...(plan && typeof input.plan === 'string' ? { deviceGuard: () => (wholeCommandShown({ command: input.plan as string, toolName }) ? undefined : 'This plan is too long for a phone to show whole. Open the plan on your Mac to accept it.') } : {}), // a paired phone accepts only a plan it can show whole
-    signal, source: rec.source,
+    signal, source: rec.source, ...(rec.source === 'user' ? { noExpiry: true } : {}), // the owner's session waits for them however long no device is open
     onAsk: (approvalId) => {
       asked = true
       pending.set(pid = approvalId, { rec, toolName, input })

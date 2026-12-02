@@ -176,6 +176,8 @@ interface ApprovalRec {
 /** A pending owner-turn card as stored for a restart (`approval_resume`, db.ts migration 3). `digest` is the card's actionHash. */
 interface ResumeRow { approval_id: string; bot_id: string; agent_id: string; session: string; tool_use_id: string; tool_name: string; surface: string; digest: string; source: string; forced: number; created_at: number; expires_at: number; state: 'pending' | 'approved' | 'consumed' | 'closed' }
 export const OUTCOME_UNKNOWN = 'The owner approved this call, but the server restarted while it was running, so it is not known whether it finished. It was not repeated. Check whether it happened before doing anything else, and do not just run it again.'
+/** A card with no clock (`noExpiry`). */
+const NO_EXPIRY_MS = 10 * 365 * 24 * 3600_000
 /** Touch ID approvals expire after 2 minutes. */
 export const TOUCHID_TTL_MS = 120_000
 interface Waiter {
@@ -341,6 +343,8 @@ export class Approvals {
     /** Human-readable card content (see present.ts); stored on the entry and in the audit row. */
     presentation?: Presentation
     signal: AbortSignal
+    /** The card waits for the owner with no clock (a coding session on an always-on server: no device may be open for hours). Never for Touch ID cards. */
+    noExpiry?: boolean
     /** Who started this turn; non-user turns are unattended (H4). */
     source?: Initiator
     /** E23: the run this call belongs to; an unattended card pushes one generic ntfy line per run. */
@@ -521,7 +525,7 @@ export class Approvals {
       ctx.audit.log('approval_repeat_denied', t.agent.id, { toolName: p.toolName, surface: p.surface, actionHash: hash })
       return { ok: false, reason: EXPIRED_REASON, repeat: true }
     }
-    const ttl = touchid ? TOUCHID_TTL_MS : unattended ? this.ttlMs : this.attendedTtlMs
+    const ttl = touchid ? TOUCHID_TTL_MS : p.noExpiry ? NO_EXPIRY_MS : unattended ? this.ttlMs : this.attendedTtlMs
     const expiresAt = Date.now() + ttl
     const rv = await p.review?.().catch(() => undefined)
     const review = rv && JSON.stringify(rv.data).length <= REVIEW_MAX ? rv : undefined
@@ -552,8 +556,8 @@ export class Approvals {
     ctx.tx.update(p.toolEntryId, { status: 'pending_approval' })
     for (const id of new Set([t.tAgentId, t.agent.id])) ctx.agents.setStatus(id, 'waiting') // a shared thread's approval also flags the Bot that asked
     const verdict = await new Promise<{ r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped'; why?: string; edited?: Record<string, unknown>; always?: boolean; alwaysByOwner?: boolean }>((resolve) => {
-      const timer = setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl)
-      if (!unattended && !touchid) timer.unref?.() // an owner-turn card must not keep the process alive
+      const timer = ttl >= NO_EXPIRY_MS ? undefined : setTimeout(() => this.finish(approvalId, 'expired', EXPIRED_REASON, 'mode'), ttl) // setTimeout overflows past 24 days
+      if (!unattended && !touchid) timer?.unref?.() // an owner-turn card must not keep the process alive
       const settle = (r: 'approved' | 'denied' | 'expired' | 'skipped' | 'stopped', why?: string, edited?: Record<string, unknown>) => {
         clearTimeout(timer)
         p.signal.removeEventListener('abort', onAbort)
