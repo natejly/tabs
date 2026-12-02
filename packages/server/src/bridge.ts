@@ -65,8 +65,8 @@ interface Pending {
   bytes: number
 }
 /** A request someone is waiting on. */
-interface Req { machineId: string; type: string; frame: RequestFrame; started: boolean; missing?: ReturnType<typeof setTimeout> }
-const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain'))
+interface Req { machineId: string; type: string; frame: RequestFrame; started: boolean; /** A process that outlives its link (replay): stdin waits for the computer instead of expiring. */ keep?: true; missing?: ReturnType<typeof setTimeout> }
+const isTerminal = (f: ResponseFrame) => f.type !== 'client' && !(f.type === 'control' && (f.event === 'started' || f.event === 'drain' || f.event === 'attached'))
 
 /**
  * Server side of the user-computer bridge. The daemon only dials out: it holds a watch SSE, polls for
@@ -218,10 +218,18 @@ export class Bridge {
   }
   /** Spawn requests someone is still waiting on for this machine. */
   wantedSpawns(machineId: string): Set<string> {
-    const out = new Set<string>()
+    const out = new Set<string>(this.held.get(machineId))
     for (const [rid, r] of this.reqs) if (r.machineId === machineId && r.type === 'spawn') out.add(rid)
     return out
   }
+  /** Spawns a restarted server still means to take over (the coding-session runner knows them from its records): a hello that lists them does not get them killed. */
+  private held = new Map<string, Set<string>>()
+  holdSpawn(machineId: string, rid: string): void { (this.held.get(machineId) ?? this.held.set(machineId, new Set()).get(machineId)!).add(rid) }
+  releaseSpawn(machineId: string, rid: string): void { this.held.get(machineId)?.delete(rid) }
+  /** What this machine's daemon last said it runs (undefined: it did not say, an old daemon). */
+  liveSpawnsOf(machineId: string): ReadonlySet<string> | undefined { return this.liveSeen.get(machineId) }
+  /** Stop a spawn this server does not (or no longer) drive. Delivered whenever the machine is next connected. */
+  stopSpawn(machineId: string, rid: string): void { this.killSpawn(machineId, rid) }
   /** Tell a daemon to kill a spawn nobody wants; delivered whenever it is next connected (kill frames never expire). */
   private killSpawn(machineId: string, spawnId: string): void {
     if ((this.queues.get(machineId) ?? []).some((p) => p.frame.type === 'spawn_ctl' && p.frame.op === 'kill' && p.frame.spawnId === spawnId)) return
@@ -419,7 +427,10 @@ export class Bridge {
   private stale(p: Pending, now: number, ttl: number): boolean {
     const f = p.frame
     if (f.type !== 'spawn_ctl' || f.op === 'kill') return false
-    return now - p.enqueuedAtMs > ttl || !this.reqs.has(f.spawnId)
+    const r = this.reqs.get(f.spawnId)
+    if (!r) return true
+    if (r.keep && (f.op === 'stdin' || f.op === 'eof' || f.op === 'attach' || f.op === 'commit')) return false // the owner's words wait for the computer, however long it is away
+    return now - p.enqueuedAtMs > ttl
   }
   submit(machineId: string, frames: ResponseFrame[], from?: { stream: string; seq: number }): void {
     this.touch(machineId)
@@ -450,7 +461,7 @@ export class Bridge {
    */
   request(
     frame: RequestFrame,
-    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string },
+    o: { onFrame?: (f: ResponseFrame) => void; signal?: AbortSignal; timeoutMs: number; /** Run on this machine; offline = reject (the caller decides on a fallback). */ machineId?: string; /** `frame` is an `attach` to a spawn the daemon already runs (a restarted server taking it over): tracked as that spawn, so reconcile treats it as wanted. */ adopt?: true },
   ): Promise<ResponseFrame> {
     if (this.opts.halted?.()) return Promise.reject(new Error('Tabs is stopped. Resume in Settings.'))
     const machine = this.connectedMachine(o.machineId)
@@ -473,7 +484,7 @@ export class Bridge {
         o.signal?.removeEventListener('abort', onAbort)
         fn()
       }
-      const cancel = () => this.enqueue(machine.machineId, { type: 'cancel', requestId: rid })
+      const cancel = () => { if (!o.adopt) this.enqueue(machine.machineId, { type: 'cancel', requestId: rid }) } // an attach only listens: giving it up must not stop the process
       const onAbort = () => {
         cancel()
         done(() => reject(new Error('Cancelled')))
@@ -492,10 +503,10 @@ export class Bridge {
         audit('bridge_expired', { reason: 'not picked up' })
         done(() => reject(new Error(OFFLINE_MESSAGE)))
       }, this.opts.pickupMs ?? PICKUP_MS)
-      const req: Req = { machineId: machine.machineId, type: frame.type, frame, started: false }
+      const req: Req = { machineId: machine.machineId, type: o.adopt ? 'spawn' : frame.type, frame, started: false, ...(o.adopt || (frame.type === 'spawn' && frame.replay) ? { keep: true as const } : {}) }
       this.reqs.set(rid, req)
       this.waiting.set(rid, (f) => {
-        if (f.type === 'control' && f.event === 'started') req.started = true
+        if (f.type === 'control' && (f.event === 'started' || f.event === 'attached')) req.started = true
         o.onFrame?.(f)
         if (isTerminal(f)) done(() => resolve(f))
       })
