@@ -9,11 +9,13 @@ import { parseFrontmatter } from '../../skills.js'
 import { resourcePath } from '../../resources.js'
 import { compiledFor, compileCanvas } from './compile.js'
 import { clearRefresh } from './live.js'
+import { trashCanvas } from './trash.js'
 import { changeField, unavailable } from '../files/change.js'
-import { MAX_OPS, versioned, type Op } from '../versioned.js'
+import { dataTitle, MAX_OPS, versioned, type Op } from '../versioned.js'
 
 export const MAX_HTML = 1_048_576
-const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
+const V = versioned<Canvas>({ noun: 'canvas', items: 'canvases', vers: 'canvas_versions', body: 'html', title: 'title', titleOp: 'set_title', idKey: 'canvasId', maxBody: MAX_HTML, readTool: 'canvas_read', extra: ['format'], trash: (ctx, id) => trashCanvas(ctx, id), versionOut: (v) => (v.format === 'tsx' ? { format: 'tsx', js: compiledFor(v.canvasId as string, v.version as number, v.html as string) } : { format: 'html' }), onRemove: (ctx, id) => { ctx.store('canvas_state').del(id); clearRefresh(ctx, id) } })
+/** `deleteCanvas` removes for good (a deleted Bot, a revoked source); the owner's Delete and canvas_delete use trashCanvas. */
 export const canvases = V.items, versions = V.versions, deleteCanvas = V.remove, restoreVersion = V.restore, writeVersion = V.write, canvasRoutes = V.routes
 export type CanvasOp = { op: 'str_replace'; old: string; new: string } | { op: 'set_title'; title: string } | { op: 'replace_all'; html?: string; tsx?: string }
 /** replace_all takes {tsx} (or legacy {html}); the body lives in `html` either way. */
@@ -40,6 +42,7 @@ export const CANVAS_GUIDE = `Canvases: live React pages the owner opens beside t
 - One self-contained TSX module: \`export default function Canvas()\`. Import only from "react" and "boathouse/canvas"; no network. Embed data inline.
 - Kit: <Section id title defaultOpen?>, <Checkbox id label>, <Checklist id items>, <Table columns rows>, <BarChart data>, <LineChart data|series>, <Math tex block?>, useCanvasState(key, initial) (persists; stateful components need a stable \`id\`).
 - Compile errors come back with line:col; fix and retry. Change a canvas with canvas_edit str_replace, not by recreating it.
+- Delete a canvas with canvas_delete {id} (to the Trash for 30 days), not file_delete.
 - Before writing or redesigning a canvas call canvas_style and follow it; self-review against its checklist.`
 
 /** Boot, once: Bots that could write documents get the canvas plugin. */
@@ -51,7 +54,7 @@ export function migrateCanvas(ctx: Ctx): void {
 
 const find = (c: ToolCtx, id: unknown): Canvas => {
   const cv = canvases(c.ctx).get(str(id, 'id'))
-  if (!cv || cv.agentId !== c.t.agent.id) throw new Error('No such canvas')
+  if (!cv || cv.agentId !== c.t.agent.id) throw new Error(`No such canvas with id "${str(id, 'id')}". Ids from memory can be stale: canvas_list shows your canvases.`)
   return cv
 }
 const card = (c: ToolCtx, cv: Canvas) => c.ctx.tx.add(c.t.tAgentId, c.t.tSessionId, { kind: 'artifact', type: 'canvas', id: cv.id, title: cv.title, version: cv.version }, c.t.author)
@@ -130,6 +133,23 @@ export const canvasTools: ToolDef[] = [
     required: [],
     summary: () => 'Read dashboard style',
     async run(_i, c) { return canvasStyle(c.ctx) },
+  },
+  {
+    name: 'canvas_delete',
+    description: 'Delete (remove) a canvas by id. It goes to the Trash, where the owner can restore it for 30 days. Find ids with canvas_list.',
+    properties: { id: S('Canvas id') },
+    required: ['id'],
+    summary: (i) => `Delete canvas ${i.id}`,
+    async present(ctx, i, o) {
+      const cv = canvases(ctx).get(String(i.id ?? ''))
+      const mine = cv && cv.agentId === o.agent.id ? cv : undefined
+      return { title: `Delete canvas ${mine ? mine.title : String(i.id ?? '')}?`, summary: 'It goes to the Trash for 30 days.', ...(mine ? { fields: [{ label: 'Version', value: `v${mine.version}` }] } : { warning: 'No canvas found with that id.' }) }
+    },
+    async run(i, c) {
+      const cv = find(c, i.id)
+      trashCanvas(c.ctx, cv.id)
+      return `Deleted canvas ${JSON.stringify(dataTitle(cv.title))} (${cv.id}); it is in the Trash for 30 days, where the owner can restore it.`
+    },
   },
   {
     name: 'canvas_list',

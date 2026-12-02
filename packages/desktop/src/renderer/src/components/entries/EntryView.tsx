@@ -10,7 +10,8 @@ import { notifyError, useApp } from '../../context'
 import { botStyleOf } from '../../lib/botColor'
 import { BotCrewmate } from '../crewmate/BotCrewmate'
 import { clipLong } from '../../lib/clipLong'
-import { isQueuedSend, sendChipText, useSendMode } from '../../lib/sendState'
+import { isQueuedSend, isWaitingSend, sendChipText, useSendMode } from '../../lib/sendState'
+import { pendingActions, usePending } from '../../lib/pendingSends'
 import { ChatEntries, QuoteLine, ReactionBar, ReactionPills } from './reactions'
 import { targetOf } from '../../lib/ctxpanel'
 import { formatRelative, formatShort } from '../../lib/format'
@@ -242,10 +243,49 @@ function useSendInfo(entry: Entry, unsent?: boolean) {
   return { unsent, mode, answered } // what the server did (reply mode, entry flags), never a client guess
 }
 
-/** The user bubble: muted while its message waits in the queue (the server's `queued` flag on this entry), normal once a turn takes it up. */
+/** Whether the bubble waits: held in the queue, routed into the running turn and not read yet, or sent while the Bot was busy and not stored yet. */
+function useWaiting(entry: Entry, unsent?: boolean): boolean {
+  const p = usePending(entry.entryId)
+  const b = entry.body.kind === 'user_message' ? entry.body : undefined
+  return isWaitingSend({ unsent, queued: b?.queued, steering: b?.steering, pending: !!p?.queued, failed: !!p?.failed })
+}
+
+/** The user bubble: muted while its message waits (see useWaiting), normal once the Bot takes it up; marked when its send failed. */
 function UserBubble({ entry, unsent, children }: { entry: Entry; unsent?: boolean; children: React.ReactNode }) {
-  const q = isQueuedSend({ unsent, queued: entry.body.kind === 'user_message' && entry.body.queued })
-  return <div className={`bubble user${q ? ' queued' : ''}`} {...(q ? { title: 'Waiting to send', 'aria-label': 'Waiting to send' } : {})}>{children}</div>
+  const q = useWaiting(entry, unsent)
+  const failed = !!usePending(entry.entryId)?.failed
+  return <div className={`bubble user${q ? ' queued' : ''}${failed ? ' failed' : ''}`} {...(q ? { title: 'Queued: the Bot reads it when it is free', 'aria-label': 'Queued' } : {})}>{children}</div>
+}
+
+/** Under a waiting bubble: "Queued", plus Send now / Don't send once the server holds it in the queue. A failed send: "Not sent" with Retry and Edit. */
+function SendState({ entry, unsent }: { entry: Entry; unsent?: boolean }) {
+  const p = usePending(entry.entryId)
+  const waiting = useWaiting(entry, unsent)
+  if (p?.failed) {
+    const h = pendingActions(entry.agentId)
+    return (
+      <div className="send-failed" role="alert">
+        <span className="send-state-label">Not sent: {p.failed}</span>
+        {h && <Button variant="ghost" size="sm" onClick={() => h.retry(p.id)}>Retry</Button>}
+        {h && <Button variant="ghost" size="sm" onClick={() => h.edit(p.id)}>Edit</Button>}
+      </div>
+    )
+  }
+  if (!waiting) return null
+  return (
+    <div className="send-waiting">
+      <span className="send-state-label">Queued</span>
+      {!p && <QueuedActions entry={entry} unsent={unsent} />}
+    </div>
+  )
+}
+
+/** Reactions need the stored entry: a send the server has not echoed yet has none. */
+function UserReactions({ entry }: { entry: Entry }) {
+  const p = usePending(entry.entryId)
+  if (p || entry.body.kind !== 'user_message') return null
+  const b = entry.body
+  return <><ReactionPills entry={entry} reactions={b.reactions} /><ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} /></>
 }
 
 /** A message waiting behind the running turn: send it into that turn now, or don't send it (AffectUI's steering "Now" and ×). No label: the muted bubble already says it waits. */
@@ -321,9 +361,8 @@ export function EntryView({ entry, showAuthor, noByline }: { entry: Entry; showA
             {b.text && <UserText text={answerText(b.text)} />}
             <SendChip entry={entry} unsent={b.unsent} />
           </UserBubble>
-          <QueuedActions entry={entry} unsent={b.unsent} />
-          <ReactionPills entry={entry} reactions={b.reactions} />
-          <ReactionBar entry={entry} reactions={b.reactions} quote={b.text} saveTo={b.text.length > 200 ? entry.agentId : undefined} />
+          <SendState entry={entry} unsent={b.unsent} />
+          <UserReactions entry={entry} />
           </div>
         </div>
       )
