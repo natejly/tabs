@@ -44,11 +44,16 @@ export function ReactionPills({ entry, reactions }: { entry: Entry; reactions?: 
   )
 }
 
-/** Toolbar for one message: react, Reply, and More (Copy, Quote, Save to Files). Hidden until the action area, toolbar, or menu is hovered; focus and touch keep it reachable. */
+/** Toolbar for one message: Copy (turns into a check), react, Reply, and More (Quote, Save to Files). Hidden until the action area, toolbar, or menu is hovered; focus and touch keep it reachable. */
+const COPIED_MS = 1500
+
 export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry; reactions?: Reaction[]; quote: string; saveTo?: string }) {
   const [pending, setPending] = useState(false)
   const [open, setOpen] = useState<'emoji' | 'more' | null>(null)
   const [saveState, setSaveState] = useState<'idle' | 'busy' | 'saved'>('idle')
+  const [copied, setCopied] = useState(false)
+  const copiedT = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => () => clearTimeout(copiedT.current), [])
   const emojiBtn = useRef<HTMLButtonElement>(null)
   const moreBtn = useRef<HTMLButtonElement>(null)
   const react = (emoji: ReactionEmoji) => {
@@ -58,14 +63,20 @@ export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry;
   }
   const text = answerText(quote)
   const toggle = (k: 'emoji' | 'more') => setOpen((o) => (o === k ? null : k))
+  const copy = () => {
+    void navigator.clipboard?.writeText(text).then(() => { setCopied(true); clearTimeout(copiedT.current); copiedT.current = setTimeout(() => setCopied(false), COPIED_MS) }).catch((e) => reportChatError(entry.agentId, e))
+  }
   const save = () => {
     if (!saveTo || saveState !== 'idle') return
     setSaveState('busy')
     api.saveToLibrary({ agentId: saveTo, text: quote, format: 'md' }).then(() => setSaveState('saved')).catch((e) => { reportChatError(entry.agentId, e); setSaveState('idle') })
   }
   return (
-    <div className={`reaction-bar${open ? ' open' : ''}`} role="toolbar" aria-label="Message actions">
+    <div className={`reaction-bar${open || copied ? ' open' : ''}`} role="toolbar" aria-label="Message actions">
       <div className="reaction-tools">
+        {/* Copy is one click and says it worked: the icon morphs into a check for a moment (the bar stays lit while it shows). */}
+        <Tip label={copied ? 'Copied' : 'Copy'}><Button variant="ghost" size="sm" className={`copy-btn${copied ? ' copied' : ''}`} aria-label={copied ? 'Copied' : 'Copy'} onClick={copy}><span className="copy-ico" aria-hidden="true"><Icon name="copy" size={14} /><Icon name="check" size={14} /></span></Button></Tip>
+        <span className="sr-only" role="status">{copied ? 'Copied' : ''}</span>
         <button ref={emojiBtn} type="button" aria-label="Add reaction" aria-haspopup="true" aria-expanded={open === 'emoji'} onClick={() => toggle('emoji')}><Icon name="smile" size={14} /></button>
         <button type="button" className="reply-btn" aria-label="Reply" onClick={() => emit('reply-to', { agentId: entry.agentId, entryId: entry.entryId, quote })}><Icon name="reply" size={14} /></button>
         <button ref={moreBtn} type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open === 'more'} onClick={() => toggle('more')}><Icon name="moreH" size={14} /></button>
@@ -78,7 +89,6 @@ export function ReactionBar({ entry, reactions, quote, saveTo }: { entry: Entry;
         )}
         {open === 'more' && (
           <Menu anchor={moreBtn} onClose={() => setOpen(null)} side="bottom" align="end" label="More actions" items={[
-            { label: 'Copy', onSelect: () => { void navigator.clipboard?.writeText(text).catch((e) => reportChatError(entry.agentId, e)) } },
             { label: 'Quote', onSelect: () => emit('quote-text', { agentId: entry.agentId, text }) },
             ...(saveTo ? [{ label: saveState === 'saved' ? 'Saved' : 'Save to Files', disabled: saveState !== 'idle', keepOpen: true, onSelect: save }] : []),
           ]} />

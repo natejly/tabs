@@ -2,6 +2,7 @@ import type { Entry, PlanItem } from '@boathouse/protocol'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useApp } from '../context'
 import { latestPlan, pendingApproval, progress, showCard, stepRows, type StepRow } from '../lib/steerPlan'
+import { Collapse } from './entries/Collapse'
 import { Icon } from './icons'
 import './steerplan.css'
 
@@ -94,7 +95,7 @@ export function SteerDock({ agentId, entries, sessionId, busy }: { agentId: stri
         <span className="sp-count tnum">{state === 'done' ? `· ${done} of ${total}` : `${done} of ${total}`}</span>
         <span className="sp-chev" aria-hidden="true"><Icon name="chevron" size={14} /></span>
       </button>
-      {expanded && <div id={`sp-list-${plan.entryId}`} className="sp-body" style={{ maxHeight: maxH }}><PlanRows rows={rows} nRun={nRun} listRef={list} /></div>}
+      <Collapse open={expanded} id={`sp-list-${plan.entryId}`} lazy><div className="sp-body" style={{ maxHeight: maxH }}><PlanRows rows={rows} nRun={nRun} listRef={list} /></div></Collapse>{/* the one chat disclosure that used to pop open */}
     </section>
   )
 }

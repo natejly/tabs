@@ -9,6 +9,7 @@ import { changeTotals, installedEditors, machineName, untrackedLines } from './d
 import { BRANCH_NAME, git, gitHasAttrSource, mergeBase } from './git.js'
 import { notOwn, sessionPorts } from './ports.js'
 import { machineLabel, remoteExec, shq } from './machines.js'
+import { gitOf, onOtherComputer } from './remotefiles.js'
 import { liveRec } from './runner.js'
 import { save } from './save.js'
 import { repoOf, sessions, type Rec } from './store.js'
@@ -31,7 +32,7 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/details`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = rec(c.req.param('id'))
-    if (s.remote && s.machineId) return c.json(await remoteDetails(ctx, s, baseOf(s)))
+    if (onOtherComputer(ctx, s)) return c.json(await remoteDetails(ctx, s, baseOf(s)))
     const cwd = s.cwd
     const out: Record<string, unknown> = { machine: await machineName(), cwd, editors: installedEditors(), live: s.live && s.state !== 'idle', forge: s.ship?.forge ?? repoOf(ctx, s.repoId)?.forge, folderGone: !fs.existsSync(cwd) }
     if (out.folderGone) return c.json(out)
@@ -48,8 +49,10 @@ export function detailsRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/branches`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const s = rec(c.req.param('id'))
-    if (!fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone.')
-    const [cur, all] = await Promise.all([git(s.cwd, ['rev-parse', '--abbrev-ref', 'HEAD']), git(s.cwd, ['for-each-ref', '--format=%(refname:short)', 'refs/heads/'])]).catch((e) => { throw new HttpError(409, `Branches could not be read: ${errMsg(e).slice(0, 200)}`) })
+    const other = onOtherComputer(ctx, s)
+    if (!other && !fs.existsSync(s.cwd)) throw new HttpError(409, 'The working folder is gone.')
+    const g = other ? gitOf(ctx, s) : (a: string[]) => git(s.cwd, a)
+    const [cur, all] = await Promise.all([g(['rev-parse', '--abbrev-ref', 'HEAD']), g(['for-each-ref', '--format=%(refname:short)', 'refs/heads/'])]).catch((e) => { throw new HttpError(409, `Branches could not be read: ${errMsg(e).slice(0, 200)}`) })
     return c.json({ current: cur.trim(), branches: all.split('\n').map((x) => x.trim()).filter((x) => BRANCH_NAME.test(x)).slice(0, 200) })
   })
 

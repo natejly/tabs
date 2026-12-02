@@ -153,11 +153,18 @@ export function costLabel(usd: number, priced: number, unpriced: number): string
 }
 
 export interface ThinkingView { label: string; preview: string; expandable: boolean }
-/** Collapsed thinking row: the first non-empty line as the preview; no readable text (redacted/omitted) keeps a bare "Thinking". */
-export function thinkingView(summary: string, streaming: boolean): ThinkingView {
+/** "Thought for 12s" / "Thought for 1m 5s"; under a second, or no timing (older entries), a plain "Thought". */
+export function thoughtFor(ms?: number): string {
+  if (!ms || ms < 1000) return 'Thought'
+  const s = Math.round(ms / 1000)
+  return s < 60 ? `Thought for ${s}s` : `Thought for ${Math.floor(s / 60)}m${s % 60 ? ` ${s % 60}s` : ''}`
+}
+/** Collapsed thinking row: the first non-empty line as the preview. "Thinking" while it streams, "Thought for Ns" once done. */
+export function thinkingView(summary: string, streaming: boolean, ms?: number): ThinkingView {
   const text = summary.trim()
-  if (!text) return { label: 'Thinking', preview: '', expandable: false }
-  return { label: 'Thinking', preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
+  const label = streaming ? 'Thinking' : thoughtFor(ms)
+  if (!text) return { label, preview: '', expandable: false }
+  return { label, preview: text.split('\n').find((l) => l.trim())!.trim(), expandable: true }
 }
 
 type Proactive = { source: string; why: string } | undefined

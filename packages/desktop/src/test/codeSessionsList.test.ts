@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CodeSession } from '@boathouse/protocol'
-import { byDate, dateBucket, group, snippetParts, stateOf } from '../renderer/src/plugins/claude-code/sessions/model'
+import { byDate, dateBucket, recent, snippetParts, stateOf } from '../renderer/src/plugins/claude-code/sessions/model'
 
 const s = (id: string, over: Partial<CodeSession> = {}): CodeSession => ({ id, agentId: 'a', repoId: 'r1', cwd: '/x', title: id, prompt: '', source: 'user', state: 'idle', live: false, files: [], costUsd: 0, turns: 0, tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, createdAt: 1, ...over })
 const label = (id: string) => ({ r1: 'Alpha', r2: 'Beta' })[id] ?? id
@@ -15,24 +15,24 @@ test('phases fold into running, needs-you, ready, done; a failure stays visible'
   assert.equal(stateOf(s('a', { state: 'waiting' })), 'needs-you') // an old record with no phase
 })
 
-test('grouped by project; pinned first, then needs-you and running, then newest; settled sessions leave the groups', () => {
+test('one list across projects: pinned first, then needs-you and running by recency, then newest; settled sessions leave it', () => {
   const list = [
-    s('old', { phase: 'done', endedAt: 10 }), s('new', { phase: 'done', endedAt: 50 }), s('run', { phase: 'running', live: true, endedAt: 1 }), s('ask', { phase: 'needs_you', endedAt: 2 }),
+    s('old', { phase: 'done', endedAt: 10 }), s('new', { phase: 'done', endedAt: 50 }), s('run', { phase: 'running', state: 'running', live: true, endedAt: 1 }), s('ask', { phase: 'needs_you', endedAt: 2 }),
     s('pin', { phase: 'done', pinnedAt: 5, endedAt: 0 }), s('b1', { repoId: 'r2', phase: 'ready', endedAt: 99 }), s('away', { phase: 'done', settledAt: 7 }),
   ]
-  const g = group(list, label)
-  assert.deepEqual(g.groups.map((x) => x.label), ['Alpha', 'Beta']) // the project that needs you is first
-  assert.deepEqual(g.groups[0]!.rows.map((r) => r.id), ['pin', 'ask', 'run', 'new', 'old'])
+  const g = recent(list, label)
+  assert.deepEqual(g.rows.map((r) => r.id), ['pin', 'ask', 'run', 'b1', 'new', 'old']) // another project's newer session sits among the rest by time, not under its own heading
   assert.deepEqual(g.settled.map((r) => r.id), ['away'])
 })
 
-test('filter matches title, branch, engine and project; a filter that matches nothing leaves no groups', () => {
+test('filter matches title, branch, engine and project; a filter that matches nothing leaves no rows', () => {
   const list = [s('Fix login', { branch: 'cc/login' }), s('Docs', { repoId: 'r2', engine: 'codex' })]
-  assert.deepEqual(group(list, label, 'login').groups.map((x) => x.label), ['Alpha'])
-  assert.deepEqual(group(list, label, 'CODEX').groups.map((x) => x.label), ['Beta'])
-  assert.deepEqual(group(list, label, 'beta').groups.length, 1)
-  assert.deepEqual(group(list, label, 'cc/log').groups.length, 1)
-  assert.equal(group(list, label, 'zzz').groups.length, 0)
+  const ids = (q: string) => recent(list, label, q).rows.map((r) => r.id)
+  assert.deepEqual(ids('login'), ['Fix login'])
+  assert.deepEqual(ids('CODEX'), ['Docs'])
+  assert.deepEqual(ids('beta'), ['Docs'])
+  assert.deepEqual(ids('cc/log'), ['Fix login'])
+  assert.deepEqual(ids('zzz'), [])
 })
 
 test('snippet parts mark the matched words and nothing else', () => {

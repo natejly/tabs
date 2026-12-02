@@ -15,7 +15,7 @@ beforeEach(() => Object.assign(LIMITS, SAVED))
 
 function setup(n = 3) {
   const cast = new Cast()
-  const { ctx, cleanup } = makeCtx(cast)
+  const { ctx, cleanup, wakes } = makeCtx(cast)
   ctx.settings.put({ model: 'openai:gpt-6.1-sol' }, 'owner') // the room's cost brakes count dollars, and a plan model is $0: meter the Bots
   const names = ['Ann', 'Ben', 'Cy', 'Di'].slice(0, n)
   const bots = names.map((name) => ctx.agents.create({ name, instructions: `${name} handles ${name.toLowerCase()} things.\nMore.` }))
@@ -27,7 +27,7 @@ function setup(n = 3) {
   const said = (): string[] => thread().flatMap((e) => (e.body.kind === 'assistant_text' ? [`${ctx.agents.get(e.authorAgentId!)!.name}: ${e.body.text}`] : []))
   const notices = (): string[] => thread().flatMap((e) => (e.body.kind === 'notice' ? [e.body.text] : []))
   const idle = () => roomIdle(ctx, crew.id)
-  return { cast, ctx, cleanup, bots, a, b, c, crew, owner, thread, said, notices, idle }
+  return { cast, ctx, cleanup, wakes, bots, a, b, c, crew, owner, thread, said, notices, idle }
 }
 type S = ReturnType<typeof setup>
 
@@ -178,15 +178,14 @@ test('the per-reply Stop path (loop.interrupt) stops the whole room', run(async 
 }))
 
 // ---- private aside ----
-test('tell_owner lands in the Bot\'s own 1:1 chat, not the room (titled with author and crew)', run(async ({ cast, ctx, a, owner, said, thread, idle }) => {
+test('tell_owner lands in the Bot\'s own 1:1 chat, not the room (titled with author and crew)', run(async ({ cast, ctx, wakes, a, owner, said, thread, idle }) => {
   cast.say(a.id, { tool: { name: 'tell_owner', input: { title: 'Heads up', message: 'Your card expires soon' } } }, { text: 'sent you a note' })
   await owner('@Ann anything private?', 'aside1')
   await idle()
-  const own = ctx.tx.page(a.id).flatMap((e) => (e.body.kind === 'widget' ? [e.body] : []))
+  const own = ctx.tx.page(a.id).flatMap((e) => (e.body.kind === 'assistant_text' ? [e.body] : []))
   assert.equal(own.length, 1)
-  assert.match(JSON.stringify(own[0]!.data), /Your card expires soon/)
-  assert.equal(own[0]!.pluginId, 'core')
-  assert.match(JSON.stringify(own[0]!.data), /From Ann in Trip: Heads up/)
+  assert.match(own[0]!.text, /From Ann in Trip: Heads up\n\nYour card expires soon/)
+  assert.equal(wakes.length, 0)
   assert.ok(!thread().some((e) => e.body.kind === 'widget'))
   assert.ok(!said().some((x) => /expires soon/.test(x)))
 }))
@@ -359,7 +358,7 @@ test('migration: a crew row from the floor-manager days loses lead, style, round
   dropFloorFields(ctx) // idempotent
 }))
 
-const widgetsOf = (s: S, id: string) => s.ctx.tx.page(id).filter((e) => e.body.kind === 'widget')
+const widgetsOf = (s: S, id: string) => s.ctx.tx.page(id).filter((e) => e.body.kind === 'assistant_text' && /^From /.test(e.body.text))
 
 test('tell_owner: one per turn and three per room', run(async (s) => {
   const { cast, a, b, c, owner, idle } = s

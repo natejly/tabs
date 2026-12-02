@@ -24,6 +24,7 @@ public enum Visibility {
             if !m.text.isEmpty && NoReply.strip(m.text).isEmpty { return false } // NO_REPLY
             return !isStockAck(m.text) // the status line shows the wait; the real reply is the bubble
         case .widget(let w):
+            if isHiddenNotice(w) { return false }
             return isDecisionWidget(w.type) // any other widget is a tool line
         case .notice(let n):
             return n.fresh != true // /clear's cut marker: no row (desktop visibility.ts); Show earlier messages is its only trace
@@ -82,6 +83,11 @@ public enum Visibility {
         "core.choice", "core.confirm", "core.plan", "core.questions", "google.draft", "google.event", "computer.newfiles", "computer.handoff", "computer.delivered", "files.delivered",
         "botintro.offer", "botintro.summary", "onboarding.setup", "claude-code.allow_repo", "claude-code.questions", "claude-code.session", "meetings.card",
     ]
+    /// A `core.notice` with no buttons (status row or item list): the Bot says it in words, so it neither renders nor counts. Mirrors `Notice.hidden` on desktop.
+    public static func isHiddenNotice(_ w: WidgetBody) -> Bool {
+        w.type == "core.notice" && !(w.data?["actions"]?.arrayValue?.isEmpty == false)
+    }
+
     /// Cards the owner approves, edits, or sends (`decisionWidget`).
     public static func isDecisionWidget(_ type: String) -> Bool {
         decisionWidgets.contains(type) || type.range(of: "purchase|checkout", options: [.regularExpression, .caseInsensitive]) != nil

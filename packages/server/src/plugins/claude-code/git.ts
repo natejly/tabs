@@ -170,6 +170,9 @@ export const isClean = async (cwd: string): Promise<boolean> => !(await git(cwd,
 export const branchOf = async (cwd: string): Promise<string> => (await git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD'])).trim()
 export const mergeBase = async (cwd: string, base: string): Promise<string> => (await git(cwd, ['merge-base', base, 'HEAD', '--'])).trim()
 
+/** Runs git in one folder and returns stdout. A folder on another computer passes its own (remotefiles.ts); a string is the server's disk. */
+export type GitRun = (args: string[]) => Promise<string>
+const runner = (cwd: string | GitRun): GitRun => (typeof cwd === 'string' ? (a) => git(cwd, a) : cwd)
 const PATCH_MAX = 200 * 1024
 type Entry = { path: string; status: CodeDiffFile['status'] }
 /** Each entry with its capped patch; a failing file is marked, not fatal. `patchOf` throws like git does (--no-index exits 1 when the files differ). */
@@ -194,26 +197,29 @@ const parseNames = (raw: string): Entry[] => {
   return files
 }
 /** Changed files since the merge-base with `base` (committed or not), plus untracked files, each with a capped patch. */
-export async function diffFiles(cwd: string, base: string): Promise<CodeDiffFile[]> {
-  const mb = await mergeBase(cwd, base)
-  const files = parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', mb, '--']))
-  for (const e of (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
-  return withPatches(files, (f) => (f.status === '?' ? git(cwd, ['diff', '--no-index', '--', '/dev/null', f.path]) : git(cwd, ['diff', mb, '--', f.path])))
+export async function diffFiles(cwd: string | GitRun, base: string): Promise<CodeDiffFile[]> {
+  const g = runner(cwd)
+  const mb = (await g(['merge-base', base, 'HEAD', '--'])).trim()
+  const files = parseNames(await g(['diff', '--name-status', '--no-renames', '-z', mb, '--']))
+  for (const e of (await g(['ls-files', '--others', '--exclude-standard', '-z'])).split('\0')) if (e) files.push({ status: '?', path: e })
+  return withPatches(files, (f) => (f.status === '?' ? g(['diff', '--no-index', '--', '/dev/null', f.path]) : g(['diff', mb, '--', f.path])))
 }
 /** Files that differ between two refs (checkpoints or commits), each with a capped patch. */
-export async function diffRange(cwd: string, from: string, to: string): Promise<CodeDiffFile[]> {
-  return withPatches(parseNames(await git(cwd, ['diff', '--name-status', '--no-renames', '-z', from, to, '--'])), (f) => git(cwd, ['diff', from, to, '--', f.path]))
+export async function diffRange(cwd: string | GitRun, from: string, to: string): Promise<CodeDiffFile[]> {
+  const g = runner(cwd)
+  return withPatches(parseNames(await g(['diff', '--name-status', '--no-renames', '-z', from, to, '--'])), (f) => g(['diff', from, to, '--', f.path]))
 }
 export interface CommitRow { sha: string; at: string; subject: string }
 /** Commits on the branch since the merge-base with `base`, newest first (at most 100). */
-export async function commitsSince(cwd: string, base: string): Promise<CommitRow[]> {
-  const mb = await mergeBase(cwd, base)
-  return (await git(cwd, ['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', `${mb}..HEAD`])).split('\n').filter(Boolean).map((l) => { const [sha, at, ...r] = l.split('\x1f'); return { sha: sha!, at: at!, subject: r.join('\x1f') } })
+export async function commitsSince(cwd: string | GitRun, base: string): Promise<CommitRow[]> {
+  const g = runner(cwd)
+  const mb = (await g(['merge-base', base, 'HEAD', '--'])).trim()
+  return (await g(['log', '--format=%H%x1f%aI%x1f%s', '--max-count=100', `${mb}..HEAD`])).split('\n').filter(Boolean).map((l) => { const [sha, at, ...r] = l.split('\x1f'); return { sha: sha!, at: at!, subject: r.join('\x1f') } })
 }
 const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 /** One commit's own change (against its first parent; the empty tree for a root commit). */
-export async function diffCommit(cwd: string, sha: string): Promise<CodeDiffFile[]> {
-  const parent = (await git(cwd, ['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/)[1] ?? EMPTY_TREE
+export async function diffCommit(cwd: string | GitRun, sha: string): Promise<CodeDiffFile[]> {
+  const parent = (await runner(cwd)(['rev-list', '--parents', '-n', '1', sha])).trim().split(/\s+/)[1] ?? EMPTY_TREE
   return diffRange(cwd, parent, sha)
 }
 

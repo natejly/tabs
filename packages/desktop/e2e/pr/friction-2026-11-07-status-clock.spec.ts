@@ -98,7 +98,7 @@ test('Dev mode: the wordless bean gets the same clock @quarantine', async ({ pag
   await skew(page, 40_000)
   const dev = page.locator('.presence .activity-line')
   await expect(dev).toHaveText(/^Working · (4|5)\d?s$/, { timeout: 20_000 })
-  expect(await dev.getAttribute('aria-label')).toBe('Working')
+  expect(await page.locator('.presence [role=status]').getAttribute('aria-label')).toBe('Working') // the live region wraps the rolling line
   await page.evaluate(async () => { await (window as any).desktop.setDevMode(false) })
 })
 
