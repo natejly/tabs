@@ -27,9 +27,9 @@ import { DuoIcon, Icon } from './icons'
 import { NewCrew } from './NewCrew'
 import { PluginPanels } from './PluginSurfaces'
 import { appKey } from '../lib/inEditor'
-import { addPin, movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
-import { driverOf, ensurePinItem, openPinned, sendPinned } from '../lib/pinnedActions'
-import { drivenBy, useDriven } from '../lib/drivenTabs'
+import { movePin, pinItemId, pinLabel, removePin, renamePin, siteHue, titleCount, usePinnedSites, type PinnedSite } from '../lib/pinnedSites'
+import { askPinned, openPinned, pinTab, sendPinned, strayPinTab } from '../lib/pinnedActions'
+import { lastBotId, unloadSite, useWorkspaceState } from '../lib/pinnedWorkspace'
 import { stageDispatch, stageGet, useStage } from '../lib/stage'
 import { webBarOf } from '../lib/webBar'
 import { webUrlOf } from '../lib/webTab'
@@ -120,8 +120,7 @@ export function Sidebar() {
   const refocus = useRef<string | null>(null)
   // ---- pinned sites: web pages that live under the Bots (lib/pinnedSites.ts). The page is the same Stage item and webview, so pinning never reloads it. ----
   const pins = usePinnedSites()
-  const stage = useStage()
-  useDriven()
+  const ws = useWorkspaceState()
   const closeItem = useCloseItem()
   const [pinDrag, setPinDrag] = useState<string | null>(null)
   const [pinOver, setPinOver] = useState<{ id: string; zone: 'before' | 'after' } | null>(null)
@@ -147,10 +146,9 @@ export function Sidebar() {
 
   const allBots = agents.filter((a) => a.kind === 'bot')
   const ownerId = selectedId ?? (agents.find((a) => a.isMain) ?? agents[0])?.id
-  const openPin = (p: PinnedSite) => openPinned(p, ownerId, select)
-  // A restart (or a close) can lose a pinned page's Stage item: bring it back, running in the background (kept alive, so a mail or calendar page keeps its badge).
-  const homeBot = (agents.find((a) => a.isMain) ?? agents.find((a) => a.kind === 'bot'))?.id
-  useEffect(() => { if (homeBot) for (const p of pins) ensurePinItem(p, ownerId ?? homeBot) }, [pins, homeBot]) // eslint-disable-line react-hooks/exhaustive-deps
+  const openPin = (p: PinnedSite) => openPinned(p, setView)
+  // A pin made before workspaces still has its page in a Bot's tab set: it leaves the set once (the pin loads on first open, from its last address).
+  useEffect(() => { for (const p of pins) if (strayPinTab(p)) stageDispatch({ t: 'close', id: pinItemId(p.id) }) }, [pins])
   // The mark is the default chat: the main Bot, else the first Bot.
   const home = allBots.find((a) => a.isMain) ?? allBots[0]
   const byId = new Map(agents.map((a) => [a.id, a]))
@@ -278,16 +276,15 @@ export function Sidebar() {
   })
   const siteTile = (p: PinnedSite) => {
     const itemId = pinItemId(p.id)
-    const active = view === 'chat' && stage.shown && stage.current === itemId
-    const driver = driverOf(p, agents)
+    const active = view === 'site' && ws.active === p.id
     const count = titleCount(p.title)
     const hue = `hsl(${siteHue(p.url)} 45% 45%)`
     const label = pinLabel(p)
-    const note = driver ? `${driver.name} is driving` : count ? `${count} unread` : undefined
+    const note = count ? `${count} unread` : undefined
     return (
-      <Tile key={p.id} id={p.id} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
+      <Tile key={p.id} id={p.id} shortcut={slot(`site:${p.id}`)} list="sites" label={label} description={note} tip={note ? `${label} · ${note}` : label} active={active} style={{ '--tile-bot': hue } as CSSProperties} className="rail-site" onClick={() => openPin(p)} onContextMenu={siteCtx(p)} drag={siteDrag(p)}>
         <PinnedSiteIcon pin={p} />
-        {driver ? <span className="rail-site-drv" role="img" aria-label={`${driver.name} is driving`}><Avatar agent={driver} size={16} /></span> : bubble(count ? { n: count } : null, hue, 'unread')}
+        {bubble(count ? { n: count } : null, hue, 'unread')}
       </Tile>
     )
   }
@@ -365,19 +362,20 @@ export function Sidebar() {
   }
   const siteMenu = (m: Extract<Menu, { kind: 'site' }>): MenuItem[] => {
     const p = m.pin, itemId = pinItemId(p.id)
-    const driver = driverOf(p, agents)
-    const bots = allBots.filter((b) => !b.archived && !b.hidden && b.id !== driver?.id)
-    const unpin: MenuItem = { label: 'Unpin (move back to tabs)', icon: 'pin', onSelect: () => {
-      removePin(p.id)
-      if (ownerId && !drivenBy(itemId)) stageDispatch({ t: 'move', id: itemId, botId: ownerId })
-    } }
-    const close: MenuItem = { label: 'Close', icon: 'x', danger: true, onSelect: () => { removePin(p.id); closeItem(itemId) } }
+    const bots = allBots.filter((b) => !b.archived && !b.hidden)
+    const home = lastBotId() ?? ownerId // "move back to tabs" lands in the Bot workspace last in front
+    const gone = () => { removePin(p.id); unloadSite(p.id) }
+    const unpin: MenuItem = { label: 'Unpin (move back to tabs)', icon: 'pin', onSelect: () => { if (home) sendPinned(p, home, select); else gone() } }
+    const close: MenuItem = { label: 'Close', icon: 'x', danger: true, onSelect: gone }
     return [
       { label: 'Open', icon: 'globe', onSelect: () => openPin(p) },
-      { label: 'Reload', icon: 'routines', onSelect: () => { if (stageGet().items.some((i) => i.id === itemId)) webBarOf(itemId)?.act.reload() } },
+      { label: 'Reload', icon: 'routines', onSelect: () => { if (webBarOf(itemId)) webBarOf(itemId)!.act.reload(); else openPin(p) } },
       { label: 'Copy link', icon: 'copy', onSelect: () => { void navigator.clipboard.writeText(p.url).then(() => say('Link copied')).catch(() => {}) } },
       { label: 'Rename…', icon: 'edit', onSelect: () => setRenamingSite(p.id) },
-      ...(bots.length ? [{ label: 'Send to workspace', icon: 'bot' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => sendPinned(p, b.id, ownerId, select) })) }] : []),
+      ...(bots.length ? [
+        { label: 'Ask a Bot about this page', icon: 'chat' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => { void askPinned(p, b.id, select, say) } })) },
+        { label: 'Send to a Bot\u2019s workspace', icon: 'bot' as const, sub: bots.map((b) => ({ label: b.name, onSelect: () => sendPinned(p, b.id, select) })) },
+      ] : []),
       'sep',
       unpin,
       close,
@@ -416,17 +414,22 @@ export function Sidebar() {
   const kbd = /Mac/.test(navigator.platform) ? '⌘K' : 'Ctrl+K'
   // Main Bot stays out of the layout (the server rejects it there) and renders with the other ungrouped Bots.
   const recentIds = home ? [home.id, ...model.recent] : model.recent
-  // ⌘1-9 open Bots in the order the rail renders them; badges come from data-shortcut={slot(id)}.
-  const order = [...model.pinned, ...recentIds]
+  // ⌘1-9 open Bots in the order the rail renders them, then the pinned sites; badges come from data-shortcut={slot(id)}.
+  const order = [...model.pinned, ...recentIds, ...pins.map((p) => `site:${p.id}`)]
   const slot = (id: string) => { const n = order.indexOf(id); return n >= 0 && n < 9 ? `agent:${n + 1}` : undefined }
   const orderRef = useRef(order)
+  const pinsRef = useRef(pins); pinsRef.current = pins
+  const setViewRef = useRef(setView); setViewRef.current = setView
   orderRef.current = order
   useEffect(() => {
     const mac = /Mac/.test(navigator.platform)
     const onKey = (e: KeyboardEvent) => {
       const k = appKey(e, mac)
       const id = k && agentForDigit(k, orderRef.current)
-      if (id) { e.preventDefault(); select(id) }
+      if (!id) return
+      e.preventDefault()
+      const site = id.startsWith('site:') ? pinsRef.current.find((p) => `site:${p.id}` === id) : undefined
+      if (site) openPinned(site, setViewRef.current); else select(id)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -459,7 +462,7 @@ export function Sidebar() {
           <div className={`rail-group rail-sites${pins.length === 0 ? ' empty' : ''}${pinOver?.id === 'drop' ? ' over' : ''}`} role="group" aria-label="Pinned sites"
             onDragOver={(e) => { if (e.dataTransfer.types.includes(BS_MIME)) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setPinOver({ id: 'drop', zone: 'after' }) } }}
             onDragLeave={() => setPinOver((o) => (o?.id === 'drop' ? null : o))}
-            onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || isFileRef(it.ref) || !webUrlOf(it.ref)) return; e.preventDefault(); addPin({ id: it.ref, url: webUrlOf(it.ref), title: it.title }) }}>
+            onDrop={(e) => { const id = e.dataTransfer.getData(BS_MIME); setPinOver(null); const it = stageGet().items.find((i) => i.id === id); if (!it || it.kind !== 'web' || isFileRef(it.ref) || !webUrlOf(it.ref)) return; e.preventDefault(); pinTab(it) }}>
             {pins.length === 0 ? <span className="rail-pin-hint" aria-hidden="true"><Icon name="pin" size={14} /></span> : pins.map(siteTile)}
           </div>
         )}
