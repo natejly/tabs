@@ -55,6 +55,8 @@ export function visitTitle(url: string, title: string): void {
   if (!sealOk || !cache) return
   setVisitTitle(load().history, url, title)
 }
+/** The saved logins of the owner's Chrome import, for "Copy logins to Bots" (botLoginCopy.ts): the one other place a password leaves this module, and only on the owner's click there. */
+export const ownerSavedLogins = async (): Promise<OwnerLogin[]> => { await ensure(); return load().logins.map((l) => ({ ...l })) }
 const webSession = () => session.fromPartition(WEB_PARTITION)
 const counts = (s: OwnerStore): OwnerCounts => ({ cookies: s.cookies.length, sites: new Set(s.cookies.map((c) => registrableDomain(new URL(c.url).hostname))).size, passwords: s.logins.length, bookmarks: s.bookmarks.length, history: s.history.length })
 

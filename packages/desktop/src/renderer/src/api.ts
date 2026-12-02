@@ -6,7 +6,7 @@ import type {
   Agent, AgentInput, AppRow, ClaudePlanSignin, ClaudePlanStatus, CodeEngineId, ApprovalResolution, ChatRule, PendingApproval, AttachmentRef, BindStatus, BotFile, BotFileVersion, CommandsSetting, Device, DeviceCommands, InstanceInfo, PairStartResponse, CapabilitySlot, SlotId, FileTree, TrashItem, BoxResponse, BoxInfo, BoxPrefs, BoxState, SetupBoxStatus, DisplayResponse, Canvas, CanvasVersion, ConnectStep, ImageInput, InterruptResponse, LibraryDocument, LibraryPage, Machine,
   MemoryLine, ModelCapsInfo, PackageInfo, PluginInfo, RoutineTrigger, PackagePreview, ProviderId, ProviderInfo, Routine, SearchHit, SendPromptResponse, ServerConnection, Settings, Skill, SkillCandidate, SkillDetail, StageResponse, CatalogResponse, RecommendedResponse, Suggestion, Task, ToolPolicy, TranscriptResponse,
 } from '@boathouse/protocol'
-import type { BotLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
+import type { BotLogin, CopiedLogin, OnboardingStatus, OnboardingStep, ChromeExpiry, ChromeGrant, ChromeImportResult, ChromeLogin, ChromeWebShare, ChromeOrigin, ChromeProfile, DesktopApi, ImsgPerson, ImsgRecipient } from '@boathouse/protocol'
 import type { LogRow, SecretBody, SecretRow, VaultTool } from './plugins/vault/lib'
 import type { ImsgPermissions } from './lib/imessage'
 import { DEFAULT_MEETING_PREFS, type Meeting, type MeetingAssistKind, type MeetingHint, type MeetingLive, type MeetingNotesView, type MeetingPrefs, type MeetingSegment, type MeetingSetup, type MeetingSpeaker, type RetrievalHit, type UpcomingMeeting, type ThemTrack } from '@boathouse/protocol'
@@ -574,6 +574,10 @@ export const api = {
   botLoginSites: (id: string) => req<{ sites: { site: string; from: 'tab' | 'chrome'; cookies: number }[] }>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/login-sites`),
   botLoginShare: (id: string, site: string) => req<{ ok: true }>('POST', `/api/boathouse-browser/${encodeURIComponent(id)}/logins`, { site }),
   botLoginRevoke: (id: string, site: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/boathouse-browser/${encodeURIComponent(id)}/logins/${encodeURIComponent(site)}`),
+  // Logins copied from the owner's Chrome to Bots (plugin boathouse-browser): dates and counts only
+  copiedLogins: () => req<{ logins: CopiedLogin[] }>('GET', '/api/boathouse-browser/logins/copied'),
+  copiedSignOut: (id: string, site: string) => req<{ status: 'removed' | 'pending' }>('DELETE', `/api/boathouse-browser/${encodeURIComponent(id)}/copied/${encodeURIComponent(site)}`),
+  signOutEverywhere: () => req<{ bots: number; sites: number }>('POST', '/api/boathouse-browser/logins/sign-out-all'),
   // Where a Bot's browser runs, and which computer's app Bot tabs open on (plugin boathouse-browser)
   botBackend: (id: string) => req<BotBackendInfo>('GET', `/api/boathouse-browser/${encodeURIComponent(id)}/backend`),
   setBotBackend: (id: string, backend: BrowserBackend | null) => req<{ backend: BrowserBackend | null; effective: BrowserBackend; restarted: boolean }>('PUT', `/api/boathouse-browser/${encodeURIComponent(id)}/backend`, { backend }),
