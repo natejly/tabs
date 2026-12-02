@@ -30,7 +30,8 @@ export function fakeQuery({ prompt, options }: { prompt: AsyncIterable<SDKUserMe
       if (m.priority === 'now') push(done())
       if (m.uuid) push({ ...base, type: 'user', message: m.message, parent_tool_use_id: null, isReplay: true, uuid: m.uuid } as unknown as SDKMessage) // --replay-user-messages: the CLI echoes each message it takes into a turn (the tab's queued bubble clears on it) // a steer: like the CLI, the turn in flight is aborted with a result of its own, then the steer is answered
       const sent = Array.isArray(c) ? c.map((b) => (b as { type?: string }).type).filter((k) => k && k !== 'text') : [] // pictures and PDFs that came with the words (attachmap.ts)
-      push(say(`Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
+      const cmd = m.priority !== 'now' && !sent.length ? /^\/(compact|context|cost)(\s|$)/.exec(t) : null // a slash command that is the whole message runs as a command (never answered as chat); text merely starting with a slash is chat
+      push(say(cmd ? `Fake command ran: /${cmd[1]}` : `Fake session got: ${t.replace(/</g, '\u2039')}${sent.length ? ` [attached: ${sent.join(', ')}]` : ''}`))
       const g = /^\/goal (.+)$/s.exec(t.trim()) // Claude Code's own /goal reports the goal it keeps with an active_goal message
       if (g) push({ ...base, type: 'active_goal', value: /^clear$/i.test(g[1]!) ? null : { condition: g[1]!, iterations: 0, set_at: Date.now(), tokens_at_start: 0 } } as unknown as SDKMessage)
       const web = /^browse (\S+)/i.exec(t.trim()) // e2e: "browse <url>" drives the session's Tabs browser server like the engine would (permission check, then navigate and read_page over MCP)

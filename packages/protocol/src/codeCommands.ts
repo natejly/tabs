@@ -97,3 +97,18 @@ export function resolveCommand(text: string, list: readonly CodeCommand[]): { cm
 
 /** True when the engine takes `/compact` (so the menu and the parser agree). */
 export const hasCompact = (engine: CodeEngineId | undefined): boolean => CODE_ENGINE_ATTACH[engine ?? 'claude-code'].compact
+
+/** Claude Code's own commands that exist before a session has reported its list (the first message of a fresh session). */
+export const CLAUDE_BUILTIN_COMMANDS: readonly string[] = ['compact', 'context', 'cost', 'usage', 'status', 'init', 'review', 'security-review', 'memory', 'config', 'doctor', 'mcp', 'permissions', 'resume', 'rewind', 'export', 'todos', 'agents', 'hooks', 'add-dir', 'pr-comments', 'release-notes', 'statusline', 'terminal-setup', 'vim', 'bug', 'goal']
+
+/** The word after a leading `/` (`/compact now` → `compact`, `/plugin:cmd` → `plugin:cmd`); undefined when the message does not start with one. */
+export const slashName = (text: string): string | undefined => /^\/([\w:.-]+)(?:\s|$)/.exec(text.trimStart())?.[1]
+
+/**
+ * A message that Claude Code runs as a command: it starts with `/name` and `name` is one the session knows (its own list, plus the built-ins before the list arrives).
+ * Anything else that starts with a slash (`/home/me/x is the path`, an unknown word) is ordinary text, as in Claude Code.
+ */
+export function isKnownCommand(text: string, known: Iterable<string> = []): boolean {
+  const n = slashName(text)
+  return n !== undefined && (CLAUDE_BUILTIN_COMMANDS.includes(n) || [...known].includes(n))
+}
