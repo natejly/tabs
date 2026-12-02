@@ -20,6 +20,9 @@ export function sendChipText(o: { unsent?: boolean; mode?: SendMode; answered: b
 /** A queued message no turn has taken up yet: only its own bubble renders muted. The server sets `queued` on that entry when it holds the message behind a running turn and clears it when a turn takes it up (so a reply to an earlier message never clears it, and merged messages clear together). A Stop's "Not sent" wins. */
 export function isQueuedSend(o: { unsent?: boolean; queued?: boolean }): boolean { return !o.unsent && !!o.queued }
 
+/** The bubble renders muted and marked Queued: held behind the turn (`queued`), waiting for the running turn to read it (`steering`, set the moment it is routed), or sent while the Bot was busy and not stored yet (`pending`). A failed or unsent one is not waiting. */
+export function isWaitingSend(o: { unsent?: boolean; queued?: boolean; steering?: boolean; pending?: boolean; failed?: boolean }): boolean { return !o.unsent && !o.failed && (!!o.queued || !!o.steering || !!o.pending) }
+
 export function useSendMode(id: string): SendMode | undefined {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => modes.get(id))
 }

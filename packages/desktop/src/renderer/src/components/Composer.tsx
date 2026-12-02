@@ -34,6 +34,7 @@ import { runMeetingCommand } from '../plugins/meetings/command'
 import { showHelp } from '../lib/helpme'
 import { composerButtons, isStopIntent, retryPayload, surfaceError } from '../lib/chatSend'
 import { clearSend, markSend } from '../lib/sendState'
+import { addPending, dropPending, failPending, onPendingActions, retryPending } from '../lib/pendingSends'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { showToast } from '../lib/toast'
 import { getDraft, setDraft } from '../lib/composerDrafts'
@@ -319,10 +320,28 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     else dropped.current.add(d.key)
   }
 
+  // Sends shown before the server has them (lib/pendingSends): the payload stays here for Retry and Edit on a failed bubble.
+  const payloads = useRef(new Map<string, Payload>())
+  const busyNow = useRef(busy)
+  busyNow.current = busy
+  const restore = (payload: Payload) => {
+    setText((cur) => cur || payload.text)
+    setImages((cur) => (cur.length ? cur : payload.images))
+    setDocs((cur) => (cur.length ? cur : payload.docs))
+    setChips((cur) => (cur.length ? cur : payload.mentions))
+    if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
+  }
+  const submitRef = useRef<(p: Payload) => Promise<void>>(async () => {})
+  useEffect(() => onPendingActions(agentId, {
+    retry: (id) => { const p = payloads.current.get(id); if (!p) return; retryPending(id, busyNow.current); onPending?.(true); void submitRef.current(retryPayload(p)) },
+    edit: (id) => { const p = payloads.current.get(id); dropPending(id); payloads.current.delete(id); if (p) { restore(p); area.current?.focus() } },
+  }), [agentId]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const submit = async (payload: Payload) => {
     inflight.current++
     setError(null)
     last.current = payload
+    payloads.current.set(payload.messageId, payload)
     try {
       // The page is one more attachment, marked as web content on the server: the owner's bubble shows it as a chip, the model gets its title and address as a fenced data block, and reads the text with attachment_read, which taints its turn like any page it reads.
       const up = payload.page ? pageUpload(payload.page) : null
@@ -330,17 +349,14 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
       const r = await api.sendPrompt(agentId, payload.text, payload.images, [...payload.docs.map((d) => d.ref!.id), ...(pageRef ? [pageRef.id] : [])], viewing ? { kind: viewing.type, id: viewing.id, ...(viewing.seen !== undefined ? { version: viewing.seen } : {}) } : undefined, payload.mentions, payload.queue, payload.replyTo, payload.messageId)
       if (r.mode === 'started') clearSend(payload.messageId); else markSend(payload.messageId, r.mode)
       last.current = null
+      payloads.current.delete(payload.messageId) // stored: the server's copy replaces the pending bubble
     } catch (e) {
       clearSend(payload.messageId)
-      setError(errText(e))
-      // Put the message back so nothing is lost.
-      setText((cur) => cur || payload.text)
-      setImages((cur) => (cur.length ? cur : payload.images))
-      setDocs((cur) => (cur.length ? cur : payload.docs))
-      setChips((cur) => (cur.length ? cur : payload.mentions))
-      if (payload.page) setPageContext(agentId, pageContextOf(agentId) ?? payload.page)
+      // The bubble stays where it was, marked Not sent with Retry and Edit (Edit puts it back here), so nothing is lost.
+      failPending(payload.messageId, surfaceError(errText(e), devMode))
     } finally { onPending?.(false); inflight.current-- }
   }
+  submitRef.current = submit
 
   const pickPage = (tabId: string) => { void attachPage(agentId, tabId).then((ok) => { if (!ok) setToast('That page has no address to attach yet.') }).catch((e) => setAttachErr(errText(e))) }
   const pickRef = useRef(pickPage)
@@ -362,6 +378,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
     if (busy && isStopIntent(t) && images.length === 0 && ready.length === 0) { setText(''); stop(); return }
     onPending?.(true)
     const payload = { text: t, images, docs: ready, mentions: chipsFor(t, chips), replyTo: reply?.entryId, messageId: crypto.randomUUID(), queue, ...(pageCtx ? { page: pageCtx } : {}) }
+    // On screen now, before any upload or request: muted as Queued when the Bot is busy; the server's copy (same id) takes over when it lands.
+    addPending({ id: payload.messageId, agentId, text: t, images, mentions: payload.mentions, replyTo: payload.replyTo, queued: busy || queue })
     setReply(null)
     setPageContext(agentId, null)
     setText('')
