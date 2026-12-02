@@ -1,5 +1,5 @@
 import { type CodeAttachmentRef, type CodeEvent, type CodePhase, type CodeSession, type EntryBody } from '@boathouse/protocol'
-import { visible } from './clean'
+import { isStatusNote, visible } from './clean'
 
 /** Pure logic of the coding tab: what the header, transcript and composer show. The components render this and decide nothing. */
 
@@ -135,6 +135,7 @@ export function buildRows(events: CodeEvent[], o: { engine?: string } = {}): Row
         break
       }
       case 'note': {
+        if (isStatusNote(e)) break // status is a notice and a notification, not chat (older logs still carry the rows)
         // Who sent it is the server's structured `from`, never the wording: a Bot's message must not be drawn as the owner's.
         const m = /^(?:Owner|Bot|Relay|Terminal)( \(queued\))?: ([\s\S]*)$/.exec(e.text)
         if (e.from === 'imported') rows.push({ kind: 'imported', seq: e.seq, text: e.text }) // a line from the native CLI's own history: shown as that, never as something the owner sent here

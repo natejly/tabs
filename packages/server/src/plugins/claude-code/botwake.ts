@@ -1,5 +1,6 @@
 import { codeBotsOf, engineLabel, type CodeNoteAsk } from '@boathouse/protocol'
 import type { Ctx } from '../../ctx.js'
+import { isMachineOfflineText } from '../../bridge.js'
 import { wakeFailed } from '../../errors.js'
 import { CtxWeakMap } from '../../rawctx.js'
 import { redactSecrets } from '../../redact.js'
@@ -56,7 +57,10 @@ export function wakeText(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): s
 export function wakeBots(ctx: Ctx, s: Rec, kind: WakeKind, ask?: CodeNoteAsk): string[] {
   try {
     if (ownerActive(s) && (kind === 'finished' || kind === 'needs')) return [] // the owner is in the session and sees it
-    const key = `${kind}:${ask ?? ''}:${s.turns}:${s.waiting?.approvalId ?? s.waiting?.entryId ?? ''}:${(s.error ?? '').slice(0, 80)}`
+    if (kind === 'failed' && s.remote && s.notice?.kind === 'offline') return [] // it waits for its computer (it is not a failure): nothing to wake about
+    // One wake per outage of a computer: the same session failing against the same offline machine again says nothing new.
+    const away = kind === 'failed' && s.remote && isMachineOfflineText(s.error ?? '')
+    const key = away ? `failed:offline:${s.machineId}` : `${kind}:${ask ?? ''}:${s.turns}:${s.waiting?.approvalId ?? s.waiting?.entryId ?? ''}:${(s.error ?? '').slice(0, 80)}`
     const seen = sent.get(ctx) ?? (sent.set(ctx, new Map()), sent.get(ctx)!)
     const bots = botsOf(s, kind).filter((b) => ctx.agents.get(b))
     if (!bots.length || seen.get(s.id) === key) return bots // already told about this state

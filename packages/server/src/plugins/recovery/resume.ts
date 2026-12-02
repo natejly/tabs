@@ -32,7 +32,7 @@ export async function resumeEntry(ctx: Ctx, j: Journal, id: string, o: { confirm
       throw new HttpError(409, 'Still running')
     }
     if (!rec.sdkSessionId) throw new HttpError(409, 'That session never started, so there is nothing to resume')
-    const ask = await env.resumeSession(ctx, rec.id, `Tabs restarted while you were working. cd into ${rec.cwd} and continue where you left off.`, o.confirm, [rec.cwd], { from: 'system' })
+    const ask = await env.resumeSession(ctx, rec.id, `Tabs restarted while you were working. cd into ${rec.cwd} and continue where you left off.`, o.confirm, [rec.cwd], { from: 'system', quiet: true })
     if (ask) throw new HttpError(409, `Only ${ask.freeMemoryPct}% of memory is free. Resume it again once memory is free.`)
   } else if (e.kind === 'turn') {
     if (!ctx.loop.resumeHeld(String(e.agentId), o.resumedBy)) {
