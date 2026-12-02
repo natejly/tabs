@@ -29,6 +29,7 @@ final class VisibilityTests: XCTestCase {
             .routineEvent(RoutineEventBody(routineId: "r", name: "n", event: "fired")),
             .taskEvent(TaskEventBody(taskId: "t", title: "t", event: "started")),
             tool("host_shell"), tool("pass"), tool("task"), tool("ask_bot", via: "outer"),
+            .notice(NoticeBody(text: "New topic", fresh: true)), // /clear's divider: no row
         ]
         for b in hidden { XCTAssertFalse(Visibility.isShown(entry(b)), b.kind) }
         XCTAssertTrue(Visibility.isShown(entry(.taskEvent(TaskEventBody(taskId: "t", title: "t", event: "failed"))))) // offers Retry

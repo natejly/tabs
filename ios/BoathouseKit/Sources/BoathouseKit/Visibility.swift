@@ -26,7 +26,9 @@ public enum Visibility {
         case .widget(let w):
             if isHiddenNotice(w) { return false }
             return isDecisionWidget(w.type) // any other widget is a tool line
-        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .notice, .routineReport, .eventLine, .crewEvent:
+        case .notice(let n):
+            return n.fresh != true // /clear's cut marker: no row (desktop visibility.ts); Show earlier messages is its only trace
+        case .approval, .outbox, .suggestion, .artifact, .document, .digest, .error, .routineReport, .eventLine, .crewEvent:
             return true
         case .taskEvent(let t):
             return t.event == "failed" // only so a retryable failure can offer Retry
