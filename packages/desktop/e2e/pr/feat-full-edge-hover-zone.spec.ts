@@ -94,7 +94,7 @@ test('the session switcher is a left-edge tab: hover opens the list, leaving fol
   await expect(view.locator('.ct-owner .ct-bubble')).toContainText('Edge task')
 
   const sw = page.getByTestId('ct-switcher'), menu = page.getByRole('menu', { name: 'Sessions' })
-  await expect(view.locator('.ct-head [data-testid="ct-switcher"]')).toHaveText('Sessions') // a plain button in the header, not an edge tab
+  await expect(view.locator('.ct-head [data-testid="ct-switcher"]')).toHaveAttribute('aria-label', 'Switch session') // a plain chevron button in the header, not an edge tab
   const v = (await view.boundingBox())!
   await sw.hover(); await page.waitForTimeout(600)
   await expect(menu).toHaveCount(0) // hover alone opens nothing

@@ -65,11 +65,11 @@ test('Details: hand to a Bot and take it back, rename the title, fork the sessio
   await expect(det.getByTestId('dp-bot')).toHaveCount(0)
   expect((await call(env, 'GET', `/api/claude-code/sessions/${parent.id}`)).bots).not.toContain(env.throwaway)
   // Rename: Escape cancels, Enter saves, the server keeps it.
-  await tab.getByTestId('ct-title').dblclick()
+  await tab.getByTestId('ct-title').click()
   await tab.getByTestId('ct-rename-input').fill('Never saved')
   await tab.getByTestId('ct-rename-input').press('Escape')
   await expect(tab.getByTestId('ct-title')).toHaveText('Parent for the controls')
-  await tab.getByTestId('ct-title').dblclick()
+  await tab.getByTestId('ct-title').click()
   await tab.getByTestId('ct-rename-input').fill('Renamed by owner')
   await tab.getByTestId('ct-rename-input').press('Enter')
   await expect(tab.getByTestId('ct-title')).toHaveText('Renamed by owner')
