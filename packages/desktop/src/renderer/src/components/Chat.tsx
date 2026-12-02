@@ -1,4 +1,4 @@
-import type { AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
+import type { Agent, AgentStatus, Entry, PlanItem } from '@boathouse/protocol'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -360,6 +360,9 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const name = (crew ?? agent)!.name
   // Dots trail the transcript for the whole turn: the server's busy state (or an optimistic send) minus an owner card waiting or a held plan, so they stay up through streaming text, tool calls and thinking, with tool rows hidden or not.
   const streamDots = !readOnly && (busy || pending) && !waiting && !(!crew && latestPlan(entries)?.pause === 'held')
+  // Whose avatar leads the dots: the Bot of a 1:1 chat; in a crew, each Bot with a turn in progress (else the last one that spoke), so it is the Bot actually answering.
+  const lastSpeaker = crew ? entries.findLast((e) => e.authorAgentId)?.authorAgentId : undefined
+  const dotBots = crew ? (floor?.thinking?.length ? floor.thinking : lastSpeaker ? [lastSpeaker] : []).map((id) => agents.find((a) => a.id === id)).filter((a): a is Agent => !!a) : agent ? [agent] : []
   // Plain mode: dots while streaming tokens; shimmer status before first token / during tool calls / thinking.
   const held = !crew && latestPlan(entries)?.pause === 'held' // paused at a step boundary: nothing is being typed
   const activeIds = crew ? (floor?.thinking ?? []) : agent && (busy || pending) && !held ? [agent.id] : []
@@ -445,7 +448,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}
           {presence && <Presence agent={presence} turnStart={turnStart} entryAt={entryAt} />}
-          {streamDots && <StreamDots label={`${name} is working`} />}
+          {streamDots && <StreamDots label={`${name} is working`} bots={dotBots} />}
           {!waiting && childLine && agent && <StatusIndicator agent={agent} label={childLine} lead={<PluginPanels slot="chat-status" agentId={agent.id} />} onClick={() => openPanel(agentId, 'Details')} />}
           {nodes.slice(qAt)}{/* held messages: below the live tail until a turn takes them up */}
         </div>
