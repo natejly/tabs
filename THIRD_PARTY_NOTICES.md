@@ -37,3 +37,16 @@ SOFTWARE.
 Toasts (`packages/desktop/src/renderer/src/lib/toast.tsx`) use the [sileo](https://github.com/hiaaryan/sileo)
 npm package, MIT licensed (`sileo@0.1.6`; the package ships no separate LICENSE file). It depends on `motion`
 (Framer Motion, MIT).
+
+## Office viewers and editor
+
+The Office file viewer (`packages/desktop/src/renderer/src/plugins/office/`) renders and edits docx, xlsx and pptx fully offline:
+
+- `xlsx` (SheetJS Community Edition 0.20.3, from the SheetJS CDN tarball vendored in `packages/server/vendor`), Apache-2.0.
+- `docx-preview` 0.4.1, Apache-2.0.
+- `pptx-preview` 1.0.7, ISC (pulls `echarts` Apache-2.0, `lodash` MIT, `uuid` MIT).
+- `fast-formula-parser` 1.0.19, MIT (spreadsheet recalculation).
+- `jszip` 3.10.2, used under its MIT option (dual MIT or GPL-3.0-or-later).
+- `@xmldom/xmldom`, MIT.
+
+LibreOffice, when installed on the machine, is only run as an external program to convert files to PDF; nothing of it is bundled.
