@@ -287,7 +287,8 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
   const earlierHidden = cut.seq > 0 && earlierSeq !== cut.seq
   const shownEntries = earlierHidden ? cut.entries : entries
   const dock = !!agent && !crew && !readOnly && dockShowsPlan(entries, working) // the plan lives above the composer then: no card in the transcript
-  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(chatOrder(shownEntries).filter((e) => visibleEntry(e, devMode) && !announcedByDock(e, dock)))), [shownEntries, devMode, dock])
+  const showTools = settings.showToolCalls !== false
+  const feed = useMemo(() => dedupeEventLines(dedupeArtifacts(chatOrder(shownEntries).filter((e) => visibleEntry(e, devMode, showTools) && !announcedByDock(e, dock)))), [shownEntries, devMode, showTools, dock])
   const items = useMemo(() => groupEntries(feed, devMode), [feed, devMode])
   const qStart = items.findIndex((it) => 'entry' in it && isQueuedEntry(it.entry)) // chatOrder put held messages last: they render below the live tail
   const qAt = qStart < 0 ? items.length : qStart
@@ -433,7 +434,7 @@ export function Chat({ header: crewHeader, readOnly = false, bare = false }: { h
           {error && <Banner kind="error" onRetry={loaded ? () => load(true) : undefined}>{surfaceError(error, devMode)}</Banner>}
           {crew && loaded && !error && entries.length === 0 && <EmptyState title="No messages yet" desc="Say something and the crew answers." />} {/* a Bot's chat greets; a crew room had a blank panel */}
           {foldCards(nodes.slice(0, qAt), docFlags.slice(0, qAt), docRow)}
-          {devMode && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
+          {devMode && showTools && live.map((l) => <Fragment key={l.toolUseId}>{renderLiveTool(l.name, l.input)}</Fragment>)}
           {agent && botUsingScreen(entries) && <ScreenThumb agentId={agent.id} />}
           {!readOnly && cardsAt < 0 && pageCards}
           {agent && <BackgroundWorkers agentId={agent.id} variant="chat" />}

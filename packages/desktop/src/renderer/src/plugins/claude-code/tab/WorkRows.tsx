@@ -128,17 +128,18 @@ function GroupThumbs({ works }: { works: Work[] }) {
 }
 
 /** While a turn runs: only the latest entry; click for the run so far. A thought in progress shows above it. */
-export function LiveRow({ latest, works, thought }: { latest: Work; works: Work[]; thought?: string }) {
+/** `still`: tool calls are hidden (Settings), so the row is only the activity line, with no list to open. */
+export function LiveRow({ latest, works, thought, still }: { latest: Work; works: Work[]; thought?: string; still?: boolean }) {
   const [open, setOpen] = useState(false)
   const label = latest.tone === 'thought' ? 'Thinking' : latest.label
   return (
     <div className="tl-group tl-live" data-testid="tl-live">
       {thought && <div className="tl-thought-preview truncate">{thought.replace(/[*_`#>~]+/g, '').replace(/\s+/g, ' ').trim()}</div>}
-      <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+      {still ? <div className="tl-row" role="status"><Line icon={ICON[latest.tone]} label={visible(label)} /></div> : <Button variant="ghost" className="tl-row" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
         <Line icon={ICON[latest.tone]} label={visible(label)} />
         <Chev open={open} />
-      </Button>
-      {open && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
+      </Button>}
+      {open && !still && <div className="tl-list" role="region" aria-label="Tool calls">{works.map((w) => <WorkRow key={w.seq} w={w} />)}</div>}
     </div>
   )
 }

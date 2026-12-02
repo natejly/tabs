@@ -23,7 +23,8 @@ export const decisionWidget = (type: string): boolean => DECISION_WIDGET.has(typ
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
 export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
 
-export function visibleEntry(e: Entry, dev: boolean): boolean {
+/** `showTools` false (Settings > Appearance > Show tool calls) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
+export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean {
   const b = e.body
   if (b.kind === 'notice' && b.fresh) return false // /clear's cut marker: the Show earlier messages button is the only trace, no sentence
   if (b.kind === 'assistant_text' && b.text.trim() && !replyText(b).trim()) return false // NO_REPLY
@@ -34,7 +35,7 @@ export function visibleEntry(e: Entry, dev: boolean): boolean {
   if (b.kind === 'tool_call' && b.name === 'todo_write') return false // the plan shows as its card: docked above the composer while it runs, one line in the transcript
   if (b.kind === 'tool_call' && b.name === 'pass') return false // a Bot declining the floor: never shown
   if (b.kind === 'tool_call' && botToolKind(b.name, b.input)) return !b.via || dev // Bot-to-Bot cards are part of the chat in every mode
-  if (b.kind === 'tool_call') return true // the command list shows in every mode
+  if (b.kind === 'tool_call') return showTools // the command list shows in every mode unless the owner turned tool calls off
   if (!dev && b.kind === 'widget' && !decisionWidget(b.type)) return false // a non-decision widget is a tool line
   if (!dev && b.kind === 'assistant_text' && b.streaming) return false // simple mode shows the bubble once it is finished
   if (dev) return true
