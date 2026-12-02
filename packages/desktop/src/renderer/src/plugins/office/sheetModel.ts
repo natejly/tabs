@@ -1,17 +1,28 @@
 import JSZip from 'jszip'
 import * as XLSX from 'xlsx'
 import { key, recalc, renameInFormula, shiftFormula, type Shift } from './sheetFormula'
-import { readStyleParts, type Look } from './sheetStyles'
-import { patchXlsx, PatchUnsupported, type CellPatch, type PatchValue } from './xlsxPatch'
+import { BigSheet, parseSharedStrings } from './bigSheet'
+import type { CfBlock } from './sheetCond'
+import { readStyleParts, type Dxf, type Look, type SheetExtras } from './sheetStyles'
+import { patchXlsx, PatchUnsupported, sheetPaths, type CellPatch, type PatchValue } from './xlsxPatch'
 
 export const MAX_BYTES = 25 * 1024 * 1024
 export const REWRITE_NOTE = 'Adding or removing rows, columns or sheets rewrites the workbook: cell styling, charts and images may be simplified. Every save is a new version, so you can restore the earlier one from History.'
 
-export interface SheetM { name: string; hidden: boolean; styleOf: Map<string, number>; frozen?: { rows: number; cols: number } }
+export interface SheetM {
+  name: string; hidden: boolean; styleOf: Map<string, number>; frozen?: { rows: number; cols: number }
+  tab?: string; grid: boolean; defaultW?: number; defaultH?: number; colStyle: Map<number, number>; cf: CfBlock[]
+  drawings?: { charts: number; images: number }
+  /** A sheet too big for SheetJS: read by the streaming reader, view only. */
+  big?: BigSheet
+}
 export interface Model {
   wb: XLSX.WorkBook
   sheets: SheetM[]
   looks: Look[]
+  dxfs: Dxf[]
+  /** The workbook's default font (the grid's base). */
+  base: { name?: string; size?: number }
   original: Uint8Array
   editable: boolean
   /** A row/column/sheet change happened: the save rewrites the workbook instead of patching it. */
@@ -27,17 +38,58 @@ export interface Model {
 export const cellAt = (ws: XLSX.WorkSheet | undefined, addr: string): XLSX.CellObject | undefined => ws?.[addr] as XLSX.CellObject | undefined
 export const shown = (c: XLSX.CellObject | undefined): string => (c === undefined || c.v === undefined || c.v === null ? '' : c.w ?? XLSX.utils.format_cell(c))
 
-/** Parses a workbook. Throws a readable Error for a file we can't open or one that is too big. */
-export async function openModel(bytes: Uint8Array, name: string): Promise<Model> {
+/** A sheet part bigger than this (uncompressed) goes to the streaming reader. */
+export const BIG_SHEET_BYTES = 6 * 1024 * 1024
+
+const plain = (n: string): SheetM => ({ name: n, hidden: false, styleOf: new Map(), grid: true, colStyle: new Map(), cf: [] })
+const fromExtras = (n: string, hidden: boolean, x: SheetExtras | undefined): SheetM => ({ ...plain(n), hidden, ...(x ?? {}), styleOf: x?.styleOf ?? new Map() })
+
+/** Parses a workbook. Throws a readable Error for a file we can't open or one that is too big. `bigBytes` is a seam for tests. */
+export async function openModel(bytes: Uint8Array, name: string, bigBytes = BIG_SHEET_BYTES): Promise<Model> {
   if (bytes.byteLength > MAX_BYTES) throw new Error(`This workbook is ${(bytes.byteLength / 1048576).toFixed(0)} MB, too big to open here. Use Open in default app.`)
+  const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b
+  let zip: JSZip | undefined
+  if (isZip) { try { zip = await JSZip.loadAsync(bytes) } catch { /* SheetJS reports it */ } }
+  // Which sheets are huge: decided from the zip directory, before anything is parsed.
+  const bigParts = new Map<string, string>()
+  if (zip) {
+    for (const [n, part] of await sheetPaths(zip)) {
+      const size = (zip.file(part) as unknown as { _data?: { uncompressedSize?: number } } | null)?._data?.uncompressedSize ?? 0
+      if (size > bigBytes) bigParts.set(n, part)
+    }
+  }
   let wb: XLSX.WorkBook
-  try { wb = XLSX.read(bytes, { type: 'array', cellStyles: true, cellFormula: true, cellNF: true, cellDates: false }) } catch (e) { throw new Error(`Couldn't read this workbook (${(e as Error).message})`) }
-  const isXlsx = /\.xlsx$/i.test(name) && bytes[0] === 0x50 && bytes[1] === 0x4b // xls, xlsb, xlsm and anything not a plain zip workbook open view-only
-  let looks: Look[] = [], extras = new Map<string, import('./sheetStyles').SheetExtras>()
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b) { try { ({ looks, extras } = await readStyleParts(await JSZip.loadAsync(bytes))) } catch { /* no styles: plain grid */ } }
+  try {
+    const names = (XLSX.read(bytes, { type: 'array', bookSheets: true }) as XLSX.WorkBook).SheetNames
+    const small = names.filter((n) => !bigParts.has(n))
+    wb = XLSX.read(bytes, { type: 'array', cellStyles: true, cellFormula: true, cellNF: true, cellDates: false, ...(bigParts.size ? { sheets: small } : {}) })
+    wb.SheetNames = names
+    for (const n of bigParts.keys()) wb.Sheets[n] = XLSX.utils.aoa_to_sheet([[]])
+  } catch (e) { throw new Error(`Couldn't read this workbook (${(e as Error).message})`) }
+  const isXlsx = /\.xlsx$/i.test(name) && isZip && bigParts.size === 0 // xls, xlsb, xlsm, huge sheets and anything not a plain zip workbook open view-only
+  let parts: Awaited<ReturnType<typeof readStyleParts>> | undefined
+  if (zip) { try { parts = await readStyleParts(zip, new Set(bigParts.keys())) } catch { /* no styles: plain grid */ } }
   const hidden = wb.Workbook?.Sheets ?? []
-  const sheets = wb.SheetNames.map((n, i): SheetM => ({ name: n, hidden: !!hidden[i]?.Hidden, styleOf: extras.get(n)?.styleOf ?? new Map(), frozen: extras.get(n)?.frozen }))
-  return { wb, sheets, looks, original: bytes, editable: isXlsx, structural: false, touched: new Map(), moved: new Set(), stale: new Set() }
+  const sheets = wb.SheetNames.map((n, i): SheetM => fromExtras(n, !!hidden[i]?.Hidden, parts?.extras.get(n)))
+  if (zip && bigParts.size) {
+    const sstXml = await zip.file('xl/sharedStrings.xml')?.async('string')
+    const sst = sstXml ? parseSharedStrings(sstXml) : []
+    const first: Promise<void>[] = []
+    for (const s of sheets) {
+      const part = bigParts.get(s.name)
+      if (!part) continue
+      const big = new BigSheet(zip, part, sst, parts?.looks ?? [], parts?.theme ?? [])
+      s.big = big
+      first.push(big.ready)
+      void big.ready.then(() => { if (big.facts) Object.assign(s, { frozen: big.facts.frozen, tab: big.facts.tab, grid: big.facts.grid, defaultW: big.facts.defaultW, defaultH: big.facts.defaultH, colStyle: big.facts.colStyle, cf: big.facts.cf }) })
+      void big.loaded.then(() => { if (big.facts) Object.assign(s, { cf: big.facts.cf, drawings: big.facts.drawings }) })
+    }
+    await Promise.all(first)
+  }
+  const model: Model = { wb, sheets, looks: parts?.looks ?? [], dxfs: parts?.dxfs ?? [], base: parts?.base ?? {}, original: bytes, editable: isXlsx, structural: false, touched: new Map(), moved: new Set(), stale: new Set() }
+  // Files written by libraries (openpyxl, xlsxwriter) carry formulas with no cached value: show computed values instead of blanks, as Excel does on open.
+  if (!bigParts.size && wb.SheetNames.some((n) => Object.keys(wb.Sheets[n] ?? {}).some((a) => { const c = wb.Sheets[n]![a] as XLSX.CellObject; return a[0] !== '!' && c.f && (c.v === undefined || c.v === null || c.t === 'z') }))) runRecalc(model)
+  return model
 }
 
 const dim = (ws: XLSX.WorkSheet) => (ws['!ref'] ? XLSX.utils.decode_range(ws['!ref']) : { s: { r: 0, c: 0 }, e: { r: 0, c: 0 } })
@@ -156,7 +208,7 @@ export function addSheet(m: Model): string {
   while (m.wb.SheetNames.includes(`Sheet${i}`)) i++
   const name = `Sheet${i}`
   XLSX.utils.book_append_sheet(m.wb, XLSX.utils.aoa_to_sheet([[]]), name)
-  m.sheets.push({ name, hidden: false, styleOf: new Map() })
+  m.sheets.push(plain(name))
   m.structural = true; m.touched.clear()
   return name
 }
