@@ -500,6 +500,10 @@ export const api = {
   /** The version of a file the owner last marked Reviewed (0 = never), and marking one. */
   fileReviewed: (id: string) => req<{ version: number }>('GET', `/api/files/${id}/reviewed`),
   markFileReviewed: (id: string, version: number) => req<{ version: number }>('POST', `/api/files/${id}/reviewed`, { version }),
+  /** Save an edited Office file (docx, xlsx, pptx) as a new Library version. 409 = changed since baseVersion. */
+  saveOffice: (id: string, baseVersion: number, data: Uint8Array) => req<Omit<BotFile, 'text'>>('PUT', `/api/files/${id}/office${q({ baseVersion })}`, undefined, { type: 'application/octet-stream', data: new Blob([data as BlobPart]) }),
+  /** Whether LibreOffice is installed on the machine running the server (the optional PDF path for Office files). */
+  officeInfo: () => req<{ soffice: boolean }>('GET', '/api/office/info'),
   restoreFile: (id: string, version: number) => req<unknown>('POST', `/api/files/${id}/restore`, { version }),
   docDiff: (kind: 'file' | 'canvas', id: string, v: number) => req<DocDiff>('GET', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/versions/${v}/diff`),
   revertDoc: (kind: 'file' | 'canvas', id: string, version: number) => req<unknown>('POST', `/api/${kind === 'file' ? 'files' : 'canvases'}/${id}/revert`, { version }),
