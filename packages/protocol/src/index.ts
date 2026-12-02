@@ -2002,7 +2002,17 @@ export interface DesktopApi {
     removeAll(): Promise<void>
     passwords: { list(): Promise<OwnerLoginInfo[]>; remove(id: string): Promise<void>; removeAll(): Promise<void> }
     /** The saved logins that match the page in this Browser tab (main reads the address itself). */
-    autofill: { list(guestId: number): Promise<OwnerLoginInfo[]>; fill(guestId: number, id: string): Promise<{ ok: boolean; error?: string }> }
+    autofill: {
+      list(guestId: number): Promise<OwnerLoginInfo[]>
+      fill(guestId: number, id: string): Promise<{ ok: boolean; error?: string }>
+      /** Settings > Browser > Autofill passwords (default on). Off: nothing fills or offers a picker by itself; the key menu still fills on a click. */
+      enabled(): Promise<boolean>
+      setEnabled(on: boolean): Promise<void>
+      /** A sign-in field took focus (or lost it: field null) on a page with saved accounts; x, y (field bottom-left), w, h are in px from the page's top-left. Site and username only. */
+      /** Test seam: exists only when the app runs with BOATHOUSE_E2E=1 (fixture logins, in memory). */
+      e2eSeed?(logins: { origin: string; username: string; secret: string }[]): Promise<void>
+      onFocus(cb: (e: { guestId: number; field: { x: number; y: number; w: number; h: number } | null; accounts: OwnerLoginInfo[] }) => void): () => void
+    }
     /** Does the page in this Browser tab show a sign-in form (true or false; main looks, the page's text never leaves it). */
     loginForm(guestId: number): Promise<boolean>
     /** Brings only this page's site (its cookies and saved logins) from a Chrome profile. Owner gesture; main reads the page's address itself. */
