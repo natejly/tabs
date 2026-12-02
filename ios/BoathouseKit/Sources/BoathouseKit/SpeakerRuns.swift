@@ -36,8 +36,9 @@ public enum Typing {
         if case .assistantText(let m) = e.body, m.streaming == true { return !m.text.isEmpty }
         return nil
     }
-    /// Empty streaming replies are hidden — the status indicator fills the gap.
-    public static func hidden(_ e: Entry) -> Bool { streamingText(e) == false }
+    /// Every streaming reply is hidden (desktop simple mode: the bubble shows once finished); the presence row or typing
+    /// bubble fills the gap. A streaming row used to draw a lone "···" that lingered beside the real reply.
+    public static func hidden(_ e: Entry) -> Bool { streamingText(e) != nil }
 
     /// The owner's own message starts a new turn; replies before it don't count.
     static func ownerTurn(_ e: Entry) -> Bool {

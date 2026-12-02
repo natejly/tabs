@@ -57,6 +57,7 @@ struct ChatView: View {
         let list = state.shown(id)
         let stamp = list.reduce(0) { max($0, $1.updatedSeq) }
         let queued = state.outbox.filter { $0.agentId == id }
+        let blank = queued.isEmpty && state.freshBlank(id)
         let visible: [Entry] = list.filter { !Typing.hidden($0) }
         let marks: [String: SpeakerRuns.Mark] = isCrew ? SpeakerRuns.marks(visible) : [:]
         let runs: [String: Bubbles.Mark] = state.bubbles ? Bubbles.runs(visible) : [:]
@@ -73,7 +74,10 @@ struct ChatView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 12) {
-                        if state.earlierHidden(id) {
+                        // Just cleared (`blank`): no reveal row or empty-state copy until the new topic has a message.
+                        if blank {
+                            EmptyView()
+                        } else if state.earlierHidden(id) {
                             Button("Show earlier messages") { pinned = false; state.revealEarlier(id) }
                                 .font(.footnote).foregroundStyle(Theme.text3).padding(.top, 8)
                         } else if !raw.isEmpty {
@@ -82,7 +86,7 @@ struct ChatView: View {
                         }
                         if let err = state.transcriptErrors[id] {
                             LoadNote(error: err, empty: nil, retry: { Task { await state.loadTranscript(id) } })
-                        } else if visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
+                        } else if !blank, visible.isEmpty, queued.isEmpty, state.transcriptLoads[id] != nil, let a = agent {
                             VStack(spacing: 8) {
                                 BotCrewmate(agent: a, size: 48)
                                 Text("No messages yet").font(.subheadline.weight(.medium)).foregroundStyle(Theme.text)

@@ -35,7 +35,9 @@ final class TypingTests: XCTestCase {
         XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "Hel")]), ["b"]) // streaming: dots
         XCTAssertEqual(Typing.bot("b", busy: false, list: []), [])
         XCTAssertTrue(Typing.hidden(s(1, "b", "")))
-        XCTAssertFalse(Typing.hidden(s(1, "b", "x")))
+        XCTAssertTrue(Typing.hidden(s(1, "b", "x")))  // streaming text has no row either (no lone "···")
+        XCTAssertTrue(Typing.hidden(s(1, "b", "…")))
+        XCTAssertFalse(Typing.hidden(done(2, "b", "x")))
         // Clears on stream end: last entry is done, overrides earlier streaming entry
         XCTAssertEqual(Typing.bot("b", busy: true, list: [s(1, "b", "Hi"), done(2, "b")]), [])
     }
