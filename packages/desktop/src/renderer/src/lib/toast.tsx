@@ -45,12 +45,13 @@ export const dismissToast = (id: string) => sileo.dismiss(id)
 
 /** Errors stay until dismissed so a failure is never missed. A repeat of a showing error reuses its toast instead of piling up;
  *  a fresh id otherwise, because sileo's exit timer removes by id and would eat a same-id toast raised right after a dismiss. */
-export function showError(text: string) {
-  const key = text.slice(0, 80)
+export function showError(text: string, opts?: { /** A one-click fix (Try again, Open settings); the error stays until dismissed either way. */ action?: { label: string; run(): void }; /** Stable key: the same key reuses its toast. Default: the text. */ key?: string }) {
+  const key = (opts?.key ?? text).slice(0, 80)
   const showing = live().map(idOf).find((i) => i?.startsWith('e') && i.slice(i.indexOf(':') + 1) === key)
   const id = showing || `e${++seq}:${key}`
   const { title, description } = toastParts(text, 'error')
-  put('error', { id, title, description, duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) } })
+  put('error', { id, title, description, duration: FOREVER, autopilot: { expand: 150, collapse: FOREVER }, styles: { title: ID_CLASS + encodeURIComponent(id) },
+    button: opts?.action && { title: opts.action.label, onClick: () => { sileo.dismiss(id); opts.action!.run() } } })
   alertSink?.(text)
 }
 
