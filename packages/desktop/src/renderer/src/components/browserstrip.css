@@ -67,3 +67,8 @@
 .bs-glabel { flex: none; align-self: center; display: inline-flex; align-items: center; gap: var(--s-1); max-width: 150px; margin: 0 var(--s-1); padding: 0 var(--s-2) 0 var(--s-1); height: 22px; border-radius: var(--radius-full); background: var(--tab-hover-bg); color: var(--text-3); font-size: var(--t-12); font-weight: 600; }
 .bs[data-tight] .bs-gname { display: none; } /* tight: just the face */
 .bs[data-tight] .bs-glabel { padding: 0 var(--s-1); }
+
+/* A tab that opened in the background (⌘-click, middle-click on a link): it rises in and holds a soft accent wash for a moment (BrowserStrip.tsx, FRESH_MS). Under 300ms; reduced motion keeps the wash, drops the movement. */
+.bs-tab[data-fresh] { background: var(--accent-soft); animation: rise-in var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
+html[data-input='key'] .bs-tab[data-fresh] { animation: none; }
+.bs-tab { transition: background var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)); }
