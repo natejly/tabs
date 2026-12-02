@@ -1923,6 +1923,10 @@ export interface DesktopApi {
   web?: {
     onOpen(cb: (e: { guestId: number; url: string; /** Opened behind the current tab (⌘/Ctrl-click, middle-click, "Open link in new tab"): stay on this tab. */ background?: boolean }) => void): () => void
     onDownload(cb: (e: { name: string; ok: boolean }) => void): () => void
+    /** A page tried to open a popup or window with no click behind it and was blocked (main/popups.ts). `count` 0 = clear the chip (the tab navigated or it was answered). */
+    onPopupBlocked(cb: (e: { guestId: number; site: string; count: number }) => void): () => void
+    /** Answer the "Popup blocked" chip: true = open it and always allow this site, false = open it once, null = dismiss. */
+    popupAnswer(guestId: number, answer: boolean | null): Promise<void>
     /** A page's icon as a data: URL (fetched in main through the tab's session; the app's CSP blocks remote images). */
     onFavicon(cb: (e: { origin: string; dataUrl: string }) => void): () => void
     /** The cached icon for a page's site, else null. `probe` also tries the site's /favicon.ico (a Bot's browser page). */

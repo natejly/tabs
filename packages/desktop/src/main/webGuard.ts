@@ -15,7 +15,7 @@ export function guardWebAttach(prefs: Record<string, unknown>, params: { src?: s
   delete prefs['preload']
   delete prefs['preloadURL']
   Object.assign(prefs, { javascript: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, contextIsolation: true, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false, enableRemoteModule: false })
-  if (botOfPartition(params.partition)) delete params.allowpopups // popups are the owner tab's; a Bot's tab never opens a window
+  params.allowpopups = 'true' // the guest asks main (main/popups.ts), which gates every window.open: a user gesture, the right session, a Bot's page only ever opens Bot-session popups
   if (!botOfPartition(params.partition)) params.partition = WEB_PARTITION // a Bot's tab keeps its own `persist:bot-<id>` session (validated shape); anything else is the owner's tab session
   return true
 }

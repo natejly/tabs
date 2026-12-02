@@ -4,7 +4,7 @@ import { capCache, faviconOrigin, fetchFavicon, firstFavicon } from './favicon'
 import { readJsonObject, writeFileAtomic } from './jsonFile'
 import { join } from 'node:path'
 import { isAppRequest } from './previewGuard'
-import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, popupDecision, popupTitle, zoomedLevel } from './webGuard'
+import { NO_SCROLLBAR_CSS, chromeUA, cookiesForSite, downloadName, forwardsKey, googleSignedIn, guardWebAttach, isWebPartition, jarDetails, zoomedLevel } from './webGuard'
 import { permissionCheck, permissionRequest } from './sitePermsMain'
 import { isWebNav, isWebUrl, siteOfUrl, WEB_PARTITION } from '../shared/webUrl'
 import { parsePageUrl } from '../shared/htmlPage'
@@ -19,6 +19,7 @@ import { registrableDomain, type ChromeCookie } from '@boathouse/protocol'
 import { importedIcon, visited, visitTitle } from './chromeOwner'
 import { installWebMenu } from './webMenu'
 import { isReserved, trackDownload } from './downloads'
+import { hostOf, installPopupHandling, installPopupIpc, isPopupBuild } from './popups'
 import { leavesSite } from '../shared/pinnedNav'
 import { ICON_PROBE_JS, manifestIcons, rankIcons, type IconCandidate } from '../shared/siteIcon'
 
@@ -35,16 +36,15 @@ export const isBotSession = (s: Session): boolean => botSessions.has(s)
 export const agentPreviewSessions = new WeakSet<Session>()
 export const isWebSession = (s: Session): boolean => s === webSession() || botSessions.has(s)
 
-/** popup child window -> the owner's tab (webview guest) that opened it, so a link in the popup opens as a Browser tab beside that tab. */
-const popupTab = new WeakMap<WebContents, WebContents>()
-
 export function installWebGuard(appUrls: () => string[]): void {
+  installPopupIpc()
   const locked = new WeakSet<Session>() // each session (the owner's, and one per Bot) is configured once
   const lock = (ses: Session, bot: boolean) => {
     if (locked.has(ses)) return
     locked.add(ses)
     if (bot) botSessions.add(ses)
     ses.setUserAgent(chromeUA(ses.getUserAgent(), app.getName())) // a plain Chrome UA: Electron/ and app tokens make WhatsApp Web and Google sign-in refuse the browser
+    ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/popupGesture.cjs'), matches: ['http://*/*', 'https://*/*'] }) // trusted clicks and keys, so a popup from a click can be told from one a page opened alone (main/popups.ts)
     ses.registerPreloadScript({ type: 'frame', filePath: join(__dirname, '../preload/googleSignin.cjs'), matches: ['https://accounts.google.com/*'] }) // Google sign-in only (the script re-checks the host): Electron's empty window.chrome is what it rejects
     ses.setPermissionRequestHandler(permissionRequest(bot)) // per-site policy: main/sitePerms.ts
     ses.setPermissionCheckHandler(permissionCheck(bot))
@@ -55,7 +55,7 @@ export function installWebGuard(appUrls: () => string[]): void {
       void botRequestBlocked(d.url, lookupAll).then((cancel) => cb({ cancel }), () => cb({ cancel: true }))
     })
     ses.on('will-download', (_e, item, wc) => {
-      const host = wc?.hostWebContents
+      const host = hostOf(wc) // a popup's download reports to the tab that opened it
       if (bot) { console.warn('[desktop] a Bot tab download was blocked'); return item.cancel() } // a Bot's page never writes to the owner's Downloads (and a Bot has no download list)
       if (!isWebUrl(item.getURL()) && !/^blob:https?:/i.test(item.getURL())) return item.cancel()
       const dir = app.getPath('downloads')
@@ -73,38 +73,10 @@ export function installWebGuard(appUrls: () => string[]): void {
     })
     const file = wc.getType() === 'webview' && isHtmlSession(wc.session) // an HTML file shown as a page (main/htmlPages.ts): guarded like an owner tab, but it never leaves its own file origin
     const guest = wc.getType() === 'webview' && (isWebSession(wc.session) || file)
-    const popup = wc.getType() === 'window' && wc.session === webSession() // an owner tab's OAuth-style popup is guarded like the tab that opened it (a Bot's tab never opens one)
+    const popup = (wc.getType() === 'window' || isPopupBuild()) && isWebSession(wc.session) // an OAuth-style popup is guarded like the tab that opened it (in its session: the owner's, or a Bot's)
     if (!guest && !popup) return
     wc.setWebRTCIPHandlingPolicy('default_public_interface_only')
-    const tabOf = (w: WebContents): WebContents | undefined => (w.hostWebContents ? w : popupTab.get(w)) // the owner's tab behind a guest, or behind a popup (and its nested popups)
-    wc.setWindowOpenHandler(({ url, disposition, features }) => {
-      if (isBotSession(wc.session)) return { action: 'deny' }
-      if (file) { // a link out of a file page opens as a Browser tab (the web, in the owner's session); a file page never opens a window
-        const host = wc.hostWebContents
-        if (isWebUrl(url) && host && !host.isDestroyed()) host.send('web:open', { guestId: wc.id, url, ...(disposition === 'background-tab' ? { background: true } : {}) })
-        return { action: 'deny' }
-      }
-      const tab = tabOf(wc), tabHost = tab?.hostWebContents && !tab.hostWebContents.isDestroyed() ? tab.hostWebContents : null
-      const d = popupDecision(url, disposition, features)
-      if (d.kind === 'popup') {
-        const host = tabHost ? BrowserWindow.fromWebContents(tabHost) : BrowserWindow.fromWebContents(wc)
-        return { action: 'allow', overrideBrowserWindowOptions: {
-          width: d.width, height: d.height, parent: host ?? undefined, autoHideMenuBar: true, minimizable: false, fullscreenable: false, title: 'Popup',
-          webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, nodeIntegrationInSubFrames: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false },
-        } }
-      }
-      if (d.kind === 'tab' && tab && tabHost) tabHost.send('web:open', { guestId: tab.id, url: d.url, ...(d.background ? { background: true } : {}) }) // from a popup too: a new Browser tab in the opener's window
-      return { action: 'deny' }
-    })
-    wc.on('did-create-window', (win) => {
-      const tab = tabOf(wc)
-      if (tab) popupTab.set(win.webContents, tab)
-      win.setMenuBarVisibility(false)
-      const retitle = () => { if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.setTitle(popupTitle(win.webContents.getURL(), win.webContents.getTitle())) }
-      win.webContents.on('page-title-updated', (e) => { e.preventDefault(); retitle() }) // the page cannot set a title that hides where it is
-      win.webContents.on('did-navigate', retitle)
-      wc.once('destroyed', () => { if (!win.isDestroyed()) win.close() }) // the popup goes with the tab that opened it
-    })
+    installPopupHandling(wc, { bot: isBotSession(wc.session), file }) // window.open, target=_blank and popups: main/popups.ts
     const nav = (e: { preventDefault(): void }, url: string) => {
       if (!file) { if (!isWebNav(url)) e.preventDefault(); return }
       const here = parsePageUrl(wc.getURL())?.token, to = parsePageUrl(url)?.token

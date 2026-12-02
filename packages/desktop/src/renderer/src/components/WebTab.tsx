@@ -288,6 +288,12 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
   useEffect(() => window.desktop.web?.onOpen((e) => {
     if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) openWebTab(tab.botId, e.url, { from: tab.id, background: e.background })
   }), [tab.botId, tab.id])
+  // A popup the page opened with no click behind it was blocked (main/popups.ts): the toolbar says so, with Allow and Always allow for this site.
+  const [popupBlocked, setPopupBlocked] = useState<{ site: string; count: number } | null>(null)
+  useEffect(() => window.desktop.web?.onPopupBlocked((e) => {
+    if (ready.current && wv.current && e.guestId === wv.current.getWebContentsId()) setPopupBlocked(e.count > 0 ? { site: e.site, count: e.count } : null)
+  }), [])
+  const answerPopup = (answer: boolean | null) => { const g = ready.current && wv.current ? wv.current.getWebContentsId() : null; setPopupBlocked(null); if (g !== null) void window.desktop.web?.popupAnswer(g, answer) }
   useEffect(() => window.desktop.web?.onDownload((e) => { if (focused) toast(e.ok ? `Saved ${e.name} to Downloads` : `Could not save ${e.name}`) }), [focused, toast])
   const openFind = useCallback(() => { setFinding((f) => f ?? { q: '', at: 0, n: 0 }); setTimeout(() => find.current?.select(), 0) }, [])
   const closeFind = () => { setFinding(null); try { wv.current?.stopFindInPage('clearSelection') } catch { /* gone */ } }
@@ -437,7 +443,7 @@ export function WebTab({ tab, focused, setTitle }: TabViewProps) {
           </span>
         </div>
       )}
-      <WebToolbar more={webMoreItems(barState)} botId={tab.botId} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
+      <WebToolbar more={webMoreItems(barState)} {...(popupBlocked ? { blocked: { ...popupBlocked, answer: answerPopup } } : {})} botId={tab.botId} url={shownUrl} loading={loading} {...(fsrc ? { file: { name: fileTitle(fsrc), viewing: source !== null, toggle: () => barState.file?.source() } } : {})} nav={nav} focusToken={addrTok} bots={bots} {...(bot ? { bot } : {})} {...(driver && gid !== null ? { driver, paused: you } : {})}
         act={{ back: () => wv.current?.goBack(), forward: () => wv.current?.goForward(), reload: () => wv.current?.reload(), stop: () => wv.current?.stop(), go }}
         picking={picking} onPick={() => { if (picking) setPicking(false); else { wv.current?.blur(); setPicking(true) } }} onAsk={() => void askBot()} onHand={openHand}
         onTakeBack={() => { if (driver && gid !== null) { void window.desktop.botweb?.takeBackTab(gid); void takeBack(driver.id, url, toast, site) } }} />

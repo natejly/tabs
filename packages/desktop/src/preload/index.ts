@@ -55,6 +55,8 @@ const api: DesktopApi = {
   web: {
     onOpen: (cb) => sub('web:open', cb),
     onDownload: (cb) => sub('web:download', cb),
+    onPopupBlocked: (cb) => sub('web:popup-blocked', cb),
+    popupAnswer: (guestId, answer) => ipcRenderer.invoke('web:popup-answer', guestId, answer),
     onKey: (cb) => sub('web:key', cb),
     onFavicon: (cb) => sub('web:favicon', cb),
     favicon: (url, probe) => ipcRenderer.invoke('desktop:webFavicon', url, probe),
