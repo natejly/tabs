@@ -106,6 +106,7 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   const g = await guestId('k=fx')
   expect(g, 'owner guest exists').toBeGreaterThan(0)
   const ev = (id: number, code: string): Promise<any> => env.app.evaluate(({ webContents }, a: { id: number; code: string }) => webContents.fromId(a.id)!.executeJavaScript(a.code, true), { id, code })
+  const tap = (id: number) => env.app.evaluate(({ webContents }, i: number) => { const w = webContents.fromId(i)!; w.sendInputEvent({ type: 'mouseDown', x: 2, y: 2, button: 'left', clickCount: 1 } as never); w.sendInputEvent({ type: 'mouseUp', x: 2, y: 2, button: 'left', clickCount: 1 } as never) }, id)
   const out: Record<string, unknown> = {}
   const shot = (name: string) => page.screenshot({ path: `${OUT}/${name}.png` }).catch(() => {})
   const focusGuest = () => env.app.evaluate(({ webContents, BrowserWindow, app }, id: number) => { const wc = webContents.fromId(id)!; app.focus({ steal: true }); const h = wc.hostWebContents; if (h) BrowserWindow.fromWebContents(h)?.focus(); wc.focus() }, g)
@@ -159,12 +160,13 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
   const popups: Record<string, unknown> = {}
   for (const [name, base] of [['same', B], ['cross', B2]] as const) {
     await ev(g, `location.href='${B}/p?k=fx'`); await sleep(1200); await ev(g, `window.__msgs.length=0;1`)
+    await tap(g) // a popup needs a real click behind it (main/popups.ts); executeJavaScript's userGesture is not one
     const opened = await ev(g, `(()=>{window.__w=window.open('${base}/popupB?k=pop&n=${name}','bhpop','width=480,height=600');return window.__w===null?'null':typeof window.__w})()`)
     expect(opened, `window.open (${name}) returns a Window`).toBe('object')
     let msgs: unknown[] = []
     for (let t = 0; t < 8000 && !msgs.length; t += 300) { await sleep(300); msgs = await ev(g, `window.__msgs.slice()`) }
     const child = await env.app.evaluate(({ webContents, BrowserWindow, session }, n: string) => {
-      const w = webContents.getAllWebContents().find((x) => x.getType() === 'window' && x.getURL().includes(`n=${n}`))
+      const w = webContents.getAllWebContents().find((x) => x.getType() !== 'webview' && x.getURL().includes(`n=${n}`))
       if (!w) return null
       const bw = BrowserWindow.fromWebContents(w)
       return { ownerSession: w.session === session.fromPartition('persist:boathouse-web'), title: bw?.getTitle(), bounds: bw?.getContentBounds(), parent: !!bw?.getParentWindow(), menu: bw?.isMenuBarVisible() }
@@ -175,7 +177,7 @@ test('owner tab: find, user agent, zoom, fullscreen, popups, target=_blank', asy
     expect(child?.title).toMatch(/^(127\.0\.0\.1|localhost)(:\d+)? — /)
     if (name === 'same') { // a link / window.open from inside the popup opens a Browser tab in the opener's window
       const t = await page.locator('.bs-tab').count()
-      await env.app.evaluate(({ webContents }, a: { n: string; u: string }) => { const w = webContents.getAllWebContents().find((x) => x.getType() === 'window' && x.getURL().includes(`n=${a.n}`))!; void w.executeJavaScript(`window.open('${a.u}','_blank');1`, true) }, { n: name, u: `${B}/p?k=nested` })
+      await env.app.evaluate(({ webContents }, a: { n: string; u: string }) => { const w = webContents.getAllWebContents().find((x) => x.getType() !== 'webview' && x.getURL().includes(`n=${a.n}`))!; w.sendInputEvent({ type: 'mouseDown', x: 2, y: 2, button: 'left', clickCount: 1 } as never); w.sendInputEvent({ type: 'mouseUp', x: 2, y: 2, button: 'left', clickCount: 1 } as never); void w.executeJavaScript(`window.open('${a.u}','_blank');1`, true) }, { n: name, u: `${B}/p?k=nested` })
       await expect(page.locator('.bs-tab')).toHaveCount(t + 1, { timeout: 8000 })
       popups.nested = { tabs: [t, t + 1] }
     }
