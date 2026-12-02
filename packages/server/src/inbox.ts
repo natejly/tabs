@@ -5,7 +5,9 @@ import type { Ctx } from './ctx.js'
 import { NOTICE, type NoticeData } from './plugins/core/notice.js'
 import type { WidgetEntry } from './plugins/types.js'
 import { redactSecrets } from './redact.js'
-import { HttpError } from './util.js'
+import { HttpError, uid } from './util.js'
+import { kvGet, kvSet } from './db.js'
+import { wakeRuns } from './errors.js'
 import { runWidgetAction, WIDGET_DONE } from './plugins/core/widgets.js'
 
 /**
@@ -26,8 +28,23 @@ const HAS_CARD = /^(approval|approvals|widget|suggestion|handoff|result):/
 
 const entryId = (id: string, gen: number) => `n-${crypto.createHash('sha1').update(id).digest('hex').slice(0, 24)}${gen ? `-${gen}` : ''}`
 
+/** At most one inbox wake per Bot in this window; items that arrive inside it are coalesced into the next wake. */
+const WAKE_GAP_MS = 5 * 60_000
+const wakeKey = (id: string) => `inboxwake:${id}`
+
 export class Inbox {
   constructor(private ctx: Ctx) {}
+
+  /** Items with no button (or `quiet`): state only, never a card. Lost on restart; the plugin's `reconcile` or next check re-publishes them. */
+  private soft = new Map<string, InboxItem>()
+  /** Per Bot: when it was last woken, what waits for the next wake, and the timer that sends it. */
+  private wakes = new Map<string, { last: number; pending: Map<string, { title: string; summary: string; src: string }>; timer?: ReturnType<typeof setTimeout> }>()
+  wakeGapMs = WAKE_GAP_MS
+  /** How a wake reaches the Bot (a hidden task turn). A seam so tests record wakes instead of running turns. */
+  sendWake = (botId: string, text: string, sources: string[]): Promise<unknown> =>
+    this.ctx.loop.sendPrompt({ agentId: botId, messageId: uid(), text, initiator: 'task', why: 'Notice from the app', hidden: true, plain: true, inheritSources: sources })
+  /** >0 while boot reconcile re-publishes: it records items but never wakes. */
+  private booting = 0
 
   /** The Bot whose main chat gets the card: the named Bot, else (crew, worker, none) the main Bot. */
   private home(agentId: string) {
@@ -68,9 +85,18 @@ export class Inbox {
       ...(p.actions ? { actions: p.actions.slice(0, 6).map(({ url, navigate, ...a }) => ({ ...a, label: clean(a.label, 40), ...(url && url.length <= 2000 && /^https:\/\/[^\s]+$/.test(url) ? { url } : {}), ...(navigate && NAVIGATE.test(navigate) ? { navigate } : {}) })) } : {}),
     }
     if (p.carded || HAS_CARD.test(p.id)) return { ...data, agentId: bot.id, href: p.href, createdAt: data.createdAt! }
+    const cur = this.latest(p.id)
+    if (p.quiet || !p.actions?.length) {
+      // Nothing for the owner to click: keep the state, post no card, and (unless quiet) have the Bot say it in words.
+      if (cur && !(cur.body.data as NoticeData).closed) this.close(cur, 'Updated')
+      const item: InboxItem = { ...data, agentId: bot.id, href: p.href, createdAt: this.soft.get(p.id)?.createdAt ?? data.createdAt! }
+      this.soft.set(p.id, item)
+      if (!p.quiet) this.wakeFor(bot.id, item, p.pluginId)
+      return item
+    }
+    this.soft.delete(p.id)
     const state = p.actionable ? 'active' as const : 'done' as const
     const fallback = `${data.title}${data.summary ? `: ${data.summary}` : ''}`.slice(0, 600)
-    const cur = this.latest(p.id)
     const prev = cur?.body.data as NoticeData | undefined
     const bumped = !!prev && p.revision !== undefined && p.revision !== prev.revision
     let e: Entry | undefined
@@ -83,9 +109,46 @@ export class Inbox {
     return { ...data, agentId: bot.id, href: `chat/${bot.id}?entry=${e!.entryId}`, createdAt: data.createdAt }
   }
 
+  private close(cur: WidgetEntry, note: string): void {
+    const d = cur.body.data as NoticeData
+    this.ctx.tx.update(cur.entryId, { data: { ...d, closed: true }, ...(cur.body.state === 'active' ? { state: 'done', note } : {}) } as never)
+  }
+
+  /**
+   * Ask the Bot to tell the owner, once per (id, text): a republish with the same words, a resolve and a boot reconcile say nothing. The
+   * wake's own failure is only logged (never published as an item), so a broken wake cannot start another.
+   */
+  private wakeFor(botId: string, i: InboxItem, src: string): void {
+    const text = `${i.title}\n${i.summary}`
+    if (this.booting || kvGet(this.ctx.db, wakeKey(i.id)) === text) return
+    kvSet(this.ctx.db, wakeKey(i.id), text)
+    const w = this.wakes.get(botId) ?? (this.wakes.set(botId, { last: 0, pending: new Map() }), this.wakes.get(botId)!)
+    w.pending.set(i.id, { title: i.title, summary: i.summary, src })
+    const wait = w.last + this.wakeGapMs - Date.now()
+    if (wait <= 0) return this.flush(botId)
+    w.timer ??= setTimeout(() => this.flush(botId), wait).unref()
+  }
+
+  private flush(botId: string): void {
+    const w = this.wakes.get(botId)
+    if (!w?.pending.size) return
+    clearTimeout(w.timer); w.timer = undefined
+    const items = [...w.pending.values()]
+    w.pending.clear(); w.last = Date.now()
+    try {
+      if (!wakeRuns(this.ctx, botId, 'inbox')) return
+      const lines = items.map((x) => `- ${x.title}${x.summary ? `: ${x.summary}` : ''}`).join('\n')
+      const text = `${items.length > 1 ? 'The app noted these' : 'The app noted this'} (not the owner's words):\n${lines}\n\nIf it matters to the owner, tell them briefly in your own words. If it is routine or you already said it, stay quiet and do not reply.`
+      void this.sendWake(botId, text, [...new Set(items.map((x) => x.src))])
+        .catch((e) => log.error('inbox', `[inbox] wake failed: ${e instanceof Error ? e.message : e}`)) // never an item: that could wake again
+    } catch { /* no loop (tests) */ }
+  }
+
   /** Closes the card (state done, kept in the transcript). A later publish of the same id posts a new message. */
   retract(id: string, note = 'Resolved'): void {
     if (HAS_CARD.test(id)) return void this.ctx.hub.publish('inbox', { type: 'remove', id }) // the card closes itself; this only tells the phone push to go
+    this.soft.delete(id)
+    kvSet(this.ctx.db, wakeKey(id), '') // a later return of the same problem is news again
     const cur = this.latest(id)
     const d = cur?.body.data as NoticeData | undefined
     if (!cur) return void this.ctx.hub.publish('inbox', { type: 'remove', id }) // a carded item: the card closes itself
@@ -96,6 +159,8 @@ export class Inbox {
 
   /** The live item, or undefined when it was never posted or has been closed. */
   get(id: string): InboxItem | undefined {
+    const soft = this.soft.get(id)
+    if (soft) return soft
     const cur = this.latest(id)
     const d = cur?.body.data as NoticeData | undefined
     return cur && d && !d.closed ? { ...d, agentId: cur.agentId, href: `chat/${cur.agentId}?entry=${cur.entryId}`, createdAt: d.createdAt } : undefined
@@ -104,16 +169,18 @@ export class Inbox {
   /** Every live notice (open ones and info lines that were not retracted), newest first, optionally of one Bot. */
   list(o: { agentId?: string; includeArchived?: boolean } = {}): InboxItem[] {
     const rows = this.ctx.db.prepare(`SELECT data FROM entries WHERE kind='widget' AND json_extract(data,'$.body.type')=?${o.agentId ? ' AND agent_id=?' : ''} ORDER BY updated_seq DESC`).all(NOTICE, ...(o.agentId ? [o.agentId] : []))
-    return rows.map((r) => JSON.parse((r as { data: string }).data) as WidgetEntry).filter((e) => !(e.body.data as NoticeData).closed)
+    const cards = rows.map((r) => JSON.parse((r as { data: string }).data) as WidgetEntry).filter((e) => !(e.body.data as NoticeData).closed)
       .map((e) => ({ ...(e.body.data as NoticeData), agentId: e.agentId, href: `chat/${e.agentId}?entry=${e.entryId}` }))
+    return [...[...this.soft.values()].filter((i) => !o.agentId || i.agentId === o.agentId).reverse(), ...cards]
   }
 
   /** Open (actionable, unanswered) notices, optionally of one Bot. */
   open(agentId?: string): InboxItem[] {
-    return this.ctx.tx.activeWidgets('core', agentId).filter((e) => e.body.kind === 'widget' && e.body.type === NOTICE).map((e) => {
+    const cards = this.ctx.tx.activeWidgets('core', agentId).filter((e) => e.body.kind === 'widget' && e.body.type === NOTICE).map((e) => {
       const d = (e.body as { data: NoticeData }).data
       return { ...d, agentId: e.agentId, href: `chat/${e.agentId}?entry=${e.entryId}`, createdAt: d.createdAt }
     })
+    return [...[...this.soft.values()].filter((i) => i.actionable && (!agentId || i.agentId === agentId)), ...cards]
   }
 
   /**
@@ -122,6 +189,11 @@ export class Inbox {
    * Then the retired `inbox` table is migrated: its unarchived actionable rows are re-posted once, and the table dropped.
    */
   reconcile(): void {
+    this.booting++
+    try { this.reconcileAll() } finally { this.booting-- }
+  }
+
+  private reconcileAll(): void {
     const plugins = this.ctx.plugins
     for (const m of plugins.list()) {
       if (!m.inbox?.reconcile) continue

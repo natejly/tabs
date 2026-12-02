@@ -7,7 +7,7 @@ import { completeExchange } from '../agents/exchange.js'
 import { outboundOf } from '../types.js'
 import { mentionedIds } from './mentions.js'
 import { CtxWeakMap } from '../../rawctx.js'
-import { errMsg, uid } from '../../util.js'
+import { errMsg } from '../../util.js'
 
 /** The brakes. Enforced here, never by the model. Tests shrink them.
  *  `perBot`: most messages one Bot may post per owner post. `botMsgs`: most Bot messages in all per owner post (an owner @mention or @everyone still gets its answer). `ms`: longest a room runs. */
@@ -47,7 +47,7 @@ const passTool = (flag: { passed: boolean }): ToolDef => ({
 /** Most private notes one Bot turn may send, and one room in all. */
 const ASIDE_TURN = 1, ASIDE_ROOM = 3
 
-/** A private word to the owner from a room turn: lands in the Bot's own chat (the notice path every plugin uses; there is no Inbox). Titled with its author and crew; refused once the room has read untrusted content, so injected text cannot reach the owner's own chat dressed as the Bot. */
+/** A private word to the owner from a room turn: lands in the Bot's own chat as a message. Titled with its author and crew; refused once the room has read untrusted content, so injected text cannot reach the owner's own chat dressed as the Bot. */
 const tellOwnerTool = (room: Room, sent: { turn: number }): ToolDef => ({
   name: 'tell_owner',
   description: "Tell the owner something privately: it goes to your own 1:1 chat with them, not this group. Use it for anything the group should not see. At most one per turn.",
@@ -61,7 +61,8 @@ const tellOwnerTool = (room: Room, sent: { turn: number }): ToolDef => ({
     sent.turn++
     const crew = room.crew.name
     const title = typeof i.title === 'string' && i.title.trim() ? i.title.trim().slice(0, 80) : 'Private note'
-    c.ctx.inbox.publish({ id: `room-aside:${uid()}`, pluginId: 'crew', agentId: c.t.agent.id, kind: 'info', title: `From ${c.t.agent.name} in ${crew}: ${title}`, summary: str(i.message, 'message'), actionable: false, href: `chat/${c.t.agent.id}` })
+    // The Bot deliberately telling the owner: a visible message in its own chat, not a rate-limited inbox wake. plain: the text is the Bot's own, never rendered as Markdown or links.
+    c.ctx.tx.add(c.t.agent.id, c.t.agent.currentSessionId, { kind: 'assistant_text', text: `From ${c.t.agent.name} in ${crew}: ${title}\n\n${str(i.message, 'message')}`, streaming: false, plain: true, proactive: { source: 'task', why: `Private note from ${crew}` } })
     return 'Sent to your own chat.'
   },
 })
