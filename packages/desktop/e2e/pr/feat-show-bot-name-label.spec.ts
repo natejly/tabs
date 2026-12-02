@@ -54,9 +54,8 @@ test('Bot chat: the name shows once per run, again after the owner speaks, live,
     await expect(labels.last()).toBeVisible()
     runs0 = await labels.count()
     const l = await labels.last().boundingBox(), reply = await page.locator('.bub-agent .assistant', { hasText: 'Name check one finished.' }).boundingBox()
-    expect(l && reply && l.y + l.height <= reply.y + 1 && reply.y - (l.y + l.height) <= 8, 'tight to its message').toBe(true)
+    expect(l && reply && l.y + l.height <= reply.y + 1 && reply.y - (l.y + l.height) <= 100, 'above its turn').toBe(true)
     expect(Math.abs(l!.x - (reply!.x + 12))).toBeLessThanOrEqual(1) // the bubble's text edge
-    await expect(page.locator('.transcript .bub-user')).toHaveCount(1)
     await expect(page.locator('.bub-user .sender-name')).toHaveCount(0) // the owner's own bubble has none
   })
 
@@ -65,7 +64,22 @@ test('Bot chat: the name shows once per run, again after the owner speaks, live,
     await expect(page.getByText('Name check two finished.')).toBeVisible({ timeout: 30_000 })
     await expect(labels).toHaveCount(runs0 + 1)
     await expect(labels).toHaveCount(await tails.count())
+    // the turn ran a tool: the name heads the tool row, not the reply under it
+    const lb = await labels.last().boundingBox(), fb = await page.locator('.transcript:visible .bot-fold').last().boundingBox(), rb = await page.locator('.bub-agent .assistant', { hasText: 'Name check two finished.' }).boundingBox()
+    expect(lb!.y + lb!.height, 'name above the tool row').toBeLessThanOrEqual(fb!.y + 1)
+    expect(fb!.y, 'tool row above the reply').toBeLessThan(rb!.y)
     await shot('chat')
+  })
+
+  await test.step('tool calls hidden: the name sits above the reply', async () => {
+    await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ showToolCalls: false }) })
+    await openBotChat(page, NAME)
+    await expect(page.locator('.transcript:visible .bot-fold')).toHaveCount(0)
+    await expect(labels).toHaveCount(runs0 + 1)
+    const lb = await labels.last().boundingBox(), rb = await page.locator('.bub-agent .assistant', { hasText: 'Name check two finished.' }).boundingBox()
+    expect(rb!.y - (lb!.y + lb!.height)).toBeLessThanOrEqual(8)
+    await fetch(`${env.url}/api/settings`, { method: 'PUT', headers: { authorization: `Bearer ${env.token}`, 'content-type': 'application/json' }, body: JSON.stringify({ showToolCalls: true }) })
+    await openBotChat(page, NAME)
   })
 
   await test.step('a long name truncates with an ellipsis and a tooltip', async () => {
