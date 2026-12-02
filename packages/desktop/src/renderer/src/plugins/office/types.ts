@@ -19,6 +19,10 @@ export interface OfficeProps {
   session: OfficeSession
   /** Present when LibreOffice is installed on the machine: the file as a PDF (converted by the server, sandboxed). */
   pdf?(): Promise<ArrayBuffer>
+  /** Whether a server renderer exists: 'checking' until the capability probe answers, then 'ready' (`pdf` is set) or 'none' (offer the install hint). */
+  exact?: 'checking' | 'ready' | 'none'
+  /** Library file id when there is one (the key for in-session caches); absent for an attachment not yet copied. */
+  fileId?: string
   /** Bumps when the file was saved or changed elsewhere; the wrapper remounts the viewer when it is clean. */
   version?: number
 }
