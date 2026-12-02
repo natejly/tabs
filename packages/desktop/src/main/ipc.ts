@@ -3,6 +3,7 @@ import { app, dialog, Notification, ipcMain, nativeTheme, shell, systemPreferenc
 import { resume, stopAll } from './control'
 import { getLocalToolPermission, getRemoteServer, getBackendState, addBackend, renameBackend, getDevMode, setDevMode, isPermission, setLocalToolPermission, getQuickShortcut, setQuickShortcut } from './local-settings'
 import { openInEditor } from './openInEditor'
+import { officeExternal } from './officeExternal'
 import { chromeLauncher, openInChrome } from './chromeHandoff'
 import { startLoopback } from './loopback'
 import { readPackage } from './pkgpick'
@@ -19,7 +20,7 @@ import { confirmTouchId, createTouchId, macTouchId } from './touchid'
 import { dataFile } from './paths'
 import { state } from './state'
 import { writeFileAtomic } from './jsonFile'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -230,6 +231,24 @@ export function registerIpc(getWindow: () => BrowserWindow | null, ready: Promis
     shell.showItemInFolder(file)
     return true
   })
+  const office = officeExternal({
+    tmp: tmpdir(),
+    mkdir: (d) => mkdirSync(d, { recursive: true, mode: 0o700 }),
+    write: (f, data) => writeFileSync(f, data, { mode: 0o600 }),
+    read: (f) => readFileSync(f),
+    stat: (f) => { try { const s = statSync(f); return { mtimeMs: s.mtimeMs, size: s.size } } catch { return undefined } },
+    rm: (d) => rmSync(d, { recursive: true, force: true }),
+    list: (root) => { try { return readdirSync(root).map((n) => path.join(root, n)).flatMap((dir) => { try { return [{ dir, mtimeMs: statSync(dir).mtimeMs }] } catch { return [] } }) } catch { return [] } },
+    openPath: (f) => shell.openPath(f),
+    now: () => Date.now(),
+    every: (fn, ms) => { const t = setInterval(fn, ms); t.unref(); return () => clearInterval(t) },
+    notify: (e) => getWindow()?.webContents.send('desktop:officeChanged', e),
+  })
+  office.sweep()
+  app.on('will-quit', () => office.closeAll())
+  handle('desktop:openOfficeCopy', (name, data) => office.open(name, data))
+  handle('desktop:readOfficeCopy', (id) => office.read(id))
+  handle('desktop:closeOfficeCopy', (id) => office.close(id))
   handle('desktop:openInEditor', (file, editor) => openInEditor(file, { exists: existsSync, isDir: (f) => { try { return statSync(f).isDirectory() } catch { return false } }, reveal: (f) => shell.showItemInFolder(f), openExternal: (u) => shell.openExternal(u), openPath: (f) => shell.openPath(f), openApp: (a, f) => new Promise((ok) => execFile('/usr/bin/open', ['-a', a, f], (err) => ok(!err))), roots: [homedir(), tmpdir()] }, editor))
   handle('desktop:revealDelivered', (key, name, data) => delivered.reveal(key, name, data))
   handle('desktop:openWidgetUrl', (url) => {

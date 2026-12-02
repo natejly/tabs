@@ -7,6 +7,7 @@ import type { Ctx } from '../../ctx.js'
 import { byExt, textKindOf } from '../../uploads/detect.js'
 import { assertUnder, baseName, BOT_DIR, cleanRel, dirName, filesDir, foldKey, indexFile, ownerDir, readFileSafe, resolveIn, SHARED_DIR, type OwnerRef } from './paths.js'
 import { CtxWeakMap } from '../../rawctx.js'
+import { readBlob } from '../../uploads/blobs.js'
 
 /**
  * Bot and crew files as real folders. The folder is the truth for text; a small sidecar index (`files.index.json`, next to the
@@ -106,6 +107,10 @@ class Owner {
 }
 
 type Row = BotFileVersion & { [k: string]: unknown }
+/** What a version of a blob-backed file (docx, xlsx, pptx...) keeps besides its text: which original it was. */
+export interface VersionBlob { blobId: string; size?: number; mediaType?: string; pages?: number; sheets?: string[] }
+const blobPart = (r: Record<string, unknown>): VersionBlob | undefined => typeof r.blobId === 'string' && r.blobId
+  ? { blobId: r.blobId, ...(typeof r.size === 'number' ? { size: r.size } : {}), ...(typeof r.mediaType === 'string' ? { mediaType: r.mediaType } : {}), ...(typeof r.pages === 'number' ? { pages: r.pages } : {}), ...(Array.isArray(r.sheets) ? { sheets: r.sheets as string[] } : {}) } : undefined
 
 export class FileStore {
   private owners = new Map<string, Owner>()
@@ -275,12 +280,23 @@ export class FileStore {
         this.moveOnDisk(o, oldRel, rel)
       }
       e = { ...this.base(f, rel), ...(f.size !== undefined ? { size: f.size } : prev?.size !== undefined ? { size: prev.size } : {}), ...(prev?.h ? { h: prev.h, mt: prev.mt } : {}) }
+      if (f.blobId && prev?.blobId && prev.blobId !== f.blobId) this.syncCopy(o, e, f.blobId)
     }
     if (prev) o.drop(f.id)
     o.add(strip(e))
     this.byId.set(f.id, o)
     o.save()
     return this.row(o, o.entries.get(f.id)!)
+  }
+  /** A blob-backed file that also sits on disk (adopted from a folder): a new blob (an Office save, a restore) must replace that copy too, or /blob would serve the old disk bytes as "fresh". */
+  private syncCopy(o: Owner, e: Entry, blobId: string): void {
+    const abs = this.fastAbs(o, e.path)
+    const bytes = abs ? readBlob(this.ctx.cfg.dataRoot, blobId) : undefined
+    if (!abs || !bytes) return
+    if (readFileSafe(abs, 100 * 1_048_576)?.equals(bytes)) return
+    atomicWrite(abs, bytes, o.files)
+    const st = fs.statSync(abs)
+    e.mt = st.mtimeMs; e.size = st.size; e.h = sha1(bytes)
   }
   private base(f: BotFile, rel: string): Entry {
     return {
@@ -364,23 +380,23 @@ export class FileStore {
   }
 
   // ---- history ----
-  private snap(o: Owner, e: Entry, v: { version: number; text: string; name: string; author: 'agent' | 'owner'; createdAt: number; label?: string }): void {
+  private snap(o: Owner, e: Entry, v: { version: number; text: string; name: string; author: 'agent' | 'owner'; createdAt: number; label?: string; x?: VersionBlob }): void {
     const dir = o.hist(e.path)
     fs.mkdirSync(dir, { recursive: true, mode: 0o755 })
     atomicWrite(path.join(dir, String(v.version)), v.text, o.files)
-    const meta = readJson<Record<string, { at: number; author: string; name: string; label?: string }>>(path.join(dir, 'meta.json')) ?? {}
-    meta[v.version] = { at: v.createdAt, author: v.author, name: v.name, ...(v.label ? { label: v.label } : {}) }
+    const meta = readJson<Record<string, { at: number; author: string; name: string; label?: string; x?: VersionBlob }>>(path.join(dir, 'meta.json')) ?? {}
+    meta[v.version] = { at: v.createdAt, author: v.author, name: v.name, ...(v.label ? { label: v.label } : {}), ...(v.x ? { x: v.x } : {}) }
     const keep = Object.keys(meta).map(Number).sort((a, b) => a - b)
     for (const n of keep.slice(0, -KEEP_VERSIONS)) { delete meta[n]; fs.rmSync(path.join(dir, String(n)), { force: true }) }
     atomicWrite(path.join(dir, 'meta.json'), JSON.stringify(meta), o.files)
   }
   private histRows(o: Owner, e: Entry, withText: boolean): Row[] {
     const dir = o.hist(e.path)
-    const meta = readJson<Record<string, { at: number; author: 'agent' | 'owner'; name: string; label?: string }>>(path.join(dir, 'meta.json')) ?? {}
+    const meta = readJson<Record<string, { at: number; author: 'agent' | 'owner'; name: string; label?: string; x?: VersionBlob }>>(path.join(dir, 'meta.json')) ?? {}
     return Object.keys(meta).map(Number).sort((a, b) => a - b).map((n) => {
       let text = ''
       if (withText) text = readFileSafe(path.join(dir, String(n)), MAX_TEXT)?.toString('utf8') ?? '' // pruned, or not a plain file
-      return { id: `${e.id}:${n}`, agentId: e.id, fileId: e.id, version: n, text, name: meta[n]!.name, createdAt: meta[n]!.at, author: meta[n]!.author, ...(meta[n]!.label ? { label: meta[n]!.label } : {}) } as Row
+      return { id: `${e.id}:${n}`, agentId: e.id, fileId: e.id, version: n, text, name: meta[n]!.name, createdAt: meta[n]!.at, author: meta[n]!.author, ...(meta[n]!.label ? { label: meta[n]!.label } : {}), ...(meta[n]!.x ?? {}) } as Row
     })
   }
   /** The version rows of one file, as the stores of the versioned module see them. `list` leaves the text out; `get` has it. */
@@ -399,7 +415,7 @@ export class FileStore {
         const o = this.byId.get(fileId), e = o?.entries.get(fileId)
         return o && e ? this.histRows(o, e, false) : []
       },
-      put: (r: BotFileVersion): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label }); return r },
+      put: (r: BotFileVersion & Record<string, unknown>): BotFileVersion => { this.load(); const o = this.byId.get(r.fileId), e = o?.entries.get(r.fileId); if (o && e) this.snap(o, e, { version: r.version, text: r.text, name: r.name, author: r.author, createdAt: r.createdAt, label: r.label, x: blobPart(r) }); return r },
       del: (rid: string): boolean => {
         const s = split(rid)
         if (!s) return false
@@ -526,6 +542,20 @@ export class FileStore {
     let n = 0
     for (const o of this.all()) for (const i of this.trash(o.ref)) if (now >= i.expiresAt) { this.purgeTrash(o.ref, i.tid); n++ }
     return n
+  }
+  /** Blob ids that older versions of blob-backed files hold, live and trashed (the blob sweep must keep them: they are what Restore brings back). */
+  versionBlobs(): string[] {
+    this.load()
+    const out: string[] = []
+    const read = (dir: string) => {
+      const meta = readJson<Record<string, { x?: VersionBlob }>>(path.join(dir, 'meta.json'))
+      for (const v of Object.values(meta ?? {})) if (v?.x?.blobId) out.push(v.x.blobId)
+    }
+    for (const o of this.all()) {
+      for (const e of o.entries.values()) if (e.blobId) read(o.hist(e.path))
+      for (const [tid, r] of o.trashRecs) if (r.entry.blobId) read(path.join(o.trashDir, tid, 'history'))
+    }
+    return out
   }
   /** Blob ids a trashed entry still points at (the blob sweep must keep them). */
   trashedBlobs(): string[] {

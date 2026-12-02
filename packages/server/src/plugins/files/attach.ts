@@ -84,7 +84,7 @@ export const refOf = (a: Attachment): AttachmentRef => ({ id: a.id, name: a.name
 
 /** Every blob a files or attachments row still points at. */
 const referenced = (ctx: Ctx): Set<string> =>
-  new Set([...diskFiles(ctx).meta().map((f) => f.blobId), ...diskFiles(ctx).trashedBlobs(), ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
+  new Set([...diskFiles(ctx).meta().map((f) => f.blobId), ...diskFiles(ctx).trashedBlobs(), ...diskFiles(ctx).versionBlobs(), ...attachments(ctx).list().map((a) => a.blobId)].filter((b): b is string => !!b))
 export const sweep = (ctx: Ctx): number => sweepBlobs(ctx.cfg.dataRoot, referenced(ctx))
 
 /** Hourly: unsent attachments older than 24 h go, then unreferenced blobs. */
