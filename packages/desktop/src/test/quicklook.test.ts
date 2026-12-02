@@ -31,6 +31,8 @@ test('previewMode picks the picture, a player, text, or the thumbnail', () => {
   assert.equal(previewMode(it('a', 's.m4a')), 'audio')
   assert.equal(previewMode(it('a', 'n.md')), 'md')
   assert.equal(previewMode(it('a', 'r.ts')), 'text')
+  assert.equal(previewMode({ title: 'a.docx', open: { type: 'file', id: 'x' } as never }), 'office')
+  assert.equal(previewMode({ title: 'a.xls', open: { type: 'file', id: 'x' } as never }), 'legacy')
   assert.equal(previewMode(it('a', 'b.pdf')), 'thumb')
   assert.equal(previewMode(it('a', 'App', { type: 'canvas', id: 'a' })), 'thumb')
   assert.equal(previewMode(it('a', 'Doc', { type: 'doc', id: 'a' })), 'md')
