@@ -447,6 +447,7 @@ export const api = {
   transferFile: (id: string, agentId: string, ownerKind: 'crew' | undefined, to: string) => req<Omit<BotFile, 'text'>>('POST', '/api/files/transfer', { id, agentId, ...(ownerKind ? { ownerKind } : {}), to }),
   /** A new text file (a note) in the Bot's or crew's files. `path` may include folders. */
   createFile: (agentId: string, path: string, text: string, ownerKind?: 'crew') => req<Omit<BotFile, 'text'>>('POST', '/api/files', { agentId, path, text, ownerKind }),
+  renameFolder: (agentId: string, from: string, name: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder/rename', { agentId, from, name, ownerKind }),
   makeFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ path: string }>('POST', '/api/files/folder', { agentId, path, ownerKind }),
   deleteFolder: (agentId: string, path: string, ownerKind?: 'crew') => req<{ removed: number; ids: string[] }>('DELETE', `/api/files/folder${q({ agentId, path, ownerKind })}`),
   trash: async (agentId: string, ownerKind?: 'crew') => list<TrashItem>(await req('GET', `/api/files/trash${q({ agentId, ownerKind })}`), 'items'),
