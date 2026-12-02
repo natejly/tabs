@@ -46,7 +46,7 @@ export function isSettledCard(b: EntryBody, dev: boolean): boolean {
 /** A reply's text as shown: NO_REPLY (whole, trailing, or still streaming in) never appears. */
 export const replyText = (b: { text: string; streaming?: boolean }): string => stripInjected(b.streaming ? noReplyHoldback(b.text) : stripNoReply(b.text))
 
-/** `showTools` false (Settings > Appearance > Show tool calls) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
+/** `showTools` false (Settings > Appearance > Show tool calls (Bot chats)) drops the tool rows; Bot-to-Bot cards, replies, media, errors and approvals stay. */
 export function visibleEntry(e: Entry, dev: boolean, showTools = true): boolean {
   const b = e.body
   if (!dev && b.kind === 'notice' && classifyNotice(b.text) === 'status') return false // passing status (a fallback model, a retry, a restart) is a toast now; rows older servers stored stay out of the chat
