@@ -1,3 +1,4 @@
+import { collectNotices } from '../../notices.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AuthorizedBy, RequestFrame, ResponseFrame } from '@boathouse/protocol'
@@ -151,10 +152,11 @@ test('mac: prepare routes host tools to the agent box, falls back with a notice,
 
   await assert.rejects(prep({ command: 'curl -H {{vault:foo}} x' }), /Secrets are not allowed on Box Two\. Turn on "Can use saved secrets" for it in Settings > Connections > Paired devices\./)
 
+  const heard = collectNotices(ctx.hub)
   ctx.bridge.machines.put({ ...ctx.bridge.machines.get('m2')!, lastSeen: 0 })
   const f = await prep({ command: 'ls' })
   assert.deepEqual([f.device, f.deviceId], ['Home Mac (agent box Box Two is offline)', 'home'])
-  assert.ok(ctx.tx.page(agent.id).some((e) => e.body.kind === 'notice' && /Box Two is offline. Running on Home Mac instead/.test(e.body.text)))
+  assert.ok(heard.some((t) => /Box Two is offline. Running on Home Mac instead/.test(t)))
   assert.ok(ctx.db.prepare("SELECT 1 FROM audit WHERE kind='agent_box_fallback'").get())
   d.cleanup()
 })

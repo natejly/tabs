@@ -32,6 +32,7 @@ import { failedAfter, type FailedChat } from './lib/failedChats'
 import { prefetchStartCoding, revalidateStartCoding } from './lib/startCoding'
 import { hereMachineId } from './plugins/claude-code/FolderBrowser'
 import { showError, showToast, ToastLayer } from './lib/toast'
+import { planEntryToast, planNoticeEvent, type ToastPlan } from './lib/chatToasts'
 
 
 export type { View }
@@ -432,6 +433,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [ready])
 
+  // A chat's passing status and failures are toasts, not grey rows (lib/chatToasts.ts). Only the chat on screen toasts; the rail dot and notifications cover the rest.
+  const lastUser = useRef<Record<string, string>>({}) // the owner's last message per Bot, for Try again
+  const toasted = useRef(new Set<string>())
+  const showPlan = (p: ToastPlan | null, agentId: string) => {
+    if (!p || toasted.current.has(p.id)) return
+    if (p.kind === 'status') { showToast(p.text, { id: p.id, ms: 6000 }); return }
+    toasted.current.add(p.id)
+    const text = lastUser.current[agentId]
+    const action = p.action === 'settings' ? { label: 'Open settings', run: () => navRef.current('settings:models') }
+      : p.action === 'retry' && text ? { label: 'Try again', run: () => { api.sendPrompt(agentId, text).catch((er) => showError(errText(er))) } } : undefined
+    showError(p.text, { key: p.id, ...(action ? { action } : {}) })
+  }
+  const onScreen = (agentId: string) => viewRef.current.view === 'chat' && viewRef.current.selectedId === agentId
+
   // One global stream for status/task/routine/machine updates (entries are handled per chat view).
   const seenAt = useRef<Record<string, number>>({})
   const watcher = useRef(unreadWatcher(startedAt.current))
@@ -452,6 +467,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const pv = b.kind === 'assistant_text' ? replyText(b) : b.kind === 'user_message' ? b.text : ''
         if ((b.kind === 'user_message' || (b.kind === 'assistant_text' && !b.held)) && pv) setPreviews((p) => ({ ...p, [e.agentId]: pv.slice(0, 400) }))
         setFailedChats((m) => failedAfter(m, e))
+        if (b.kind === 'user_message' && b.initiator === 'user' && b.text.trim()) lastUser.current[e.agentId] = b.text
+        showPlan(planEntryToast(e, { viewed: onScreen(e.agentId), startedAt: startedAt.current, dev: advRef.current, canRetry: !!lastUser.current[e.agentId] }), e.agentId)
         if (flag) {
           setUnread((u) => (u.has(e.agentId) ? u : new Set(u).add(e.agentId)))
         }
@@ -465,6 +482,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       else if (m.channel === 'exchange') setExchanges((c) => mergeExchanges(c, [m.data]))
       else if (m.channel === 'crewfloor') setCrewFloors((f) => ({ ...f, [m.data.crewId]: m.data }))
       else if (m.channel === 'machine') { setMachines((l) => upsertById(l, m.data, (x) => x.machineId)); void revalidateStartCoding(true) }
+      else if (m.channel === 'notice') showPlan(planNoticeEvent(m.data, onScreen(m.data.agentId)), m.data.agentId)
       else if (m.channel === 'settings') { prefetchStartCoding(); if (patching.current) missed.current = true; else setSettings((cur) => sameSettings(cur, { ...DEFAULT_SETTINGS, ...m.data })) }
     },
   }, [ready, devMode])

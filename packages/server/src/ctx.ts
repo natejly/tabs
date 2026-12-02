@@ -1,4 +1,5 @@
 import { Agents } from './agents.js'
+import { emitNotice } from './notices.js'
 import { Audit } from './audit.js'
 import { Approvals } from './approvals.js'
 import { makeGate, type Gate } from './gatectx.js'
@@ -75,7 +76,7 @@ function fallbackNotice(get: () => Ctx): NonNullable<Parameters<typeof withGuard
     if (!agent) return
     if (signal) { if (done.has(signal)) return; done.add(signal) } else { const k = agent.id, now = Date.now(); if (now - (recent.get(k) ?? 0) < 60_000) return; recent.set(k, now) }
     const label = (m: string) => { const s = splitModel(m); return (isBuiltin(s.provider) && describeModel(s.provider, s.id)?.label) || s.id }
-    ctx.tx.add(agent.id, agent.currentSessionId, { kind: 'notice', text: `${label(from)} was unavailable, so this reply used ${label(to)}.` })
+    emitNotice(ctx, agent.id, agent.currentSessionId, `${label(from)} was unavailable, so this reply used ${label(to)}.`)
   }
 }
 
