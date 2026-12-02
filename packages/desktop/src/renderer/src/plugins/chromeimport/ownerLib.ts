@@ -9,6 +9,8 @@ export const WANTS: { key: keyof OwnerWant; title: string; sub: string; step: st
   { key: 'bookmarks', title: 'Bookmarks', sub: 'Your favorites bar and the rest', step: 'Reading bookmarks…', done: 'Read bookmarks' },
   { key: 'history', title: 'History (last 90 days)', sub: 'For address suggestions', step: 'Reading history…', done: 'Read history' },
 ]
+/** What the sheet opens with. Passwords are on: they stay sealed in main and fill only on the owner's click. The per-Bot sensitive-sites control is separate and off. */
+export const DEFAULT_WANT: OwnerWant = { cookies: true, passwords: true, bookmarks: true, history: true }
 export const fmt = (n: number): string => n.toLocaleString('en-US')
 export const profileOption = (p: OwnerProfile): string => (p.email ? `${p.name} (${p.email})` : p.name)
 

@@ -26,8 +26,7 @@ test('Settings, Browser shows without Dev mode: import card, passwords, history,
   await sec.getByRole('button', { name: 'Import from Chrome…' }).click()
   const sheet = page.getByRole('dialog', { name: 'Bring your Chrome into Tabs' })
   await expect(sheet.getByLabel('Chrome profile')).toBeVisible()
-  for (const n of ['Logins (cookies)', 'Bookmarks', 'History (last 90 days)']) await expect(sheet.getByRole('checkbox', { name: new RegExp(n.replace(/[()]/g, '\\$&')) })).toBeChecked()
-  await expect(sheet.getByRole('checkbox', { name: /Passwords/ })).not.toBeChecked() // F23: off by default
+  for (const n of ['Logins (cookies)', 'Passwords', 'Bookmarks', 'History (last 90 days)']) await expect(sheet.getByRole('checkbox', { name: new RegExp(n.replace(/[()]/g, '\\$&')) })).toBeChecked()
   await expect(sheet).toContainText('Stays on this Mac. Bots never see your passwords or logins unless you hand a page to one.')
   await shot(page, `import-sheet-${size.width}-${theme}`)
   await sheet.getByRole('button', { name: 'Cancel' }).click()
