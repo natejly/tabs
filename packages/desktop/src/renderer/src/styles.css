@@ -2767,3 +2767,20 @@ button.lp-empty:focus-visible { outline: 2px solid var(--text-2); outline-offset
 .entry-leave { display: grid; grid-template-rows: 1fr; opacity: 1; animation: entry-leave var(--dur-reveal, 240ms) var(--ease-out, cubic-bezier(0.23, 1, 0.32, 1)) forwards; pointer-events: none; }
 .entry-leave-in { min-height: 0; overflow: hidden; }
 @keyframes entry-leave { to { grid-template-rows: 0fr; opacity: 0; } }
+
+/* office: exact slides (PDF) over the approximate layer, presenter mode, shared toolbar */
+.office-toolbar { min-height: 40px; box-sizing: border-box; }
+.office-zoom { display: inline-flex; align-items: center; gap: var(--s-1); }
+.office-zoom-pct { min-width: 40px; text-align: center; }
+.office-rendering { display: inline-flex; align-items: center; gap: var(--s-1); }
+.office-hint { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.office-howto { flex-basis: 100%; }
+.pptx-fit { position: relative; background: #fff; } /* a slide is white paper in both themes */
+.pptx-approx { position: absolute; left: 0; top: 0; }
+.pptx-exact { position: absolute; left: 0; top: 0; background: #fff; transition: opacity 240ms ease; }
+.pptx-thumb-skel { flex: none; }
+.pptx-present { position: fixed; inset: 0; z-index: 10000; background: #000; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.pptx-present-slide { background: #fff; display: block; }
+.pptx-present-n { position: absolute; right: var(--s-3); bottom: var(--s-2); color: #fff; opacity: 0.35; font-size: var(--fs-0); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .pptx-exact { transition: none; } }
+.office-view:has(> .office-pptx) { flex: 1; min-height: 0; display: flex; flex-direction: column; } /* the stage fits the room it is given, so the room must be definite */

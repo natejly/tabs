@@ -1,17 +1,21 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { errText } from '../../api'
 import { Icon } from '../../components/icons'
-import { askConfirm, Button, SegmentedControl, Skeleton } from '../../ui'
+import { askConfirm, Button, SegmentedControl, Skeleton, Spinner } from '../../ui'
 import { PptxDoc, type SlideInfo } from './pptxEdit'
 import { blockExternalRels, pptxPlainSlides, safeLink, sanitizeTree, type PlainSlide } from './officeSandbox'
 import type { OfficeProps } from './types'
+import { OfficeToolbar } from './OfficeToolbar'
+import { PageCanvas, PdfThumb, PresentMode, useSlidePdf } from './SlidePdf'
 
-const PdfView = lazy(() => import('../docs/PdfView'))
 const W = 960 // the width slides are laid out at; the stage scales it to fit
 const THUMB_W = 148
-const MODE_KEY = 'boathouse.office.pptxFidelity'
+const MODE_KEY = 'boathouse.office.pptxView'
+const HINT_KEY = 'boathouse.office.libreOfficeHintDismissed'
 const BIG = 60 * 1024 * 1024
-type Mode = 'fast' | 'hifi'
+type Mode = 'exact' | 'quick'
+const storedMode = (): Mode => { try { return localStorage.getItem(MODE_KEY) === 'quick' ? 'quick' : 'exact' } catch { return 'exact' } }
+const hintDismissed = (): boolean => { try { return localStorage.getItem(HINT_KEY) === '1' } catch { return false } }
 
 const PRIVATE_CSS = `
 :host { display: block; }
@@ -21,9 +25,9 @@ const PRIVATE_CSS = `
 `
 
 /** One slide picture: a scaled copy of the rendered slide (the renderer draws each slide once; the strip shows copies). */
-function Thumb({ el, n, on, onPick }: { el: HTMLElement; n: number; on: boolean; onPick(): void }) {
+function Thumb({ el, n, on, aspect, onPick }: { el: HTMLElement; n: number; on: boolean; aspect: number; onPick(): void }) {
   const box = useRef<HTMLDivElement>(null)
-  const h = Math.round((el.offsetHeight || (W * 9) / 16) * (THUMB_W / W))
+  const h = Math.round(THUMB_W / aspect)
   useEffect(() => {
     const b = box.current
     if (!b) return
@@ -54,30 +58,46 @@ function ShapeField({ label, text, onCommit }: { label: string; text: string; on
 }
 
 /**
- * A presentation: pptx-preview (ISC) lays slides out offline, with a slide strip, prev/next and notes. Like DocxViewer, the untrusted
- * DOM goes through blockExternalRels (no remote picture can resolve) and sanitizeTree. When LibreOffice exists on the machine, a toggle
- * switches to the server's PDF conversion for higher fidelity. If the renderer fails, slide text is read straight from the package.
+ * A presentation. When the machine has LibreOffice (the server converts to PDF, sandboxed and cached), the slides on screen are that
+ * render: the real fonts, bullets, charts and pictures, drawn by pdf.js at the device pixel ratio. While the conversion runs (and for
+ * unsaved text edits) pptx-preview lays slides out offline from the package, in the same stage, and the exact render cross-fades in over it.
+ * Like DocxViewer, the untrusted DOM goes through blockExternalRels (no remote picture can resolve) and sanitizeTree.
+ * Without LibreOffice the approximate view stays, with a dismissible hint. If the renderer fails, slide text is read straight from the package.
  */
-export default function PptxViewer({ load, pdf, editable, session }: OfficeProps) {
+export default function PptxViewer({ load, pdf, exact, fileId, editable, session, version }: OfficeProps) {
   const curBytes = useRef<Uint8Array | null>(null) // the package with our edits; the original from load() until the first one
   const [rev, setRev] = useState(0)
   const [edit, setEdit] = useState(false)
+  const [edited, setEdited] = useState(false) // unsaved edits exist: the PDF shows the saved file, so the preview takes over (a save remounts this viewer)
   const [info, setInfo] = useState<SlideInfo[]>([])
   const [editErr, setEditErr] = useState<string | null>(null)
   const chain = useRef<Promise<void>>(Promise.resolve())
   const host = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLDivElement>(null)
+  const strip = useRef<HTMLDivElement>(null)
   const root = useRef<HTMLDivElement>(null)
-  const [mode, setModeState] = useState<Mode>(() => (localStorage.getItem(MODE_KEY) === 'hifi' ? 'hifi' : 'fast'))
+  const [mode, setModeState] = useState<Mode>(storedMode)
   const [state, setState] = useState<'loading' | 'ok' | 'text'>('loading')
   const [notice, setNotice] = useState<string[]>([])
   const [slides, setSlides] = useState<HTMLElement[]>([])
   const [plain, setPlain] = useState<PlainSlide[]>([])
   const [cur, setCur] = useState(0)
   const [blocked, setBlocked] = useState(0)
-  const [scale, setScale] = useState(1)
+  const [approxAspect, setApproxAspect] = useState(16 / 9)
+  const [room, setRoom] = useState({ w: 0, h: 0 })
+  const [painted, setPainted] = useState(false)
+  const [present, setPresent] = useState(false)
+  const [hint, setHint] = useState(() => !hintDismissed())
+  const [howTo, setHowTo] = useState(false)
   const setMode = (m: Mode) => { setModeState(m); try { localStorage.setItem(MODE_KEY, m) } catch { /* private mode */ } }
-  const hifi = mode === 'hifi' && !!pdf && !edit // the PDF shows the original file, so editing uses the fast preview
+
+  const wantExact = !!pdf && mode === 'exact'
+  const pdfKey = fileId && version !== undefined ? `${fileId}:${version}` : undefined
+  const sp = useSlidePdf(wantExact, pdfKey, pdf)
+  const exactOn = sp.status === 'ready' && !edited && wantExact // the real render is the one on screen
+  const showExact = exactOn && painted
+  const rendering = wantExact && sp.status === 'loading' && !edited
+  useEffect(() => { setPainted(false) }, [sp.doc])
 
   useEffect(() => {
     let dead = false
@@ -89,7 +109,6 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
       if (dead) return
       setPlain(text)
       const fall = (why: string) => { setNotice([why]); setState('text') }
-      if (hifi) return setState('ok') // the PDF view takes over; the plain read above still gives the count and notes
       if (buf.byteLength > BIG) return fall('This presentation is too large to lay out; showing slide text')
       try {
         const safe = await blockExternalRels(buf)
@@ -107,6 +126,8 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
         const res = sanitizeTree(prev.wrapper as never)
         const els = Array.from(prev.wrapper.querySelectorAll<HTMLElement>(':scope > .pptx-preview-slide-wrapper'))
         if (!els.length) return fall('Could not lay out these slides; showing slide text')
+        const h = els[0]!.offsetHeight
+        if (h > 0) setApproxAspect(W / h)
         sr.addEventListener('click', (e) => {
           const link = (e.target as Element).closest?.('a')
           if (!link) return
@@ -122,7 +143,7 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
       } catch (e) { fall(`Showing slide text (${errText(e)})`) }
     })().catch((e) => { if (!dead) { setNotice([errText(e)]); setState('text') } })
     return () => { dead = true }
-  }, [load, hifi, rev])
+  }, [load, rev])
 
   useEffect(() => {
     if (!edit) return
@@ -140,32 +161,41 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
         curBytes.current = await d.toBytes()
         setEditErr(null)
         session.markDirty(async () => curBytes.current!)
+        setEdited(true)
         then?.()
         setRev((n) => n + 1)
       } catch (e) { setEditErr(errText(e)) }
     })
   }
 
-  // Only the current slide shows; the stage scales it to the room it has.
+  // Only the current slide shows (approximate layer); the stage fits it into the room it has, at the real slide ratio.
   useEffect(() => { slides.forEach((s, i) => { s.style.display = i === cur ? 'block' : 'none' }) }, [slides, cur])
   useEffect(() => {
     const b = box.current
-    if (!b || !slides.length) return
-    const fit = () => {
-      const h = slides[0]!.offsetHeight || (W * 9) / 16
-      setScale(Math.max(0.2, Math.min(1.6, (b.clientWidth - 32) / W, (b.clientHeight - 24) / h)))
-    }
+    if (!b) return
+    const fit = () => setRoom({ w: b.clientWidth, h: b.clientHeight })
     fit()
     const ro = new ResizeObserver(fit)
     ro.observe(b)
     return () => ro.disconnect()
-  }, [slides])
+  }, [])
 
-  const count = slides.length || plain.length
+  const aspect = sp.aspect ?? approxAspect // the PDF page and the pptx-preview slide are the same presentation size
+  const stageW = Math.max(160, Math.floor(Math.min(2000, room.w - 32, (room.h - 24) * aspect)))
+  const stageH = Math.round(stageW / aspect)
+  const scale = stageW / W
+  const thumbH = Math.round(THUMB_W / aspect)
+
+  const count = exactOn && sp.doc ? sp.doc.numPages : slides.length || plain.length
+  useEffect(() => { if (count && cur > count - 1) setCur(count - 1) }, [count, cur])
   const go = useCallback((n: number) => setCur(Math.max(0, Math.min(count - 1, n))), [count])
+  const canPresent = exactOn && !!sp.doc && painted
+  const startPresent = () => { if (canPresent) setPresent(true) }
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.target as Element).closest('input, textarea, select')) return
     const k = e.key
+    if (k === 'F5' || ((e.metaKey || e.ctrlKey) && k === 'Enter')) { startPresent(); e.preventDefault(); return }
+    if (e.metaKey || e.ctrlKey || e.altKey) return
     if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || (k === ' ' && !(e.target as Element).closest('button'))) go(cur + 1)
     else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp') go(cur - 1)
     else if (k === 'Home') go(0)
@@ -173,33 +203,47 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
     else return
     e.preventDefault()
   }
-  const h0 = slides[0]?.offsetHeight || (W * 9) / 16
   const notes = plain[cur]?.notes
+  const showStage = state === 'ok' || exactOn
+  const noRenderer = exact === 'none'
+
+  const left = <>
+    {pdf && <SegmentedControl label="Slide rendering" value={mode} options={[{ value: 'exact', label: 'Exact' }, { value: 'quick', label: 'Quick' }]} onChange={setMode} />}
+    {rendering && <span className="hint office-rendering" role="status"><Spinner label="Rendering exact slides" /> Rendering exact slides…</span>}
+    {wantExact && sp.status === 'failed' && !edited && <span className="hint" role="status">Exact slides unavailable; showing a preview</span>}
+    {edit && showStage && <>
+      <Button type="button" size="sm" variant="ghost" aria-label="Move slide up" disabled={cur === 0} onClick={() => apply((d) => d.move(cur, cur - 1), () => setCur(cur - 1))}>Move up</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label="Move slide down" disabled={cur >= count - 1} onClick={() => apply((d) => d.move(cur, cur + 1), () => setCur(cur + 1))}>Move down</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label="Duplicate slide" onClick={() => apply((d) => d.duplicate(cur), () => setCur(cur + 1))}>Duplicate</Button>
+      <Button type="button" size="sm" variant="ghost" aria-label="Delete slide" disabled={count < 2} onClick={() => void askConfirm({ title: `Delete slide ${cur + 1}?`, body: 'The slide is removed from this version. You can restore the earlier version from History.', confirmLabel: 'Delete slide', danger: true }).then((ok) => { if (ok) apply((d) => d.remove(cur), () => setCur(Math.max(0, Math.min(cur, count - 2)))) })}>Delete</Button>
+    </>}
+  </>
+  const indicator = count > 0 && <>
+    <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous slide" tip="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
+    <span className="hint tnum" role="status" aria-live="polite" aria-label={`Slide ${cur + 1} of ${count}`}>{cur + 1} / {count}</span>
+    <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next slide" tip="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
+  </>
+  const editSlot = <>
+    {pdf && <Button type="button" size="sm" variant="ghost" icon="play" aria-label="Present" tip="Present" shortcut="F5" disabled={!canPresent} onClick={startPresent}>Present</Button>}
+    {editable && showStage && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit slides'}</Button>}
+  </>
 
   return (
-    <div className="office-pptx" ref={root} tabIndex={0} onKeyDown={onKey} data-office="pptx" data-slide-count={count || undefined} data-blocked-external={blocked} aria-label="Presentation">
+    <div className="office-pptx" ref={root} tabIndex={0} onKeyDown={onKey} data-office="pptx" data-slide-count={count || undefined} data-blocked-external={blocked} data-render={showExact ? 'exact' : 'approx'} data-state={state} aria-label="Presentation">
+      <OfficeToolbar label="Slide tools" left={left} indicator={indicator} edit={editSlot} />
+      {noRenderer && hint && (
+        <div className="sheet-banner hint office-hint" role="note">
+          <span className="grow">Install LibreOffice for exact slides.{' '}
+            <Button type="button" size="sm" variant="ghost" aria-expanded={howTo} onClick={() => setHowTo(!howTo)}>{howTo ? 'Hide steps' : 'How'}</Button></span>
+          <Button type="button" size="sm" variant="ghost" aria-label="Dismiss" tip="Dismiss" icon="x" onClick={() => { setHint(false); try { localStorage.setItem(HINT_KEY, '1') } catch { /* private mode */ } }} />
+          {howTo && <span className="office-howto">macOS: <code>brew install --cask libreoffice</code> or download it from libreoffice.org. Linux: <code>sudo apt install libreoffice-impress</code>. Then reopen this file.</span>}
+        </div>
+      )}
       {notice.map((n) => <div key={n} className="sheet-banner hint" role="status">{n[0]!.toUpperCase() + n.slice(1)}</div>)}
-      <div className="office-bar">
-        {pdf && <SegmentedControl label="Preview quality" value={mode} options={[{ value: 'fast', label: 'Fast preview' }, { value: 'hifi', label: 'High fidelity (LibreOffice)' }]} onChange={setMode} />}
-        <span className="grow" />
-        {editable && state === 'ok' && <Button type="button" size="sm" variant={edit ? 'primary' : 'secondary'} aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? 'Done editing' : 'Edit slides'}</Button>}
-        {edit && state === 'ok' && <>
-          <Button type="button" size="sm" variant="ghost" aria-label="Move slide up" disabled={cur === 0} onClick={() => apply((d) => d.move(cur, cur - 1), () => setCur(cur - 1))}>Move up</Button>
-          <Button type="button" size="sm" variant="ghost" aria-label="Move slide down" disabled={cur >= count - 1} onClick={() => apply((d) => d.move(cur, cur + 1), () => setCur(cur + 1))}>Move down</Button>
-          <Button type="button" size="sm" variant="ghost" aria-label="Duplicate slide" onClick={() => apply((d) => d.duplicate(cur), () => setCur(cur + 1))}>Duplicate</Button>
-          <Button type="button" size="sm" variant="ghost" aria-label="Delete slide" disabled={count < 2} onClick={() => void askConfirm({ title: `Delete slide ${cur + 1}?`, body: 'The slide is removed from this version. You can restore the earlier version from History.', confirmLabel: 'Delete slide', danger: true }).then((ok) => { if (ok) apply((d) => d.remove(cur), () => setCur(Math.max(0, Math.min(cur, count - 2)))) })}>Delete</Button>
-        </>}
-        {!hifi && count > 0 && <>
-          <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Previous slide" disabled={cur === 0} onClick={() => go(cur - 1)}><Icon name="chevronUp" size={14} /></Button>
-          <span className="hint tnum" role="status" aria-live="polite">{cur + 1} / {count}</span>
-          <Button type="button" variant="ghost" size="sm" className="icon" aria-label="Next slide" disabled={cur >= count - 1} onClick={() => go(cur + 1)}><Icon name="chevron" size={14} /></Button>
-        </>}
-      </div>
+      {edited && wantExact && <div className="sheet-banner hint" role="status">Showing a preview of your unsaved edits. Save to see the exact slides.</div>}
       {edit && <div className="sheet-banner hint" role="note">Text in the boxes below and slide order can be changed here; layout, images and charts are view-only here, use Open in default app for full editing. Every save is a new version.</div>}
       {editErr && <div className="viewer-err error-text" role="alert">{editErr}</div>}
-      {state === 'loading' && <Skeleton lines={6} />}
-      {state === 'ok' && hifi && <Suspense fallback={<Skeleton lines={6} />}><PdfView load={pdf!} text="" /></Suspense>}
-      {state === 'text' && (
+      {state === 'text' && !exactOn && (
         <div className="slides-list">
           {plain.length === 0 && <p className="hint pad">This presentation has no readable slides.</p>}
           {plain.map((s, i) => (
@@ -212,11 +256,18 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
           ))}
         </div>
       )}
-      <div className="pptx-body" hidden={state !== 'ok' || hifi}>
-        <div className="pptx-strip" role="list" aria-label="Slides">{slides.map((el, i) => <Thumb key={i} el={el} n={i + 1} on={i === cur} onPick={() => { setCur(i); root.current?.focus() }} />)}</div>
+      <div className="pptx-body" hidden={state === 'text' && !exactOn}>
+        <div className="pptx-strip" ref={strip} role="list" aria-label="Slides">
+          {state === 'loading' && !exactOn && Array.from({ length: 4 }, (_, i) => <div key={i} className="skeleton pptx-thumb-skel" style={{ width: THUMB_W, height: thumbH }} aria-hidden="true" />)}
+          {exactOn && sp.doc
+            ? Array.from({ length: sp.doc.numPages }, (_, i) => <PdfThumb key={i} doc={sp.doc!} n={i + 1} w={THUMB_W} h={thumbH} on={i === cur} root={strip} onPick={() => { setCur(i); root.current?.focus() }} />)
+            : slides.map((el, i) => <Thumb key={i} el={el} n={i + 1} on={i === cur} aspect={aspect} onPick={() => { setCur(i); root.current?.focus() }} />)}
+        </div>
         <div className="pptx-main" ref={box}>
-          <div className="pptx-fit" style={{ width: W * scale, height: h0 * scale }}>
-            <div style={{ width: W, transform: `scale(${scale})`, transformOrigin: '0 0' }}><div ref={host} /></div>
+          <div className="pptx-fit" style={{ width: stageW, height: stageH }}>
+            {state === 'loading' && !exactOn && <Skeleton height={stageH} />}
+            <div className="pptx-approx" style={{ width: W, transform: `scale(${scale})`, transformOrigin: '0 0' }}><div ref={host} /></div>
+            {exactOn && sp.doc && <PageCanvas doc={sp.doc} n={cur + 1} w={stageW} h={stageH} className="pptx-exact" style={{ opacity: painted ? 1 : 0 }} onPainted={() => setPainted(true)} />}
           </div>
         </div>
         {edit && (
@@ -226,7 +277,8 @@ export default function PptxViewer({ load, pdf, editable, session }: OfficeProps
           </aside>
         )}
       </div>
-      {state === 'ok' && !hifi && notes && <div className="pptx-notes hint" aria-label="Speaker notes"><strong>Notes</strong> <span className="pre-wrap">{notes}</span></div>}
+      {showStage && notes && <div className="pptx-notes hint" aria-label="Speaker notes"><strong>Notes</strong> <span className="pre-wrap">{notes}</span></div>}
+      {present && sp.doc && <PresentMode doc={sp.doc} count={count} cur={cur} aspect={aspect} go={go} onExit={() => setPresent(false)} />}
     </div>
   )
 }
