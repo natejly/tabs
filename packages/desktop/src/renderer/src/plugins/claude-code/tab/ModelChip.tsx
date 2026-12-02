@@ -24,6 +24,9 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const [note, setNote] = useState('') // transient: shown on the chip itself for a moment, so nothing in the header moves
   const [picked, setPicked] = useState('') // what was picked here, until the record catches up
   const effort = picked || s.effort || ''
+  const [pickedModel, setPickedModel] = useState<string | null>(null) // shown at once: on a slow (remote) session the switch can take a while to land
+  const model = pickedModel ?? s.model
+  useEffect(() => { if (pickedModel !== null && s.model === pickedModel) setPickedModel(null) }, [s.model, pickedModel])
   useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(''), 2000); return () => clearTimeout(t) }, [note])
   const [open, setOpen] = useState(false)
   const [err, setErr] = useState('')
@@ -32,25 +35,33 @@ export function ModelChip({ s }: { s: CodeSession }) {
   const caps = useCaps(s, open) // Claude Code's own model list (with each model's efforts) when it reported one; the engines list otherwise
   const list = modelChoices(eng, eng === 'claude-code' ? caps : null, models)
   const switchable = CAN_SWITCH.has(eng) && !!s.live
-  const modelText = modelLabel(s.model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
+  const modelText = modelLabel(model, list) || engineLabel(s) // the header no longer names the engine, so the chip does when no model is set
   const effortText = EFFORTS.find((e) => e.value === effort)?.label
   const text = [modelText, effortText].filter(Boolean).join(' · ')
   const set = async (b: { model?: string; effort?: string }) => {
     setNote(''); setErr('')
-    try { const r = await tabApi.setModel(s.id, b); setNote(r.applied === 'now' ? 'Applied' : 'Next turn') } catch (e) { setNote('Failed'); setErr(errText(e)) }
+    if (b.model) setPickedModel(b.model)
+    try {
+      const r = await tabApi.setModel(s.id, b); setNote(r.applied === 'now' ? 'Applied' : 'Next turn')
+      if (b.model) setTimeout(() => setPickedModel((p) => (p === b.model ? null : p)), 5000) // the record is the truth once it has had time to catch up
+    } catch (e) { // roll back to what the session has
+      setNote('Failed'); setErr(errText(e))
+      if (b.model) setPickedModel(null)
+      if (b.effort) setPicked('')
+    }
   }
   // Two sections, each showing its current value, so neither list has to be read to know where it stands. An unset effort says so (nothing checked) instead of guessing.
-  const modelItems: MenuEntry[] = list.map((m) => ({ label: m.label, checked: m.id === s.model, onSelect: () => void set({ model: m.id }) }))
+  const modelItems: MenuEntry[] = list.map((m) => ({ label: m.label, checked: m.id === model, onSelect: () => void set({ model: m.id }) }))
   const effortLabel = EFFORTS.find((e) => e.value === effort)?.label
   const items: MenuEntry[] = [
-    { label: `Model \u00b7 ${modelLabel(s.model, list) || 'Default'}`, sub: modelItems },
-    { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: effortChoices(EFFORTS, s.model, list).map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
+    { label: `Model \u00b7 ${modelLabel(model, list) || 'Default'}`, sub: modelItems },
+    { label: `Effort \u00b7 ${effortLabel ?? 'Default'}`, sub: effortChoices(EFFORTS, model, list).map((e) => ({ label: e.label, checked: e.value === effort, onSelect: () => { setPicked(e.value); void set({ effort: e.value }) } })) },
     ...(eng === 'claude-code' || eng === 'codex' ? ['sep' as const, { label: 'Plan usage', node: <Suspense fallback={null}><RouteMeter route={eng === 'codex' ? 'chatgpt' : 'claude-cli'} /></Suspense> }] : []),
   ]
   return (
     <span className="ct-modelbox">
       <Button ref={btn} variant="ghost" size="sm" className="ct-model cshell-txt cshell-model" data-testid="ct-model" disabled={!switchable} aria-haspopup="menu" aria-expanded={open} aria-label={`Model and effort: ${text || 'default'}`} title={err || (switchable ? 'Model and effort' : CAN_SWITCH.has(eng) ? 'This session is closed. Resume it to change its model.' : `${engineLabel(s)} cannot switch models mid-session.`)} onClick={() => setOpen((o) => !o)}>
-        <ProviderLogo model={s.model} engine={eng} size={14} fallback={<Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} />} />
+        <ProviderLogo model={model} engine={eng} size={14} fallback={<Icon name={ENGINE_ICON[eng] ?? 'code'} size={14} />} />
         {note ? <span className="truncate">{note}</span> : <><span className="truncate">{modelText}</span>{effortText && <span className="ct-model-eff truncate" data-testid="ct-model-eff">{effortText}</span>}</>}
       </Button>
       {open && <Menu anchor={btn} items={items} label="Model and effort" onClose={() => setOpen(false)} />}

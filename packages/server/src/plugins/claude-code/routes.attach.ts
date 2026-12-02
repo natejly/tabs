@@ -12,6 +12,7 @@ import { fitImage } from './imagefit.js'
 import { sessionContext } from './handoff.js'
 import { liveRec, note, ownerSend, save } from './runner.js'
 import { sessions, type Rec } from './store.js'
+import { onOtherComputer, remoteFileRef, remoteRepoFiles } from './remotefiles.js'
 
 const SEEN = 'See what I attached.'
 
@@ -23,7 +24,8 @@ export interface SendBody { text: string; steer?: boolean; attachments?: string[
 export async function ownerSendWith(ctx: Ctx, s: Rec, b: SendBody): Promise<{ queued: boolean }> {
   const items = await resolve(ctx, s.id, b.attachments ?? [])
   const files: Awaited<ReturnType<typeof readFileRef>>[] = []
-  for (const f of (b.files ?? []).slice(0, L.fileRefs)) files.push(await readFileRef(s.cwd, f))
+  const far = onOtherComputer(ctx, s) // the folder is on a paired computer: @files are read there, never from this disk
+  for (const f of (b.files ?? []).slice(0, L.fileRefs)) files.push(far ? await remoteFileRef(ctx, s, f) : await readFileRef(s.cwd, f))
   let extra: Extra | undefined = assemble(s.engine, items, files)
   for (const id of new Set(b.sessions ?? [])) { // the owner's own other sessions of the same repo, never this one
     const o = sessions(ctx).get(id)
@@ -88,7 +90,7 @@ export function attachRoutes(app: Hono, ctx: Ctx): void {
     const q = (c.req.query('q') ?? '').slice(0, 200)
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     const others = sessions(ctx).list().filter((o) => o.id !== s.id && mentionable(s, o) && words.every((w) => o.title.toLowerCase().includes(w))).sort((a, b) => b.createdAt - a.createdAt).slice(0, 6)
-    return c.json({ files: await listFiles(s.cwd, q).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
+    return c.json({ files: await (onOtherComputer(ctx, s) ? remoteRepoFiles(ctx, s.machineId!, s.cwd, q) : listFiles(s.cwd, q)).catch(() => []), sessions: others.map((o) => ({ id: o.id, title: o.title.slice(0, 120), engine: o.engine ?? 'claude-code' })) })
   })
   // The start page's + takes files before the session exists: uploaded under a stage id the start request then names (ownerstart.ts). Owner only.
   const stageOf = (c: Context): string => { const st = c.req.query('stage') ?? ''; if (!STAGE.test(st)) throw new HttpError(400, 'Bad stage'); return st }

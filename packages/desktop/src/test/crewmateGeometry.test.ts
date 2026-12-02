@@ -118,3 +118,9 @@ test('dots option: thinking dots show and are sized up at 20px; reduced motion s
   assert.ok(on[2]! * 20 / 240 >= 1, 'about 2px across or more')
   assert.ok(Math.max(red[3]!, red[7]!, red[11]!) < 0.01, 'reduced motion drops them')
 })
+
+test('dots: false keeps the thinking dots off even at a size that would show them (the chat presence)', () => {
+  const run = (dots?: boolean) => { const S = createSim(1); let f = step(S, { shape: 'squircle', mood: 'thinking', size: 64, dots }, 0.016); for (let i = 0; i < 90; i++) f = step(S, { shape: 'squircle', mood: 'thinking', size: 64, dots }, 0.016); return Math.max(f.dots[3]!, f.dots[7]!, f.dots[11]!) }
+  assert.ok(run() > 0.3, 'shown by default at 64px')
+  assert.ok(run(false) < 0.01, 'never with dots: false')
+})

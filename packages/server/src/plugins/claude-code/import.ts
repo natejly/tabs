@@ -5,7 +5,7 @@ import type { Ctx } from '../../ctx.js'
 import { HttpError, uid } from '../../util.js'
 import { engineFor } from './engines.js'
 import { worktrees } from './git.js'
-import { findTranscript, listNative, readNative, validId } from './nativesessions.js'
+import { findTranscript, listAllClaude, listNative, readNative, validId } from './nativesessions.js'
 import { externalClaudes } from './procs.js'
 import { shellPids } from './shell.js'
 import { env as watchEnv } from './watch.js'
@@ -72,6 +72,18 @@ export async function terminalSessions(ctx: Ctx, skipRoots: number[] = shellPids
     if (hit) { used.add(hit.id); await add(hit, true) }
   }
   return [...rows.values()].sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** Every Claude Code session on this computer, in any folder: the owner resumes any of them (an unapproved folder is approved by that click). `adopted` is the Boathouse session already continuing it. */
+export async function allSessions(ctx: Ctx): Promise<(TerminalRow & { adopted?: string; messages: number })[]> {
+  const have = adoptedMap(ctx)
+  const out: (TerminalRow & { adopted?: string; messages: number })[] = []
+  for (const s of await listAllClaude()) {
+    const r = await repoOfCwd(ctx, s.cwd)
+    const a = have.get(`${s.engine}:${s.id.toLowerCase()}`)
+    out.push({ engine: s.engine, id: s.id, cwd: s.cwd, ...(s.branch ? { branch: s.branch } : {}), updatedAt: s.updatedAt, running: false, ...(r?.repo ? { repo: { id: r.repo.id, label: r.repo.label } } : {}), title: s.title, messages: s.messages, ...(a ? { adopted: a } : {}) })
+  }
+  return out
 }
 
 /** Ids of CLI sessions a process is running right now (a warning when one is adopted). */

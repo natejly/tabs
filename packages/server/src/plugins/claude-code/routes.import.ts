@@ -4,7 +4,7 @@ import { pub } from './store.js'
 import { denyNonOwner } from '../../auth.js'
 import type { Ctx } from '../../ctx.js'
 import { HttpError } from '../../util.js'
-import { adopt, isNativeEngine, listFor, previewFor, terminalSessions } from './import.js'
+import { allSessions, adopt, isNativeEngine, listFor, previewFor, terminalSessions } from './import.js'
 import { validId } from './nativesessions.js'
 import { searchSessions } from './search.js'
 import { setFlag } from './flags.js'
@@ -25,6 +25,11 @@ export function importRoutes(app: Hono, ctx: Ctx): void {
   app.get(`${B}/import/terminals`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     return c.json(await terminalSessions(ctx))
+  })
+  // Every Claude Code session on this computer, any folder: "resume any session".
+  app.get(`${B}/import/all`, async (c) => {
+    const no = denyNonOwner(c); if (no) return no
+    return c.json(await allSessions(ctx))
   })
   app.get(`${B}/import/transcript`, async (c) => {
     const no = denyNonOwner(c); if (no) return no

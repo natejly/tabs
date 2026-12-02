@@ -130,7 +130,7 @@ test('Bot tab: tab_new opens a background tab with the page; Take over holds the
   await expect(bar).toContainText(/Bot 05|Done/)
   if (await bar.getByRole('button', { name: 'Keep tab' }).count()) await bar.getByRole('button', { name: 'Keep tab' }).click()
   await expect(bar.getByRole('button', { name: 'Take over' })).toBeVisible()
-  await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '') // no view-only mode any more: the owner can always use a shown page
+  await expect(page.locator('.bw-view')).toHaveAttribute('inert', '') // watch-only until Take over: the owner's input never pauses the Bot
   await new Promise((r) => setTimeout(r, 10_500)) // the 10 s grace after a hand back (HANDBACK_GRACE_MS)
   await run('bt poke after take back')
   expect((await outputs()).at(-1)).toContain('snapshotId')

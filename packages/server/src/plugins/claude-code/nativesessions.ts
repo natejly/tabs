@@ -271,6 +271,23 @@ async function listClaude(bases: string[]): Promise<NativeSession[]> {
   return found.filter((s): s is NativeSession => !!s && inside(s.cwd, bases))
 }
 
+/** Every Claude Code session on this computer, any folder, newest first (the owner's "resume any session" list). Capped by files read, not by folder. */
+export async function listAllClaude(limit = 200): Promise<NativeSession[]> {
+  const root = roots().claude
+  if (!root) return []
+  const files: { file: string; id: string; st: fs.Stats }[] = []
+  for (const d of subdirs(root)) {
+    for (const f of regFiles(path.join(root, d.name))) {
+      if (!CLAUDE_FILE.test(f.name)) continue
+      const file = path.join(root, d.name, f.name)
+      try { files.push({ file, id: f.name.slice(0, -6), st: fs.lstatSync(file) }) } catch { /* gone */ }
+    }
+  }
+  files.sort((a, b) => b.st.mtimeMs - a.st.mtimeMs)
+  const found = await mapLimit(files.slice(0, limit), 4, (f) => summarise(f.file, 'claude-code', f.id, f.st))
+  return found.filter((s): s is NativeSession => !!s)
+}
+
 const codexFiles = function* (): Generator<{ file: string; id: string }> {
   let seen = 0
   for (const root of roots().codex) {

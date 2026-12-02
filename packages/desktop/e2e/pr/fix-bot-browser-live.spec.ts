@@ -79,8 +79,8 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await run('bl go two')
   await expect.poll(() => share([0, 0, 255]), { timeout: 15_000, message: 'the second page (blue fixture) replaces the first' }).toBeGreaterThan(0.5)
   await page.screenshot({ path: `${SHOTS}/${tag}-page-two.png` })
-  // Not view-only any more: the page takes the owner's clicks while the Bot drives (the Bot's acts pause).
-  await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
+  // Watch-only while the Bot drives: the owner's clicks never reach the page (or pause the Bot) until Take over.
+  await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
   await page.locator('.bt').getByRole('button', { name: 'Take over' }).first().click()
   await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
   // Take over reveals the page's own tab while the followed view is still up: the webview must stay on its stage (never parked off-screen), showing the live page.
@@ -90,7 +90,7 @@ test('the Browser page shows the live page the Bot is on, updating as it navigat
   await page.waitForTimeout(1500) // a late reveal or unmount must not move it
   expect(await onStage()).toBe(true)
   await page.locator('.bt').getByRole('button', { name: 'Give back' }).first().click()
-  await expect(page.locator('.bw-view')).not.toHaveAttribute('inert', '')
+  await expect(page.locator('.bw-view')).toHaveAttribute('inert', '')
 })
 
 test('with two tabs open the Browser page shows the one the Bot last acted on, not the newest', async ({ page, env, theme, size: vp }) => {

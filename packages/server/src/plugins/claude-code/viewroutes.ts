@@ -118,14 +118,14 @@ export function viewRoutes(app: Hono, ctx: Ctx): void {
     return sh
   }
   app.delete(`${base}/shells/:sid`, (c) => { const no = denyNonOwner(c); if (no) return no; shellKill(ctx, one(c)); return c.json({ ok: true }) })
-  // The owner hands a terminal running claude to a Bot (or takes it back): the Bot then reads its tail and types while claude runs there (termhand.ts).
+  // The owner hands a terminal to a Bot (or takes it back): the Bot then reads its output and types into it (termhand.ts).
   app.post(`${base}/shells/:sid/bots`, async (c) => {
     const no = denyNonOwner(c); if (no) return no
     const p = z.object({ botId: z.string().min(1).max(100) }).safeParse(await c.req.json().catch(() => null))
     if (!p.success || !ctx.agents.get(p.data.botId)) throw new HttpError(404, 'No such Bot')
     const sh = one(c)
-    if (!shellLive(sh) || !claudeUnder(sh.pty?.pid)) throw new HttpError(409, 'Claude Code is not running in that terminal')
-    handTerminal(sh, p.data.botId)
+    if (!shellLive(sh)) throw new HttpError(409, 'That terminal has ended')
+    handTerminal(sh, p.data.botId, !claudeUnder(sh.pty?.pid)) // a plain shell: the owner lets the Bot run commands in it
     return c.json(pubShell(sh))
   })
   app.delete(`${base}/shells/:sid/bots/:botId`, (c) => { const no = denyNonOwner(c); if (no) return no; const sh = one(c); takeBackTerminal(sh, c.req.param('botId')); return c.json(pubShell(sh)) })

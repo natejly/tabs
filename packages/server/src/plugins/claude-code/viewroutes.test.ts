@@ -246,18 +246,23 @@ test('the owner opens a shell (cwd = worktree); bad requests are refused; it is 
   assert.equal((await call(a, 'DELETE', `${B}/shells/${made.id}`)).status, 200)
   assert.deepEqual(shellList(ctx, 's1', () => true), [])
 })
-test('handing a terminal to a Bot: owner-only, only while claude runs in it, listed as claude + bots, and taken back', async () => {
+test('handing a terminal to a Bot: owner-only; a plain shell is handed as a shell, one running claude for Claude Code; listed with its bots, and taken back', async () => {
   const { a, ctx } = app('owner')
   const bot = 'bot1'
   const made = (await (await call(a, 'POST', `${B}/shells`, { cols: 80, rows: 24 })).json()) as { id: string }
   const pid = shellGet(ctx, 's1', made.id)!.pty!.pid!
   const was = procEnv.table
   try {
-    assert.equal((await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: bot })).status, 409) // no claude in it
+    const plain = (await (await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: bot })).json()) as { claude?: boolean; bots?: string[] } // no claude in it: the owner hands the shell itself
+    assert.deepEqual([plain.claude, plain.bots], [undefined, [bot]])
+    assert.deepEqual(shellGet(ctx, 's1', made.id)!.shellBots, [bot])
+    await call(a, 'DELETE', `${B}/shells/${made.id}/bots/${bot}`)
+    assert.deepEqual(shellGet(ctx, 's1', made.id)!.shellBots, [])
     procEnv.table = () => [{ pid, ppid: 1, command: '-zsh' }, { pid: pid + 100000, ppid: pid, command: 'claude' }]
     assert.equal((await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: 'nobody' })).status, 404)
     const h = (await (await call(a, 'POST', `${B}/shells/${made.id}/bots`, { botId: bot })).json()) as { claude?: boolean; bots?: string[] }
     assert.deepEqual([h.claude, h.bots], [true, [bot]])
+    assert.deepEqual(shellGet(ctx, 's1', made.id)!.shellBots, []) // for Claude Code only: not the shell under it
     const t = (await (await call(a, 'DELETE', `${B}/shells/${made.id}/bots/${bot}`)).json()) as { bots?: string[] }
     assert.equal(t.bots, undefined)
   } finally { procEnv.table = was; await call(a, 'DELETE', `${B}/shells/${made.id}`) }

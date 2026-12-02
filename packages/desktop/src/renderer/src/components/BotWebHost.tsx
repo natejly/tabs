@@ -81,8 +81,8 @@ function BotWebview({ e, layer }: { e: BotWebEntry; layer: HTMLElement | null })
     {createElement('webview', {
       ref: wv, partition: e.preview ? agentPartition(e.agentId) : botPartition(e.agentId), src: e.url, className: 'bw-view', 'data-key': e.key,
       style: box ? { ...box } : { ...OFF },
-      // Parked pages are inert (an invisible full-size page must not catch clicks). A shown page takes the owner's pointer and keys always: using it pauses the Bot (server soft hold).
-      ...(box ? {} : { inert: '' }),
+      // Watch-only until Take over: the owner can follow along without their scroll or clicks pausing the Bot. Parked pages are inert too (an invisible full-size page must not catch clicks).
+      ...(box && mine ? {} : { inert: '' }),
     })}
     {box && <Overlay e={e} box={box} />}
     {pickOn && box && e.wc !== undefined && <div className="bw-pick" style={{ left: box.left, top: box.top, width: box.width, height: box.height }}><PickOverlay guestId={e.wc} onPick={picked} onCancel={stopPick} /></div>}
