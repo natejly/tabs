@@ -6,7 +6,7 @@ import { deleteWithUndo, undoToken } from './undoDelete'
 type Owner = { agentId?: string; ownerKind?: 'crew' | 'section' }
 const kind = (o: Owner) => (o.ownerKind ? ('crew' as const) : undefined)
 
-/** Put trashed files back (a file's Trash id is its own id). Safe to call after the menu that trashed them has gone. */
+/** Put trashed files (or canvases) back (an item's Trash id is its own id). Safe to call after the menu that trashed them has gone. */
 async function restoreAll(o: Owner, ids: string[], folder?: string): Promise<void> {
   if (!o.agentId) return
   try {
@@ -22,6 +22,12 @@ const moved = (o: Owner, ids: string[], folder?: string) =>
 export async function trashFile(f: Owner & { id: string }): Promise<void> {
   await api.deleteFile(f.id)
   moved(f, [f.id])
+}
+
+/** Move one canvas to Trash with an Undo toast (its Trash id is its own id). */
+export async function trashCanvas(c: { id: string; agentId?: string }): Promise<void> {
+  await api.deleteCanvas(c.id)
+  moved(c, [c.id])
 }
 
 /** Move a folder and everything in it to Trash with an Undo toast; resolves to how many files went. */

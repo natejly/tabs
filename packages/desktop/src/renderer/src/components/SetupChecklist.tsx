@@ -1,9 +1,10 @@
 import type { SetupBoxStatus, TailscaleStatus } from '@boathouse/protocol'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
 import { Banner, Spinner, Button } from '../ui'
 import { rowDot, runtimeRow, type RowT } from './setupChecklistLib'
+import { useViewActive } from './KeepAlive'
 
 /** Plain status rows for Bot computers: runtime, box image, phone access. One button per row; never a command to copy. */
 export function SetupChecklist({ compact, setting }: { compact?: boolean; setting?: string }) {
@@ -16,7 +17,9 @@ export function SetupChecklist({ compact, setting }: { compact?: boolean; settin
   const polled = useRef(false) // only a failed poll's own error is cleared by the next good poll
   const load = useCallback(() => { api.boxSetup().then((v) => { setS(v); if (polled.current) setErr(null); polled.current = false }).catch((e) => { polled.current = true; setErr(errText(e)) }) }, [])
   const busy = !!s && (s.starting || s.image.state === 'building')
-  useEffect(() => { load(); const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy])
+  const viewActive = useViewActive()
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(load, busy ? 1500 : 6000); return () => clearInterval(t) }, [load, busy, viewActive])
   const loadTs = useCallback(() => { setTsErr(false); window.desktop.tailscaleStatus?.().then(setTs).catch(() => setTsErr(true)) }, [])
   useEffect(loadTs, [loadTs])
   if (!s) return err ? <Banner kind="error" onRetry={load} onDismiss={() => setErr(null)}>{err}</Banner> : null
@@ -63,7 +66,7 @@ function Row({ r, onErr, open, setOpen }: { r: RowT; onErr: (e: string | null) =
         </div>
         {r.action && <Button disabled={working || r.busy} loading={working} onClick={() => void go()} size="sm">{r.action.label}</Button>}
       </div>
-      {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ width: `${Math.round((100 * r.progress.step) / r.progress.steps)}%` }} /></div>}
+      {r.progress && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={r.progress.steps} aria-valuenow={r.progress.step}><div className="progress-bar" style={{ '--p': r.progress.step / r.progress.steps } as CSSProperties} /></div>}
       {r.lines && r.lines.length > 0 && (
         <details open={open} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
           <summary className="hint">Details</summary>
