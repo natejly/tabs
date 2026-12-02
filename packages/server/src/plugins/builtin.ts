@@ -6,6 +6,7 @@ import steerack from './steerack/index.js'
 import steerplan from './steerplan/index.js'
 import agents from './agents/index.js'
 import backup from './backup/index.js'
+import librarybackup from './librarybackup/index.js'
 import health from './health/index.js'
 import usage from './usage/index.js'
 import proactive from './proactive/index.js'
@@ -62,7 +63,7 @@ import { runtimeRows } from './local/index.js'
 import type { PluginManifest } from './types.js'
 
 /** Registration recipe: create `plugins/<id>/index.ts` with a default-exported PluginManifest, then add it to this list. */
-export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, briefings, capture, boathouseBrowser, backup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage]
+export const BUILTIN: PluginManifest[] = [core, memory, optmem, retrieval, computer, mac, web, routines, agents, docs, canvas, genui, files, favicon, code, google, chatgpt, imessage, notify, mcp, packages, transcription, providers, local, vault, onboarding, secrets, devices, meetings, activity, steerack, steerplan, crew, ctxpanel, chromeimport, claudeCode, codexCli, briefings, capture, boathouseBrowser, backup, librarybackup, health, proactive, ownerprofile, ctxtree, ambition, handoff, insight, selfimprove, recovery, claudePlan, recommended, python, botthreads, chatprefs, missions, usage]
 
 /** Pre-v3 Bots had every built-in capability; migrating them to this list changes nothing for them. */
 export const LEGACY_PLUGINS = ['core', 'memory', 'computer', 'mac', 'web', 'routines', 'agents', 'docs', 'canvas']
