@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef } from 'react'
 import { ChatArea } from './components/ChatArea'
+import { KeepAlive } from './components/KeepAlive'
 import { Dock } from './components/Dock'
 import { HaltedBanner } from './components/HaltedBanner'
 import { RecoveryBanner } from './components/Recovery'
@@ -43,6 +44,17 @@ function Shell() {
     window.addEventListener('blur', set); window.addEventListener('focus', set)
     return () => { window.removeEventListener('blur', set); window.removeEventListener('focus', set); el.classList.remove('blurred') }
   }, [])
+  const chatView = selectedCrew
+    ? <Suspense fallback={<PageFallback />}><CrewView key={selectedCrew.id} /></Suspense>
+    : selected
+    ? <ChatArea />
+    : (
+      <EmptyState
+        icon={<MarkOnWater size={72} />}
+        title="No Bots"
+        action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
+      />
+    )
   return (
     <div className="app" data-offline={offline || undefined}>
       <Sidebar />
@@ -53,20 +65,7 @@ function Shell() {
         <RecoveryBanner />
         <HelpNote />
         <PluginPanels slot="shell" />
-        {view === 'chat' && (selectedCrew
-          ? <Suspense fallback={<PageFallback />}><CrewView key={selectedCrew.id} /></Suspense>
-          : selected
-          ? <ChatArea />
-          : (
-            <EmptyState
-              icon={<MarkOnWater size={72} />}
-              title="No Bots"
-              action={<button className="btn primary" onClick={() => setEditor({})}>Create a Bot</button>}
-            />
-          ))}
-        {view === 'inbox' && <Suspense fallback={<PageFallback />}><Inbox /></Suspense>}
-        {view === 'library' && <Suspense fallback={<PageFallback />}><Library /></Suspense>}
-        {view === 'settings' && <Suspense fallback={<PageFallback />}><Settings /></Suspense>}
+        <KeepAlive active={view} render={(v) => v === 'chat' ? chatView : v === 'inbox' ? <Suspense fallback={<PageFallback />}><Inbox /></Suspense> : v === 'library' ? <Suspense fallback={<PageFallback />}><Library /></Suspense> : v === 'settings' ? <Suspense fallback={<PageFallback />}><Settings /></Suspense> : null} />
       </main>
       <Dock />
       {editor && <Suspense fallback={null}><BotEditor key={editor.agent?.id ?? 'new'} /></Suspense>}

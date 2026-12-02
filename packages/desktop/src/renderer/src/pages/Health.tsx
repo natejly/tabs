@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { useViewActive } from '../components/KeepAlive'
 import { api } from '../api'
 import { useApp } from '../context'
 import { formatUptime, groupBySurface, levelBadge, type HealthSummary } from '../lib/health'
@@ -31,12 +32,14 @@ function ErrorGroups({ recent }: { recent: HealthSummary['recent'] }) {
 /** General, plain mode: what went wrong lately, where health links land. Renders nothing while there is nothing to show. */
 export function NeedsAttention() {
   const [s, setS] = useState<HealthSummary | null>(null)
+  const viewActive = useViewActive()
   useEffect(() => {
     const load = () => { if (!document.hidden) api.healthSummary().then(setS).catch(() => {}) }
     load()
+    if (!viewActive) return
     const t = setInterval(load, 10_000)
     return () => clearInterval(t)
-  }, [])
+  }, [viewActive])
   if (!s || (!s.recent.length && !s.stuckJobs.length && !s.googleInvalid?.length)) return null
   return (
     <Sec title="Needs attention" setting="health.attention">
@@ -50,14 +53,16 @@ export function NeedsAttention() {
 /** Dev mode, Raw health: what went wrong in the last 24 h, from GET /api/health/summary. */
 export function HealthPage({ save }: { save: Save }) {
   const { settings } = useApp()
+  const viewActive = useViewActive()
   const [s, setS] = useState<HealthSummary | null>(null)
   const [err, setErr] = useState<unknown>(null)
   const load = useCallback(() => { setErr(null); api.healthSummary().then(setS).catch(setErr) }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => { // new failures show up live while the page is open
+    if (!viewActive) return
     const t = setInterval(() => { if (!document.hidden) api.healthSummary().then(setS).catch(() => {}) }, 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [viewActive])
   const digest = settings?.healthDigest ?? { enabled: false, threshold: 5 }
   const stat = (label: string, n: number, bad = true) => (
     <SettingRow key={label} label={label}><span className={n && bad ? 'badge bad' : 'badge'}>{n}</span></SettingRow>

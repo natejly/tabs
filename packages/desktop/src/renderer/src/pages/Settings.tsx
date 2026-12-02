@@ -2,6 +2,7 @@ import {
   AUTONOMY_LEVELS, AUTO_REVIEW_LIMITS, DANGER_IDS, DANGER_LABELS, DEFAULT_ASSISTANT, MODES, SURFACES, SURFACE_TITLES,
   ACCENTS, THEMES, autonomyPatch, themeById, type Autonomy, type DangerId, type Mode, type PermissionLevel, type Settings as SettingsT, type Surface,
 } from '@boathouse/protocol'
+import { useViewActive } from '../components/KeepAlive'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties, type FC, type KeyboardEvent, type ReactNode } from 'react'
 import { api, errText } from '../api'
 import { notifyError, useApp } from '../context'
@@ -352,6 +353,7 @@ function LocalSwitch({ setting, label, hint, checked, set }: { setting: string; 
 }
 
 function LoopLog() {
+  const viewActive = useViewActive()
   const [lines, setLines] = useState<string[] | null>(null)
   const [errors, setErrors] = useState<Awaited<ReturnType<typeof api.recentErrors>> | null>(null)
   const [err, setErr] = useState<unknown>(null)
@@ -362,9 +364,10 @@ function LoopLog() {
   }, [])
   useEffect(() => { load() }, [load])
   useEffect(() => { // new crashes show up live
+    if (!viewActive) return
     const t = setInterval(() => { api.recentErrors().then(setErrors).catch(() => {}) }, 5000)
     return () => clearInterval(t)
-  }, [])
+  }, [viewActive])
   return (
     <>
       <Sec title="Loop log" setting="loop.log">

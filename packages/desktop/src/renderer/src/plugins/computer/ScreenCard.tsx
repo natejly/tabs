@@ -1,4 +1,5 @@
 import type { Agent, DisplayResponse } from '@boathouse/protocol'
+import { useViewActive } from '../../components/KeepAlive'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, errText } from '../../api'
 import { on, requestPane } from '../../lib/bus'
@@ -12,6 +13,7 @@ export function ScreenCard({ agent }: { agent: Agent }) {
   const id = agent.id
   const [d, setD] = useState<DisplayResponse | null>(null)
   const [conn, setConn] = useState<Conn>('idle')
+  const viewActive = useViewActive()
   const [ctl, setCtl] = useState(INITIAL_CONTROL)
   const [fit, setFit] = useState(true)
   const [pop, setPop] = useState(false)
@@ -56,10 +58,10 @@ export function ScreenCard({ agent }: { agent: Agent }) {
     return () => { alive.current = false; void apply('unmount'); clearTimeout(idleTimer.current); off() }
   }, [refresh, apply, id])
   useEffect(() => {
-    if (conn === 'live') return
+    if (conn === 'live' || !viewActive) return
     const t = setInterval(() => void refresh(), 5000)
     return () => clearInterval(t)
-  }, [conn, refresh])
+  }, [conn, refresh, viewActive])
   useEffect(() => {
     const el = slot.current
     if (!el || d?.display !== 'ready') return
@@ -158,13 +160,14 @@ export function ScreenThumb({ agentId }: { agentId: string }) {
   const slot = useRef<HTMLDivElement>(null)
   const [snap, setSnap] = useState<string | null>(null)
   const [ready, setReady] = useState(false)
+  const viewActive = useViewActive()
   useEffect(() => {
     let dead = false
     const look = () => api.display(agentId).then((r) => { if (!dead) setReady(r.display === 'ready') }).catch(() => {})
     void look()
-    const t = setInterval(look, 5000)
+    const t = viewActive ? setInterval(look, 5000) : undefined
     return () => { dead = true; clearInterval(t) }
-  }, [agentId])
+  }, [agentId, viewActive])
   useEffect(() => {
     const el = slot.current
     if (!el || !ready) return

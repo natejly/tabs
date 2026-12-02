@@ -1,4 +1,5 @@
 import type { AuditEvent } from '@boathouse/protocol'
+import { useViewActive } from '../components/KeepAlive'
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
 import { api, errText } from '../api'
 import { useApp } from '../context'
@@ -53,12 +54,13 @@ export function Activity() {
     }
   }, [agentId, agents])
 
+  const viewActive = useViewActive()
   useEffect(() => { setLoading(true); setEvents([]); setOpen(null); void load(false) }, [load])
   useEffect(() => {
-    if (!auto) return
+    if (!auto || !viewActive) return
     const t = setInterval(() => { void load(true) }, AUTO_MS)
     return () => clearInterval(t)
-  }, [auto, load])
+  }, [auto, load, viewActive])
 
   const loadMore = async () => {
     const last = events[events.length - 1]

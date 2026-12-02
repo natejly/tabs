@@ -14,7 +14,7 @@ const AUTH: { value: CodeConfig['auth']; label: string }[] = [
 const base = (p: string) => p.replace(/\/+$/, '').split('/').pop() ?? ''
 const newRepo = (): CodeRepo => ({ id: `repo-${Math.random().toString(36).slice(2, 8)}`, path: '', label: '', base: 'origin/main' })
 
-/** Repos, permissions and the app's global limits; one Save sends the whole config. */
+/** Repos, permissions and session settings; one Save sends the whole config. */
 export function ReposSettings() {
   const { agents } = useApp()
   const { config, reload } = useCodeConfig()
@@ -26,7 +26,6 @@ export function ReposSettings() {
   useEffect(() => { if (config && !draft) setDraft(config) }, [config, draft])
   if (!draft) return <Spinner label="Loading…" />
   const bots = agents.filter((a) => a.kind === 'bot')
-  const num = (k: 'maxBudgetUsd' | 'idleCloseMin' | 'stallMin' | 'turnCapMin' | 'maxSessions') => (v: string) => setDraft({ ...draft, [k]: Number(v) })
   const patch = (id: string, p: Partial<CodeRepo>) => { setOk(false); setDraft({ ...draft, repos: draft.repos.map((r) => (r.id === id ? { ...r, ...p } : r)) }) }
   const save = async () => {
     setBusy(true); setErr(null); setOk(false)
@@ -35,9 +34,6 @@ export function ReposSettings() {
       setDraft(out); setSaved((n) => n + 1); setOk(true); void reload()
     } catch (e) { setErr(errText(e)) } finally { setBusy(false) }
   }
-  const number = (label: string, k: Parameters<typeof num>[0], hint?: string) => (
-    <Field label={label}>{(id) => <><input id={id} type="number" min={0} step="any" value={draft[k] ?? (k === 'stallMin' ? 5 : k === 'turnCapMin' ? 120 : k === 'maxSessions' ? 3 : '')} onChange={(e) => num(k)(e.target.value)} />{hint && <span className="hint desc">{hint}</span>}</>}</Field>
-  )
   return (
     <div className="stack gap-4">
       <section className="stack gap-3">
@@ -47,14 +43,7 @@ export function ReposSettings() {
         <div><button type="button" className="btn sm" onClick={() => { setOk(false); setDraft({ ...draft, repos: [...draft.repos, newRepo()] }) }}>Add repo</button></div>
       </section>
       <section className="stack gap-3">
-        <h3 className="code-group">Limits</h3>
-        <div className="code-grid">
-          {number('Budget per session (USD)', 'maxBudgetUsd')}
-          {number('Close idle sessions after (min)', 'idleCloseMin')}
-          {number('Stop a silent session after (min)', 'stallMin')}
-          {number('Max minutes per turn', 'turnCapMin')}
-          {number('Max concurrent sessions', 'maxSessions')}
-        </div>
+        <h3 className="code-group">Session</h3>
         <Field label="Sign in with">
           {(id) => <><select id={id} value={draft.auth} onChange={(e) => setDraft({ ...draft, auth: e.target.value as CodeConfig['auth'] })}>{AUTH.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select><span className="hint">{draft.auth === 'cli' ? 'Sessions use the Claude account you are logged in to in the Claude CLI. No key is passed.' : 'Sessions bill the Anthropic API key saved in Settings.'}</span></>}
         </Field>

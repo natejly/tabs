@@ -1827,7 +1827,7 @@ button.bchip { cursor: pointer; }
 .mark-frame *, .mark-frame *::before, .mark-frame *::after { animation-play-state: paused !important; animation-delay: var(--f) !important; }
 
 /* ===== Claude Code (pill, session page, diff, activity) ===== */
-.code-page { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
+.code-page { display: flex; flex-direction: column; flex: 1 1 0; gap: var(--s-3); padding: var(--s-4); height: 100%; min-height: 0; min-width: 0; }
 .code-body { flex: 1; min-height: 0; overflow-y: auto; }
 .code-body.flush { display: flex; flex-direction: column; overflow: hidden; }
 .code-group { margin: 0; font-size: var(--fs-2); font-weight: 600; }
@@ -1841,7 +1841,7 @@ button.bchip { cursor: pointer; }
 .code-drawer pre, .code-out { margin: var(--s-1) 0 0; max-height: 280px; overflow: auto; padding: var(--s-2); background: var(--surface-2); border-radius: var(--radius-sm); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .code-cmd { color: var(--text-2); overflow-wrap: anywhere; }
 .code-activity-wrap { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); }
+.code-term { flex: 1; min-height: 0; min-width: 0; background: var(--bg); overflow: hidden; } /* xterm sizes itself in whole rows: never let it stretch the flex chain */
 .code-activity { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s-2); padding-right: var(--s-1); }
 .code-tool { display: flex; align-items: baseline; gap: var(--s-2); min-width: 0; color: var(--text-2); font-size: var(--fs-1); }
 .code-tool.muted { color: var(--text-3); }

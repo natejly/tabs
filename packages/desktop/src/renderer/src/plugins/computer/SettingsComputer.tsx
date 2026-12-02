@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useViewActive } from '../../components/KeepAlive'
 import type { BoxInfo, CapabilitySlot } from '@boathouse/protocol'
 import { api, errText } from '../../api'
 import { useApp } from '../../context'
@@ -65,6 +66,7 @@ export function ComputerSettings() {
 function Preview({ agentId }: { agentId: string }) {
   const [src, setSrc] = useState<string>()
   const last = useRef<string>()
+  const viewActive = useViewActive()
   useEffect(() => {
     let dead = false
     const tick = () => api.displayShot(agentId).then((u) => {
@@ -73,9 +75,9 @@ function Preview({ agentId }: { agentId: string }) {
       last.current = u; setSrc(u)
     }).catch(() => {})
     void tick()
-    const t = setInterval(tick, 5000)
+    const t = viewActive ? setInterval(tick, 5000) : undefined
     return () => { dead = true; clearInterval(t); if (last.current) URL.revokeObjectURL(last.current) }
-  }, [agentId])
+  }, [agentId, viewActive])
   return src ? <img src={src} alt="" className="box-thumb" /> : null
 }
 
@@ -88,7 +90,9 @@ function BotComputers() {
   const [busy, setBusy] = useState<string | null>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
   const load = useCallback((keepErr?: boolean) => api.computerBoxes().then((r) => { setRows(r); if (keepErr !== true) setErr(null) }).catch((e) => setErr(errText(e))), [])
-  useEffect(() => { void load(); const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [load])
+  const viewActive = useViewActive()
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void load(), 5000); return () => clearInterval(t) }, [load, viewActive])
   useEffect(() => () => clearTimeout(timer.current), [])
   const arm = (id: string, kind: Danger, go: () => Promise<void>) => {
     const r = clickConfirm(armed?.id === id ? armed.kind : null, kind)

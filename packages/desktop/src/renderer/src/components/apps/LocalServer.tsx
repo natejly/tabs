@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useViewActive } from '../KeepAlive'
 import { api, errText, type McpStdioInfo } from '../../api'
 import { ErrorBanner } from '../../pages/common'
 
@@ -9,7 +10,8 @@ export function LocalServer({ id, info: first, onChanged }: { id: string; info: 
   const [info, setInfo] = useState(first)
   const refresh = () => api.mcpServer(id).then((r) => r.stdio && setInfo(r.stdio)).catch(() => {})
   useEffect(() => { setInfo(first) }, [first])
-  useEffect(() => { const t = setInterval(() => void refresh(), 3000); return () => clearInterval(t) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const viewActive = useViewActive()
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void refresh(), 3000); return () => clearInterval(t) }, [id, viewActive]) // eslint-disable-line react-hooks/exhaustive-deps
   const [log, setLog] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<unknown>(null)

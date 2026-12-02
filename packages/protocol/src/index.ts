@@ -2104,12 +2104,6 @@ export interface CodePermissions {
 export const DEFAULT_CODE_PERMISSIONS: CodePermissions = { mode: 'ask', allowedTools: [], skipPermissions: false, agentDecides: true }
 export interface CodeConfig {
   repos: CodeRepo[]
-  maxBudgetUsd: number
-  idleCloseMin: number
-  /** Fail a running session after this many minutes with no hook or message and no tool in flight. Default 5. */
-  stallMin?: number
-  /** Fail a session whose single turn runs longer than this (an open approval is exempt). Default 120. */
-  turnCapMin?: number
   /** 'cli' (default): the owner's logged-in Claude CLI (subscription), no key passed. 'apiKey': Boathouse's Anthropic key. */
   auth: 'apiKey' | 'cli'
   model?: string
@@ -2119,8 +2113,6 @@ export interface CodeConfig {
   permissions?: CodePermissions
   /** Run Claude Code and Cursor in a live pty (tmux) the owner can watch and type into. On by default: the Bot loses turn-end detection and approval gating (see runner). Needs auth 'cli'. */
   interactive?: boolean
-  /** Global cap on live Claude Code sessions. Default 3. */
-  maxSessions?: number
 }
 /** What a session is blocked on: an approval card (`approvalId`), a question card or a post-restart resume card (`entryId`). */
 export interface CodeWaiting { approvalId?: string; entryId?: string; kind?: 'approval' | 'question' | 'resume'; title: string; toolName?: string; /** Capped input summary, kept so a restart can re-ask. */ detail?: string; /** Hash of tool + input, so approving the post-restart resume card can allow the retried identical call. */ key?: string; /** The approval card offers "Always allow for this session". */ canAlways?: boolean }

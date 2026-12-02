@@ -21,26 +21,15 @@ export const originOf = (s: { origin?: string }): 'user' | 'agent' => (s.origin 
 /** lastText is kept to 16 KB for the Bot (claude_code_status); the UI keeps its 2 KB. */
 export const pub = ({ cardId: _c, stderrTail: _s, pendingNotes: _n, ...s }: Rec): CodeSession => ({ ...s, origin: originOf(s), ...(s.lastText ? { lastText: s.lastText.slice(0, 2048) } : {}) })
 
-export const DEFAULT_CONFIG: CodeConfig = { repos: [], maxBudgetUsd: 10, idleCloseMin: 30, stallMin: 5, turnCapMin: 120, auth: 'cli', interactive: true }
-/** E21: default global cap on live Claude Code sessions (here, not runner.ts, so the settings schema can name it). */
-export const MAX_SESSIONS = 3
+export const DEFAULT_CONFIG: CodeConfig = { repos: [], auth: 'cli', interactive: true }
 /** The route's per-field checks for the scalar settings; the dual read validates stored plugins values with the same ones so they cannot drift. */
 export const SCALAR = {
-  maxBudgetUsd: z.number().positive().max(1000),
-  idleCloseMin: z.number().int().min(1).max(1440), stallMin: z.number().int().min(1).max(1440).optional(), turnCapMin: z.number().int().min(1).max(1440).optional(), auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
-  maxSessions: z.number().int().min(1).max(20).optional(),
+  auth: z.enum(['apiKey', 'cli']), model: z.string().max(100).optional(), cliPath: z.string().trim().max(1000).optional().transform((v) => v || undefined), defaultAgentId: z.string().max(100).optional(),
 }
 type Key = keyof typeof SCALAR
 const TEXT: Key[] = ['model', 'cliPath', 'defaultAgentId']
-const OPT_NUM = { stallMin: DEFAULT_CONFIG.stallMin!, turnCapMin: DEFAULT_CONFIG.turnCapMin!, maxSessions: MAX_SESSIONS } as Partial<Record<Key, number>>
 /** Non-safety scalars only. repos, permissions (approval modes) and interactive (turns off approval gating) stay in the claude_code_config collection. Desktop keeps its bespoke ReposSettings page, so no generic form renders this. */
 export const CODE_SETTINGS: SettingsSchema = { fields: [
-  // The route accepts any positive budget (e.g. 0.5), so the min is the smallest positive number.
-  { key: 'maxBudgetUsd', kind: 'number', label: 'Budget per session (USD)', min: Number.MIN_VALUE, max: 1000, default: DEFAULT_CONFIG.maxBudgetUsd },
-  { key: 'idleCloseMin', kind: 'number', label: 'Close idle sessions after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.idleCloseMin },
-  { key: 'stallMin', kind: 'number', label: 'Stop a silent session after (min)', min: 1, max: 1440, default: DEFAULT_CONFIG.stallMin! },
-  { key: 'turnCapMin', kind: 'number', label: 'Max minutes per turn', min: 1, max: 1440, default: DEFAULT_CONFIG.turnCapMin! },
-  { key: 'maxSessions', kind: 'number', label: 'Max concurrent sessions', min: 1, max: 20, default: MAX_SESSIONS },
   { key: 'auth', kind: 'select', label: 'Sign in with', options: [{ value: 'cli', label: 'Your Claude login (subscription)' }, { value: 'apiKey', label: 'Anthropic API key (optional)' }], default: 'cli' },
   { key: 'model', kind: 'text', label: 'Model', desc: 'Empty uses the Claude CLI default.', default: '' },
   { key: 'cliPath', kind: 'text', label: 'Claude CLI path', desc: 'Empty uses the bundled binary, then the CLI on PATH.', default: '' },
@@ -61,12 +50,11 @@ export const config = (ctx: Ctx): CodeConfig & { permissions: CodePermissions } 
   const { id: _id, ...c } =  (configs(ctx).get('main') ?? { id: 'main' }) as Partial<CodeConfig> & { id?: string }
   return { ...DEFAULT_CONFIG, ...c, ...valid(ctx.settings.get().plugins?.['claude-code']), permissions: { ...DEFAULT_CODE_PERMISSIONS, ...c.permissions } }
 }
-/** The settings.plugins copy of a config: absent text is '' (unset). An absent optional number is written only where plugins already holds one, as its effective default, so behavior is identical and a stale plugins value cannot outlive the clear. */
+/** The settings.plugins copy of a config: absent text is '' (unset). */
 const mirror = (ctx: Ctx, c: Partial<CodeConfig>): Record<string, unknown> => {
-  const have = ctx.settings.get().plugins?.['claude-code'] ?? {}
   const m: Record<string, unknown> = {}
   for (const k of Object.keys(SCALAR) as Key[]) {
-    const v = c[k] ?? (TEXT.includes(k) ? '' : k in have ? OPT_NUM[k] : undefined)
+    const v = c[k] ?? (TEXT.includes(k) ? '' : undefined)
     if (v !== undefined && (v === '' || valid({ [k]: v })[k] !== undefined)) m[k] = v
   }
   return m

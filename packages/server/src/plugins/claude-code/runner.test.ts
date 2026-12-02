@@ -266,13 +266,13 @@ t('tool progress suffixes the step; tool_result events keep a 2 KB tail', [[
 
 const gate = new Gate()
 t('result errors are noted, the session stays idle and open; the next success clears it', [[
-  init(), done({ subtype: 'error_max_budget_usd', cost: 10 }), { wait: gate.promise }, say('again'), done({ cost: 10.2 }),
+  init(), done({ subtype: 'error_max_turns', cost: 10 }), { wait: gate.promise }, say('again'), done({ cost: 10.2 }),
 ]], async (x) => {
   const id = await x.start()
-  await waitFor(() => x.get(id).error === 'Budget of $10 reached')
+  await waitFor(() => x.get(id).error === 'error_max_turns')
   assert.equal(x.get(id).state, 'idle')
   assert.equal(x.get(id).live, true)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text.includes('Budget of $10 reached')))
+  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text.includes('error_max_turns')))
   gate.open()
   await waitFor(() => x.get(id).error === undefined && x.get(id).costUsd === 10.2)
 })
@@ -414,7 +414,6 @@ t('options: default permission mode, never bypass, no allowedTools; the runner r
   const o = x.fakes[0]!.options as Record<string, unknown>
   assert.equal(o.permissionMode, 'default')
   assert.equal(o.includePartialMessages, false)
-  assert.equal(o.maxBudgetUsd, 10)
   assert.equal(o.cwd, x.root)
   assert.equal(o.model, 'claude-opus-4-1')
   assert.deepEqual(o.settingSources, ['user', 'project', 'local'])
@@ -530,24 +529,6 @@ t('when the plugin is off nothing starts and the tick stops live sessions', [[in
   assert.equal(x.get(live).live, false)
   assert.equal(x.get(live).state, 'stopped')
   assert.equal(x.fakes[1]!.closed, true)
-})
-
-t('the idle closer closes after idleCloseMin and resume reopens', [[init('sdk-5'), done()], [init('sdk-5')]], async (x) => {
-  const id = await x.start()
-  await idle(x, id)
-  x.h.now += 29 * 60_000
-  tick(x.ctx)
-  assert.equal(x.get(id).live, true)
-  x.h.now += 2 * 60_000
-  tick(x.ctx)
-  const s = x.get(id)
-  assert.equal(s.live, false)
-  assert.equal(s.state, 'idle')
-  assert.equal(x.fakes[0]!.closed, true)
-  assert.ok(events(x.ctx, id).some((e) => e.kind === 'note' && e.text === 'Closed after 30 min idle; Resume continues it'))
-  await resume(x.ctx, id)
-  assert.equal(x.fakes[1]!.options.resume, 'sdk-5')
-  assert.equal(x.get(id).live, true)
 })
 
 t('a running session is never idle-closed', [[init(), { wait: new Gate().promise }]], async (x) => {
@@ -1095,36 +1076,6 @@ ti('watch: a blocked terminal prompt is surfaced, never answered', async (x, pty
   assert.equal(x.get(id).state, 'running')
 })
 
-ti('watch: a silent session fails as Stalled, the pty is killed and the Bot is told', async (x, pty) => {
-  const id = await started(x, pty, { origin: 'agent' })
-  let killed = false
-  ;(pty().proc as unknown as { kill: () => boolean }).kill = () => (killed = true)
-  x.h.now += 4 * 60_000
-  await withWatch(undefined, () => watch(x.ctx))
-  assert.equal(x.get(id).state, 'running') // under stallMin
-  x.h.now += 2 * 60_000
-  await withWatch(undefined, () => watch(x.ctx))
-  assert.equal(x.get(id).state, 'failed')
-  assert.match(x.get(id).error!, /^Stalled: No activity for 5 min/)
-  assert.equal(killed, true)
-  const k = taskOf(x, id)!
-  assert.deepEqual([k.status, k.result], ['failed', x.get(id).error])
-  assert.match(x.reports.at(-1)!.what, /^failed: Stalled/)
-})
-
-ti('watch: a tool in flight is not a stall, but the turn cap still ends it', async (x, pty) => {
-  const id = await started(x, pty, { origin: 'agent' })
-  pty().hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'pnpm test' } })
-  await waitFor(() => x.get(id).step === 'Running pnpm test')
-  x.h.now += 30 * 60_000
-  await withWatch(undefined, () => watch(x.ctx))
-  assert.equal(x.get(id).state, 'running')
-  x.h.now += 100 * 60_000
-  await withWatch(undefined, () => watch(x.ctx))
-  assert.equal(x.get(id).state, 'failed')
-  assert.match(x.get(id).error!, /^Hit the 120 min turn cap/)
-})
-
 ti('watch: agents done after a quiet spell closes the session', async (x, pty) => {
   const id = await started(x, pty, { origin: 'agent' })
   x.h.now += 20_000
@@ -1206,11 +1157,6 @@ t('E17: repoShipsRules sees permissions.allow or hooks in .claude/settings*.json
   assert.equal(repoShipsRules(x.root), true)
   const id = await x.start()
   assert.ok(events(x.ctx, id, 0, 1000).some((e) => e.kind === 'note' && e.text === REPO_RULES_WARNING))
-})
-
-t('E21: admit refuses the fourth live session naming the cap', [[init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }], [init(), { wait: new Gate().promise }]], async (x) => {
-  for (let n = 0; n < 3; n++) await x.start()
-  await assert.rejects(create(x.ctx, { agentId: x.agentId, source: 'user', repoId: 'r1', prompt: 'p4', worktree: 'none' }), /limit of 3 concurrent sessions/)
 })
 
 t('E19: halted refuses start, resume and steer; status and stop stay open; resuming Boathouse restores them', [[init(), { wait: new Gate().promise }]], async (x) => {

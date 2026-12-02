@@ -24,6 +24,7 @@ import { useVoiceSettings } from '../plugins/voice/voiceApi'
 import { useDesktopPlugins } from '../lib/useDesktopPlugins'
 import { handsFreeButton, markTurn, spokenVoice, usePttRecording, useWakeArmed } from '../lib/voiceRoute'
 import { useTalk } from './TalkProvider'
+import { useViewActive } from './KeepAlive'
 
 /** Chats (session ids) where the owner already confirmed Skip permissions this run. */
 const skipOk = new Set<string>()
@@ -104,7 +105,8 @@ export function Composer({ agentId, crewId, isCrew, ctxTick, agentName, busy, wa
   // Split-screen: only the focused tile grabs focus on mount and takes window-level file drops.
   const tile = useTile()
   const active = useRef(true)
-  active.current = !tile || tile.focused
+  const viewActive = useViewActive()
+  active.current = (!tile || tile.focused) && viewActive
   useEffect(() => { if (active.current) area.current?.focus() }, [agentId])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 2500); return () => clearTimeout(t) }, [toast])
   useEffect(() => { setIdx(0); setClosed(false) }, [text])

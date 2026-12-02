@@ -35,10 +35,12 @@ export function SessionInput({ origin, live, value, onChange, onSubmit }: {
 /** The session's pty: live websocket + raw typing + fitted size when it is an interactive terminal, else the polled read-only scrollback. */
 function SessionTerm({ id, agentId, live, load }: { id: string; agentId: string; live: boolean; load: (after: number) => Promise<TermPage> }) {
   const [interactive, setInteractive] = useState(false)
-  useEffect(() => { void terminalsApi.list(agentId).then((l) => setInteractive(!!l.find((t) => t.id === id)?.interactive)).catch(() => {}) }, [id, agentId, live])
+  const [ready, setReady] = useState(false) // mount the terminal once, after we know whether it is interactive
+  useEffect(() => { void terminalsApi.list(agentId).then((l) => setInteractive(!!l.find((t) => t.id === id)?.interactive)).catch(() => {}).finally(() => setReady(true)) }, [id, agentId, live])
   const open = useCallback(() => terminalsApi.socket(id), [id])
   const send = useCallback((d: string) => { void terminalsApi.input(id, d).catch(() => {}) }, [id])
   const size = useCallback((c: number, r: number) => { void terminalsApi.resize(id, c, r).catch(() => {}) }, [id])
+  if (!ready) return null
   return <TermView key={String(interactive)} load={load} open={interactive ? open : undefined} onData={live && interactive ? send : undefined} onResize={interactive ? size : undefined} />
 }
 

@@ -56,18 +56,16 @@ export function transcriptTail(sessionId: string): Tail | undefined {
 export const env = { agents: agentStates, transcript: transcriptTail }
 
 export interface Sig { state: Rec['state']; asking: boolean; turnAt: number; activeAt: number; toolSince?: number; agent?: string; transcript?: Tail }
-export type Verdict = { kind: 'running' } | { kind: 'done'; text?: string } | { kind: 'waiting'; reason: string } | { kind: 'stalled'; reason: string } | { kind: 'failed'; reason: string }
+export type Verdict = { kind: 'running' } | { kind: 'done'; text?: string } | { kind: 'waiting'; reason: string }
 const QUIET_MS = 15_000
 
 /** Pure: what the signals say about a session the runner thinks is mid-turn. Never decides anything about an open approval. */
-export function judge(g: Sig, now: number, lim: { idleMs: number; capMs: number }): Verdict {
-  if (g.state !== 'running' && g.state !== 'waiting') return { kind: 'running' } // idle sessions are idleCloseMin's job
-  if (g.asking || g.state === 'waiting') return { kind: 'running' } // the owner holds it: exempt from idle and cap
+export function judge(g: Sig, now: number): Verdict {
+  if (g.state !== 'running' && g.state !== 'waiting') return { kind: 'running' } // idle sessions are not mid-turn
+  if (g.asking || g.state === 'waiting') return { kind: 'running' } // the owner holds it
   const since = now - Math.max(g.activeAt, g.transcript?.at ?? 0)
   const quiet = g.toolSince === undefined && since >= QUIET_MS
   if (quiet && (g.agent === 'done' || g.agent === 'stopped' || g.transcript?.endTurn)) return { kind: 'done', ...(g.transcript?.text ? { text: g.transcript.text } : {}) }
   if (g.agent === 'blocked' && !g.transcript?.endTurn) return { kind: 'waiting', reason: 'Claude Code is asking something in its terminal' } // blocked + finished turn = just sitting at the prompt
-  if (now - g.turnAt >= lim.capMs) return { kind: 'failed', reason: `Hit the ${Math.round(lim.capMs / 60_000)} min turn cap` }
-  if (g.toolSince === undefined && since >= lim.idleMs) return { kind: 'stalled', reason: `No activity for ${Math.round(lim.idleMs / 60_000)} min` }
   return { kind: 'running' }
 }

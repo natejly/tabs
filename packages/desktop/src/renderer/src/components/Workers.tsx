@@ -1,4 +1,5 @@
 import { taskWhere, WHERE_LABEL, type Task } from '@boathouse/protocol'
+import { useViewActive } from './KeepAlive'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { notifyError, useApp } from '../context'
@@ -103,16 +104,17 @@ export function BackgroundWorkers({ agentId, variant, onOpen }: { agentId: strin
   const { tasks, devMode } = useApp()
   const codingOn = useDesktopPlugins().enabled.includes('coding')
   const now = useNow(1000, variant === 'pane' || devMode)
+  const viewActive = useViewActive()
   const [logId, setLogId] = useState<string | null>(null)
   const [tails, setTails] = useState<Record<string, string>>({})
   useEffect(() => {
-    if (!devMode || !logId) return
+    if (!devMode || !logId || !viewActive) return
     let stop = false
     const pull = () => { api.taskLog(logId).then((r) => { if (!stop) setTails((s) => ({ ...s, [logId]: r.tail })) }).catch(() => {}) }
     pull()
     const t = setInterval(pull, 2000)
     return () => { stop = true; clearInterval(t) }
-  }, [devMode, logId])
+  }, [devMode, logId, viewActive])
   return (
     <WorkerList
       tasks={tasks.filter((t) => t.agentId === agentId && (codingOn || t.kind !== 'cli'))}

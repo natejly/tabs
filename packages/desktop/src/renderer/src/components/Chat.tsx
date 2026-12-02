@@ -44,6 +44,7 @@ import type { PaneTab } from '../lib/commands'
 import { TileControls } from './TileClose'
 import { useTile } from '../lib/tileContext'
 import { appKey } from '../lib/inEditor'
+import { useViewActive } from './KeepAlive'
 
 const RightPane = lazy(() => import('./RightPane').then((m) => ({ default: m.RightPane })))
 
@@ -62,7 +63,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   const sessionId = (crew ? crew.threadSessionId : agent!.currentSessionId)
   // Every mounted chat (the open one, each split-screen tile) is being read: clear its dot whenever it is flagged, including a flag that lands while it is already open.
   const flagged = unread.has(agentId) || !!agent?.markedUnread
-  useEffect(() => { if (flagged) markRead(agentId) }, [flagged, agentId, markRead])
+  const vis = useViewActive()
+  useEffect(() => { if (flagged && vis) markRead(agentId) }, [flagged, vis, agentId, markRead])
   // Stale-while-revalidate: a cached chat renders on the first frame (no skeleton); load() refreshes it behind.
   const cached = useRef(getChat(chatKey(agentId, sessionId))).current
   const restoreTop = useRef(cached && !cached.atBottom ? cached.scrollTop : null)
@@ -85,7 +87,8 @@ export function Chat({ header: crewHeader, view }: { header?: (toggle: React.Rea
   entriesRef.current = entries
   const tile = useTile()
   const active = useRef(true) // split-screen: window shortcuts and bus events act only in the focused tile
-  active.current = !tile || tile.focused
+  const viewActive = useViewActive()
+  active.current = (!tile || tile.focused) && viewActive
   const panel = panels[agentId] ?? panelInit
   noTabs.current = panel.tabs.length === 0
   const dispatch = useCallback((a: PanelAction) => panelDispatch(agentId, a), [agentId, panelDispatch])

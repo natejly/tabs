@@ -1,4 +1,5 @@
 import type { CodeConfig, CodeEvent } from '@boathouse/protocol'
+import { useViewActive } from '../../components/KeepAlive'
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { errText } from '../../api'
 import { codeApi } from '../claude-code/api'
@@ -21,11 +22,13 @@ export function usePoll<T>(fn: () => Promise<T>, ms: number | null, key: unknown
     try { setData(await ref.current()); setErr(null) } catch (e) { setErr(errText(e)) }
   }, [])
   useEffect(() => { setData(null); void reload() }, [key, reload])
+  const viewActive = useViewActive()
   useEffect(() => {
-    if (ms === null) return
+    if (ms === null || !viewActive) return
+    void reload() // catch up after being hidden
     const t = setInterval(() => void reload(), ms)
     return () => clearInterval(t)
-  }, [ms, reload])
+  }, [ms, reload, viewActive])
   return { data, err, reload }
 }
 
@@ -59,12 +62,13 @@ export function useSessionEvents(id: string, active: boolean): CodeEvent[] {
       }
     } catch { /* keep what we have; the next tick retries */ } finally { if (busy.current === id) busy.current = null }
   }, [id])
+  const viewActive = useViewActive()
   useEffect(() => { last.current = 0; busy.current = null; setEvents([]) }, [id])
   useEffect(() => {
     void load()
-    if (!active) return
+    if (!active || !viewActive) return
     const t = setInterval(() => void load(), 1500)
     return () => clearInterval(t)
-  }, [id, active, load])
+  }, [id, active, viewActive, load])
   return events
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useViewActive } from '../../components/KeepAlive'
 import { terminalLabel, terminalsApi, type CodingTerminal } from './api'
 import { TermView } from './TermView'
 
@@ -8,7 +9,9 @@ export function CodingTerminals({ agentId }: { agentId: string }) {
   const [pick, setPick] = useState('')
   const [detached, setDetached] = useState(false)
   const reload = useCallback(() => terminalsApi.list(agentId).then(setList).catch(() => {}), [agentId])
-  useEffect(() => { setList([]); setPick(''); void reload(); const t = setInterval(() => void reload(), 3000); return () => clearInterval(t) }, [reload])
+  const viewActive = useViewActive()
+  useEffect(() => { setList([]); setPick(''); void reload() }, [reload])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void reload(), 3000); return () => clearInterval(t) }, [reload, viewActive])
   const cur = list.find((t) => t.id === pick) ?? list[0]
   const id = cur?.id
   useEffect(() => { setDetached(false) }, [id])

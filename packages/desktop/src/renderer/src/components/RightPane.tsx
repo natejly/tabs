@@ -15,6 +15,7 @@ import { PopOutButton } from './PopOutButton'
 import { FileThumb } from './FileThumb'
 import { Viewer } from './Viewer'
 import { FullView } from './FullView'
+import { KeepAlive, useViewActive } from './KeepAlive'
 import { tabKey as itemKey, type PanelAction, type PanelItem, type PanelState } from '../lib/panel'
 import { ContextPanel } from './ContextPanel'
 import { RoutineList, SubagentList, TaskList } from './Lists'
@@ -162,17 +163,19 @@ export function RightPane({ agent, crew, request, plan, onClose, viewer }: { age
       </div>
       {showing ? (
         <div className="side-panel" aria-label="Viewer">
-          {vActive ? <Viewer key={itemKey(vActive)} item={vActive} actions={<PopOutButton item={vActive} />} onClose={() => viewer!.dispatch({ t: 'close', id: itemKey(vActive) })} /> : viewer!.live}
+          {vActive ? <KeepAlive active={itemKey(vActive)} alive={vTabs.map(itemKey)} render={(k) => { const t = vTabs.find((x) => itemKey(x) === k); return t ? <Viewer item={t} actions={<PopOutButton item={t} />} onClose={() => viewer!.dispatch({ t: 'close', id: k })} /> : null }} /> : viewer!.live}
         </div>
       ) : (
       <div id="pane-body" ref={bodyRef} onScroll={(e) => { ps.current.scroll = e.currentTarget.scrollTop }} role="tabpanel" aria-labelledby={`pane-tab-${tab}`} className="pane-body">
-        {tab === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
-        {agent && tab === 'Meetings' && <Meetings agent={agent} />}
-        {agent && tab === 'Subagents' && <Subagents agent={agent} />}
-        {agent && tab === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
-        {agent && tab === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
-        {agent && tab === 'Computer' && <Computer agent={agent} />}
-        {agent && tab === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
+        <KeepAlive active={tab} render={(t) => <>
+          {t === 'Details' && (crew ? <CrewDetails crew={crew} onView={showDoc} fo={fo} /> : <Details agent={agent!} plan={plan} onTab={pick} />)}
+          {agent && t === 'Meetings' && <Meetings agent={agent} />}
+          {agent && t === 'Subagents' && <Subagents agent={agent} />}
+          {agent && t === 'Coding' && codingOn && <CodingSessions agentId={agent.id} focus={focus} />}
+          {agent && t === 'Library' && <Library agent={agent} onView={showDoc} fo={fo} />}
+          {agent && t === 'Computer' && <Computer agent={agent} />}
+          {agent && t === 'Context' && <ContextPanel agent={agent} onTab={pick} />}
+        </>} />
       </div>
       )}
       </div>
@@ -353,7 +356,9 @@ function Computer({ agent }: { agent: Agent }) {
   useEffect(() => { const a = on('open-pane', () => bump((n) => n + 1)); const b = on('take-control', () => bump((n) => n + 1)); return () => { a(); b() } }, []) // a handoff click grants the screen
   const view = screenShown(devMode, agent.id) ? pick : 'terminal' // the screen view is Dev mode only (a handoff click grants it); shell and files stay
   const loadBox = useCallback(() => api.box(agent.id).then(setBox).catch(setErr), [agent.id])
-  useEffect(() => { setBox(null); void loadBox(); const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox]) // the Screen below can wake it
+  const viewActive = useViewActive()
+  useEffect(() => { setBox(null); void loadBox() }, [loadBox])
+  useEffect(() => { if (!viewActive) return; const t = setInterval(() => void loadBox(), 5000); return () => clearInterval(t) }, [loadBox, viewActive]) // the Screen below can wake it
   useEffect(() => { if (!armed) return; const h = setTimeout(() => setArmed(false), 8000); return () => clearTimeout(h) }, [armed])
   const reset = async () => {
     const c = clickConfirm(armed ? 'reset' : null, 'reset')

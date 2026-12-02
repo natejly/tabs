@@ -242,15 +242,8 @@ export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   e('context.overrides', 'Per-Bot overrides', 'advanced/context', { scope: 'bot', kw: ['reset'] }),
 
   // Limits (the "Agent loop" page)
-  e('limits.max-steps', 'Max steps per turn', 'advanced/loop', { key: 'loop.maxRounds', kw: ['rounds'], was: ['Limits'] }),
   e('limits.persistence', 'Persistence', 'advanced/loop', { key: 'loop.persistence', kw: ['retry'] }),
-  e('limits.subagent-steps', 'Max steps per subagent', 'advanced/loop', { key: 'loop.subagentMaxRounds' }),
-  e('limits.subagent-parallel', 'Parallel subagents', 'advanced/loop', { key: 'loop.subagentMaxConcurrent' }),
-  e('limits.job-stall', 'Job stall', 'advanced/loop', { key: 'loop.jobStallMin', kw: ['background job'] }),
-  e('limits.crew-cost-cap', 'Cost cap per owner message', 'advanced/loop', { key: 'crew.costCapUsd', kw: ['crew'] }),
   e('limits.concierge', 'Concierge routing', 'advanced/loop', { key: 'crew.concierge', kw: ['crew', 'router'] }),
-  e('limits.bot-hourly', 'Bot-started chats, per crew, per hour', 'advanced/loop', { key: 'crew.botHourlyUsd' }),
-  e('limits.bot-global-hourly', 'Bot-to-Bot chats, all crews, per hour', 'advanced/loop', { key: 'crew.botGlobalHourlyUsd' }),
 
   // Loop log
   e('loop.log', 'Loop log', 'advanced/logs', { kw: ['agent loop', 'debug'] }),

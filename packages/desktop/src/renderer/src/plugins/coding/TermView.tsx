@@ -77,7 +77,7 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
     }
     const poll = () => { void pull(); timer = setInterval(() => void pull(), 400) }
     void (async () => {
-      const [{ Terminal }, { FitAddon }, { Unicode11Addon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-unicode11'), import('@xterm/xterm/css/xterm.css')])
+      const [{ Terminal }, { FitAddon }, { Unicode11Addon }, { WebglAddon }] = await Promise.all([import('@xterm/xterm'), import('@xterm/addon-fit'), import('@xterm/addon-unicode11'), import('@xterm/addon-webgl'), import('@xterm/xterm/css/xterm.css')])
       if (dead) return
       const css = getComputedStyle(document.documentElement)
       const pick = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback
@@ -108,13 +108,20 @@ export function TermView({ load, open, onData, onResize }: { load: (after: numbe
         else dataRef.current(d)
       })
       t.open(el)
+      try { // GPU renderer: the DOM one chokes on a TUI's full-screen redraws. Context loss or no WebGL falls back to DOM.
+        const gl = new WebglAddon()
+        gl.onContextLoss(() => gl.dispose())
+        t.loadAddon(gl)
+      } catch { /* DOM renderer */ }
       el.addEventListener('mousedown', () => { if (dataRef.current) t.focus() })
       const fit = () => {
+        if (!el.clientWidth || !el.clientHeight) return // hidden (display:none) or not laid out: fit would shrink to 2x1 and resize the pty
         try { fitter.fit() } catch { return }
         const key = `${t.cols}x${t.rows}`
         if (key !== size) { size = key; report(t.cols, t.rows) }
       }
       fit()
+      void document.fonts?.ready.then(() => { if (!dead) { t.options.fontFamily += ', monospace'; fit() } }) // cell size changes when the webfont lands; rows measured with the fallback font overflow the bottom
       ro = new ResizeObserver(() => { clearTimeout(debounce); debounce = setTimeout(fit, 100) })
       ro.observe(el)
       if (dataRef.current) t.focus()

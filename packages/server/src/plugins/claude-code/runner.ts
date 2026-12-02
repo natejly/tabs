@@ -22,7 +22,7 @@ import { canUseToolFor } from './perms.js'
 import type { CodeWaiting } from '@boathouse/protocol'
 import { denyPendingHalted, restoreWaiting } from './prompts.js'
 import { dropHookSecret, newHookSecret } from './policy.js'
-import { addEvent, config, env as clock, events, MAX_SESSIONS, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
+import { addEvent, config, env as clock, events, originOf, repoOf, sessions, syncCard, type Rec } from './store.js'
 import { judge, env as watchEnv } from './watch.js'
 import { CARD_HINT, claudeArgs } from './interactive.js'
 import { childEnv, codeEventText, spawnPtyAny, termAppend, termRegister, termSource, type PtyProc } from './term.js'
@@ -369,7 +369,7 @@ function result(ctx: Ctx, l: Live, r: Extract<SDKMessage, { type: 'result' }>): 
   }
   addEvent(ctx, s.id, { kind: 'result', costUsd: r.total_cost_usd, turns: r.num_turns, durationMs: r.duration_ms, subtype: r.subtype })
   let err: string | undefined
-  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype === 'error_max_budget_usd' ? `Budget of $${config(ctx).maxBudgetUsd} reached` : r.subtype
+  if (r.subtype !== 'success') err = r.errors?.length ? r.errors.join('; ') : r.subtype
   else if (r.is_error) err = r.result
   if (l.interrupted && r.subtype === 'error_during_execution') err = undefined // the result of our own interrupt
   const byOwner = l.interrupted
@@ -453,8 +453,6 @@ function shut(l: Live): void {
 /** Below this free-memory percentage a start needs the owner's explicit confirmation. */
 export const LOW_MEMORY_PCT = 20
 const OFF = 'Claude Code is off. Turn it on from the Apps page'
-/** E21: default global cap on live Claude Code sessions (Settings > Coding `maxSessions`). */
-export { MAX_SESSIONS } // declared in store.ts (the settings schema default needs it)
 /** E17: denied at every settings level, so a repo's own allow rules or hooks cannot re-allow them. */
 export const DENY_RULES = ['Bash(git push --force*)', 'Bash(git push -f*)', 'Bash(git push * --force*)', 'Bash(git reset --hard*)', 'Bash(sendmail*)', 'Bash(msmtp*)', 'Bash(swaks*)', 'Bash(stripe*)']
 export const REPO_RULES_WARNING = 'This repo ships its own Claude Code allow rules/hooks'
@@ -467,11 +465,9 @@ export function repoShipsRules(dir: string): boolean {
     } catch { return false }
   })
 }
-/** Throws when the plugin is off or the session cap is reached; otherwise the free-memory percentage if a start must be confirmed first. */
+/** Throws when the plugin is off; otherwise the free-memory percentage if a start must be confirmed first. */
 function admit(ctx: Ctx, confirm?: boolean, agentId?: string): CodeNeedsConfirm | undefined {
   if (ctx.plugins.isOff('claude-code')) throw new HttpError(404, OFF)
-  const cap = config(ctx).maxSessions ?? MAX_SESSIONS
-  if (livesOf(ctx).size >= cap) throw new HttpError(429, `Claude Code is at its limit of ${cap} concurrent sessions (Settings > Coding). Stop or wait for one to finish.`)
   const level = mem.level()
   const floor = hasCodingSkill(agentId ? ctx.agents.get(agentId) : undefined) ? CODING_FREE_PCT : LOW_MEMORY_PCT
   if (level < floor && !confirm) return { needsConfirmation: true, freeMemoryPct: Math.round(level) }
@@ -515,7 +511,7 @@ function spawn(ctx: Ctx, s: Rec, first: string, addDirs?: string[]): void {
     input.push(userMsg(s.sdkSessionId ? text : `<boathouse>${CARD_HINT}</boathouse>\n\n${text}`)) // new session only: no systemPrompt option, so the hint rides the first message
     const options: Options = {
       cwd: s.cwd, ...(addDirs?.length ? { additionalDirectories: addDirs } : {}), ...(s.sdkSessionId ? { resume: s.sdkSessionId } : {}), ...(model ? { model } : {}),
-      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false, maxBudgetUsd: c.maxBudgetUsd,
+      permissionMode: 'default', disallowedTools: DENY_RULES, canUseTool: canUseToolFor(ctx, s), includePartialMessages: false,
       abortController: abort, stderr: (d: string) => { s.stderrTail = tailOf((s.stderrTail ?? '') + d, 4096); termAppend(ctx, s.id, d) },
       settingSources: ['user', 'project', 'local'], env: sdkEnv, ...(cli ? { pathToClaudeCodeExecutable: cli } : {}),
     }
@@ -852,18 +848,10 @@ export async function resume(ctx: Ctx, id: string, prompt?: string, confirm?: bo
   spawn(ctx, s, prompt?.trim() || (s.sdkSessionId ? 'Continue.' : s.prompt), addDirs)
 }
 
-/** Every 15 s: close idle live sessions. When the plugin is off, every live session is stopped. */
+/** Every 15 s: when the plugin is off, every live session is stopped. */
 export function tick(ctx: Ctx): void {
-  const c = config(ctx)
-  const now = clock.now()
   const off = ctx.plugins.isOff('claude-code')
-  for (const l of [...livesOf(ctx).values()]) {
-    if (off) { finish(ctx, l, 'stopped'); shut(l); continue }
-    if (l.rec.state !== 'idle' || !l.idleAt || now - l.idleAt <= c.idleCloseMin * 60_000) continue
-    note(ctx, l.rec, `Closed after ${c.idleCloseMin} min idle; Resume continues it`)
-    finish(ctx, l, 'idle')
-    shut(l)
-  }
+  if (off) for (const l of [...livesOf(ctx).values()]) { finish(ctx, l, 'stopped'); shut(l) }
 }
 
 /** Boot: live sessions become idle and not live. */
@@ -887,11 +875,10 @@ export function recoverSessions(ctx: Ctx): void {
   }
 }
 
-/** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts, fail silent or over-long ones. Never answers a prompt. */
+/** Every 15 s: judge each mid-turn session by its hooks, `claude agents` and its transcript; close finished ones, surface terminal prompts. Never answers a prompt. */
 export async function watch(ctx: Ctx): Promise<void> {
   const ls = [...livesOf(ctx).values()].filter((l) => l.rec.state === 'running' || l.rec.state === 'waiting')
   if (!ls.length) return
-  const c = config(ctx)
   const agents = ls.some((l) => l.rec.sdkSessionId) ? await watchEnv.agents(ctx) : undefined
   for (const l of ls) {
     try {
@@ -902,7 +889,7 @@ export async function watch(ctx: Ctx): Promise<void> {
       const agent = sid ? agents?.get(sid) : undefined
       const asking = !!s.waiting || !!pendingAsks.get(s)?.length
       if (l.blocked && agents && agent !== 'blocked' && !asking) { delete l.blocked; delete s.step; setState(ctx, s, 'running') }
-      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid) : undefined }, now, { idleMs: (c.stallMin ?? 5) * 60_000, capMs: (c.turnCapMin ?? 120) * 60_000 })
+      const v = judge({ state: s.state, asking, turnAt: s.turnAt ?? l.activeAt ?? now, activeAt: l.activeAt ?? s.turnAt ?? now, toolSince: l.toolSince, agent, transcript: sid ? watchEnv.transcript(sid) : undefined }, now)
       if (v.kind === 'done') turnEnded(ctx, l, v.text)
       else if (v.kind === 'waiting') {
         if (l.blocked) continue
@@ -910,9 +897,6 @@ export async function watch(ctx: Ctx): Promise<void> {
         s.step = 'Needs you: answer in the terminal'
         setState(ctx, s, 'waiting')
         env.report(ctx, s, 'is waiting for the owner to answer in its terminal')
-      } else if (v.kind === 'stalled' || v.kind === 'failed') {
-        finish(ctx, l, 'failed', v.kind === 'stalled' ? `Stalled: ${v.reason}` : v.reason)
-        shut(l)
       }
     } catch (e) { log.error('claude-code', '[claude-code] watch failed:', { extra: errMsg(e) }) }
   }

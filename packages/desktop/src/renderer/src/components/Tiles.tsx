@@ -5,6 +5,7 @@ import { withMotion } from '../lib/motion'
 import { TileCtx } from '../lib/tileContext'
 import { gridOf, leaves, loadMinimized, neighbor, openIds, remove, saveMinimized, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
+import { useViewActive } from './KeepAlive'
 import { Icon } from './icons'
 import { TileClose } from './TileClose'
 import { Tip } from '../ui'
@@ -54,6 +55,8 @@ const Leaf = memo(function Leaf({ agent, focused, drop, rect, select, close, pop
 export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayout(l: TileNode | null): void; dropBot?: string | null }) {
   const { agents, selectedId, select } = useApp()
   const [stage, { w, h }] = useSize<HTMLDivElement>()
+  const viewActive = useRef(true)
+  viewActive.current = useViewActive()
   const [min, setMin] = useState<string[]>(loadMinimized)
   const focus = selectedId ?? ''
   const ids = leaves(layout)
@@ -96,6 +99,7 @@ export function Tiles({ layout, onLayout, dropBot }: { layout: TileNode; onLayou
       setTimeout(() => stage.current?.querySelector<HTMLTextAreaElement>(`[data-bot="${CSS.escape(id)}"] textarea`)?.focus(), 0)
     }
     const onKey = (e: KeyboardEvent) => {
+      if (!viewActive.current) return
       if (e.key === 'Escape') {
         if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return
         const t = e.target as HTMLElement | null

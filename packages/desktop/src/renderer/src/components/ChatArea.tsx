@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
-import { useApp } from '../context'
+import { ScopedBot, useApp } from '../context'
 import { withMotion } from '../lib/motion'
 import { insert, leaves, loadFocus, loadLayout, sanitize, saveFocus, saveLayout, saveMinimized, zoneAt, zoneRect, type Rect, type TileNode, type Zone } from '../lib/tiles'
 import { Chat } from './Chat'
+import { KeepAlive } from './KeepAlive'
 import { Tiles } from './Tiles'
 
 const MIME = 'application/x-boathouse-bot'
@@ -76,7 +77,7 @@ export function ChatArea() {
   if (!selected) return null
   return (
     <div className={`chat-area${drop && !tiled ? ' drop-target' : ''}`} onDragOver={over} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDrop(null) }} onDrop={dropped}>
-      {tiled ? <Tiles layout={layout!} onLayout={commit} dropBot={drop?.bot} /> : <Chat key={selected.id} />}
+      {tiled ? <Tiles layout={layout!} onLayout={commit} dropBot={drop?.bot} /> : <KeepAlive active={selected.id} render={(id) => { const a = agents.find((x) => x.id === id); return a ? <ScopedBot agent={a}><Chat /></ScopedBot> : null }} />}
       {drop && <div className="tile-drop-preview" data-zone={drop.zone} style={{ left: drop.rect.x, top: drop.rect.y, width: drop.rect.w, height: drop.rect.h }} aria-hidden="true" />}
     </div>
   )

@@ -5,13 +5,12 @@ import path from 'node:path'
 import { test } from 'node:test'
 import { judge, transcriptTail, type Sig } from './watch.js'
 
-const lim = { idleMs: 5 * 60_000, capMs: 120 * 60_000 }
 const NOW = 10_000_000
 const sig = (o: Partial<Sig> = {}): Sig => ({ state: 'running', asking: false, turnAt: NOW - 60_000, activeAt: NOW - 60_000, ...o })
-const kind = (o: Partial<Sig>, now = NOW) => judge(sig(o), now, lim).kind
+const kind = (o: Partial<Sig>, now = NOW) => judge(sig(o), now).kind
 
 test('done: transcript end_turn or agents done/stopped, once quiet', () => {
-  assert.deepEqual(judge(sig({ transcript: { at: NOW - 60_000, endTurn: true, text: 'ok' } }), NOW, lim), { kind: 'done', text: 'ok' })
+  assert.deepEqual(judge(sig({ transcript: { at: NOW - 60_000, endTurn: true, text: 'ok' } }), NOW), { kind: 'done', text: 'ok' })
   assert.equal(kind({ agent: 'done' }), 'done')
   assert.equal(kind({ agent: 'stopped' }), 'done')
 })
@@ -33,19 +32,12 @@ test('blocked after a finished turn is done once quiet, never waiting', () => {
   assert.equal(kind({ agent: 'blocked', transcript: { at: NOW - 5_000, endTurn: true } }), 'running')
 })
 
-test('owner-held sessions are exempt from idle and cap, idle sessions are ignored', () => {
+test('owner-held sessions are never judged, idle sessions are ignored', () => {
   const old = { turnAt: 0, activeAt: 0 }
   assert.equal(kind({ ...old, asking: true }), 'running')
   assert.equal(kind({ ...old, state: 'waiting', agent: 'blocked' }), 'running')
   assert.equal(kind({ ...old, asking: true, agent: 'blocked' }), 'running')
   assert.equal(kind({ ...old, state: 'idle' }), 'running')
-})
-
-test('silence past stallMin stalls; a tool in flight does not, the cap still fails', () => {
-  assert.deepEqual(judge(sig({ activeAt: NOW - 6 * 60_000 }), NOW, lim), { kind: 'stalled', reason: 'No activity for 5 min' })
-  assert.equal(kind({ activeAt: NOW - 6 * 60_000, transcript: { at: NOW - 60_000, endTurn: false } }), 'running') // transcript growth counts
-  assert.equal(kind({ activeAt: NOW - 30 * 60_000, toolSince: NOW - 30 * 60_000 }), 'running')
-  assert.deepEqual(judge(sig({ turnAt: NOW - 121 * 60_000, toolSince: 1 }), NOW, lim), { kind: 'failed', reason: 'Hit the 120 min turn cap' })
 })
 
 test('transcriptTail reads the last turn entry from any project folder', () => {
@@ -64,4 +56,9 @@ test('transcriptTail reads the last turn entry from any project folder', () => {
     assert.equal(transcriptTail('sess1')!.endTurn, false)
     assert.equal(transcriptTail('nope'), undefined)
   } finally { old === undefined ? delete process.env.CLAUDE_CONFIG_DIR : (process.env.CLAUDE_CONFIG_DIR = old); fs.rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a silent session or a long turn is never failed by the watchdog', () => {
+  assert.equal(kind({ activeAt: 0, turnAt: 0 }), 'running')
+  assert.equal(kind({ activeAt: 0, turnAt: 0, toolSince: 1 }), 'running')
 })
