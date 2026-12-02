@@ -66,7 +66,8 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
   useEffect(load, [load])
   useEffect(() => subscribeCanvas(load), [subscribeCanvas, load])
 
-  const list = qlItems(page?.items ?? [])
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set()) // tiles hidden while their Move to Trash is in flight
+  const list = qlItems((page?.items ?? []).filter((i) => !gone.has(qlKey(i))))
   const at = ql ? resolveIndex(list, ql.key, qlLast.current) : -1
   if (ql && at >= 0) qlLast.current = at
   useEffect(() => { if (ql && at < 0 && page) setQl(null) }, [ql, at, page]) // the last file was deleted or filtered out
@@ -87,13 +88,20 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
   }
   const quick = (i: LibraryItem, from: { x: number; y: number } | null) => { if (i.open) setQl({ key: qlKey(i), at: from }); else open(i) }
   const step = (d: 1 | -1) => { const n = stepIndex(at, d, list.length); if (n !== at && list[n]) setQl((s) => s && { ...s, key: qlKey(list[n]!) }) }
+  useEffect(() => { if (page) setGone((g) => { const live = new Set(page.items.map(qlKey)); const n = [...g].filter((k) => live.has(k)); return n.length === g.size ? g : new Set(n) }) }, [page]) // a key the server no longer lists is settled
+  /** Hide the tile at once; if the server refuses, bring it back and say why. */
+  const trashing = (i: LibraryItem, p: Promise<void>) => {
+    const k = qlKey(i)
+    setGone((g) => new Set(g).add(k))
+    p.then(load, (e) => { setGone((g) => { const n = new Set(g); n.delete(k); return n }); setErr(e); showError(errText(e)) })
+  }
   const ask = (i: LibraryItem) => { if (!i.agentId || i.open?.type !== 'file') return; requestAttach(i.agentId, i.open.id); setQl(null); select(i.agentId); if (window.innerWidth <= 900) stageDispatch({ t: 'hide' }) }
   const trashTile = (i: LibraryItem, el: HTMLElement) => {
     const type = i.open?.type
     if (type !== 'file' && type !== 'canvas') return
     const li = el.closest('li')
     ;(li?.nextElementSibling ?? li?.previousElementSibling)?.querySelector<HTMLElement>('[data-lib-key]')?.focus()
-    void (type === 'file' ? trashFile : trashCanvas)({ id: i.open!.id, agentId: i.agentId }).then(load).catch((e) => setErr(e))
+    trashing(i, (type === 'file' ? trashFile : trashCanvas)({ id: i.open!.id, agentId: i.agentId }, load))
   }
 
   const [treeKey, setTreeKey] = useState(0) // bumps to reload the folder tree after New folder
@@ -161,7 +169,7 @@ export function LibraryPane({ agent, folders }: { agent: Agent; /** The folder t
         <ErrorBanner error={err} onRetry={load} onDismiss={() => setErr(null)} />
         {page === null ? <SkeletonList rows={4} /> : page.items.length > 0 ? (
           <ul className="lib-grid" aria-label="Files" data-intro={intro || undefined}>
-            {page.items.map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} />)}
+            {page.items.filter((i) => !gone.has(qlKey(i))).map((i, n) => <LibraryCard key={qlKey(i)} i={i} delay={intro ? INTRO_MS[Math.min(n, INTRO_MS.length - 1)] : undefined} bot={all && i.agentId ? label(i.agentId) : undefined} fresh={!!i.open && fresh.includes(i.open.id)} onQuick={quick} onBeside={open} onChanged={load} onTrash={trashTile} onTrashing={trashing} />)}
           </ul>
         ) : !err && <EmptyState title={term ? 'No matches' : 'No files yet'} desc={term ? undefined : 'Files your Bots make, and files you upload, collect here. Ask a Bot to write one, or use Upload.'} />}
         {page && page.total > page.items.length && <Button type="button" onClick={() => setLimit((l) => l + PAGE)} size="sm" className="lib-more">Show more ({page.total - page.items.length} left)</Button>}

@@ -7,27 +7,28 @@ type Owner = { agentId?: string; ownerKind?: 'crew' | 'section' }
 const kind = (o: Owner) => (o.ownerKind ? ('crew' as const) : undefined)
 
 /** Put trashed files (or canvases) back (an item's Trash id is its own id). Safe to call after the menu that trashed them has gone. */
-async function restoreAll(o: Owner, ids: string[], folder?: string): Promise<void> {
+async function restoreAll(o: Owner, ids: string[], folder?: string, onRestored?: () => void): Promise<void> {
   if (!o.agentId) return
   try {
     if (folder) await api.makeFolder(o.agentId, folder, kind(o)) // an empty folder has no file to bring it back
     for (const id of ids) await api.restoreTrash(o.agentId, id, kind(o))
+    onRestored?.()
   } catch (e) { showError(errText(e)) }
 }
 
-const moved = (o: Owner, ids: string[], folder?: string) =>
-  showToast('Moved to Trash', { ms: 6000, parts: { title: 'Moved to Trash', description: 'Undo to put it back. It stays in Trash for 30 days.' }, undo: o.agentId ? { label: 'Undo', run: () => void restoreAll(o, ids, folder) } : undefined })
+const moved = (o: Owner, ids: string[], folder?: string, onRestored?: () => void) =>
+  showToast('Moved to Trash', { ms: 6000, parts: { title: 'Moved to Trash', description: 'Undo to put it back. It stays in Trash for 30 days.' }, undo: o.agentId ? { label: 'Undo', run: () => void restoreAll(o, ids, folder, onRestored) } : undefined })
 
-/** Move one file to Trash with an Undo toast. Rejects with the server's message. */
-export async function trashFile(f: Owner & { id: string }): Promise<void> {
+/** Move one file to Trash with an Undo toast; `onRestored` runs after Undo has brought it back. Rejects with the server's message. */
+export async function trashFile(f: Owner & { id: string }, onRestored?: () => void): Promise<void> {
   await api.deleteFile(f.id)
-  moved(f, [f.id])
+  moved(f, [f.id], undefined, onRestored)
 }
 
 /** Move one canvas to Trash with an Undo toast (its Trash id is its own id). */
-export async function trashCanvas(c: { id: string; agentId?: string }): Promise<void> {
+export async function trashCanvas(c: { id: string; agentId?: string }, onRestored?: () => void): Promise<void> {
   await api.deleteCanvas(c.id)
-  moved(c, [c.id])
+  moved(c, [c.id], undefined, onRestored)
 }
 
 /** Move a folder and everything in it to Trash with an Undo toast; resolves to how many files went. */

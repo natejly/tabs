@@ -6,7 +6,7 @@ import { thumbUrl } from './FileThumb'
 import { Icon } from './icons'
 import { badgeOf, baseName, sourceLine } from '../lib/library'
 import { qlKey } from '../lib/quicklook'
-import { Tip } from '../ui'
+import { ContextMenu, Tip } from '../ui'
 
 const key = qlKey
 /** Delay (ms) of the first eight tiles on the first load: the steps shrink, so it reads as a wave and the whole entrance ends inside ~300ms. Later tiles arrive with the last. */
@@ -17,7 +17,7 @@ const THUMB_CATS = new Set<LibraryCategory>(['images', 'documents', 'code', 'spr
 const bars = (seed: string) => { let h = 7; for (const c of seed) h = (h * 31 + c.charCodeAt(0)) >>> 0; return Array.from({ length: 28 }, (_, k) => { h = (h * 1103515245 + 12345) >>> 0; return 14 + Math.round(Math.abs(Math.sin(k / 3 + (h % 7))) * 70) }) }
 
 /** One file: its real first page, picture or text snippet (masonry tiles take the preview's own shape), else an extension badge; the name and source sit under it. */
-export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged, onTrash }: { /** Delete / Backspace on the focused tile (files and canvases). */ onTrash?(i: LibraryItem, el: HTMLElement): void; i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
+export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged, onTrash, onTrashing }: { /** A Move to Trash from the menu has started: hide the tile now, restore it if the promise rejects. */ onTrashing?(i: LibraryItem, p: Promise<void>): void; /** Delete / Backspace on the focused tile (files and canvases). */ onTrash?(i: LibraryItem, el: HTMLElement): void; i: LibraryItem; bot?: string; /** Just uploaded: outlined for a moment. */ fresh?: boolean; /** Set only while the grid plays its first-load entrance. */ delay?: number; /** Single click or Space: Quick Look. `from` is the tile's centre for a pointer, null for the keyboard. */ onQuick(i: LibraryItem, from: { x: number; y: number } | null): void; /** Double-click or Enter: straight to the file beside chat. */ onBeside(i: LibraryItem): void; onChanged(): void }) {
   const name = baseName(i.title)
   const cat = libraryCategory(i)
   const wantsThumb = !!i.open && THUMB_CATS.has(cat) && !/\.(mp3|m4a|wav|aac|flac|ogg|opus|aiff)$/i.test(i.title) // audio has no picture: it gets the waveform tile
@@ -73,7 +73,25 @@ export function LibraryCard({ i, bot, delay, fresh, onQuick, onBeside, onChanged
   )
   return (
     <li className="lib-card" ref={ref} data-fresh={fresh || undefined} style={delay === undefined ? undefined : { '--d': `${delay}ms` } as React.CSSProperties}>
-      {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={onChanged}>{card}</FileMenu> : card}
+      {i.open ? <FileMenu f={{ type: i.open.type, id: i.open.id, name: i.title, version: i.open.version, agentId: i.agentId, kind: i.open.fileKind, pinned: i.pinned }} onChanged={onChanged} onTrashing={onTrashing && ((p) => onTrashing(i, p))}>{card}</FileMenu> : i.external ? <ExternalMenu url={i.external.url}>{card}</ExternalMenu> : card}
     </li>
+  )
+}
+
+/** A Google item is not ours to delete, but right-click (or the context-menu key) still opens it in the browser or copies its link. */
+function ExternalMenu({ url, children }: { url: string; children: React.ReactNode }) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null)
+  return (
+    <span style={{ display: 'contents' }} onContextMenu={(e) => {
+      e.preventDefault(); e.stopPropagation()
+      const r = e.clientX === 0 && e.clientY === 0 && e.target instanceof Element ? e.target.getBoundingClientRect() : null
+      setAt(r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : { x: e.clientX, y: e.clientY })
+    }}>
+      {children}
+      {at && <ContextMenu x={at.x} y={at.y} onClose={() => setAt(null)} items={[
+        { label: 'Open in browser', icon: 'panel', onSelect: () => void window.desktop.openWidgetUrl(url).catch(() => {}) },
+        { label: 'Copy link', icon: 'copy', onSelect: () => void navigator.clipboard.writeText(url).catch(() => {}) },
+      ]} />}
+    </span>
   )
 }
