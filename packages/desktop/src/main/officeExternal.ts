@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import path from 'node:path'
 
 /** Only these are ever handed to the OS handler: shell.openPath would run an executable, so the extension is checked here, never trusted from the renderer. */
-const EXT = new Set(['docx', 'xlsx', 'pptx'])
+const EXT = new Set(['docx', 'xlsx', 'pptx', 'doc', 'xls', 'ppt', 'rtf', 'odt', 'ods', 'odp'])
 export const MAX_BYTES = 100 * 1024 * 1024
 const DEBOUNCE_MS = 800
 const POLL_MS = 1500

@@ -16,6 +16,29 @@ export function findSoffice(env: NodeJS.ProcessEnv = process.env, extra: string[
   if (env === process.env && extra.length === 1) return (found ??= look())
   return look()
 }
+/** Office and OpenDocument names LibreOffice can draw: the modern three plus the legacy and OpenDocument ones. */
+export const OFFICE_NAME = /\.(docx?|xlsx?|pptx?|rtf|odt|ods|odp)$/i
+let soTail: Promise<unknown> = Promise.resolve()
+/** LibreOffice runs one at a time machine-wide (thumbnails and PDF conversions share the queue). */
+export const soQueue = <T>(fn: () => Promise<T>): Promise<T> => { const r = soTail.then(fn, fn); soTail = r.catch(() => {}); return r }
+
+/** First page or slide (or the top of the first sheet) of an Office file as a PNG, via `soffice --convert-to png`. Same sandbox as the PDF path. */
+export async function officePng(bin: string, name: string, bytes: Buffer, runner: Runner = run, timeoutMs = PDF_TIMEOUT_MS): Promise<Buffer | undefined> {
+  if (bytes.length > PDF_INPUT_MAX) return undefined
+  return soQueue(async () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-officepng-'))
+    try {
+      const ext = /\.[a-z]+$/i.exec(name)?.[0].toLowerCase() ?? '.docx'
+      const input = path.join(tmp, `in${ext}`), out = path.join(tmp, 'out')
+      fs.mkdirSync(out, { mode: 0o700 })
+      fs.writeFileSync(input, bytes, { mode: 0o600 })
+      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: tmp, LANG: 'C.UTF-8' }
+      await runner(bin, [`-env:UserInstallation=file://${path.join(tmp, 'profile')}`, '--headless', '--norestore', '--nolockcheck', '--convert-to', 'png', '--outdir', out, input], { cwd: tmp, env, timeoutMs })
+      return fs.readFileSync(path.join(out, 'in.png'))
+    } catch { return undefined } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+  })
+}
+
 export const resetSofficeLookup = (): void => { found = undefined }
 
 export const PDF_INPUT_MAX = 50 * 1_048_576, PDF_TIMEOUT_MS = 60_000, PDF_CACHE_MAX = 300 * 1_048_576
@@ -36,7 +59,6 @@ export class TooBig extends Error { constructor() { super('That file is too big 
  */
 export function createPdfConverter(o: { dir: string; soffice: () => string | null; runner?: Runner; cap?: number; timeoutMs?: number }) {
   const runner = o.runner ?? run
-  let tail: Promise<unknown> = Promise.resolve()
   const cached = (id: string) => path.join(o.dir, `${id}.pdf`)
   const trim = () => {
     let list: { f: string; size: number; at: number }[] = []
@@ -51,10 +73,10 @@ export function createPdfConverter(o: { dir: string; soffice: () => string | nul
       const bin = o.soffice()
       if (!bin) throw new NoSoffice()
       if (bytes.length > PDF_INPUT_MAX) throw new TooBig()
-      const job = tail.then(async () => {
+      const job = soQueue(async () => {
         const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'bh-office-'))
         try {
-          const ext = /\.(docx|xlsx|pptx|xls)$/i.exec(name)?.[0].toLowerCase() ?? '.docx'
+          const ext = /\.[a-z]+$/i.exec(name)?.[0].toLowerCase() ?? '.docx'
           const input = path.join(tmp, `in${ext}`), out = path.join(tmp, 'out')
           fs.mkdirSync(out, { mode: 0o700 })
           fs.writeFileSync(input, bytes, { mode: 0o600 })
@@ -68,7 +90,6 @@ export function createPdfConverter(o: { dir: string; soffice: () => string | nul
           return pdf
         } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
       })
-      tail = job.catch(() => {})
       return job
     },
   }
