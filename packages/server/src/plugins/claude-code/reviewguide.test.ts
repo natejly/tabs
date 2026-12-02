@@ -297,3 +297,13 @@ h('an untracked FIFO or a symlink in the folders does not block or leak: only re
   const u = Object.fromEntries(f.files.filter((y) => y.status === '?').map((y) => [y.path, y.add]))
   assert.ok(!u['pipe'] && !u['linked']); assert.equal(u['real/f.txt'], 2)
 }, OK)
+
+test('scrubExtra: a quoted or bare filesystem path is not an API key, a real long secret still is', () => {
+  const uuid = '3f9a8c1e-4b2d-4c7a-9e51-0a1b2c3d4e5c'
+  const p = `soffice --outdir '/Users/x/.boathouse/library/${uuid}' "/Users/x/Docs/AbCd1234EfGh5678IjKl9012MnOp3456/out"`
+  assert.equal(scrubExtra(p), p)
+  assert.equal(scrubExtra(`ls /Users/x/AbCdEfGhIjKlMnOpQrStUvWx/0123456`), `ls /Users/x/AbCdEfGhIjKlMnOpQrStUvWx/0123456`)
+  assert.equal(scrubExtra(`AWS_X="wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"`), 'AWS_X="[redacted]"')
+  assert.equal(scrubExtra(`k: wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY`), 'k: [redacted]')
+  assert.equal(scrubExtra('the prod password is hunter2'), 'the prod password is [redacted]')
+})
