@@ -186,6 +186,8 @@ export interface Settings {
   messageBubbles: 'auto' | 'on' | 'off'
   /** Tool-call rows (a Bot's tools, a coding session's work) in the chat transcript. Off hides them; messages, media, errors and approvals always show. */
   showToolCalls: boolean
+  /** Name of the Bot above the first message of each run of its replies in a Bot chat (crew chats always label speakers). */
+  showBotNames: boolean
   /** Show a diff (agent name, time, step through, revert) for each agent edit of a document or canvas. Versions are kept either way. */
   docDiffs: boolean
   /** Style guide bots follow when building canvases (canvas_style). `custom` uses dashboardStylePrompt. */
@@ -463,6 +465,7 @@ export const DEFAULT_SETTINGS: Settings = {
   searchEngine: 'google',
   messageBubbles: 'on',
   showToolCalls: true,
+  showBotNames: false,
   docDiffs: true,
   dashboardStyle: 'apple-hig',
   dashboardStylePrompt: '',
