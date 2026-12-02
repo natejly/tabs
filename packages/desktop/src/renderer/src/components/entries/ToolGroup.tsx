@@ -49,7 +49,7 @@ export function ToolGroup({ entries, summary }: { entries: Entry[]; summary: str
       </button>
       <Collapse open={open} lazy id={bodyId}><div className="tool-group-body">{entries.map((e) => e.body.kind === 'tool_call' ? <ToolCard key={e.entryId} tool={e.body} entryId={e.entryId} agentId={e.agentId} retried={recovered.has(e.entryId)} />
         : e.body.kind === 'assistant_text' ? <div key={e.entryId} className="tool-note"><Markdown text={e.body.text} /></div>
-        : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} /> : null)}</div></Collapse>
+        : e.body.kind === 'thinking' ? <Thinking key={e.entryId} summary={e.body.summary} streaming={e.body.streaming} ms={e.body.ms} /> : null)}</div></Collapse>
     </div>
   )
 }

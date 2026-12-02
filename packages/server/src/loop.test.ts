@@ -255,6 +255,39 @@ test('loop: an owner turn is flagged on the Bot (not the entry); Stop by id ends
   } finally { cleanup() }
 })
 
+test('loop: a queued message can be sent into the running turn now, or kept as Not sent; a message no longer waiting says so', async () => {
+  const claude = new FakeClaude([() => [text('first')], () => [text('after')]])
+  const orig = claude.stream.bind(claude)
+  let held = false, release = () => {}
+  claude.stream = async (req, h) => {
+    if (!held && req.source === 'user') { held = true; await new Promise<void>((r) => { release = r }) } // the first turn waits until the test lets it go
+    return orig(req, h)
+  }
+  const { ctx, cleanup } = makeCtx(claude)
+  try {
+    const main = ctx.agents.ensureMain()
+    await send(ctx, main.id, 'a', 'one')
+    await waitFor(() => held)
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'b', text: 'two', queue: true })).mode, 'queued')
+    assert.equal((await ctx.loop.sendPrompt({ agentId: main.id, messageId: 'c', text: 'three', queue: true })).mode, 'queued')
+    assert.equal((ctx.tx.get('b')!.body as { queued?: boolean }).queued, true)
+    // Send now: out of the queue, no longer muted, marked as a steer into the running turn
+    assert.equal(await ctx.loop.queued(main.id, 'b', 'now'), true)
+    const b = ctx.tx.get('b')!.body as { queued?: boolean; steering?: boolean }
+    assert.equal(b.queued, false); assert.equal(b.steering, true)
+    // Don't send: stays in the chat as Not sent, never reaches the Bot
+    assert.equal(await ctx.loop.queued(main.id, 'c', 'cancel'), true)
+    assert.equal((ctx.tx.get('c')!.body as { unsent?: boolean }).unsent, true)
+    assert.equal(await ctx.loop.queued(main.id, 'c', 'now'), false) // not waiting any more
+    assert.equal(await ctx.loop.queued(main.id, 'zzz', 'cancel'), false)
+    release()
+    await ctx.loop.idle(main.id)
+    const sent = JSON.stringify(claude.calls.map((c) => c.messages))
+    assert.match(sent, /two/) // the steer reached the model
+    assert.doesNotMatch(sent, /three/) // the cancelled one never did
+  } finally { cleanup() }
+})
+
 test('loop: interrupt aborts the run and marks the pending tool cancelled', async () => {
   const claude = new FakeClaude([[toolUse('t1', 'host_shell', { command: 'sleep 100' })]])
   const { ctx, cleanup } = makeCtx(claude)
@@ -315,6 +348,7 @@ test('loop: thinking text reaches the transcript; redacted/empty keeps a bare en
     const bodies = ctx.tx.page(main.id).map((e) => e.body)
     const th = bodies.filter((b) => b.kind === 'thinking') as { summary: string; streaming: boolean }[]
     assert.deepEqual(th.map((b) => [b.summary, b.streaming]), [['Plan: check memory\nthen answer', false], ['', false], ['', false]])
+    for (const b of th as { ms?: number }[]) assert.ok(typeof b.ms === 'number' && b.ms >= 0, 'a finished thinking block carries how long it took ("Thought for Ns")')
     const replay = JSON.stringify(claude.calls[1].messages[1].content)
     assert.match(replay, /"signature":"sigA"/)
     assert.match(replay, /redacted_thinking/)
