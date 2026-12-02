@@ -948,6 +948,8 @@ export interface Machine {
   hostLabel?: string
   /** Its own settings.json ceiling; the level the owner picks here never goes above it. Absent = none (or an old daemon). */
   localToolPermissionCeiling?: PermissionLevel
+  /** The daemon process generation last announced in hello (see UcHelloRequest.bootId). */
+  bootId?: string
 }
 
 /** Who a request is: the owner token, or a paired device's token. `via` is set when the owner principal came from a paired device that holds the `owner` grant (its device id), so the audit trail can say which device acted. */
@@ -1669,6 +1671,10 @@ export interface UcHelloRequest {
   capabilities: UcCapabilities
   /** The daemon's `process.platform`; an old daemon without it is a Mac. */
   platform?: Platform
+  /** A fresh id per daemon process start. A change means every request the old process held (a running spawn, a half-run exec) is gone or must be reconciled. Absent on an older daemon. */
+  bootId?: string
+  /** requestIds of the `spawn` processes this daemon still has running: the server kills any it no longer wants and fails any it thought were live but are missing. Absent on an older daemon. */
+  liveSpawns?: string[]
 }
 export interface UcPollRequest { ackIds: string[]; limit: number }
 export interface UcPollResponse { requests: { id: string; frame: RequestFrame; enqueuedAtMs: number }[] }
